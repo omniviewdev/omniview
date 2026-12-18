@@ -1104,6 +1104,10 @@ func main() {
 	// A plugin page's telemetry is accepted only under the names its running plugin's manifest declares.
 	telemetryBinding := telemetry.NewTelemetryBinding(telemetrySvc)
 	telemetry.WirePluginUITelemetry(telemetryBinding, pluginManager.UITelemetry)
+	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
+	// surface, for the diagnostics bundle (plans/05 section 2.8). The window reaches it through TelemetryBinding.
+	slowness := telemetrySvc.NewSlownessCapture(stalls, pluginManager.PluginProfilingURL)
+	telemetry.WireSlowness(telemetryBinding, slowness)
 	appearanceService := &settingsservice.Binding{Service: coreSettings}
 	themeService := new(plugin.ThemeService)
 	themeService.Mgr = pluginManager
@@ -1348,6 +1352,7 @@ func main() {
 	perf.Mark("host.window.new.return")
 	app.OnShutdown(startupJoin.Close)
 	app.OnShutdown(stalls.Close)
+	app.OnShutdown(slowness.Close)
 	app.OnShutdown(procSampler.Close)
 	// A stall across a system sleep is the sleep, not the host (plans/06 section 2.4).
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	otellog "go.opentelemetry.io/otel/log"
@@ -255,6 +256,7 @@ func (c *collector) traces(ctx context.Context) (*Item, error) {
 	type traceSpans struct {
 		spans       []store.SpanResult
 		interesting bool
+		longest     time.Duration
 	}
 	var order []string
 	byTrace := map[string]*traceSpans{}
@@ -269,6 +271,7 @@ func (c *collector) traces(ctx context.Context) (*Item, error) {
 			order = append(order, s.TraceID)
 		}
 		t.spans = append(t.spans, s)
+		t.longest = max(t.longest, s.Duration)
 		if s.Status == store.StatusError || s.Duration >= c.opts.SlowThreshold {
 			t.interesting = true
 		}
@@ -302,6 +305,20 @@ func (c *collector) traces(ctx context.Context) (*Item, error) {
 		it.Note = "no declared spans in the window"
 		return it, err
 	}
+	// The traces that hold a slow or failed span and came through the policy, slowest first: the
+	// bundle lists them, so that its report opens the same traces in the store.
+	kept := map[string]bool{}
+	for _, sp := range capture.spans {
+		kept[sp.SpanContext().TraceID().String()] = true
+	}
+	var slow []string
+	for _, id := range chosen {
+		if byTrace[id].interesting && kept[id] {
+			slow = append(slow, id)
+		}
+	}
+	sort.SliceStable(slow, func(i, j int) bool { return byTrace[slow[i]].longest > byTrace[slow[j]].longest })
+	c.slowTraces = slow[:min(len(slow), MaxTraceIDs)]
 	data, mErr := otlpLines(store.SpansToOTLP(capture.spans))
 	if mErr != nil {
 		return it, mErr
@@ -347,8 +364,15 @@ func (*metricCapture) Shutdown(context.Context) error   { return nil }
 //
 //nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
 func (c *collector) metrics(ctx context.Context) (*Item, error) {
-	since := c.since(WindowMetrics)
-	it := &Item{Title: "Metrics and span aggregates", Since: since}
+	return c.metricsItem(ctx, "Metrics and span aggregates", "metrics.jsonl", c.since(WindowMetrics), nil)
+}
+
+// metricsItem collects the declared metrics of the window from the store, those whose name keep
+// accepts (all when keep is nil), into the file named file.
+//
+//nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
+func (c *collector) metricsItem(ctx context.Context, title, file string, since time.Time, keep func(name string) bool) (*Item, error) {
+	it := &Item{Title: title, Since: since}
 	rd, note := c.storeReader()
 	if rd == nil {
 		it.Note = note
@@ -362,6 +386,9 @@ func (c *collector) metrics(ctx context.Context) (*Item, error) {
 	resAt := map[string]int{}
 	scopeIdx := map[[2]string]int{}
 	for _, r := range found {
+		if keep != nil && !keep(r.Metric.GetName()) {
+			continue
+		}
 		m, ok := metricToSDK(r.Metric)
 		if !ok {
 			continue
@@ -399,6 +426,6 @@ func (c *collector) metrics(ctx context.Context) (*Item, error) {
 	if mErr != nil {
 		return it, mErr
 	}
-	it.Files = []File{{Name: "metrics.jsonl", Data: data, Records: capture.n}}
+	it.Files = []File{{Name: file, Data: data, Records: capture.n}}
 	return it, err
 }

@@ -556,6 +556,22 @@ attributes:
     class: local
     owner: core
     note: file name of the flight-recorder snapshot a stall took; never leaves the machine (plans/06 section 2.6)
+  report_id:
+    type: string
+    class: pseudonymous
+    owner: core
+    note: id of a diagnostics bundle (ovb_ and a UUID); links a report to the session and traces it holds (plans/05 section 2.8)
+  omniview.report.mode:
+    type: enum
+    values: [retro, record]
+    class: technical
+    owner: core
+    note: how a slowness capture was taken - from the buffers that already existed, or by recording a window (plans/05 section 2.8)
+  omniview.report.trace_ids:
+    type: string
+    class: pseudonymous
+    owner: core
+    note: comma-separated ids of the traces with a slow or failed span in the capture window; at most 20 (plans/05 section 2.8)
   omniview.process.type:
     type: enum
     values: [host, plugin, webview, gpu]
@@ -1578,6 +1594,12 @@ spans:
     sources: [host]
     attributes: [omniview.stall.source, omniview.stall.duration_class, omniview.flight.snapshot_ref]
     note: one stall over 250 ms, from when it began to the next heartbeat (plans/06 section 2.4)
+  report.capture:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.report.mode, session_id]
+    note: one slowness capture, from the press that started it to the bundle built from it; carries the report.created event (plans/05 section 2.8)
   app.unclean_exit:
     owner: core
     expires: never
@@ -3838,6 +3860,12 @@ spans:
     attributes: [omniview.ui.interaction.type, omniview.ui.surface, omniview.ui.measure.source, omniview.sampling.reason]
     note: a pointerdown or keydown to next paint; the root of the binding calls it causes within 1 s (ui-next/telemetry/interactionLatency.ts)
 events:
+  report.created:
+    level: info
+    class: technical
+    owner: core
+    attributes: [report_id, session_id, omniview.report.mode, omniview.report.trace_ids]
+    note: span event on report.capture; links a report id to the session and the traces of slow spans in its window (plans/05 section 2.8)
   native.launch.failed:
     level: info
     class: technical

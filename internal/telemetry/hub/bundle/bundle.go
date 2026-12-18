@@ -81,12 +81,16 @@ const (
 	ItemTraces   ItemID = "traces"
 	ItemMetrics  ItemID = "metrics"
 	ItemCrashes  ItemID = "crashes"
+	// ItemPerf, ItemProfiles and ItemFlight are the slowness capture (capture.go).
+	ItemPerf     ItemID = "perf"
+	ItemProfiles ItemID = "profiles"
+	ItemFlight   ItemID = "flight"
 	ItemSent     ItemID = "sent"
 )
 
 // AllItems lists every item in bundle order.
 func AllItems() []ItemID {
-	return []ItemID{ItemSystem, ItemPlugins, ItemSettings, ItemEvents, ItemLogs, ItemTraces, ItemMetrics, ItemCrashes, ItemSent}
+	return []ItemID{ItemSystem, ItemPlugins, ItemSettings, ItemEvents, ItemLogs, ItemTraces, ItemMetrics, ItemCrashes, ItemPerf, ItemProfiles, ItemFlight, ItemSent}
 }
 
 // ParseItemID returns the item named s.
@@ -104,13 +108,16 @@ func ParseItemID(s string) (ItemID, error) {
 
 // DefaultOn says whether an item starts on for a category: the include table of plan 05
 // section 2.8. Logs start on for bug, crash and plugin reports; the sent ledger, which is not
-// in the plan's table, always starts off.
+// in the plan's table, always starts off. The slowness capture (perf series, profiles and flight
+// snapshots) starts on for slow reports only.
 func DefaultOn(id ItemID, c Category) bool {
 	switch id {
 	case ItemLogs:
 		return c != CategorySlow
 	case ItemSent:
 		return false
+	case ItemPerf, ItemProfiles, ItemFlight:
+		return c == CategorySlow
 	case ItemSystem, ItemPlugins, ItemSettings, ItemEvents, ItemTraces, ItemMetrics, ItemCrashes:
 		return true
 	}
@@ -121,6 +128,12 @@ func DefaultOn(id ItemID, c Category) bool {
 const (
 	WindowRecent  = 30 * time.Minute
 	WindowMetrics = time.Hour
+	// WindowPerf is how far back the perf series of a slowness capture reach. Plan 05 asks for 5
+	// minutes and plan 06 for 15; the bundle takes 15 because it is the longer one (so it holds
+	// plan 05's window), it is the window of the plan 06 aggregates and slow traces that the
+	// same bundle holds, and a person who opens the report window after the slowness needs the
+	// minutes that took. The series are 10 to 50 KB either way.
+	WindowPerf = 15 * time.Minute
 	// WindowCrashes is how far back crash reports count as recent.
 	WindowCrashes = 7 * 24 * time.Hour
 )
@@ -172,6 +185,9 @@ type Options struct {
 	SessionID string
 	// CurrentCrashSession is the live host's own crash session, which is never reported.
 	CurrentCrashSession string
+	// Capture is the slowness capture taken before the build (package capture); nil when none was
+	// taken. Its profiles and flight snapshots are the profiles and flight items.
+	Capture *Capture
 	// SlowThreshold marks a span slow when choosing traces. Default one second.
 	SlowThreshold time.Duration
 	// Identity overrides the local identity literals; nil detects them.
@@ -234,6 +250,12 @@ type Bundle struct {
 	Report    Report
 	// Items are the collected items, in bundle order.
 	Items []*Item
+	// TraceIDs are the ids of the traces in the bundle that hold a slow or failed span, slowest
+	// first, at most [MaxTraceIDs]. They are empty without the traces item. They open the same
+	// traces in the local store, and the manifest lists them.
+	TraceIDs []string
+	// Capture is the slowness capture the bundle was built with, or nil.
+	Capture *Capture
 
 	reportFile File
 	redact     *redactor
@@ -274,6 +296,8 @@ type collector struct {
 	policy *registry.Policy
 	// root is the state directory.
 	root string
+	// slowTraces are the ids that the traces item chose to list in the bundle.
+	slowTraces []string
 }
 
 // since returns the start of a collection window whose default length is def.
@@ -335,6 +359,7 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 		Category:  cat,
 		CreatedAt: c.now,
 		redact:    c.redact,
+		Capture:   opts.Capture,
 	}
 	b.Report, b.reportFile = c.reportForm(cat, b.ReportID)
 	for _, id := range AllItems() {
@@ -351,6 +376,7 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 		}
 		b.Items = append(b.Items, it)
 	}
+	b.TraceIDs = c.slowTraces
 	return b, ctx.Err()
 }
 
@@ -377,6 +403,12 @@ func (c *collector) collect(ctx context.Context, id ItemID) *Item {
 		it, err = c.metrics(ctx)
 	case ItemCrashes:
 		it, err = c.crashes()
+	case ItemPerf:
+		it, err = c.perf(ctx)
+	case ItemProfiles:
+		it = c.profiles()
+	case ItemFlight:
+		it = c.flight()
 	case ItemSent:
 		it, err = c.sent()
 	}

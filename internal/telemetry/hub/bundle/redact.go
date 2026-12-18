@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/user"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
@@ -67,14 +68,58 @@ const (
 type redactor struct {
 	text  *privacy.Scrubber
 	crash *privacy.Scrubber
+	// local are the lower-case texts that identify the machine, its user and what the person
+	// asked to hide; leaks looks for them in files that cannot be rewritten.
+	local []string
 }
 
 func newRedactor(id LocalIdentity, extra []string) *redactor {
 	mk := func(maxLen int) *privacy.Scrubber {
 		return privacy.NewScrubber(identityOptions(id, extra, maxLen)...)
 	}
-	return &redactor{text: mk(textMaxLen), crash: mk(crashMaxLen)}
+	return &redactor{text: mk(textMaxLen), crash: mk(crashMaxLen), local: localTexts(id, extra)}
 }
+
+// minLocalLen is the shortest text leaks looks for: a user name of two letters would match
+// binary data by chance.
+const minLocalLen = 4
+
+func localTexts(id LocalIdentity, extra []string) []string {
+	var out []string
+	add := func(s string) {
+		if s = strings.ToLower(strings.TrimSpace(s)); len(s) >= minLocalLen && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	add(stripDomain(id.UserName))
+	add(id.HomeDir)
+	add(id.HostName)
+	if short, _, ok := strings.Cut(id.HostName, "."); ok {
+		add(short)
+	}
+	for _, lit := range extra {
+		add(lit)
+	}
+	return out
+}
+
+// leaks reports whether data holds the user name, home folder, host name or a text the person
+// asked to hide, in any letter case.
+func (r *redactor) leaks(data []byte) bool {
+	if len(r.local) == 0 {
+		return false
+	}
+	lower := bytes.ToLower(data)
+	for _, lit := range r.local {
+		if bytes.Contains(lower, []byte(lit)) {
+			return true
+		}
+	}
+	return false
+}
+
+// fileName scrubs s and makes it fit in a zip entry name.
+func (r *redactor) fileName(s string) string { return safeName(r.String(s)) }
 
 func identityOptions(id LocalIdentity, extra []string, maxLen int) []privacy.Option {
 	opts := []privacy.Option{privacy.WithMaxLen(maxLen)}
@@ -118,7 +163,9 @@ func (r *redactor) String(s string) string { return r.text.Scrub(s) }
 
 // longer returns a redactor that scrubs every string with the long-text scrubber, for documents
 // that carry crash text.
-func (r *redactor) longer() *redactor { return &redactor{text: r.crash, crash: r.crash} }
+func (r *redactor) longer() *redactor {
+	return &redactor{text: r.crash, crash: r.crash, local: r.local}
+}
 
 // idKeys are JSON keys that hold trace, span and session ids. A bundle keeps them, so that its
 // records can be joined with the matching traces, and they are long hex that the scrubber would

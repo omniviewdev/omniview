@@ -42,8 +42,13 @@ const (
 	FlightMaxBytes = 4 << 20
 	// FlightMinInterval is the least time between two snapshots.
 	FlightMinInterval = 5 * time.Minute
-	// FlightMaxPerSession is the most snapshots one launch writes.
+	// FlightMaxPerSession is the most snapshots one launch writes for stalls.
 	FlightMaxPerSession = 3
+	// FlightOnDemandMinInterval is the least time between two snapshots that a person asks for
+	// (Report slowness); they are counted apart from the stalls' snapshots.
+	FlightOnDemandMinInterval = 2 * time.Second
+	// FlightOnDemandMaxPerSession is the most snapshots one launch writes on request.
+	FlightOnDemandMaxPerSession = 12
 	// EnvFlightRecorder turns the flight recorder off when it is set to off (the kill switch).
 	EnvFlightRecorder = "OMNIVIEW_FLIGHT_RECORDER"
 )
@@ -52,6 +57,9 @@ const (
 var (
 	// ErrSessionCap is the error of a stall that came after this launch's last snapshot.
 	ErrSessionCap = errors.New("stall: flight snapshots for this launch used up")
+	// ErrOnDemandCap is the error of a snapshot asked for after this launch's last one, or too soon after
+	// the one before.
+	ErrOnDemandCap = errors.New("stall: flight snapshots on request for this launch used up or too close together")
 	// ErrFlightOff is returned by Arm when the kill switch is set.
 	ErrFlightOff = errors.New("stall: flight recorder turned off by " + EnvFlightRecorder)
 )
@@ -119,6 +127,7 @@ func New(opts Options) (*Monitor, error) {
 		m.flight = &recorder{
 			dir: opts.FlightDir, off: getenv(EnvFlightRecorder) == "off", apply: sync.Mutex{},
 			mu: sync.Mutex{}, rec: nil, armed: false, blocked: true, closed: false, taken: 0, last: time.Time{},
+			demandTaken: 0, demandLast: time.Time{},
 		}
 	}
 	return m, nil
@@ -255,6 +264,18 @@ func (m *Monitor) Close() {
 	if m.flight != nil {
 		m.flight.close()
 	}
+}
+
+// SnapshotNow writes a snapshot of the flight recorder's window (about the last 10 s) because a
+// person asked for it, and returns its path. It has its own caps (FlightOnDemandMaxPerSession,
+// FlightOnDemandMinInterval), so a stall's snapshot does not refuse it. It fails with
+// flight.ErrNotRunning while the recorder is not recording (not armed, below consent level
+// local, or no directory) and with ErrFlightOff under the kill switch. Nil-safe.
+func (m *Monitor) SnapshotNow(reason string) (string, error) {
+	if m == nil || m.flight == nil {
+		return "", flight.ErrNotRunning
+	}
+	return m.flight.snapshotNow(reason)
 }
 
 // tickerBeats beats every Interval from a goroutine of its own, so the beats run late when

@@ -325,6 +325,7 @@ messages; never uploaded).
 | `registry.http` | head | host | `artifact`, `error.type`, `error_class`, `http.request.method`, `http.response.status_code`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `registry.list_plugins` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `registry.search_plugins` | head | host | `count`, `error.type`, `error_class`, `has_category`, `has_query`, `has_sort`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
+| `report.capture` | head | host | `omniview.report.mode`, `session_id` | - | core | never |
 | `resource.action` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.action.bulk` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.action.bulk_child` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
@@ -521,6 +522,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `plugin.ops_lock.acquired` | info | technical | `wait_ms` |
 | `recovery.superseded` | info | technical | - |
 | `refresh_failed` | info | technical | - |
+| `report.created` | info | technical | `report_id`, `session_id`, `omniview.report.mode`, `omniview.report.trace_ids` |
 | `resource.action.admission` | info | technical | `error_class`, `outcome` |
 | `resource.action.cancel` | info | technical | `error_class`, `outcome` |
 | `resource.action.completion` | info | technical | `error_class`, `outcome` |
@@ -667,6 +669,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.plugin.id` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.process.type` | enum | host, plugin, webview, gpu | technical | yes, at the consented level | core | process a resource sample belongs to (plans/06 section 2.1) |
 | `omniview.query.category` | enum | resource, plugin, settings, connection, metric, logs, exec, networker, other | technical | yes, at the consented level | core | a closed class of a failed query's key (its first two elements); the key itself is never recorded |
+| `omniview.report.mode` | enum | retro, record | technical | yes, at the consented level | core | how a slowness capture was taken - from the buffers that already existed, or by recording a window (plans/05 section 2.8) |
+| `omniview.report.trace_ids` | string | - | pseudonymous | crash reports, bundles, sampled traces | core | comma-separated ids of the traces with a slow or failed span in the capture window; at most 20 (plans/05 section 2.8) |
 | `omniview.resource.id` | string | - | local | no (local only) | core | legacy, object name |
 | `omniview.resource.kind_class` | enum | core, apps, batch, k8s, crd, other | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.resource.type` | string | - | local | no (local only) | core | legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class |
@@ -721,6 +725,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `replay.lines` | string | - | technical | yes, at the consented level | core |  |
 | `replay.unknown` | string | - | technical | yes, at the consented level | core |  |
 | `repo` | string | - | local | no (local only) | core | legacy, Helm repo name/URL |
+| `report_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core | id of a diagnostics bundle (ovb_ and a UUID); links a report to the session and traces it holds (plans/05 section 2.8) |
 | `resource.id` | string | - | local | no (local only) | core | legacy, object name |
 | `resource.kind` | string | - | local | no (local only) | core | legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class |
 | `resource.namespace` | string | - | local | no (local only) | core | legacy, raw namespace name |

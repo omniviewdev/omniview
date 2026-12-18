@@ -12,6 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as capture$0 from "./capture/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -88,5 +92,54 @@ export function Sent(): $CancellablePromise<string> {
     return $Call.ByID(3733021576);
 }
 
+/**
+ * SlownessStatus says whether a recording runs and what the latest capture holds: its state
+ * (idle, recording or done), id, mode (retro or record), the files and the notes that say why a
+ * part is absent. A capture is in the diagnostics bundle once its state is done.
+ */
+export function SlownessStatus(): $CancellablePromise<capture$0.Status> {
+    return $Call.ByID(4072628806).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * StartSlownessRecording starts the 10 s window of Report slowness and returns at once, with
+ * the time the window ends. It profiles the host and, when pluginID names the plugin behind the
+ * active surface, that plugin if its profiler runs (a plugin started without plugin profiling
+ * has none, and the capture says so). Mutex and block profiling of the host are on for the
+ * window only. Poll SlownessStatus, or call StopSlownessRecording, for the end. It fails while
+ * a recording runs.
+ */
+export function StartSlownessRecording(pluginID: string): $CancellablePromise<capture$0.Status> {
+    return $Call.ByID(919233183, pluginID).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * StopSlownessRecording ends the window now and returns the capture's status once the capture
+ * is stored. A window that runs to its end stores itself: StopSlownessRecording is for the person
+ * who is done sooner. It fails when no recording runs.
+ */
+export function StopSlownessRecording(): $CancellablePromise<capture$0.Status> {
+    return $Call.ByID(4190380575).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * TakeSlownessRetro is the first step of Report slowness ("it was slow just now"): it takes a
+ * flight-recorder snapshot of about the last 10 s and a goroutine profile of the host, at once,
+ * and returns what it holds. It replaces the capture made before it. It fails while a recording
+ * runs.
+ */
+export function TakeSlownessRetro(): $CancellablePromise<capture$0.Status> {
+    return $Call.ByID(3811178577).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 // Private type creation functions
 const $$createType0 = $models.LevelState.createFrom;
+const $$createType1 = capture$0.Status.createFrom;

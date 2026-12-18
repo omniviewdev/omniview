@@ -327,3 +327,54 @@ func TestNilMonitor(t *testing.T) {
 	}
 	m.Close()
 }
+
+func TestSnapshotNowHasItsOwnCaps(t *testing.T) {
+	var nilMon *Monitor
+	if _, err := nilMon.SnapshotNow("x"); !errors.Is(err, flight.ErrNotRunning) {
+		t.Fatalf("nil monitor SnapshotNow = %v, want ErrNotRunning", err)
+	}
+	h := newHarness(t, Options{FlightDir: t.TempDir(), Getenv: func(string) string { return "" }})
+	if _, err := h.mon.SnapshotNow("report_retro"); !errors.Is(err, flight.ErrNotRunning) {
+		t.Fatalf("SnapshotNow before Arm = %v, want ErrNotRunning", err)
+	}
+	h.mon.SetLevel(privacy.LevelLocal)
+	if err := h.mon.Arm(); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.mon.flight
+	// A stall's snapshot, and the launch's stall cap, do not refuse a person's request.
+	if _, err := rec.Snapshot("stall_go_scheduler"); err != nil {
+		t.Fatal(err)
+	}
+	rec.taken = FlightMaxPerSession
+	path, err := h.mon.SnapshotNow("report_retro")
+	if err != nil || path == "" {
+		t.Fatalf("SnapshotNow after a stall snapshot = %q, %v", path, err)
+	}
+	// Requests are spaced, and a refused one keeps no place.
+	if _, err = h.mon.SnapshotNow("report_record"); !errors.Is(err, ErrOnDemandCap) {
+		t.Fatalf("second SnapshotNow at once = %v, want ErrOnDemandCap", err)
+	}
+	if rec.demandTaken != 1 {
+		t.Fatalf("demandTaken = %d after a refused request, want 1", rec.demandTaken)
+	}
+	rec.mu.Lock()
+	rec.demandLast = time.Now().Add(-FlightOnDemandMinInterval)
+	rec.demandTaken = FlightOnDemandMaxPerSession
+	rec.mu.Unlock()
+	if _, err = h.mon.SnapshotNow("report_record"); !errors.Is(err, ErrOnDemandCap) {
+		t.Fatalf("SnapshotNow past the cap = %v, want ErrOnDemandCap", err)
+	}
+}
+
+func TestSnapshotNowObeysTheKillSwitch(t *testing.T) {
+	h := newHarness(t, Options{FlightDir: t.TempDir(), Getenv: func(k string) string {
+		if k == EnvFlightRecorder {
+			return "off"
+		}
+		return ""
+	}})
+	if _, err := h.mon.SnapshotNow("report_retro"); !errors.Is(err, ErrFlightOff) {
+		t.Fatalf("SnapshotNow = %v, want ErrFlightOff", err)
+	}
+}

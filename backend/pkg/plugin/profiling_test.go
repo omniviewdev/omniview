@@ -270,3 +270,30 @@ func TestPluginProfilingStatusesExcludeInactiveBackends(t *testing.T) {
 	}}
 	require.Empty(t, pm.GetPluginProfilingStatuses())
 }
+
+func TestPluginProfilingURLNamesTheProfilerOrTheReason(t *testing.T) {
+	answer := func(r *lifecyclepb.ProfilingStatusResponse, err error) *plugintypes.InProcessBackend {
+		return profilingTestBackend(func(context.Context) (*lifecyclepb.ProfilingStatusResponse, error) { return r, err })
+	}
+	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
+		"on":      {ID: "on", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Running: true, Url: "http://127.0.0.1:43210/debug/pprof/"}, nil)},
+		"off":     {ID: "off", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{}, nil)},
+		"failed":  {ID: "failed", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Error: "listen failed"}, nil)},
+		"old":     {ID: "old", Phase: lifecycle.PhaseRunning, Backend: answer(nil, status.Error(codes.Unimplemented, "unknown method"))},
+		"stopped": {ID: "stopped", Phase: lifecycle.PhaseStopped, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Running: true, Url: "http://127.0.0.1:1/"}, nil)},
+	}}
+	ctx := context.Background()
+	url, err := pm.PluginProfilingURL(ctx, "on")
+	require.NoError(t, err)
+	require.Equal(t, "http://127.0.0.1:43210/debug/pprof/", url)
+	for id, want := range map[string]string{
+		"off":     "profiler is not running (plugin profiling is off)",
+		"failed":  "profiler is not running: listen failed",
+		"old":     "SDK has no profiling RPC",
+		"stopped": `plugin "stopped" is not running`,
+		"missing": `plugin "missing" is not running`,
+	} {
+		_, err = pm.PluginProfilingURL(ctx, id)
+		require.ErrorContains(t, err, want, id)
+	}
+}

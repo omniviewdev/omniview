@@ -27,6 +27,9 @@ type recorder struct {
 	closed  bool      // closed for good
 	taken   int       // snapshots written or being written
 	last    time.Time // when the last snapshot was taken; zero before the first
+	// demandTaken and demandLast count the snapshots a person asked for, apart from the stalls'.
+	demandTaken int
+	demandLast  time.Time
 }
 
 func (r *recorder) arm() error {
@@ -77,7 +80,9 @@ func (r *recorder) reconcile() error {
 	switch {
 	case want && rec == nil:
 		started, err := flight.Start(r.dir, flight.Config{
-			MinAge: 0, MaxBytes: FlightMaxBytes, MinInterval: FlightMinInterval,
+			// The spacing is kept here, apart for stalls and for requests (capture, snapshotNow); the
+			// runtime recorder's own is as short as it can be.
+			MinAge: 0, MaxBytes: FlightMaxBytes, MinInterval: time.Nanosecond,
 			MaxFiles: 0, MaxTotal: 0, MaxAge: 0, Now: nil,
 		})
 		if err != nil {
@@ -145,4 +150,36 @@ func (r *recorder) release(at, prev time.Time) {
 	if r.last.Equal(at) {
 		r.last = prev
 	}
+}
+
+// snapshotNow writes a snapshot a person asked for, within its own caps.
+func (r *recorder) snapshotNow(reason string) (string, error) {
+	if r.off {
+		return "", ErrFlightOff
+	}
+	now := time.Now()
+	r.mu.Lock()
+	rec := r.rec
+	if rec == nil {
+		r.mu.Unlock()
+		return "", flight.ErrNotRunning
+	}
+	if r.demandTaken >= FlightOnDemandMaxPerSession || (!r.demandLast.IsZero() && now.Sub(r.demandLast) < FlightOnDemandMinInterval) {
+		r.mu.Unlock()
+		return "", ErrOnDemandCap
+	}
+	prev := r.demandLast
+	r.demandTaken++
+	r.demandLast = now
+	r.mu.Unlock()
+	path, err := rec.Snapshot(reason)
+	if path == "" {
+		r.mu.Lock()
+		r.demandTaken--
+		if r.demandLast.Equal(now) {
+			r.demandLast = prev
+		}
+		r.mu.Unlock()
+	}
+	return path, err
 }

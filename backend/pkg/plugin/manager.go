@@ -128,6 +128,9 @@ type Manager interface {
 	GetPluginMeta(id string) (config.PluginMeta, error)
 	ListPluginMetas() []config.PluginMeta
 	GetPluginProfilingStatuses() []PluginProfilingStatus
+	// PluginProfilingURL returns the base URL of one running plugin's profiler, or an error that
+	// says why it has none (the slowness capture fetches the plugin's profiles from it).
+	PluginProfilingURL(ctx context.Context, pluginID string) (string, error)
 	GetPluginProcesses() []PluginProcessInfo
 	DiagnosticsTargets() []telemetry.PluginDiagnosticsTarget
 	// UITelemetry is a running plugin's validated telemetry.ui declaration, for the host's frontend ingest; never a Wails method.
