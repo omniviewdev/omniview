@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path"
+	"path/filepath"
+	"strings"
 
-	"github.com/go-enry/go-enry/v2"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"gopkg.in/yaml.v3"
 
@@ -40,134 +42,145 @@ type GetLanguageInput struct {
 	Contents string `json:"contents"`
 }
 
-// Editor language identifiers returned by DetectLanguage.
+// Editor language identifiers used outside the generated tables.
 const (
-	langABAP       = "abap"
-	langCPP        = "cpp"
-	langClojure    = "clojure"
-	langCSS        = "css"
-	langINI        = "ini"
-	langJava       = "java"
-	langJavaScript = "javascript"
-	langHTML       = "html"
-	langLua        = "lua"
-	langMarkdown   = "markdown"
-	langRuby       = "ruby"
-	langXML        = "xml"
-	langYAML       = "yaml"
-	langPlainText  = "text"
+	langYAML      = "yaml"
+	langJSON      = "json"
+	langXML       = "xml"
+	langObjC      = "objective-c"
+	langPlainText = "text"
 )
 
-//nolint:gochecknoglobals // helper map
-var langMap = map[string]string{
-	"ABAP":              langABAP,
-	"Apex":              "apex",
-	"C":                 langCPP,
-	"Clojure":           langClojure,
-	"C++":               langCPP,
-	"CSS":               langCSS,
-	"Dart":              "dart",
-	"Dockerfile":        "dockerfile",
-	"Elixir":            "elixir",
-	"Erlang":            "erlang",
-	"F#":                "fsharp",
-	"Go":                "go",
-	"GraphQL":           "graphql",
-	"Handlebars":        "handlebars",
-	"INI":               langINI,
-	"Java":              langJava,
-	"Java Properties":   "properties",
-	"JavaScript":        langJavaScript,
-	"Julia":             "julia",
-	"HCL":               "hcl",
-	"HTML":              langHTML,
-	"Kotlin":            "kotlin",
-	"Less":              "less",
-	"Lua":               langLua,
-	"Markdown":          langMarkdown,
-	"MDX":               "mdx",
-	"Nginx":             "nginx",
-	"SQL":               "sql",
-	"Objective-C":       "objective-c",
-	"Python":            "python",
-	"Perl":              "perl",
-	"PHP":               "php",
-	"PowerShell":        "powershell",
-	"Protocol Buffer":   "protobuf",
-	"Ruby":              langRuby,
-	"Rust":              "rust",
-	"Scala":             "scala",
-	"SCSS":              "scss",
-	"Shell":             "shell",
-	"Swift":             "swift",
-	"TypeScript":        "typescript",
-	"Visual Basic .NET": "vb",
-	"Visual Basic 6.0":  "vb",
-	"XML":               langXML,
-	"YAML":              langYAML,
-}
+// binarySniffLen is the number of leading bytes checked for NUL bytes.
+const binarySniffLen = 8000
 
-var aceModeMap = map[string]string{
-	langABAP:       langABAP,
-	"c_cpp":        langCPP,
-	langINI:        langINI,
-	"sh":           "shell",
-	langMarkdown:   langMarkdown,
-	langXML:        langXML,
-	langJava:       langJava,
-	langHTML:       langHTML,
-	langCSS:        langCSS,
-	langJavaScript: langJavaScript,
-	"csharp":       "csharp",
-	langRuby:       langRuby,
-	langLua:        langLua,
-	langClojure:    langClojure,
-	langYAML:       langYAML,
-	"json":         "json",
-	"pascal":       "pascal",
-}
+// xmlDeclLines is the number of leading lines searched for an XML declaration.
+const xmlDeclLines = 2
 
-// DetectLanguage detects the language of a file based on its filename and contents.
+// DetectLanguage detects the editor mode of a file based on its filename and contents.
+//
+// Detection order: exact file name, shebang, extension, XML declaration, then
+// (for files nothing else matched) YAML and JSON parsing of the contents.
+// Contents are only used when a filename is also given.
 func (c *Client) DetectLanguage(params GetLanguageInput) string {
-	var lang string
-	switch {
-	case params.Filename != "" && params.Contents != "":
-		lang = enry.GetLanguage(params.Filename, []byte(params.Contents))
-		c.logger().Debugw(context.Background(), "language detected from filename and contents", "language", lang)
-	case params.Filename != "":
-		lang, _ = enry.GetLanguageByExtension(params.Filename)
-		c.logger().Debugw(context.Background(), "language detected from extension", "language", lang)
-	default:
-		lang = langPlainText
+	if params.Filename == "" {
+		return langPlainText
 	}
+
+	lang := detectByName(params.Filename, params.Contents)
+	c.logger().Debugw(context.Background(), "language detected", "language", lang)
 
 	// try some others
 	if lang == "" && c.attemptYamlDetection([]byte(params.Contents)) {
-		lang = "YAML"
+		lang = langYAML
 	}
 
 	if lang == "" && c.attemptJSONDetection([]byte(params.Contents)) {
-		lang = "JSON"
+		lang = langJSON
 	}
 
 	if lang == "" {
 		lang = langPlainText
 	}
+	return lang
+}
 
-	info, err := enry.GetLanguageInfo(lang)
-	if err != nil {
-		return langPlainText
+// detectByName returns the editor mode for a file, or "" when it is unknown.
+func detectByName(filename, contents string) string {
+	if isBinary(contents) {
+		return ""
 	}
-	var ok bool
-	lang, ok = langMap[info.Name]
-	if ok {
-		return lang
+
+	base := filepath.Base(filename)
+	if mode, ok := modeByFilename(base); ok {
+		return mode
 	}
-	lang, ok = aceModeMap[info.AceMode]
-	if ok {
-		return lang
+
+	hasContents := contents != ""
+	if hasContents {
+		if mode, ok := modeByInterpreter(shebangInterpreter(contents)); ok {
+			return mode
+		}
 	}
-	return langPlainText
+
+	lower := strings.ToLower(base)
+	for i := 0; i < len(lower); i++ {
+		if lower[i] != '.' {
+			continue
+		}
+		ext := lower[i:]
+		mode, ok := modeByExtension(ext)
+		if !ok {
+			continue
+		}
+		if hasContents && (ext == ".h" || ext == ".m") && hasObjCMarkers(contents) {
+			return langObjC
+		}
+		return mode
+	}
+
+	if hasContents && strings.Contains(firstLines(contents, xmlDeclLines), "xml version=") {
+		return langXML
+	}
+	return ""
+}
+
+func isBinary(contents string) bool {
+	return strings.IndexByte(contents[:min(len(contents), binarySniffLen)], 0) >= 0
+}
+
+func firstLines(s string, n int) string {
+	end := -1
+	for ; n > 0; n-- {
+		i := strings.IndexByte(s[end+1:], '\n')
+		if i < 0 {
+			return s
+		}
+		end += i + 1
+	}
+	return s[:end]
+}
+
+// shebangInterpreter returns the interpreter named in a leading "#!" line, or "".
+func shebangInterpreter(contents string) string {
+	line, _, _ := strings.Cut(contents, "\n")
+	rest, ok := strings.CutPrefix(line, "#!")
+	if !ok {
+		return ""
+	}
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return ""
+	}
+	name := path.Base(fields[0])
+	if name == "env" {
+		fields = fields[1:]
+		for len(fields) > 1 && (strings.HasPrefix(fields[0], "-") || strings.Contains(fields[0], "=")) {
+			fields = fields[1:]
+		}
+		if len(fields) == 0 {
+			return ""
+		}
+		name = path.Base(fields[0])
+	}
+	// python3.11 -> python3
+	if i := strings.IndexByte(name, '.'); i > 0 {
+		name = name[:i]
+	}
+	return name
+}
+
+// hasObjCMarkers reports whether contents look like Objective-C rather than C, C++ or MATLAB.
+func hasObjCMarkers(contents string) bool {
+	for line := range strings.Lines(contents) {
+		line = strings.TrimSpace(line)
+		for _, marker := range [...]string{"@interface", "@implementation", "@protocol", "@class", "@end", "#import"} {
+			if strings.HasPrefix(line, marker) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *Client) attemptYamlDetection(contents []byte) bool {
