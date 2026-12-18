@@ -190,6 +190,12 @@ type frontendRecord struct {
 //   - Undeclared attribute keys are dropped; a declared key with a value of the wrong type or an
 //     undeclared enum value rejects the record. A record carrying omniview.plugin.id must be named
 //     plugin.<that id>.*.
+//   - A record named plugin.<id>.<name> is checked against the telemetry.ui declarations of the
+//     loaded plugin <id>, not the registry (frontend_plugin.go): the plugin must be running and
+//     declare <name> as that kind, every attribute must be a declared one with a matching value,
+//     omniview.plugin.id must be <id>, and a histogram must use the declared or default bounds.
+//     Anything else is refused and counted. Such records stay in the local store; the upload
+//     policy drops names the registry does not declare.
 //   - local fields must be declared attributes of data class local. They reach the local store
 //     only: the hub's upload policy drops every local-class key.
 //   - The resource is the host's (service.name omniview.frontend); nothing in the envelope sets it.
@@ -243,13 +249,17 @@ func (b *TelemetryBinding) IngestFrontend(payload string) error {
 	in := frontendBatch{
 		policy:   policy,
 		pageName: pageName,
-		res:      b.frontendResource(),
-		now:      time.Now(),
-		launch:   b.svc.startupJoin().Origin(),
-		rejects:  map[string]int{},
-		spans:    nil,
-		logs:     nil,
-		metrics:  nil,
+
+		pluginDecls: b.plugins.lookup,
+		pluginSeen:  nil,
+
+		res:     b.frontendResource(),
+		now:     time.Now(),
+		launch:  b.svc.startupJoin().Origin(),
+		rejects: map[string]int{},
+		spans:   nil,
+		logs:    nil,
+		metrics: nil,
 
 		pageStartup: nil,
 	}
@@ -292,8 +302,12 @@ type frontendBatch struct {
 	policy *registry.Policy
 	// pageName says whether the page may record a declared metric or event name.
 	pageName func(sig registry.Signal, name string) bool
-	res      *resource.Resource
-	now      time.Time
+	// pluginDecls says what a loaded plugin declares; pluginSeen memoizes it for the batch, so a
+	// plugin that unloads mid-batch is judged once.
+	pluginDecls func(id string) *pluginDecls
+	pluginSeen  map[string]*pluginDecls
+	res         *resource.Resource
+	now         time.Time
 	// launch is the startup join's origin, which bounds the page's startup record; zero when no
 	// join runs or it has no origin yet.
 	launch  time.Time
@@ -357,8 +371,14 @@ func frontendScopeProto() *commonpb.InstrumentationScope {
 
 // span validates a span record and keeps it as a read-only span for the hub.
 func (in *frontendBatch) span(r *frontendRecord) string {
-	decl, ok := in.policy.Span(r.Name)
-	if !ok || !fromFrontend(decl.Sources) {
+	var target *pluginTarget
+	if strings.HasPrefix(r.Name, pluginNamePrefix) {
+		t, ok := in.pluginRecordTarget(registry.SignalSpan, r.Name)
+		if !ok {
+			return rejectUndeclared
+		}
+		target = &t
+	} else if decl, ok := in.policy.Span(r.Name); !ok || !fromFrontend(decl.Sources) {
 		return rejectUndeclared
 	}
 	tid, err := trace.TraceIDFromHex(r.TraceID)
@@ -391,7 +411,7 @@ func (in *frontendBatch) span(r *frontendRecord) string {
 	default:
 		return rejectRecord
 	}
-	attrs, reason := in.attributes(registry.SignalSpan, r)
+	attrs, reason := in.attributes(registry.SignalSpan, r, target)
 	if reason != "" {
 		return reason
 	}
@@ -412,9 +432,20 @@ func (in *frontendBatch) span(r *frontendRecord) string {
 
 // event validates an event record and keeps it as a log record for the store.
 func (in *frontendBatch) event(r *frontendRecord) string {
-	decl, ok := in.policy.Registry().Events[r.Name]
-	if !ok || !in.pageName(registry.SignalEvent, r.Name) {
-		return rejectUndeclared
+	var target *pluginTarget
+	level := ""
+	if strings.HasPrefix(r.Name, pluginNamePrefix) {
+		t, found := in.pluginRecordTarget(registry.SignalEvent, r.Name)
+		if !found {
+			return rejectUndeclared
+		}
+		target = &t
+	} else {
+		decl, found := in.policy.Registry().Events[r.Name]
+		if !found || !in.pageName(registry.SignalEvent, r.Name) {
+			return rejectUndeclared
+		}
+		level = decl.Level
 	}
 	at, _, ok := in.window(r.AtMs, r.AtMs)
 	if !ok {
@@ -429,14 +460,14 @@ func (in *frontendBatch) event(r *frontendRecord) string {
 		}
 		lr.TraceId, lr.SpanId = tid[:], sid[:]
 	}
-	attrs, reason := in.attributes(registry.SignalEvent, r)
+	attrs, reason := in.attributes(registry.SignalEvent, r, target)
 	if reason != "" {
 		return reason
 	}
 	lr.TimeUnixNano = uint64(at.UnixNano())
 	lr.ObservedTimeUnixNano = uint64(in.now.UnixNano())
 	lr.EventName = r.Name
-	lr.SeverityNumber, lr.SeverityText = severity(decl.Level)
+	lr.SeverityNumber, lr.SeverityText = severity(level)
 	lr.Attributes = store.AttributesToOTLP(attrs)
 	in.logs = append(in.logs, lr)
 	return ""
@@ -444,11 +475,24 @@ func (in *frontendBatch) event(r *frontendRecord) string {
 
 // metric validates a pre-aggregated metric point and keeps it as an OTLP delta metric.
 func (in *frontendBatch) metric(r *frontendRecord) string {
-	decl, ok := in.policy.Registry().Metrics[r.Name]
-	if !ok || !in.pageName(registry.SignalMetric, r.Name) {
-		return rejectUndeclared
+	var target *pluginTarget
+	var instrument, unit string
+	var buckets []float64
+	if strings.HasPrefix(r.Name, pluginNamePrefix) {
+		t, found := in.pluginRecordTarget(registry.SignalMetric, r.Name)
+		if !found {
+			return rejectUndeclared
+		}
+		target = &t
+		instrument, unit, buckets = t.metric.instrument, t.metric.unit, t.metric.bounds
+	} else {
+		decl, found := in.policy.Registry().Metrics[r.Name]
+		if !found || !in.pageName(registry.SignalMetric, r.Name) {
+			return rejectUndeclared
+		}
+		instrument, unit, buckets = decl.Instrument, decl.Unit, decl.Buckets
 	}
-	if r.Instrument != decl.Instrument || len(r.Local) > 0 {
+	if r.Instrument != instrument || len(r.Local) > 0 {
 		return rejectMetricShape
 	}
 	start, end, ok := in.window(r.StartMs, r.EndMs)
@@ -459,15 +503,15 @@ func (in *frontendBatch) metric(r *frontendRecord) string {
 	if !ok || math.IsNaN(r.Sum) || math.IsInf(r.Sum, 0) {
 		return rejectMetricShape
 	}
-	attrs, reason := in.attributes(registry.SignalMetric, r)
+	attrs, reason := in.attributes(registry.SignalMetric, r, target)
 	if reason != "" {
 		return reason
 	}
 	m := new(metricspb.Metric)
-	m.Name, m.Unit = r.Name, decl.Unit
+	m.Name, m.Unit = r.Name, unit
 	startNs, endNs := uint64(start.UnixNano()), uint64(end.UnixNano())
 	pointAttrs := store.AttributesToOTLP(attrs)
-	switch decl.Instrument {
+	switch instrument {
 	case registry.InstrumentCounter:
 		if r.Sum < 0 {
 			return rejectMetricShape
@@ -484,7 +528,7 @@ func (in *frontendBatch) metric(r *frontendRecord) string {
 			IsMonotonic:            true,
 		}}
 	case registry.InstrumentHistogram:
-		dp, valid := histogramPoint(r, decl, count)
+		dp, valid := histogramPoint(r, buckets, count)
 		if !valid {
 			return rejectMetricShape
 		}
@@ -501,14 +545,14 @@ func (in *frontendBatch) metric(r *frontendRecord) string {
 	return ""
 }
 
-// histogramPoint checks a histogram's bounds against the registry's buckets and its counts
-// against each other.
-func histogramPoint(r *frontendRecord, decl *registry.Metric, count uint64) (*metricspb.HistogramDataPoint, bool) {
-	if len(decl.Buckets) == 0 || len(r.Bounds) != len(decl.Buckets) || len(r.Buckets) != len(r.Bounds)+1 {
+// histogramPoint checks a histogram's bounds against the declared buckets (the registry's, or a
+// plugin's declared or default bounds) and its counts against each other.
+func histogramPoint(r *frontendRecord, declared []float64, count uint64) (*metricspb.HistogramDataPoint, bool) {
+	if len(declared) == 0 || len(r.Bounds) != len(declared) || len(r.Buckets) != len(r.Bounds)+1 {
 		return nil, false
 	}
 	for i, b := range r.Bounds {
-		if b != decl.Buckets[i] {
+		if b != declared[i] {
 			return nil, false
 		}
 	}
@@ -534,7 +578,7 @@ func histogramPoint(r *frontendRecord, decl *registry.Metric, count uint64) (*me
 		Count:          count,
 		Sum:            &sum,
 		BucketCounts:   counts,
-		ExplicitBounds: append([]float64(nil), decl.Buckets...),
+		ExplicitBounds: append([]float64(nil), declared...),
 	}
 	if r.Min != nil && finite(*r.Min) {
 		v := *r.Min
@@ -566,8 +610,12 @@ func (in *frontendBatch) window(startMs, endMs float64) (time.Time, time.Time, b
 
 // attributes validates a record's attrs and local fields against the registry declaration of
 // name. Undeclared keys are dropped; a wrong type, an undeclared enum value or a plugin id that
-// does not match the name rejects the record.
-func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord) ([]attribute.KeyValue, string) {
+// does not match the name rejects the record. A plugin's record (target set) is checked against
+// the plugin's own declaration instead.
+func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord, target *pluginTarget) ([]attribute.KeyValue, string) {
+	if target != nil {
+		return in.pluginAttributes(*target, r)
+	}
 	if reason := pluginCheck(r); reason != "" {
 		return nil, reason
 	}
@@ -599,8 +647,8 @@ func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord) ([]a
 	return out, ""
 }
 
-// pluginCheck refuses a record whose omniview.plugin.id does not name it: a record carrying the
-// key must be named plugin.<id>.*.
+// pluginCheck refuses a host-declared record that carries omniview.plugin.id unless it is named
+// plugin.<id>.*; a plugin's own records are checked by pluginAttributes.
 func pluginCheck(r *frontendRecord) string {
 	v, ok := r.Attrs[pluginIDKey]
 	if !ok {
@@ -678,14 +726,14 @@ func fromFrontend(sources []string) bool {
 
 // The registry declares no sources for metrics and events, so the host names the ones the page
 // may record: its own namespaces (the page's UI, its binding calls and its own telemetry
-// pipeline) and a plugin's plugin.<id>.* names, which pluginCheck ties to the plugin. Every
-// other declared name belongs to the host, and a page record under it is refused, so a page
-// cannot write a host operation's metric or event.
+// pipeline). A plugin's plugin.<id>.* names are not declared by the registry; its manifest
+// declares them (frontend_plugin.go). Every other declared name belongs to the host, and a page
+// record under it is refused, so a page cannot write a host operation's metric or event.
 //
 //nolint:gochecknoglobals // fixed name prefixes
 var (
-	frontendMetricPrefixes = []string{"omniview.ui.", "omniview.binding.", "omniview.telemetry.page.", "plugin."}
-	frontendEventPrefixes  = []string{"ui.", "plugin."}
+	frontendMetricPrefixes = []string{"omniview.ui.", "omniview.binding.", "omniview.telemetry.page."}
+	frontendEventPrefixes  = []string{"ui."}
 	// frontendMetricNames are the page's own pipeline metrics outside those prefixes.
 	frontendMetricNames = map[string]bool{
 		"omniview.telemetry.dropped":          true,
