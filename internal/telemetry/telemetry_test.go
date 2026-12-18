@@ -488,7 +488,7 @@ func TestMetricsShipToOTLPCollector(t *testing.T) {
 
 	ctx := context.Background()
 	cfg := Config{UserLevel: privacy.LevelAll, Metrics: true, OTLPEndpoint: server.URL + "/otlp"}.
-		WithSettings(map[string]any{"client_id": "site-1"})
+		WithSettings(map[string]any{"deployment_tag": "site-1"})
 	svc := New(cfg, "test", "commit", "date", false, t.TempDir())
 	diagnosticsService, err := diagnostics.New(diagnostics.Options{Directory: t.TempDir()})
 	require.NoError(t, err)

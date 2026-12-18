@@ -97,79 +97,31 @@ func DefaultConfig(isDev bool) Config {
 }
 
 // WithSettings returns a copy of c with the values of the "telemetry" settings
-// category overlaid. Keys that are missing or have the wrong type are ignored.
+// category overlaid (plan 01 §2.3). Keys that are missing or have the wrong type
+// are ignored, and so is a level or header the settings would not accept. The
+// consent level decides which signals may leave the machine; the per-signal
+// fields keep their defaults.
 func (c Config) WithSettings(vals map[string]any) Config {
-	if v, ok := vals["client_id"].(string); ok {
+	if v, ok := vals["level"].(string); ok {
+		if level, err := privacy.ParseLevel(v); err == nil {
+			c.UserLevel = level
+		}
+	}
+	if v, ok := vals["deployment_tag"].(string); ok {
 		c.ClientID = v
-	}
-	if v, ok := vals["enabled"].(bool); ok {
-		c.UserLevel = levelFromEnabled(v)
-	}
-	if v, ok := vals["traces"].(bool); ok {
-		c.Traces = v
-	}
-	if v, ok := vals["metrics"].(bool); ok {
-		c.Metrics = v
-	}
-	if v, ok := vals["logs_ship"].(bool); ok {
-		c.LogsShip = v
-	}
-	if v, ok := vals["logs_ship_level"].(string); ok {
-		c.LogsShipLevel = v
 	}
 	if v, ok := vals["profiling"].(bool); ok {
 		c.Profiling = v
 	}
-	if v, ok := vals["endpoint_otlp"].(string); ok {
+	if v, ok := vals["endpoint"].(string); ok {
 		c.OTLPEndpoint = v
 	}
-	if v, ok := vals["logs_format"].(string); ok {
-		c.LogFormat = v
-	}
-	if v, ok := vals["endpoint_otlp_logs"].(string); ok {
-		c.OTLPLogEndpoint = v
-	}
-	if v, ok := vals["otlp_logs_auth_header"].(string); ok {
-		c.OTLPLogAuthHeader = v
-	}
-	if v, ok := vals["otlp_logs_auth_value"].(string); ok {
-		c.OTLPLogAuthValue = v
-	}
-	if v, ok := vals["otlp_logs_tenant_id"].(string); ok {
-		c.OTLPLogTenantID = v
-	}
-	if v, ok := vals["endpoint_loki"].(string); ok {
-		c.LokiEndpoint = v
-	}
-	if v, ok := vals["loki_tenant_id"].(string); ok {
-		c.LokiTenantID = v
-	}
-	if v, ok := vals["loki_auth_header"].(string); ok {
-		c.LokiAuthHeader = v
-	}
-	if v, ok := vals["loki_auth_value"].(string); ok {
-		c.LokiAuthValue = v
-	}
-	if v, ok := vals["endpoint_pyroscope"].(string); ok {
-		c.PyroscopeEndpoint = v
-	}
-	if v, ok := vals["auth_header"].(string); ok {
-		c.AuthHeader = v
-	}
-	if v, ok := vals["auth_value"].(string); ok {
-		c.AuthValue = v
+	if v, ok := vals["endpoint_header"].(string); ok {
+		if name, value, err := ParseEndpointHeader(v); err == nil {
+			c.AuthHeader, c.AuthValue = name, value
+		}
 	}
 	return c
-}
-
-// levelFromEnabled maps the old master switch to a consent level until the
-// settings carry a level (plan 01 §2.3): on keeps the user's exporters at all,
-// off records locally and uploads nothing.
-func levelFromEnabled(enabled bool) privacy.Level {
-	if enabled {
-		return privacy.LevelAll
-	}
-	return privacy.LevelLocal
 }
 
 // Level resolves the effective consent level.

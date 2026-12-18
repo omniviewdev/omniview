@@ -513,7 +513,8 @@ func main() {
 	}
 	coreDefinitions := coresettings.Definitions(version.IsDevelopment(), unavailableCategories...)
 	settingsStore, err := settingsstore.Open(stateDir.RootDir().ResolvePath("settings.db"),
-		settingsstore.WithCredentialSettings(coreDefinitions))
+		settingsstore.WithCredentialSettings(coreDefinitions),
+		settingsstore.WithRetiredCredentials(coresettings.RetiredCredentials()))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: failed to open settings store: %v\n", err)
 	}
@@ -539,6 +540,7 @@ func main() {
 			coresettings.Terminal.ID:        coresettings.MigrateTerminalValues,
 			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
 			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
+			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),

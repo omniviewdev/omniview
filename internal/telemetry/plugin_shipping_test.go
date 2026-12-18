@@ -38,7 +38,7 @@ func TestPluginLogsReachOTLPCollector(t *testing.T) {
 	defer server.Close()
 	ctx := context.Background()
 	cfg := Config{UserLevel: privacy.LevelAll, LogsShip: true, LogsShipLevel: "warn", OTLPEndpoint: server.URL + "/otlp"}.
-		WithSettings(map[string]any{"client_id": "work-laptop"})
+		WithSettings(map[string]any{"deployment_tag": "work-laptop"})
 	svc := New(cfg, "test", "commit", "date", false, t.TempDir())
 	require.NoError(t, svc.Init(ctx))
 	defer func() { _ = svc.Shutdown(ctx) }()
