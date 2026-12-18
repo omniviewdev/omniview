@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -371,4 +372,244 @@ func TestDiscardRecordsNothingMore(t *testing.T) {
 	}
 	var none *Join
 	none.Discard()
+}
+
+func TestJoinNotesBecomeEventsOfTheStartupSpan(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	h := newHarness(t, Options{Origin: origin, Expect: []Phase{RuntimeReady, UIInteractive}})
+	h.join.Note("js.main.start", origin.Add(300*time.Millisecond))
+	// Only the first of a name counts, and a note with no name is none.
+	h.join.Note("js.main.start", origin.Add(400*time.Millisecond))
+	h.join.Note("", origin)
+	h.join.Note("js.first.commit", origin.Add(500*time.Millisecond))
+	h.join.Observe(RuntimeReady, origin.Add(50*time.Millisecond))
+	h.join.Observe(UIInteractive, origin.Add(700*time.Millisecond))
+	h.join.Note("late", origin.Add(time.Second)) // the join has finished
+
+	var root tracetest.SpanStub
+	for _, s := range h.spans.GetSpans() {
+		if s.Name == telemetrykeys.SpanAppStartup {
+			root = s
+		}
+	}
+	got := map[string]time.Time{}
+	for _, e := range root.Events {
+		got[e.Name] = e.Time
+	}
+	want := map[string]time.Time{
+		"js.main.start":   origin.Add(300 * time.Millisecond),
+		"js.first.commit": origin.Add(500 * time.Millisecond),
+	}
+	if len(got) != len(want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	for name, at := range want {
+		if !got[name].Equal(at) {
+			t.Fatalf("event %s at %v, want %v", name, got[name], at)
+		}
+	}
+}
+
+func TestJoinNotesAreBounded(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	h := newHarness(t, Options{Origin: origin, Expect: []Phase{RuntimeReady}})
+	for i := range maxNotes + 4 {
+		h.join.Note(string(rune('a'+i)), origin.Add(time.Duration(i)*time.Millisecond))
+	}
+	h.join.Observe(RuntimeReady, origin.Add(time.Second))
+	var root *tracetest.SpanStub
+	for _, s := range h.spans.GetSpans() {
+		if s.Name == telemetrykeys.SpanAppStartup {
+			root = &s
+		}
+	}
+	if root == nil {
+		t.Fatal("no app.startup span")
+	}
+	if len(root.Events) != maxNotes {
+		t.Fatalf("%d events, want %d", len(root.Events), maxNotes)
+	}
+}
+
+// doneChecker fails the test when a startup span ends after the join's Done or a Reaching
+// channel has closed. It holds the channels it watches, taken before the join finishes, so it
+// checks the very channels a waiter got.
+type doneChecker struct {
+	t        *testing.T
+	mu       sync.Mutex
+	done     <-chan struct{}
+	reaching <-chan struct{}
+	ended    int
+}
+
+func (c *doneChecker) watch(j *Join, p Phase) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.done, c.reaching = j.Done(), j.Reaching(p)
+}
+
+func (c *doneChecker) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ended
+}
+
+func (c *doneChecker) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
+
+func (c *doneChecker) OnEnd(s sdktrace.ReadOnlySpan) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ended++
+	for what, ch := range map[string]<-chan struct{}{"Done": c.done, "Reaching": c.reaching} {
+		select {
+		case <-ch:
+			c.t.Errorf("span %s ended after %s closed", s.Name(), what)
+		default:
+		}
+	}
+}
+
+func (c *doneChecker) Shutdown(context.Context) error   { return nil }
+func (c *doneChecker) ForceFlush(context.Context) error { return nil }
+
+func TestJoinEndsTheTraceBeforeSignallingDone(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	for _, viaDeadline := range []bool{false, true} {
+		checker := &doneChecker{t: t}
+		o := Options{
+			Origin: origin,
+			Kind:   telemetrykeys.StartupKindNormal,
+			Tracer: sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(checker)),
+			Expect: []Phase{RuntimeReady, UIInteractive},
+		}
+		if viaDeadline {
+			o.Deadline = 200 * time.Millisecond
+		}
+		join, err := New(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// plugins_ready is not expected, so its channel closes only when the join finishes.
+		checker.watch(join, PluginsReady)
+		join.Observe(RuntimeReady, origin.Add(time.Second))
+		if !viaDeadline {
+			join.Observe(UIInteractive, origin.Add(2*time.Second))
+		}
+		select {
+		case <-join.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatal("the join did not finish")
+		}
+		// The root and one span per phase reached, all ended before Done closed.
+		want := 3
+		if viaDeadline {
+			want = 2
+		}
+		if got := checker.count(); got != want {
+			t.Fatalf("deadline=%v: %d spans ended before Done, want %d", viaDeadline, got, want)
+		}
+		join.Close()
+	}
+}
+
+func TestOrigin(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	h := newHarness(t, Options{Origin: origin})
+	if got := h.join.Origin(); !got.Equal(origin) {
+		t.Fatalf("Origin = %v, want %v", got, origin)
+	}
+	fallback := newHarness(t, Options{})
+	if got := fallback.join.Origin(); !got.IsZero() {
+		t.Fatalf("Origin before runtime_ready = %v, want zero", got)
+	}
+	ready := origin.Add(time.Second)
+	fallback.join.Observe(RuntimeReady, ready)
+	if got := fallback.join.Origin(); !got.Equal(ready) {
+		t.Fatalf("Origin without a process start = %v, want the runtime_ready mark %v", got, ready)
+	}
+	var nilJoin *Join
+	if !nilJoin.Origin().IsZero() {
+		t.Fatal("a nil join has an origin")
+	}
+}
+
+func TestReachingClosesWhenThePhaseArrives(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	h := newHarness(t, Options{Origin: origin})
+	ui := h.join.Reaching(UIInteractive)
+	plugins := h.join.Reaching(PluginsReady)
+	h.join.Observe(WindowShown, origin.Add(time.Second))
+	select {
+	case <-ui:
+		t.Fatal("closed before ui_interactive")
+	default:
+	}
+	h.join.Observe(UIInteractive, origin.Add(2*time.Second))
+	select {
+	case <-ui:
+	default:
+		t.Fatal("not closed at ui_interactive")
+	}
+	select {
+	case <-plugins:
+		t.Fatal("another phase's channel closed")
+	default:
+	}
+	// A phase already reached reads closed at once.
+	select {
+	case <-h.join.Reaching(UIInteractive):
+	default:
+		t.Fatal("a reached phase's channel is open")
+	}
+}
+
+func TestReachingClosesWhenTheJoinFinishesWithoutThePhase(t *testing.T) {
+	h := newHarness(t, Options{Origin: time.Unix(1000, 0), Deadline: time.Millisecond, Expect: []Phase{RuntimeReady, UIInteractive}})
+	select {
+	case <-h.join.Reaching(UIInteractive):
+	case <-time.After(5 * time.Second):
+		t.Fatal("not closed at the deadline")
+	}
+	select {
+	case <-h.join.Reaching(PluginsReady):
+	default:
+		t.Fatal("a finished join's channel is open")
+	}
+
+	var nilJoin *Join
+	select {
+	case <-nilJoin.Reaching(UIInteractive):
+	default:
+		t.Fatal("a nil join's channel is open")
+	}
+	nilJoin.Note("js.main.start", time.Now())
+}
+
+// Reaching follows Done for a phase that never arrives: a discarded join closes it, a join
+// closed at shutdown does not.
+func TestReachingFollowsDoneWithoutThePhase(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	discarded := newHarness(t, Options{Origin: origin, Deadline: time.Hour})
+	before := discarded.join.Reaching(UIInteractive)
+	discarded.join.Discard()
+	for _, ch := range []<-chan struct{}{before, discarded.join.Reaching(UIInteractive), discarded.join.Reaching(PluginsReady)} {
+		select {
+		case <-ch:
+		default:
+			t.Fatal("a discarded join's channel is open")
+		}
+	}
+
+	closed := newHarness(t, Options{Origin: origin, Deadline: 10 * time.Millisecond})
+	early := closed.join.Reaching(UIInteractive)
+	closed.join.Close()
+	late := closed.join.Reaching(PluginsReady)
+	time.Sleep(40 * time.Millisecond)
+	for _, ch := range []<-chan struct{}{early, late} {
+		select {
+		case <-ch:
+			t.Fatal("Close closed a Reaching channel")
+		default:
+		}
+	}
 }

@@ -15,7 +15,8 @@ import (
 // StartStartup starts timing this launch's startup phases (plans/06 section 2.3) on the
 // service's providers, and gives it the runtime_ready mark that main took. Call it after
 // Init. The launch kind comes from the version the last launch recorded in the hub directory;
-// with no hub directory every launch counts as normal. Like the stall detectors, it runs only
+// with no hub directory every launch counts as normal. The page's app.startup record reaches
+// the join through IngestFrontend (frontend_startup.go). Like the stall detectors, it runs only
 // at consent level local and above: at off it records nothing and writes no launch record,
 // and a level that drops to off before startup finishes discards the join. It returns nil
 // then, or if the join cannot start, and every caller tolerates that.
@@ -58,5 +59,15 @@ func (s *Service) StartStartup(expect ...startup.Phase) *startup.Join {
 	if at, ok := perf.First(perf.MainEntry); ok {
 		join.Observe(startup.RuntimeReady, at)
 	}
+	s.mu.Lock()
+	s.startup = join
+	s.mu.Unlock()
 	return join
+}
+
+// startupJoin is the join StartStartup started, or nil.
+func (s *Service) startupJoin() *startup.Join {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.startup
 }

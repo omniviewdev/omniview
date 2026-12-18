@@ -1023,20 +1023,41 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
 
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
 function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, plugins, connections }: EmptyInputs): ReactNode {
+  // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
   if (entries.length === 0) {
     if (inventory === 'failed') {
-      return <PlaceholderPage title="Plugins" state={{ kind: 'failed', message: 'The list of installed plugins could not be read.', retry: onRetryInventory }} />;
+      return (
+        <>
+          <PlaceholderPage title="Plugins" state={{ kind: 'failed', message: 'The list of installed plugins could not be read.', retry: onRetryInventory }} />
+          <Settled />
+        </>
+      );
     }
 
-    return <PlaceholderPage title="Plugins" state={inventory === 'loading' ? { kind: 'loading' } : { kind: 'ready' }} empty={inventory === 'ready'} />;
+    return (
+      <>
+        <PlaceholderPage title="Plugins" state={inventory === 'loading' ? { kind: 'loading' } : { kind: 'ready' }} empty={inventory === 'ready'} />
+        {inventory === 'ready' && <Settled />}
+      </>
+    );
   }
 
   const loading = entries.find((entry) => entry.phase === 'loading');
   if (coming) {
-    return <PlaceholderPage title={loading?.name ?? 'Plugins'} state={{ kind: 'loading' }} />;
+    // A fragment as every other state is, so that the page in it keeps its place in the tree between them.
+    return (
+      <>
+        <PlaceholderPage title={loading?.name ?? 'Plugins'} state={{ kind: 'loading' }} />
+      </>
+    );
   }
 
-  return <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} />;
+  return (
+    <>
+      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} />
+      <Settled />
+    </>
+  );
 }
 
 type ListProps = {

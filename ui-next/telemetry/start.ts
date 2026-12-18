@@ -5,9 +5,14 @@
 import { TelemetryClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { bootUiTelemetry, type BootedTelemetry } from './boot';
+import { pageStartup } from './startup';
 
 export const windowTelemetry: BootedTelemetry = bootUiTelemetry({
   ingest: async (payload) => TelemetryClient.IngestFrontend(payload),
+  // The startup marks follow the level the host gives (startup.ts): held until then, dropped at `off`.
+  onLevel: (level) => {
+    pageStartup?.setLevel(level);
+  },
   levels: {
     read: async () => TelemetryClient.Level(),
     subscribe: (listener) => Events.On('telemetry/level', ({ data }) => {
@@ -20,6 +25,10 @@ export const windowTelemetry: BootedTelemetry = bootUiTelemetry({
     }),
     pong: async (seq, pageVisible) => TelemetryClient.Pong(seq, pageVisible),
   },
+});
+
+pageStartup?.connect((record) => {
+  windowTelemetry.telemetry.startup(record);
 });
 
 import.meta.hot?.dispose(async () => windowTelemetry.dispose());

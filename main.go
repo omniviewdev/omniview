@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -657,20 +658,30 @@ func main() {
 		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
 	}
 	bindingTraceHub.Store(telemetrySvc.Hub())
-	// Time this launch's startup phases from OS process creation. The page does not report ui_interactive yet, so the join
-	// waits only for the phases the host sees (plans/06 section 2.3). A nil join does nothing.
-	startupJoin := telemetrySvc.StartStartup(startup.RuntimeReady, startup.WindowShown, startup.PluginsReady)
+	// Time this launch's startup phases from OS process creation (plans/06 section 2.3). ui-next's page reports
+	// ui_interactive through IngestFrontend; the shell in ui/ reports none, so its build waits only for the phases the host
+	// sees (startupPhases). A nil join does nothing.
+	expectedPhases := startupPhases()
+	startupJoin := telemetrySvc.StartStartup(expectedPhases...)
 	// Stall detection runs while the level is local or above and a window is on screen: none is until the main window is
-	// first shown, except in the server build, which has no native window. The flight recorder is armed once startup has
-	// finished (not when the join is closed at shutdown), so it records none of the launch's own work; the plan arms it at
-	// ui_interactive, which the page does not report yet (plans/06 section 2.4). A nil monitor does nothing.
+	// first shown, except in the server build, which has no native window. The flight recorder is armed at ui_interactive,
+	// so it records none of the launch's own work; in a build whose page does not report it, the channel closes once
+	// startup has finished (not when the join is closed at shutdown) (plans/06 section 2.4). A nil monitor does nothing.
 	stalls := telemetrySvc.StartStalls(serverMode)
 	go func() {
-		<-startupJoin.Done()
+		<-startupJoin.Reaching(startup.UIInteractive)
 		if armErr := stalls.Arm(); armErr != nil && !errors.Is(armErr, stall.ErrFlightOff) {
 			fmt.Fprintf(os.Stderr, "telemetry: %v\n", armErr)
 		}
 	}()
+	// scripts/perf/coldstart.sh reads ui-next's startup from the hub's store, so once the startup trace is out a launch with
+	// OMNIVIEW_STARTUP_EXIT=1 quits, as ReportStartupReady makes the shell in ui/ quit.
+	if startupJoin != nil && slices.Contains(expectedPhases, startup.UIInteractive) {
+		go func() {
+			<-startupJoin.Done()
+			diagnostics.QuitIfStartupExit()
+		}()
+	}
 	// The diagnostics endpoint serves the hub's status and local store (plan 02 §2.9).
 	diagnosticsHTTP.SetTelemetry(appdiagnostics.HubSource(telemetrySvc.Hub))
 	zapLogger := telemetrySvc.ZapLogger()

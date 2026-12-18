@@ -1,7 +1,7 @@
 // One call from ui-next/main.tsx wires the page's telemetry: wrapped bindings, frame sampler, interaction latency, error
 // capture, plugin-scoped recorders and the batcher that hands everything to the host hub through one Wails binding.
 
-import type { Clock, ConsentLevel, LocalFields, Recorder, Timers } from './types';
+import type { Clock, ConsentLevel, LocalFields, Recorder, StartupRecord, Timers } from './types';
 import { realClock, realTimers } from './types';
 import { inEnum, UI_SURFACES, METRIC, ATTR, type MetricDef } from './registry';
 import { ContextManager, IdGenerator, ratioSampler, type RandomBytes } from './traceContext';
@@ -70,6 +70,8 @@ export type UiTelemetry<B extends Record<string, unknown>> = {
   traceCallByID(byID: (methodID: number, ...args: unknown[]) => unknown, names: Readonly<Record<number, string>>): (methodID: number, ...args: unknown[]) => unknown;
   /** For the module loader only. */
   forPlugin(pluginId: string, manifest?: PluginTelemetryManifest): PluginTelemetry;
+  /** The window's startup marks (startup.ts), once per document: queued and flushed at once, so the host's startup join has them, and sent once more if that send fails (`Batcher.pushRetained`). Nothing at `off`. */
+  startup(record: StartupRecord): void;
   setLevel(level: ConsentLevel): void;
   flush(): Promise<void>;
   dispose(): Promise<void>;
@@ -250,6 +252,14 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
     },
     traceCallByID: (byID, names) => wrapCallByID(byID, names, recorder, tracerOptions),
     forPlugin: (pluginId, manifest) => plugins.forPlugin(pluginId, manifest),
+    startup(record) {
+      if (!on()) {
+        return;
+      }
+
+      batcher.pushRetained(record);
+      void batcher.flush('manual');
+    },
     setLevel(next) {
       if (next === level) {
         return;

@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { Batcher, utf8Length, type BatcherOptions } from '../batcher';
-import type { ConsentLevel, TelemetryRecord } from '../types';
+import type { ConsentLevel, StartupRecord, TelemetryRecord } from '../types';
 import { FakeEnv, FakeTime, tick } from './fakes';
 
 const ev = (i: number, pad = ''): TelemetryRecord => ({ kind: 'event', name: 'ui.error', atMs: i, attrs: { i, pad } });
@@ -392,4 +392,76 @@ test('beforeFlush drains aggregates into the same envelope without scheduling an
   await b.flush('manual');
   assert.equal(sent[0].records.length, 301);
   assert.equal(time.pendingTimers(), 0);
+});
+
+const startupRecord: StartupRecord = { kind: 'startup', name: 'app.startup', timeOriginMs: 1, marks: { ui_interactive: 2 } };
+const kinds = (payload: string) => (JSON.parse(payload) as { records: Array<{ kind: string }> }).records.map((r) => r.kind);
+
+test('a retained record survives one failed send: it goes again with the next flush, once', async () => {
+  let fail = 2;
+  const payloads: string[] = [];
+  const { time, b } = setup({}, async (p) => {
+    payloads.push(p);
+    if (fail > 0) {
+      fail--;
+      throw new Error('busy');
+    }
+  });
+  b.push(ev(1));
+  b.pushRetained(startupRecord);
+  await b.flush('manual');
+  assert.deepEqual(kinds(payloads[0]), ['startup', 'event'], 'the retained record goes first');
+  assert.equal(b.stats().failedRecords, 1, 'the event is dropped; the startup record waits');
+  assert.equal(b.stats().queued, 1);
+  assert.equal(time.pendingTimers(), 1, 'the retry waits for the backed-off interval');
+  time.advance(10_000);
+  await tick();
+  assert.deepEqual(kinds(payloads[1]), ['startup'], 'sent again with the next flush');
+  // It failed twice: dropped like any other record, and nothing more is scheduled.
+  assert.equal(b.stats().queued, 0);
+  assert.equal(b.stats().failedRecords, 2);
+  assert.equal(time.pendingTimers(), 0);
+  await b.flush('manual');
+  assert.equal(payloads.length, 2);
+});
+
+test('a retained record that goes through is not sent again', async () => {
+  const { b, payloads } = setup();
+  b.pushRetained(startupRecord);
+  b.pushRetained(startupRecord); // one at a time
+  await b.flush('manual');
+  await b.flush('manual');
+  assert.deepEqual(payloads.map(kinds), [['startup']]);
+  assert.equal(b.stats().sentRecords, 1);
+});
+
+test('a retained record is not evicted when the queue overflows', async () => {
+  const { b, payloads } = setup({ maxQueueCount: 3, flushAtCount: 100 });
+  b.pushRetained(startupRecord);
+  for (let i = 0; i < 10; i++) {
+    b.push(ev(i));
+  }
+
+  assert.equal(b.stats().dropped, 7, 'the oldest events go');
+  await b.flush('manual');
+  assert.deepEqual(kinds(payloads[0]), ['startup', 'event', 'event', 'event']);
+});
+
+test('switched off while a retained record is in flight: it is not held for a retry, and none is taken at off', async () => {
+  const { time, b, payloads, setLevel } = setup({}, async () => {
+    throw new Error('busy');
+  });
+  b.pushRetained(startupRecord);
+  const inFlight = b.flush('manual');
+  setLevel('off');
+  b.levelChanged();
+  await inFlight;
+  assert.equal(b.stats().queued, 0, 'not held for a retry at off');
+  assert.equal(time.pendingTimers(), 0);
+  setLevel('local');
+  await b.flush('manual');
+  assert.deepEqual(payloads, []);
+  setLevel('off');
+  b.pushRetained(startupRecord);
+  assert.equal(b.stats().queued, 0, 'nothing queued at off');
 });

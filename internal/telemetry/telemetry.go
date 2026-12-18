@@ -75,6 +75,7 @@ type Service struct {
 	level                 levelPublisher
 	hubs                  hubState                  // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
 	heartbeat             atomic.Pointer[Heartbeat] // the IPC heartbeat, once StartHeartbeat ran (heartbeat.go)
+	startup               *startup.Join             // this launch's startup phases, once StartStartup ran (startupwiring.go)
 }
 
 // New creates a telemetry Service. Call Init to start it.
@@ -102,6 +103,7 @@ func New(cfg Config, version, commit, date string, isDev bool, logDir string) *S
 		level:               levelPublisher{}, //nolint:exhaustruct // The other fields start at their zero values.
 		hubs:                hubState{},       //nolint:exhaustruct // Set by SetHubDir and Init.
 		heartbeat:           atomic.Pointer[Heartbeat]{},
+		startup:             nil,
 	}
 }
 

@@ -154,28 +154,32 @@ func (e *frontendRawEnvelope) decode() frontendEnvelope {
 //	metric: {kind, name, instrument: histogram|counter, attrs, startMs, endMs, count, sum, min?, max?,
 //	         bounds? (histogram), buckets? (histogram, len(bounds)+1)}
 //	event:  {kind, name, atMs, attrs, traceId?, spanId?, local?}
+//	startup: {kind, name: app.startup, timeOriginMs, marks} (frontend_startup.go)
 //
-// Times are epoch milliseconds. attrs values are strings, numbers or booleans; local values are
+// Times are epoch milliseconds, except a startup record's marks, which are milliseconds after
+// its timeOriginMs. attrs values are strings, numbers or booleans; local values are
 // strings.
 type frontendRecord struct {
-	Kind         string         `json:"kind"`
-	Name         string         `json:"name"`
-	TraceID      string         `json:"traceId"`
-	SpanID       string         `json:"spanId"`
-	ParentSpanID string         `json:"parentSpanId"`
-	StartMs      float64        `json:"startMs"`
-	EndMs        float64        `json:"endMs"`
-	AtMs         float64        `json:"atMs"`
-	Status       string         `json:"status"`
-	Attrs        map[string]any `json:"attrs"`
-	Local        map[string]any `json:"local"`
-	Instrument   string         `json:"instrument"`
-	Count        float64        `json:"count"`
-	Sum          float64        `json:"sum"`
-	Min          *float64       `json:"min"`
-	Max          *float64       `json:"max"`
-	Bounds       []float64      `json:"bounds"`
-	Buckets      []float64      `json:"buckets"`
+	Kind         string             `json:"kind"`
+	Name         string             `json:"name"`
+	TraceID      string             `json:"traceId"`
+	SpanID       string             `json:"spanId"`
+	ParentSpanID string             `json:"parentSpanId"`
+	StartMs      float64            `json:"startMs"`
+	EndMs        float64            `json:"endMs"`
+	AtMs         float64            `json:"atMs"`
+	Status       string             `json:"status"`
+	Attrs        map[string]any     `json:"attrs"`
+	Local        map[string]any     `json:"local"`
+	Instrument   string             `json:"instrument"`
+	Count        float64            `json:"count"`
+	Sum          float64            `json:"sum"`
+	Min          *float64           `json:"min"`
+	Max          *float64           `json:"max"`
+	Bounds       []float64          `json:"bounds"`
+	Buckets      []float64          `json:"buckets"`
+	TimeOriginMs float64            `json:"timeOriginMs"`
+	Marks        map[string]float64 `json:"marks"`
 }
 
 // IngestFrontend is the page's one telemetry entry point: one call per batch from the page's
@@ -241,10 +245,13 @@ func (b *TelemetryBinding) IngestFrontend(payload string) error {
 		pageName: pageName,
 		res:      b.frontendResource(),
 		now:      time.Now(),
+		launch:   b.svc.startupJoin().Origin(),
 		rejects:  map[string]int{},
 		spans:    nil,
 		logs:     nil,
 		metrics:  nil,
+
+		pageStartup: nil,
 	}
 	for i := range env.Records {
 		if env.Records[i] == nil {
@@ -254,6 +261,9 @@ func (b *TelemetryBinding) IngestFrontend(payload string) error {
 		in.add(env.Records[i])
 	}
 	in.flush(h)
+	if in.pageStartup != nil {
+		b.svc.observePageStartup(*in.pageStartup)
+	}
 	return nil
 }
 
@@ -284,11 +294,17 @@ type frontendBatch struct {
 	pageName func(sig registry.Signal, name string) bool
 	res      *resource.Resource
 	now      time.Time
-	rejects  map[string]int
+	// launch is the startup join's origin, which bounds the page's startup record; zero when no
+	// join runs or it has no origin yet.
+	launch  time.Time
+	rejects map[string]int
 
 	spans   []sdktrace.ReadOnlySpan
 	logs    []*logspb.LogRecord
 	metrics []*metricspb.Metric
+	// pageStartup is the envelope's startup record, which goes to the startup join and not to
+	// the store.
+	pageStartup *pageStartup
 }
 
 // add validates one record and keeps it, or counts why it was refused.
@@ -301,6 +317,8 @@ func (in *frontendBatch) add(r *frontendRecord) {
 		reason = in.event(r)
 	case "metric":
 		reason = in.metric(r)
+	case frontendStartupKind:
+		reason = in.startup(r)
 	default:
 		reason = rejectKind
 	}
