@@ -312,6 +312,7 @@ type pluginManager struct {
 	pluginPprofEnabled   bool // immutable startup snapshot; changes require a host restart
 	sharing              *sharingState
 	activities           *activityBinding
+	telemetry            telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
 	credentialBinds      credentialBinds
 	visualPacks          *visualPacks
 	phases               phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock

@@ -109,11 +109,14 @@ func ResolveLevel(user privacy.Level, in LevelInputs) LevelState {
 	return LevelState{Level: string(level), Locked: locked, Source: source}
 }
 
-// levelPublisher sends the effective level to the page when it changes.
+// levelPublisher sends the effective level to the page, and to the host's own listeners,
+// when it changes.
 type levelPublisher struct {
 	mu        sync.Mutex
 	publish   func(name string, data any)
+	listeners []func(LevelState)
 	published LevelState
+	started   bool
 }
 
 // PublishLevel sends the effective level to publish now, as [LevelEvent], and again after
@@ -122,15 +125,28 @@ func (s *Service) PublishLevel(publish func(name string, data any)) {
 	s.level.mu.Lock()
 	defer s.level.mu.Unlock()
 	s.level.publish = publish
-	s.level.published = s.Config().Level()
+	s.level.published, s.level.started = s.Config().Level(), true
 	publish(LevelEvent, s.level.published)
+}
+
+// OnLevel calls fn with the effective level now, and again after each ApplyConfig that
+// changes it, in order. fn must not block: it runs under the publisher's lock, which keeps
+// the calls in the order of the changes.
+func (s *Service) OnLevel(fn func(LevelState)) {
+	s.level.mu.Lock()
+	defer s.level.mu.Unlock()
+	s.level.listeners = append(s.level.listeners, fn)
+	if !s.level.started {
+		s.level.published, s.level.started = s.Config().Level(), true
+	}
+	fn(s.level.published)
 }
 
 // publishLevelChange sends the effective level if it differs from the last one sent.
 func (s *Service) publishLevelChange() {
 	s.level.mu.Lock()
 	defer s.level.mu.Unlock()
-	if s.level.publish == nil {
+	if !s.level.started {
 		return
 	}
 	state := s.Config().Level()
@@ -138,5 +154,10 @@ func (s *Service) publishLevelChange() {
 		return
 	}
 	s.level.published = state
-	s.level.publish(LevelEvent, state)
+	if s.level.publish != nil {
+		s.level.publish(LevelEvent, state)
+	}
+	for _, fn := range s.level.listeners {
+		fn(state)
+	}
 }

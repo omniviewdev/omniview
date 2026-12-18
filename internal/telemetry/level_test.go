@@ -195,3 +195,30 @@ func TestLevelEventCarriesTheLock(t *testing.T) {
 	_, states := events.received()
 	require.Equal(t, []LevelState{{Level: "crash", Locked: true, Source: LevelSourcePolicy}}, states)
 }
+
+func TestOnLevelHearsTheLevelNowAndOnEachChange(t *testing.T) {
+	t.Cleanup(resetGlobalOTel)
+	ctx := context.Background()
+	svc := New(Config{UserLevel: privacy.LevelLocal}, "test", "abc", "2026-01-01", true, t.TempDir())
+	require.NoError(t, svc.Init(ctx))
+	defer func() { _ = svc.Shutdown(ctx) }()
+
+	var levels []string
+	svc.OnLevel(func(state LevelState) { levels = append(levels, state.Level) })
+	require.Equal(t, []string{"local"}, levels, "a listener hears the level it starts at")
+
+	// Without a page publisher, a change still reaches the listener, and a change that
+	// keeps the level does not.
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"traces": false})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"enabled": true})))
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"enabled": false})))
+	require.Equal(t, []string{"local", "all", "local"}, levels)
+
+	// The page publisher, added later, and the listener hear the same changes.
+	events := &levelEvents{}
+	svc.PublishLevel(events.publish)
+	require.NoError(t, svc.ApplyConfig(ctx, svc.Config().WithSettings(map[string]any{"enabled": true})))
+	_, states := events.received()
+	require.Equal(t, []string{"local", "all"}, []string{states[0].Level, states[1].Level})
+	require.Equal(t, []string{"local", "all", "local", "all"}, levels)
+}

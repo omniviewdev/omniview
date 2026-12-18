@@ -866,6 +866,8 @@ func main() {
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
+	// Running plugins follow the consent level with no restart (plan 03 §2.4).
+	telemetrySvc.OnLevel(func(state telemetry.LevelState) { plugin.SetTelemetryLevel(pluginManager, state.Level) })
 	telemetry.RegisterPluginProcessSource(func() []telemetry.PluginProcess {
 		var processes []telemetry.PluginProcess
 		for _, info := range pluginManager.GetPluginProcesses() {

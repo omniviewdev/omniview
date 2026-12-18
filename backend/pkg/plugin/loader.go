@@ -394,6 +394,8 @@ func (pm *pluginManager) startBackend(
 			pm.storeFailedRecord(id, record, resultErr)
 		}
 	}()
+	// The plugin takes the host's telemetry level before any connection starts (plan 03 §2.4).
+	pm.attachTelemetryConfig(id, backend)
 	if err := pm.bindConnectionSharing(metadata, backend); err != nil {
 		pm.storeFailedRecord(id, record, err)
 		return nil, err
@@ -1004,6 +1006,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
 	pm.retireCredential(pluginID)
+	pm.detachTelemetryConfig(pluginID)
 
 	// The data-only load path never initializes runtime managers or controllers.
 	if themepack.IsDataOnly(record.Metadata) {
@@ -1044,6 +1047,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
 	pm.retireCredential(pluginID)
+	pm.detachTelemetryConfig(pluginID)
 
 	ctx := context.Background()
 	shutdownStarted := time.Now()
