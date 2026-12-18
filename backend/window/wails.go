@@ -3,6 +3,8 @@ package window
 import (
 	"context"
 	"runtime"
+	"sync/atomic"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -25,6 +27,14 @@ type ServiceOptions struct {
 	// SessionPath is the session file, normally <stateRoot>/windows.json.
 	SessionPath string
 	Log         logging.Logger
+	// MainWindowShown is called once, on a goroutine of its own, with the time
+	// the main window was first shown to the user. Under the first paint gate
+	// that is when the gate reveals the window (its page replied, or the
+	// deadline passed), not when Wails reports a show or a ready runtime for
+	// the window it keeps hidden. Without the gate it is the window's first
+	// show, or its runtime becoming ready where the platform sends no show for
+	// the first window. Nil is not called.
+	MainWindowShown func(at time.Time)
 }
 
 // NewService creates the window service around the existing main window:
@@ -58,9 +68,28 @@ func NewService(
 		// Settings is created hidden once the main window has painted, so that its
 		// first open waits for no page to boot.
 		main.paint.afterHandoff = func() { go service.prewarmSettings() }
+		main.paint.firstShown = options.MainWindowShown
+	} else if options.MainWindowShown != nil {
+		watchFirstShow(mainWindow, options.MainWindowShown)
 	}
 	attachMainWindow(main, service)
 	return service
+}
+
+// watchFirstShow tells shown when a window that no first paint gate holds is
+// first shown: its first show, or its runtime becoming ready where the platform
+// sends no show event for the first window. Such a window is created visible,
+// so either event comes once it is on screen.
+func watchFirstShow(window application.Window, shown func(at time.Time)) {
+	var once atomic.Bool
+	mark := func(_ *application.WindowEvent) {
+		if once.CompareAndSwap(false, true) {
+			at := time.Now()
+			go shown(at)
+		}
+	}
+	window.OnWindowEvent(events.Common.WindowShow, mark)
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, mark)
 }
 
 // wailsWindowHost creates Wails webview windows.

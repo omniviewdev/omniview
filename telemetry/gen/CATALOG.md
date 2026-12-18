@@ -27,6 +27,8 @@ messages; never uploaded).
 
 | Span | Sampling | Sources | Uploaded attributes | Local-only attributes | Owner | Expires |
 |---|---|---|---|---|---|---|
+| `app.startup` | head | host | `omniview.startup.kind` | - | core | never |
+| `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase` | - | core | never |
 | `binding.call` | always_keep_errors | frontend | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `omniview.sampling.reason`, `omniview.trace.propagation` | - | core | never |
 | `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |

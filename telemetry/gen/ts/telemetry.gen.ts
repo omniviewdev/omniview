@@ -571,6 +571,8 @@ export const WindowKindValues = ["main", "detached", "other"] as const;
 export type WindowKind = (typeof WindowKindValues)[number];
 
 export const Span = {
+  AppStartup: "app.startup",
+  AppStartupPhase: "app.startup.phase",
   BindingCall: "binding.call",
   ExecAttachSession: "exec.attach_session",
   ExecAttachTerminal: "exec.attach_terminal",
@@ -969,6 +971,8 @@ export const Span = {
 export type SpanName = (typeof Span)[keyof typeof Span];
 
 export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
+  "app.startup": ["omniview.startup.kind"],
+  "app.startup.phase": ["omniview.startup.kind", "omniview.startup.phase"],
   "binding.call": ["omniview.op.domain", "omniview.op.name", "omniview.outcome", "error.type", "omniview.sampling.reason", "omniview.trace.propagation"],
   "exec.attach_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "exec.attach_terminal": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "session_id"],

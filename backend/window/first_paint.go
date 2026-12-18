@@ -55,6 +55,10 @@ type pendingFirstPaint struct {
 	// reply released the window. The deadline does not run it. Set before the
 	// application runs.
 	afterHandoff func()
+	// firstShown is told when the gate first orders the window in, the moment
+	// it shows the window to the user, on a goroutine of its own. Set before
+	// the application runs.
+	firstShown func(at time.Time)
 }
 
 func newNativeFirstPaint(app *application.App, enabled bool) *nativeFirstPaint {
@@ -142,7 +146,7 @@ func (g *nativeFirstPaint) track(window application.Window, held bool) *pendingF
 	}
 	p := &pendingFirstPaint{
 		gate: g, window: window, ready: false, closed: false, ordered: false, presentation: presentation, timer: nil,
-		afterHandoff: nil,
+		afterHandoff: nil, firstShown: nil,
 	}
 	g.mu.Lock()
 	g.windows[window.ID()] = p
@@ -210,12 +214,20 @@ func (p *pendingFirstPaint) live() bool {
 // held (see holdUntilPainted) from before show until its page has drawn in the
 // visible window: WebKit paints nothing for a window it never showed, so what
 // the user would see first is the empty web view, not the page.
+//
+// The first time also tells firstShown: the window was hidden until now,
+// whether the page's reply released it or the deadline did.
 func (p *pendingFirstPaint) orderIn(show func()) {
-	if !p.ordered {
+	first := !p.ordered
+	if first {
 		p.ordered = true
 		p.gate.hold(p.window)
 	}
 	show()
+	if first && p.firstShown != nil {
+		at, shown := time.Now(), p.firstShown
+		go shown(at)
+	}
 }
 
 // reveal releases the window and reports whether it did: a window that is

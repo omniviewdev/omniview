@@ -882,6 +882,8 @@ var WindowKindValues = []string{"main", "detached", "other"}
 
 // Span names.
 const (
+	SpanAppStartup                                                   = "app.startup"
+	SpanAppStartupPhase                                              = "app.startup.phase"
 	SpanBindingCall                                                  = "binding.call"
 	SpanExecAttachSession                                            = "exec.attach_session"
 	SpanExecAttachTerminal                                           = "exec.attach_terminal"
@@ -1280,6 +1282,8 @@ const (
 
 // SpanAttributes lists the attribute keys each span may carry.
 var SpanAttributes = map[string][]attribute.Key{
+	SpanAppStartup:                                                   {AttrStartupKind},
+	SpanAppStartupPhase:                                              {AttrStartupKind, AttrStartupPhase},
 	SpanBindingCall:                                                  {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType, AttrSamplingReason, AttrTracePropagation},
 	SpanExecAttachSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanExecAttachTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrSessionID},

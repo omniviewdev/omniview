@@ -71,6 +71,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/keyhash"
 	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
+	hostperf "github.com/omniviewdev/omniview/internal/perf"
 	"github.com/omniviewdev/omniview/internal/processinfo"
 	"github.com/omniviewdev/omniview/internal/profiling"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
@@ -78,6 +79,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
+	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/omniview/internal/wailslog"
@@ -302,6 +304,8 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 func main() {
 	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it. The first statement of main (main_launch_environment_test.go).
 	shellenv.RememberLaunchEnvironment()
+	// The runtime_ready startup phase: the loader, Go's runtime and every package init are behind us (plans/06 section 2.3).
+	hostperf.Mark(hostperf.MainEntry)
 	// The consent child must never enter desktop or server startup.
 	if handled, exit := consent.RunChild(os.Args[1:], assets); handled {
 		os.Exit(exit)
@@ -636,6 +640,9 @@ func main() {
 	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
 		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
 	}
+	// Time this launch's startup phases from OS process creation. The page does not report ui_interactive yet, so the join
+	// waits only for the phases the host sees (plans/06 section 2.3). A nil join does nothing.
+	startupJoin := telemetrySvc.StartStartup(startup.RuntimeReady, startup.WindowShown, startup.PluginsReady)
 	// The diagnostics endpoint serves the hub's status and local store (plan 02 §2.9).
 	diagnosticsHTTP.SetTelemetry(appdiagnostics.HubSource(telemetrySvc.Hub))
 	zapLogger := telemetrySvc.ZapLogger()
@@ -992,6 +999,7 @@ func main() {
 		ResourceVisuals:      visualEngine,
 		GraphHistory:         graphIngest,
 		InstalledPlugins:     graphIngest.PluginsInstalled,
+		PluginsSettled:       func() { startupJoin.Observe(startup.PluginsReady, time.Now()) },
 		Keymap: func(bound keymap.Bound) {
 			if rebuild := rebuildMenu.Load(); rebuild != nil {
 				(*rebuild)(bound)
@@ -1248,6 +1256,7 @@ func main() {
 	perf.Mark("host.window.new.entry")
 	mainWindow := window.NewWebviewWindow(app, mainWindowOptions)
 	perf.Mark("host.window.new.return")
+	app.OnShutdown(startupJoin.Close)
 	if perf != nil {
 		startWKPerfStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
@@ -1297,6 +1306,12 @@ func main() {
 		WindowTemplate: windowTemplate,
 		SessionPath:    stateDir.RootDir().ResolvePath(window.SessionFileName),
 		Log:            log.Named("window"),
+		// The window_shown startup phase: the main window's first show to the user. The new UI keeps the window hidden
+		// until its page has drawn, so the window service reports the reveal, not Wails' show (plans/06 section 2.3).
+		MainWindowShown: func(at time.Time) {
+			hostperf.MarkAt(hostperf.WindowShown, at)
+			startupJoin.Observe(startup.WindowShown, at)
+		},
 	})
 	audit.verifyAuditPolicy(windowService)
 	app.RegisterService(application.NewService(windowService))

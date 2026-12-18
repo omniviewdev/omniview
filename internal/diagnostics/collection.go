@@ -201,6 +201,16 @@ func convert(data *metricdata.ResourceMetrics) ([]Metric, bool) {
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, histogram(p))
 				}
+			case metricdata.ExponentialHistogram[int64]:
+				out.Kind = "histogram"
+				for _, p := range d.DataPoints {
+					out.Points = append(out.Points, exponentialHistogram(p))
+				}
+			case metricdata.ExponentialHistogram[float64]:
+				out.Kind = "histogram"
+				for _, p := range d.DataPoints {
+					out.Points = append(out.Points, exponentialHistogram(p))
+				}
 			default:
 				continue
 			}
