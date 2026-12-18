@@ -32,6 +32,12 @@ export function Catalog(): $CancellablePromise<string> {
  *   - Undeclared attribute keys are dropped; a declared key with a value of the wrong type or an
  *     undeclared enum value rejects the record. A record carrying omniview.plugin.id must be named
  *     plugin.<that id>.*.
+ *   - A record named plugin.<id>.<name> is checked against the telemetry.ui declarations of the
+ *     loaded plugin <id>, not the registry (frontend_plugin.go): the plugin must be running and
+ *     declare <name> as that kind, every attribute must be a declared one with a matching value,
+ *     omniview.plugin.id must be <id>, and a histogram must use the declared or default bounds.
+ *     Anything else is refused and counted. Such records stay in the local store; the upload
+ *     policy drops names the registry does not declare.
  *   - local fields must be declared attributes of data class local. They reach the local store
  *     only: the hub's upload policy drops every local-class key.
  *   - The resource is the host's (service.name omniview.frontend); nothing in the envelope sets it.

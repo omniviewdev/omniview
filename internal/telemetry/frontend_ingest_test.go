@@ -256,11 +256,11 @@ func TestIngestFrontendRefusesHostMetricsAndEvents(t *testing.T) {
 		{registry.SignalMetric, "omniview.ui.frame.duration", true},
 		{registry.SignalMetric, "omniview.binding.duration", true},
 		{registry.SignalMetric, "omniview.telemetry.dropped", true},
-		{registry.SignalMetric, "plugin.kubernetes.render.duration", true},
+		{registry.SignalMetric, "plugin.kubernetes.render.duration", false},
 		{registry.SignalMetric, "omniview.operation.calls", false},
 		{registry.SignalMetric, "omniview.telemetry.export.failures", false},
 		{registry.SignalEvent, "ui.error", true},
-		{registry.SignalEvent, "plugin.kubernetes.opened", true},
+		{registry.SignalEvent, "plugin.kubernetes.opened", false},
 		{registry.SignalEvent, "page", false},
 		{registry.SignalSpan, "ui.interaction", false},
 	} {

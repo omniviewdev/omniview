@@ -129,6 +129,8 @@ type Manager interface {
 	GetPluginProfilingStatuses() []PluginProfilingStatus
 	GetPluginProcesses() []PluginProcessInfo
 	DiagnosticsTargets() []telemetry.PluginDiagnosticsTarget
+	// UITelemetry is a running plugin's validated telemetry.ui declaration, for the host's frontend ingest; never a Wails method.
+	UITelemetry(id string) *config.UITelemetrySpec
 
 	ListAvailablePlugins() ([]registry.AvailablePlugin, error)
 	SearchPlugins(query, category, sort string) ([]registry.AvailablePlugin, error)

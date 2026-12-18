@@ -1089,6 +1089,9 @@ func main() {
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
 	pluginManagerSvc := &plugin.ServiceWrapper{Mgr: pluginManager}
+	// A plugin page's telemetry is accepted only under the names its running plugin's manifest declares.
+	telemetryBinding := telemetry.NewTelemetryBinding(telemetrySvc)
+	telemetry.WirePluginUITelemetry(telemetryBinding, pluginManager.UITelemetry)
 	appearanceService := &settingsservice.Binding{Service: coreSettings}
 	themeService := new(plugin.ThemeService)
 	themeService.Mgr = pluginManager
@@ -1250,7 +1253,7 @@ func main() {
 		application.NewService(diagnosticsClient),
 		application.NewService(extensiondiagnosticshost.NewService(extensionDiagnostics)),
 		application.NewService(diagnosticshost.NewService(applicationDiagnostics, diagnosticsHTTP)),
-		application.NewService(telemetry.NewTelemetryBinding(telemetrySvc)),
+		application.NewService(telemetryBinding),
 		application.NewService(&profiling.ServiceWrapper{Service: hostProfiling}),
 		application.NewService(uiInspection),
 		application.NewService(processInventory),

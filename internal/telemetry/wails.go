@@ -33,6 +33,9 @@ type TelemetryBinding struct {
 	// pageName says which declared metric and event names the page may record; nil means
 	// frontendPageName. Tests set it to use the host's declarations.
 	pageName func(sig registry.Signal, name string) bool
+	// plugins is the host's view of what each loaded plugin's manifest lets its page record
+	// (WirePluginUITelemetry).
+	plugins pluginCache
 }
 
 // NewTelemetryBinding creates a binding backed by the given telemetry Service.
@@ -45,6 +48,7 @@ func NewTelemetryBinding(svc *Service) *TelemetryBinding {
 		frontendRes: nil,
 		revealer:    reveal.New(),
 		pageName:    frontendPageName,
+		plugins:     pluginCache{source: nil, mu: sync.Mutex{}, entries: nil},
 	}
 }
 
