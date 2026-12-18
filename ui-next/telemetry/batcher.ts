@@ -1,0 +1,300 @@
+// Bounded in-memory queue between the page's collectors and the one Wails ingest binding.
+//
+// - bounded by count and bytes; over either cap the *oldest* records go and `dropped` counts them (reported in the next
+//   envelope and as `omniview.telemetry.dropped`);
+// - flushes on an interval, on size, and when the page is hidden or unloads;
+// - one `ingest(payload)` call per batch, one batch in flight at a time; a failed batch is dropped, not retried (the
+//   ingest is local IPC: a failure means the host is overloaded or shutting down, and retrying grows the problem);
+// - lazy timer: nothing scheduled while nothing is queued, so an idle window costs no wake-ups;
+// - level `off`: `push` returns before doing any work and the queue is emptied.
+//
+// Records are serialized once, at push; a flush only joins strings.
+
+import type { PageEnv } from './env';
+import type { Clock, ConsentLevel, TelemetryRecord, Timers } from './types';
+
+export type IngestFn = (payload: string) => PromiseLike<unknown>;
+
+export type FlushReason = 'interval' | 'size' | 'hidden' | 'pagehide' | 'manual' | 'level';
+
+export type BatcherOptions = {
+  readonly ingest: IngestFn;
+  readonly level: () => ConsentLevel;
+  readonly clock: Clock;
+  readonly timers: Timers;
+  readonly maxQueueCount?: number;
+  readonly maxQueueBytes?: number;
+  readonly flushIntervalMs?: number;
+  readonly flushAtCount?: number;
+  readonly flushAtBytes?: number;
+  /** Upper bound of one envelope (Go side rejects above its own cap). */
+  readonly maxBatchBytes?: number;
+  /** Called at the start of each flush: collectors drain their aggregates into `push`. */
+  readonly beforeFlush?: () => void;
+};
+
+export type BatcherStats = {
+  queued: number;
+  bytes: number;
+  dropped: number;
+  sentRecords: number;
+  sentBatches: number;
+  failedBatches: number;
+  failedRecords: number;
+};
+
+export const ENVELOPE_VERSION = 1;
+
+export class Batcher {
+  readonly #o: Required<Omit<BatcherOptions, 'beforeFlush'>> & Pick<BatcherOptions, 'beforeFlush'>;
+  #items: string[] = [];
+  #sizes: number[] = [];
+  #head = 0;
+  #bytes = 0;
+  #droppedPending = 0;
+  #seq = 0;
+  #timer: unknown;
+  #soon: unknown;
+  #inFlight: Promise<void> | undefined;
+  #again = false;
+  #failures = 0;
+  #draining = false;
+  readonly #st: BatcherStats = { queued: 0, bytes: 0, dropped: 0, sentRecords: 0, sentBatches: 0, failedBatches: 0, failedRecords: 0 };
+
+  constructor(opts: BatcherOptions) {
+    this.#o = {
+      maxQueueCount: 2000,
+      maxQueueBytes: 512 * 1024,
+      flushIntervalMs: 5000,
+      flushAtCount: 200,
+      flushAtBytes: 64 * 1024,
+      maxBatchBytes: 128 * 1024,
+      ...opts,
+    };
+  }
+
+  get length(): number {
+    return this.#items.length - this.#head;
+  }
+
+  push(record: TelemetryRecord): void {
+    if (this.#o.level() === 'off') {
+      return;
+    }
+
+    let s: string;
+    try {
+      s = JSON.stringify(record);
+    } catch {
+      return;
+    }
+
+    const size = s.length;
+    if (size > this.#o.maxBatchBytes) {
+      this.#drop(1);
+      return;
+    }
+
+    this.#items.push(s);
+    this.#sizes.push(size);
+    this.#bytes += size;
+    while (this.length > this.#o.maxQueueCount || this.#bytes > this.#o.maxQueueBytes) {
+      this.#dropOldest();
+    }
+
+    if (this.#draining) {
+      return;
+    } // pushed from beforeFlush: this flush takes it
+
+    if (this.length >= this.#o.flushAtCount || this.#bytes >= this.#o.flushAtBytes) {
+      this.#flushSoon();
+    } else {
+      this.markDirty();
+    }
+  }
+
+  /** Something (an aggregate) will need flushing: make sure the interval timer runs. Cheap when it already does. */
+  markDirty(): void {
+    if (this.#timer !== undefined || this.#o.level() === 'off') {
+      return;
+    }
+
+    const delay = Math.min(this.#o.flushIntervalMs * 2 ** this.#failures, 60_000);
+    this.#timer = this.#o.timers.setTimeout(() => {
+      this.#timer = undefined;
+      void this.flush('interval');
+    }, delay);
+  }
+
+  /** Call when the effective level changes. Going `off` empties everything and cancels timers. */
+  levelChanged(): void {
+    if (this.#o.level() !== 'off') {
+      return;
+    }
+
+    this.#droppedPending = 0;
+    this.#items = [];
+    this.#sizes = [];
+    this.#head = 0;
+    this.#bytes = 0;
+    this.#cancelTimers();
+  }
+
+  // eslint-disable-next-line @typescript-eslint/promise-function-async -- a flush asked for while one is in flight gets that batch's own promise, which an async function would wrap
+  flush(_reason: FlushReason): Promise<void> {
+    if (this.#inFlight) {
+      this.#again = true;
+      return this.#inFlight;
+    }
+
+    if (this.#o.level() === 'off') {
+      return Promise.resolve();
+    }
+
+    this.#cancelTimers();
+    this.#draining = true;
+    try {
+      this.#o.beforeFlush?.();
+    } catch {
+      /* a collector's drain must not stop the flush */
+    } finally {
+      this.#draining = false;
+    }
+
+    if (this.length === 0 && this.#droppedPending === 0) {
+      return Promise.resolve();
+    }
+
+    const parts: string[] = [];
+    let bytes = 0;
+    while (this.length > 0) {
+      const size = this.#sizes[this.#head];
+      if (parts.length > 0 && bytes + size + 1 > this.#o.maxBatchBytes - 128) {
+        break;
+      }
+
+      parts.push(this.#items[this.#head]);
+      bytes += size + 1;
+      this.#bytes -= size;
+      this.#head++;
+    }
+
+    const truncated = this.length > 0; // more than one envelope's worth: keep draining, one batch in flight at a time
+    this.#compact();
+    const dropped = this.#droppedPending;
+    this.#droppedPending = 0;
+    const payload = `{"v":${ENVELOPE_VERSION},"seq":${++this.#seq},"sentAtMs":${Math.round(this.#o.clock.now())},"dropped":${dropped},"records":[${parts.join(',')}]}`;
+
+    const done = (ok: boolean) => {
+      if (ok) {
+        this.#failures = 0;
+        this.#st.sentBatches++;
+        this.#st.sentRecords += parts.length;
+      } else {
+        this.#failures = Math.min(this.#failures + 1, 4);
+        this.#st.failedBatches++;
+        this.#st.failedRecords += parts.length;
+      }
+    };
+
+    let p: PromiseLike<unknown>;
+    try {
+      p = this.#o.ingest(payload);
+    } catch {
+      done(false);
+      p = Promise.resolve();
+    }
+
+    this.#inFlight = Promise.resolve(p).then(
+      () => {
+        done(true);
+      },
+      () => {
+        done(false);
+      },
+    ).finally(() => {
+      this.#inFlight = undefined;
+      const again = this.#again;
+      this.#again = false;
+      // After a failure, wait for the backed-off interval instead of firing the rest of the queue at a struggling host.
+      if (this.#failures === 0 && (again || truncated || this.length >= this.#o.flushAtCount)) {
+        this.#flushSoon();
+      } else if (this.length > 0) {
+        this.markDirty();
+      }
+    });
+    return this.#inFlight;
+  }
+
+  /** Flush when the page is hidden or unloads (best effort: a pagehide flush may not complete). */
+  attach(env: PageEnv): () => void {
+    const offVis = env.on('document', 'visibilitychange', () => {
+      if (!env.visible()) {
+        void this.flush('hidden');
+      }
+    });
+    const offHide = env.on('window', 'pagehide', () => {
+      void this.flush('pagehide');
+    });
+    return () => {
+      offVis();
+      offHide();
+    };
+  }
+
+  stats(): Readonly<BatcherStats> {
+    return { ...this.#st, queued: this.length, bytes: this.#bytes };
+  }
+
+  dispose(): void {
+    this.#cancelTimers();
+  }
+
+  #flushSoon(): void {
+    if (this.#soon !== undefined) {
+      return;
+    }
+
+    this.#soon = this.#o.timers.setTimeout(() => {
+      this.#soon = undefined;
+      void this.flush('size');
+    }, 0);
+  }
+
+  #cancelTimers(): void {
+    if (this.#timer !== undefined) {
+      this.#o.timers.clearTimeout(this.#timer);
+    }
+
+    if (this.#soon !== undefined) {
+      this.#o.timers.clearTimeout(this.#soon);
+    }
+
+    this.#timer = undefined;
+    this.#soon = undefined;
+  }
+
+  #dropOldest(): void {
+    this.#bytes -= this.#sizes[this.#head];
+    this.#head++;
+    this.#drop(1);
+    this.#compact();
+  }
+
+  #drop(n: number): void {
+    this.#droppedPending += n;
+    this.#st.dropped += n;
+  }
+
+  #compact(): void {
+    if (this.#head > 1024 && this.#head * 2 > this.#items.length) {
+      this.#items = this.#items.slice(this.#head);
+      this.#sizes = this.#sizes.slice(this.#head);
+      this.#head = 0;
+    } else if (this.#head === this.#items.length) {
+      this.#items = [];
+      this.#sizes = [];
+      this.#head = 0;
+    }
+  }
+}

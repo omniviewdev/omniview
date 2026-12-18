@@ -1,0 +1,32 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { queryCategory, recordQueryFailure } from '../queryFailure';
+import { ATTR, METRIC } from '../registry';
+import { RecordingRecorder } from './fakes';
+
+test('a failed query is counted by error class and key category, never by its key or message', () => {
+  const r = new RecordingRecorder();
+  recordQueryFailure(r, { code: 'NOT_FOUND', message: 'widget secret-name not found' }, ['resource', 'core::v1::Widget', 'secret-name']);
+  assert.deepEqual(r.counts, [{ name: METRIC.QUERY_FAILURE, value: 1, attrs: { [ATTR.ERROR_TYPE]: 'not_found', [ATTR.QUERY_CATEGORY]: 'resource' } }]);
+  assert.ok(!JSON.stringify(r.counts).includes('secret-name'));
+});
+
+test('categories come from the first two segments; anything else is other', () => {
+  assert.equal(queryCategory(['acme', 'logs', 'x']), 'logs');
+  assert.equal(queryCategory(['plugins']), 'plugin');
+  assert.equal(queryCategory(['settings', 'values']), 'settings');
+  assert.equal(queryCategory([{ a: 1 }, 'connections']), 'connection');
+  assert.equal(queryCategory(['something', 'else', 'resource']), 'other');
+  assert.equal(queryCategory(undefined), 'other');
+  assert.equal(queryCategory([]), 'other');
+});
+
+test('a classifier that throws never turns the failure into a second one', () => {
+  const r = new RecordingRecorder();
+  assert.doesNotThrow(() => {
+    recordQueryFailure(r, new Error('x'), ['k'], () => {
+      throw new Error('classifier');
+    });
+  });
+  assert.equal(r.counts.length, 0);
+});

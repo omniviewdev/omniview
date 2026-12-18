@@ -1955,7 +1955,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const title = found === undefined ? entry.name : found.kind === 'detail' ? found.definition.kind : found.kind === 'custom' ? found.title : found.definition.title;
   return (
     <LinkProvider handler={handler}>
-      <PlacementBoundary placement={`${entry.id} page ${page}`} resetKey={page}
+      <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={page}
         fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
         {found?.kind === 'detail' ? (
           <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
@@ -2105,7 +2105,7 @@ function SidebarFacts({ generation, visit, clear, ...source }: FactsProps & {
 }) {
   const lost = <NoFacts clear={clear} />;
   return (
-    <PlacementBoundary key={`${source.plugin}:${generation ?? ''}`} placement={`${source.plugin} sidebar facts`} resetKey={visit} fallback={() => lost}>
+    <PlacementBoundary key={`${source.plugin}:${generation ?? ''}`} placement={`${source.plugin} sidebar facts`} plugin={source.plugin} resetKey={visit} fallback={() => lost}>
       <Suspense fallback={lost}>
         <OutletContextSource {...source} />
       </Suspense>
@@ -2134,7 +2134,7 @@ function panelBodyOf(entries: readonly PluginEntry[], session: PanelSession, vis
 
   const { Body } = found.tool;
   return (
-    <PlacementBoundary placement={`${found.plugin} panel ${found.local}`} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
+    <PlacementBoundary placement={`${found.plugin} panel ${found.local}`} plugin={found.plugin} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
       <Body session={sessionV1(session)} visible={visible} />
     </PlacementBoundary>
   );
@@ -2163,7 +2163,7 @@ function logSaveOf(): SaveRoute {
  */
 function logsBodyOf(streams: LogStreams, session: PanelSession, visible: boolean, save: SaveRoute): ReactElement {
   return (
-    <PlacementBoundary placement={`${session.plugin} logs session`} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
+    <PlacementBoundary placement={`${session.plugin} logs session`} plugin={session.plugin} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
       <LogsBody streams={streams} session={session} visible={visible} save={save} />
     </PlacementBoundary>
   );
@@ -2853,7 +2853,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         ? <RecordingStatus plugin={onScreen.id} connection={scopeIn} />
         : null}
       {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
-        <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
+        <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} plugin={shown.id} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
           <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
         </PlacementBoundary>
       ) : null}

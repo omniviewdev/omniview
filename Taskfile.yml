@@ -478,8 +478,15 @@ tasks:
 
   check:bindings:
     aliases: [bindings]
+    vars:
+      BINDINGS_OUTPUT_DIRECTORY: '{{.BINDINGS_OUTPUT_DIRECTORY | default "packages/omniviewdev-runtime/src/bindings"}}'
     cmds:
       - task: common:generate:bindings
+      # ui-next's binding tracer names each Wails method id from this table (ui-next/telemetry/bindingNames.gen.ts).
+      - cmd: |
+          if [ {{.BINDINGS_OUTPUT_DIRECTORY | shellQuote}} = packages/omniviewdev-runtime/src/bindings ]; then
+            node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out ui-next/telemetry/bindingNames.gen.ts
+          fi
 
   check:bindings-check:
     vars:
@@ -500,6 +507,10 @@ tasks:
           trap cleanup EXIT
           if [ -d "$BINDINGS_DIR" ]; then
             cp -R "$BINDINGS_DIR" "$TMPDIR/bindings-before"
+          fi
+          # The method-name table must match the committed bindings; when those are stale, the diff below says so.
+          if [ "$BINDINGS_DIR" = packages/omniviewdev-runtime/src/bindings ]; then
+            node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out ui-next/telemetry/bindingNames.gen.ts --check
           fi
           task bindings BINDINGS_OUTPUT_DIRECTORY={{.BINDINGS_OUTPUT_DIRECTORY | shellQuote}} {{if .HOST_INPUT_MODFILE}}GO_MODFILE={{.HOST_INPUT_MODFILE | shellQuote}}{{end}} {{if .HOST_MOD_OUTPUT_DIRECTORY}}HOST_MOD_OUTPUT_DIRECTORY={{.HOST_MOD_OUTPUT_DIRECTORY | shellQuote}}{{end}} {{if .GO_BUILD_CACHE_DIRECTORY}}GO_BUILD_CACHE_DIRECTORY={{.GO_BUILD_CACHE_DIRECTORY | shellQuote}}{{end}} {{if .BUILD_FLAGS}}BUILD_FLAGS={{.BUILD_FLAGS | shellQuote}}{{end}}
           if [ -d "$TMPDIR/bindings-before" ]; then

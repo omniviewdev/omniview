@@ -17,6 +17,7 @@
     "test:ui-policy": "node --test scripts/ui-audit/check.test.mjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "gen:binding-names": "node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out ui-next/telemetry/bindingNames.gen.ts",
     "bench": "vitest bench --config vitest.bench.config.ts",
     "bench:render": "vitest bench --config vitest.render.config.ts --run",
     "bench:app": "node bench/app/run.mjs"

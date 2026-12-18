@@ -1,0 +1,215 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { Batcher, type BatcherOptions } from '../batcher';
+import type { ConsentLevel, TelemetryRecord } from '../types';
+import { FakeEnv, FakeTime, tick } from './fakes';
+
+const ev = (i: number, pad = ''): TelemetryRecord => ({ kind: 'event', name: 'ui.error', atMs: i, attrs: { i, pad } });
+
+type Envelope = { v: number; seq: number; sentAtMs: number; dropped: number; records: Array<{ attrs: { i: number } }> };
+
+function setup(over: Partial<BatcherOptions> = {}, ingestImpl?: (p: string) => PromiseLike<unknown>) {
+  const time = new FakeTime();
+  let level: ConsentLevel = 'local';
+  const sent: Envelope[] = [];
+  const payloads: string[] = [];
+  const b = new Batcher({
+    ingest: ingestImpl ?? (async (p) => {
+      payloads.push(p);
+      sent.push(JSON.parse(p));
+    }),
+    level: () => level,
+    clock: time,
+    timers: time,
+    ...over,
+  });
+  return { time, b, sent, payloads, setLevel: (l: ConsentLevel) => (level = l) };
+}
+
+test('level off: zero work — nothing queued, serialized, scheduled or sent', async () => {
+  let serialized = 0;
+  const { time, b, sent, setLevel } = setup();
+  setLevel('off');
+  const rec = { kind: 'event', name: 'x', atMs: 0, attrs: {}, toJSON() {
+    serialized++; return {};
+  } } as unknown as TelemetryRecord;
+  for (let i = 0; i < 100; i++) {
+    b.push(rec);
+  }
+
+  b.markDirty();
+  assert.equal(b.length, 0);
+  assert.equal(serialized, 0);
+  assert.equal(time.pendingTimers(), 0);
+  await b.flush('manual');
+  assert.equal(sent.length, 0);
+});
+
+test('interval flush: one ingest call carrying a versioned envelope; no timer while idle', async () => {
+  const { time, b, sent } = setup();
+  assert.equal(time.pendingTimers(), 0, 'idle page: no wake-ups');
+  for (let i = 0; i < 3; i++) {
+    b.push(ev(i));
+  }
+
+  assert.equal(time.pendingTimers(), 1);
+  time.advance(4999);
+  assert.equal(sent.length, 0);
+  time.advance(1);
+  await tick();
+  assert.equal(sent.length, 1);
+  assert.deepEqual({ ...sent[0], records: sent[0].records.map((r) => r.attrs.i) }, { v: 1, seq: 1, sentAtMs: Math.round(time.now()), dropped: 0, records: [0, 1, 2] });
+  assert.equal(time.pendingTimers(), 0, 'nothing left: timer not re-armed');
+});
+
+test('size flush: reaching flushAtCount sends at the next task, not per record', async () => {
+  const { time, b, sent } = setup({ flushAtCount: 10 });
+  for (let i = 0; i < 25; i++) {
+    b.push(ev(i));
+  }
+
+  time.advance(0);
+  await tick();
+  time.advance(0);
+  await tick();
+  assert.equal(sent.reduce((n, e) => n + e.records.length, 0), 25);
+  assert.ok(sent.length <= 3, `batched (${sent.length} calls)`);
+});
+
+test('bounded by count: oldest dropped first, dropped count reported in the next envelope', async () => {
+  const { b, sent } = setup({ maxQueueCount: 5, flushAtCount: 1000 });
+  for (let i = 0; i < 8; i++) {
+    b.push(ev(i));
+  }
+
+  assert.equal(b.length, 5);
+  assert.equal(b.stats().dropped, 3);
+  await b.flush('manual');
+  assert.deepEqual(sent[0].records.map((r) => r.attrs.i), [3, 4, 5, 6, 7]);
+  assert.equal(sent[0].dropped, 3);
+  b.push(ev(99));
+  await b.flush('manual');
+  assert.equal(sent[1].dropped, 0, 'reported once');
+});
+
+test('bounded by bytes, and a single oversized record is refused', () => {
+  const { b } = setup({ maxQueueBytes: 2000, flushAtBytes: 1e9, flushAtCount: 1e9, maxBatchBytes: 1500 });
+  for (let i = 0; i < 50; i++) {
+    b.push(ev(i, 'x'.repeat(100)));
+  }
+
+  assert.ok(b.stats().bytes <= 2000);
+  const before = b.stats().dropped;
+  b.push(ev(1, 'y'.repeat(5000)));
+  assert.equal(b.stats().dropped, before + 1);
+});
+
+test('large queues split into envelopes under maxBatchBytes', async () => {
+  const { b, payloads, time } = setup({ maxBatchBytes: 4096, flushAtCount: 1e9, flushAtBytes: 1e9 });
+  for (let i = 0; i < 200; i++) {
+    b.push(ev(i, 'z'.repeat(50)));
+  }
+
+  await b.flush('manual');
+  for (let k = 0; k < 20 && b.length; k++) {
+    time.advance(0);
+    await tick();
+  }
+
+  assert.ok(payloads.length > 1);
+  assert.ok(payloads.every((p) => p.length <= 4096), 'every envelope within the cap');
+  const ids = payloads.flatMap((p) => (JSON.parse(p) as Envelope).records.map((r) => r.attrs.i));
+  assert.deepEqual(ids, Array.from({ length: 200 }, (_, i) => i), 'in order, nothing lost');
+});
+
+test('one batch in flight; a flush requested meanwhile follows it', async () => {
+  let release!: () => void;
+  const calls: string[] = [];
+  const { b, time } = setup({}, async (p) => {
+    calls.push(p);
+    return new Promise<void>((r) => (release = r));
+  });
+  b.push(ev(1));
+  const first = b.flush('manual');
+  b.push(ev(2));
+  const second = b.flush('manual');
+  assert.equal(first, second);
+  assert.equal(calls.length, 1);
+  release();
+  await first;
+  time.advance(0);
+  await tick();
+  assert.equal(calls.length, 2);
+  release();
+});
+
+test('a failed batch is dropped (no retry storm) and the next interval backs off', async () => {
+  let n = 0;
+  const { b, time } = setup({}, async () => {
+    n++;
+    return Promise.reject(new Error('host busy'));
+  });
+  b.push(ev(1));
+  await b.flush('manual');
+  assert.equal(b.stats().failedBatches, 1);
+  assert.equal(b.stats().failedRecords, 1);
+  assert.equal(b.length, 0);
+  b.push(ev(2));
+  time.advance(5000);
+  await tick();
+  assert.equal(n, 1, 'interval doubled after a failure');
+  time.advance(5000);
+  await tick();
+  assert.equal(n, 2);
+});
+
+test('synchronous ingest throw is contained', async () => {
+  const { b } = setup({}, () => {
+    throw new Error('binding missing');
+  });
+  b.push(ev(1));
+  await b.flush('manual');
+  assert.equal(b.stats().failedBatches, 1);
+});
+
+test('flushes when the page is hidden or unloads', async () => {
+  const { b, sent, time } = setup();
+  const env = new FakeEnv(time);
+  const off = b.attach(env);
+  b.push(ev(1));
+  env.setVisible(false);
+  await tick();
+  assert.equal(sent.length, 1);
+  b.push(ev(2));
+  env.emit('window', 'pagehide');
+  await tick();
+  assert.equal(sent.length, 2);
+  off();
+  assert.equal(env.listenerCount(), 0);
+});
+
+test('going off empties the queue and cancels timers', () => {
+  const { b, time, setLevel } = setup();
+  b.push(ev(1));
+  assert.equal(time.pendingTimers(), 1);
+  setLevel('off');
+  b.levelChanged();
+  assert.equal(b.length, 0);
+  assert.equal(time.pendingTimers(), 0);
+});
+
+test('beforeFlush drains aggregates into the same envelope without scheduling another flush', async () => {
+  const holder: { b?: Batcher } = {};
+  const { b, sent, time } = setup({
+    beforeFlush: () => {
+      for (let i = 0; i < 300; i++) {
+        holder.b!.push({ kind: 'metric', name: 'm', instrument: 'counter', attrs: { i }, startMs: 0, endMs: 1, count: 1, sum: 1 });
+      }
+    },
+  });
+  holder.b = b;
+  b.push(ev(1));
+  await b.flush('manual');
+  assert.equal(sent[0].records.length, 301);
+  assert.equal(time.pendingTimers(), 0);
+});

@@ -1,4 +1,13 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, createContext, type ErrorInfo, type ReactNode } from 'react';
+
+/**
+ * Where the window counts what its boundaries catch, besides `onError` and the console: the host gives it the telemetry boundary record (ui-next/telemetry/boot.ts),
+ * which keeps the error's class, a scrubbed one-line message, the plugin the boundary names and, on this machine only, the raw message and stacks. A report that throws
+ * is ignored: counting a failure never changes what the boundary draws.
+ */
+export type PlacementReport = (error: unknown, info: ErrorInfo, plugin: string | undefined) => void;
+
+export const PlacementReportContext = createContext<PlacementReport | undefined>(undefined);
 
 type BoundaryProps = {
   /** Where the boundary sits, as the report says it: a placement's id (`detail-tab`), or a place the host draws for itself (`acme page widgets`, `terminal menu`). */
@@ -12,6 +21,8 @@ type BoundaryProps = {
    * recorded under the contributor's name. Absent, the failure goes to the console.
    */
   readonly onError?: ((error: unknown, info: ErrorInfo) => void) | undefined;
+  /** The plugin whose code the boundary holds, when its owner knows it: the report names it. */
+  readonly plugin?: string | undefined;
   readonly children: ReactNode;
 };
 
@@ -28,6 +39,8 @@ type BoundaryState = {
  * It lives in the page package, which knows no plugin and imports none: what it needs of a plugin, the report and the look of the failure, its owner gives it. Retry draws the children again, and so does a new `resetKey`.
  */
 export class PlacementBoundary extends Component<BoundaryProps, BoundaryState> {
+  static contextType = PlacementReportContext;
+
   static getDerivedStateFromError(error: unknown): Partial<BoundaryState> {
     return { error: error instanceof Error ? error : new Error(String(error)) };
   }
@@ -36,10 +49,18 @@ export class PlacementBoundary extends Component<BoundaryProps, BoundaryState> {
     return props.resetKey === state.resetKey ? null : { resetKey: props.resetKey, error: undefined };
   }
 
+  declare context: PlacementReport | undefined;
+
   state: BoundaryState = { error: undefined, resetKey: this.props.resetKey };
 
   componentDidCatch(error: unknown, info: ErrorInfo): void {
-    const { placement, onError } = this.props;
+    const { placement, onError, plugin } = this.props;
+    try {
+      this.context?.(error, info, plugin);
+    } catch {
+      // The count is not the report: a failing one changes nothing the boundary does.
+    }
+
     if (onError === undefined) {
       console.error(`[placements] ${placement} failed to render`, error, info.componentStack);
     } else {
