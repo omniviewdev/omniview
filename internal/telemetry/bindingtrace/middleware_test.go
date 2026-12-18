@@ -476,6 +476,24 @@ func TestStatusWriterUnwraps(t *testing.T) {
 	}
 }
 
+// A handler that flushes before it writes has answered 200: a cancellation after that does not
+// make the call canceled.
+func TestFlushBeforeWriteIsSuccess(t *testing.T) {
+	h := newHarness(t, privacy.LevelLocal)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.handlers = func(w http.ResponseWriter, _ *http.Request) {
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flush: %v", err)
+		}
+		cancel()
+	}
+	h.serve(runtimeRequest(map[string]string{OpHeader: "resource.A.B"}).WithContext(ctx))
+	if a := attrs(onlySpan(t, h)); a[telemetrykeys.AttrOutcome] != telemetrykeys.OutcomeSuccess {
+		t.Fatalf("outcome %q after a flush; want success", a[telemetrykeys.AttrOutcome])
+	}
+}
+
 func TestCanonicalHeaderNames(t *testing.T) {
 	for exported, canonical := range map[string]string{
 		TraceparentHeader:  canonicalTraceparent,

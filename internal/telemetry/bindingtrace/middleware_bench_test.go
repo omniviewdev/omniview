@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/sampling"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -96,10 +97,10 @@ func BenchmarkLevelLocalCanceled(b *testing.B) {
 
 // BenchmarkLevelLocalRecordOnly is the common case in the hub: the page head-samples 10% of
 // calls, so most traceparents arrive unsampled and the hub's sampler records without sampling.
+// It uses the hub's own sampler, which records the children of unsampled remote parents.
 func BenchmarkLevelLocalRecordOnly(b *testing.B) {
 	globalProvider(b, sdktrace.NewTracerProvider(
-		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample(),
-			sdktrace.WithRemoteParentNotSampled(sdktrace.NeverSample()))),
+		sdktrace.WithSampler(sampling.NewSampler(sdktrace.AlwaysSample())),
 		sdktrace.WithSpanProcessor(sdktrace.NewSimpleSpanProcessor(tracetest.NewNoopExporter())),
 	))
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

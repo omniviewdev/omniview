@@ -105,6 +105,8 @@ func HubLevel(get func() *hub.Hub) func() privacy.Level {
 //     ignored. A malformed or oversized value gives an invalid parent, so the span is a root.
 //   - The op is accepted only when its domain is a declared omniview.op.domain value and its
 //     name has the page's "<Service>.<Method>" shape; anything else is recorded as other.other.
+//     It is the page's label for the call, like the traceparent: the middleware does not read the
+//     body, so it does not check the op against the method Wails dispatches.
 func Middleware(o Options) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if o.Level == nil || o.Tracer == nil {
@@ -416,6 +418,16 @@ func (s *statusWriter) Write(b []byte) (int, error) {
 		s.errBody = append(s.errBody, b[:min(len(b), maxErrorBodyPrefix-len(s.errBody))]...)
 	}
 	return s.ResponseWriter.Write(b)
+}
+
+// FlushError flushes the writer below, as http.ResponseController's Flush does. A flush commits
+// the status, so a handler that flushes before its first write has answered.
+func (s *statusWriter) FlushError() error {
+	err := http.NewResponseController(s.ResponseWriter).Flush()
+	if err == nil {
+		s.wrote = true
+	}
+	return err
 }
 
 // Unwrap lets http.ResponseController reach the writer below.

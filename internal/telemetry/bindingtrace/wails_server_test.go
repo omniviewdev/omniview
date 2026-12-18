@@ -80,6 +80,11 @@ func (*Probe) Fail() error { return errors.New("connection refused") }
 // method sees binding.handle, whose parent is the page's span; a refused request gets no span;
 // a call the page cancels and a declined one are canceled, not errors; a failed one is an error.
 func TestWailsCarriesBindingHandleIntoTheBoundMethod(t *testing.T) {
+	if application.Get() != nil {
+		// application.New returns the first application of the process, which serves the first
+		// run's port, middleware and recorder; a second run (-count) cannot start its own.
+		t.Skip("Wails v3 keeps one application per process; this test already ran in this one")
+	}
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec), sdktrace.WithSampler(sdktrace.AlwaysSample()))
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
