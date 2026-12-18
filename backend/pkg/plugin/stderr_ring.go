@@ -32,6 +32,9 @@ func (r *stderrRing) Write(p []byte) (int, error) {
 		r.full = true
 	}
 	r.next = (r.next + len(p)) % len(r.buf)
+	if r.next == 0 && n > 0 {
+		r.full = true // the write ended exactly at the end of the buffer
+	}
 	return n, nil
 }
 

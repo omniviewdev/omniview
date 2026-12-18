@@ -110,6 +110,15 @@ func TestStderrRingKeepsTheLast64KiB(t *testing.T) {
 	require.Empty(t, (*stderrRing)(nil).Tail())
 }
 
+func TestStderrRingKeepsAWriteThatEndsAtTheEndOfTheBuffer(t *testing.T) {
+	ring := newStderrRing()
+	half := strings.Repeat("a", stderrRingSize/2)
+	rest := strings.Repeat("b", stderrRingSize-len(half))
+	_, _ = ring.Write([]byte(half))
+	_, _ = ring.Write([]byte(rest))
+	require.Equal(t, half+rest, ring.Tail())
+}
+
 func TestHandlePluginCrashRecordsReportOnce(t *testing.T) {
 	recorder := recordLifecycleSpans(t)
 	pm := crashingManager(t, "crashy")
