@@ -27,6 +27,7 @@ messages; never uploaded).
 
 | Span | Sampling | Sources | Uploaded attributes | Local-only attributes | Owner | Expires |
 |---|---|---|---|---|---|---|
+| `binding.call` | always_keep_errors | frontend | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `omniview.sampling.reason`, `omniview.trace.propagation` | - | core | never |
 | `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
@@ -412,6 +413,7 @@ messages; never uploaded).
 | `tools.on_plugin_shutdown` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `tools.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `tools.on_plugin_stop` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `ui.interaction` | head | frontend | `omniview.ui.interaction.type`, `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.sampling.reason` | - | core | never |
 | `viewdata.close` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `viewdata.open` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `viewdata.refresh` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
@@ -426,6 +428,7 @@ Metrics never carry install or session IDs.
 
 | Metric | Instrument | Unit | Buckets | Attributes | Owner | Expires |
 |---|---|---|---|---|---|---|
+| `omniview.binding.duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 | `omniview.op.domain`, `omniview.outcome`, `error.type`, `omniview.telemetry.overflow` | core | never |
 | `omniview.metric.pipeline.events` | counter | `{event}` | - | - | core | never |
 | `omniview.metric.pipeline.provider_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.metric.pipeline.queue_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
@@ -460,6 +463,15 @@ Metrics never carry install or session IDs.
 | `omniview.source.window.bytes` | gauge | `By` | - | - | core | never |
 | `omniview.source.windows` | gauge | `{item}` | - | - | core | never |
 | `omniview.span.duration` | histogram | `ms` | - | `omniview.span.operation`, `omniview.outcome`, `error.type` | core | never |
+| `omniview.telemetry.dropped` | counter | `{record}` | - | `omniview.telemetry.reason`, `omniview.telemetry.overflow` | core | never |
+| `omniview.telemetry.plugin.rejected` | counter | `{record}` | - | `plugin_id`, `omniview.telemetry.reason`, `omniview.telemetry.overflow` | core | never |
+| `omniview.telemetry.propagation.miss` | counter | `{call}` | - | `omniview.telemetry.component`, `omniview.telemetry.overflow` | core | never |
+| `omniview.telemetry.self.duration` | histogram | `ms` | 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5 | `omniview.telemetry.component`, `omniview.telemetry.overflow` | core | never |
+| `omniview.ui.error.count` | counter | `{error}` | - | `omniview.ui.error.type`, `omniview.error.source`, `omniview.ui.surface`, `plugin_id`, `omniview.telemetry.overflow` | core | never |
+| `omniview.ui.frame.duration` | histogram | `ms` | 8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000 | `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.telemetry.overflow` | core | never |
+| `omniview.ui.interaction.latency` | histogram | `ms` | 16, 32, 50, 75, 100, 150, 200, 300, 500, 1000, 2000 | `omniview.ui.interaction.type`, `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.telemetry.overflow` | core | never |
+| `omniview.ui.long_frame.count` | counter | `{frame}` | - | `omniview.ui.surface`, `omniview.ui.measure.source`, `plugin_id`, `omniview.telemetry.overflow` | core | never |
+| `omniview.ui.query.failure` | counter | `{query}` | - | `error.type`, `omniview.query.category`, `omniview.telemetry.overflow` | core | never |
 | `omniview.wails.call_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 
 ## Events
@@ -506,6 +518,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `sdk.rejected` | info | technical | `error_code`, `operation` |
 | `source.begin_timeout` | info | technical | - |
 | `source.reset_required` | info | technical | `reason` |
+| `ui.error` | error | technical | `omniview.ui.error.type`, `omniview.error.source`, `omniview.ui.surface`, `plugin_id`, `omniview.error.fingerprint`, `omniview.error.message`, `omniview.error.raw_message`, `omniview.error.raw_stack`, `omniview.error.component_stack` |
 
 ## Attributes
 
@@ -616,19 +629,35 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.credential.failure_code` | string | - | technical | yes, at the consented level | core |  |
 | `omniview.development` | bool | - | public | yes, at the consented level | core |  |
 | `omniview.error.code` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
+| `omniview.error.component_stack` | string | - | local | no (local only) | core | React's component stack for an error a boundary caught; stays on the machine |
+| `omniview.error.fingerprint` | string (<= 16) | - | technical | yes, at the consented level | core | FNV-1a 64 (hex) of the error class and its top five function names; no file, line or message |
 | `omniview.error.go_type` | string | - | local | no (local only) | core | Go type of the innermost error from errclass.GoType, such as *fs.PathError; stays on the machine |
+| `omniview.error.message` | string (<= 200) | - | technical | yes, at the consented level | core | the page error's message after the page's scrubber (credentials, URLs, paths, hosts, quoted names and long ids replaced), at most 200 characters |
+| `omniview.error.raw_message` | string | - | local | no (local only) | core | the page error's message as thrown; stays on the machine |
+| `omniview.error.raw_stack` | string | - | local | no (local only) | core | the page error's stack as thrown (script URLs, lines); stays on the machine |
+| `omniview.error.source` | enum | window, rejection, resource, boundary, root_boundary, placement | technical | yes, at the consented level | core | where the page caught an error (ui.error) |
 | `omniview.git_commit` | string | - | public | yes, at the consented level | core |  |
 | `omniview.machine.cpu_class` | enum | c1-2, c3-4, c5-8, c9-16, c17+ | public | yes, at the consented level | core | logical CPU class on the host resource (plans/06 section 2.2) |
 | `omniview.machine.mem_class` | enum | m4, m8, m16, m32, m64+ | public | yes, at the consented level | core | memory class on the host resource (plans/06 section 2.2) |
 | `omniview.machine.perf_tier` | enum | low, mid, high | public | yes, at the consented level | core | machine class score as a tier; every field number is read per tier (plans/06 section 2.2) |
-| `omniview.op.domain` | enum | resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
+| `omniview.op.domain` | enum | resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui, other | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.op.name` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.outcome` | enum | success, error, canceled, timeout | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.plugin.id` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
+| `omniview.query.category` | enum | resource, plugin, settings, connection, metric, logs, exec, networker, other | technical | yes, at the consented level | core | a closed class of a failed query's key (its first two elements); the key itself is never recorded |
 | `omniview.resource.id` | string | - | local | no (local only) | core | legacy, object name |
 | `omniview.resource.kind_class` | enum | core, apps, batch, k8s, crd, other | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.resource.type` | string | - | local | no (local only) | core | legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class |
+| `omniview.sampling.reason` | enum | head, error, slow | technical | yes, at the consented level | core | why a page span was kept (head-sampled, failed, or slower than its threshold) |
 | `omniview.span.operation` | string | - | technical | yes, at the consented level | core | a declared span name, on the hub's per-minute span aggregates |
+| `omniview.telemetry.component` | enum | binding_tracer, frame_sampler, interaction_latency, error_capture, batcher | technical | yes, at the consented level | core | the page telemetry component a self-telemetry point is about |
+| `omniview.telemetry.overflow` | bool | - | technical | yes, at the consented level | core | the series that folds a page metric's attribute sets past its series cap |
+| `omniview.telemetry.reason` | enum | queue_full, error_rate_limited, undeclared, bad_attribute, rate_limited, disabled_manifest, plugin_id_mismatch | technical | yes, at the consented level | core | why the page dropped or refused a record |
+| `omniview.trace.propagation` | enum | request-scope.root, request-scope.stack, request-scope.ambient, trailing-arg.root, trailing-arg.stack, trailing-arg.ambient, set-next.root, set-next.stack, set-next.ambient, none.root, none.stack, none.ambient | technical | yes, at the consented level | core | how a binding call's trace context reached the host, and where its parent came from (none, an explicit span, or the ambient interaction) |
+| `omniview.ui.error.type` | enum | error, type_error, range_error, reference_error, syntax_error, uri_error, eval_error, aggregate_error, abort_error, network_error, quota_exceeded_error, security_error, not_allowed_error, data_clone_error, chunk_load_error, custom, non_error, not_found, unauthorized, forbidden, conflict, invalid, unavailable, timeout, canceled, internal, unknown | technical | yes, at the consented level | core | the class of an error thrown in the page (the built-in constructor's name in snake case, custom, non_error, or the host's error.type class of an unhandled binding error); error.type stays the host's Classify set |
+| `omniview.ui.interaction.type` | enum | pointer, key | technical | yes, at the consented level | core | ui-next page telemetry (ui-next/telemetry, plan 04), sent through TelemetryBinding.IngestFrontend |
+| `omniview.ui.measure.source` | enum | raf, loaf, event_timing | technical | yes, at the consented level | core | how a page frame or interaction was measured (rAF gap, Long Animation Frames, Event Timing); dashboards never mix them |
+| `omniview.ui.surface` | enum | home, resource_list, resource_detail, logs, terminal, graph, metrics, settings, plugins, palette, problems, extension, other | technical | yes, at the consented level | core | the page's route surface (the getSurface that ui-next/telemetry/boot.ts is given; other until the shell names one); a closed class, never the route itself |
 | `omniview.webview.engine` | enum | wkwebview, webview2, webkitgtk | public | yes, at the consented level | core | the page's webview engine, from the OS (plans/06 section 2.2) |
 | `omniview_client_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `operation` | string | - | technical | yes, at the consented level | core |  |

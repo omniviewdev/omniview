@@ -1,7 +1,9 @@
 // The kit's stylesheet first: it declares the cascade layer order that every later stylesheet sits in.
 import '@omniviewdev/kit/styles.css';
 import './global.css';
-import { MenuHost, ThemeProvider, TooltipHost, VisualSourceProvider } from '@omniviewdev/kit';
+// Before every module that may call a binding: the binding tracer and the recorder, at `off` until the host gives the level.
+import { windowTelemetry } from './telemetry/start';
+import { ErrorBody, MenuHost, ThemeProvider, TooltipHost, VisualSourceProvider } from '@omniviewdev/kit';
 import { WindowClient } from '@omniviewdev/runtime/api';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { visualSource } from '@omniviewdev/runtime/ui/v2';
@@ -11,6 +13,7 @@ import { createRoot } from 'react-dom/client';
 import { useThemeCatalog } from './themeCatalog';
 import { prepareFirstPaint } from './themeBootstrap';
 import { WindowAppearance } from './appearance';
+import { PlacementReportContext, type PlacementReport } from './page';
 import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
 import { attachWkPerf, WkPerfCommit, wkperfBarItem } from './perf/wkperf';
@@ -19,6 +22,7 @@ import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
 import { RegistryThemePreviewItem } from './registryThemePreviewItem';
 import { isNativeWindow, resolveWindowKind, WindowKindScreen } from './shell';
+import { RootBoundary } from './telemetry/RootBoundary';
 import { watchRegistryCache } from './shell/plugins-page/registry';
 
 // Only a profiler-launched host has a probe in the page (docs/development-wkperf.md): `undefined` otherwise.
@@ -49,7 +53,11 @@ const App = lazy(async () => import('./App').then(({ App: Frame }) => ({ default
 const windowKind = async () => resolveWindowKind({ name: async () => Window.Name(), list: async () => WindowClient.List() });
 
 // The host owns the one QueryClient; no screen builds its own (docs/ui-next/optimisations.md RTM-14, MNR-D8).
-const queryClient = createQueryClient();
+const queryClient = createQueryClient({
+  onQueryError: (error, queryKey) => {
+    windowTelemetry.telemetry.queryFailure(error, queryKey);
+  },
+});
 const stopRegistryCache = watchRegistryCache(queryClient, Events);
 import.meta.hot?.dispose(stopRegistryCache);
 
@@ -101,18 +109,40 @@ function Screen() {
   );
 }
 
+// What a placement's boundary catches is counted under the plugin it names; what nothing else catches, the root boundary counts and answers with a way to reload.
+const placementReport: PlacementReport = (error, info, plugin) => {
+  windowTelemetry.telemetry.boundary({ source: 'placement', pluginId: plugin })(error, info);
+};
+
+const rootReport = windowTelemetry.telemetry.boundary({ source: 'root_boundary' });
+const reload = (): void => {
+  window.location.reload();
+};
+
+// The window stays hidden until its first paint is handed off, so the fallback hands it off too.
+const rootFallback = (
+  <>
+    <ErrorBody title="This window failed to display." message="Reload the window to try again." action={{ label: 'Reload', onSelect: reload }} />
+    <CommitStandalonePaint />
+  </>
+);
+
 // One delegated action menu and one tooltip per window, shared by every screen, and the window's visuals for every `ResourceGlyph` (the shell's and the plugins'): the store the backend feeds.
 wkperf?.mark('js.react.render.request');
 createRoot(container).render(
   <ProfiledWindow>
-    <QueryClientProvider client={queryClient}>
-      <VisualSourceProvider source={visualSource}>
-        <MenuHost>
-          <Screen />
-        </MenuHost>
-      </VisualSourceProvider>
-      <TooltipHost />
-      {wkperf && <WkPerfCommit recorder={wkperf} />}
-    </QueryClientProvider>
+    <RootBoundary report={rootReport} fallback={rootFallback}>
+      <PlacementReportContext value={placementReport}>
+        <QueryClientProvider client={queryClient}>
+          <VisualSourceProvider source={visualSource}>
+            <MenuHost>
+              <Screen />
+            </MenuHost>
+          </VisualSourceProvider>
+          <TooltipHost />
+          {wkperf && <WkPerfCommit recorder={wkperf} />}
+        </QueryClientProvider>
+      </PlacementReportContext>
+    </RootBoundary>
   </ProfiledWindow>,
 );

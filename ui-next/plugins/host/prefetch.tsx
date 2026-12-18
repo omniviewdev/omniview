@@ -268,7 +268,7 @@ function PrefetchSlot({ request, resolve, Scope }: { readonly request: PrefetchR
 
   // Errors are contained and silent here: a plugin's warm-up that fails is a page that is not warm, and the person's click shows the page's own failure.
   return (
-    <PlacementBoundary placement={`${request.route.plugin} prefetch ${request.route.contribution}`} resetKey={request.key} fallback={silent}>
+    <PlacementBoundary placement={`${request.route.plugin} prefetch ${request.route.contribution}`} plugin={request.route.plugin} resetKey={request.key} fallback={silent}>
       <Suspense fallback={null}>
         <Scope>
           <Warm usePrefetch={found.usePrefetch} context={found.context} />

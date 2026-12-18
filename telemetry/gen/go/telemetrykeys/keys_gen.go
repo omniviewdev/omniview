@@ -222,8 +222,20 @@ const (
 	AttrDevelopment = attribute.Key("omniview.development")
 	// AttrErrorCode is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrErrorCode = attribute.Key("omniview.error.code")
+	// AttrErrorComponentStack is string, class local. Note: React's component stack for an error a boundary caught; stays on the machine.
+	AttrErrorComponentStack = attribute.Key("omniview.error.component_stack")
+	// AttrErrorFingerprint is string, class technical. Note: FNV-1a 64 (hex) of the error class and its top five function names; no file, line or message.
+	AttrErrorFingerprint = attribute.Key("omniview.error.fingerprint")
 	// AttrErrorGoType is string, class local. Note: Go type of the innermost error from errclass.GoType, such as *fs.PathError; stays on the machine.
 	AttrErrorGoType = attribute.Key("omniview.error.go_type")
+	// AttrErrorMessage is string, class technical. Note: the page error's message after the page's scrubber (credentials, URLs, paths, hosts, quoted names and long ids replaced), at most 200 characters.
+	AttrErrorMessage = attribute.Key("omniview.error.message")
+	// AttrErrorRawMessage is string, class local. Note: the page error's message as thrown; stays on the machine.
+	AttrErrorRawMessage = attribute.Key("omniview.error.raw_message")
+	// AttrErrorRawStack is string, class local. Note: the page error's stack as thrown (script URLs, lines); stays on the machine.
+	AttrErrorRawStack = attribute.Key("omniview.error.raw_stack")
+	// AttrErrorSource is enum, class technical. Note: where the page caught an error (ui.error).
+	AttrErrorSource = attribute.Key("omniview.error.source")
 	// AttrGitCommit is string, class public.
 	AttrGitCommit = attribute.Key("omniview.git_commit")
 	// AttrMachineCPUClass is enum, class public. Note: logical CPU class on the host resource (plans/06 section 2.2).
@@ -240,14 +252,34 @@ const (
 	AttrOutcome = attribute.Key("omniview.outcome")
 	// AttrPluginID is string, class technical. Note: contract key (plans/00 section 5).
 	AttrPluginID = attribute.Key("omniview.plugin.id")
+	// AttrQueryCategory is enum, class technical. Note: a closed class of a failed query's key (its first two elements); the key itself is never recorded.
+	AttrQueryCategory = attribute.Key("omniview.query.category")
 	// AttrResourceID is string, class local. Note: legacy, object name.
 	AttrResourceID = attribute.Key("omniview.resource.id")
 	// AttrResourceKindClass is enum, class technical. Note: contract key (plans/00 section 5).
 	AttrResourceKindClass = attribute.Key("omniview.resource.kind_class")
 	// AttrResourceType is string, class local. Note: legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class.
 	AttrResourceType = attribute.Key("omniview.resource.type")
+	// AttrSamplingReason is enum, class technical. Note: why a page span was kept (head-sampled, failed, or slower than its threshold).
+	AttrSamplingReason = attribute.Key("omniview.sampling.reason")
 	// AttrSpanOperation is string, class technical. Note: a declared span name, on the hub's per-minute span aggregates.
 	AttrSpanOperation = attribute.Key("omniview.span.operation")
+	// AttrTelemetryComponent is enum, class technical. Note: the page telemetry component a self-telemetry point is about.
+	AttrTelemetryComponent = attribute.Key("omniview.telemetry.component")
+	// AttrTelemetryOverflow is bool, class technical. Note: the series that folds a page metric's attribute sets past its series cap.
+	AttrTelemetryOverflow = attribute.Key("omniview.telemetry.overflow")
+	// AttrTelemetryReason is enum, class technical. Note: why the page dropped or refused a record.
+	AttrTelemetryReason = attribute.Key("omniview.telemetry.reason")
+	// AttrTracePropagation is enum, class technical. Note: how a binding call's trace context reached the host, and where its parent came from (none, an explicit span, or the ambient interaction).
+	AttrTracePropagation = attribute.Key("omniview.trace.propagation")
+	// AttrUIErrorType is enum, class technical. Note: the class of an error thrown in the page (the built-in constructor's name in snake case, custom, non_error, or the host's error.type class of an unhandled binding error); error.type stays the host's Classify set.
+	AttrUIErrorType = attribute.Key("omniview.ui.error.type")
+	// AttrUIInteractionType is enum, class technical. Note: ui-next page telemetry (ui-next/telemetry, plan 04), sent through TelemetryBinding.IngestFrontend.
+	AttrUIInteractionType = attribute.Key("omniview.ui.interaction.type")
+	// AttrUIMeasureSource is enum, class technical. Note: how a page frame or interaction was measured (rAF gap, Long Animation Frames, Event Timing); dashboards never mix them.
+	AttrUIMeasureSource = attribute.Key("omniview.ui.measure.source")
+	// AttrUISurface is enum, class technical. Note: the page's route surface (the getSurface that ui-next/telemetry/boot.ts is given; other until the shell names one); a closed class, never the route itself.
+	AttrUISurface = attribute.Key("omniview.ui.surface")
 	// AttrWebviewEngine is enum, class public. Note: the page's webview engine, from the OS (plans/06 section 2.2).
 	AttrWebviewEngine = attribute.Key("omniview.webview.engine")
 	// AttrOmniviewClientID is string, class pseudonymous.
@@ -494,6 +526,19 @@ const (
 // CountBucketValues lists the values of omniview.count_bucket.
 var CountBucketValues = []string{"0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"}
 
+// Values of omniview.error.source.
+const (
+	ErrorSourceWindow       = "window"
+	ErrorSourceRejection    = "rejection"
+	ErrorSourceResource     = "resource"
+	ErrorSourceBoundary     = "boundary"
+	ErrorSourceRootBoundary = "root_boundary"
+	ErrorSourcePlacement    = "placement"
+)
+
+// ErrorSourceValues lists the values of omniview.error.source.
+var ErrorSourceValues = []string{"window", "rejection", "resource", "boundary", "root_boundary", "placement"}
+
 // Values of omniview.machine.cpu_class.
 const (
 	MachineCPUClassC1To2   = "c1-2"
@@ -541,10 +586,11 @@ const (
 	OpDomainGraph      = "graph"
 	OpDomainSettings   = "settings"
 	OpDomainUi         = "ui"
+	OpDomainOther      = "other"
 )
 
 // OpDomainValues lists the values of omniview.op.domain.
-var OpDomainValues = []string{"resource", "exec", "logs", "metric", "networker", "action", "credential", "plugin", "graph", "settings", "ui"}
+var OpDomainValues = []string{"resource", "exec", "logs", "metric", "networker", "action", "credential", "plugin", "graph", "settings", "ui", "other"}
 
 // Values of omniview.outcome.
 const (
@@ -556,6 +602,22 @@ const (
 
 // OutcomeValues lists the values of omniview.outcome.
 var OutcomeValues = []string{"success", "error", "canceled", "timeout"}
+
+// Values of omniview.query.category.
+const (
+	QueryCategoryResource   = "resource"
+	QueryCategoryPlugin     = "plugin"
+	QueryCategorySettings   = "settings"
+	QueryCategoryConnection = "connection"
+	QueryCategoryMetric     = "metric"
+	QueryCategoryLogs       = "logs"
+	QueryCategoryExec       = "exec"
+	QueryCategoryNetworker  = "networker"
+	QueryCategoryOther      = "other"
+)
+
+// QueryCategoryValues lists the values of omniview.query.category.
+var QueryCategoryValues = []string{"resource", "plugin", "settings", "connection", "metric", "logs", "exec", "networker", "other"}
 
 // Values of omniview.resource.kind_class.
 const (
@@ -569,6 +631,134 @@ const (
 
 // ResourceKindClassValues lists the values of omniview.resource.kind_class.
 var ResourceKindClassValues = []string{"core", "apps", "batch", "k8s", "crd", "other"}
+
+// Values of omniview.sampling.reason.
+const (
+	SamplingReasonHead  = "head"
+	SamplingReasonError = "error"
+	SamplingReasonSlow  = "slow"
+)
+
+// SamplingReasonValues lists the values of omniview.sampling.reason.
+var SamplingReasonValues = []string{"head", "error", "slow"}
+
+// Values of omniview.telemetry.component.
+const (
+	TelemetryComponentBindingTracer      = "binding_tracer"
+	TelemetryComponentFrameSampler       = "frame_sampler"
+	TelemetryComponentInteractionLatency = "interaction_latency"
+	TelemetryComponentErrorCapture       = "error_capture"
+	TelemetryComponentBatcher            = "batcher"
+)
+
+// TelemetryComponentValues lists the values of omniview.telemetry.component.
+var TelemetryComponentValues = []string{"binding_tracer", "frame_sampler", "interaction_latency", "error_capture", "batcher"}
+
+// Values of omniview.telemetry.reason.
+const (
+	TelemetryReasonQueueFull        = "queue_full"
+	TelemetryReasonErrorRateLimited = "error_rate_limited"
+	TelemetryReasonUndeclared       = "undeclared"
+	TelemetryReasonBadAttribute     = "bad_attribute"
+	TelemetryReasonRateLimited      = "rate_limited"
+	TelemetryReasonDisabledManifest = "disabled_manifest"
+	TelemetryReasonPluginIdMismatch = "plugin_id_mismatch"
+)
+
+// TelemetryReasonValues lists the values of omniview.telemetry.reason.
+var TelemetryReasonValues = []string{"queue_full", "error_rate_limited", "undeclared", "bad_attribute", "rate_limited", "disabled_manifest", "plugin_id_mismatch"}
+
+// Values of omniview.trace.propagation.
+const (
+	TracePropagationRequestScopeRoot    = "request-scope.root"
+	TracePropagationRequestScopeStack   = "request-scope.stack"
+	TracePropagationRequestScopeAmbient = "request-scope.ambient"
+	TracePropagationTrailingArgRoot     = "trailing-arg.root"
+	TracePropagationTrailingArgStack    = "trailing-arg.stack"
+	TracePropagationTrailingArgAmbient  = "trailing-arg.ambient"
+	TracePropagationSetNextRoot         = "set-next.root"
+	TracePropagationSetNextStack        = "set-next.stack"
+	TracePropagationSetNextAmbient      = "set-next.ambient"
+	TracePropagationNoneRoot            = "none.root"
+	TracePropagationNoneStack           = "none.stack"
+	TracePropagationNoneAmbient         = "none.ambient"
+)
+
+// TracePropagationValues lists the values of omniview.trace.propagation.
+var TracePropagationValues = []string{"request-scope.root", "request-scope.stack", "request-scope.ambient", "trailing-arg.root", "trailing-arg.stack", "trailing-arg.ambient", "set-next.root", "set-next.stack", "set-next.ambient", "none.root", "none.stack", "none.ambient"}
+
+// Values of omniview.ui.error.type.
+const (
+	UIErrorTypeError              = "error"
+	UIErrorTypeTypeError          = "type_error"
+	UIErrorTypeRangeError         = "range_error"
+	UIErrorTypeReferenceError     = "reference_error"
+	UIErrorTypeSyntaxError        = "syntax_error"
+	UIErrorTypeUriError           = "uri_error"
+	UIErrorTypeEvalError          = "eval_error"
+	UIErrorTypeAggregateError     = "aggregate_error"
+	UIErrorTypeAbortError         = "abort_error"
+	UIErrorTypeNetworkError       = "network_error"
+	UIErrorTypeQuotaExceededError = "quota_exceeded_error"
+	UIErrorTypeSecurityError      = "security_error"
+	UIErrorTypeNotAllowedError    = "not_allowed_error"
+	UIErrorTypeDataCloneError     = "data_clone_error"
+	UIErrorTypeChunkLoadError     = "chunk_load_error"
+	UIErrorTypeCustom             = "custom"
+	UIErrorTypeNonError           = "non_error"
+	UIErrorTypeNotFound           = "not_found"
+	UIErrorTypeUnauthorized       = "unauthorized"
+	UIErrorTypeForbidden          = "forbidden"
+	UIErrorTypeConflict           = "conflict"
+	UIErrorTypeInvalid            = "invalid"
+	UIErrorTypeUnavailable        = "unavailable"
+	UIErrorTypeTimeout            = "timeout"
+	UIErrorTypeCanceled           = "canceled"
+	UIErrorTypeInternal           = "internal"
+	UIErrorTypeUnknown            = "unknown"
+)
+
+// UIErrorTypeValues lists the values of omniview.ui.error.type.
+var UIErrorTypeValues = []string{"error", "type_error", "range_error", "reference_error", "syntax_error", "uri_error", "eval_error", "aggregate_error", "abort_error", "network_error", "quota_exceeded_error", "security_error", "not_allowed_error", "data_clone_error", "chunk_load_error", "custom", "non_error", "not_found", "unauthorized", "forbidden", "conflict", "invalid", "unavailable", "timeout", "canceled", "internal", "unknown"}
+
+// Values of omniview.ui.interaction.type.
+const (
+	UIInteractionTypePointer = "pointer"
+	UIInteractionTypeKey     = "key"
+)
+
+// UIInteractionTypeValues lists the values of omniview.ui.interaction.type.
+var UIInteractionTypeValues = []string{"pointer", "key"}
+
+// Values of omniview.ui.measure.source.
+const (
+	UIMeasureSourceRaf         = "raf"
+	UIMeasureSourceLoaf        = "loaf"
+	UIMeasureSourceEventTiming = "event_timing"
+)
+
+// UIMeasureSourceValues lists the values of omniview.ui.measure.source.
+var UIMeasureSourceValues = []string{"raf", "loaf", "event_timing"}
+
+// Values of omniview.ui.surface.
+const (
+	UISurfaceHome           = "home"
+	UISurfaceResourceList   = "resource_list"
+	UISurfaceResourceDetail = "resource_detail"
+	UISurfaceLogs           = "logs"
+	UISurfaceTerminal       = "terminal"
+	UISurfaceGraph          = "graph"
+	UISurfaceMetrics        = "metrics"
+	UISurfaceSettings       = "settings"
+	UISurfacePlugins        = "plugins"
+	UISurfacePalette        = "palette"
+	UISurfaceProblems       = "problems"
+	UISurfaceExtension      = "extension"
+	UISurfaceOther          = "other"
+)
+
+// UISurfaceValues lists the values of omniview.ui.surface.
+var UISurfaceValues = []string{"home", "resource_list", "resource_detail", "logs", "terminal", "graph", "metrics", "settings", "plugins", "palette", "problems", "extension", "other"}
 
 // Values of omniview.webview.engine.
 const (
@@ -616,6 +806,7 @@ var WindowKindValues = []string{"main", "detached", "other"}
 
 // Span names.
 const (
+	SpanBindingCall                                                  = "binding.call"
 	SpanExecAttachSession                                            = "exec.attach_session"
 	SpanExecAttachTerminal                                           = "exec.attach_terminal"
 	SpanExecChannelTerminalBusy                                      = "exec.channel_terminal_busy"
@@ -1001,6 +1192,7 @@ const (
 	SpanToolsOnPluginShutdown                                        = "tools.on_plugin_shutdown"
 	SpanToolsOnPluginStart                                           = "tools.on_plugin_start"
 	SpanToolsOnPluginStop                                            = "tools.on_plugin_stop"
+	SpanUIInteraction                                                = "ui.interaction"
 	SpanViewdataClose                                                = "viewdata.close"
 	SpanViewdataOpen                                                 = "viewdata.open"
 	SpanViewdataRefresh                                              = "viewdata.refresh"
@@ -1012,6 +1204,7 @@ const (
 
 // SpanAttributes lists the attribute keys each span may carry.
 var SpanAttributes = map[string][]attribute.Key{
+	SpanBindingCall:                                                  {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType, AttrSamplingReason, AttrTracePropagation},
 	SpanExecAttachSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanExecAttachTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrSessionID},
 	SpanExecChannelTerminalBusy:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
@@ -1397,6 +1590,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanToolsOnPluginShutdown:                                        {AttrErrorType, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanToolsOnPluginStart:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanToolsOnPluginStop:                                            {AttrErrorType, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanUIInteraction:                                                {AttrUIInteractionType, AttrUISurface, AttrUIMeasureSource, AttrSamplingReason},
 	SpanViewdataClose:                                                {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanViewdataOpen:                                                 {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
 	SpanViewdataRefresh:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
@@ -1408,6 +1602,8 @@ var SpanAttributes = map[string][]attribute.Key{
 
 // Metric names and units.
 const (
+	MetricBindingDuration                    = "omniview.binding.duration"
+	MetricBindingDurationUnit                = "ms"
 	MetricMetricPipelineEvents               = "omniview.metric.pipeline.events"
 	MetricMetricPipelineEventsUnit           = "{event}"
 	MetricMetricPipelineProviderDuration     = "omniview.metric.pipeline.provider_duration"
@@ -1476,9 +1672,30 @@ const (
 	MetricSourceWindowsUnit                  = "{item}"
 	MetricSpanDuration                       = "omniview.span.duration"
 	MetricSpanDurationUnit                   = "ms"
+	MetricTelemetryDropped                   = "omniview.telemetry.dropped"
+	MetricTelemetryDroppedUnit               = "{record}"
+	MetricTelemetryPluginRejected            = "omniview.telemetry.plugin.rejected"
+	MetricTelemetryPluginRejectedUnit        = "{record}"
+	MetricTelemetryPropagationMiss           = "omniview.telemetry.propagation.miss"
+	MetricTelemetryPropagationMissUnit       = "{call}"
+	MetricTelemetrySelfDuration              = "omniview.telemetry.self.duration"
+	MetricTelemetrySelfDurationUnit          = "ms"
+	MetricUIErrorCount                       = "omniview.ui.error.count"
+	MetricUIErrorCountUnit                   = "{error}"
+	MetricUIFrameDuration                    = "omniview.ui.frame.duration"
+	MetricUIFrameDurationUnit                = "ms"
+	MetricUIInteractionLatency               = "omniview.ui.interaction.latency"
+	MetricUIInteractionLatencyUnit           = "ms"
+	MetricUILongFrameCount                   = "omniview.ui.long_frame.count"
+	MetricUILongFrameCountUnit               = "{frame}"
+	MetricUIQueryFailure                     = "omniview.ui.query.failure"
+	MetricUIQueryFailureUnit                 = "{query}"
 	MetricWailsCallDuration                  = "omniview.wails.call_duration"
 	MetricWailsCallDurationUnit              = "ms"
 )
+
+// MetricBindingDurationBuckets are the explicit histogram bucket boundaries of omniview.binding.duration.
+var MetricBindingDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000}
 
 // MetricMetricPipelineProviderDurationBuckets are the explicit histogram bucket boundaries of omniview.metric.pipeline.provider_duration.
 var MetricMetricPipelineProviderDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
@@ -1498,11 +1715,21 @@ var MetricPluginLoadDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 5
 // MetricResourceOpDurationBuckets are the explicit histogram bucket boundaries of omniview.resource.op_duration.
 var MetricResourceOpDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
 
+// MetricTelemetrySelfDurationBuckets are the explicit histogram bucket boundaries of omniview.telemetry.self.duration.
+var MetricTelemetrySelfDurationBuckets = []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5}
+
+// MetricUIFrameDurationBuckets are the explicit histogram bucket boundaries of omniview.ui.frame.duration.
+var MetricUIFrameDurationBuckets = []float64{8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000}
+
+// MetricUIInteractionLatencyBuckets are the explicit histogram bucket boundaries of omniview.ui.interaction.latency.
+var MetricUIInteractionLatencyBuckets = []float64{16, 32, 50, 75, 100, 150, 200, 300, 500, 1000, 2000}
+
 // MetricWailsCallDurationBuckets are the explicit histogram bucket boundaries of omniview.wails.call_duration.
 var MetricWailsCallDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
 
 // MetricAttributes lists the attribute keys each metric may carry.
 var MetricAttributes = map[string][]attribute.Key{
+	MetricBindingDuration:                {AttrOpDomain, AttrOutcome, AttrErrorType, AttrTelemetryOverflow},
 	MetricMetricPipelineEvents:           {},
 	MetricMetricPipelineProviderDuration: {},
 	MetricMetricPipelineQueueDuration:    {},
@@ -1537,6 +1764,15 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricSourceWindowBytes:              {},
 	MetricSourceWindows:                  {},
 	MetricSpanDuration:                   {AttrSpanOperation, AttrOutcome, AttrErrorType},
+	MetricTelemetryDropped:               {AttrTelemetryReason, AttrTelemetryOverflow},
+	MetricTelemetryPluginRejected:        {AttrPluginIDSnake, AttrTelemetryReason, AttrTelemetryOverflow},
+	MetricTelemetryPropagationMiss:       {AttrTelemetryComponent, AttrTelemetryOverflow},
+	MetricTelemetrySelfDuration:          {AttrTelemetryComponent, AttrTelemetryOverflow},
+	MetricUIErrorCount:                   {AttrUIErrorType, AttrErrorSource, AttrUISurface, AttrPluginIDSnake, AttrTelemetryOverflow},
+	MetricUIFrameDuration:                {AttrUISurface, AttrUIMeasureSource, AttrTelemetryOverflow},
+	MetricUIInteractionLatency:           {AttrUIInteractionType, AttrUISurface, AttrUIMeasureSource, AttrTelemetryOverflow},
+	MetricUILongFrameCount:               {AttrUISurface, AttrUIMeasureSource, AttrPluginIDSnake, AttrTelemetryOverflow},
+	MetricUIQueryFailure:                 {AttrErrorType, AttrQueryCategory, AttrTelemetryOverflow},
 	MetricWailsCallDuration:              {},
 }
 
@@ -1580,6 +1816,7 @@ const (
 	EventSdkRejected                      = "sdk.rejected"
 	EventSourceBeginTimeout               = "source.begin_timeout"
 	EventSourceResetRequired              = "source.reset_required"
+	EventUIError                          = "ui.error"
 )
 
 // UploadableKeys are the keys that may leave the machine (class != local).
@@ -1675,6 +1912,9 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrCredentialFailureCode:  true,
 	AttrDevelopment:            true,
 	AttrErrorCode:              true,
+	AttrErrorFingerprint:       true,
+	AttrErrorMessage:           true,
+	AttrErrorSource:            true,
 	AttrGitCommit:              true,
 	AttrMachineCPUClass:        true,
 	AttrMachineMemClass:        true,
@@ -1683,8 +1923,18 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrOpName:                 true,
 	AttrOutcome:                true,
 	AttrPluginID:               true,
+	AttrQueryCategory:          true,
 	AttrResourceKindClass:      true,
+	AttrSamplingReason:         true,
 	AttrSpanOperation:          true,
+	AttrTelemetryComponent:     true,
+	AttrTelemetryOverflow:      true,
+	AttrTelemetryReason:        true,
+	AttrTracePropagation:       true,
+	AttrUIErrorType:            true,
+	AttrUIInteractionType:      true,
+	AttrUIMeasureSource:        true,
+	AttrUISurface:              true,
 	AttrWebviewEngine:          true,
 	AttrOmniviewClientID:       true,
 	AttrOperation:              true,
