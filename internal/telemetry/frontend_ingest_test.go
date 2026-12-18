@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/registry"
 )
 
 const (
@@ -230,9 +231,47 @@ func TestIngestFrontendChecksThePluginIDAgainstTheName(t *testing.T) {
 	assert.Equal(t, rejectPlugin, pluginCheck(&empty))
 }
 
+// allNames lets the page record every declared metric and event, so the tests can use the
+// host's declarations before the page declares its own.
+func allNames(registry.Signal, string) bool { return true }
+
+func TestIngestFrontendRefusesHostMetricsAndEvents(t *testing.T) {
+	svc, _ := startHubService(t, Config{UserLevel: privacy.LevelLocal})
+	end := nowMs()
+	require.NoError(t, NewTelemetryBinding(svc).IngestFrontend(envelope(t, 0,
+		map[string]any{"kind": "event", "name": "page", "atMs": end, "attrs": map[string]any{"page": 2}},
+		map[string]any{
+			"kind": "metric", "name": "omniview.operation.calls", "instrument": "counter", "attrs": map[string]any{},
+			"startMs": end - 5000, "endMs": end, "count": 2, "sum": 2,
+		},
+	)))
+	assert.Equal(t, map[string]uint64{rejectUndeclared: 2}, svc.Hub().Status().Rejected,
+		"a declared host metric or event is not the page's to record")
+
+	for _, tc := range []struct {
+		sig  registry.Signal
+		name string
+		want bool
+	}{
+		{registry.SignalMetric, "omniview.ui.frame.duration", true},
+		{registry.SignalMetric, "omniview.binding.duration", true},
+		{registry.SignalMetric, "omniview.telemetry.dropped", true},
+		{registry.SignalMetric, "plugin.kubernetes.render.duration", true},
+		{registry.SignalMetric, "omniview.operation.calls", false},
+		{registry.SignalMetric, "omniview.telemetry.export.failures", false},
+		{registry.SignalEvent, "ui.error", true},
+		{registry.SignalEvent, "plugin.kubernetes.opened", true},
+		{registry.SignalEvent, "page", false},
+		{registry.SignalSpan, "ui.interaction", false},
+	} {
+		assert.Equal(t, tc.want, frontendPageName(tc.sig, tc.name), tc.name)
+	}
+}
+
 func TestIngestFrontendWritesEventsAndMetricsToTheStore(t *testing.T) {
 	svc, _ := startHubService(t, Config{UserLevel: privacy.LevelLocal})
 	binding := NewTelemetryBinding(svc)
+	binding.pageName = allNames
 	end := nowMs()
 	bounds := []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
 	buckets := make([]float64, len(bounds)+1)
@@ -249,6 +288,14 @@ func TestIngestFrontendWritesEventsAndMetricsToTheStore(t *testing.T) {
 			"startMs": end - 5000, "endMs": end, "count": 4, "sum": 42, "bounds": bounds, "buckets": buckets,
 		},
 		map[string]any{
+			"kind": "metric", "name": "omniview.plugin.load_duration", "instrument": "histogram", "attrs": map[string]any{},
+			"startMs": end - 5000, "endMs": end, "count": 3, "sum": 42, "min": 20, "max": 8, "bounds": bounds, "buckets": buckets,
+		},
+		map[string]any{
+			"kind": "metric", "name": "omniview.plugin.load_duration", "instrument": "histogram", "attrs": map[string]any{},
+			"startMs": end - 5000, "endMs": end, "count": 0, "sum": 5, "bounds": bounds, "buckets": make([]float64, len(bounds)+1),
+		},
+		map[string]any{
 			"kind": "metric", "name": "omniview.operation.calls", "instrument": "counter", "attrs": map[string]any{},
 			"startMs": end - 5000, "endMs": end, "count": 2, "sum": 2,
 		},
@@ -259,7 +306,8 @@ func TestIngestFrontendWritesEventsAndMetricsToTheStore(t *testing.T) {
 	)))
 	h := svc.Hub()
 	require.NoError(t, h.Flush(context.Background()))
-	assert.Equal(t, map[string]uint64{rejectType: 1, rejectMetricShape: 2}, h.Status().Rejected)
+	assert.Equal(t, map[string]uint64{rejectType: 1, rejectMetricShape: 4}, h.Status().Rejected,
+		"a count that disagrees with the buckets, a minimum above the maximum, a sum on an empty histogram and the wrong instrument are refused")
 
 	logs, err := h.Store().Logs(context.Background(), store.LogQuery{Event: "page", Service: "omniview.frontend"})
 	require.NoError(t, err)
@@ -276,4 +324,23 @@ func TestIngestFrontendWritesEventsAndMetricsToTheStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, counters, 1)
 	assert.InDelta(t, 2.0, counters[0].Metric.GetSum().GetDataPoints()[0].GetAsDouble(), 0)
+}
+
+func TestIngestFrontendKeepsOneValuePerKey(t *testing.T) {
+	svc, _ := startHubService(t, Config{UserLevel: privacy.LevelLocal})
+	rec := with(spanRecord("frontend.resource.call", map[string]any{"operation": "get", "resource_type": "pods"}),
+		"status", "error", "local", map[string]any{"resource_type": "example.com::v1::SecretThing"})
+	require.NoError(t, NewTelemetryBinding(svc).IngestFrontend(envelope(t, 0, rec)))
+
+	stored := storedTrace(t, svc.Hub(), testTraceID)
+	require.Len(t, stored, 1)
+	count := 0
+	for _, kv := range stored[0].Span.GetAttributes() {
+		if kv.GetKey() == "resource_type" {
+			count++
+			assert.Equal(t, "pods", kv.GetValue().GetStringValue(), "the attrs value stands")
+		}
+	}
+	assert.Equal(t, 1, count, "a key sent in attrs and local is stored once")
+	assert.Equal(t, uint64(1), svc.Hub().Status().Rejected[rejectLocalFieldDrop])
 }

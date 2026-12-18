@@ -4,7 +4,9 @@ import { SpanStatusCode } from '@opentelemetry/api';
 const ingest = vi.hoisted(() => vi.fn(async (_payload: string) => Promise.resolve()));
 vi.mock('@omniviewdev/runtime/api', () => ({ TelemetryClient: { IngestFrontend: ingest } }));
 
-import { initTracing, shutdownTracing } from './tracing';
+import { ExportResultCode } from '@opentelemetry/core';
+import type { ReadableSpan } from '@opentelemetry/sdk-trace';
+import { initTracing, shutdownTracing, WailsSpanExporter } from './tracing';
 
 describe('frontend trace bridge', () => {
   beforeEach(async () => {
@@ -59,5 +61,33 @@ describe('frontend trace bridge', () => {
     provider.getTracer('test').startSpan('secret-name').end();
     await provider.forceFlush();
     expect(ingest).not.toHaveBeenCalled();
+  });
+
+  it('queues batches past two in flight instead of dropping them', async () => {
+    const releases: Array<() => void> = [];
+    ingest.mockImplementation(async () => new Promise<void>((resolve) => {
+      releases.push(resolve);
+    }));
+    const exporter = new WailsSpanExporter();
+    const provider = initTracing('test');
+    const results: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const span = provider.getTracer('test').startSpan('frontend.startup');
+      span.end();
+      exporter.export([span as unknown as ReadableSpan], (r) => results.push(r.code));
+    }
+
+    expect(ingest).toHaveBeenCalledTimes(2);
+    const flushed = exporter.forceFlush();
+    while (releases.length) {
+      releases.shift()?.();
+      await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    await flushed;
+    expect(ingest).toHaveBeenCalledTimes(4);
+    expect(results).toEqual([ExportResultCode.SUCCESS, ExportResultCode.SUCCESS, ExportResultCode.SUCCESS, ExportResultCode.SUCCESS]);
+    ingest.mockImplementation(async () => Promise.resolve());
   });
 });

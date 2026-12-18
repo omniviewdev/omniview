@@ -7,6 +7,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 
 	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/registry"
 )
 
 //nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
@@ -27,6 +28,9 @@ type TelemetryBinding struct {
 	frontendRes *resource.Resource
 	// revealer shows the diagnostics folder in the file manager (OpenDiagnosticsFolder).
 	revealer *reveal.Revealer
+	// pageName says which declared metric and event names the page may record; nil means
+	// frontendPageName. Tests set it to use the host's declarations.
+	pageName func(sig registry.Signal, name string) bool
 }
 
 // NewTelemetryBinding creates a binding backed by the given telemetry Service.
@@ -38,6 +42,7 @@ func NewTelemetryBinding(svc *Service) *TelemetryBinding {
 		resFor:      nil,
 		frontendRes: nil,
 		revealer:    reveal.New(),
+		pageName:    frontendPageName,
 	}
 }
 

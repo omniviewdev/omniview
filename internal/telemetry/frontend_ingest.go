@@ -232,14 +232,19 @@ func (b *TelemetryBinding) IngestFrontend(payload string) error {
 	if err != nil {
 		return err
 	}
+	pageName := b.pageName
+	if pageName == nil {
+		pageName = frontendPageName
+	}
 	in := frontendBatch{
-		policy:  policy,
-		res:     b.frontendResource(),
-		now:     time.Now(),
-		rejects: map[string]int{},
-		spans:   nil,
-		logs:    nil,
-		metrics: nil,
+		policy:   policy,
+		pageName: pageName,
+		res:      b.frontendResource(),
+		now:      time.Now(),
+		rejects:  map[string]int{},
+		spans:    nil,
+		logs:     nil,
+		metrics:  nil,
 	}
 	for i := range env.Records {
 		if env.Records[i] == nil {
@@ -274,10 +279,12 @@ func (b *TelemetryBinding) frontendResource() *resource.Resource {
 
 // frontendBatch validates one envelope's records and collects what passes.
 type frontendBatch struct {
-	policy  *registry.Policy
-	res     *resource.Resource
-	now     time.Time
-	rejects map[string]int
+	policy *registry.Policy
+	// pageName says whether the page may record a declared metric or event name.
+	pageName func(sig registry.Signal, name string) bool
+	res      *resource.Resource
+	now      time.Time
+	rejects  map[string]int
 
 	spans   []sdktrace.ReadOnlySpan
 	logs    []*logspb.LogRecord
@@ -388,7 +395,7 @@ func (in *frontendBatch) span(r *frontendRecord) string {
 // event validates an event record and keeps it as a log record for the store.
 func (in *frontendBatch) event(r *frontendRecord) string {
 	decl, ok := in.policy.Registry().Events[r.Name]
-	if !ok {
+	if !ok || !in.pageName(registry.SignalEvent, r.Name) {
 		return rejectUndeclared
 	}
 	at, _, ok := in.window(r.AtMs, r.AtMs)
@@ -420,7 +427,7 @@ func (in *frontendBatch) event(r *frontendRecord) string {
 // metric validates a pre-aggregated metric point and keeps it as an OTLP delta metric.
 func (in *frontendBatch) metric(r *frontendRecord) string {
 	decl, ok := in.policy.Registry().Metrics[r.Name]
-	if !ok {
+	if !ok || !in.pageName(registry.SignalMetric, r.Name) {
 		return rejectUndeclared
 	}
 	if r.Instrument != decl.Instrument || len(r.Local) > 0 {
@@ -500,6 +507,10 @@ func histogramPoint(r *frontendRecord, decl *registry.Metric, count uint64) (*me
 	if total != count {
 		return nil, false
 	}
+	// An empty histogram has no sum, and a minimum above the maximum is no distribution.
+	if (count == 0 && r.Sum != 0) || (r.Min != nil && r.Max != nil && *r.Min > *r.Max) {
+		return nil, false
+	}
 	sum := r.Sum
 	dp := &metricspb.HistogramDataPoint{ //nolint:exhaustruct // the caller sets attributes and times
 		Count:          count,
@@ -558,7 +569,9 @@ func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord) ([]a
 	for key, v := range r.Local {
 		decl, ok := in.policy.Attribute(key)
 		s, isString := v.(string)
-		if !ok || decl.Class != registry.ClassLocal || !isString || !in.policy.Allowed(sig, r.Name, key) {
+		// A key the record also sends in attrs keeps its attrs value: one key, one value.
+		_, inAttrs := r.Attrs[key]
+		if !ok || decl.Class != registry.ClassLocal || !isString || inAttrs || !in.policy.Allowed(sig, r.Name, key) {
 			in.rejects[rejectLocalFieldDrop]++
 			continue
 		}
@@ -639,6 +652,46 @@ func fromFrontend(sources []string) bool {
 	}
 	for _, s := range sources {
 		if s == "frontend" {
+			return true
+		}
+	}
+	return false
+}
+
+// The registry declares no sources for metrics and events, so the host names the ones the page
+// may record: its own namespaces (the page's UI, its binding calls and its own telemetry
+// pipeline) and a plugin's plugin.<id>.* names, which pluginCheck ties to the plugin. Every
+// other declared name belongs to the host, and a page record under it is refused, so a page
+// cannot write a host operation's metric or event.
+//
+//nolint:gochecknoglobals // fixed name prefixes
+var (
+	frontendMetricPrefixes = []string{"omniview.ui.", "omniview.binding.", "omniview.telemetry.page.", "plugin."}
+	frontendEventPrefixes  = []string{"ui.", "plugin."}
+	// frontendMetricNames are the page's own pipeline metrics outside those prefixes.
+	frontendMetricNames = map[string]bool{
+		"omniview.telemetry.dropped":          true,
+		"omniview.telemetry.self.duration":    true,
+		"omniview.telemetry.propagation.miss": true,
+		"omniview.telemetry.plugin.rejected":  true,
+	}
+)
+
+// frontendPageName reports whether the page may record the declared metric or event name.
+func frontendPageName(sig registry.Signal, name string) bool {
+	switch sig {
+	case registry.SignalMetric:
+		return frontendMetricNames[name] || hasAnyPrefix(name, frontendMetricPrefixes)
+	case registry.SignalEvent:
+		return hasAnyPrefix(name, frontendEventPrefixes)
+	default:
+		return false
+	}
+}
+
+func hasAnyPrefix(s string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(s, p) {
 			return true
 		}
 	}

@@ -17,10 +17,19 @@ const epochMs = (t: HrTime): number => t[0] * 1000 + t[1] / 1e6;
 const spanStatus = (code: SpanStatusCode): 'ok' | 'error' | 'unset' =>
   code === SpanStatusCode.ERROR ? 'error' : code === SpanStatusCode.OK ? 'ok' : 'unset';
 
+// At most this many envelopes go to the host at once; it takes a couple at a time. Batches past
+// that wait their turn (forceFlush can hand over several at once), up to MAX_WAITING.
+const MAX_IN_FLIGHT = 2;
+const MAX_WAITING = 32;
+
+type Envelope = { readonly records: readonly unknown[]; readonly done: (result: ExportResult) => void };
+
 // Forward only spans and attributes defined in the frontend span schema, batched into one
 // IngestFrontend envelope per export.
 export class WailsSpanExporter implements SpanExporter {
   private readonly pending = new Set<Promise<void>>();
+  private readonly waiting: Envelope[] = [];
+  private idle: Array<() => void> = [];
   private seq = 0;
 
   export(spans: ReadableSpan[], done: (result: ExportResult) => void): void {
@@ -40,12 +49,34 @@ export class WailsSpanExporter implements SpanExporter {
       return;
     }
 
-    // The host takes a couple of envelopes at a time; the batch processor sends one at a time.
-    if (this.pending.size >= 2) {
+    if (this.pending.size < MAX_IN_FLIGHT) {
+      this.send({ records, done });
+      return;
+    }
+
+    if (this.waiting.length >= MAX_WAITING) {
       done({ code: ExportResultCode.FAILED });
       return;
     }
 
+    this.waiting.push({ records, done });
+  }
+
+  async forceFlush(): Promise<void> {
+    if (this.pending.size === 0 && this.waiting.length === 0) {
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      this.idle.push(resolve);
+    });
+  }
+
+  async shutdown(): Promise<void> {
+    await this.forceFlush();
+  }
+
+  private send({ records, done }: Envelope): void {
     const payload = { v: ENVELOPE_VERSION, seq: ++this.seq, sentAtMs: Date.now(), dropped: 0, records };
     const request = TelemetryClient.IngestFrontend(JSON.stringify(payload)).then(
       () => {
@@ -56,12 +87,18 @@ export class WailsSpanExporter implements SpanExporter {
       },
     ).finally(() => {
       this.pending.delete(request);
+      const next = this.waiting.shift();
+      if (next) {
+        this.send(next);
+      } else if (this.pending.size === 0) {
+        const idle = this.idle;
+        this.idle = [];
+        for (const resolve of idle) {
+          resolve();
+        }
+      }
     });
     this.pending.add(request);
-  }
-
-  async shutdown(): Promise<void> {
-    await Promise.all(this.pending);
   }
 }
 
