@@ -42,12 +42,12 @@ func armedWatch(t *testing.T, clock func() reading) (*harness, *mainLoop, string
 	if clock != nil {
 		h.mon.clock = clock
 	}
+	h.mon.SetLevel(privacy.LevelLocal)
 	if err := h.mon.Arm(); err != nil {
 		t.Fatal(err)
 	}
 	loop := newMainLoop(t)
 	h.mon.WatchMainThread(loop.invoke)
-	h.mon.SetLevel(privacy.LevelLocal)
 	waitRecorder(t, h.mon.flight, true)
 	time.Sleep(3 * Interval) // let the beats settle
 	return h, loop, dir
@@ -225,6 +225,7 @@ func TestDetectorsPauseWhileNoWindowIsVisible(t *testing.T) {
 // spacing between snapshots holds across it.
 func TestSnapshotSpacingHoldsAcrossALevelChange(t *testing.T) {
 	h := newHarness(t, Options{FlightDir: t.TempDir(), Getenv: func(string) string { return "" }})
+	h.mon.SetLevel(privacy.LevelLocal)
 	if err := h.mon.Arm(); err != nil {
 		t.Fatal(err)
 	}
@@ -239,5 +240,80 @@ func TestSnapshotSpacingHoldsAcrossALevelChange(t *testing.T) {
 	waitRecorder(t, rec, true)
 	if _, err := rec.Snapshot("stall_go_scheduler"); !errors.Is(err, flight.ErrRateLimited) {
 		t.Fatalf("snapshot after the recorder restarted = %v, want ErrRateLimited", err)
+	}
+}
+
+// A snapshot is taken while the stall runs, before a sleep at its end can show. When the
+// stall is dropped for the sleep, its snapshot is deleted and its place within the caps given
+// back.
+func TestStallDroppedAtItsEndForASleepKeepsNoSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	h := newHarness(t, Options{FlightDir: dir, Getenv: func(string) string { return "" }})
+	h.mon.SetVisible(false) // no detectors of its own: the test reports the stall
+	h.mon.SetLevel(privacy.LevelLocal)
+	if err := h.mon.Arm(); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	base := time.Now()
+	now := reading{at: base, wall: base.Round(0), awake: 0, hasAwake: false}
+	h.mon.clock = func() reading {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	set := func(r reading) {
+		mu.Lock()
+		defer mu.Unlock()
+		now = r
+	}
+	r := newReport(h.mon, telemetrykeys.StallSourceGoScheduler) // its first beat is at base
+	// Detected awake, 300 ms late on the beat due at base+Interval.
+	set(reading{at: base.Add(400 * time.Millisecond), wall: base.Round(0).Add(400 * time.Millisecond), awake: 0, hasAwake: false})
+	r.onStall(flight.Stall{Source: r.source, Late: 300 * time.Millisecond})
+	d := r.cur
+	if d == nil || d.asleep || d.snapped == nil {
+		t.Fatalf("stall detected as %+v, want awake with a snapshot requested", d)
+	}
+	<-d.snapped
+	if d.path == "" {
+		t.Fatalf("no snapshot taken during the stall: %v", d.err)
+	}
+	// The system sleeps before the stall ends: the wall clock runs a minute ahead.
+	set(reading{at: base.Add(600 * time.Millisecond), wall: base.Round(0).Add(time.Minute), awake: 0, hasAwake: false})
+	r.onStall(flight.Stall{Source: r.source, Late: 300 * time.Millisecond, Duration: 600 * time.Millisecond})
+	h.mon.Close() // waits for the drop
+
+	if got := h.stalls(t); len(got) != 0 {
+		t.Fatalf("stalls = %v, want none across a sleep", got)
+	}
+	if snaps := snapshots(t, dir); len(snaps) != 0 {
+		t.Fatalf("snapshots = %v, want none across a sleep", snaps)
+	}
+	if h.mon.flight.taken != 0 || !h.mon.flight.last.IsZero() {
+		t.Fatalf("taken %d, last %v after the drop; want the place given back", h.mon.flight.taken, h.mon.flight.last)
+	}
+}
+
+// The snapshot's spacing is reserved before it is written, so a runtime recorder started in
+// the meantime cannot take a second one inside FlightMinInterval.
+func TestSnapshotSpacingIsReservedWhileWriting(t *testing.T) {
+	h := newHarness(t, Options{FlightDir: t.TempDir(), Getenv: func(string) string { return "" }})
+	h.mon.SetLevel(privacy.LevelLocal)
+	if err := h.mon.Arm(); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.mon.flight
+	waitRecorder(t, rec, true)
+	// A refused write gives the reservation back.
+	rec.mu.Lock()
+	running := rec.rec
+	rec.mu.Unlock()
+	running.Stop()
+	if _, err := rec.Snapshot("x"); !errors.Is(err, flight.ErrNotRunning) {
+		t.Fatalf("snapshot from a stopped recorder = %v, want ErrNotRunning", err)
+	}
+	if rec.taken != 0 || !rec.last.IsZero() {
+		t.Fatalf("taken %d, last %v after a refused write; want nothing reserved", rec.taken, rec.last)
 	}
 }

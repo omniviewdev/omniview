@@ -6,7 +6,7 @@
 //
 // The detectors run while the consent level is local or above and a window is on screen: a
 // hidden app is not what the user waits on, and on macOS App Nap coalesces its timers, which
-// would read as stalls. A stall that overlaps a system sleep is dropped, and takes no
+// would read as stalls. A stall that overlaps a system sleep is dropped, and keeps no
 // snapshot: the clocks tell (sleep.go), and so does the system's own sleep and wake notice.
 //
 // The webview detector (heartbeat round trips and frame gaps that the page reports) comes with
@@ -118,7 +118,7 @@ func New(opts Options) (*Monitor, error) {
 	if opts.FlightDir != "" {
 		m.flight = &recorder{
 			dir: opts.FlightDir, off: getenv(EnvFlightRecorder) == "off", apply: sync.Mutex{},
-			mu: sync.Mutex{}, rec: nil, armed: false, blocked: false, closed: false, taken: 0, last: time.Time{},
+			mu: sync.Mutex{}, rec: nil, armed: false, blocked: true, closed: false, taken: 0, last: time.Time{},
 		}
 	}
 	return m, nil

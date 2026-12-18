@@ -16,7 +16,7 @@ import (
 // report turns one detector's stall reports into a count, a span and a snapshot. The
 // detector reports a stall when it is detected (Duration 0) and again when it ends, in order,
 // on its own goroutine; it takes no snapshot itself, so that a stall across a system sleep
-// takes none.
+// keeps none.
 type report struct {
 	m      *Monitor
 	source string
@@ -39,9 +39,11 @@ type detected struct {
 	// asleep is set when the stall overlaps a system sleep.
 	asleep bool
 	// snapped is closed once the stall's snapshot has been written or refused; nil when it took
-	// none. path and err are its outcome, set before snapped is closed.
+	// none. path, discard and err are its outcome, set before snapped is closed; discard deletes
+	// the snapshot and gives back its place within the caps.
 	snapped chan struct{}
 	path    string
+	discard func()
 	err     error
 }
 
@@ -76,7 +78,7 @@ func (r *report) detect(st flight.Stall) {
 	d := &detected{
 		at: now, late: st.Late, before: before, hasBefore: hasBefore,
 		asleep:  (hasBefore && sleptBetween(before, now)) || r.m.suspended(due, now.at),
-		snapped: nil, path: "", err: nil,
+		snapped: nil, path: "", discard: nil, err: nil,
 	}
 	r.cur = d
 	if d.asleep || r.m.flight == nil {
@@ -86,13 +88,13 @@ func (r *report) detect(st flight.Stall) {
 	r.m.wg.Add(1)
 	go func() {
 		defer r.m.wg.Done()
-		d.path, d.err = r.m.flight.Snapshot("stall_" + r.source)
+		d.path, d.discard, d.err = r.m.flight.capture("stall_" + r.source)
 		close(d.snapped)
 	}()
 }
 
 // end counts a stall that ended and records its span once its snapshot is done. A stall that
-// overlaps a system sleep is dropped.
+// overlaps a system sleep is dropped, with its snapshot.
 func (r *report) end(d *detected, st flight.Stall) {
 	now := r.m.clock()
 	// The beat was due when the stall began; it came Duration after the beat before it, which
@@ -101,6 +103,7 @@ func (r *report) end(d *detected, st flight.Stall) {
 	length := st.Duration - Interval
 	end := start.Add(length)
 	if d.asleep || (d.hasBefore && sleptBetween(d.before, now)) || r.m.suspended(start, end) {
+		r.drop(d)
 		return
 	}
 	attrs := []attribute.KeyValue{
@@ -120,6 +123,23 @@ func (r *report) end(d *detected, st flight.Stall) {
 			attrs = append(attrs, telemetrykeys.AttrFlightSnapshotRef.String(filepath.Base(d.path)))
 		}
 		r.span(start, end, attrs)
+	}()
+}
+
+// drop deletes the snapshot of a stall that overlaps a system sleep, once it is written, and
+// gives back its place within the caps. The snapshot has to be taken while the stall runs, for
+// the flight recorder's window to hold it, so a sleep that shows only at the end undoes it.
+func (r *report) drop(d *detected) {
+	if d.snapped == nil {
+		return
+	}
+	r.m.wg.Add(1)
+	go func() {
+		defer r.m.wg.Done()
+		<-d.snapped
+		if d.discard != nil {
+			d.discard()
+		}
 	}()
 }
 

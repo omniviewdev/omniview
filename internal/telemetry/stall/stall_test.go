@@ -126,12 +126,12 @@ func mainThreadSpans(spans tracetest.SpanStubs) []tracetest.SpanStub {
 func TestBlockedMainLoopGivesOneStallAndOneSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	h := newHarness(t, Options{FlightDir: dir, Getenv: func(string) string { return "" }})
+	h.mon.SetLevel(privacy.LevelLocal)
 	if err := h.mon.Arm(); err != nil {
 		t.Fatal(err)
 	}
 	loop := newMainLoop(t)
 	h.mon.WatchMainThread(loop.invoke)
-	h.mon.SetLevel(privacy.LevelLocal)
 
 	time.Sleep(3 * Interval) // let the beats settle
 	blockedAt := time.Now()
@@ -158,10 +158,10 @@ func TestBlockedMainLoopGivesOneStallAndOneSnapshot(t *testing.T) {
 	if got := spans[0].EndTime.Sub(spans[0].StartTime); got < Threshold {
 		t.Fatalf("span length %v, want at least %v", got, Threshold)
 	}
-	// The span covers the stall itself: from when the blocked beat was due, within the 400 ms
-	// block, to when it came, not shifted by the time the snapshot took to write.
-	if s, e := spans[0].StartTime, spans[0].EndTime; s.Before(blockedAt.Add(-Interval)) || e.After(blockedAt.Add(400*time.Millisecond+2*Interval)) {
-		t.Fatalf("span %v to %v; the main loop was blocked from %v for 400ms", s, e, blockedAt)
+	// The span starts when the blocked beat was due, no earlier than the beat before the block.
+	// Its exact bounds, not shifted by the snapshot, are TestStallSpanUsesTheDetectionTime's.
+	if s := spans[0].StartTime; s.Before(blockedAt.Add(-Interval)) {
+		t.Fatalf("span starts %v; the main loop was blocked from %v", s, blockedAt)
 	}
 	// The snapshot is a Go execution trace, which `go tool trace` opens.
 	head, err := os.ReadFile(snaps[0])
@@ -231,6 +231,7 @@ func TestKillSwitchKeepsTheRecorderOff(t *testing.T) {
 
 func TestSnapshotCaps(t *testing.T) {
 	h := newHarness(t, Options{FlightDir: t.TempDir(), Getenv: func(string) string { return "" }})
+	h.mon.SetLevel(privacy.LevelLocal)
 	if err := h.mon.Arm(); err != nil {
 		t.Fatal(err)
 	}
@@ -286,10 +287,12 @@ func waitRecorder(t *testing.T, r *recorder, running bool) {
 
 func TestArmWaitsForTheLevel(t *testing.T) {
 	h := newHarness(t, Options{FlightDir: t.TempDir(), Getenv: func(string) string { return "" }})
-	h.mon.SetLevel(privacy.LevelOff)
+	// No level is set yet: Arm starts nothing.
 	if err := h.mon.Arm(); err != nil {
 		t.Fatal(err)
 	}
+	waitRecorder(t, h.mon.flight, false)
+	h.mon.SetLevel(privacy.LevelOff)
 	waitRecorder(t, h.mon.flight, false)
 	h.mon.SetLevel(privacy.LevelError)
 	waitRecorder(t, h.mon.flight, true)

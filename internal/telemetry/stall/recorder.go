@@ -23,7 +23,7 @@ type recorder struct {
 	mu      sync.Mutex
 	rec     *flight.Recorder
 	armed   bool      // Arm was called
-	blocked bool      // the consent level is below local
+	blocked bool      // the consent level is below local, or not set yet
 	closed  bool      // closed for good
 	taken   int       // snapshots written or being written
 	last    time.Time // when the last snapshot was taken; zero before the first
@@ -94,31 +94,55 @@ func (r *recorder) reconcile() error {
 
 // Snapshot writes a snapshot of the runtime recorder's window, within the caps.
 func (r *recorder) Snapshot(reason string) (string, error) {
+	path, _, err := r.capture(reason)
+	return path, err
+}
+
+// capture is Snapshot that also returns discard, which deletes the snapshot and gives back its
+// place within the caps; discard is nil when no snapshot was written.
+func (r *recorder) capture(reason string) (string, func(), error) {
 	now := time.Now()
 	r.mu.Lock()
 	rec := r.rec
 	switch {
 	case rec == nil:
 		r.mu.Unlock()
-		return "", flight.ErrNotRunning
+		return "", nil, flight.ErrNotRunning
 	case r.taken >= FlightMaxPerSession:
 		r.mu.Unlock()
-		return "", ErrSessionCap
+		return "", nil, ErrSessionCap
 	case !r.last.IsZero() && now.Sub(r.last) < FlightMinInterval:
 		// The runtime recorder keeps the spacing too, but a new one, after the level
 		// dropped and came back, starts without it.
 		r.mu.Unlock()
-		return "", flight.ErrRateLimited
+		return "", nil, flight.ErrRateLimited
 	}
+	// Reserve the snapshot's place now, so that a runtime recorder started while this one
+	// writes cannot take a second snapshot within FlightMinInterval.
+	prev := r.last
 	r.taken++
+	r.last = now
 	r.mu.Unlock()
 	path, err := rec.Snapshot(reason)
+	if path == "" {
+		r.release(now, prev)
+		return "", nil, err
+	}
+	discard := func() {
+		_ = os.Remove(path)
+		r.release(now, prev)
+	}
+	return path, discard, err
+}
+
+// release gives back the place of the snapshot reserved at at: its count in the session, and
+// the spacing unless a later snapshot holds it. The runtime recorder that wrote it keeps its
+// own spacing; a new one starts without it.
+func (r *recorder) release(at, prev time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if path == "" {
-		r.taken--
-	} else {
-		r.last = now
+	r.taken--
+	if r.last.Equal(at) {
+		r.last = prev
 	}
-	return path, err
 }

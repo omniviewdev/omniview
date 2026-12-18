@@ -228,9 +228,9 @@ func TestDoneClosesWhenTheJoinFinishes(t *testing.T) {
 	h.join.Discard() // nor does discarding it
 
 	// Startup did not finish when the join is closed at shutdown.
-	closed := newHarness(t, Options{Origin: origin, Deadline: 10 * time.Millisecond})
+	closed := newHarness(t, Options{Origin: origin, Deadline: time.Hour})
 	closed.join.Close()
-	time.Sleep(40 * time.Millisecond)
+	closed.join.expire() // the deadline passing after Close counts nothing
 	if isDone(closed.join) {
 		t.Fatal("Done closed by Close")
 	}
