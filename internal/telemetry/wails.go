@@ -14,6 +14,7 @@ import (
 func init() {
 	application.RegisterEvent[LevelState](LevelEvent)
 	application.RegisterEvent[Ping](PingEvent)
+	application.RegisterEvent[WebviewNotice](WebviewNoticeEvent)
 }
 
 // TelemetryBinding exposes telemetry operations to the Wails frontend.

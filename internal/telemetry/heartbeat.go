@@ -77,6 +77,10 @@ type HeartbeatOptions struct {
 	// Slept reports whether the system slept, or was waking, between two readings of Now; a
 	// round trip across one is dropped. Nil checks nothing (the stall monitor's Slept).
 	Slept func(from, to time.Time) bool
+	// OnUnresponsive runs once when HeartbeatMissLimit pings in a row got no pong while the page
+	// was not known to be hidden, and again only after the page answered and went quiet again.
+	// It runs on the ping loop's goroutine and must not block. Nil means nothing runs.
+	OnUnresponsive func()
 }
 
 // Heartbeat sends the pings and records the pongs. It starts with the window hidden and the
@@ -92,6 +96,8 @@ type Heartbeat struct {
 	start     time.Time
 	newTicker func(time.Duration) (<-chan time.Time, func())
 	slept     func(from, to time.Time) bool
+	// unresponsive runs when the page stops answering; nil when nothing listens.
+	unresponsive func()
 
 	mu      sync.Mutex
 	visible bool
@@ -104,6 +110,16 @@ type Heartbeat struct {
 	// pending holds when each ping waiting for its pong was sent, by sequence number.
 	pending map[uint64]time.Time
 	wg      sync.WaitGroup
+	// answered is the highest sequence number a pong answered, or the last one sent when the
+	// ping loop started.
+	answered uint64
+	// missed counts the pings in a row that were still unanswered when the next one was due.
+	missed int
+	// fired is true from the unresponsive call to the next pong.
+	fired bool
+	// pageHidden is whether the last pong said the page was hidden; the webview throttles a
+	// hidden page, and Linux has no event that stops the heartbeat for a hidden window.
+	pageHidden bool
 }
 
 // NewHeartbeat builds a stopped heartbeat. SetVisible and SetLevel start it.
@@ -141,9 +157,10 @@ func NewHeartbeat(opts HeartbeatOptions) (*Heartbeat, error) {
 	const scope = "github.com/omniviewdev/omniview/internal/telemetry/heartbeat"
 	h := &Heartbeat{
 		window: opts.Window, rtt: nil, stalls: nil, tracer: tracerProvider.Tracer(scope), interval: interval,
-		now: now, start: now(), newTicker: newTicker, slept: slept, mu: sync.Mutex{}, visible: false,
+		now: now, start: now(), newTicker: newTicker, slept: slept, unresponsive: opts.OnUnresponsive, mu: sync.Mutex{}, visible: false,
 		enabled: false, closed: false, done: nil, stopTicker: nil, seq: 0,
 		pending: make(map[uint64]time.Time, maxOutstandingPings), wg: sync.WaitGroup{},
+		answered: 0, missed: 0, fired: false, pageHidden: false,
 	}
 	meter := meterProvider.Meter(scope)
 	var err error
@@ -204,16 +221,23 @@ func (h *Heartbeat) updateLocked() {
 	run := h.visible && h.enabled && !h.closed
 	switch {
 	case run && h.done == nil:
+		h.resetEpisodeLocked()
 		ticks, stop := h.newTicker(h.interval)
 		done := make(chan struct{})
 		h.done, h.stopTicker = done, stop
 		h.wg.Add(1)
 		go h.loop(done, ticks)
 	case !run && h.done != nil:
+		h.resetEpisodeLocked()
 		h.stopTicker()
 		close(h.done)
 		h.done, h.stopTicker = nil, nil
 	}
+}
+
+// resetEpisodeLocked forgets the misses, so that a window shown again starts a new episode.
+func (h *Heartbeat) resetEpisodeLocked() {
+	h.answered, h.missed, h.fired, h.pageHidden = h.seq, 0, false, false
 }
 
 func (h *Heartbeat) loop(done chan struct{}, ticks <-chan time.Time) {
@@ -223,26 +247,42 @@ func (h *Heartbeat) loop(done chan struct{}, ticks <-chan time.Time) {
 		case <-done:
 			return
 		case <-ticks:
-			if p, ok := h.nextPing(done); ok {
-				h.window.Ping(p)
+			p, unresponsive, ok := h.nextPing(done)
+			if !ok {
+				continue
 			}
+			if unresponsive && h.unresponsive != nil {
+				h.unresponsive()
+			}
+			h.window.Ping(p)
 		}
 	}
 }
 
 // nextPing numbers the next ping and remembers when it was sent, unless the loop that asks
-// has been stopped.
-func (h *Heartbeat) nextPing(done chan struct{}) (Ping, bool) {
+// has been stopped. It counts the previous ping as missed when no pong answered it, and says
+// when that makes the page unresponsive. It returns the ping, whether the page is now
+// unresponsive, and whether there is a ping.
+func (h *Heartbeat) nextPing(done chan struct{}) (Ping, bool, bool) {
+	unresponsive := false
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.done != done {
-		return Ping{Seq: 0, HostMonoNs: 0}, false
+		return Ping{Seq: 0, HostMonoNs: 0}, false, false
+	}
+	if h.answered < h.seq {
+		h.missed++
+	} else {
+		h.missed = 0
+	}
+	if h.missed >= HeartbeatMissLimit && !h.fired && !h.pageHidden {
+		h.fired, unresponsive = true, true
 	}
 	now := h.now()
 	h.forgetLocked(now)
 	h.seq++
 	h.pending[h.seq] = now
-	return Ping{Seq: h.seq, HostMonoNs: now.Sub(h.start).Nanoseconds()}, true
+	return Ping{Seq: h.seq, HostMonoNs: now.Sub(h.start).Nanoseconds()}, unresponsive, true
 }
 
 // forgetLocked drops the pings too old for a pong, and the oldest ones beyond the bound, so
@@ -275,6 +315,10 @@ func (h *Heartbeat) Pong(seq uint64, pageVisible bool) {
 	h.mu.Lock()
 	sent, ok := h.pending[seq]
 	delete(h.pending, seq)
+	if ok {
+		// Any answer, however late or from a hidden page, says the page is alive.
+		h.answered, h.missed, h.fired, h.pageHidden = max(h.answered, seq), 0, false, !pageVisible
+	}
 	on := h.enabled && !h.closed
 	h.mu.Unlock()
 	if !ok || !on || !pageVisible {
@@ -319,9 +363,10 @@ func (h *Heartbeat) Close() {
 // StartHeartbeat starts the IPC heartbeat on the main window, on the service's providers,
 // following the consent level; TelemetryBinding.Pong reaches it, and the caller tells it with
 // SetVisible whether the window is on screen. slept is the stall monitor's sleep check
-// (stall.Monitor.Slept); nil checks nothing. Call it after Init, once. It returns nil if the
+// (stall.Monitor.Slept); nil checks nothing. onUnresponsive runs when the page misses
+// HeartbeatMissLimit pings in a row (HeartbeatOptions.OnUnresponsive); nil does nothing. Call it after Init, once. It returns nil if the
 // heartbeat cannot start, and every caller tolerates that.
-func (s *Service) StartHeartbeat(window HeartbeatWindow, slept func(from, to time.Time) bool) *Heartbeat {
+func (s *Service) StartHeartbeat(window HeartbeatWindow, slept func(from, to time.Time) bool, onUnresponsive func()) *Heartbeat {
 	s.mu.RLock()
 	tracer := s.globalTracerProvider()
 	var meter metric.MeterProvider
@@ -330,7 +375,7 @@ func (s *Service) StartHeartbeat(window HeartbeatWindow, slept func(from, to tim
 	}
 	s.mu.RUnlock()
 	hb, err := NewHeartbeat(HeartbeatOptions{
-		Window: window, Meter: meter, Tracer: tracer, Interval: 0, Now: nil, NewTicker: nil, Slept: slept,
+		Window: window, Meter: meter, Tracer: tracer, Interval: 0, Now: nil, NewTicker: nil, Slept: slept, OnUnresponsive: onUnresponsive,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "telemetry: %v\n", err)
@@ -339,4 +384,13 @@ func (s *Service) StartHeartbeat(window HeartbeatWindow, slept func(from, to tim
 	s.heartbeat.Store(hb)
 	s.OnLevel(func(state LevelState) { hb.SetLevel(privacy.Level(state.Level)) })
 	return hb
+}
+
+// StartWebviewHealth makes the webview health recorder on the service's providers (webview_health.go).
+// notify tells the main window's page a notice. Call it after Init.
+func (s *Service) StartWebviewHealth(notify func(WebviewNotice)) *WebviewHealth {
+	s.mu.RLock()
+	tracer := s.globalTracerProvider()
+	s.mu.RUnlock()
+	return NewWebviewHealth(WebviewHealthOptions{Tracer: tracer, Notify: notify, Now: nil, Engine: ""})
 }

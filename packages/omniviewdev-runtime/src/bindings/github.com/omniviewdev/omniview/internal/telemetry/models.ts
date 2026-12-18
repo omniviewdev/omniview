@@ -77,3 +77,28 @@ export class Ping {
         return new Ping($$parsedSource as Partial<Ping>);
     }
 }
+
+/**
+ * WebviewNotice is the data of [WebviewNoticeEvent]. It carries the kind and nothing else; the
+ * page words the notice.
+ */
+export class WebviewNotice {
+    "kind": string;
+
+    /** Creates a new WebviewNotice instance. */
+    constructor($$source: Partial<WebviewNotice> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WebviewNotice instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WebviewNotice {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WebviewNotice($$parsedSource as Partial<WebviewNotice>);
+    }
+}

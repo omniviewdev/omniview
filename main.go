@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -1341,7 +1342,17 @@ func main() {
 	if !serverMode {
 		visibility.watch(mainWindow)
 		app.Window.OnCreate(visibility.watch)
-		ipcHeartbeat = telemetrySvc.StartHeartbeat(telemetry.NewWailsHeartbeatWindow(mainWindow), stalls.Slept)
+		// WKWebView and WebView2 report the end of their webview process (window event, Wails log); WebKitGTK does not in Wails 3.1,
+		// so on Linux a page that misses three heartbeats in a row is the signal (plans/05 section 2.4).
+		webviewHealth := telemetrySvc.StartWebviewHealth(telemetry.NewWailsWebviewNotifier(mainWindow))
+		webviewHealth.WatchWindow(mainWindow)
+		app.Window.OnCreate(webviewHealth.WatchWindow)
+		wailslog.OnProcessFailed(webviewHealth.ProcessFailed)
+		var onUnresponsive func()
+		if runtime.GOOS == "linux" {
+			onUnresponsive = webviewHealth.Unresponsive
+		}
+		ipcHeartbeat = telemetrySvc.StartHeartbeat(telemetry.NewWailsHeartbeatWindow(mainWindow), stalls.Slept, onUnresponsive)
 		visibility.followMain(mainWindow, ipcHeartbeat.SetVisible)
 	}
 	app.OnShutdown(ipcHeartbeat.Close)

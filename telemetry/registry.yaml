@@ -569,6 +569,18 @@ attributes:
     class: public
     owner: core
     note: the page's webview engine, from the OS (plans/06 section 2.2)
+  omniview.webview.termination_reason:
+    type: enum
+    values: [unknown, crashed, exceeded_memory_limit, terminated_by_api]
+    class: technical
+    owner: core
+    note: why the webview's content process ended; WKWebView and WebView2 do not say, so they report unknown (plans/05 section 2.4)
+  omniview.webview.process_kind:
+    type: enum
+    values: [browser_process_exited, render_process_exited, render_process_unresponsive, frame_render_process_exited, utility_process_exited, sandbox_helper_process_exited, gpu_process_exited, ppapi_plugin_process_exited, ppapi_broker_process_exited, unknown_process_exited, unknown]
+    class: technical
+    owner: core
+    note: WebView2 ProcessFailedKind of a process failure, by the enum's name; unknown for a value this build does not know (plans/05 section 2.4)
   omniview.resource.type:
     type: string
     class: local
@@ -1573,6 +1585,18 @@ spans:
     sources: [host]
     attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
     note: one crash report the host found on disk at start; recorded locally, nothing is uploaded (plans/05 section 2.5)
+  webview.process_terminated:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.webview.engine, omniview.webview.termination_reason, omniview.webview.process_kind]
+    note: the webview's content process ended; a span with error status, as the hub has no event core yet (plans/05 section 2.4)
+  webview.unresponsive:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.webview.engine]
+    note: three heartbeat pings in a row got no pong while the window was visible; once per episode, a span with error status (plans/05 section 2.4)
   exec.attach_session:
     owner: core
     expires: never

@@ -20,3 +20,10 @@ func NewWailsHeartbeatWindow(window application.Window) *WailsHeartbeatWindow {
 func (w *WailsHeartbeatWindow) Ping(p Ping) {
 	w.window.DispatchWailsEvent(&application.CustomEvent{Name: PingEvent, Data: p, Sender: ""})
 }
+
+// NewWailsWebviewNotifier sends a [WebviewNotice] to window's page only, as [WebviewNoticeEvent].
+func NewWailsWebviewNotifier(window application.Window) func(WebviewNotice) {
+	return func(n WebviewNotice) {
+		window.DispatchWailsEvent(&application.CustomEvent{Name: WebviewNoticeEvent, Data: n, Sender: ""})
+	}
+}
