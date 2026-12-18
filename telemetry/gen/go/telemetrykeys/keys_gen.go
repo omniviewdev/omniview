@@ -28,6 +28,8 @@ const (
 	AttrAuthStrategy = attribute.Key("auth.strategy")
 	// AttrBackoffMs is int, class technical.
 	AttrBackoffMs = attribute.Key("backoff_ms")
+	// AttrBoundary is enum, class technical. Note: the React error boundary that caught a render error (frontend.error.boundary).
+	AttrBoundary = attribute.Key("boundary")
 	// AttrBudgetExhausted is string, class technical.
 	AttrBudgetExhausted = attribute.Key("budget_exhausted")
 	// AttrBudgetReason is string, class technical.
@@ -42,6 +44,8 @@ const (
 	AttrCacheHit = attribute.Key("cache.hit")
 	// AttrCached is string, class technical.
 	AttrCached = attribute.Key("cached")
+	// AttrCanceled is bool, class technical.
+	AttrCanceled = attribute.Key("canceled")
 	// AttrCandidatePublished is bool, class technical.
 	AttrCandidatePublished = attribute.Key("candidate_published")
 	// AttrCandidates is string, class technical.
@@ -122,6 +126,12 @@ const (
 	AttrFailedGroups = attribute.Key("failed_groups")
 	// AttrFailedStep is string, class technical.
 	AttrFailedStep = attribute.Key("failed_step")
+	// AttrFailureCount is int, class technical.
+	AttrFailureCount = attribute.Key("failure_count")
+	// AttrFallback is bool, class technical.
+	AttrFallback = attribute.Key("fallback")
+	// AttrFamily is enum, class technical.
+	AttrFamily = attribute.Key("family")
 	// AttrFollow is string, class technical.
 	AttrFollow = attribute.Key("follow")
 	// AttrForwardKind is string, class technical.
@@ -158,6 +168,8 @@ const (
 	AttrK8sStatusCode = attribute.Key("k8s.status_code")
 	// AttrKind is string, class local. Note: legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class.
 	AttrKind = attribute.Key("kind")
+	// AttrLateSettle is bool, class technical.
+	AttrLateSettle = attribute.Key("late_settle")
 	// AttrLatest is string, class technical.
 	AttrLatest = attribute.Key("latest")
 	// AttrLeases is string, class technical.
@@ -256,6 +268,8 @@ const (
 	AttrPages = attribute.Key("pages")
 	// AttrPanicType is string, class technical.
 	AttrPanicType = attribute.Key("panic_type")
+	// AttrParseFailures is int, class technical.
+	AttrParseFailures = attribute.Key("parse_failures")
 	// AttrPhase is string, class technical.
 	AttrPhase = attribute.Key("phase")
 	// AttrPlugin is string, class technical. Note: legacy dialect of a contract key; migrate.
@@ -292,6 +306,8 @@ const (
 	AttrQueue = attribute.Key("queue")
 	// AttrReason is string, class technical.
 	AttrReason = attribute.Key("reason")
+	// AttrRecords is int, class technical.
+	AttrRecords = attribute.Key("records")
 	// AttrRemotePort is int, class technical.
 	AttrRemotePort = attribute.Key("remote_port")
 	// AttrReplayBytes is string, class technical.
@@ -322,6 +338,10 @@ const (
 	AttrResultBytes = attribute.Key("result_bytes")
 	// AttrResults is string, class technical.
 	AttrResults = attribute.Key("results")
+	// AttrRetry is int, class technical.
+	AttrRetry = attribute.Key("retry")
+	// AttrRouteCategory is enum, class technical.
+	AttrRouteCategory = attribute.Key("route_category")
 	// AttrRPCGrpcStatusCode is string, class technical.
 	AttrRPCGrpcStatusCode = attribute.Key("rpc.grpc.status_code")
 	// AttrRPCMethod is string, class technical. Note: gRPC full method on plugin client spans (otelgrpc).
@@ -386,10 +406,14 @@ const (
 	AttrTailLines = attribute.Key("tail_lines")
 	// AttrTargets is string, class technical.
 	AttrTargets = attribute.Key("targets")
+	// AttrTimedOut is bool, class technical.
+	AttrTimedOut = attribute.Key("timed_out")
 	// AttrTimeoutMs is string, class technical.
 	AttrTimeoutMs = attribute.Key("timeout_ms")
 	// AttrTool is string, class technical.
 	AttrTool = attribute.Key("tool")
+	// AttrTransition is enum, class technical.
+	AttrTransition = attribute.Key("transition")
 	// AttrTransport is string, class technical.
 	AttrTransport = attribute.Key("transport")
 	// AttrTrigger is string, class technical.
@@ -408,9 +432,24 @@ const (
 	AttrWatchCode = attribute.Key("watch.code")
 	// AttrWindowCount is int, class technical.
 	AttrWindowCount = attribute.Key("window_count")
+	// AttrWindowKind is enum, class technical.
+	AttrWindowKind = attribute.Key("window_kind")
 	// AttrWork is string, class technical.
 	AttrWork = attribute.Key("work")
 )
+
+// Values of boundary.
+const (
+	BoundaryRoot               = "root"
+	BoundaryApp                = "app"
+	BoundaryPanel              = "panel"
+	BoundaryPluginSurface      = "plugin_surface"
+	BoundaryGlobalError        = "global_error"
+	BoundaryUnhandledRejection = "unhandled_rejection"
+)
+
+// BoundaryValues lists the values of boundary.
+var BoundaryValues = []string{"root", "app", "panel", "plugin_surface", "global_error", "unhandled_rejection"}
 
 // Values of error.type.
 const (
@@ -428,6 +467,18 @@ const (
 
 // ErrorTypeValues lists the values of error.type.
 var ErrorTypeValues = []string{"not_found", "unauthorized", "forbidden", "conflict", "invalid", "unavailable", "timeout", "canceled", "internal", "unknown"}
+
+// Values of family.
+const (
+	FamilySource = "source"
+	FamilyLogs   = "logs"
+	FamilyMetric = "metric"
+	FamilyExec   = "exec"
+	FamilyPlugin = "plugin"
+)
+
+// FamilyValues lists the values of family.
+var FamilyValues = []string{"source", "logs", "metric", "exec", "plugin"}
 
 // Values of omniview.count_bucket.
 const (
@@ -529,6 +580,40 @@ const (
 // WebviewEngineValues lists the values of omniview.webview.engine.
 var WebviewEngineValues = []string{"wkwebview", "webview2", "webkitgtk"}
 
+// Values of route_category.
+const (
+	RouteCategoryHome       = "home"
+	RouteCategoryPlugin     = "plugin"
+	RouteCategoryResource   = "resource"
+	RouteCategorySettings   = "settings"
+	RouteCategoryExtensions = "extensions"
+	RouteCategoryOther      = "other"
+)
+
+// RouteCategoryValues lists the values of route_category.
+var RouteCategoryValues = []string{"home", "plugin", "resource", "settings", "extensions", "other"}
+
+// Values of transition.
+const (
+	TransitionCheck      = "check"
+	TransitionStart      = "start"
+	TransitionRetry      = "retry"
+	TransitionInvalidate = "invalidate"
+)
+
+// TransitionValues lists the values of transition.
+var TransitionValues = []string{"check", "start", "retry", "invalidate"}
+
+// Values of window_kind.
+const (
+	WindowKindMain     = "main"
+	WindowKindDetached = "detached"
+	WindowKindOther    = "other"
+)
+
+// WindowKindValues lists the values of window_kind.
+var WindowKindValues = []string{"main", "detached", "other"}
+
 // Span names.
 const (
 	SpanExecAttachSession                                            = "exec.attach_session"
@@ -566,6 +651,24 @@ const (
 	SpanExecWriteSession                                             = "exec.write_session"
 	SpanExecWriteTerminal                                            = "exec.write_terminal"
 	SpanExtensionConfirmCommand                                      = "extension.confirm_command"
+	SpanFrontendConnectionReadiness                                  = "frontend.connection.readiness"
+	SpanFrontendErrorBoundary                                        = "frontend.error.boundary"
+	SpanFrontendEventAnomaly                                         = "frontend.event.anomaly"
+	SpanFrontendExecOpen                                             = "frontend.exec.open"
+	SpanFrontendInteraction                                          = "frontend.interaction"
+	SpanFrontendLogsSession                                          = "frontend.logs.session"
+	SpanFrontendMetricStream                                         = "frontend.metric_stream"
+	SpanFrontendNavigation                                           = "frontend.navigation"
+	SpanFrontendPluginActivate                                       = "frontend.plugin.activate"
+	SpanFrontendPluginImport                                         = "frontend.plugin.import"
+	SpanFrontendPluginLoad                                           = "frontend.plugin.load"
+	SpanFrontendPortForwardOperation                                 = "frontend.port_forward.operation"
+	SpanFrontendQueryFailure                                         = "frontend.query.failure"
+	SpanFrontendResourceCall                                         = "frontend.resource.call"
+	SpanFrontendSourceViewSync                                       = "frontend.source_view.sync"
+	SpanFrontendStartup                                              = "frontend.startup"
+	SpanFrontendWindowResolve                                        = "frontend.window.resolve"
+	SpanFrontendWindowRestore                                        = "frontend.window.restore"
 	SpanGraphhistoryClearHistory                                     = "graphhistory.clear_history"
 	SpanGraphhistoryCompact                                          = "graphhistory.compact"
 	SpanGraphhistoryCompactionCost                                   = "graphhistory.compaction_cost"
@@ -944,6 +1047,24 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanExecWriteSession:                                             {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanExecWriteTerminal:                                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrSessionID},
 	SpanExtensionConfirmCommand:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanFrontendConnectionReadiness:                                  {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrTransition},
+	SpanFrontendErrorBoundary:                                        {AttrBoundary, AttrPluginIDSnake},
+	SpanFrontendEventAnomaly:                                         {AttrFamily, AttrKind},
+	SpanFrontendExecOpen:                                             {AttrErrorClassSnake, AttrMode, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanFrontendInteraction:                                          {},
+	SpanFrontendLogsSession:                                          {AttrErrorClassSnake, AttrOperation, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanFrontendMetricStream:                                         {AttrErrorClassSnake, AttrOperation, AttrOutcomeLegacy, AttrParseFailures, AttrPluginIDSnake},
+	SpanFrontendNavigation:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrRouteCategory, AttrWindowKind},
+	SpanFrontendPluginActivate:                                       {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanFrontendPluginImport:                                         {AttrErrorClassSnake, AttrLateSettle, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSource, AttrTimedOut},
+	SpanFrontendPluginLoad:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPhase, AttrPluginIDSnake, AttrRetry, AttrSource, AttrTimedOut},
+	SpanFrontendPortForwardOperation:                                 {AttrErrorClassSnake, AttrOperation, AttrOutcomeLegacy, AttrPluginIDSnake, AttrProtocol},
+	SpanFrontendQueryFailure:                                         {AttrCanceled, AttrCategory, AttrErrorClassSnake, AttrFailureCount, AttrKind, AttrOutcomeLegacy},
+	SpanFrontendResourceCall:                                         {AttrErrorClassSnake, AttrOperation, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanFrontendSourceViewSync:                                       {AttrAttempt, AttrErrorClassSnake, AttrMode, AttrOutcomeLegacy, AttrPluginIDSnake, AttrReason, AttrRecords, AttrResourceTypeSnake},
+	SpanFrontendStartup:                                              {},
+	SpanFrontendWindowResolve:                                        {AttrErrorClassSnake, AttrFallback, AttrOutcomeLegacy, AttrWindowCount, AttrWindowKind},
+	SpanFrontendWindowRestore:                                        {AttrErrorClassSnake, AttrFallback, AttrOutcomeLegacy, AttrWindowCount, AttrWindowKind},
 	SpanGraphhistoryClearHistory:                                     {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanGraphhistoryCompact:                                          {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanGraphhistoryCompactionCost:                                   {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
@@ -1470,12 +1591,14 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrAudience:               true,
 	AttrAuthStrategy:           true,
 	AttrBackoffMs:              true,
+	AttrBoundary:               true,
 	AttrBudgetExhausted:        true,
 	AttrBudgetReason:           true,
 	AttrBudgetRemaining:        true,
 	AttrBytes:                  true,
 	AttrCacheHit:               true,
 	AttrCached:                 true,
+	AttrCanceled:               true,
 	AttrCandidatePublished:     true,
 	AttrCandidates:             true,
 	AttrCapabilities:           true,
@@ -1510,6 +1633,9 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrFailedCount:            true,
 	AttrFailedGroups:           true,
 	AttrFailedStep:             true,
+	AttrFailureCount:           true,
+	AttrFallback:               true,
+	AttrFamily:                 true,
 	AttrFollow:                 true,
 	AttrForwardKind:            true,
 	AttrGeneration:             true,
@@ -1526,6 +1652,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrItems:                  true,
 	AttrK8sReason:              true,
 	AttrK8sStatusCode:          true,
+	AttrLateSettle:             true,
 	AttrLatest:                 true,
 	AttrLeases:                 true,
 	AttrLevel:                  true,
@@ -1568,6 +1695,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrPageSize:               true,
 	AttrPages:                  true,
 	AttrPanicType:              true,
+	AttrParseFailures:          true,
 	AttrPhase:                  true,
 	AttrPlugin:                 true,
 	AttrPluginIDLegacy:         true,
@@ -1583,6 +1711,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrProtocolVersion:        true,
 	AttrProviderCount:          true,
 	AttrReason:                 true,
+	AttrRecords:                true,
 	AttrRemotePort:             true,
 	AttrReplayBytes:            true,
 	AttrReplayLines:            true,
@@ -1590,6 +1719,8 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrRestored:               true,
 	AttrResultBytes:            true,
 	AttrResults:                true,
+	AttrRetry:                  true,
+	AttrRouteCategory:          true,
 	AttrRPCGrpcStatusCode:      true,
 	AttrRPCMethod:              true,
 	AttrRPCResponseStatusCode:  true,
@@ -1618,8 +1749,10 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrSyncMs:                 true,
 	AttrTailLines:              true,
 	AttrTargets:                true,
+	AttrTimedOut:               true,
 	AttrTimeoutMs:              true,
 	AttrTool:                   true,
+	AttrTransition:             true,
 	AttrTransport:              true,
 	AttrTrigger:                true,
 	AttrVersion:                true,
@@ -1628,5 +1761,6 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrWasManaged:             true,
 	AttrWatchCode:              true,
 	AttrWindowCount:            true,
+	AttrWindowKind:             true,
 	AttrWork:                   true,
 }

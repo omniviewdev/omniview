@@ -87,6 +87,12 @@ func SpansToOTLP(spans []sdktrace.ReadOnlySpan) *coltracepb.ExportTraceServiceRe
 	return req
 }
 
+// ResourceToOTLP converts res to its OTLP form, as the store writes it.
+func ResourceToOTLP(res *resource.Resource) *resourcepb.Resource { return resourceToOTLP(res) }
+
+// AttributesToOTLP converts kvs to their OTLP form, as the store writes them.
+func AttributesToOTLP(kvs []attribute.KeyValue) []*commonpb.KeyValue { return attrsToOTLP(kvs) }
+
 func resourceToOTLP(res *resource.Resource) *resourcepb.Resource {
 	out := new(resourcepb.Resource)
 	out.Attributes = attrsToOTLP(res.Attributes())

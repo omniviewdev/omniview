@@ -13,6 +13,7 @@ export const Attr = {
   Audience: "audience",
   AuthStrategy: "auth.strategy",
   BackoffMs: "backoff_ms",
+  Boundary: "boundary",
   BudgetExhausted: "budget_exhausted",
   BudgetReason: "budget_reason",
   BudgetRemaining: "budget_remaining",
@@ -20,6 +21,7 @@ export const Attr = {
   Cache: "cache",
   CacheHit: "cache.hit",
   Cached: "cached",
+  Canceled: "canceled",
   CandidatePublished: "candidate_published",
   Candidates: "candidates",
   Capabilities: "capabilities",
@@ -60,6 +62,9 @@ export const Attr = {
   FailedCount: "failed_count",
   FailedGroups: "failed_groups",
   FailedStep: "failed_step",
+  FailureCount: "failure_count",
+  Fallback: "fallback",
+  Family: "family",
   Follow: "follow",
   ForwardKind: "forward.kind",
   Generation: "generation",
@@ -78,6 +83,7 @@ export const Attr = {
   K8sResource: "k8s.resource",
   K8sStatusCode: "k8s.status_code",
   Kind: "kind",
+  LateSettle: "late_settle",
   Latest: "latest",
   Leases: "leases",
   Level: "level",
@@ -127,6 +133,7 @@ export const Attr = {
   PageSize: "page_size",
   Pages: "pages",
   PanicType: "panic_type",
+  ParseFailures: "parse_failures",
   Phase: "phase",
   Plugin: "plugin",
   PluginIDLegacy: "plugin.id",
@@ -145,6 +152,7 @@ export const Attr = {
   ProviderCount: "provider_count",
   Queue: "queue",
   Reason: "reason",
+  Records: "records",
   RemotePort: "remote_port",
   ReplayBytes: "replay.bytes",
   ReplayLines: "replay.lines",
@@ -160,6 +168,8 @@ export const Attr = {
   Restored: "restored",
   ResultBytes: "result_bytes",
   Results: "results",
+  Retry: "retry",
+  RouteCategory: "route_category",
   RPCGrpcStatusCode: "rpc.grpc.status_code",
   RPCMethod: "rpc.method",
   RPCResponseStatusCode: "rpc.response.status_code",
@@ -192,8 +202,10 @@ export const Attr = {
   SyncMs: "sync_ms",
   TailLines: "tail_lines",
   Targets: "targets",
+  TimedOut: "timed_out",
   TimeoutMs: "timeout_ms",
   Tool: "tool",
+  Transition: "transition",
   Transport: "transport",
   Trigger: "trigger",
   URLPath: "url.path",
@@ -203,6 +215,7 @@ export const Attr = {
   WasManaged: "was_managed",
   WatchCode: "watch.code",
   WindowCount: "window_count",
+  WindowKind: "window_kind",
   Work: "work",
 } as const;
 export type AttrKey = (typeof Attr)[keyof typeof Attr];
@@ -217,6 +230,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "audience": "technical",
   "auth.strategy": "technical",
   "backoff_ms": "technical",
+  "boundary": "technical",
   "budget_exhausted": "technical",
   "budget_reason": "technical",
   "budget_remaining": "technical",
@@ -224,6 +238,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "cache": "local",
   "cache.hit": "technical",
   "cached": "technical",
+  "canceled": "technical",
   "candidate_published": "technical",
   "candidates": "technical",
   "capabilities": "technical",
@@ -264,6 +279,9 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "failed_count": "technical",
   "failed_groups": "technical",
   "failed_step": "technical",
+  "failure_count": "technical",
+  "fallback": "technical",
+  "family": "technical",
   "follow": "technical",
   "forward.kind": "technical",
   "generation": "technical",
@@ -282,6 +300,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "k8s.resource": "local",
   "k8s.status_code": "technical",
   "kind": "local",
+  "late_settle": "technical",
   "latest": "technical",
   "leases": "technical",
   "level": "technical",
@@ -331,6 +350,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "page_size": "technical",
   "pages": "technical",
   "panic_type": "technical",
+  "parse_failures": "technical",
   "phase": "technical",
   "plugin": "technical",
   "plugin.id": "technical",
@@ -349,6 +369,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "provider_count": "technical",
   "queue": "local",
   "reason": "technical",
+  "records": "technical",
   "remote_port": "technical",
   "replay.bytes": "technical",
   "replay.lines": "technical",
@@ -364,6 +385,8 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "restored": "technical",
   "result_bytes": "technical",
   "results": "technical",
+  "retry": "technical",
+  "route_category": "technical",
   "rpc.grpc.status_code": "technical",
   "rpc.method": "technical",
   "rpc.response.status_code": "technical",
@@ -396,8 +419,10 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "sync_ms": "technical",
   "tail_lines": "technical",
   "targets": "technical",
+  "timed_out": "technical",
   "timeout_ms": "technical",
   "tool": "technical",
+  "transition": "technical",
   "transport": "technical",
   "trigger": "technical",
   "url.path": "local",
@@ -407,11 +432,18 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "was_managed": "technical",
   "watch.code": "technical",
   "window_count": "technical",
+  "window_kind": "technical",
   "work": "technical",
 };
 
+export const BoundaryValues = ["root", "app", "panel", "plugin_surface", "global_error", "unhandled_rejection"] as const;
+export type Boundary = (typeof BoundaryValues)[number];
+
 export const ErrorTypeValues = ["not_found", "unauthorized", "forbidden", "conflict", "invalid", "unavailable", "timeout", "canceled", "internal", "unknown"] as const;
 export type ErrorType = (typeof ErrorTypeValues)[number];
+
+export const FamilyValues = ["source", "logs", "metric", "exec", "plugin"] as const;
+export type Family = (typeof FamilyValues)[number];
 
 export const CountBucketValues = ["0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"] as const;
 export type CountBucket = (typeof CountBucketValues)[number];
@@ -436,6 +468,15 @@ export type ResourceKindClass = (typeof ResourceKindClassValues)[number];
 
 export const WebviewEngineValues = ["wkwebview", "webview2", "webkitgtk"] as const;
 export type WebviewEngine = (typeof WebviewEngineValues)[number];
+
+export const RouteCategoryValues = ["home", "plugin", "resource", "settings", "extensions", "other"] as const;
+export type RouteCategory = (typeof RouteCategoryValues)[number];
+
+export const TransitionValues = ["check", "start", "retry", "invalidate"] as const;
+export type Transition = (typeof TransitionValues)[number];
+
+export const WindowKindValues = ["main", "detached", "other"] as const;
+export type WindowKind = (typeof WindowKindValues)[number];
 
 export const Span = {
   ExecAttachSession: "exec.attach_session",
@@ -473,6 +514,24 @@ export const Span = {
   ExecWriteSession: "exec.write_session",
   ExecWriteTerminal: "exec.write_terminal",
   ExtensionConfirmCommand: "extension.confirm_command",
+  FrontendConnectionReadiness: "frontend.connection.readiness",
+  FrontendErrorBoundary: "frontend.error.boundary",
+  FrontendEventAnomaly: "frontend.event.anomaly",
+  FrontendExecOpen: "frontend.exec.open",
+  FrontendInteraction: "frontend.interaction",
+  FrontendLogsSession: "frontend.logs.session",
+  FrontendMetricStream: "frontend.metric_stream",
+  FrontendNavigation: "frontend.navigation",
+  FrontendPluginActivate: "frontend.plugin.activate",
+  FrontendPluginImport: "frontend.plugin.import",
+  FrontendPluginLoad: "frontend.plugin.load",
+  FrontendPortForwardOperation: "frontend.port_forward.operation",
+  FrontendQueryFailure: "frontend.query.failure",
+  FrontendResourceCall: "frontend.resource.call",
+  FrontendSourceViewSync: "frontend.source_view.sync",
+  FrontendStartup: "frontend.startup",
+  FrontendWindowResolve: "frontend.window.resolve",
+  FrontendWindowRestore: "frontend.window.restore",
   GraphhistoryClearHistory: "graphhistory.clear_history",
   GraphhistoryCompact: "graphhistory.compact",
   GraphhistoryCompactionCost: "graphhistory.compaction_cost",
@@ -851,6 +910,24 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "exec.write_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "exec.write_terminal": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "session_id"],
   "extension.confirm_command": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
+  "frontend.connection.readiness": ["error_class", "outcome", "plugin_id", "transition"],
+  "frontend.error.boundary": ["boundary", "plugin_id"],
+  "frontend.event.anomaly": ["family", "kind"],
+  "frontend.exec.open": ["error_class", "mode", "outcome", "plugin_id"],
+  "frontend.interaction": [],
+  "frontend.logs.session": ["error_class", "operation", "outcome", "plugin_id"],
+  "frontend.metric_stream": ["error_class", "operation", "outcome", "parse_failures", "plugin_id"],
+  "frontend.navigation": ["error_class", "outcome", "route_category", "window_kind"],
+  "frontend.plugin.activate": ["error_class", "outcome", "plugin_id"],
+  "frontend.plugin.import": ["error_class", "late_settle", "outcome", "plugin_id", "source", "timed_out"],
+  "frontend.plugin.load": ["error_class", "outcome", "phase", "plugin_id", "retry", "source", "timed_out"],
+  "frontend.port_forward.operation": ["error_class", "operation", "outcome", "plugin_id", "protocol"],
+  "frontend.query.failure": ["canceled", "category", "error_class", "failure_count", "kind", "outcome"],
+  "frontend.resource.call": ["error_class", "operation", "outcome", "plugin_id", "resource_type"],
+  "frontend.source_view.sync": ["attempt", "error_class", "mode", "outcome", "plugin_id", "reason", "records", "resource_type"],
+  "frontend.startup": [],
+  "frontend.window.resolve": ["error_class", "fallback", "outcome", "window_count", "window_kind"],
+  "frontend.window.restore": ["error_class", "fallback", "outcome", "window_count", "window_kind"],
   "graphhistory.clear_history": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "graphhistory.compact": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "graphhistory.compaction_cost": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],

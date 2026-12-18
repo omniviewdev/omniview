@@ -15,7 +15,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
-func startHubService(t *testing.T, cfg Config) (*Service, *tracetest.InMemoryExporter) {
+func startHubService(t testing.TB, cfg Config) (*Service, *tracetest.InMemoryExporter) {
 	t.Helper()
 	t.Cleanup(resetGlobalOTel)
 	svc := New(cfg, "test", "abc", "2026-01-01", true, t.TempDir())

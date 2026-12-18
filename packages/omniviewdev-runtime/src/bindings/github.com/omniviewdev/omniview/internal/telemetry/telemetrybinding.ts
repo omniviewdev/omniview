@@ -24,11 +24,25 @@ export function Catalog(): $CancellablePromise<string> {
 }
 
 /**
- * IngestFrontendSignals accepts a JSON payload from the frontend containing a
- * batch of spans, validated against the frontend span schema.
+ * IngestFrontend is the page's one telemetry entry point: one call per batch from the page's
+ * batcher. It validates every record against the host registry (telemetry/registry.yaml) and
+ * hands what passes to the telemetry hub, which writes the local store and decides what is
+ * uploaded at the effective consent level.
+ * 
+ *   - Undeclared attribute keys are dropped; a declared key with a value of the wrong type or an
+ *     undeclared enum value rejects the record. A record carrying omniview.plugin.id must be named
+ *     plugin.<that id>.*.
+ *   - local fields must be declared attributes of data class local. They reach the local store
+ *     only: the hub's upload policy drops every local-class key.
+ *   - The resource is the host's (service.name omniview.frontend); nothing in the envelope sets it.
+ * 
+ * Content errors never fail the call: refused records are counted in the hub's Status.Rejected.
+ * The call fails only when the envelope is unusable (too large, not JSON, not version 1, which
+ * includes the legacy {"spans":[...]} payload) or when too many batches are in flight. At level
+ * off it returns before parsing anything.
  */
-export function IngestFrontendSignals(payload: string): $CancellablePromise<void> {
-    return $Call.ByID(623015471, payload);
+export function IngestFrontend(payload: string): $CancellablePromise<void> {
+    return $Call.ByID(4081163054, payload);
 }
 
 /**

@@ -1,13 +1,13 @@
 package telemetry
 
 import (
-	"encoding/json"
-	"errors"
-	"net/http"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"go.opentelemetry.io/otel/sdk/resource"
 
 	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/registry"
 )
 
 //nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
@@ -15,51 +15,35 @@ func init() {
 	application.RegisterEvent[LevelState](LevelEvent)
 }
 
-const maxConcurrentFrontendExports = 16
-
 // TelemetryBinding exposes telemetry operations to the Wails frontend.
 type TelemetryBinding struct {
-	svc             *Service
-	frontendExports chan struct{}
-	frontendHTTP    *http.Client
+	svc *Service
+	// ingestSlots bounds concurrent IngestFrontend calls; the page keeps one batch in flight
+	// per window.
+	ingestSlots chan struct{}
+
+	resMu sync.Mutex
+	// resFor is the host resource frontendRes was derived from.
+	resFor      *resource.Resource
+	frontendRes *resource.Resource
 	// revealer shows the diagnostics folder in the file manager (OpenDiagnosticsFolder).
 	revealer *reveal.Revealer
+	// pageName says which declared metric and event names the page may record; nil means
+	// frontendPageName. Tests set it to use the host's declarations.
+	pageName func(sig registry.Signal, name string) bool
 }
 
 // NewTelemetryBinding creates a binding backed by the given telemetry Service.
 func NewTelemetryBinding(svc *Service) *TelemetryBinding {
 	return &TelemetryBinding{
-		svc:             svc,
-		frontendExports: make(chan struct{}, maxConcurrentFrontendExports),
-		frontendHTTP: &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		}},
-		revealer: reveal.New(),
+		svc:         svc,
+		ingestSlots: make(chan struct{}, maxConcurrentFrontendIngest),
+		resMu:       sync.Mutex{},
+		resFor:      nil,
+		frontendRes: nil,
+		revealer:    reveal.New(),
+		pageName:    frontendPageName,
 	}
-}
-
-// errFrontendSpansRequired rejects payloads that are not a span batch. The old
-// envelope with free-text logs, errors and measurements is no longer accepted:
-// page script could use it to write arbitrary text to the shipping logger and
-// raw error text and stack traces to spans.
-var errFrontendSpansRequired = errors.New("frontend telemetry payload must contain spans")
-
-// IngestFrontendSignals accepts a JSON payload from the frontend containing a
-// batch of spans, validated against the frontend span schema.
-func (b *TelemetryBinding) IngestFrontendSignals(payload string) error {
-	if len(payload) > maxFrontendPayload {
-		return errors.New("frontend telemetry payload too large")
-	}
-	var envelope struct {
-		Spans json.RawMessage `json:"spans"`
-	}
-	if err := json.Unmarshal([]byte(payload), &envelope); err != nil {
-		return err
-	}
-	if envelope.Spans == nil {
-		return errFrontendSpansRequired
-	}
-	return b.ingestFrontendSpans(envelope.Spans)
 }
 
 // Level returns the effective consent level, which LevelEvent carries again on
