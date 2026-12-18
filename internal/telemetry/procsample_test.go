@@ -1,0 +1,257 @@
+package telemetry
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
+)
+
+func TestClassifyWebviewImage(t *testing.T) {
+	cases := map[string]string{
+		"WebKitWebProces":    telemetrykeys.ProcessTypeWebview, // the kernel cuts comm to 15 bytes
+		"WebKitNetworkPr":    telemetrykeys.ProcessTypeWebview,
+		"WebKitGPUProces":    telemetrykeys.ProcessTypeGpu,
+		"msedgewebview2.exe": telemetrykeys.ProcessTypeWebview,
+		"MSEdgeWebView2.EXE": telemetrykeys.ProcessTypeWebview,
+	}
+	for name, want := range cases {
+		got, ok := classifyWebviewImage(name)
+		assert.True(t, ok, name)
+		assert.Equal(t, want, got, name)
+	}
+	for _, name := range []string{"", "omniview", "plugin", "msedge.exe", "WebKit"} {
+		_, ok := classifyWebviewImage(name)
+		assert.False(t, ok, name)
+	}
+}
+
+func TestAppStateTracker(t *testing.T) {
+	var nilTracker *AppStateTracker
+	assert.Equal(t, AppStateActive, nilTracker.State())
+	nilTracker.SetVisible(false)
+	nilTracker.SetFocused(false)
+
+	tr := NewAppStateTracker(false, true)
+	assert.Equal(t, AppStateBackground, tr.State())
+	tr.SetVisible(true)
+	assert.Equal(t, AppStateActive, tr.State())
+	tr.SetFocused(false)
+	assert.Equal(t, AppStateIdle, tr.State())
+	tr.SetVisible(false)
+	assert.Equal(t, AppStateBackground, tr.State(), "a hidden window is background, whatever its focus")
+}
+
+// procHarness runs a sampler on fake processes, a fake ticker and a manual reader.
+type procHarness struct {
+	t       *testing.T
+	reader  *sdkmetric.ManualReader
+	sampler *ProcSampler
+
+	mu      sync.Mutex
+	procs   []procSample
+	now     time.Time
+	passes  int
+	state   string
+	tickers int
+	stopped int
+	ticks   chan time.Time
+}
+
+func newProcHarness(t *testing.T) *procHarness {
+	t.Helper()
+	h := &procHarness{t: t, reader: sdkmetric.NewManualReader(), now: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), state: AppStateActive}
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(h.reader))
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	sampler, err := NewProcSampler(ProcSamplerOptions{
+		Meter:    provider,
+		Plugins:  func() []PluginProcess { return []PluginProcess{{PluginID: "kubernetes", PID: 7}} },
+		AppState: func() string { h.mu.Lock(); defer h.mu.Unlock(); return h.state },
+		NewTicker: func(time.Duration) (<-chan time.Time, func()) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.tickers++
+			h.ticks = make(chan time.Time)
+			return h.ticks, func() { h.mu.Lock(); h.stopped++; h.mu.Unlock() }
+		},
+		Now: func() time.Time { h.mu.Lock(); defer h.mu.Unlock(); return h.now },
+		read: func(host int, plugins map[int]struct{}, out []procSample) []procSample {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.passes++
+			assert.Equal(t, 1, host)
+			assert.Contains(t, plugins, 7)
+			return append(out, h.procs...)
+		},
+		pid: 1,
+	})
+	require.NoError(t, err)
+	t.Cleanup(sampler.Close)
+	h.sampler = sampler
+	return h
+}
+
+func (h *procHarness) set(procs ...procSample) {
+	h.mu.Lock()
+	h.procs = procs
+	h.mu.Unlock()
+}
+
+func (h *procHarness) passCount() int { h.mu.Lock(); defer h.mu.Unlock(); return h.passes }
+
+func (h *procHarness) waitPasses(n int) {
+	h.t.Helper()
+	require.Eventually(h.t, func() bool { return h.passCount() >= n }, 5*time.Second, time.Millisecond)
+}
+
+// tick delivers a tick, advancing the clock by d, and waits for the next pass to start.
+func (h *procHarness) tick(d time.Duration, passes int) {
+	h.t.Helper()
+	h.mu.Lock()
+	h.now = h.now.Add(d)
+	ticks := h.ticks
+	h.mu.Unlock()
+	ticks <- h.now
+	h.waitPasses(passes)
+}
+
+func (h *procHarness) collect() map[string]metricdata.Metrics {
+	h.t.Helper()
+	// A pass records after its read returns; give the loop time to finish its records.
+	var rm metricdata.ResourceMetrics
+	require.NoError(h.t, h.reader.Collect(context.Background(), &rm))
+	out := map[string]metricdata.Metrics{}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			out[m.Name] = m
+		}
+	}
+	return out
+}
+
+func int64Points(m metricdata.Metrics) map[string]metricdata.HistogramDataPoint[int64] {
+	out := map[string]metricdata.HistogramDataPoint[int64]{}
+	data, isInt := m.Data.(metricdata.Histogram[int64])
+	if !isInt {
+		return out
+	}
+	for _, dp := range data.DataPoints {
+		v, _ := dp.Attributes.Value(telemetrykeys.AttrProcessType)
+		out[v.AsString()] = dp
+	}
+	return out
+}
+
+func TestProcSamplerRecordsRSSPerProcess(t *testing.T) {
+	h := newProcHarness(t)
+	h.set(
+		procSample{pid: 1, kind: telemetrykeys.ProcessTypeHost, rss: 300 << 20},
+		procSample{pid: 7, kind: telemetrykeys.ProcessTypePlugin, rss: 50 << 20},
+		procSample{pid: 8, kind: telemetrykeys.ProcessTypePlugin, rss: 60 << 20},
+		procSample{pid: 9, kind: telemetrykeys.ProcessTypeWebview, rss: 200 << 20},
+		procSample{pid: 10, kind: telemetrykeys.ProcessTypeGpu, rss: 0}, // unreadable, never recorded as zero
+	)
+	h.sampler.SetLevel(privacy.LevelLocal)
+	h.waitPasses(1)
+	// The first pass records after its read; Close waits for the loop to end.
+	h.sampler.SetLevel(privacy.LevelOff)
+	h.sampler.Close()
+
+	m, ok := h.collect()[telemetrykeys.MetricProcessMemoryRss]
+	require.True(t, ok)
+	assert.Equal(t, telemetrykeys.MetricProcessMemoryRssUnit, m.Unit)
+	points := int64Points(m)
+	assert.Equal(t, uint64(1), points[telemetrykeys.ProcessTypeHost].Count)
+	assert.Equal(t, int64(300<<20), points[telemetrykeys.ProcessTypeHost].Sum)
+	assert.Equal(t, uint64(2), points[telemetrykeys.ProcessTypePlugin].Count, "each plugin process is one sample")
+	assert.Equal(t, int64(110<<20), points[telemetrykeys.ProcessTypePlugin].Sum)
+	assert.Equal(t, uint64(1), points[telemetrykeys.ProcessTypeWebview].Count)
+	assert.NotContains(t, points, telemetrykeys.ProcessTypeGpu)
+}
+
+func TestProcSamplerCPUUtilizationPerTypeAndState(t *testing.T) {
+	h := newProcHarness(t)
+	h.state = AppStateIdle
+	h.set(
+		procSample{pid: 1, kind: telemetrykeys.ProcessTypeHost, rss: 1, cpu: 10},
+		procSample{pid: 9, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 100},
+		procSample{pid: 10, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 100},
+	)
+	h.sampler.SetLevel(privacy.LevelLocal)
+	h.waitPasses(1) // CPU baseline
+	h.set(
+		procSample{pid: 1, kind: telemetrykeys.ProcessTypeHost, rss: 1, cpu: 16},      // +6 s
+		procSample{pid: 9, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 103},  // +3 s
+		procSample{pid: 10, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 109}, // +9 s
+		procSample{pid: 11, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 500}, // new: no baseline
+	)
+	h.tick(30*time.Second, 2) // RSS only
+	h.tick(30*time.Second, 3) // CPU over 60 s
+	h.sampler.SetLevel(privacy.LevelOff)
+	h.sampler.Close()
+
+	m, ok := h.collect()[telemetrykeys.MetricProcessCPUUtilization]
+	require.True(t, ok)
+	assert.Equal(t, "%", m.Unit)
+	got := map[string]float64{}
+	data, isFloat := m.Data.(metricdata.Histogram[float64])
+	require.True(t, isFloat)
+	for _, dp := range data.DataPoints {
+		typ, _ := dp.Attributes.Value(telemetrykeys.AttrProcessType)
+		state, _ := dp.Attributes.Value(telemetrykeys.AttrAppState)
+		assert.Equal(t, AppStateIdle, state.AsString())
+		assert.Equal(t, uint64(1), dp.Count)
+		got[typ.AsString()] = dp.Sum
+	}
+	assert.InDelta(t, 10.0, got[telemetrykeys.ProcessTypeHost], 1e-9)    // 6 s of 60 s
+	assert.InDelta(t, 20.0, got[telemetrykeys.ProcessTypeWebview], 1e-9) // 12 s of 60 s
+	assert.Len(t, got, 2, "types with no process at both passes record nothing")
+}
+
+func TestProcSamplerLevelGating(t *testing.T) {
+	h := newProcHarness(t)
+	h.set(procSample{pid: 1, kind: telemetrykeys.ProcessTypeHost, rss: 1})
+
+	h.sampler.SetLevel(privacy.LevelOff)
+	assert.False(t, h.sampler.Running())
+	assert.Zero(t, h.passCount(), "off reads nothing")
+
+	h.sampler.SetLevel(privacy.LevelLocal)
+	assert.True(t, h.sampler.Running())
+	h.waitPasses(1)
+	h.sampler.SetLevel(privacy.LevelAll)
+	assert.True(t, h.sampler.Running(), "a higher level keeps the one loop")
+	assert.Equal(t, 1, h.tickers)
+
+	h.sampler.SetLevel(privacy.LevelOff)
+	assert.False(t, h.sampler.Running())
+	h.mu.Lock()
+	assert.Equal(t, 1, h.stopped, "off stops the ticker")
+	h.mu.Unlock()
+	before := h.passCount()
+	time.Sleep(20 * time.Millisecond)
+	assert.Equal(t, before, h.passCount())
+
+	// Back on: a new loop with no CPU memory of the old one.
+	h.sampler.SetLevel(privacy.LevelError)
+	h.waitPasses(before + 1)
+	assert.Equal(t, 2, h.tickers)
+	h.sampler.Close()
+	h.sampler.SetLevel(privacy.LevelLocal)
+	assert.False(t, h.sampler.Running(), "a closed sampler stays stopped")
+}
+
+func TestProcSamplerNilSafe(t *testing.T) {
+	var p *ProcSampler
+	p.SetLevel(privacy.LevelLocal)
+	p.Close()
+	assert.False(t, p.Running())
+}

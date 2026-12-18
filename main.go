@@ -689,6 +689,11 @@ func main() {
 	// so it records none of the launch's own work; in a build whose page does not report it, the channel closes once
 	// startup has finished (not when the join is closed at shutdown) (plans/06 section 2.4). A nil monitor does nothing.
 	stalls := telemetrySvc.StartStalls(serverMode)
+	// Resident memory and CPU of the host, the plugins and the webview, every 30 s and 60 s while the level is local or
+	// above (plans/06 section 2.1). The CPU sample carries the main window's state; the server build has no window and
+	// is always active. A nil sampler does nothing.
+	appState := telemetry.NewAppStateTracker(serverMode, true)
+	procSampler := telemetrySvc.StartProcSampler(appState.State)
 	go func() {
 		<-startupJoin.Reaching(startup.UIInteractive)
 		if armErr := stalls.Arm(); armErr != nil && !errors.Is(armErr, stall.ErrFlightOff) {
@@ -1336,6 +1341,7 @@ func main() {
 	perf.Mark("host.window.new.return")
 	app.OnShutdown(startupJoin.Close)
 	app.OnShutdown(stalls.Close)
+	app.OnShutdown(procSampler.Close)
 	// A stall across a system sleep is the sleep, not the host (plans/06 section 2.4).
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { stalls.SystemWake() })
@@ -1360,7 +1366,12 @@ func main() {
 			onUnresponsive = webviewHealth.Unresponsive
 		}
 		ipcHeartbeat = telemetrySvc.StartHeartbeat(telemetry.NewWailsHeartbeatWindow(mainWindow), stalls.Slept, onUnresponsive)
-		visibility.followMain(mainWindow, ipcHeartbeat.SetVisible)
+		visibility.followMain(mainWindow, func(visible bool) {
+			ipcHeartbeat.SetVisible(visible)
+			appState.SetVisible(visible)
+		})
+		mainWindow.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) { appState.SetFocused(true) })
+		mainWindow.OnWindowEvent(events.Common.WindowLostFocus, func(_ *application.WindowEvent) { appState.SetFocused(false) })
 	}
 	app.OnShutdown(ipcHeartbeat.Close)
 	if perf != nil {
@@ -1422,6 +1433,7 @@ func main() {
 			stalls.WatchMainThread(application.InvokeAsync)
 			stalls.SetVisible(true)
 			ipcHeartbeat.SetVisible(true)
+			appState.SetVisible(true)
 			go visibility.run(app.Context())
 		},
 	})
