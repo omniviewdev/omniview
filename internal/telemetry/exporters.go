@@ -13,7 +13,13 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 )
+
+// sentTarget is the sent ledger (plan 01 §2.9) every upload exporter writes its accepted payloads to. The service points it at
+// <state>/telemetry/sent once it has a hub directory; until then, and after Shutdown, nothing is recorded.
+var sentTarget sent.Target //nolint:gochecknoglobals // the exporters are built by package functions that tests replace; they cannot carry the service
 
 // otlpSignalURL accepts a shared OTLP base or a complete signal endpoint.
 // Preserve nonstandard paths, which may be explicit collector routes.
@@ -40,6 +46,7 @@ func otlpSignalURL(endpoint, signal string) string {
 func NewTraceExporter(ctx context.Context, endpoint, authHeader, authValue string) (sdktrace.SpanExporter, error) {
 	opts := []otlptracehttp.Option{
 		otlptracehttp.WithEndpointURL(otlpSignalURL(endpoint, "traces")),
+		otlptracehttp.WithHTTPClient(sent.NewClient(&sentTarget, sent.SignalTraces)),
 	}
 	if authHeader != "" && authValue != "" {
 		opts = append(opts, otlptracehttp.WithHeaders(map[string]string{authHeader: authValue}))
@@ -51,6 +58,7 @@ func NewTraceExporter(ctx context.Context, endpoint, authHeader, authValue strin
 func NewMetricExporter(ctx context.Context, endpoint, authHeader, authValue string) (sdkmetric.Exporter, error) {
 	opts := []otlpmetrichttp.Option{
 		otlpmetrichttp.WithEndpointURL(otlpSignalURL(endpoint, "metrics")),
+		otlpmetrichttp.WithHTTPClient(sent.NewClient(&sentTarget, sent.SignalMetrics)),
 	}
 	if authHeader != "" && authValue != "" {
 		opts = append(opts, otlpmetrichttp.WithHeaders(map[string]string{authHeader: authValue}))
@@ -62,6 +70,7 @@ func NewMetricExporter(ctx context.Context, endpoint, authHeader, authValue stri
 func NewLogExporter(ctx context.Context, endpoint, authHeader, authValue, tenantID string) (sdklog.Exporter, error) {
 	opts := []otlploghttp.Option{
 		otlploghttp.WithEndpointURL(otlpSignalURL(endpoint, "logs")),
+		otlploghttp.WithHTTPClient(sent.NewClient(&sentTarget, sent.SignalLogs)),
 	}
 	headers := make(map[string]string)
 	if authHeader != "" && authValue != "" {

@@ -5,6 +5,7 @@ import { SettingsJumpContext } from '../context';
 import type { ScopeSession } from '../model/session';
 import styles from './Page.module.css';
 import { PrivacyActionsContext } from './privacyActions';
+import { SentSheet } from './SentLedger';
 import { SettingRow } from './SettingRow';
 import { LevelReaderContext, type EffectiveLevel } from './telemetryLevel';
 
@@ -110,10 +111,11 @@ function CatalogSheet({ onClose }: { readonly onClose: () => void }) {
 const FOLDER_FAILED = 'Couldn’t open the diagnostics folder.';
 const OPENING = 'Wait for the diagnostics folder to open.';
 
-/** The buttons of the page: what is collected, and the diagnostics folder in the file manager. */
+/** The buttons of the page: what is collected, what has been sent, and the diagnostics folder in the file manager. */
 function PrivacyButtons() {
   const actions = useContext(PrivacyActionsContext);
   const [catalog, setCatalog] = useState(false);
+  const [ledger, setLedger] = useState(false);
   const [opening, setOpening] = useState(false);
   const [failed, setFailed] = useState(false);
   const active = useRef(false);
@@ -140,9 +142,15 @@ function PrivacyButtons() {
         <Button onClick={() => {
           setCatalog(true);
         }}>What’s collected</Button>
+        <Button onClick={() => {
+          setLedger(true);
+        }}>What’s been sent</Button>
         <Button busy={opening} disabledReason={opening ? OPENING : undefined} onClick={openFolder}>Open diagnostics folder</Button>
       </Line>
       {failed ? <Notice tone="error" live="alert">{FOLDER_FAILED}</Notice> : null}
+      {ledger ? <SentSheet onClose={() => {
+        setLedger(false);
+      }} /> : null}
       {catalog ? <CatalogSheet onClose={() => {
         setCatalog(false);
       }} /> : null}

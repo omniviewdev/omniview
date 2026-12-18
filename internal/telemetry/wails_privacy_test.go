@@ -6,11 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
 )
 
@@ -107,4 +110,28 @@ func TestOpenDiagnosticsFolderFailsWhenTheFolderCannotBeMade(t *testing.T) {
 	binding.revealer = shown.revealer()
 	require.ErrorContains(t, binding.OpenDiagnosticsFolder(), "could not be made")
 	require.Empty(t, shown.targets)
+}
+
+func TestSentBindingReturnsTheLastWeekOfTheLedger(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "telemetry")
+	svc := &Service{}
+	svc.SetHubDir(dir)
+	binding := NewTelemetryBinding(svc)
+
+	got, err := binding.Sent()
+	require.NoError(t, err)
+	require.Empty(t, got, "nothing sent yet")
+
+	l := sent.New(filepath.Join(dir, SentDirName))
+	now := time.Now()
+	require.NoError(t, l.Append(sent.SignalTraces, now.AddDate(0, 0, -9), []byte(`{"old":true}`)))
+	require.NoError(t, l.Append(sent.SignalLogs, now, []byte(`{"resourceLogs":[]}`)))
+	got, err = binding.Sent()
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(got), "\n")
+	require.Len(t, lines, 1)
+	require.Contains(t, lines[0], `"signal":"logs"`)
+
+	_, err = NewTelemetryBinding(&Service{}).Sent()
+	require.ErrorIs(t, err, errNoDiagnosticsFolder)
 }

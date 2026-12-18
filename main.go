@@ -320,6 +320,10 @@ func main() {
 	if handled, exit := telemetryCatalog(os.Args[1:], os.Stdout, os.Stderr); handled {
 		os.Exit(exit)
 	}
+	// `omniview telemetry sent` prints the sent ledger and ends before anything starts (telemetry_sent_cli.go).
+	if handled, exit := telemetrySent(os.Args[1:], os.Stdout, os.Stderr, profileStateRoot); handled {
+		os.Exit(exit)
+	}
 	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (history_selfcheck.go).
 	if historySelfCheck(os.Getenv, os.Stdout) {
 		return

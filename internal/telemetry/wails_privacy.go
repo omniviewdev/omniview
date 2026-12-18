@@ -1,16 +1,20 @@
 package telemetry
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
+	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
 )
 
-// The two buttons of Settings › Privacy & diagnostics that need nothing but the host (plan 01 §2.3): what is collected, and the
-// folder where diagnostics are kept. What has been sent and the deletion of shared data come with the sent ledger and the
-// gateway's delete endpoint.
+// The buttons of Settings › Privacy & diagnostics that need nothing but the host (plan 01 §2.3, §2.9): what is collected, the
+// folder where diagnostics are kept, and what has been sent. The deletion of shared data comes with the gateway's delete endpoint.
 
 // diagnosticsDirMode is the mode the diagnostics folder is made with when it is not there yet: the hub's own (store, identity).
 const diagnosticsDirMode = 0o700
@@ -40,4 +44,35 @@ func (b *TelemetryBinding) OpenDiagnosticsFolder() error {
 		return fmt.Errorf("the diagnostics folder was not shown: %s", result.Reason)
 	}
 	return nil
+}
+
+// sentWindow and sentMaxEntries bound what the Privacy page's "What's been sent" list asks of the ledger: the last week, and no
+// more than this many payloads, newest kept.
+const (
+	sentWindow     = 7 * 24 * time.Hour
+	sentMaxEntries = 200
+)
+
+// Sent returns the sent ledger of the last week as JSON lines, oldest first: one {signal, time, body} object per payload the
+// upload endpoint accepted, with the body as OTLP/JSON. It is empty when nothing was sent. It takes no arguments, so no page can
+// point it at another folder.
+func (b *TelemetryBinding) Sent() (string, error) {
+	dir := b.svc.HubDir()
+	if dir == "" {
+		return "", errNoDiagnosticsFolder
+	}
+	entries, err := sent.Read(filepath.Join(dir, SentDirName), sent.Query{Since: time.Now().Add(-sentWindow), Signal: ""}, sentMaxEntries)
+	if err != nil {
+		return "", fmt.Errorf("the sent ledger could not be read: %w", err)
+	}
+	var out strings.Builder
+	for _, e := range entries {
+		line, merr := json.Marshal(e)
+		if merr != nil {
+			return "", fmt.Errorf("the sent ledger could not be read: %w", merr)
+		}
+		out.Write(line)
+		out.WriteByte('\n')
+	}
+	return out.String(), nil
 }

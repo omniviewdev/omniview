@@ -40,6 +40,7 @@ type OpenOptions = { readonly values?: Record<string, unknown>; readonly stored?
 const idleActions: PrivacyActions = {
   catalog: async () => new Promise<string>(() => undefined),
   openDiagnosticsFolder: async () => new Promise<void>(() => undefined),
+  sent: async () => new Promise<string>(() => undefined),
 };
 
 async function mountWith(first: EffectiveLevel | undefined, { actions = idleActions, ...options }: OpenOptions = {}) {
@@ -187,13 +188,13 @@ describe('the buttons of the Privacy page', () => {
     return { promise, resolve, reject };
   }
 
-  it('offers what is collected and the diagnostics folder, and none of the buttons whose host side is still to come', async () => {
+  it('offers what is collected, what has been sent and the diagnostics folder, and none of the buttons whose host side is still to come', async () => {
     await openPrivacy(SETTINGS_LEVEL);
     const row = document.querySelector('[data-settings-part="privacy-actions"]');
     expect(row).not.toBeNull();
     expect(collected()).toBeEnabled();
     expect(folder()).toBeEnabled();
-    expect(screen.queryByRole('button', { name: /been sent/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'What’s been sent' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /Delete shared data/ })).toBeNull();
   });
 
@@ -220,6 +221,37 @@ describe('the buttons of the Privacy page', () => {
     await m.user.click(screen.getByRole('button', { name: /Retry/ }));
     expect(await screen.findByRole('heading', { name: 'Omniview telemetry catalogue' })).toBeInTheDocument();
     expect(catalog).toHaveBeenCalledTimes(2);
+  });
+
+  const LEDGER = [
+    JSON.stringify({ signal: 'traces', time: '2026-12-17T09:30:00Z', body: { resourceSpans: [{ name: 'plugin.load' }] } }),
+    'not a payload',
+    JSON.stringify({ signal: 'logs', time: '2026-12-18T08:00:00Z', body: { resourceLogs: [] } }),
+    JSON.stringify({ signal: 'traces', time: '2026-12-18T08:05:00Z', body: { resourceSpans: [{ name: 'app.start' }] } }),
+  ].join('\n');
+
+  it('lists what has been sent by day and signal, and unfolds one payload as it was sent', async () => {
+    const sent = vi.fn(async () => LEDGER);
+    const { m } = await openPrivacy(SETTINGS_LEVEL, { actions: { ...idleActions, sent } });
+    await m.user.click(screen.getByRole('button', { name: 'What’s been sent' }));
+    const sheet = await screen.findByRole('dialog', { name: 'What’s been sent' });
+    expect(sent).toHaveBeenCalledTimes(1);
+    const days = within(sheet).getAllByRole('heading', { level: 3 }).map((h) => h.textContent ?? '');
+    expect(days[0]).toContain('2026-12-18');
+    expect(days[1]).toContain('2026-12-17');
+    await m.user.click(within(sheet).getByRole('button', { name: /traces/ }));
+    await m.user.click(within(sheet).getByRole('button', { name: /08:05:00/ }));
+    expect(within(sheet).getByLabelText('Payload as sent')).toHaveTextContent('app.start');
+  });
+
+  it('says when nothing has been sent, and when the ledger could not be read', async () => {
+    const sent = vi.fn<() => Promise<string>>().mockResolvedValueOnce('').mockRejectedValueOnce(new Error('gone'));
+    const { m } = await openPrivacy(SETTINGS_LEVEL, { actions: { ...idleActions, sent } });
+    await m.user.click(screen.getByRole('button', { name: 'What’s been sent' }));
+    expect(await screen.findByText('Nothing has been sent')).toBeInTheDocument();
+    await m.user.click(within(screen.getByRole('dialog', { name: 'What’s been sent' })).getByRole('button', { name: 'Close' }));
+    await m.user.click(screen.getByRole('button', { name: 'What’s been sent' }));
+    expect(await screen.findByText('Couldn’t load what has been sent')).toBeInTheDocument();
   });
 
   it('asks the host to show its diagnostics folder, naming no path, and waits for it', async () => {

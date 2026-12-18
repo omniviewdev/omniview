@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sync/atomic"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -11,9 +12,13 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
+	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
+
+// SentDirName is the ledger's directory under the hub directory, where the janitor expects it.
+const SentDirName = "sent"
 
 // hubState is the host's telemetry hub (plan 02) once the service has started it: the host's
 // global tracer provider, its local store, and the upload side behind the registry's policy.
@@ -82,6 +87,8 @@ func (s *Service) startHub(ctx context.Context) error {
 		return err
 	}
 	s.hubs.hub, s.hubs.upload = h, upload
+	// From here on, every payload the endpoint accepts is copied to <state>/telemetry/sent (plan 01 §2.9).
+	sentTarget.Set(sent.New(filepath.Join(s.hubs.dir, SentDirName)), s.hubError)
 	return nil
 }
 

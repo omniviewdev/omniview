@@ -73,5 +73,14 @@ export function Pong(seq: number, pageVisible: boolean): $CancellablePromise<voi
     return $Call.ByID(3467087824, seq, pageVisible);
 }
 
+/**
+ * Sent returns the sent ledger of the last week as JSON lines, oldest first: one {signal, time, body} object per payload the
+ * upload endpoint accepted, with the body as OTLP/JSON. It is empty when nothing was sent. It takes no arguments, so no page can
+ * point it at another folder.
+ */
+export function Sent(): $CancellablePromise<string> {
+    return $Call.ByID(3733021576);
+}
+
 // Private type creation functions
 const $$createType0 = $models.LevelState.createFrom;
