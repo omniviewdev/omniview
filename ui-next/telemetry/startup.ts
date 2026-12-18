@@ -4,15 +4,16 @@
 // - `js.first.commit`: React's first commit (`StartupCommit`, a layout effect in the root);
 // - `ui_interactive`: the first frame painted (a double rAF) after the shell's navigation and its first page mounted with
 //   data or with an empty state: the first `useReportSettled(true)` of the window (shell/tabs/settle.ts), or the window's
-//   no-tab state once the plugins have settled.
+//   no-tab state once the plugins have settled; or that settle itself, when it came before the host gave the level.
 //
 // They go to the host once, as one `app.startup` record carrying the time origin as epoch milliseconds; the host joins them
 // with its own marks on the wall clock (internal/telemetry/frontend_startup.go).
 //
 // Consent (§2.9): until the host gives the level, the two script marks are held in memory and nothing else runs. At `off`,
 // held marks are dropped and nothing more is done: no rAF, no listener, no IPC, for the rest of the document. The double rAF
-// starts only once the level is known and is not `off`; a page that settles before the level is known starts it when the
-// level arrives (in practice the level answers long before the first page settles).
+// starts only once the level is known and is not `off`. A page that settles before the level is known has its settle time
+// held in memory instead (one `performance.now()`, no rAF), and that time is its `ui_interactive` once the level arrives and
+// is not `off` (in practice the level answers long before the first page settles).
 
 import type { ConsentLevel, StartupRecord } from './types';
 
@@ -36,6 +37,8 @@ export class PageStartup {
   /** The level the host gave; `undefined` until it gives one. */
   #level: ConsentLevel | undefined;
   #settled = false;
+  /** When the page settled, if it settled before the level was known: its `ui_interactive` once the level arrives. */
+  #settledAt: number | undefined;
   #frame: number | undefined;
   #send: ((record: StartupRecord) => void) | undefined;
   /** Sent, or dropped at `off`: nothing more happens. */
@@ -61,6 +64,12 @@ export class PageStartup {
     }
 
     this.#settled = true;
+    if (this.#level === undefined) {
+      // No rAF before the level is known: hold the settle time, which is the mark if the level is not `off`.
+      this.#settledAt = this.#env.now();
+      return;
+    }
+
     this.#waitForPaint();
   }
 
@@ -80,6 +89,10 @@ export class PageStartup {
     if (level === 'off') {
       this.#stop();
       return;
+    }
+
+    if (this.#settledAt !== undefined && this.#marks.ui_interactive === undefined) {
+      this.#marks.ui_interactive = this.#settledAt;
     }
 
     this.#waitForPaint();
@@ -122,6 +135,7 @@ export class PageStartup {
     }
 
     this.#marks = {};
+    this.#settledAt = undefined;
     this.#done = true;
   }
 }

@@ -257,6 +257,18 @@ func (j *Join) Note(name string, at time.Time) {
 	j.notes = append(j.notes, note{name: name, at: at})
 }
 
+// Origin is the instant the join times the launch from: when the OS created the process, or,
+// when that could not be read, the runtime_ready mark once it is in. It is zero before then,
+// and on a nil join.
+func (j *Join) Origin() time.Time {
+	if j == nil {
+		return time.Time{}
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.origin
+}
+
 // Reached reports the phases seen so far and their times.
 func (j *Join) Reached() map[Phase]time.Time {
 	j.mu.Lock()

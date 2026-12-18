@@ -36,9 +36,22 @@ func startupService(t *testing.T, level privacy.Level) (*Service, *startup.Join)
 	return svc, join
 }
 
+// sinceLaunch is now less ago, in epoch milliseconds, once the join's launch began at least ago
+// before now: it waits, if the test process is younger than that, so that a page origin ago in
+// the past lies inside the launch.
+func sinceLaunch(t *testing.T, join *startup.Join, ago time.Duration) float64 {
+	t.Helper()
+	launch := join.Origin()
+	require.False(t, launch.IsZero(), "the join has an origin")
+	if wait := time.Until(launch.Add(ago)); wait > 0 {
+		time.Sleep(wait)
+	}
+	return math.Floor(nowMs()) - float64(ago/time.Millisecond)
+}
+
 func TestIngestFrontendStartupJoinsTheHostStartup(t *testing.T) {
 	svc, join := startupService(t, privacy.LevelLocal)
-	origin := math.Floor(nowMs()) - 1500
+	origin := sinceLaunch(t, join, 1500*time.Millisecond)
 	require.NoError(t, NewTelemetryBinding(svc).IngestFrontend(envelope(t, 0, startupRecord(origin, pageMarks(12.5, 240, 980.25)))))
 
 	reached := join.Reached()
@@ -69,7 +82,7 @@ func TestIngestFrontendStartupJoinsTheHostStartup(t *testing.T) {
 func TestIngestFrontendStartupKeepsTheFirstRecord(t *testing.T) {
 	svc, join := startupService(t, privacy.LevelLocal)
 	binding := NewTelemetryBinding(svc)
-	origin := math.Floor(nowMs()) - 3000
+	origin := sinceLaunch(t, join, 3000*time.Millisecond)
 	first := startupRecord(origin, map[string]any{"ui_interactive": 500.0})
 	second := startupRecord(origin, map[string]any{"ui_interactive": 900.0})
 	require.NoError(t, binding.IngestFrontend(envelope(t, 0, first, second)))
@@ -109,6 +122,90 @@ func TestIngestFrontendStartupRejectsGarbage(t *testing.T) {
 			require.NoError(t, NewTelemetryBinding(svc).IngestFrontend(envelope(t, 0, tc.record)))
 			assert.Equal(t, uint64(1), svc.Hub().Status().Rejected[tc.reason], "rejects: %v", svc.Hub().Status().Rejected)
 			assert.NotContains(t, join.Reached(), startup.UIInteractive)
+		})
+	}
+}
+
+// TestIngestFrontendStartupStaysInsideTheLaunch: a page cannot place its startup before the
+// process existed or its ui_interactive after now, which would record a bogus duration, finish
+// the join at once, arm the stall recorder early and, with OMNIVIEW_STARTUP_EXIT=1, quit.
+func TestIngestFrontendStartupStaysInsideTheLaunch(t *testing.T) {
+	cases := []struct {
+		name   string
+		record func(launchMs, nowMs float64) map[string]any
+		reason string // "" when the record is accepted
+	}{
+		{"a navigation start before the process", func(launchMs, _ float64) map[string]any {
+			return startupRecord(launchMs-5000, pageMarks(1, 2, 3))
+		}, rejectTime},
+		{"an origin 23 hours ago", func(_, nowMs float64) map[string]any {
+			return startupRecord(nowMs-23*time.Hour.Seconds()*1000, map[string]any{"ui_interactive": 3.0})
+		}, rejectTime},
+		{"ui_interactive 4 minutes ahead", func(_, nowMs float64) map[string]any {
+			return startupRecord(nowMs-1000, map[string]any{"ui_interactive": 1000 + 4*60*1000.0})
+		}, rejectTime},
+		{"an origin 4 minutes ahead", func(_, nowMs float64) map[string]any {
+			return startupRecord(nowMs+4*60*1000, map[string]any{"ui_interactive": 3.0})
+		}, rejectTime},
+		{"clocks apart by less than the slack", func(launchMs, nowMs float64) map[string]any {
+			return startupRecord(launchMs-500, map[string]any{"ui_interactive": nowMs + 500 - (launchMs - 500)})
+		}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, join := startupService(t, privacy.LevelLocal)
+			now := sinceLaunch(t, join, 0)
+			launch := float64(join.Origin().UnixMicro()) / 1000
+			require.NoError(t, NewTelemetryBinding(svc).IngestFrontend(envelope(t, 0, tc.record(launch, now))))
+			if tc.reason == "" {
+				assert.Empty(t, svc.Hub().Status().Rejected)
+				assert.Contains(t, join.Reached(), startup.UIInteractive)
+				return
+			}
+			assert.Equal(t, uint64(1), svc.Hub().Status().Rejected[tc.reason], "rejects: %v", svc.Hub().Status().Rejected)
+			assert.NotContains(t, join.Reached(), startup.UIInteractive)
+			select {
+			case <-join.Done():
+				t.Fatal("a rejected record finished the join")
+			case <-join.Reaching(startup.UIInteractive):
+				t.Fatal("a rejected record signalled ui_interactive")
+			default:
+			}
+		})
+	}
+}
+
+// TestIngestFrontendStartupBoundByRuntimeReady: with no process start, the join times the launch
+// from runtime_ready, and that mark bounds the page's navigation start.
+func TestIngestFrontendStartupBoundByRuntimeReady(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		beforeMs  float64 // the page's origin, milliseconds before runtime_ready
+		wantInUI  bool
+		rejectsAt uint64
+	}{
+		{"an origin well before runtime_ready", 5000, false, 1},
+		{"an origin after runtime_ready", -500, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _ := startHubService(t, Config{UserLevel: privacy.LevelLocal})
+			join, err := startup.New(startup.Options{
+				Kind: telemetrykeys.StartupKindNormal, Expect: []startup.Phase{startup.RuntimeReady, startup.UIInteractive},
+			})
+			require.NoError(t, err)
+			t.Cleanup(join.Close)
+			ready := time.Now().Add(-2 * time.Second)
+			join.Observe(startup.RuntimeReady, ready)
+			require.Equal(t, ready, join.Origin(), "runtime_ready is the origin")
+			svc.mu.Lock()
+			svc.startup = join
+			svc.mu.Unlock()
+
+			origin := float64(ready.UnixMilli()) - tc.beforeMs
+			require.NoError(t, NewTelemetryBinding(svc).IngestFrontend(envelope(t, 0, startupRecord(origin, pageMarks(1, 2, 3)))))
+			assert.Equal(t, tc.rejectsAt, svc.Hub().Status().Rejected[rejectTime])
+			_, inUI := join.Reached()[startup.UIInteractive]
+			assert.Equal(t, tc.wantInUI, inUI)
 		})
 	}
 }

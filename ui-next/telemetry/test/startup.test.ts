@@ -108,16 +108,28 @@ test('before the level is known: marks are held, no rAF; off drops them', () => 
   assert.deepEqual(h.sent, []);
 });
 
-test('a page that settled before the level was known is timed once the level arrives', () => {
+test('a page that settled before the level was known is timed at its settle, not at the level', () => {
   const h = harness();
   h.startup.mark('js.main.start', 12);
-  h.startup.settled();
+  h.time.advance(400);
+  h.startup.settled(); // perf 1400
+  const settledAt = h.env.now();
+  assert.equal(h.env.rafRequests, 0, 'no rAF before the level is known');
+  h.time.advance(2000); // the level answers late
   h.startup.setLevel('error');
-  assert.equal(h.env.pendingRaf(), 1);
-  h.env.frame(16);
-  h.env.frame(16);
+  assert.equal(h.env.rafRequests, 0, 'the settle time is the mark: no rAF needed');
   assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].marks.ui_interactive, settledAt);
   assert.equal(h.sent[0].marks['js.main.start'], 12);
+});
+
+test('a page that settled before the level was known sends nothing at off', () => {
+  const h = harness();
+  h.startup.settled();
+  h.startup.setLevel('off');
+  assert.equal(h.env.rafRequests, 0);
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual(h.startup.state().marks, {});
 });
 
 test('a switch to off while waiting for the frame cancels it', () => {

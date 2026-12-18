@@ -201,8 +201,8 @@ print(json.dumps({
     "webview": None if nav is None else round(nav - launch),
     "frontend": None if nav is None else round(ui - nav),
     "react_commit": None if nav is None or commit is None else round(commit - nav),
-    # The page reports ui_interactive only from a painted frame, so a hidden window delays it rather than skewing it.
-    "hidden": False,
+    # Unknown: the hub's trace does not say whether the window was hidden (see the note in the summary).
+    "hidden": None,
 }))
 PY
 }
@@ -244,6 +244,10 @@ for m in metrics:
         continue
     s = summary[m]
     print(f"{m:<12}{s['min']:>8}{s['median']:>8g}{s['max']:>8}")
+from_hub = [r["run"] for r in rows if r.get("source") == "hub"]
+if from_hub:
+    print(f"note: runs {from_hub} were read from the hub's store, which cannot tell whether the window was hidden; "
+          "a hidden window delays ui_interactive, so check those runs for outliers")
 if sys.argv[2]:
     json.dump({"commit": sys.argv[3], "runs": all_rows, "summary": summary}, open(sys.argv[2], "w"), indent=2)
 PY

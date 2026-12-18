@@ -4,7 +4,9 @@
 //   envelope and as `omniview.telemetry.dropped`);
 // - flushes on an interval, on size, and when the page is hidden or unloads;
 // - one `ingest(payload)` call per batch, one batch in flight at a time; a failed batch is dropped, not retried (the
-//   ingest is local IPC: a failure means the host is overloaded or shutting down, and retrying grows the problem);
+//   ingest is local IPC: a failure means the host is overloaded or shutting down, and retrying grows the problem). The one
+//   exception is a retained record (`pushRetained`, the window's startup record): it stays out of the overflow eviction and,
+//   if its batch fails, goes once more with the next flush;
 // - lazy timer: nothing scheduled while nothing is queued, so an idle window costs no wake-ups;
 // - level `off`: `push` returns before doing any work and the queue is emptied.
 //
@@ -12,6 +14,9 @@
 
 import type { PageEnv } from './env';
 import type { Clock, ConsentLevel, QueuedRecord, Timers } from './types';
+
+/** A record serialized at push. */
+type Queued = { readonly s: string; readonly size: number };
 
 export type IngestFn = (payload: string) => PromiseLike<unknown>;
 
@@ -84,6 +89,8 @@ export class Batcher {
   #again = false;
   #failures = 0;
   #draining = false;
+  /** The retained record waiting for a flush, and whether it has already failed once. */
+  #retained: (Queued & { readonly retried: boolean }) | undefined;
   readonly #st: BatcherStats = { queued: 0, bytes: 0, dropped: 0, sentRecords: 0, sentBatches: 0, failedBatches: 0, failedRecords: 0 };
 
   constructor(opts: BatcherOptions) {
@@ -103,24 +110,12 @@ export class Batcher {
   }
 
   push(record: QueuedRecord): void {
-    if (this.#o.level() === 'off') {
+    const q = this.#serialize(record);
+    if (q === undefined) {
       return;
     }
 
-    let s: string;
-    try {
-      s = JSON.stringify(record);
-    } catch {
-      return;
-    }
-
-    const size = utf8Length(s);
-    if (size > this.#o.maxBatchBytes - ENVELOPE_RESERVE) {
-      // Cannot fit even an otherwise empty envelope.
-      this.#drop(1);
-      return;
-    }
-
+    const { s, size } = q;
     this.#items.push(s);
     this.#sizes.push(size);
     this.#bytes += size;
@@ -135,6 +130,27 @@ export class Batcher {
     if (this.length >= this.#o.flushAtCount || this.#bytes >= this.#o.flushAtBytes) {
       this.#flushSoon();
     } else {
+      this.markDirty();
+    }
+  }
+
+  /**
+   * Queues a record that one bad moment must not lose (the window's startup record): it is never evicted when the queue
+   * overflows, it goes first in the next envelope, and if that envelope fails it goes once more with the flush after. One at
+   * a time: a second call while one waits does nothing. Nothing at `off`.
+   */
+  pushRetained(record: QueuedRecord): void {
+    if (this.#retained !== undefined) {
+      return;
+    }
+
+    const q = this.#serialize(record);
+    if (q === undefined) {
+      return;
+    }
+
+    this.#retained = { ...q, retried: false };
+    if (!this.#draining) {
       this.markDirty();
     }
   }
@@ -164,6 +180,7 @@ export class Batcher {
     this.#head = 0;
     this.#bytes = 0;
     this.#again = false;
+    this.#retained = undefined;
     this.#cancelTimers();
   }
 
@@ -188,12 +205,20 @@ export class Batcher {
       this.#draining = false;
     }
 
-    if (this.length === 0 && this.#droppedPending === 0) {
+    if (this.length === 0 && this.#droppedPending === 0 && this.#retained === undefined) {
       return Promise.resolve();
     }
 
     const parts: string[] = [];
     let bytes = 0; // records plus one separator each: at least the joined length
+    // The retained record goes first; `pushRetained` admits only one that fits an empty envelope.
+    const retained = this.#retained;
+    this.#retained = undefined;
+    if (retained !== undefined) {
+      parts.push(retained.s);
+      bytes += retained.size + 1;
+    }
+
     while (this.length > 0) {
       const size = this.#sizes[this.#head];
       // `push` admits only records that fit an empty envelope, so the first one always goes.
@@ -221,7 +246,13 @@ export class Batcher {
       } else {
         this.#failures = Math.min(this.#failures + 1, 4);
         this.#st.failedBatches++;
-        this.#st.failedRecords += parts.length;
+        // A retained record that has not failed before waits for the next flush; the rest of the batch is dropped.
+        const retry = retained !== undefined && !retained.retried && this.#retained === undefined && this.#o.level() !== 'off';
+        if (retry) {
+          this.#retained = { ...retained, retried: true };
+        }
+
+        this.#st.failedRecords += parts.length - (retry ? 1 : 0);
       }
     };
 
@@ -251,7 +282,7 @@ export class Batcher {
       if (this.#failures === 0) {
         if (again || truncated || this.length >= this.#o.flushAtCount) {
           this.#flushSoon();
-        } else if (this.length > 0) {
+        } else if (this.length > 0 || this.#retained !== undefined) {
           this.markDirty();
         }
 
@@ -263,7 +294,7 @@ export class Batcher {
       // `again` alone (an aggregate's interval fell due in flight, nothing queued) still needs that interval.
       const armed = this.#timer !== undefined || this.#soon !== undefined;
       this.#cancelTimers();
-      if (again || armed || this.length > 0) {
+      if (again || armed || this.length > 0 || this.#retained !== undefined) {
         this.markDirty();
       }
     });
@@ -287,7 +318,8 @@ export class Batcher {
   }
 
   stats(): Readonly<BatcherStats> {
-    return { ...this.#st, queued: this.length, bytes: this.#bytes };
+    const retained = this.#retained === undefined ? 0 : 1;
+    return { ...this.#st, queued: this.length + retained, bytes: this.#bytes + (this.#retained?.size ?? 0) };
   }
 
   /**
@@ -303,7 +335,7 @@ export class Batcher {
         continue;
       }
 
-      if (this.#o.level() === 'off' || (flushed && this.length === 0 && this.#droppedPending === 0)) {
+      if (this.#o.level() === 'off' || (flushed && this.length === 0 && this.#droppedPending === 0 && this.#retained === undefined)) {
         return;
       }
 
@@ -315,6 +347,29 @@ export class Batcher {
   dispose(): void {
     this.#again = false;
     this.#cancelTimers();
+  }
+
+  /** The record serialized, or `undefined` (counted as dropped when it cannot fit an envelope) and nothing at `off`. */
+  #serialize(record: QueuedRecord): Queued | undefined {
+    if (this.#o.level() === 'off') {
+      return undefined;
+    }
+
+    let s: string;
+    try {
+      s = JSON.stringify(record);
+    } catch {
+      return undefined;
+    }
+
+    const size = utf8Length(s);
+    if (size > this.#o.maxBatchBytes - ENVELOPE_RESERVE) {
+      // Cannot fit even an otherwise empty envelope.
+      this.#drop(1);
+      return undefined;
+    }
+
+    return { s, size };
   }
 
   #flushSoon(): void {

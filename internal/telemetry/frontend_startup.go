@@ -26,6 +26,9 @@ const (
 	// frontendStartupMaxOffset bounds a mark's distance from the page's time origin: a page that
 	// takes longer than this to become interactive is not starting up any more.
 	frontendStartupMaxOffset = 10 * time.Minute
+	// frontendStartupSlack is how far the page's clock may stray from the host's at either end
+	// of the launch: the navigation start before the launch's origin, or ui_interactive after now.
+	frontendStartupSlack = time.Second
 )
 
 // pageStartup is a validated startup record, its marks on the wall clock.
@@ -39,7 +42,11 @@ type pageStartup struct {
 // startup validates the page's startup record. It is untrusted input: the name must be
 // app.startup, it carries no attributes, its time origin must be a plausible recent wall-clock
 // time, and its marks must be known, finite, within frontendStartupMaxOffset of the origin and
-// in launch order. One startup record counts per envelope.
+// in launch order. The record must also lie inside this launch, give or take
+// frontendStartupSlack: the navigation start no earlier than the startup join's origin (in.launch,
+// when a join runs and has one) and ui_interactive no later than now. The script marks lie
+// between the two by launch order, so no instant outside the launch reaches the join. One startup
+// record counts per envelope.
 func (in *frontendBatch) startup(r *frontendRecord) string {
 	if r.Name != telemetrykeys.SpanAppStartup {
 		return rejectUndeclared
@@ -71,6 +78,9 @@ func (in *frontendBatch) startup(r *frontendRecord) string {
 	if !ok {
 		return rejectTime
 	}
+	if !in.insideLaunch(origin, end) {
+		return rejectTime
+	}
 	at := func(offset float64) time.Time {
 		if offset < 0 {
 			return time.Time{}
@@ -79,6 +89,16 @@ func (in *frontendBatch) startup(r *frontendRecord) string {
 	}
 	in.pageStartup = &pageStartup{navigation: origin, mainStart: at(mainStart), firstCommit: at(firstCommit), interactive: end}
 	return ""
+}
+
+// insideLaunch reports whether a page's startup, from its navigation start to ui_interactive,
+// lies inside this launch, give or take frontendStartupSlack: it starts no earlier than the
+// startup join's origin, when there is one, and ends no later than now.
+func (in *frontendBatch) insideLaunch(navigation, interactive time.Time) bool {
+	if !in.launch.IsZero() && navigation.Before(in.launch.Add(-frontendStartupSlack)) {
+		return false
+	}
+	return !interactive.After(in.now.Add(frontendStartupSlack))
 }
 
 // observePageStartup hands the page's marks to this launch's startup join: ui_interactive as

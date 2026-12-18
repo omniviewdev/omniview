@@ -245,6 +245,7 @@ func (b *TelemetryBinding) IngestFrontend(payload string) error {
 		pageName: pageName,
 		res:      b.frontendResource(),
 		now:      time.Now(),
+		launch:   b.svc.startupJoin().Origin(),
 		rejects:  map[string]int{},
 		spans:    nil,
 		logs:     nil,
@@ -293,7 +294,10 @@ type frontendBatch struct {
 	pageName func(sig registry.Signal, name string) bool
 	res      *resource.Resource
 	now      time.Time
-	rejects  map[string]int
+	// launch is the startup join's origin, which bounds the page's startup record; zero when no
+	// join runs or it has no origin yet.
+	launch  time.Time
+	rejects map[string]int
 
 	spans   []sdktrace.ReadOnlySpan
 	logs    []*logspb.LogRecord

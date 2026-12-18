@@ -70,7 +70,7 @@ export type UiTelemetry<B extends Record<string, unknown>> = {
   traceCallByID(byID: (methodID: number, ...args: unknown[]) => unknown, names: Readonly<Record<number, string>>): (methodID: number, ...args: unknown[]) => unknown;
   /** For the module loader only. */
   forPlugin(pluginId: string, manifest?: PluginTelemetryManifest): PluginTelemetry;
-  /** The window's startup marks (startup.ts), once per document: queued and flushed at once, so the host's startup join has them. Nothing at `off`. */
+  /** The window's startup marks (startup.ts), once per document: queued and flushed at once, so the host's startup join has them, and sent once more if that send fails (`Batcher.pushRetained`). Nothing at `off`. */
   startup(record: StartupRecord): void;
   setLevel(level: ConsentLevel): void;
   flush(): Promise<void>;
@@ -257,7 +257,7 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
         return;
       }
 
-      batcher.push(record);
+      batcher.pushRetained(record);
       void batcher.flush('manual');
     },
     setLevel(next) {
