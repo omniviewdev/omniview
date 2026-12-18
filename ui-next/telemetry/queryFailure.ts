@@ -5,8 +5,8 @@ import { classifyBindingError, type Classified } from './bindingTracer';
 import { ATTR, METRIC, type QueryCategory } from './registry';
 import type { Recorder } from './types';
 
-/** Host keys lead with their namespace: `['settings', kind, …]`, `['metric', …]`, `['resource', …]`, `['plugins']`. */
-const HOST_NAMESPACES: Readonly<Record<string, QueryCategory>> = {
+/** Host keys lead with their prefix: `['settings', kind, …]`, `['metric', …]`, `['resource', …]`, `['plugins']`. */
+const HOST_PREFIXES: Readonly<Record<string, QueryCategory>> = {
   plugins: 'plugin',
   plugin: 'plugin',
   settings: 'settings',
@@ -23,11 +23,11 @@ const HOST_NAMESPACES: Readonly<Record<string, QueryCategory>> = {
 };
 
 /**
- * Plugin-scoped keys lead with the plugin id, then the namespace: `[pluginID, 'connection', …]`, `[pluginID, 'resource-v2', …]`
+ * Plugin-scoped keys lead with the plugin id, then the prefix: `[pluginID, 'connection', …]`, `[pluginID, 'resource-v2', …]`
  * (packages/omniviewdev-runtime: useConnectionProfiles, resourceQueryKeys). `plugin` and `settings` are not among them: they
- * follow a host namespace (`['settings', 'plugin', id]`), never a plugin id.
+ * follow a host prefix (`['settings', 'plugin', id]`), never a plugin id.
  */
-const PLUGIN_NAMESPACES: Readonly<Record<string, QueryCategory>> = {
+const PLUGIN_SCOPED_PREFIXES: Readonly<Record<string, QueryCategory>> = {
   connection: 'connection',
   connections: 'connection',
   metric: 'metric',
@@ -41,19 +41,19 @@ const PLUGIN_NAMESPACES: Readonly<Record<string, QueryCategory>> = {
 };
 
 /**
- * A query key's closed category from its first two elements. A key whose second element is a plugin-scoped namespace is
- * plugin-scoped, and that namespace decides whatever its first element (the plugin id) spells: a plugin named `logs` does not
- * turn `['logs', 'connection', 'profiles']` into a logs query. Otherwise the first element is the host namespace. Anything
+ * A query key's closed category from its first two elements. A key whose second element is a plugin-scoped prefix is
+ * plugin-scoped, and that prefix decides whatever its first element (the plugin id) spells: a plugin named `logs` does not
+ * turn `['logs', 'connection', 'profiles']` into a logs query. Otherwise the first element is the host prefix. Anything
  * else is `other`.
  */
 export function queryCategory(key: readonly unknown[] | undefined): QueryCategory {
   const [first, second] = key ?? [];
-  if (typeof second === 'string' && Object.hasOwn(PLUGIN_NAMESPACES, second)) {
-    return PLUGIN_NAMESPACES[second];
+  if (typeof second === 'string' && Object.hasOwn(PLUGIN_SCOPED_PREFIXES, second)) {
+    return PLUGIN_SCOPED_PREFIXES[second];
   }
 
-  if (typeof first === 'string' && Object.hasOwn(HOST_NAMESPACES, first)) {
-    return HOST_NAMESPACES[first];
+  if (typeof first === 'string' && Object.hasOwn(HOST_PREFIXES, first)) {
+    return HOST_PREFIXES[first];
   }
 
   return 'other';
