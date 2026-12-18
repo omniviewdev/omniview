@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/reveal"
 )
 
 //nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
@@ -20,6 +22,8 @@ type TelemetryBinding struct {
 	svc             *Service
 	frontendExports chan struct{}
 	frontendHTTP    *http.Client
+	// revealer shows the diagnostics folder in the file manager (OpenDiagnosticsFolder).
+	revealer *reveal.Revealer
 }
 
 // NewTelemetryBinding creates a binding backed by the given telemetry Service.
@@ -30,6 +34,7 @@ func NewTelemetryBinding(svc *Service) *TelemetryBinding {
 		frontendHTTP: &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
+		revealer: reveal.New(),
 	}
 }
 

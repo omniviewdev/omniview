@@ -1,7 +1,8 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, settle, teardown, type Mounted } from '../testing';
+import { PrivacyActionsContext, type PrivacyActions } from './privacyActions';
 import { effectiveLevelOf, LevelReaderContext, type EffectiveLevel, type LevelReader } from './telemetryLevel';
 
 // The Privacy & diagnostics page over the real session and form, with a host in memory and a level reader the test drives: the first read and the
@@ -33,11 +34,21 @@ function fakeReader(first: EffectiveLevel | undefined) {
   };
 }
 
-type OpenOptions = { readonly values?: Record<string, unknown>; readonly stored?: Record<string, boolean> };
+type OpenOptions = { readonly values?: Record<string, unknown>; readonly stored?: Record<string, boolean>; readonly actions?: PrivacyActions };
 
-async function mountWith(first: EffectiveLevel | undefined, options: OpenOptions = {}) {
+/** Actions that answer nothing yet: a test that presses a button hands the page its own. */
+const idleActions: PrivacyActions = {
+  catalog: async () => new Promise<string>(() => undefined),
+  openDiagnosticsFolder: async () => new Promise<void>(() => undefined),
+};
+
+async function mountWith(first: EffectiveLevel | undefined, { actions = idleActions, ...options }: OpenOptions = {}) {
   const fake = fakeReader(first);
-  const wrapper = ({ children }: PropsWithChildren) => <LevelReaderContext value={fake.reader}>{children}</LevelReaderContext>;
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <LevelReaderContext value={fake.reader}>
+      <PrivacyActionsContext value={actions}>{children}</PrivacyActionsContext>
+    </LevelReaderContext>
+  );
   const m = await mount({ ...options, wrapper });
   return { m, ...fake };
 }
@@ -156,6 +167,90 @@ describe('the Privacy page', () => {
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Deployment tag{Enter}');
     await m.user.click(advanced());
     expect(advanced()).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('the buttons of the Privacy page', () => {
+  const CATALOG = '# Omniview telemetry catalogue\n\n| Level | Uploaded |\n|---|---|\n| `local` (default) | nothing |\n';
+  const collected = () => screen.getByRole('button', { name: 'What’s collected' });
+  const folder = () => screen.getByRole('button', { name: 'Open diagnostics folder' });
+  const catalogSheet = () => screen.queryByRole('dialog', { name: 'What’s collected' });
+
+  /** A host call the test answers by hand. */
+  function pending<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (reason: unknown) => void = () => undefined;
+    const promise = new Promise<T>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('offers what is collected and the diagnostics folder, and none of the buttons whose host side is still to come', async () => {
+    await openPrivacy(SETTINGS_LEVEL);
+    const row = document.querySelector('[data-settings-part="privacy-actions"]');
+    expect(row).not.toBeNull();
+    expect(collected()).toBeEnabled();
+    expect(folder()).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /been sent/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Delete shared data/ })).toBeNull();
+  });
+
+  it('shows the catalogue the host reads, in a sheet over the page, and closes it', async () => {
+    const catalog = vi.fn(async () => CATALOG);
+    const { m } = await openPrivacy(SETTINGS_LEVEL, { actions: { ...idleActions, catalog } });
+    expect(catalogSheet()).toBeNull();
+    await m.user.click(collected());
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(catalogSheet()).not.toBeNull();
+    expect(await screen.findByRole('heading', { name: 'Omniview telemetry catalogue' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Telemetry catalogue' })).toHaveTextContent('nothing');
+    expect(screen.getByRole('cell', { name: 'local (default)' })).toBeInTheDocument();
+    await m.user.click(within(screen.getByRole('dialog', { name: 'What’s collected' })).getByRole('button', { name: 'Close' }));
+    expect(catalogSheet()).toBeNull();
+    expect(screen.getByRole('region', { name: 'Privacy & diagnostics' })).toBeInTheDocument();
+  });
+
+  it('says when the catalogue could not be read, and reads it again on Retry', async () => {
+    const catalog = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error('gone')).mockResolvedValue(CATALOG);
+    const { m } = await openPrivacy(SETTINGS_LEVEL, { actions: { ...idleActions, catalog } });
+    await m.user.click(collected());
+    expect(await screen.findByText('Couldn’t load the telemetry catalogue')).toBeInTheDocument();
+    await m.user.click(screen.getByRole('button', { name: /Retry/ }));
+    expect(await screen.findByRole('heading', { name: 'Omniview telemetry catalogue' })).toBeInTheDocument();
+    expect(catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks the host to show its diagnostics folder, naming no path, and waits for it', async () => {
+    const answer = pending<void>();
+    const openDiagnosticsFolder = vi.fn(async (...args: unknown[]) => {
+      expect(args).toEqual([]);
+      return answer.promise;
+    });
+    const { m } = await openPrivacy(SETTINGS_LEVEL, { actions: { ...idleActions, openDiagnosticsFolder } });
+    await m.user.click(folder());
+    expect(openDiagnosticsFolder).toHaveBeenCalledTimes(1);
+    expect(folder()).toHaveAttribute('aria-disabled', 'true');
+    await m.user.click(folder());
+    expect(openDiagnosticsFolder).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer.resolve();
+      await answer.promise;
+    });
+    expect(folder()).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says when the diagnostics folder could not be shown, and lets the person try again', async () => {
+    const openDiagnosticsFolder = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('the diagnostics folder was not shown: server-mode')).mockResolvedValue();
+    const { m } = await openPrivacy(SETTINGS_LEVEL, { actions: { ...idleActions, openDiagnosticsFolder } });
+    await m.user.click(folder());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t open the diagnostics folder.');
+    await m.user.click(folder());
+    await settle(m.clock);
+    expect(openDiagnosticsFolder).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
