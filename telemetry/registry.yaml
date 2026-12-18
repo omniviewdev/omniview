@@ -59,9 +59,9 @@ attributes:
     owner: core
   cache:
     type: string
-    class: technical
+    class: local
     owner: core
-    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyCache), a lower-case token the SDK validates
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyCache), a token the plugin chooses; local, so the relay never admits it
   cache.hit:
     type: string
     class: technical
@@ -167,9 +167,9 @@ attributes:
     owner: core
   direction:
     type: string
-    class: technical
+    class: local
     owner: core
-    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyDirection), a lower-case token the SDK validates
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyDirection), a token the plugin chooses; local, so the relay never admits it
   discovered_lists:
     type: string
     class: technical
@@ -635,9 +635,9 @@ attributes:
     owner: core
   queue:
     type: string
-    class: technical
+    class: local
     owner: core
-    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a lower-case token the SDK validates
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a token the plugin chooses; local, so the relay never admits it
   reason:
     type: string
     class: technical
