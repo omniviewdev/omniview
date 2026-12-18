@@ -47,3 +47,33 @@ export class LevelState {
         return new LevelState($$parsedSource as Partial<LevelState>);
     }
 }
+
+/**
+ * Ping is the data of [PingEvent]: its sequence number, which the pong returns, and when the
+ * host sent it on its monotonic clock, from when the heartbeat was built. It carries nothing
+ * else.
+ */
+export class Ping {
+    "seq": number;
+    "hostMonoNs": number;
+
+    /** Creates a new Ping instance. */
+    constructor($$source: Partial<Ping> = {}) {
+        if (!("seq" in $$source)) {
+            this["seq"] = 0;
+        }
+        if (!("hostMonoNs" in $$source)) {
+            this["hostMonoNs"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Ping instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Ping {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Ping($$parsedSource as Partial<Ping>);
+    }
+}

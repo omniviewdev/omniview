@@ -1,5 +1,6 @@
 // The window's telemetry, started when ui-next/main.tsx loads this module, which it imports before anything that calls a
-// binding (boot.ts says what starts and what the level is until the host answers).
+// binding (boot.ts says what starts and what the level is until the host answers). The page answers the host's heartbeat
+// pings with `TelemetryClient.Pong` at every level but `off` (heartbeat.ts).
 
 import { TelemetryClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
@@ -12,6 +13,12 @@ export const windowTelemetry: BootedTelemetry = bootUiTelemetry({
     subscribe: (listener) => Events.On('telemetry/level', ({ data }) => {
       listener(data);
     }),
+  },
+  heartbeat: {
+    pings: (handler) => Events.On('telemetry/ping', ({ data }) => {
+      handler(data);
+    }),
+    pong: async (seq, pageVisible) => TelemetryClient.Pong(seq, pageVisible),
   },
 });
 

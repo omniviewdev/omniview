@@ -131,3 +131,19 @@ func (m *Monitor) suspended(start, end time.Time) bool {
 	defer m.mu.Unlock()
 	return m.power.overlaps(start, end)
 }
+
+// Slept reports whether the system slept, or was waking, between from and to, two readings of
+// time.Now: by the clocks, as a stall is checked, and by the system's sleep and wake notices.
+// It is for a delay measured outside the detectors, such as the IPC heartbeat's round trip, so
+// that a webview stall is dropped where a detector's stall would be. Without the awake clock
+// it cannot see a sleep on Windows from the clocks alone; the notices still tell. Nil-safe: a
+// nil monitor checks the clocks alone.
+func (m *Monitor) Slept(from, to time.Time) bool {
+	wall := func(t time.Time) reading {
+		return reading{at: t, wall: t.Round(0), awake: 0, hasAwake: false}
+	}
+	if sleptBetween(wall(from), wall(to)) {
+		return true
+	}
+	return m != nil && m.suspended(from, to)
+}

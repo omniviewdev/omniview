@@ -108,7 +108,7 @@ func (r *report) end(d *detected, st flight.Stall) {
 	}
 	attrs := []attribute.KeyValue{
 		telemetrykeys.AttrStallSource.String(r.source),
-		telemetrykeys.AttrStallDurationClass.String(durationClass(length)),
+		telemetrykeys.AttrStallDurationClass.String(DurationClass(length)),
 	}
 	r.m.stalls.Add(context.Background(), 1, metric.WithAttributes(attrs...))
 	if d.snapped == nil {
@@ -149,8 +149,9 @@ func (r *report) span(start, end time.Time, attrs []attribute.KeyValue) {
 	span.End(trace.WithTimestamp(end))
 }
 
-// durationClass buckets a stall's length (registry enum omniview.stall.duration_class).
-func durationClass(d time.Duration) string {
+// DurationClass buckets a stall's length (registry enum omniview.stall.duration_class), for
+// every source, the webview heartbeat's included.
+func DurationClass(d time.Duration) string {
 	switch {
 	case d < 500*time.Millisecond:
 		return telemetrykeys.StallDurationClass250To500

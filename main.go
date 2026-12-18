@@ -1291,10 +1291,18 @@ func main() {
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { stalls.SystemWake() })
 	// The detectors pause while no window is on screen, from the main window's first show on.
 	visibility := newWindowVisibility(app.Window.GetAll, stalls.SetVisible)
+	// The IPC heartbeat pings the main window's page every 5 s while that window is on screen and the level is local or
+	// above; TelemetryBinding.Pong records the round trip, and drops one across a system sleep as the stall detectors drop
+	// such a stall (plans/04 section 2.4). It follows the main window through the same visibility reads, from the window's
+	// first show on. The server build has no native page to ping. A nil heartbeat does nothing.
+	var ipcHeartbeat *telemetry.Heartbeat
 	if !serverMode {
 		visibility.watch(mainWindow)
 		app.Window.OnCreate(visibility.watch)
+		ipcHeartbeat = telemetrySvc.StartHeartbeat(telemetry.NewWailsHeartbeatWindow(mainWindow), stalls.Slept)
+		visibility.followMain(mainWindow, ipcHeartbeat.SetVisible)
 	}
+	app.OnShutdown(ipcHeartbeat.Close)
 	if perf != nil {
 		startWKPerfStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
@@ -1349,10 +1357,11 @@ func main() {
 		MainWindowShown: func(at time.Time) {
 			hostperf.MarkAt(hostperf.WindowShown, at)
 			startupJoin.Observe(startup.WindowShown, at)
-			// The main thread is watched from its window's first show to the user, and the detectors run while a window is
-			// on screen.
+			// The main thread is watched from its window's first show to the user, the detectors run while a window is on
+			// screen and the IPC heartbeat while the main window is.
 			stalls.WatchMainThread(application.InvokeAsync)
 			stalls.SetVisible(true)
+			ipcHeartbeat.SetVisible(true)
 			go visibility.run(app.Context())
 		},
 	})

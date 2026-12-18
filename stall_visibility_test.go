@@ -89,3 +89,52 @@ func TestWindowVisibilityFollowsTheWindows(t *testing.T) {
 	main.change(events.Common.WindowRestore, true, false)
 	require.True(t, next())
 }
+
+// The main window's own visibility, for the IPC heartbeat, comes from the same reads: another
+// window on screen does not make the main window visible, and a main window no longer among the
+// windows is not on screen.
+func TestWindowVisibilityFollowsTheMainWindow(t *testing.T) {
+	main, settings := &visibilityTestWindow{}, &visibilityTestWindow{}
+	var listed sync.Mutex
+	windows := []application.Window{main, settings}
+	type read struct{ any, main bool }
+	seen := make(chan read, 16)
+	var anyVisible bool
+	v := newWindowVisibility(func() []application.Window {
+		listed.Lock()
+		defer listed.Unlock()
+		return append([]application.Window(nil), windows...)
+	}, func(visible bool) { anyVisible = visible })
+	v.followMain(main, func(visible bool) { seen <- read{any: anyVisible, main: visible} })
+	v.watch(main)
+	v.watch(settings)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go v.run(ctx)
+	next := func() read {
+		t.Helper()
+		select {
+		case got := <-seen:
+			return got
+		case <-time.After(5 * time.Second):
+			t.Fatal("no visibility read")
+			return read{}
+		}
+	}
+
+	main.change(events.Common.WindowShow, true, false)
+	require.Equal(t, read{any: true, main: true}, next())
+	main.change(events.Common.WindowMinimise, true, true)
+	require.Equal(t, read{any: false, main: false}, next())
+	settings.change(events.Common.WindowShow, true, false)
+	require.Equal(t, read{any: true, main: false}, next(), "another window on screen is not the main window")
+	main.change(events.Common.WindowRestore, true, false)
+	require.Equal(t, read{any: true, main: true}, next())
+
+	// A main window Wails no longer lists is not on screen, whatever it says.
+	listed.Lock()
+	windows = []application.Window{settings}
+	listed.Unlock()
+	settings.change(events.Common.WindowShow, true, false)
+	require.Equal(t, read{any: true, main: false}, next())
+}

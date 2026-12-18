@@ -309,8 +309,8 @@ func TestDurationClass(t *testing.T) {
 		{2 * time.Second, "2-5s"},
 		{9 * time.Second, "5s+"},
 	} {
-		if got := durationClass(tc.d); got != tc.want {
-			t.Errorf("durationClass(%v) = %q, want %q", tc.d, got, tc.want)
+		if got := DurationClass(tc.d); got != tc.want {
+			t.Errorf("DurationClass(%v) = %q, want %q", tc.d, got, tc.want)
 		}
 	}
 }

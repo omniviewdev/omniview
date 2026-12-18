@@ -321,6 +321,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3456313299: '_plugin_registryservice.ListRegistryChannels',
   3456996324: 'WindowClient.FirstPaintReady',
   3464792653: '_resource_servicewrapper.ResetConnectionProfile',
+  3467087824: 'TelemetryClient.Pong',
   3498314469: '_mcprelay_servicewrapper.SetGraphReads',
   3503003959: '_devtools_servicewrapper.List',
   3503478684: 'UtilsClient.DetectLanguage',

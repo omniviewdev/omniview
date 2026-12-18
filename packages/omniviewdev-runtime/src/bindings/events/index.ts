@@ -284,6 +284,11 @@ export const SourceSTATE = "source/STATE";
 export const TelemetryLevel = "telemetry/level";
 
 /**
+ * Name of the custom event "telemetry/ping".
+ */
+export const TelemetryPing = "telemetry/ping";
+
+/**
  * Name of the custom event "themes/changed".
  */
 export const ThemesChanged = "themes/changed";
