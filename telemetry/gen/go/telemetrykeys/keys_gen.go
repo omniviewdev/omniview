@@ -36,7 +36,7 @@ const (
 	AttrBudgetRemaining = attribute.Key("budget_remaining")
 	// AttrBytes is int, class technical.
 	AttrBytes = attribute.Key("bytes")
-	// AttrCache is string, class technical. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyCache), a lower-case token the SDK validates.
+	// AttrCache is string, class local. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyCache), a token the plugin chooses; local, so the relay never admits it.
 	AttrCache = attribute.Key("cache")
 	// AttrCacheHit is string, class technical.
 	AttrCacheHit = attribute.Key("cache.hit")
@@ -86,7 +86,7 @@ const (
 	AttrDescribed = attribute.Key("described")
 	// AttrDevMode is bool, class public.
 	AttrDevMode = attribute.Key("dev_mode")
-	// AttrDirection is string, class technical. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyDirection), a lower-case token the SDK validates.
+	// AttrDirection is string, class local. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyDirection), a token the plugin chooses; local, so the relay never admits it.
 	AttrDirection = attribute.Key("direction")
 	// AttrDiscoveredLists is string, class technical.
 	AttrDiscoveredLists = attribute.Key("discovered_lists")
@@ -288,7 +288,7 @@ const (
 	AttrProtocolVersion = attribute.Key("protocol_version")
 	// AttrProviderCount is int, class technical.
 	AttrProviderCount = attribute.Key("provider_count")
-	// AttrQueue is string, class technical. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a lower-case token the SDK validates.
+	// AttrQueue is string, class local. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a token the plugin chooses; local, so the relay never admits it.
 	AttrQueue = attribute.Key("queue")
 	// AttrReason is string, class technical.
 	AttrReason = attribute.Key("reason")
@@ -1474,7 +1474,6 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrBudgetReason:           true,
 	AttrBudgetRemaining:        true,
 	AttrBytes:                  true,
-	AttrCache:                  true,
 	AttrCacheHit:               true,
 	AttrCached:                 true,
 	AttrCandidatePublished:     true,
@@ -1496,7 +1495,6 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrDays:                   true,
 	AttrDescribed:              true,
 	AttrDevMode:                true,
-	AttrDirection:              true,
 	AttrDiscoveredLists:        true,
 	AttrDomain:                 true,
 	AttrDurationMs:             true,
@@ -1584,7 +1582,6 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrProtocol:               true,
 	AttrProtocolVersion:        true,
 	AttrProviderCount:          true,
-	AttrQueue:                  true,
 	AttrReason:                 true,
 	AttrRemotePort:             true,
 	AttrReplayBytes:            true,
