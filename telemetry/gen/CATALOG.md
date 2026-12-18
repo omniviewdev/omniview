@@ -658,6 +658,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.flight.snapshot_ref` | string | - | local | no (local only) | core | file name of the flight-recorder snapshot a stall took; never leaves the machine (plans/06 section 2.6) |
 | `omniview.git_commit` | string | - | public | yes, at the consented level | core |  |
 | `omniview.machine.cpu_class` | enum | c1-2, c3-4, c5-8, c9-16, c17+ | public | yes, at the consented level | core | logical CPU class on the host resource (plans/06 section 2.2) |
+| `omniview.machine.emulated` | bool | - | local | no (local only) | core | true when a development build runs under task run:lowend and reports an emulated machine class (plans/06 section 2.8); never leaves the machine |
 | `omniview.machine.mem_class` | enum | m4, m8, m16, m32, m64+ | public | yes, at the consented level | core | memory class on the host resource (plans/06 section 2.2) |
 | `omniview.machine.perf_tier` | enum | low, mid, high | public | yes, at the consented level | core | machine class score as a tier; every field number is read per tier (plans/06 section 2.2) |
 | `omniview.op.domain` | enum | resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui, other | technical | yes, at the consented level | core | contract key (plans/00 section 5) |

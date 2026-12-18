@@ -7,15 +7,33 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
+	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/machineclass"
 )
 
-// Machine is this machine's class (plans/06 section 2.2), detected once per process: logical
-// CPUs, memory, OS version and power, scored into a perf tier.
+// machine is the detection and whether `task run:lowend` emulated it.
 //
 //nolint:gochecknoglobals // one detection per process, shared by the resource and diagnostics
-var Machine = sync.OnceValue(machineclass.Detect)
+var machine = sync.OnceValues(perfemulate.Detect)
+
+// Machine is this machine's class (plans/06 section 2.2), detected once per process: logical
+// CPUs, memory, OS version and power, scored into a perf tier. A development build started by
+// `task run:lowend` reports the emulated machine (internal/perfemulate).
+func Machine() machineclass.Info {
+	info, _ := machine()
+	return info
+}
+
+// MachineEmulated reports whether Machine is an emulated machine.
+func MachineEmulated() bool {
+	_, emulated := machine()
+	return emulated
+}
+
+// machineEmulatedKey marks a resource whose machine class is emulated. It is local-only: a
+// telemetry from an emulated run never reaches the fleet's numbers (plans/06 section 2.8).
+const machineEmulatedKey = attribute.Key("omniview.machine.emulated")
 
 const (
 	clientIDResourceKey = attribute.Key("omniview.client.id")
@@ -75,5 +93,8 @@ func NewResource(version, gitCommit, buildDate string, isDev bool) (*resource.Re
 	// os.type, os.version, host.arch, the CPU and memory classes, the perf tier and the
 	// webview engine.
 	attrs = append(attrs, Machine().Attributes()...)
+	if MachineEmulated() {
+		attrs = append(attrs, machineEmulatedKey.Bool(true))
+	}
 	return resource.Merge(resource.Default(), resource.NewWithAttributes(semconv.SchemaURL, attrs...))
 }

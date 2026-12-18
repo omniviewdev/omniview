@@ -458,6 +458,11 @@ attributes:
     class: public
     owner: core
     note: logical CPU class on the host resource (plans/06 section 2.2)
+  omniview.machine.emulated:
+    type: bool
+    class: local
+    owner: core
+    note: true when a development build runs under task run:lowend and reports an emulated machine class (plans/06 section 2.8); never leaves the machine
   omniview.machine.mem_class:
     type: enum
     values: [m4, m8, m16, m32, m64+]

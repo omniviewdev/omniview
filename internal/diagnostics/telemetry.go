@@ -16,6 +16,7 @@ import (
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 
+	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/sampling"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
@@ -184,6 +185,8 @@ type MachineStatus struct {
 	Score         int    `json:"score"`
 	PerfTier      string `json:"perf_tier"`
 	WebviewEngine string `json:"webview_engine"`
+	// Emulated is true when `task run:lowend` set the machine class (internal/perfemulate).
+	Emulated bool `json:"emulated,omitempty"`
 }
 
 func machineStatus(m machineclass.Info) MachineStatus {
@@ -252,7 +255,10 @@ func (s *HTTPServer) serveTelemetry(w http.ResponseWriter, r *http.Request) bool
 	}
 	if route == "machine" {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(machineStatus(machineclass.Detect()))
+		info, emulated := perfemulate.Detect()
+		status := machineStatus(info)
+		status.Emulated = emulated
+		_ = json.NewEncoder(w).Encode(status)
 		return true
 	}
 	h := s.telemetryHub()

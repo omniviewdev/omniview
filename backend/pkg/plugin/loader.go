@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -610,7 +611,7 @@ func (pm *pluginManager) createBackend(
 	if err != nil {
 		return nil, err
 	}
-	cmd.Env = pm.pluginProfilingEnvironment(childEnv)
+	cmd.Env = perfemulate.WithPluginEnvironment(pm.pluginProfilingEnvironment(childEnv))
 
 	// Do not inherit OTLP credentials or exporter configuration into plugins.
 	filtered := cmd.Env[:0]

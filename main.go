@@ -74,6 +74,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	hostperf "github.com/omniviewdev/omniview/internal/perf"
+	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/processinfo"
 	"github.com/omniviewdev/omniview/internal/profiling"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
@@ -325,6 +326,8 @@ func main() {
 	if historySelfCheck(os.Getenv, os.Stdout) {
 		return
 	}
+	// `task run:lowend` emulates a slower machine: a development host takes the emulated processor count even when started without GOMAXPROCS in its environment (plans/06 section 2.8). A release host ignores it.
+	perfemulate.LimitHost()
 	// The profiling controls are host-only and leave the environment next, before anything can start a child, so neither the login shell nor a plugin inherits them. The record above keeps
 	// them, and a terminal's shell never gets them from it: OMNIVIEW_* is host-private (shellenv.HostPrivate).
 	perfControls, err := instance.ConsumeWKPerfEnvironment()
