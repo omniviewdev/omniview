@@ -104,6 +104,9 @@ export const Attr = {
   ErrorCode: "omniview.error.code",
   ErrorGoType: "omniview.error.go_type",
   GitCommit: "omniview.git_commit",
+  MachineCPUClass: "omniview.machine.cpu_class",
+  MachineMemClass: "omniview.machine.mem_class",
+  MachinePerfTier: "omniview.machine.perf_tier",
   OpDomain: "omniview.op.domain",
   OpName: "omniview.op.name",
   Outcome: "omniview.outcome",
@@ -112,9 +115,11 @@ export const Attr = {
   ResourceKindClass: "omniview.resource.kind_class",
   ResourceType: "omniview.resource.type",
   SpanOperation: "omniview.span.operation",
+  WebviewEngine: "omniview.webview.engine",
   OmniviewClientID: "omniview_client_id",
   Operation: "operation",
   OSType: "os.type",
+  OSVersion: "os.version",
   OutcomeLegacy: "outcome",
   Page: "page",
   PageSize: "page_size",
@@ -300,6 +305,9 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.error.code": "technical",
   "omniview.error.go_type": "local",
   "omniview.git_commit": "public",
+  "omniview.machine.cpu_class": "public",
+  "omniview.machine.mem_class": "public",
+  "omniview.machine.perf_tier": "public",
   "omniview.op.domain": "technical",
   "omniview.op.name": "technical",
   "omniview.outcome": "technical",
@@ -308,9 +316,11 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.resource.kind_class": "technical",
   "omniview.resource.type": "local",
   "omniview.span.operation": "technical",
+  "omniview.webview.engine": "public",
   "omniview_client_id": "pseudonymous",
   "operation": "technical",
   "os.type": "public",
+  "os.version": "public",
   "outcome": "technical",
   "page": "technical",
   "page_size": "technical",
@@ -400,6 +410,15 @@ export type ErrorType = (typeof ErrorTypeValues)[number];
 export const CountBucketValues = ["0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"] as const;
 export type CountBucket = (typeof CountBucketValues)[number];
 
+export const MachineCPUClassValues = ["c1-2", "c3-4", "c5-8", "c9-16", "c17+"] as const;
+export type MachineCPUClass = (typeof MachineCPUClassValues)[number];
+
+export const MachineMemClassValues = ["m4", "m8", "m16", "m32", "m64+"] as const;
+export type MachineMemClass = (typeof MachineMemClassValues)[number];
+
+export const MachinePerfTierValues = ["low", "mid", "high"] as const;
+export type MachinePerfTier = (typeof MachinePerfTierValues)[number];
+
 export const OpDomainValues = ["resource", "exec", "logs", "metric", "networker", "action", "credential", "plugin", "graph", "settings", "ui"] as const;
 export type OpDomain = (typeof OpDomainValues)[number];
 
@@ -408,6 +427,9 @@ export type Outcome = (typeof OutcomeValues)[number];
 
 export const ResourceKindClassValues = ["core", "apps", "batch", "k8s", "crd", "other"] as const;
 export type ResourceKindClass = (typeof ResourceKindClassValues)[number];
+
+export const WebviewEngineValues = ["wkwebview", "webview2", "webkitgtk"] as const;
+export type WebviewEngine = (typeof WebviewEngineValues)[number];
 
 export const Span = {
   ExecAttachSession: "exec.attach_session",

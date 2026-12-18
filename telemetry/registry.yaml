@@ -442,6 +442,24 @@ attributes:
     type: string
     class: public
     owner: core
+  omniview.machine.cpu_class:
+    type: enum
+    values: [c1-2, c3-4, c5-8, c9-16, c17+]
+    class: public
+    owner: core
+    note: logical CPU class on the host resource (plans/06 section 2.2)
+  omniview.machine.mem_class:
+    type: enum
+    values: [m4, m8, m16, m32, m64+]
+    class: public
+    owner: core
+    note: memory class on the host resource (plans/06 section 2.2)
+  omniview.machine.perf_tier:
+    type: enum
+    values: [low, mid, high]
+    class: public
+    owner: core
+    note: machine class score as a tier; every field number is read per tier (plans/06 section 2.2)
   omniview.op.domain:
     type: enum
     values: [resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui]
@@ -481,6 +499,12 @@ attributes:
     class: technical
     owner: core
     note: contract key (plans/00 section 5)
+  omniview.webview.engine:
+    type: enum
+    values: [wkwebview, webview2, webkitgtk]
+    class: public
+    owner: core
+    note: the page's webview engine, from the OS (plans/06 section 2.2)
   omniview.resource.type:
     type: string
     class: local
@@ -499,6 +523,11 @@ attributes:
     type: string
     class: public
     owner: core
+  os.version:
+    type: string
+    class: public
+    owner: core
+    note: major.minor only (machineclass.OSVersionMajorMinor)
   outcome:
     ident: OutcomeLegacy
     type: string

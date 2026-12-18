@@ -30,4 +30,10 @@ func TestNewResource(t *testing.T) {
 		"service.instance.id is the process session id")
 	assert.Equal(t, runtime.GOOS, attrMap["os.type"].AsString())
 	assert.Equal(t, runtime.GOARCH, attrMap["host.arch"].AsString())
+	m := Machine()
+	assert.Equal(t, m.PerfTier(), attrMap["omniview.machine.perf_tier"].AsString())
+	assert.Contains(t, []string{"low", "mid", "high"}, attrMap["omniview.machine.perf_tier"].AsString())
+	assert.Equal(t, m.CPUClass(), attrMap["omniview.machine.cpu_class"].AsString())
+	assert.Equal(t, m.MemClass(), attrMap["omniview.machine.mem_class"].AsString())
+	assert.NotEmpty(t, attrMap["omniview.webview.engine"].AsString())
 }

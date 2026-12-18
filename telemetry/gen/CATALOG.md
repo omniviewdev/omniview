@@ -592,6 +592,9 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.error.code` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `omniview.error.go_type` | string | - | local | no (local only) | core | Go type of the innermost error from errclass.GoType, such as *fs.PathError; stays on the machine |
 | `omniview.git_commit` | string | - | public | yes, at the consented level | core |  |
+| `omniview.machine.cpu_class` | enum | c1-2, c3-4, c5-8, c9-16, c17+ | public | yes, at the consented level | core | logical CPU class on the host resource (plans/06 section 2.2) |
+| `omniview.machine.mem_class` | enum | m4, m8, m16, m32, m64+ | public | yes, at the consented level | core | memory class on the host resource (plans/06 section 2.2) |
+| `omniview.machine.perf_tier` | enum | low, mid, high | public | yes, at the consented level | core | machine class score as a tier; every field number is read per tier (plans/06 section 2.2) |
 | `omniview.op.domain` | enum | resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.op.name` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.outcome` | enum | success, error, canceled, timeout | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
@@ -600,9 +603,11 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.resource.kind_class` | enum | core, apps, batch, k8s, crd, other | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.resource.type` | string | - | local | no (local only) | core | legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class |
 | `omniview.span.operation` | string | - | technical | yes, at the consented level | core | a declared span name, on the hub's per-minute span aggregates |
+| `omniview.webview.engine` | enum | wkwebview, webview2, webkitgtk | public | yes, at the consented level | core | the page's webview engine, from the OS (plans/06 section 2.2) |
 | `omniview_client_id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `operation` | string | - | technical | yes, at the consented level | core |  |
 | `os.type` | string | - | public | yes, at the consented level | core |  |
+| `os.version` | string | - | public | yes, at the consented level | core | major.minor only (machineclass.OSVersionMajorMinor) |
 | `outcome` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `page` | int | - | technical | yes, at the consented level | core |  |
 | `page_size` | string | - | technical | yes, at the consented level | core |  |

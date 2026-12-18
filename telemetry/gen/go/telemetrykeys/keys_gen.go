@@ -210,6 +210,12 @@ const (
 	AttrErrorGoType = attribute.Key("omniview.error.go_type")
 	// AttrGitCommit is string, class public.
 	AttrGitCommit = attribute.Key("omniview.git_commit")
+	// AttrMachineCPUClass is enum, class public. Note: logical CPU class on the host resource (plans/06 section 2.2).
+	AttrMachineCPUClass = attribute.Key("omniview.machine.cpu_class")
+	// AttrMachineMemClass is enum, class public. Note: memory class on the host resource (plans/06 section 2.2).
+	AttrMachineMemClass = attribute.Key("omniview.machine.mem_class")
+	// AttrMachinePerfTier is enum, class public. Note: machine class score as a tier; every field number is read per tier (plans/06 section 2.2).
+	AttrMachinePerfTier = attribute.Key("omniview.machine.perf_tier")
 	// AttrOpDomain is enum, class technical. Note: contract key (plans/00 section 5).
 	AttrOpDomain = attribute.Key("omniview.op.domain")
 	// AttrOpName is string, class technical. Note: contract key (plans/00 section 5).
@@ -226,12 +232,16 @@ const (
 	AttrResourceType = attribute.Key("omniview.resource.type")
 	// AttrSpanOperation is string, class technical. Note: a declared span name, on the hub's per-minute span aggregates.
 	AttrSpanOperation = attribute.Key("omniview.span.operation")
+	// AttrWebviewEngine is enum, class public. Note: the page's webview engine, from the OS (plans/06 section 2.2).
+	AttrWebviewEngine = attribute.Key("omniview.webview.engine")
 	// AttrOmniviewClientID is string, class pseudonymous.
 	AttrOmniviewClientID = attribute.Key("omniview_client_id")
 	// AttrOperation is string, class technical.
 	AttrOperation = attribute.Key("operation")
 	// AttrOSType is string, class public.
 	AttrOSType = attribute.Key("os.type")
+	// AttrOSVersion is string, class public. Note: major.minor only (machineclass.OSVersionMajorMinor).
+	AttrOSVersion = attribute.Key("os.version")
 	// AttrOutcomeLegacy is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrOutcomeLegacy = attribute.Key("outcome")
 	// AttrPage is int, class technical.
@@ -427,6 +437,40 @@ const (
 // CountBucketValues lists the values of omniview.count_bucket.
 var CountBucketValues = []string{"0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"}
 
+// Values of omniview.machine.cpu_class.
+const (
+	MachineCPUClassC1To2   = "c1-2"
+	MachineCPUClassC3To4   = "c3-4"
+	MachineCPUClassC5To8   = "c5-8"
+	MachineCPUClassC9To16  = "c9-16"
+	MachineCPUClassC17Plus = "c17+"
+)
+
+// MachineCPUClassValues lists the values of omniview.machine.cpu_class.
+var MachineCPUClassValues = []string{"c1-2", "c3-4", "c5-8", "c9-16", "c17+"}
+
+// Values of omniview.machine.mem_class.
+const (
+	MachineMemClassM4      = "m4"
+	MachineMemClassM8      = "m8"
+	MachineMemClassM16     = "m16"
+	MachineMemClassM32     = "m32"
+	MachineMemClassM64Plus = "m64+"
+)
+
+// MachineMemClassValues lists the values of omniview.machine.mem_class.
+var MachineMemClassValues = []string{"m4", "m8", "m16", "m32", "m64+"}
+
+// Values of omniview.machine.perf_tier.
+const (
+	MachinePerfTierLow  = "low"
+	MachinePerfTierMid  = "mid"
+	MachinePerfTierHigh = "high"
+)
+
+// MachinePerfTierValues lists the values of omniview.machine.perf_tier.
+var MachinePerfTierValues = []string{"low", "mid", "high"}
+
 // Values of omniview.op.domain.
 const (
 	OpDomainResource   = "resource"
@@ -468,6 +512,16 @@ const (
 
 // ResourceKindClassValues lists the values of omniview.resource.kind_class.
 var ResourceKindClassValues = []string{"core", "apps", "batch", "k8s", "crd", "other"}
+
+// Values of omniview.webview.engine.
+const (
+	WebviewEngineWkwebview = "wkwebview"
+	WebviewEngineWebview2  = "webview2"
+	WebviewEngineWebkitgtk = "webkitgtk"
+)
+
+// WebviewEngineValues lists the values of omniview.webview.engine.
+var WebviewEngineValues = []string{"wkwebview", "webview2", "webkitgtk"}
 
 // Span names.
 const (
@@ -1489,15 +1543,20 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrDevelopment:            true,
 	AttrErrorCode:              true,
 	AttrGitCommit:              true,
+	AttrMachineCPUClass:        true,
+	AttrMachineMemClass:        true,
+	AttrMachinePerfTier:        true,
 	AttrOpDomain:               true,
 	AttrOpName:                 true,
 	AttrOutcome:                true,
 	AttrPluginID:               true,
 	AttrResourceKindClass:      true,
 	AttrSpanOperation:          true,
+	AttrWebviewEngine:          true,
 	AttrOmniviewClientID:       true,
 	AttrOperation:              true,
 	AttrOSType:                 true,
+	AttrOSVersion:              true,
 	AttrOutcomeLegacy:          true,
 	AttrPage:                   true,
 	AttrPageSize:               true,

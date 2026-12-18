@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/sampling"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/machineclass"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -168,6 +169,39 @@ func telemetryStatus(st hub.Status) TelemetryStatus {
 	}
 }
 
+// MachineStatus is the answer of /diagnostics/v1/machine: this machine's class as the host
+// scores it (plans/06 section 2.2). It is read on each request, so on_battery and the tier
+// follow the power state; the host resource keeps the tier it had at startup.
+type MachineStatus struct {
+	OS            string `json:"os"`
+	Arch          string `json:"arch"`
+	OSVersion     string `json:"os_version,omitempty"`
+	LogicalCPUs   int    `json:"logical_cpus"`
+	TotalMemBytes uint64 `json:"total_mem_bytes,omitempty"`
+	OnBattery     bool   `json:"on_battery"`
+	CPUClass      string `json:"cpu_class"`
+	MemClass      string `json:"mem_class"`
+	Score         int    `json:"score"`
+	PerfTier      string `json:"perf_tier"`
+	WebviewEngine string `json:"webview_engine"`
+}
+
+func machineStatus(m machineclass.Info) MachineStatus {
+	return MachineStatus{
+		OS:            m.OS,
+		Arch:          m.Arch,
+		OSVersion:     m.OSVersion,
+		LogicalCPUs:   m.LogicalCPUs,
+		TotalMemBytes: m.TotalMemBytes,
+		OnBattery:     m.OnBattery,
+		CPUClass:      m.CPUClass(),
+		MemClass:      m.MemClass(),
+		Score:         machineclass.Score(m.LogicalCPUs, m.TotalMemBytes, m.OnBattery || m.LowPower),
+		PerfTier:      m.PerfTier(),
+		WebviewEngine: machineclass.WebviewEngine(m.OS),
+	}
+}
+
 func nonNil(m map[string]uint64) map[string]uint64 {
 	if m == nil {
 		return map[string]uint64{}
@@ -182,7 +216,7 @@ func telemetryRoute(path string) (string, string, bool) {
 		return "", "", false
 	}
 	switch rest {
-	case "telemetry/status", "spans", "aggregates", "logs", "events":
+	case "telemetry/status", "machine", "spans", "aggregates", "logs", "events":
 		return rest, "", true
 	}
 	if id, isTrace := strings.CutPrefix(rest, "traces/"); isTrace {
@@ -215,6 +249,11 @@ func (s *HTTPServer) serveTelemetry(w http.ResponseWriter, r *http.Request) bool
 	route, arg, ok := telemetryRoute(r.URL.Path)
 	if !ok {
 		return false
+	}
+	if route == "machine" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(machineStatus(machineclass.Detect()))
+		return true
 	}
 	h := s.telemetryHub()
 	if h == nil {
