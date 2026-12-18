@@ -21,11 +21,15 @@ function hostSchema(): HostSchema {
 
 const ruleType: Record<string, string> = { enum: 'string', id: 'string', resource_type: 'string', bool: 'boolean', int: 'integer' };
 
+// Spans the host takes from the page that ui-next's own telemetry records (ui-next/telemetry: its binding tracer and interaction latency), never through the runtime.
+const PAGE_ONLY: readonly string[] = ['binding.call', 'ui.interaction'];
+
 describe('frontend span schema', () => {
   it('declares only what the host registry accepts from the frontend', () => {
     const host = hostSchema();
-    expect([...host.properties.name.enum].sort()).toEqual(Object.keys(frontendSpanSchema).sort());
-    for (const variant of host.oneOf) {
+    expect(host.properties.name.enum).toEqual(expect.arrayContaining([...PAGE_ONLY]));
+    expect(host.properties.name.enum.filter((name) => !PAGE_ONLY.includes(name)).sort()).toEqual(Object.keys(frontendSpanSchema).sort());
+    for (const variant of host.oneOf.filter((v) => !PAGE_ONLY.includes(v.properties.name.const))) {
       const name = variant.properties.name.const as keyof typeof frontendSpanSchema;
       const rules: Record<string, { kind: string; values?: readonly string[] }> = frontendSpanSchema[name];
       const hostKeys = variant.properties.attributes.properties;

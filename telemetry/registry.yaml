@@ -472,7 +472,7 @@ attributes:
     note: machine class score as a tier; every field number is read per tier (plans/06 section 2.2)
   omniview.op.domain:
     type: enum
-    values: [resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui]
+    values: [resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui, other]
     class: technical
     owner: core
     note: contract key (plans/00 section 5)
@@ -966,6 +966,98 @@ attributes:
     values: [main, detached, other]
     class: technical
     owner: core
+  omniview.ui.surface:
+    type: enum
+    values: [home, resource_list, resource_detail, logs, terminal, graph, metrics, settings, plugins, palette, problems, extension, other]
+    class: technical
+    owner: core
+    note: the page's route surface (the getSurface that ui-next/telemetry/boot.ts is given; other until the shell names one); a closed class, never the route itself
+  omniview.ui.interaction.type:
+    type: enum
+    values: [pointer, key]
+    class: technical
+    owner: core
+    note: ui-next page telemetry (ui-next/telemetry, plan 04), sent through TelemetryBinding.IngestFrontend
+  omniview.ui.measure.source:
+    type: enum
+    values: [raf, loaf, event_timing]
+    class: technical
+    owner: core
+    note: how a page frame or interaction was measured (rAF gap, Long Animation Frames, Event Timing); dashboards never mix them
+  omniview.ui.error.type:
+    type: enum
+    values: [error, type_error, range_error, reference_error, syntax_error, uri_error, eval_error, aggregate_error, abort_error, network_error, quota_exceeded_error, security_error, not_allowed_error, data_clone_error, chunk_load_error, custom, non_error, "not_found", unauthorized, forbidden, conflict, invalid, unavailable, timeout, canceled, internal, unknown]
+    class: technical
+    owner: core
+    note: the class of an error thrown in the page (the built-in constructor's name in snake case, custom, non_error, or the host's error.type class of an unhandled binding error); error.type stays the host's Classify set
+  omniview.error.source:
+    type: enum
+    values: [window, rejection, resource, boundary, root_boundary, placement]
+    class: technical
+    owner: core
+    note: where the page caught an error (ui.error)
+  omniview.error.fingerprint:
+    type: string
+    max_len: 16
+    class: technical
+    owner: core
+    note: FNV-1a 64 (hex) of the error class and its top five function names; no file, line or message
+  omniview.error.message:
+    type: string
+    max_len: 200
+    class: technical
+    owner: core
+    note: the page error's message after the page's scrubber (credentials, URLs, paths, hosts, quoted names and long ids replaced), at most 200 characters
+  omniview.error.raw_message:
+    type: string
+    class: local
+    owner: core
+    note: the page error's message as thrown; stays on the machine
+  omniview.error.raw_stack:
+    type: string
+    class: local
+    owner: core
+    note: the page error's stack as thrown (script URLs, lines); stays on the machine
+  omniview.error.component_stack:
+    type: string
+    class: local
+    owner: core
+    note: React's component stack for an error a boundary caught; stays on the machine
+  omniview.sampling.reason:
+    type: enum
+    values: [head, error, slow]
+    class: technical
+    owner: core
+    note: why a page span was kept (head-sampled, failed, or slower than its threshold)
+  omniview.trace.propagation:
+    type: enum
+    values: [request-scope.root, request-scope.stack, request-scope.ambient, trailing-arg.root, trailing-arg.stack, trailing-arg.ambient, set-next.root, set-next.stack, set-next.ambient, none.root, none.stack, none.ambient]
+    class: technical
+    owner: core
+    note: how a binding call's trace context reached the host, and where its parent came from (none, an explicit span, or the ambient interaction)
+  omniview.telemetry.component:
+    type: enum
+    values: [binding_tracer, frame_sampler, interaction_latency, error_capture, batcher]
+    class: technical
+    owner: core
+    note: the page telemetry component a self-telemetry point is about
+  omniview.telemetry.reason:
+    type: enum
+    values: [queue_full, error_rate_limited, undeclared, bad_attribute, rate_limited, disabled_manifest, plugin_id_mismatch]
+    class: technical
+    owner: core
+    note: why the page dropped or refused a record
+  omniview.telemetry.overflow:
+    type: bool
+    class: technical
+    owner: core
+    note: the series that folds a page metric's attribute sets past its series cap
+  omniview.query.category:
+    type: enum
+    values: [resource, plugin, settings, connection, metric, logs, exec, networker, other]
+    class: technical
+    owner: core
+    note: a closed class of a failed query's key (its first two elements); the key itself is never recorded
 metrics:
   omniview.span.duration:
     instrument: histogram
@@ -1151,6 +1243,80 @@ metrics:
     buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
     owner: core
     expires: never
+  omniview.binding.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000]
+    owner: core
+    expires: never
+    attributes: [omniview.op.domain, omniview.outcome, error.type, omniview.telemetry.overflow]
+    note: every Wails binding call from the page, Call.ByID to settled (ui-next/telemetry/bindingTracer.ts); per-op latency comes from span-metrics
+  omniview.ui.frame.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000]
+    owner: core
+    expires: never
+    attributes: [omniview.ui.surface, omniview.ui.measure.source, omniview.telemetry.overflow]
+    note: rAF frame gaps while the window is visible, focused and active (ui-next/telemetry/frameSampler.ts)
+  omniview.ui.long_frame.count:
+    instrument: counter
+    unit: "{frame}"
+    owner: core
+    expires: never
+    attributes: [omniview.ui.surface, omniview.ui.measure.source, plugin_id, omniview.telemetry.overflow]
+    note: frames over 50 ms; plugin_id is the host's attribution of a Long Animation Frame's script (host otherwise)
+  omniview.ui.interaction.latency:
+    instrument: histogram
+    unit: "ms"
+    buckets: [16, 32, 50, 75, 100, 150, 200, 300, 500, 1000, 2000]
+    owner: core
+    expires: never
+    attributes: [omniview.ui.interaction.type, omniview.ui.surface, omniview.ui.measure.source, omniview.telemetry.overflow]
+    note: pointerdown and keydown to next paint (ui-next/telemetry/interactionLatency.ts)
+  omniview.ui.error.count:
+    instrument: counter
+    unit: "{error}"
+    owner: core
+    expires: never
+    attributes: [omniview.ui.error.type, omniview.error.source, omniview.ui.surface, plugin_id, omniview.telemetry.overflow]
+    note: every error the page caught, before the ui.error event's dedupe and rate limit
+  omniview.ui.query.failure:
+    instrument: counter
+    unit: "{query}"
+    owner: core
+    expires: never
+    attributes: [error.type, omniview.query.category, omniview.telemetry.overflow]
+    note: a query of the page's QueryClient that failed for good (ui-next/queryClient.ts); never its key or message
+  omniview.telemetry.dropped:
+    instrument: counter
+    unit: "{record}"
+    owner: core
+    expires: never
+    attributes: [omniview.telemetry.reason, omniview.telemetry.overflow]
+    note: page telemetry records dropped before they were sent (queue full, error rate limit)
+  omniview.telemetry.self.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5]
+    owner: core
+    expires: never
+    attributes: [omniview.telemetry.component, omniview.telemetry.overflow]
+    note: the page telemetry's own cost per unit of work (the frame sampler's per frame)
+  omniview.telemetry.propagation.miss:
+    instrument: counter
+    unit: "{call}"
+    owner: core
+    expires: never
+    attributes: [omniview.telemetry.component, omniview.telemetry.overflow]
+    note: binding calls whose trace context did not reach the runtime request (the span falls back to a root)
+  omniview.telemetry.plugin.rejected:
+    instrument: counter
+    unit: "{record}"
+    owner: core
+    expires: never
+    attributes: [plugin_id, omniview.telemetry.reason, omniview.telemetry.overflow]
+    note: plugin page records the host refused, by reason
 spans:
   frontend.startup:
     owner: core
@@ -3475,6 +3641,19 @@ spans:
     sources: [host, plugin]
     attributes: [error_code, mode, omniview.resource.kind_class, outcome, pages, resource_type, snapshot_items, source_id]
     note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  binding.call:
+    owner: core
+    expires: never
+    sampling: always_keep_errors
+    sources: [frontend]
+    attributes: [omniview.op.domain, omniview.op.name, omniview.outcome, error.type, omniview.sampling.reason, omniview.trace.propagation]
+    note: a Wails binding call from the page (ui-next/telemetry/bindingTracer.ts), kept when head-sampled, failed or slow (250 ms)
+  ui.interaction:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [omniview.ui.interaction.type, omniview.ui.surface, omniview.ui.measure.source, omniview.sampling.reason]
+    note: a pointerdown or keydown to next paint; the root of the binding calls it causes within 1 s (ui-next/telemetry/interactionLatency.ts)
 events:
   native.launch.failed:
     level: info
@@ -3704,3 +3883,9 @@ events:
     owner: core
     attributes: [reason]
     note: plugin-sdk span event
+  ui.error:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.ui.error.type, omniview.error.source, omniview.ui.surface, plugin_id, omniview.error.fingerprint, omniview.error.message, omniview.error.raw_message, omniview.error.raw_stack, omniview.error.component_stack]
+    note: an error the page caught (window error, unhandled rejection, a React boundary); raw message and stacks are local fields (ui-next/telemetry/errorCapture.ts)

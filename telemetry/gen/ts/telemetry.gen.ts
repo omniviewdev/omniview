@@ -110,7 +110,13 @@ export const Attr = {
   CredentialFailureCode: "omniview.credential.failure_code",
   Development: "omniview.development",
   ErrorCode: "omniview.error.code",
+  ErrorComponentStack: "omniview.error.component_stack",
+  ErrorFingerprint: "omniview.error.fingerprint",
   ErrorGoType: "omniview.error.go_type",
+  ErrorMessage: "omniview.error.message",
+  ErrorRawMessage: "omniview.error.raw_message",
+  ErrorRawStack: "omniview.error.raw_stack",
+  ErrorSource: "omniview.error.source",
   GitCommit: "omniview.git_commit",
   MachineCPUClass: "omniview.machine.cpu_class",
   MachineMemClass: "omniview.machine.mem_class",
@@ -119,10 +125,20 @@ export const Attr = {
   OpName: "omniview.op.name",
   Outcome: "omniview.outcome",
   PluginID: "omniview.plugin.id",
+  QueryCategory: "omniview.query.category",
   ResourceID: "omniview.resource.id",
   ResourceKindClass: "omniview.resource.kind_class",
   ResourceType: "omniview.resource.type",
+  SamplingReason: "omniview.sampling.reason",
   SpanOperation: "omniview.span.operation",
+  TelemetryComponent: "omniview.telemetry.component",
+  TelemetryOverflow: "omniview.telemetry.overflow",
+  TelemetryReason: "omniview.telemetry.reason",
+  TracePropagation: "omniview.trace.propagation",
+  UIErrorType: "omniview.ui.error.type",
+  UIInteractionType: "omniview.ui.interaction.type",
+  UIMeasureSource: "omniview.ui.measure.source",
+  UISurface: "omniview.ui.surface",
   WebviewEngine: "omniview.webview.engine",
   OmniviewClientID: "omniview_client_id",
   Operation: "operation",
@@ -327,7 +343,13 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.credential.failure_code": "technical",
   "omniview.development": "public",
   "omniview.error.code": "technical",
+  "omniview.error.component_stack": "local",
+  "omniview.error.fingerprint": "technical",
   "omniview.error.go_type": "local",
+  "omniview.error.message": "technical",
+  "omniview.error.raw_message": "local",
+  "omniview.error.raw_stack": "local",
+  "omniview.error.source": "technical",
   "omniview.git_commit": "public",
   "omniview.machine.cpu_class": "public",
   "omniview.machine.mem_class": "public",
@@ -336,10 +358,20 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.op.name": "technical",
   "omniview.outcome": "technical",
   "omniview.plugin.id": "technical",
+  "omniview.query.category": "technical",
   "omniview.resource.id": "local",
   "omniview.resource.kind_class": "technical",
   "omniview.resource.type": "local",
+  "omniview.sampling.reason": "technical",
   "omniview.span.operation": "technical",
+  "omniview.telemetry.component": "technical",
+  "omniview.telemetry.overflow": "technical",
+  "omniview.telemetry.reason": "technical",
+  "omniview.trace.propagation": "technical",
+  "omniview.ui.error.type": "technical",
+  "omniview.ui.interaction.type": "technical",
+  "omniview.ui.measure.source": "technical",
+  "omniview.ui.surface": "technical",
   "omniview.webview.engine": "public",
   "omniview_client_id": "pseudonymous",
   "operation": "technical",
@@ -448,6 +480,9 @@ export type Family = (typeof FamilyValues)[number];
 export const CountBucketValues = ["0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"] as const;
 export type CountBucket = (typeof CountBucketValues)[number];
 
+export const ErrorSourceValues = ["window", "rejection", "resource", "boundary", "root_boundary", "placement"] as const;
+export type ErrorSource = (typeof ErrorSourceValues)[number];
+
 export const MachineCPUClassValues = ["c1-2", "c3-4", "c5-8", "c9-16", "c17+"] as const;
 export type MachineCPUClass = (typeof MachineCPUClassValues)[number];
 
@@ -457,14 +492,41 @@ export type MachineMemClass = (typeof MachineMemClassValues)[number];
 export const MachinePerfTierValues = ["low", "mid", "high"] as const;
 export type MachinePerfTier = (typeof MachinePerfTierValues)[number];
 
-export const OpDomainValues = ["resource", "exec", "logs", "metric", "networker", "action", "credential", "plugin", "graph", "settings", "ui"] as const;
+export const OpDomainValues = ["resource", "exec", "logs", "metric", "networker", "action", "credential", "plugin", "graph", "settings", "ui", "other"] as const;
 export type OpDomain = (typeof OpDomainValues)[number];
 
 export const OutcomeValues = ["success", "error", "canceled", "timeout"] as const;
 export type Outcome = (typeof OutcomeValues)[number];
 
+export const QueryCategoryValues = ["resource", "plugin", "settings", "connection", "metric", "logs", "exec", "networker", "other"] as const;
+export type QueryCategory = (typeof QueryCategoryValues)[number];
+
 export const ResourceKindClassValues = ["core", "apps", "batch", "k8s", "crd", "other"] as const;
 export type ResourceKindClass = (typeof ResourceKindClassValues)[number];
+
+export const SamplingReasonValues = ["head", "error", "slow"] as const;
+export type SamplingReason = (typeof SamplingReasonValues)[number];
+
+export const TelemetryComponentValues = ["binding_tracer", "frame_sampler", "interaction_latency", "error_capture", "batcher"] as const;
+export type TelemetryComponent = (typeof TelemetryComponentValues)[number];
+
+export const TelemetryReasonValues = ["queue_full", "error_rate_limited", "undeclared", "bad_attribute", "rate_limited", "disabled_manifest", "plugin_id_mismatch"] as const;
+export type TelemetryReason = (typeof TelemetryReasonValues)[number];
+
+export const TracePropagationValues = ["request-scope.root", "request-scope.stack", "request-scope.ambient", "trailing-arg.root", "trailing-arg.stack", "trailing-arg.ambient", "set-next.root", "set-next.stack", "set-next.ambient", "none.root", "none.stack", "none.ambient"] as const;
+export type TracePropagation = (typeof TracePropagationValues)[number];
+
+export const UIErrorTypeValues = ["error", "type_error", "range_error", "reference_error", "syntax_error", "uri_error", "eval_error", "aggregate_error", "abort_error", "network_error", "quota_exceeded_error", "security_error", "not_allowed_error", "data_clone_error", "chunk_load_error", "custom", "non_error", "not_found", "unauthorized", "forbidden", "conflict", "invalid", "unavailable", "timeout", "canceled", "internal", "unknown"] as const;
+export type UIErrorType = (typeof UIErrorTypeValues)[number];
+
+export const UIInteractionTypeValues = ["pointer", "key"] as const;
+export type UIInteractionType = (typeof UIInteractionTypeValues)[number];
+
+export const UIMeasureSourceValues = ["raf", "loaf", "event_timing"] as const;
+export type UIMeasureSource = (typeof UIMeasureSourceValues)[number];
+
+export const UISurfaceValues = ["home", "resource_list", "resource_detail", "logs", "terminal", "graph", "metrics", "settings", "plugins", "palette", "problems", "extension", "other"] as const;
+export type UISurface = (typeof UISurfaceValues)[number];
 
 export const WebviewEngineValues = ["wkwebview", "webview2", "webkitgtk"] as const;
 export type WebviewEngine = (typeof WebviewEngineValues)[number];
@@ -479,6 +541,7 @@ export const WindowKindValues = ["main", "detached", "other"] as const;
 export type WindowKind = (typeof WindowKindValues)[number];
 
 export const Span = {
+  BindingCall: "binding.call",
   ExecAttachSession: "exec.attach_session",
   ExecAttachTerminal: "exec.attach_terminal",
   ExecChannelTerminalBusy: "exec.channel_terminal_busy",
@@ -864,6 +927,7 @@ export const Span = {
   ToolsOnPluginShutdown: "tools.on_plugin_shutdown",
   ToolsOnPluginStart: "tools.on_plugin_start",
   ToolsOnPluginStop: "tools.on_plugin_stop",
+  UIInteraction: "ui.interaction",
   ViewdataClose: "viewdata.close",
   ViewdataOpen: "viewdata.open",
   ViewdataRefresh: "viewdata.refresh",
@@ -875,6 +939,7 @@ export const Span = {
 export type SpanName = (typeof Span)[keyof typeof Span];
 
 export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
+  "binding.call": ["omniview.op.domain", "omniview.op.name", "omniview.outcome", "error.type", "omniview.sampling.reason", "omniview.trace.propagation"],
   "exec.attach_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "exec.attach_terminal": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "session_id"],
   "exec.channel_terminal_busy": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome"],
@@ -1260,6 +1325,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "tools.on_plugin_shutdown": ["error.type", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "tools.on_plugin_start": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "tools.on_plugin_stop": ["error.type", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
+  "ui.interaction": ["omniview.ui.interaction.type", "omniview.ui.surface", "omniview.ui.measure.source", "omniview.sampling.reason"],
   "viewdata.close": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "viewdata.open": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
   "viewdata.refresh": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
@@ -1270,6 +1336,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
 };
 
 export const Metric = {
+  BindingDuration: "omniview.binding.duration",
   MetricPipelineEvents: "omniview.metric.pipeline.events",
   MetricPipelineProviderDuration: "omniview.metric.pipeline.provider_duration",
   MetricPipelineQueueDuration: "omniview.metric.pipeline.queue_duration",
@@ -1304,6 +1371,15 @@ export const Metric = {
   SourceWindowBytes: "omniview.source.window.bytes",
   SourceWindows: "omniview.source.windows",
   SpanDuration: "omniview.span.duration",
+  TelemetryDropped: "omniview.telemetry.dropped",
+  TelemetryPluginRejected: "omniview.telemetry.plugin.rejected",
+  TelemetryPropagationMiss: "omniview.telemetry.propagation.miss",
+  TelemetrySelfDuration: "omniview.telemetry.self.duration",
+  UIErrorCount: "omniview.ui.error.count",
+  UIFrameDuration: "omniview.ui.frame.duration",
+  UIInteractionLatency: "omniview.ui.interaction.latency",
+  UILongFrameCount: "omniview.ui.long_frame.count",
+  UIQueryFailure: "omniview.ui.query.failure",
   WailsCallDuration: "omniview.wails.call_duration",
 } as const;
 export type MetricName = (typeof Metric)[keyof typeof Metric];
@@ -1315,6 +1391,7 @@ export interface MetricInfo {
   attributes: readonly AttrKey[];
 }
 export const Metrics: Record<MetricName, MetricInfo> = {
+  "omniview.binding.duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000], attributes: ["omniview.op.domain", "omniview.outcome", "error.type", "omniview.telemetry.overflow"] },
   "omniview.metric.pipeline.events": { instrument: "counter", unit: "{event}", attributes: [] },
   "omniview.metric.pipeline.provider_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
   "omniview.metric.pipeline.queue_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
@@ -1349,6 +1426,15 @@ export const Metrics: Record<MetricName, MetricInfo> = {
   "omniview.source.window.bytes": { instrument: "gauge", unit: "By", attributes: [] },
   "omniview.source.windows": { instrument: "gauge", unit: "{item}", attributes: [] },
   "omniview.span.duration": { instrument: "histogram", unit: "ms", attributes: ["omniview.span.operation", "omniview.outcome", "error.type"] },
+  "omniview.telemetry.dropped": { instrument: "counter", unit: "{record}", attributes: ["omniview.telemetry.reason", "omniview.telemetry.overflow"] },
+  "omniview.telemetry.plugin.rejected": { instrument: "counter", unit: "{record}", attributes: ["plugin_id", "omniview.telemetry.reason", "omniview.telemetry.overflow"] },
+  "omniview.telemetry.propagation.miss": { instrument: "counter", unit: "{call}", attributes: ["omniview.telemetry.component", "omniview.telemetry.overflow"] },
+  "omniview.telemetry.self.duration": { instrument: "histogram", unit: "ms", buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5], attributes: ["omniview.telemetry.component", "omniview.telemetry.overflow"] },
+  "omniview.ui.error.count": { instrument: "counter", unit: "{error}", attributes: ["omniview.ui.error.type", "omniview.error.source", "omniview.ui.surface", "plugin_id", "omniview.telemetry.overflow"] },
+  "omniview.ui.frame.duration": { instrument: "histogram", unit: "ms", buckets: [8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000], attributes: ["omniview.ui.surface", "omniview.ui.measure.source", "omniview.telemetry.overflow"] },
+  "omniview.ui.interaction.latency": { instrument: "histogram", unit: "ms", buckets: [16, 32, 50, 75, 100, 150, 200, 300, 500, 1000, 2000], attributes: ["omniview.ui.interaction.type", "omniview.ui.surface", "omniview.ui.measure.source", "omniview.telemetry.overflow"] },
+  "omniview.ui.long_frame.count": { instrument: "counter", unit: "{frame}", attributes: ["omniview.ui.surface", "omniview.ui.measure.source", "plugin_id", "omniview.telemetry.overflow"] },
+  "omniview.ui.query.failure": { instrument: "counter", unit: "{query}", attributes: ["error.type", "omniview.query.category", "omniview.telemetry.overflow"] },
   "omniview.wails.call_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
 };
 
@@ -1391,5 +1477,6 @@ export const Event = {
   SdkRejected: "sdk.rejected",
   SourceBeginTimeout: "source.begin_timeout",
   SourceResetRequired: "source.reset_required",
+  UIError: "ui.error",
 } as const;
 export type EventName = (typeof Event)[keyof typeof Event];
