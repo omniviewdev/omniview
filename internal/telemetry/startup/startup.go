@@ -76,6 +76,7 @@ type Join struct {
 	mu       sync.Mutex
 	at       map[Phase]time.Time
 	finished bool
+	done     chan struct{} // closed once finished, after the startup trace is out
 	timer    *time.Timer
 }
 
@@ -103,6 +104,7 @@ func New(o Options) (*Join, error) {
 		expect:     Phases,
 		mu:         sync.Mutex{},
 		finished:   false,
+		done:       make(chan struct{}),
 		timer:      nil,
 	}
 	m := meter.Meter(instrumentationName)
@@ -134,7 +136,11 @@ func New(o Options) (*Join, error) {
 	if deadline <= 0 {
 		deadline = DefaultDeadline
 	}
+	// The timer is set under the lock that expire takes, so a deadline that passes at once
+	// still sees it.
+	j.mu.Lock()
 	j.timer = time.AfterFunc(deadline, j.expire)
+	j.mu.Unlock()
 	return j, nil
 }
 
@@ -159,9 +165,10 @@ func (j *Join) Observe(p Phase, at time.Time) {
 	j.at[p] = at
 	out := emission{
 		phase: p, timed: !j.origin.IsZero(), elapsed: j.elapsed(at), session: p == WindowShown, incomplete: nil, trace: nil,
+		finished: false,
 	}
 	if len(j.at) == len(j.expect) {
-		out.trace = j.finishLocked()
+		out.trace, out.finished = j.finishLocked(), true
 	}
 	j.mu.Unlock()
 	j.emit(out)
@@ -179,7 +186,8 @@ func (j *Join) Reached() map[Phase]time.Time {
 }
 
 // Close stops the deadline without counting anything; a launch that ends early is not
-// counted as incomplete. A nil join does nothing, as Observe does.
+// counted as incomplete. Done stays open: the launch's startup did not finish. A nil join
+// does nothing, as Observe does.
 func (j *Join) Close() {
 	if j == nil {
 		return
@@ -190,10 +198,34 @@ func (j *Join) Close() {
 	j.finished = true
 }
 
+// Done is closed once startup has finished: every expected phase arrived or the deadline
+// passed, and the app.startup trace has ended; or the join was discarded. Close does not close
+// it. A nil join's Done is already closed.
+func (j *Join) Done() <-chan struct{} {
+	if j == nil {
+		closed := make(chan struct{})
+		close(closed)
+		return closed
+	}
+	return j.done
+}
+
 // Discard ends the join without recording anything more, for a launch whose consent level
-// dropped to off before startup finished. A nil join does nothing.
+// dropped to off before startup finished. It closes Done, as startup is no longer waited on.
+// A nil join does nothing.
 func (j *Join) Discard() {
-	j.Close()
+	if j == nil {
+		return
+	}
+	j.mu.Lock()
+	if j.finished {
+		j.mu.Unlock()
+		return
+	}
+	j.timer.Stop()
+	j.finished = true
+	j.mu.Unlock()
+	close(j.done)
 }
 
 func (j *Join) expire() {
@@ -208,7 +240,7 @@ func (j *Join) expire() {
 			out.incomplete = append(out.incomplete, p)
 		}
 	}
-	out.trace = j.finishLocked()
+	out.trace, out.finished = j.finishLocked(), true
 	j.mu.Unlock()
 	j.emit(out)
 }
@@ -226,6 +258,9 @@ type emission struct {
 	incomplete []Phase
 	// trace is the startup trace to emit, when the join finished with one.
 	trace *startupTrace
+	// finished is set by the call that finished the join, which closes Done once the rest is
+	// out.
+	finished bool
 }
 
 // startupTrace is the app.startup trace of a finished join: the origin and the phases
@@ -270,6 +305,9 @@ func (j *Join) emit(out emission) {
 	}
 	if out.trace != nil {
 		j.emitTrace(out.trace)
+	}
+	if out.finished {
+		close(j.done)
 	}
 }
 

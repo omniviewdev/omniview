@@ -118,6 +118,7 @@ export const Attr = {
   ErrorRawMessage: "omniview.error.raw_message",
   ErrorRawStack: "omniview.error.raw_stack",
   ErrorSource: "omniview.error.source",
+  FlightSnapshotRef: "omniview.flight.snapshot_ref",
   GitCommit: "omniview.git_commit",
   MachineCPUClass: "omniview.machine.cpu_class",
   MachineMemClass: "omniview.machine.mem_class",
@@ -357,6 +358,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.error.raw_message": "local",
   "omniview.error.raw_stack": "local",
   "omniview.error.source": "technical",
+  "omniview.flight.snapshot_ref": "local",
   "omniview.git_commit": "public",
   "omniview.machine.cpu_class": "public",
   "omniview.machine.mem_class": "public",
@@ -571,6 +573,7 @@ export const WindowKindValues = ["main", "detached", "other"] as const;
 export type WindowKind = (typeof WindowKindValues)[number];
 
 export const Span = {
+  AppStall: "app.stall",
   AppStartup: "app.startup",
   AppStartupPhase: "app.startup.phase",
   BindingCall: "binding.call",
@@ -972,6 +975,7 @@ export const Span = {
 export type SpanName = (typeof Span)[keyof typeof Span];
 
 export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
+  "app.stall": ["omniview.stall.source", "omniview.stall.duration_class", "omniview.flight.snapshot_ref"],
   "app.startup": ["omniview.startup.kind"],
   "app.startup.phase": ["omniview.startup.kind", "omniview.startup.phase"],
   "binding.call": ["omniview.op.domain", "omniview.op.name", "omniview.outcome", "error.type", "omniview.sampling.reason", "omniview.trace.propagation"],

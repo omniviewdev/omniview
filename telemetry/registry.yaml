@@ -534,6 +534,11 @@ attributes:
     class: technical
     owner: core
     note: stall length bucket (plans/06 section 2.1)
+  omniview.flight.snapshot_ref:
+    type: string
+    class: local
+    owner: core
+    note: file name of the flight-recorder snapshot a stall took; never leaves the machine (plans/06 section 2.6)
   omniview.process.type:
     type: enum
     values: [host, plugin, webview, gpu]
@@ -1531,6 +1536,12 @@ spans:
     sources: [host]
     attributes: [omniview.startup.kind, omniview.startup.phase]
     note: one startup phase, from the phase before it to its mark (plans/06 section 2.3)
+  app.stall:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.stall.source, omniview.stall.duration_class, omniview.flight.snapshot_ref]
+    note: one stall over 250 ms, from when it began to the next heartbeat (plans/06 section 2.4)
   exec.attach_session:
     owner: core
     expires: never

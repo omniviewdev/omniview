@@ -27,6 +27,7 @@ messages; never uploaded).
 
 | Span | Sampling | Sources | Uploaded attributes | Local-only attributes | Owner | Expires |
 |---|---|---|---|---|---|---|
+| `app.stall` | head | host | `omniview.stall.source`, `omniview.stall.duration_class` | `omniview.flight.snapshot_ref` | core | never |
 | `app.startup` | head | host | `omniview.startup.kind` | - | core | never |
 | `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase` | - | core | never |
 | `binding.call` | always_keep_errors | frontend | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `omniview.sampling.reason`, `omniview.trace.propagation` | - | core | never |
@@ -647,6 +648,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.error.raw_message` | string | - | local | no (local only) | core | the page error's message as thrown; stays on the machine |
 | `omniview.error.raw_stack` | string | - | local | no (local only) | core | the page error's stack as thrown (script URLs, lines); stays on the machine |
 | `omniview.error.source` | enum | window, rejection, resource, boundary, root_boundary, placement | technical | yes, at the consented level | core | where the page caught an error (ui.error) |
+| `omniview.flight.snapshot_ref` | string | - | local | no (local only) | core | file name of the flight-recorder snapshot a stall took; never leaves the machine (plans/06 section 2.6) |
 | `omniview.git_commit` | string | - | public | yes, at the consented level | core |  |
 | `omniview.machine.cpu_class` | enum | c1-2, c3-4, c5-8, c9-16, c17+ | public | yes, at the consented level | core | logical CPU class on the host resource (plans/06 section 2.2) |
 | `omniview.machine.mem_class` | enum | m4, m8, m16, m32, m64+ | public | yes, at the consented level | core | memory class on the host resource (plans/06 section 2.2) |

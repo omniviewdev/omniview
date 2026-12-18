@@ -238,6 +238,8 @@ const (
 	AttrErrorRawStack = attribute.Key("omniview.error.raw_stack")
 	// AttrErrorSource is enum, class technical. Note: where the page caught an error (ui.error).
 	AttrErrorSource = attribute.Key("omniview.error.source")
+	// AttrFlightSnapshotRef is string, class local. Note: file name of the flight-recorder snapshot a stall took; never leaves the machine (plans/06 section 2.6).
+	AttrFlightSnapshotRef = attribute.Key("omniview.flight.snapshot_ref")
 	// AttrGitCommit is string, class public.
 	AttrGitCommit = attribute.Key("omniview.git_commit")
 	// AttrMachineCPUClass is enum, class public. Note: logical CPU class on the host resource (plans/06 section 2.2).
@@ -882,6 +884,7 @@ var WindowKindValues = []string{"main", "detached", "other"}
 
 // Span names.
 const (
+	SpanAppStall                                                     = "app.stall"
 	SpanAppStartup                                                   = "app.startup"
 	SpanAppStartupPhase                                              = "app.startup.phase"
 	SpanBindingCall                                                  = "binding.call"
@@ -1283,6 +1286,7 @@ const (
 
 // SpanAttributes lists the attribute keys each span may carry.
 var SpanAttributes = map[string][]attribute.Key{
+	SpanAppStall:                                                     {AttrStallSource, AttrStallDurationClass, AttrFlightSnapshotRef},
 	SpanAppStartup:                                                   {AttrStartupKind},
 	SpanAppStartupPhase:                                              {AttrStartupKind, AttrStartupPhase},
 	SpanBindingCall:                                                  {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType, AttrSamplingReason, AttrTracePropagation},
