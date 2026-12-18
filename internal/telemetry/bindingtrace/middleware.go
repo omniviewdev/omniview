@@ -8,16 +8,21 @@
 package bindingtrace
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
+	"github.com/omniviewdev/omniview/internal/wailslog"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
@@ -47,6 +52,13 @@ const (
 	maxTraceparentLen = 256
 	// maxOpNameLen bounds the op name the span records.
 	maxOpNameLen = 128
+	// maxErrorBodyPrefix bounds how much of a 422 response the middleware keeps to classify it.
+	// Wails' CallError body opens with the error's text, and the host's problem JSON opens with
+	// its type, so the type sits in the first hundred bytes or so.
+	maxErrorBodyPrefix = 512
+	// callErrorPrefix is how Wails' HTTP transport opens the JSON body of a failed call: a
+	// CallError, whose first field is the error's text.
+	callErrorPrefix = `{"message":"`
 )
 
 // Options are what the middleware reads at request time.
@@ -54,9 +66,18 @@ type Options struct {
 	// Level returns the effective consent level. Below local, or when Level is nil, every
 	// request passes straight through before any header is read.
 	Level func() privacy.Level
-	// Tracer starts the binding.handle spans. Nil passes every request through.
-	Tracer trace.Tracer
+	// Tracer returns the tracer that starts a request's binding.handle span. It is called for
+	// each traced request, after the level and header checks, so a provider installed or swapped
+	// after the middleware was built (the telemetry service's start, a profiling toggle, the
+	// no-op at shutdown) is the one that records. Nil, or a nil result, passes the request
+	// through.
+	Tracer func() trace.Tracer
 }
+
+// GlobalTracer returns the binding.handle tracer of otel's current global provider. It looks the
+// provider up on every call: a tracer taken from otel before the telemetry service sets its
+// provider stays bound to the first provider set, and misses every later swap.
+func GlobalTracer() trace.Tracer { return otel.Tracer(TracerName) }
 
 // HubLevel reads the level of the hub get returns, which is nil until the telemetry service
 // has started one; no hub reads as off.
@@ -99,7 +120,12 @@ func Middleware(o Options) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			serve(o.Tracer, next, w, r, op, traceparent)
+			tracer := o.Tracer()
+			if tracer == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			serve(tracer, next, w, r, op, traceparent)
 		})
 	}
 }
@@ -114,7 +140,7 @@ func serve(tracer trace.Tracer, next http.Handler, w http.ResponseWriter, r *htt
 			telemetrykeys.AttrOpName.String(name),
 		),
 	)
-	rw := &statusWriter{ResponseWriter: w, status: http.StatusOK, wrote: false}
+	rw := &statusWriter{ResponseWriter: w, status: http.StatusOK, wrote: false, errBody: nil}
 	finished := false
 	defer func() {
 		if !finished {
@@ -123,17 +149,22 @@ func serve(tracer trace.Tracer, next http.Handler, w http.ResponseWriter, r *htt
 			end(span, telemetrykeys.OutcomeError, telemetrykeys.ErrorTypeInternal)
 			return
 		}
-		outcome, errType := classify(rw.status, rw.wrote, ctx.Err())
+		outcome, errType := classify(rw.status, rw.wrote, ctx.Err(), rw.errBody)
 		end(span, outcome, errType)
 	}()
 	next.ServeHTTP(rw, r.WithContext(ctx))
 	finished = true
 }
 
+// end records the outcome and ends the span. A canceled call carries error.type canceled, as the
+// page's binding.call does, but not the Error status: a cancellation or a declined confirmation
+// is the person's answer, and the hub keeps every Error span.
 func end(span trace.Span, outcome, errType string) {
 	span.SetAttributes(telemetrykeys.AttrOutcome.String(outcome))
 	if outcome != telemetrykeys.OutcomeSuccess {
 		span.SetAttributes(telemetrykeys.AttrErrorType.String(errType))
+	}
+	if outcome == telemetrykeys.OutcomeError || outcome == telemetrykeys.OutcomeTimeout {
 		span.SetStatus(codes.Error, "")
 	}
 	span.End()
@@ -222,13 +253,18 @@ func identifier(s string) bool {
 	return true
 }
 
-// classify maps the runtime response to the contract's outcome and error.type, in that order. The middleware sees only the
-// transport: Wails answers every failed call, a bound method's error included, with 422 and
-// the error's message, so the class of a bound method's own error is left to the spans the
-// method starts from its ctx. A response written as a success is one whatever happened to the
-// request's context after; a failed or missing one is canceled or timed out when the context
-// was.
-func classify(status int, wrote bool, ctxErr error) (string, string) {
+// classify maps the runtime response to the contract's outcome and error.type, in that order. The
+// middleware sees only the transport: Wails answers every failed call, a bound method's error
+// included, with 422 and the error's message, so the class of a bound method's own error is left
+// to the spans the method starts from its ctx. The one class read from a 422 is the person's
+// answer: a bound method that returned the host's cancelled or declined problem (wailslog) is
+// canceled, as the page records it. The page cancels a call with a separate request, and Wails
+// runs the method on a context that the original request's cancellation does not reach, so the
+// original request ends as an ordinary 422. errBody is the start of a 422's body.
+//
+// A response written as a success is one whatever happened to the request's context after; a
+// failed or missing one is canceled or timed out when the context was.
+func classify(status int, wrote bool, ctxErr error, errBody []byte) (string, string) {
 	if wrote && status < http.StatusBadRequest {
 		return telemetrykeys.OutcomeSuccess, ""
 	}
@@ -250,18 +286,118 @@ func classify(status int, wrote bool, ctxErr error) (string, string) {
 	case http.StatusRequestEntityTooLarge, http.StatusBadRequest:
 		return telemetrykeys.OutcomeError, telemetrykeys.ErrorTypeInvalid
 	case http.StatusUnprocessableEntity:
+		if userOutcome(errBody) {
+			return telemetrykeys.OutcomeCanceled, telemetrykeys.ErrorTypeCanceled
+		}
 		return telemetrykeys.OutcomeError, telemetrykeys.ErrorTypeUnknown
 	default:
 		return telemetrykeys.OutcomeError, telemetrykeys.ErrorTypeInternal
 	}
 }
 
-// statusWriter records the status the runtime handler writes.
+// userOutcome reports whether body, the start of a 422 from Wails' runtime handler, is a
+// bound method's error that wailslog counts as the person's answer: the host's problem JSON of a
+// cancellation or a declined confirmation.
+func userOutcome(body []byte) bool {
+	message, ok := callErrorMessage(body)
+	if !ok {
+		return false
+	}
+	return wailslog.IsUserOutcomeType(problemType(message))
+}
+
+// callErrorMessage returns as much of a CallError body's message as body holds, unescaped. Wails
+// writes it with json.Marshal, so only JSON's own escapes occur; a body cut inside an escape
+// ends the message there.
+func callErrorMessage(body []byte) (string, bool) {
+	rest, ok := bytes.CutPrefix(body, []byte(callErrorPrefix))
+	if !ok {
+		return "", false
+	}
+	var out strings.Builder
+	for i := 0; i < len(rest); i++ {
+		c := rest[i]
+		switch {
+		case c == '"':
+			return out.String(), true
+		case c != '\\':
+			out.WriteByte(c)
+		case i+1 >= len(rest):
+			return out.String(), true
+		default:
+			i++
+			switch e := rest[i]; e {
+			case '"', '\\', '/':
+				out.WriteByte(e)
+			case 'b':
+				out.WriteByte('\b')
+			case 'f':
+				out.WriteByte('\f')
+			case 'n':
+				out.WriteByte('\n')
+			case 'r':
+				out.WriteByte('\r')
+			case 't':
+				out.WriteByte('\t')
+			case 'u':
+				if i+4 >= len(rest) {
+					return out.String(), true
+				}
+				r, err := strconv.ParseUint(string(rest[i+1:i+5]), 16, 16)
+				if err != nil {
+					return "", false
+				}
+				out.WriteRune(rune(r)) // a lone surrogate is written as U+FFFD
+				i += 4
+			default:
+				return "", false
+			}
+		}
+	}
+	return out.String(), true
+}
+
+// problemType returns the type of the problem JSON in an error's text, which, as wailslog reads
+// it, starts at the text's first '{'. The object may be cut short: its members are read in turn
+// until "type" is found, and a cut before then gives "".
+func problemType(message string) string {
+	start := strings.IndexByte(message, '{')
+	if start < 0 {
+		return ""
+	}
+	dec := json.NewDecoder(strings.NewReader(message[start:]))
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return ""
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		if key == "type" {
+			value, valueErr := dec.Token()
+			if typ, isString := value.(string); valueErr == nil && isString {
+				return typ
+			}
+			return ""
+		}
+		var skip json.RawMessage
+		if skipErr := dec.Decode(&skip); skipErr != nil {
+			return ""
+		}
+	}
+	return ""
+}
+
+// statusWriter records the status the runtime handler writes, and the start of a 422's body.
+// What reaches the client is unchanged: every write goes through as it is.
 type statusWriter struct {
 	http.ResponseWriter
 
 	status int
 	wrote  bool
+	// errBody is the first maxErrorBodyPrefix bytes of a 422 body, nil for any other status.
+	errBody []byte
 }
 
 func (s *statusWriter) WriteHeader(code int) {
@@ -273,6 +409,12 @@ func (s *statusWriter) WriteHeader(code int) {
 
 func (s *statusWriter) Write(b []byte) (int, error) {
 	s.wrote = true
+	if s.status == http.StatusUnprocessableEntity && len(s.errBody) < maxErrorBodyPrefix {
+		if s.errBody == nil {
+			s.errBody = make([]byte, 0, maxErrorBodyPrefix)
+		}
+		s.errBody = append(s.errBody, b[:min(len(b), maxErrorBodyPrefix-len(s.errBody))]...)
+	}
 	return s.ResponseWriter.Write(b)
 }
 

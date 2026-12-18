@@ -7,9 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -19,7 +22,8 @@ import (
 //
 // The SDK provider here samples every span and hands it to an in-memory exporter through a
 // simple processor, which is dearer than the hub's batch processors: the level-on numbers
-// are an upper bound.
+// are an upper bound. The traced cases install it as otel's global provider and use
+// GlobalTracer, as main.go does, so they include the per-request tracer lookup.
 
 func benchRequest() *http.Request {
 	r := httptest.NewRequest(http.MethodPost, RuntimePath, strings.NewReader(runtimeBody))
@@ -35,15 +39,28 @@ func (d *discardWriter) Header() http.Header       { return d.h }
 func (*discardWriter) Write(b []byte) (int, error) { return len(b), nil }
 func (*discardWriter) WriteHeader(int)             {}
 
+// globalProvider installs tp as otel's global tracer provider for the benchmark.
+func globalProvider(b *testing.B, tp *sdktrace.TracerProvider) {
+	b.Helper()
+	otel.SetTracerProvider(tp)
+	b.Cleanup(func() {
+		otel.SetTracerProvider(noop.NewTracerProvider())
+		_ = tp.Shutdown(context.Background())
+	})
+}
+
 func benchMiddleware(b *testing.B, level privacy.Level) {
 	b.Helper()
-	tp := sdktrace.NewTracerProvider(
+	benchHandler(b, level, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+}
+
+func benchHandler(b *testing.B, level privacy.Level, next http.Handler) {
+	b.Helper()
+	globalProvider(b, sdktrace.NewTracerProvider(
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
 		sdktrace.WithSpanProcessor(sdktrace.NewSimpleSpanProcessor(tracetest.NewNoopExporter())),
-	)
-	b.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
-	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	h := Middleware(Options{Level: func() privacy.Level { return level }, Tracer: tp.Tracer(TracerName)})(next)
+	))
+	h := Middleware(Options{Level: func() privacy.Level { return level }, Tracer: GlobalTracer})(next)
 	r := benchRequest()
 	w := &discardWriter{h: http.Header{}}
 	b.ReportAllocs()
@@ -67,17 +84,26 @@ func BenchmarkBaseline(b *testing.B) {
 func BenchmarkLevelOff(b *testing.B)   { benchMiddleware(b, privacy.LevelOff) }
 func BenchmarkLevelLocal(b *testing.B) { benchMiddleware(b, privacy.LevelLocal) }
 
+// BenchmarkLevelLocalCanceled is a traced call the person cancelled: the runtime answers 422
+// with the cancelled problem, which the middleware reads the start of to classify.
+func BenchmarkLevelLocalCanceled(b *testing.B) {
+	body := callErrorBody(apperror.Cancelled())
+	benchHandler(b, privacy.LevelLocal, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write(body)
+	}))
+}
+
 // BenchmarkLevelLocalRecordOnly is the common case in the hub: the page head-samples 10% of
 // calls, so most traceparents arrive unsampled and the hub's sampler records without sampling.
 func BenchmarkLevelLocalRecordOnly(b *testing.B) {
-	tp := sdktrace.NewTracerProvider(
+	globalProvider(b, sdktrace.NewTracerProvider(
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample(),
 			sdktrace.WithRemoteParentNotSampled(sdktrace.NeverSample()))),
 		sdktrace.WithSpanProcessor(sdktrace.NewSimpleSpanProcessor(tracetest.NewNoopExporter())),
-	)
-	b.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	))
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	h := Middleware(Options{Level: func() privacy.Level { return privacy.LevelLocal }, Tracer: tp.Tracer(TracerName)})(next)
+	h := Middleware(Options{Level: func() privacy.Level { return privacy.LevelLocal }, Tracer: GlobalTracer})(next)
 	r := benchRequest()
 	r.Header.Set(TraceparentHeader, "00-"+pageTraceID+"-"+pageSpanID+"-00")
 	w := &discardWriter{h: http.Header{}}
@@ -90,7 +116,8 @@ func BenchmarkLevelLocalRecordOnly(b *testing.B) {
 // BenchmarkUntracedRuntimeRequest is an event or window call on the same endpoint at level on.
 func BenchmarkUntracedRuntimeRequest(b *testing.B) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	h := Middleware(Options{Level: func() privacy.Level { return privacy.LevelAll }, Tracer: sdktrace.NewTracerProvider().Tracer(TracerName)})(next)
+	globalProvider(b, sdktrace.NewTracerProvider())
+	h := Middleware(Options{Level: func() privacy.Level { return privacy.LevelAll }, Tracer: GlobalTracer})(next)
 	r := httptest.NewRequest(http.MethodPost, RuntimePath, strings.NewReader(runtimeBody))
 	w := &discardWriter{h: http.Header{}}
 	b.ReportAllocs()

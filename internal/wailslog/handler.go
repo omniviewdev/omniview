@@ -66,11 +66,12 @@ func isUserOutcome(message string) bool {
 	if err := json.NewDecoder(strings.NewReader(message[start:])).Decode(&problem); err != nil {
 		return false
 	}
-	return isUserOutcomeType(problem.Type)
+	return IsUserOutcomeType(problem.Type)
 }
 
-// isUserOutcomeType reports whether a problem type URI is one of a bound call that ended by the person's choice.
-func isUserOutcomeType(problemType string) bool {
+// IsUserOutcomeType reports whether a problem type URI is one of a bound call that ended by the person's choice: a declined
+// confirmation or a cancellation. The binding trace middleware (internal/telemetry/bindingtrace) classifies binding.handle by it too.
+func IsUserOutcomeType(problemType string) bool {
 	switch problemType {
 	case apperror.TypeActionDeclined, apperror.TypeCancelled:
 		return true

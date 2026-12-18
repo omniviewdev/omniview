@@ -20,7 +20,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/updater"
-	"go.opentelemetry.io/otel"
 
 	"github.com/omniviewdev/omniview/backend/diagnostics"
 	"github.com/omniviewdev/omniview/backend/extensiondiagnostics"
@@ -423,17 +422,22 @@ func main() {
 	} else {
 		options.Assets.Middleware = application.ChainMiddleware(hostruntime.NativeWindowIdentityMiddleware(), options.Assets.Middleware)
 	}
-	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
-		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
-	}
-	// Outermost, so binding.handle covers the whole dispatch of a traced binding call (plan 04
-	// §2.2). The hub exists only once the telemetry service has started, below; until then, and
-	// whenever the level is off, the middleware passes every request through unread.
+	// Inside the policy, so a request it refuses gets no span; outside the rest, so binding.handle
+	// covers the whole dispatch of a traced binding call (plan 04 §2.2). Wails' own runtime checks
+	// (POST, Origin; server builds only) run in its transport, inside every asset middleware; the
+	// policy, where installed, refuses all that they would, and the middleware itself skips
+	// non-POST and cross-site requests. The hub exists only once the telemetry service has
+	// started, below; until then, and whenever the level is off, the middleware passes every
+	// request through unread. The tracer is looked up per traced request, so the service's
+	// provider, and every later swap of it, records.
 	var bindingTraceHub atomic.Pointer[telemetryhub.Hub]
 	options.Assets.Middleware = application.ChainMiddleware(bindingtrace.Middleware(bindingtrace.Options{
 		Level:  bindingtrace.HubLevel(bindingTraceHub.Load),
-		Tracer: otel.Tracer(bindingtrace.TracerName),
+		Tracer: bindingtrace.GlobalTracer,
 	}), options.Assets.Middleware)
+	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
+		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
+	}
 	if profile.Descriptor.Kind != "development" {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID: "com.omniview." + profile.Descriptor.Channel,

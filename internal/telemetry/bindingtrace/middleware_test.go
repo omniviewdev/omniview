@@ -1,7 +1,11 @@
 package bindingtrace
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,13 +13,16 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/embedded"
+	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
@@ -65,7 +72,7 @@ func newHarness(t *testing.T, level privacy.Level) *harness {
 			l, _ := h.level.Load().(privacy.Level)
 			return l
 		},
-		Tracer: tp.Tracer(TracerName),
+		Tracer: func() trace.Tracer { return tp.Tracer(TracerName) },
 	})(next)
 	return h
 }
@@ -397,7 +404,7 @@ func TestOutcome(t *testing.T) {
 			if a[telemetrykeys.AttrOutcome] != c.outcome || a[telemetrykeys.AttrErrorType] != c.errTyp {
 				t.Fatalf("outcome %q error.type %q; want %q %q", a[telemetrykeys.AttrOutcome], a[telemetrykeys.AttrErrorType], c.outcome, c.errTyp)
 			}
-			if (c.outcome != "success") != (s.Status().Code == codes.Error) {
+			if isError := c.outcome == "error" || c.outcome == "timeout"; isError != (s.Status().Code == codes.Error) {
 				t.Fatalf("status %v for outcome %q", s.Status(), c.outcome)
 			}
 		})
@@ -424,10 +431,15 @@ func TestPanicEndsTheSpanAndPropagates(t *testing.T) {
 func TestMissingOptionsPassThrough(t *testing.T) {
 	var handled int
 	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { handled++ })
-	for _, o := range []Options{{Level: nil, Tracer: nil}, {Level: func() privacy.Level { return privacy.LevelAll }, Tracer: nil}} {
+	all := func() privacy.Level { return privacy.LevelAll }
+	for _, o := range []Options{
+		{Level: nil, Tracer: nil},
+		{Level: all, Tracer: nil},
+		{Level: all, Tracer: func() trace.Tracer { return nil }},
+	} {
 		Middleware(o)(next).ServeHTTP(httptest.NewRecorder(), runtimeRequest(map[string]string{OpHeader: "resource.A.B"}))
 	}
-	if handled != 2 {
+	if handled != 3 {
 		t.Fatalf("handled %d", handled)
 	}
 }
@@ -442,7 +454,7 @@ func TestHubLevelWithoutHubIsOff(t *testing.T) {
 // off it returns noop spans; the middleware must not depend on a recording span.
 func TestNoopTracerStillPassesTheCall(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
-	mw := Middleware(Options{Level: func() privacy.Level { return privacy.LevelAll }, Tracer: noopTracer{}})(next)
+	mw := Middleware(Options{Level: func() privacy.Level { return privacy.LevelAll }, Tracer: func() trace.Tracer { return noopTracer{} }})(next)
 	w := httptest.NewRecorder()
 	mw.ServeHTTP(w, runtimeRequest(map[string]string{TraceparentHeader: pageTraceparent, OpHeader: "resource.A.B"}))
 	if w.Code != http.StatusTeapot {
@@ -458,7 +470,7 @@ func (noopTracer) Start(ctx context.Context, _ string, _ ...trace.SpanStartOptio
 
 func TestStatusWriterUnwraps(t *testing.T) {
 	rec := httptest.NewRecorder()
-	sw := &statusWriter{ResponseWriter: rec, status: http.StatusOK, wrote: false}
+	sw := &statusWriter{ResponseWriter: rec, status: http.StatusOK, wrote: false, errBody: nil}
 	if err := http.NewResponseController(sw).Flush(); err != nil {
 		t.Fatalf("flush through the wrapper: %v", err)
 	}
@@ -474,5 +486,213 @@ func TestCanonicalHeaderNames(t *testing.T) {
 		if got := http.CanonicalHeaderKey(exported); got != canonical {
 			t.Errorf("%s canonicalises to %s, not %s", exported, got, canonical)
 		}
+	}
+}
+
+// callErrorBody is the 422 body Wails' HTTP transport writes for a bound method that returned
+// err: a CallError of kind RuntimeError whose message is err's text and whose cause is err
+// marshalled (Wails v3.1.0 BoundMethod.Call and HTTPTransport.httpError).
+func callErrorBody(err error) []byte {
+	cause, marshalErr := json.Marshal(&err)
+	if marshalErr != nil {
+		panic(marshalErr)
+	}
+	body, marshalErr := json.Marshal(struct {
+		Message string          `json:"message"`
+		Cause   json.RawMessage `json:"cause,omitempty"`
+		Kind    string          `json:"kind"`
+	}{err.Error(), cause, "RuntimeError"})
+	if marshalErr != nil {
+		panic(marshalErr)
+	}
+	return body
+}
+
+// writeChunks writes body to w in pieces of at most chunk bytes.
+func writeChunks(w io.Writer, body []byte, chunk int) error {
+	for rest := body; len(rest) > 0; {
+		n := min(chunk, len(rest))
+		if written, err := w.Write(rest[:n]); err != nil || written != n {
+			return fmt.Errorf("wrote %d of %d: %w", written, n, err)
+		}
+		rest = rest[n:]
+	}
+	return nil
+}
+
+// serveUnprocessable runs one traced call whose handler answers 422 with body, written in pieces
+// of at most chunk bytes, and returns the response and the span.
+func serveUnprocessable(t *testing.T, body []byte, chunk int) (*httptest.ResponseRecorder, sdktrace.ReadOnlySpan) {
+	t.Helper()
+	h := newHarness(t, privacy.LevelLocal)
+	h.handlers = func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		if err := writeChunks(w, body, chunk); err != nil {
+			t.Error(err)
+		}
+	}
+	w := h.serve(runtimeRequest(map[string]string{TraceparentHeader: pageTraceparent, OpHeader: "resource.A.B"}))
+	if w.Code != http.StatusUnprocessableEntity || !bytes.Equal(w.Body.Bytes(), body) {
+		t.Fatalf("response changed: %d, %d bytes of %d", w.Code, w.Body.Len(), len(body))
+	}
+	return w, onlySpan(t, h)
+}
+
+func assertOutcome(t *testing.T, s sdktrace.ReadOnlySpan, outcome, errType string, isError bool) {
+	t.Helper()
+	a := attrs(s)
+	if a[telemetrykeys.AttrOutcome] != outcome || a[telemetrykeys.AttrErrorType] != errType {
+		t.Fatalf("outcome %q error.type %q; want %q %q", a[telemetrykeys.AttrOutcome], a[telemetrykeys.AttrErrorType], outcome, errType)
+	}
+	if got := s.Status().Code == codes.Error; got != isError {
+		t.Fatalf("status %v; want Error %v", s.Status(), isError)
+	}
+}
+
+// A call the page cancels (CancelCall, a separate request) or a confirmation the person declines
+// ends as an ordinary 422 on the call's own request: Wails runs the method on a context the
+// request's own cancellation does not reach. Both are the person's answers, as wailslog and the
+// page's binding.call count them: canceled, not an Error span.
+func TestCancelledAndDeclinedCallsAreNotErrors(t *testing.T) {
+	declined := apperror.New(apperror.TypeActionDeclined, 499, "Declined", `The request was "not approved".`)
+	cases := map[string]error{
+		"cancelled":                    apperror.Cancelled(),
+		"cancelled resource call":      apperror.ForResource(context.Canceled, "req-1"),
+		"declined":                     declined,
+		"declined resource call":       apperror.ForResource(declined, "req-2"),
+		"wrapped cancellation":         fmt.Errorf("listing pods: %w", apperror.Cancelled()),
+		"cancelled, long detail":       apperror.New(apperror.TypeCancelled, 499, "Cancelled", strings.Repeat(`"\<>&é `, 400)),
+		"declined, type after a field": errors.New(`{"title":"Declined","type":"omniview:action/declined"}`),
+	}
+	for name, err := range cases {
+		t.Run(name, func(t *testing.T) {
+			for _, chunk := range []int{1 << 20, 7} {
+				_, s := serveUnprocessable(t, callErrorBody(err), chunk)
+				assertOutcome(t, s, telemetrykeys.OutcomeCanceled, telemetrykeys.ErrorTypeCanceled, false)
+			}
+		})
+	}
+}
+
+// Every other 422 stays an error, whatever its text says about cancellation.
+func TestOtherUnprocessableCallsStayErrors(t *testing.T) {
+	cases := map[string][]byte{
+		"internal":            callErrorBody(apperror.Internal(errors.New("boom"), "Failed")),
+		"provider error":      callErrorBody(apperror.ForResource(errors.New("connection refused"), "req-3")),
+		"plain error":         callErrorBody(errors.New("context canceled")),
+		"mentions the type":   callErrorBody(apperror.Internal(errors.New(`"type":"omniview:cancelled"`), `{"type":"omniview:cancelled"}`)),
+		"type past the bound": callErrorBody(errors.New(`{"detail":"` + strings.Repeat("x", maxErrorBodyPrefix) + `","type":"omniview:cancelled"}`)),
+		"text body":           []byte(`Binding call failed: {"type":"omniview:cancelled"}`),
+		"type not a string":   callErrorBody(errors.New(`{"type":["omniview:cancelled"]}`)),
+		"bad escape":          []byte(`{"message":"{\"type\":\"omniview:cancel\led\"}"}`),
+		"empty":               nil,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, s := serveUnprocessable(t, body, 1<<20)
+			assertOutcome(t, s, telemetrykeys.OutcomeError, telemetrykeys.ErrorTypeUnknown, true)
+		})
+	}
+}
+
+// The middleware keeps at most maxErrorBodyPrefix bytes of a 422, and none of any other
+// response; the client gets every byte as written.
+func TestErrorBodyCaptureIsBounded(t *testing.T) {
+	big := bytes.Repeat([]byte("y"), 3*maxErrorBodyPrefix)
+	for _, status := range []int{http.StatusOK, http.StatusUnprocessableEntity, http.StatusInternalServerError} {
+		for _, chunk := range []int{1, 100, len(big)} {
+			rec := httptest.NewRecorder()
+			sw := &statusWriter{ResponseWriter: rec, status: http.StatusOK, wrote: false, errBody: nil}
+			sw.WriteHeader(status)
+			if err := writeChunks(sw, big, chunk); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(rec.Body.Bytes(), big) || rec.Code != status {
+				t.Fatalf("status %d chunk %d: response changed", status, chunk)
+			}
+			want := 0
+			if status == http.StatusUnprocessableEntity {
+				want = maxErrorBodyPrefix
+			}
+			if len(sw.errBody) != want || cap(sw.errBody) > maxErrorBodyPrefix || !bytes.Equal(sw.errBody, big[:want]) {
+				t.Fatalf("status %d chunk %d: kept %d bytes (cap %d), want %d", status, chunk, len(sw.errBody), cap(sw.errBody), want)
+			}
+		}
+	}
+}
+
+func TestCallErrorMessage(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{`{"message":"plain","kind":"RuntimeError"}`, "plain", true},
+		{`{"message":"a\"b\\c\/d\n\u00e9\u003c","kind":"x"}`, "a\"b\\c/d\né<", true},
+		{`{"message":"cut here`, "cut here", true},
+		{`{"message":"cut \`, "cut ", true},
+		{`{"message":"cut \u00`, "cut ", true},
+		{`{"message":"bad \q"}`, "", false},
+		{`{"message":"bad \uzzzz"}`, "", false},
+		{`{"kind":"RuntimeError","message":"x"}`, "", false},
+		{`not json`, "", false},
+	}
+	for _, c := range cases {
+		got, ok := callErrorMessage([]byte(c.in))
+		if got != c.want || ok != c.ok {
+			t.Errorf("callErrorMessage(%q) = %q, %v; want %q, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestProblemType(t *testing.T) {
+	cases := map[string]string{
+		`{"type":"omniview:cancelled","title":"Cancelled"}`:       "omniview:cancelled",
+		`{"type":"omniview:cancelled","title":"Canc`:              "omniview:cancelled",
+		`prefix: {"title":{"a":[1,2]},"type":"t"}`:                "t",
+		`{"title":"cut before the type`:                           "",
+		`{"type":"omniview:canc`:                                  "",
+		`{"type":1}`:                                              "",
+		`no object`:                                               "",
+		`[{"type":"omniview:cancelled"}]`:                         "omniview:cancelled", // from the first '{', as wailslog reads
+		`{"nested":{"type":"omniview:cancelled"},"type":"inner"}`: "inner",
+	}
+	for in, want := range cases {
+		if got := problemType(in); got != want {
+			t.Errorf("problemType(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The tracer is looked up per request: a provider set or swapped after the middleware was built
+// (the telemetry service's start, the profiling toggle, the no-op at shutdown) is the one that
+// records. A tracer taken from otel once, before the first provider is set, would stay bound to
+// that first provider.
+func TestProviderSwapAfterConstructionIsHonored(t *testing.T) {
+	t.Cleanup(func() { otel.SetTracerProvider(noop.NewTracerProvider()) })
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mw := Middleware(Options{Level: func() privacy.Level { return privacy.LevelLocal }, Tracer: GlobalTracer})(next)
+	call := func() {
+		mw.ServeHTTP(httptest.NewRecorder(), runtimeRequest(map[string]string{TraceparentHeader: pageTraceparent, OpHeader: "resource.A.B"}))
+	}
+	newProvider := func() (*sdktrace.TracerProvider, *tracetest.SpanRecorder) {
+		rec := tracetest.NewSpanRecorder()
+		tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec), sdktrace.WithSampler(sdktrace.AlwaysSample()))
+		t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+		return tp, rec
+	}
+	first, firstRec := newProvider()
+	second, secondRec := newProvider()
+
+	otel.SetTracerProvider(first)
+	call()
+	otel.SetTracerProvider(second)
+	call()
+	call()
+	otel.SetTracerProvider(noop.NewTracerProvider())
+	call()
+	if a, b := len(firstRec.Ended()), len(secondRec.Ended()); a != 1 || b != 2 {
+		t.Fatalf("first provider recorded %d spans, second %d; want 1 and 2", a, b)
 	}
 }
