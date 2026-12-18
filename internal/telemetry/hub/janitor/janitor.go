@@ -120,6 +120,7 @@ func DefaultConfig(root, logDir string) Config {
 			{Name: "crashes", Path: "crashes", MaxBytes: 20 * MiB, MaxFiles: 20, MaxAge: 30 * 24 * time.Hour},
 			{Name: "bundles", Path: "bundles", MaxBytes: 200 * MiB, MaxFiles: 5, MaxAge: 7 * 24 * time.Hour, CeilingPriority: 1},
 			{Name: "flight", Path: "flight", MaxBytes: 100 * MiB, MaxFiles: 10, MaxAge: 7 * 24 * time.Hour, CeilingPriority: 2},
+			{Name: "profiles", Path: "profiles", MaxBytes: 50 * MiB, MaxFiles: 200, MaxAge: 7 * 24 * time.Hour, CeilingPriority: 1},
 			{Name: "sent", Path: "sent", MaxBytes: 20 * MiB, MaxAge: 30 * 24 * time.Hour},
 		},
 		GlobalMaxBytes:    GiB,

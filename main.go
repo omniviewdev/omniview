@@ -96,6 +96,7 @@ import (
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -1495,26 +1496,33 @@ func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryE
 	if cfg.Exporting() && cfg.LogsShip {
 		logLevel = cfg.LogsShipLevel
 	}
-	if !cfg.Exporting() || (!cfg.Traces && !cfg.Profiling) {
-		var disabled plugin.TelemetryEnvConfig
-		disabled.Level = level
-		disabled.LogLevel = logLevel
+	var disabled plugin.TelemetryEnvConfig
+	disabled.Level = level
+	disabled.LogLevel = logLevel
+	// A plugin sends its telemetry to the host's loopback receiver only; the hub there applies
+	// consent and the upload policy. Without a hub, or at level off, the plugin sends nothing.
+	if svc.Hub() == nil || privacy.Level(level) == privacy.LevelOff {
 		return disabled, nil
 	}
-	endpoint, token, cleanup, err := svc.StartPluginTraceReceiver(id)
+	receiver, err := svc.StartPluginReceiver(id)
 	if err != nil {
-		var disabled plugin.TelemetryEnvConfig
-		return disabled, err
+		var failed plugin.TelemetryEnvConfig
+		return failed, err
 	}
-	return plugin.TelemetryEnvConfig{
-		Level:             level,
-		Enabled:           true,
-		OTLPEndpoint:      endpoint,
-		AuthToken:         token,
-		ClientID:          svc.ClientID(),
-		Profiling:         cfg.Profiling,
-		PyroscopeEndpoint: cfg.PyroscopeEndpoint,
-		Cleanup:           cleanup,
-		LogLevel:          logLevel,
-	}, nil
+	env := plugin.TelemetryEnvConfig{
+		Level:        level,
+		Enabled:      true,
+		OTLPEndpoint: receiver.TracesEndpoint,
+		AuthToken:    receiver.Token,
+		ClientID:     svc.ClientID(),
+		Profiling:    cfg.Profiling,
+		Cleanup:      receiver.Close,
+		LogLevel:     logLevel,
+
+		PyroscopeEndpoint: "",
+	}
+	if cfg.Profiling {
+		env.PyroscopeEndpoint = receiver.ProfilesEndpoint
+	}
+	return env, nil
 }

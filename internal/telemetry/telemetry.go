@@ -69,13 +69,12 @@ type Service struct {
 	switchableMetricExp *SwitchableMetricExporter
 	switchableLogExp    *SwitchableLogExporter
 
-	pluginTraceGeneration uint64 // invalidates receivers when trace shipping is disabled
-	diagnostics           *diagnostics.Service
-	mu                    sync.RWMutex
-	level                 levelPublisher
-	hubs                  hubState                  // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
-	heartbeat             atomic.Pointer[Heartbeat] // the IPC heartbeat, once StartHeartbeat ran (heartbeat.go)
-	startup               *startup.Join             // this launch's startup phases, once StartStartup ran (startupwiring.go)
+	diagnostics *diagnostics.Service
+	mu          sync.RWMutex
+	level       levelPublisher
+	hubs        hubState                  // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
+	heartbeat   atomic.Pointer[Heartbeat] // the IPC heartbeat, once StartHeartbeat ran (heartbeat.go)
+	startup     *startup.Join             // this launch's startup phases, once StartStartup ran (startupwiring.go)
 }
 
 // New creates a telemetry Service. Call Init to start it.
@@ -241,7 +240,6 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	StopPluginDiagnostics()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pluginTraceGeneration++
 	// Off with no policy: nothing can raise it again.
 	s.cfg.UserLevel, s.cfg.LevelInputs = privacy.LevelOff, LevelInputs{Getenv: nil, Policy: nil}
 
@@ -393,7 +391,6 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 
 	// Below the level the exporters need — swap all to noop.
 	if !cfg.Exporting() {
-		s.pluginTraceGeneration++
 		s.disableAll()
 		s.cfg = cfg
 		s.updateDiagnosticsIdentity(cfg)
@@ -470,9 +467,6 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 	}
 
 	// Stage 2: All allocations succeeded — apply atomically.
-	if !cfg.Traces || cfg.OTLPEndpoint == "" {
-		s.pluginTraceGeneration++
-	}
 	if needTraceSwap {
 		s.swapTraceExporter(newTraceExp)
 	}
