@@ -33,27 +33,24 @@ export function webviewNoticeKind(data: unknown): 'unresponsive' | 'crash_loop' 
 /** Shows the host's webview notices in the window's notices; answers what ends the watch. `reload` reloads this window. */
 export function watchWebviewNotices(source: WebviewNoticeSource, notices: Pick<NoticesStore, 'notify'>, reload: () => void): () => void {
   return source((data) => {
-    switch (webviewNoticeKind(data)) {
-      case 'unresponsive':
-        notices.notify({
-          title: WEBVIEW_NOTICES.unresponsive.title,
-          detail: WEBVIEW_NOTICES.unresponsive.detail,
-          severity: 'warning',
-          initiator: 'system',
-          key: WEBVIEW_NOTICES.unresponsive.key,
-          actions: [{ id: 'reload', label: WEBVIEW_NOTICES.unresponsive.reload, primary: true, run: reload }],
-        });
-        break;
-      case 'crash_loop':
-        notices.notify({
-          title: WEBVIEW_NOTICES.crashLoop.title,
-          detail: WEBVIEW_NOTICES.crashLoop.detail,
-          severity: 'error',
-          initiator: 'system',
-          key: WEBVIEW_NOTICES.crashLoop.key,
-        });
-        break;
-      default:
+    const kind = webviewNoticeKind(data);
+    if (kind === 'unresponsive') {
+      notices.notify({
+        title: WEBVIEW_NOTICES.unresponsive.title,
+        detail: WEBVIEW_NOTICES.unresponsive.detail,
+        severity: 'warning',
+        initiator: 'system',
+        key: WEBVIEW_NOTICES.unresponsive.key,
+        actions: [{ id: 'reload', label: WEBVIEW_NOTICES.unresponsive.reload, primary: true, run: reload }],
+      });
+    } else if (kind === 'crash_loop') {
+      notices.notify({
+        title: WEBVIEW_NOTICES.crashLoop.title,
+        detail: WEBVIEW_NOTICES.crashLoop.detail,
+        severity: 'error',
+        initiator: 'system',
+        key: WEBVIEW_NOTICES.crashLoop.key,
+      });
     }
   });
 }

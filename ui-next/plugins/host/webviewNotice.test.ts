@@ -12,6 +12,7 @@ function source() {
       handlers.delete(handler);
     };
   };
+
   return {
     subscribe,
     send: (data: unknown) => {
@@ -74,6 +75,7 @@ describe('the webview notices', () => {
     for (const data of [undefined, null, 'unresponsive', {}, { kind: 'other' }, { kind: 3 }]) {
       events.send(data);
     }
+
     expect(notices.store.getSnapshot().recent).toEqual([]);
 
     stop();

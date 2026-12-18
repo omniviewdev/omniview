@@ -1,7 +1,7 @@
 // Package wailslog adapts Wails' application logger to the host.
 //
 // Wails 3.1 has no public event for a WebView2 process failure, so the adapter also reads its log: the stable prefix of the record that
-// Wails writes when it handles one (see [WithProcessFailed]).
+// Wails writes when it handles one (see [OnProcessFailed]).
 //
 // Wails logs every error that a bound method returns at Error level. For two of the host's problem types the error is not a failure:
 // the person declined a confirmation, or the call was cancelled. They are answers and are logged below Error, so that app.log keeps
@@ -27,60 +27,36 @@ import (
 // The wrapper can only lower the level of those records, never raise any level, and it never adds, removes or changes an attribute or
 // a group. The host relies on that to hand Wails' own default logger through it at the unchanged LogLevel without changing what the
 // framework logs, or where (it must keep logged arguments and results of bound calls at the level that Wails chose).
-func New(inner slog.Handler, opts ...Option) slog.Handler {
-	h := handler{inner: inner, failures: nil}
-	for _, opt := range opts {
-		opt(&h)
+func New(inner slog.Handler) slog.Handler {
+	return handler{inner: inner}
+}
+
+// processFailedSink receives the WebView2 process failures that handlers made by [New] find in Wails' log; see [OnProcessFailed].
+//
+//nolint:gochecknoglobals // the logger is made before the part that records a failure exists; the sink is how they meet.
+var processFailedSink atomic.Pointer[func(kind int)]
+
+// OnProcessFailed makes fn the receiver of the WebView2 process failures that Wails logs, from now on: kind is the number of WebView2's
+// ProcessFailedKind. A failure that comes before the first call is dropped. fn runs on the goroutine that logs, and must not block. A nil fn
+// stops the reports. An Info record (a failure that Wails leaves to the browser process) is seen only where the wrapped handler is enabled for Info, as the wrapper never changes the level. The records themselves reach the wrapped handler exactly as they would without this (same level, same attributes).
+func OnProcessFailed(fn func(kind int)) {
+	if fn == nil {
+		processFailedSink.Store(nil)
+		return
 	}
-	return h
+	processFailedSink.Store(&fn)
 }
 
-// Option configures [New].
-type Option func(*handler)
+type handler struct{ inner slog.Handler }
 
-// WithProcessFailed makes the handler tell sink of each WebView2 process failure that Wails logs.
-func WithProcessFailed(sink *ProcessFailedSink) Option {
-	return func(h *handler) { h.failures = sink }
-}
-
-// ProcessFailedSink receives the WebView2 process failures that the handler finds in Wails' log. The logger is made before the part that
-// records the failure exists, so the sink is made first and set later; a failure that comes before that is dropped.
-type ProcessFailedSink struct {
-	fn atomic.Pointer[func(kind int)]
-}
-
-// Set makes fn the receiver of the failures that come next: kind is the number of WebView2's ProcessFailedKind. fn runs on the goroutine
-// that logs, and must not block.
-func (s *ProcessFailedSink) Set(fn func(kind int)) {
-	if s != nil {
-		s.fn.Store(&fn)
-	}
-}
-
-func (s *ProcessFailedSink) report(kind int) {
-	if fn := s.fn.Load(); fn != nil {
-		(*fn)(kind)
-	}
-}
-
-type handler struct {
-	inner    slog.Handler
-	failures *ProcessFailedSink
-}
-
-// Enabled says yes to Info records when a sink listens, whatever the wrapped level: Wails logs a failure that it leaves to the browser
-// process at Info. Handle gives such a record to the wrapped handler only if that handler is enabled for it.
 func (h handler) Enabled(ctx context.Context, level slog.Level) bool {
-	return h.inner.Enabled(ctx, level) || (h.failures != nil && level >= slog.LevelInfo)
+	return h.inner.Enabled(ctx, level)
 }
 
 func (h handler) Handle(ctx context.Context, record slog.Record) error {
-	if h.failures != nil {
+	if fn := processFailedSink.Load(); fn != nil {
 		if kind, ok := processFailedKind(record); ok {
-			h.failures.report(kind)
-		}
-		if !h.inner.Enabled(ctx, record.Level) {
-			return nil
+			(*fn)(kind)
 		}
 	}
 	if record.Level >= slog.LevelError && isUserOutcome(record.Message) {
@@ -93,11 +69,11 @@ func (h handler) Handle(ctx context.Context, record slog.Record) error {
 }
 
 func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return handler{inner: h.inner.WithAttrs(attrs), failures: h.failures}
+	return handler{inner: h.inner.WithAttrs(attrs)}
 }
 
 func (h handler) WithGroup(name string) slog.Handler {
-	return handler{inner: h.inner.WithGroup(name), failures: h.failures}
+	return handler{inner: h.inner.WithGroup(name)}
 }
 
 // isUserOutcome reports whether message is Wails' record of a bound method that returned one of the host's user-outcome problems.

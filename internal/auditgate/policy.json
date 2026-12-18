@@ -514,6 +514,7 @@
     {"match": "exact", "name": "plugin/inventory_changed", "decision": "allow", "reason": "plugin inventory refresh"},
     {"match": "exact", "name": "plugin/registries_changed", "decision": "deny", "reason": "refreshes private registry settings for local windows only"},
     {"match": "exact", "name": "telemetry/ping", "decision": "deny", "reason": "the host's IPC heartbeat ping, sent to the local main window's page only; a remote browser has no Pong to answer it"},
+    {"match": "exact", "name": "webview/notice", "decision": "deny", "reason": "the host tells the local main window that its webview is unresponsive or keeps crashing; a remote browser has no webview to reload"},
     {"match": "exact", "name": "telemetry/level", "decision": "allow", "reason": "the effective telemetry consent level after a change, the same state TelemetryBinding.Level reads; carries no ids"},
     {"match": "exact", "name": "themes/changed", "decision": "allow", "reason": "refreshes declarative themes after an owner's active families change; carries only the owner ID"},
     {"match": "exact", "name": "plugin/rail_changed", "decision": "allow", "reason": "the order of the window's rail changed; carries nothing, the window reads the order again"},

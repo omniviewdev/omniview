@@ -386,8 +386,7 @@ func main() {
 	}
 	// Wails logs every error a bound method returns at Error level. A declined confirmation and a cancelled call are the person's
 	// answers, so they are logged below it; everything else goes to Wails' own logger as before.
-	webviewProcessFailures := &wailslog.ProcessFailedSink{}
-	options.Logger = slog.New(wailslog.New(application.DefaultLogger(options.LogLevel).Handler(), wailslog.WithProcessFailed(webviewProcessFailures)))
+	options.Logger = slog.New(wailslog.New(application.DefaultLogger(options.LogLevel).Handler()))
 	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
 	options.Assets.Middleware = func(next http.Handler) http.Handler {
 		defaultAssets = next
@@ -1348,7 +1347,7 @@ func main() {
 		webviewHealth := telemetrySvc.StartWebviewHealth(telemetry.NewWailsWebviewNotifier(mainWindow))
 		webviewHealth.WatchWindow(mainWindow)
 		app.Window.OnCreate(webviewHealth.WatchWindow)
-		webviewProcessFailures.Set(webviewHealth.ProcessFailed)
+		wailslog.OnProcessFailed(webviewHealth.ProcessFailed)
 		var onUnresponsive func()
 		if runtime.GOOS == "linux" {
 			onUnresponsive = webviewHealth.Unresponsive
