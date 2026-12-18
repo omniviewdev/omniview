@@ -30,6 +30,7 @@ messages; never uploaded).
 | `app.startup` | head | host | `omniview.startup.kind` | - | core | never |
 | `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase` | - | core | never |
 | `binding.call` | always_keep_errors | frontend | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `omniview.sampling.reason`, `omniview.trace.propagation` | - | core | never |
+| `binding.handle` | always_keep_errors | host | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type` | - | core | never |
 | `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |

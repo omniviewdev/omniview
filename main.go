@@ -20,6 +20,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/updater"
+	"go.opentelemetry.io/otel"
 
 	"github.com/omniviewdev/omniview/backend/diagnostics"
 	"github.com/omniviewdev/omniview/backend/extensiondiagnostics"
@@ -78,6 +79,8 @@ import (
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/internal/telemetry/bindingtrace"
+	telemetryhub "github.com/omniviewdev/omniview/internal/telemetry/hub"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
@@ -423,6 +426,14 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
+	// Outermost, so binding.handle covers the whole dispatch of a traced binding call (plan 04
+	// §2.2). The hub exists only once the telemetry service has started, below; until then, and
+	// whenever the level is off, the middleware passes every request through unread.
+	var bindingTraceHub atomic.Pointer[telemetryhub.Hub]
+	options.Assets.Middleware = application.ChainMiddleware(bindingtrace.Middleware(bindingtrace.Options{
+		Level:  bindingtrace.HubLevel(bindingTraceHub.Load),
+		Tracer: otel.Tracer(bindingtrace.TracerName),
+	}), options.Assets.Middleware)
 	if profile.Descriptor.Kind != "development" {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID: "com.omniview." + profile.Descriptor.Channel,
@@ -640,6 +651,7 @@ func main() {
 	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
 		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
 	}
+	bindingTraceHub.Store(telemetrySvc.Hub())
 	// Time this launch's startup phases from OS process creation. The page does not report ui_interactive yet, so the join
 	// waits only for the phases the host sees (plans/06 section 2.3). A nil join does nothing.
 	startupJoin := telemetrySvc.StartStartup(startup.RuntimeReady, startup.WindowShown, startup.PluginsReady)
