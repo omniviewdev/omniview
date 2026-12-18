@@ -150,7 +150,7 @@ func TestPreviewAdmitsTheExactTargetWithoutStartingARun(t *testing.T) {
 			require.Zero(t, r.hub.Runs().Count())
 			require.Len(t, spans.Ended(), 1)
 			span := requireActionSpan(t, spans, "resource.action.preview", "")
-			require.Equal(t, "success", diagnosticAttribute(span, "outcome"))
+			require.Equal(t, "success", diagnosticAttribute(span, "omniview.outcome"))
 			require.Len(t, span.Attributes(), 1, "the outcome alone, not the target, inputs, or preview")
 			require.Empty(t, span.Events())
 		})

@@ -91,8 +91,8 @@ func TestRegistryFailureSpansAndLogsAreClassifiedAndRedacted(t *testing.T) {
 		t.Fatal("registry.http must be a child of the method span")
 	}
 	methodAttrs := registryAttrs(methodSpan.Attributes)
-	if methodAttrs["plugin_id"] != "kubernetes" || methodAttrs["outcome"] != "failure" ||
-		methodAttrs["error_class"] == "" {
+	if methodAttrs["plugin_id"] != "kubernetes" || methodAttrs["omniview.outcome"] != "error" ||
+		methodAttrs["error.type"] == "" {
 		t.Fatalf("unexpected method span attributes: %v", methodAttrs)
 	}
 

@@ -69,8 +69,8 @@ func TestActionDiagnosticDoesNotExportInputOrProviderError(t *testing.T) {
 	root := requireActionSpan(t, recorder, "resource.Action", "")
 	dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
 	require.Equal(t, root.SpanContext(), dispatch.Parent())
-	require.Equal(t, "FORBIDDEN", dispatch.Status().Description)
-	require.Equal(t, "failure", diagnosticAttribute(dispatch, "outcome"))
+	require.Equal(t, "forbidden", dispatch.Status().Description)
+	require.Equal(t, "error", diagnosticAttribute(dispatch, "omniview.outcome"))
 	require.Equal(t, request.Action, diagnosticAttribute(root, "action"))
 	require.Contains(t, root.Attributes(), telemetryutil.ConnectionID(request.Route.Connection))
 	for _, span := range recorder.Ended() {
@@ -148,7 +148,7 @@ func TestActionStagesCloseWhenConfirmationIsCanceled(t *testing.T) {
 		require.Equal(t, root.SpanContext(), stage.Parent(), stage.Name())
 	}
 	require.Equal(t, "cancelled", diagnosticAttribute(wait, "outcome"))
-	require.Equal(t, "success", diagnosticAttribute(terminal, "outcome"))
+	require.Equal(t, "success", diagnosticAttribute(terminal, "omniview.outcome"))
 	require.False(t, policy.EndTime().After(wait.StartTime()))
 	require.False(t, resolve.EndTime().After(wait.StartTime()))
 	require.False(t, begin.EndTime().After(wait.StartTime()))
@@ -193,7 +193,7 @@ func TestStreamActionSpanCoversProducerLifetime(t *testing.T) {
 	require.NoError(t, receiveConsentTest(t, opened))
 
 	first := requireActionSpan(t, recorder, "resource.action.first_event", "")
-	require.Equal(t, "success", diagnosticAttribute(first, "outcome"))
+	require.Equal(t, "success", diagnosticAttribute(first, "omniview.outcome"))
 	require.False(t, first.StartTime().After(started))
 	require.False(t, first.EndTime().Before(released))
 	for _, span := range recorder.Ended() {
@@ -213,7 +213,7 @@ func TestStreamActionSpanCoversProducerLifetime(t *testing.T) {
 	dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
 	require.Equal(t, producer.SpanContext(), first.Parent())
 	require.Equal(t, producer.SpanContext(), dispatch.Parent())
-	require.Equal(t, "canceled", diagnosticAttribute(dispatch, "outcome"))
+	require.Equal(t, "canceled", diagnosticAttribute(dispatch, "omniview.outcome"))
 	require.False(t, dispatch.StartTime().After(started))
 	require.False(t, dispatch.EndTime().Before(first.EndTime()))
 }
@@ -250,7 +250,7 @@ func TestStreamActionSpanWaitsForTerminalObservation(t *testing.T) {
 		t.Fatal("terminal event was not observed")
 	}
 	terminal := requireActionSpan(t, recorder, "resource.action.record", "terminal")
-	require.Equal(t, "success", diagnosticAttribute(terminal, "outcome"))
+	require.Equal(t, "success", diagnosticAttribute(terminal, "omniview.outcome"))
 	for _, span := range recorder.Ended() {
 		require.NotEqual(t, "resource.StreamAction", span.Name())
 	}
@@ -294,7 +294,7 @@ func TestStreamActionSpanEndsAfterAdmissionFailure(t *testing.T) {
 			}
 			require.Error(t, receiveConsentTest(t, opened))
 			first := requireActionSpan(t, recorder, "resource.action.first_event", "")
-			require.Equal(t, outcome, diagnosticAttribute(first, "outcome"))
+			require.Equal(t, map[string]string{"canceled": "canceled", "failure": "error"}[outcome], diagnosticAttribute(first, "omniview.outcome"))
 			requireActionSpan(t, recorder, "resource.action.record", "terminal")
 			unblock()
 			require.Eventually(t, func() bool {
@@ -307,7 +307,7 @@ func TestStreamActionSpanEndsAfterAdmissionFailure(t *testing.T) {
 			}, 2*time.Second, time.Millisecond)
 
 			dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
-			require.Equal(t, outcome, diagnosticAttribute(dispatch, "outcome"))
+			require.Equal(t, map[string]string{"canceled": "canceled", "failure": "error"}[outcome], diagnosticAttribute(dispatch, "omniview.outcome"))
 			for _, span := range recorder.Ended() {
 				require.NotContains(t, fmt.Sprint(span.Attributes(), span.Events(), span.Status()), "private provider error")
 			}
@@ -363,7 +363,7 @@ func TestAgentRecordSpansReportStoreFailureWithoutRepeatingFinish(t *testing.T) 
 		require.NotContains(t, text, agentTestSession)
 	}
 	terminal := requireActionSpan(t, spans, "resource.action.record", "terminal")
-	require.Equal(t, "failure", diagnosticAttribute(terminal, "outcome"))
+	require.Equal(t, "error", diagnosticAttribute(terminal, "omniview.outcome"))
 }
 
 func requireActionSpan(t *testing.T, recorder *tracetest.SpanRecorder, name, phase string) sdktrace.ReadOnlySpan {

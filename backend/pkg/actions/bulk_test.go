@@ -367,7 +367,7 @@ func TestBulkRechecksEachTargetsAuthority(t *testing.T) {
 		case "resource.Action.BulkChild":
 			childSpans = append(childSpans, span)
 		case "resource.action.policy":
-			if diagnosticAttribute(span, "error_class") == "FORBIDDEN" {
+			if diagnosticAttribute(span, "error.type") == "forbidden" {
 				deniedPolicyParent = span.Parent().SpanID().String()
 			}
 		}
