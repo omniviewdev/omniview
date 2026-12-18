@@ -197,6 +197,56 @@ func TestJoinFinishesOnTheExpectedPhases(t *testing.T) {
 	}
 }
 
+func TestDoneClosesWhenTheJoinFinishes(t *testing.T) {
+	isDone := func(j *Join) bool {
+		select {
+		case <-j.Done():
+			return true
+		default:
+			return false
+		}
+	}
+	var none *Join
+	if !isDone(none) {
+		t.Fatal("a nil join's Done is open")
+	}
+	origin := time.Unix(1000, 0)
+	h := newHarness(t, Options{Origin: origin, Deadline: time.Hour, Expect: []Phase{RuntimeReady, WindowShown}})
+	h.join.Observe(RuntimeReady, origin)
+	if isDone(h.join) {
+		t.Fatal("Done closed with a phase still expected")
+	}
+	h.join.Observe(WindowShown, origin.Add(time.Second))
+	if !isDone(h.join) {
+		t.Fatal("Done open after every expected phase arrived")
+	}
+	// Done closes after the startup trace has ended.
+	if n := len(h.spans.GetSpans()); n != 3 {
+		t.Fatalf("Done closed with %d of the 3 startup spans ended", n)
+	}
+	h.join.Close()   // closing a finished join closes nothing twice
+	h.join.Discard() // nor does discarding it
+
+	// Startup did not finish when the join is closed at shutdown.
+	closed := newHarness(t, Options{Origin: origin, Deadline: 10 * time.Millisecond})
+	closed.join.Close()
+	time.Sleep(40 * time.Millisecond)
+	if isDone(closed.join) {
+		t.Fatal("Done closed by Close")
+	}
+	discarded := newHarness(t, Options{Origin: origin, Deadline: time.Hour})
+	discarded.join.Discard()
+	if !isDone(discarded.join) {
+		t.Fatal("Done open after Discard")
+	}
+	expired := newHarness(t, Options{Origin: origin, Deadline: 10 * time.Millisecond})
+	select {
+	case <-expired.join.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("Done open after the deadline")
+	}
+}
+
 func TestKind(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "telemetry")
 	steps := []struct{ version, want string }{

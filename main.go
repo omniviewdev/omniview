@@ -79,6 +79,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
+	"github.com/omniviewdev/omniview/internal/telemetry/stall"
 	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
 	"github.com/omniviewdev/omniview/internal/version"
@@ -643,6 +644,17 @@ func main() {
 	// Time this launch's startup phases from OS process creation. The page does not report ui_interactive yet, so the join
 	// waits only for the phases the host sees (plans/06 section 2.3). A nil join does nothing.
 	startupJoin := telemetrySvc.StartStartup(startup.RuntimeReady, startup.WindowShown, startup.PluginsReady)
+	// Stall detection runs while the level is local or above and a window is on screen: none is until the main window is
+	// first shown, except in the server build, which has no native window. The flight recorder is armed once startup has
+	// finished (not when the join is closed at shutdown), so it records none of the launch's own work; the plan arms it at
+	// ui_interactive, which the page does not report yet (plans/06 section 2.4). A nil monitor does nothing.
+	stalls := telemetrySvc.StartStalls(serverMode)
+	go func() {
+		<-startupJoin.Done()
+		if armErr := stalls.Arm(); armErr != nil && !errors.Is(armErr, stall.ErrFlightOff) {
+			fmt.Fprintf(os.Stderr, "telemetry: %v\n", armErr)
+		}
+	}()
 	// The diagnostics endpoint serves the hub's status and local store (plan 02 §2.9).
 	diagnosticsHTTP.SetTelemetry(appdiagnostics.HubSource(telemetrySvc.Hub))
 	zapLogger := telemetrySvc.ZapLogger()
@@ -1257,6 +1269,16 @@ func main() {
 	mainWindow := window.NewWebviewWindow(app, mainWindowOptions)
 	perf.Mark("host.window.new.return")
 	app.OnShutdown(startupJoin.Close)
+	app.OnShutdown(stalls.Close)
+	// A stall across a system sleep is the sleep, not the host (plans/06 section 2.4).
+	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })
+	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { stalls.SystemWake() })
+	// The detectors pause while no window is on screen, from the main window's first show on.
+	visibility := newWindowVisibility(app.Window.GetAll, stalls.SetVisible)
+	if !serverMode {
+		visibility.watch(mainWindow)
+		app.Window.OnCreate(visibility.watch)
+	}
 	if perf != nil {
 		startWKPerfStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
@@ -1311,6 +1333,11 @@ func main() {
 		MainWindowShown: func(at time.Time) {
 			hostperf.MarkAt(hostperf.WindowShown, at)
 			startupJoin.Observe(startup.WindowShown, at)
+			// The main thread is watched from its window's first show to the user, and the detectors run while a window is
+			// on screen.
+			stalls.WatchMainThread(application.InvokeAsync)
+			stalls.SetVisible(true)
+			go visibility.run(app.Context())
 		},
 	})
 	audit.verifyAuditPolicy(windowService)
