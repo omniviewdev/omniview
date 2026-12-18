@@ -26,12 +26,34 @@ const RULES: readonly Rule[] = [
   // Long opaque strings: keys, hashes, base64 blobs.
   [/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '<token>'],
   // Quoted strings, of any length within the bounded input: a backend's errors quote resource names (`widgets "web-7d9" not
-  // found`); contract principle 4.
+  // found`); contract principle 4. A value that opens on an unescaped quote runs to its closing unescaped quote, so one
+  // that holds escaped quotes (`"a \"b\" c"`, a JSON-encoded message) goes whole; then any quote pair left, as before.
+  [/(?<!\\)"(?:\\.|[^"\\\n])+"/g, '"<str>"'],
   [/"[^"\n]+"/g, '"<str>"'],
+  [/(?<!\\)'(?:\\.|[^'\\\n])+'/g, '\'<str>\''],
   [/'[^'\n]+'/g, '\'<str>\''],
   [/\b\d{6,}\b/g, '<n>'],
 ];
 
+
+/** Where `s` ends inside a double-quoted value (backslash escapes honoured), the index of its opening quote; else -1. */
+function openDoubleQuote(s: string): number {
+  let open = -1;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (open >= 0) {
+      if (c === '\\') {
+        i++;
+      } else if (c === '"') {
+        open = -1;
+      }
+    } else if (c === '"' && s[i - 1] !== '\\') {
+      open = i;
+    }
+  }
+
+  return open;
+}
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
 
@@ -43,6 +65,13 @@ export function scrubMessage(text: unknown, max = MAX_MESSAGE): string {
   const cut = text.length > 4 * max;
   let s = cut ? text.slice(0, 4 * max) : text;
   s = s.replace(CONTROL, ' ');
+  // The cut may have removed the closing quote of a value holding escaped quotes, which the rules would then split at an
+  // escaped one: redact from its opening quote to the end first.
+  const open = cut ? openDoubleQuote(s) : -1;
+  if (open >= 0) {
+    s = s.slice(0, open);
+  }
+
   for (const [re, to] of RULES) {
     s = s.replace(re, to);
   }
@@ -54,6 +83,10 @@ export function scrubMessage(text: unknown, max = MAX_MESSAGE): string {
         s = s.slice(0, s.lastIndexOf(q)) + q + '<str>';
       }
     }
+  }
+
+  if (open >= 0) {
+    s += '"<str>';
   }
 
   s = s.replace(/\s+/g, ' ').trim();

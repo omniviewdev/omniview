@@ -163,13 +163,11 @@ export function createErrorReporter(opts: ErrorReporterOptions): ErrorReporter {
 
         opts.recorder.count(METRIC.UI_ERROR_COUNT, 1, countAttrs);
 
+        // The fingerprint groups one bug across plugins and sources; dedupe is per plugin and source, so one plugin's
+        // error in a shared component cannot hide another plugin's (or another source's) report of it.
         const now = opts.clock.now();
-        const prev = lastSeen.get(fingerprint);
-        lastSeen.set(fingerprint, now);
-        if (lastSeen.size > 256) {
-          lastSeen.delete(lastSeen.keys().next().value!);
-        }
-
+        const dedupeKey = `${fingerprint}\u0000${pluginId ?? ''}\u0000${source}`;
+        const prev = lastSeen.get(dedupeKey);
         if (prev !== undefined && now - prev < dedupeMs) {
           st.deduped++;
           return undefined;
@@ -183,7 +181,7 @@ export function createErrorReporter(opts: ErrorReporterOptions): ErrorReporter {
         if (++inWindow > maxPerMinute) {
           st.rateLimited++;
           opts.recorder.count(METRIC.TELEMETRY_DROPPED, 1, { [ATTR.TELEMETRY_REASON]: 'error_rate_limited' });
-          return undefined;
+          return undefined; // not marked seen: no event went out, so a repeat once the window resets still reports
         }
 
         const report: ErrorReport = {
@@ -208,6 +206,12 @@ export function createErrorReporter(opts: ErrorReporterOptions): ErrorReporter {
           active ? { traceId: active.traceId, spanId: active.spanId } : undefined,
         );
         st.reported++;
+        lastSeen.delete(dedupeKey); // re-inserted last: the oldest report is the one evicted
+        lastSeen.set(dedupeKey, now);
+        if (lastSeen.size > 256) {
+          lastSeen.delete(lastSeen.keys().next().value!);
+        }
+
         try {
           opts.onReport?.(report);
         } catch {

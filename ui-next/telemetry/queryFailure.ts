@@ -16,6 +16,7 @@ const HOST_PREFIXES: Readonly<Record<string, QueryCategory>> = {
   metrics: 'metric',
   logs: 'logs',
   exec: 'exec',
+  executions: 'exec', // useNativeExec: ['executions', pluginID, resourceKey, 'actions']
   networker: 'networker',
   resource: 'resource',
   'resource-v2': 'resource',

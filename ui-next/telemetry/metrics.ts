@@ -39,7 +39,11 @@ export function bucketIndex(bounds: readonly number[], value: number): number {
   return lo;
 }
 
-/** Canonical attribute-set key (order independent). */
+/**
+ * Canonical attribute-set key (order independent, unambiguous). Keys and string values are JSON-quoted, so no value can
+ * spell a delimiter (a plugin's declared enum string may hold any character); other values carry their type, so `1` and
+ * `'1'` stay apart.
+ */
 export function attrsKey(attrs: Attrs): string {
   const keys = Object.keys(attrs);
   if (keys.length === 0) {
@@ -52,7 +56,8 @@ export function attrsKey(attrs: Attrs): string {
 
   let k = '';
   for (const key of keys) {
-    k += key + '=' + String(attrs[key]) + '\u0000';
+    const v = attrs[key];
+    k += JSON.stringify(key) + ':' + (typeof v === 'string' ? JSON.stringify(v) : typeof v + ':' + String(v)) + ',';
   }
 
   return k;

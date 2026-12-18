@@ -166,7 +166,11 @@ export function createRequestScopeTransport(onMiss?: (call: BindingCall) => void
           hits++;
         } else {
           misses++;
-          onMiss?.(call);
+          try {
+            onMiss?.(call);
+          } catch {
+            /* an observer must not replace the binding's own result or exception */
+          }
         }
       }
     },

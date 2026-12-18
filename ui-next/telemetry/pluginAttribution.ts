@@ -8,9 +8,10 @@
 //  - rate-limits per plugin (token bucket, host-capped whatever the manifest asks);
 //  - parents plugin spans on the active context, so a plugin's work joins the interaction that caused it.
 //
-// It also closes the research finding that any plugin can call the runtime's `setFrontendSpanRecorder(null)` (silencing
-// the host) or install its own (observing every host span): the recorder slot becomes sealable, and the plugin-facing
-// runtime export of the setter is a stub that only counts the attempt.
+// It also models the fix for the research finding that any plugin can call the runtime's `setFrontendSpanRecorder(null)`
+// (silencing the host) or install its own (observing every host span): a sealable recorder slot, and a plugin-facing
+// runtime export whose setter is a stub that only counts the attempt. Pending integration: the runtime's setter still
+// assigns its recorder directly and window boot installs neither (plan 04 §2.7), so that protection is not active yet.
 
 import type { Attrs, AttrValue, Clock, Recorder } from './types';
 import { ATTR, isPluginId, METRIC } from './registry';
@@ -52,6 +53,11 @@ export type PluginHost = {
   readonly contexts: ContextManager;
   readonly ids: IdGenerator;
   readonly enabled: () => boolean;
+  /**
+   * Bumped each time collection switches off. A span records only if it is unchanged at `end()`, so a span begun before
+   * an off → on switch does not record under the new enabled period (bindingTracer's fence).
+   */
+  readonly epoch?: () => number;
   /** Registers a plugin histogram's bounds with the aggregator (exported name → def). */
   readonly defineMetric: (name: string, def: MetricDef) => void;
   /** Host cap on any plugin's rate, whatever its manifest says. */
@@ -125,6 +131,12 @@ function checkAttrs(declared: Declared | undefined, attrs: Attrs | undefined): R
 
   return out;
 }
+
+const INERT_SPAN: SpanHandle = Object.freeze({
+  end() {
+    /* begun while collection was off */
+  },
+});
 
 export type PluginStats = { accepted: number; rejected: Partial<Record<RejectReason, number>> };
 
@@ -219,8 +231,13 @@ export function createPluginTelemetryFactory(host: PluginHost) {
     const api: PluginTelemetry = {
       pluginId,
       startSpan(name, attrs) {
+        if (!host.enabled()) {
+          return INERT_SPAN; // begun while off: nothing captured, nothing recorded whenever it ends
+        }
+
         const start = host.clock.now();
         const parent = host.contexts.active()?.ctx; // captured now: the span's parent is what was active when it began
+        const epoch = host.epoch?.();
         let ended = false;
         return {
           end(failed, more) {
@@ -229,6 +246,10 @@ export function createPluginTelemetryFactory(host: PluginHost) {
             }
 
             ended = true;
+            if (host.epoch?.() !== epoch) {
+              return; // collection switched off since the span began (and maybe on again): not this period's span
+            }
+
             recordSpan(name, { ...attrs, ...more }, start, host.clock.now(), failed ?? false, parent);
           },
         };
@@ -271,7 +292,8 @@ export type RuntimeSpanRecorder = (name: string, attrs: Record<string, unknown>,
 
 /**
  * Model of the proposed runtime change: `setFrontendSpanRecorder` writes a slot that the host seals once it has installed
- * its adapter. After `seal()`, every set is refused and reported. (The real change lives in frontendSpans.ts; see INTEGRATION.md.)
+ * its adapter. After `seal()`, every set is refused and reported. Not yet in the runtime: its frontendSpans.ts setter
+ * still assigns directly (plan 04 §2.7, `sealFrontendSpanRecorder`).
  */
 export function createSealedRecorderSlot(onViolation: (attempt: 'replace' | 'clear') => void) {
   let current: RuntimeSpanRecorder | null = null;
@@ -321,7 +343,7 @@ const ERROR_CLASS_MAP: Readonly<Record<string, string>> = {
 };
 
 /**
- * Adapter installed into the (sealed) runtime slot: turns the runtime hooks' 17 `frontend.*` spans into hub records.
+ * Adapter for the runtime's recorder slot (sealable once the runtime has the change above): turns the runtime hooks' 17 `frontend.*` spans into hub records.
  * `plugin_id` in those spans is passed by the caller (self-asserted); the host's `currentPlugin()` (the plugin whose
  * surface/placement is executing, from the loader) wins, and a disagreement is counted.
  */

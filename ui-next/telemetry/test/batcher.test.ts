@@ -185,6 +185,92 @@ test('synchronous ingest throw is contained: one failure, not also a success, an
   assert.equal(n, 2);
 });
 
+test('after a failed batch, a size-triggered flush waits for the backed-off interval too', async () => {
+  let n = 0;
+  const { b, time } = setup({ flushAtCount: 3 }, async () => {
+    n++;
+    return Promise.reject(new Error('host busy'));
+  });
+  b.push(ev(0));
+  await b.flush('manual');
+  assert.equal(n, 1);
+  for (let i = 1; i <= 5; i++) {
+    b.push(ev(i));
+  }
+
+  time.advance(0);
+  await tick();
+  assert.equal(n, 1, 'no zero-delay flush at a host that just failed');
+  time.advance(9999);
+  await tick();
+  assert.equal(n, 1);
+  time.advance(1);
+  await tick();
+  assert.equal(n, 2, 'sent at the backed-off interval');
+});
+
+test('a size flush armed while the batch was in flight waits for the backoff once that batch fails', async () => {
+  let n = 0;
+  let fail!: () => void;
+  const { b, time } = setup({ flushAtCount: 3 }, async () => {
+    n++;
+    return new Promise<void>((_, reject) => (fail = () => {
+      reject(new Error('host busy'));
+    }));
+  });
+  b.push(ev(0));
+  const first = b.flush('manual');
+  for (let i = 1; i <= 3; i++) {
+    b.push(ev(i)); // reaches flushAtCount in flight: a zero-delay flush is armed
+  }
+
+  fail();
+  await first;
+  time.advance(0);
+  await tick();
+  assert.equal(n, 1, 'the zero-delay flush was re-armed at the backed-off interval');
+  time.advance(10_000);
+  await tick();
+  assert.equal(n, 2);
+});
+
+test('an aggregate flush that fell due in flight is kept after that batch fails, with an empty queue', async () => {
+  const payloads: string[] = [];
+  let fail: (() => void) | undefined;
+  let dirty = false;
+  const holder: { b?: Batcher } = {};
+  const { b, time } = setup({
+    beforeFlush: () => {
+      if (dirty) {
+        dirty = false;
+        holder.b!.push(ev(99));
+      }
+    },
+  }, async (p) => {
+    payloads.push(p);
+    if (payloads.length === 1) {
+      return new Promise<void>((_, reject) => (fail = () => {
+        reject(new Error('host busy'));
+      }));
+    }
+  });
+  holder.b = b;
+  b.push(ev(0));
+  const first = b.flush('manual');
+  dirty = true; // an aggregate observed while the batch is in flight
+  b.markDirty();
+  time.advance(5000); // its interval falls due in flight
+  await tick();
+  assert.equal(payloads.length, 1);
+  fail!();
+  await first;
+  assert.equal(b.length, 0);
+  time.advance(10_000);
+  await tick();
+  assert.equal(payloads.length, 2, 'the aggregate still reaches a flush, at the backed-off interval');
+  assert.deepEqual((JSON.parse(payloads[1]) as Envelope).records.map((r) => r.attrs.i), [99]);
+});
+
 test('sizes are UTF-8 bytes: multibyte records count for what the host measures', async () => {
   const { b, payloads, time } = setup({ maxBatchBytes: 4096, flushAtCount: 1e9, flushAtBytes: 1e9 });
   const rec = ev(0, 'é€😀'.repeat(100));

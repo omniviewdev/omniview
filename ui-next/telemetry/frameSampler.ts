@@ -135,6 +135,9 @@ export class FrameSampler {
     this.#offTimer = undefined;
     this.#offPhase = false; // the cancelled timer would have cleared it: a restart must be able to sample
     this.#halt();
+    // Not drained by now (a final figure is drained before stopping): it belongs to the period that just ended.
+    this.#flushTicks = 0;
+    this.#flushSelf = 0;
   }
 
   /** Input or DOM change: (re)arms sampling. Hot path (pointermove): one clock read and a compare. */
@@ -264,12 +267,14 @@ export class FrameSampler {
 
   #onLoaf(entries: readonly PerfEntryLike[]): void {
     const { env, recorder } = this.#o;
-    if (!env.visible()) {
+    // The rAF path's rule: a visible, focused, active window. The observer stays connected while rAF sleeps, so it is
+    // applied here too; activity is judged at the frame's start (an input inside the frame counts for it).
+    if (!env.visible() || !env.focused()) {
       return;
     }
 
     for (const e of entries) {
-      if (e.duration <= LONG_FRAME_MS) {
+      if (e.duration <= LONG_FRAME_MS || e.startTime - this.#lastActivity >= this.#o.idleMs) {
         continue;
       }
 
