@@ -624,6 +624,8 @@ func main() {
 		logDir,
 	)
 	telemetrySvc.SetDiagnostics(applicationDiagnostics)
+	// The hub keeps the local store and the upload selection under <state>/telemetry (plan 02).
+	telemetrySvc.SetHubDir(stateDir.RootDir().ResolvePath("telemetry"))
 	telemetrySvc.PublishLevel(func(name string, data any) { app.Event.Emit(name, data) })
 	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
 		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)

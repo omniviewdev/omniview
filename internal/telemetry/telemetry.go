@@ -72,6 +72,7 @@ type Service struct {
 	diagnostics           *diagnostics.Service
 	mu                    sync.RWMutex
 	level                 levelPublisher
+	hubs                  hubState // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
 }
 
 // New creates a telemetry Service. Call Init to start it.
@@ -97,6 +98,7 @@ func New(cfg Config, version, commit, date string, isDev bool, logDir string) *S
 		switchableLogExp:    nil,
 		mu:                  sync.RWMutex{},
 		level:               levelPublisher{}, //nolint:exhaustruct // The other fields start at their zero values.
+		hubs:                hubState{},       //nolint:exhaustruct // Set by SetHubDir and Init.
 	}
 }
 
@@ -132,10 +134,16 @@ func (s *Service) Init(ctx context.Context) error {
 	// Always create providers — they delegate to switchable exporters which
 	// start as noop and get swapped to real exporters via ApplyConfig.
 	s.tracerProvider = NewTracerProvider(s.resource, s.switchableTraceExp)
+	if s.hubs.dir != "" {
+		// Without the hub the host still traces through its own provider, as before.
+		if hubErr := s.startHub(ctx); hubErr != nil {
+			fmt.Fprintf(os.Stderr, "telemetry hub did not start, continuing without the local store: %v\n", hubErr)
+		}
+	}
 	if s.cfg.Exporting() && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
-		otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.tracerProvider))
+		otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.globalTracerProvider()))
 	} else {
-		otel.SetTracerProvider(s.tracerProvider)
+		otel.SetTracerProvider(s.globalTracerProvider())
 	}
 
 	if s.diagnostics != nil {
@@ -172,6 +180,7 @@ func (s *Service) Init(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.hubs.log.Store(s.zapLogger)
 
 	// Start profiling if enabled at boot.
 	if s.cfg.Exporting() && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
@@ -236,6 +245,10 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 
 	var errs []error
+	// The hub hands its last upload batch to the trace exporter, so it stops first.
+	if err := s.shutdownHub(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	if s.tracerProvider != nil {
 		if err := s.tracerProvider.Shutdown(ctx); err != nil {
 			errs = append(errs, err)
@@ -273,12 +286,16 @@ func (s *Service) TracerProvider() *sdktrace.TracerProvider { return s.tracerPro
 // Independent providers keep their own recording policy.
 func (s *Service) TraceExportFilter() func(trace.TracerProvider) bool {
 	s.mu.RLock()
-	provider, exporter := s.tracerProvider, s.switchableTraceExp
+	provider, exporter, h := s.tracerProvider, s.switchableTraceExp, s.hubs.hub
 	s.mu.RUnlock()
 	if provider == nil {
 		return nil
 	}
 	return func(candidate trace.TracerProvider) bool {
+		if h != nil && candidate == h.TracerProvider() {
+			// The hub records every span for the local store from level local up.
+			return h.Level() != privacy.LevelOff
+		}
 		if candidate != provider {
 			return true
 		}
@@ -354,8 +371,9 @@ func (s *Service) SetLogShipLevel(level string) {
 // telemetry settings via the UI. The context is used for exporter creation.
 // A change of the effective level is then published (see PublishLevel).
 func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
-	// Deferred first, so it runs after the unlock.
+	// Deferred first, so they run after the unlock.
 	defer s.publishLevelChange()
+	defer s.syncHubLevel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !IsValidClientID(cfg.ClientID) {
@@ -595,9 +613,9 @@ func (s *Service) applyProfiling(cfg Config, newProfiler *pyroscope.Profiler) {
 	// Update tracer provider wrapper when profiling changes.
 	if (cfg.Profiling != s.cfg.Profiling || cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint) && s.tracerProvider != nil {
 		if cfg.Profiling && cfg.PyroscopeEndpoint != "" {
-			otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.tracerProvider))
+			otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.globalTracerProvider()))
 		} else {
-			otel.SetTracerProvider(s.tracerProvider)
+			otel.SetTracerProvider(s.globalTracerProvider())
 		}
 	}
 
