@@ -204,7 +204,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, apperror.PluginNotFound(id)
 	}
 
-	metadata, err := pm.installedMetadata(id)
+	metadata, err := pm.installedMetadataForLoad(id)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return plugintypes.PluginInfo{}, apperror.New(apperror.TypePluginLoadFailed, http.StatusNotFound,

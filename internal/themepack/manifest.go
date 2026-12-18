@@ -1,9 +1,13 @@
 package themepack
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
-	"io"
 	"os"
+	"slices"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
@@ -29,28 +33,94 @@ func LoadPluginMetadata(location string) (config.PluginMeta, error) {
 	return ReadMetadata(root)
 }
 
-// ReadMetadata loads the SDK manifest without reopening a held bundle root.
+// ReadMetadata loads the SDK manifest without reopening a held bundle root. An
+// invalid telemetry block is dropped, as DecodeManifest says.
 func ReadMetadata(root *os.Root) (config.PluginMeta, error) {
+	manifest, err := ReadMetadataReporting(root)
+	return manifest.Meta, err
+}
+
+// ReadMetadataReporting is ReadMetadata that also says why a dropped telemetry
+// block was invalid, for a caller that counts the rejection once per plugin load.
+func ReadMetadataReporting(root *os.Root) (Manifest, error) {
 	info, err := root.Lstat(manifestName)
 	if err != nil {
-		return config.PluginMeta{}, err
+		return Manifest{}, err
 	}
 	return readStatedMetadata(root, info)
 }
 
-func readStatedMetadata(root *os.Root, info os.FileInfo) (config.PluginMeta, error) {
-	var meta config.PluginMeta
-	file, err := openStatedFile(root, manifestName, info, maxManifestSize)
+func readStatedMetadata(root *os.Root, info os.FileInfo) (Manifest, error) {
+	raw, err := readStatedFile(root, manifestName, info, maxManifestSize)
 	if err != nil {
-		return meta, err
+		return Manifest{}, err
 	}
-	defer file.Close()
-	reader := &io.LimitedReader{R: file, N: maxManifestSize + 1}
-	if err = meta.Load(reader); err != nil {
-		return config.PluginMeta{}, fmt.Errorf("%s: %w", manifestName, err)
+	manifest, err := DecodeManifest(raw)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("%s: %w", manifestName, err)
 	}
-	if reader.N == 0 {
-		return config.PluginMeta{}, fmt.Errorf("%s exceeds %d bytes", manifestName, maxManifestSize)
+	return manifest, nil
+}
+
+// Manifest is a decoded plugin.yaml.
+type Manifest struct {
+	Meta config.PluginMeta
+	// DroppedTelemetry says why the manifest's telemetry block was invalid and
+	// dropped; it is nil when nothing was dropped.
+	DroppedTelemetry error
+}
+
+// DecodeManifest decodes and validates one plugin.yaml. A manifest whose
+// telemetry block alone is invalid (config.ErrInvalidTelemetry) still loads:
+// the block is dropped, and DroppedTelemetry says why, so the host can count
+// the rejection (plans/03 sections 2.12 and 2.13). The plugin's pages then
+// record no telemetry of their own, as for a plugin that declares none. Any
+// other manifest error fails the decode, as before.
+func DecodeManifest(raw []byte) (Manifest, error) {
+	var meta config.PluginMeta
+	err := meta.Load(bytes.NewReader(raw))
+	if err == nil {
+		return Manifest{Meta: meta, DroppedTelemetry: nil}, nil
 	}
-	return meta, nil
+	if !errors.Is(err, config.ErrInvalidTelemetry) {
+		return Manifest{}, err
+	}
+	stripped, ok := withoutTelemetry(raw)
+	if !ok {
+		return Manifest{}, err
+	}
+	var retry config.PluginMeta
+	if retryErr := retry.Load(bytes.NewReader(stripped)); retryErr != nil {
+		return Manifest{}, retryErr
+	}
+	return Manifest{Meta: retry, DroppedTelemetry: err}, nil
+}
+
+// mappingPair is the number of nodes of one key and its value in a YAML mapping.
+const mappingPair = 2
+
+// withoutTelemetry re-encodes a single-document manifest without its top-level
+// telemetry key. It reports false when there is no such key to remove (a block
+// reached only through a YAML merge stays, and so does its error).
+func withoutTelemetry(raw []byte) ([]byte, bool) {
+	var document yaml.Node
+	if yaml.Unmarshal(raw, &document) != nil || len(document.Content) != 1 ||
+		document.Content[0].Kind != yaml.MappingNode {
+		return nil, false
+	}
+	mapping := document.Content[0]
+	removed := false
+	for i := 0; i+1 < len(mapping.Content); {
+		if mapping.Content[i].Value == "telemetry" {
+			mapping.Content = slices.Delete(mapping.Content, i, i+mappingPair)
+			removed = true
+			continue
+		}
+		i += mappingPair
+	}
+	if !removed {
+		return nil, false
+	}
+	out, err := yaml.Marshal(&document)
+	return out, err == nil
 }

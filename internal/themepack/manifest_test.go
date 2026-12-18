@@ -1,0 +1,95 @@
+package themepack
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+)
+
+const (
+	uiManifest = "id: logs-viewer\nversion: 1.0.0\nname: Logs\ncapabilities: [ui]\n"
+	// The page may record logs.search; the metric's unit is wrong, so the whole block is invalid.
+	invalidTelemetry = "telemetry:\n  ui:\n    spans: [{name: logs.search}]\n" +
+		"    metrics: [{name: logs.render, instrument: histogram, unit: seconds}]\n"
+	validTelemetry = "telemetry:\n  ui:\n    spans: [{name: logs.search, attributes: " +
+		"[{key: plugin.result_bucket, type: enum, values: [\"0\", \"1\", \"2-10\", \"11+\"]}]}]\n" +
+		"    metrics: [{name: logs.render, instrument: histogram, unit: ms}]\n" +
+		"    events: [{name: watch.reset}]\n"
+)
+
+func TestDecodeManifestKeepsValidTelemetry(t *testing.T) {
+	manifest, err := DecodeManifest([]byte(uiManifest + validTelemetry))
+	require.NoError(t, err)
+	require.NoError(t, manifest.DroppedTelemetry)
+	require.NotNil(t, manifest.Meta.Telemetry)
+	require.NotNil(t, manifest.Meta.Telemetry.UI)
+	assert.Equal(t, "logs.search", manifest.Meta.Telemetry.UI.Spans[0].Name)
+	assert.Equal(t, "plugin.result_bucket", manifest.Meta.Telemetry.UI.Spans[0].Attributes[0].Key)
+}
+
+func TestDecodeManifestDropsInvalidTelemetryAndLoads(t *testing.T) {
+	manifest, err := DecodeManifest([]byte(uiManifest + invalidTelemetry))
+	require.NoError(t, err)
+	require.ErrorIs(t, manifest.DroppedTelemetry, config.ErrInvalidTelemetry)
+	assert.Nil(t, manifest.Meta.Telemetry)
+	assert.Equal(t, "logs-viewer", manifest.Meta.ID)
+	assert.Equal(t, []string{"ui"}, manifest.Meta.Capabilities)
+	assert.Equal(t, "1.0.0", manifest.Meta.Version)
+}
+
+func TestDecodeManifestDropsTelemetryAnywhereInTheMapping(t *testing.T) {
+	raw := "id: logs-viewer\n" + invalidTelemetry + "version: 1.0.0\nname: Logs\ncapabilities: [ui]\n"
+	manifest, err := DecodeManifest([]byte(raw))
+	require.NoError(t, err)
+	require.ErrorIs(t, manifest.DroppedTelemetry, config.ErrInvalidTelemetry)
+	assert.Equal(t, "1.0.0", manifest.Meta.Version)
+	assert.Equal(t, []string{"ui"}, manifest.Meta.Capabilities)
+}
+
+func TestDecodeManifestStillFailsOnOtherErrors(t *testing.T) {
+	for name, raw := range map[string]string{
+		// A misspelled key is a decode error, not ErrInvalidTelemetry: the manifest stays invalid.
+		"unknown telemetry field": uiManifest + "telemetry:\n  ui:\n    spanz: [{name: logs.search}]\n",
+		"second document":         uiManifest + "---\nid: shifted\n",
+		// After the telemetry block is dropped, the themes declaration still fails.
+		"error behind telemetry": "id: arctic\ncapabilities: [themes]\n" + invalidTelemetry,
+	} {
+		t.Run(name, func(t *testing.T) {
+			manifest, err := DecodeManifest([]byte(raw))
+			require.Error(t, err)
+			require.NoError(t, manifest.DroppedTelemetry)
+			assert.Empty(t, manifest.Meta.ID)
+		})
+	}
+}
+
+func TestDecodeManifestKeepsTheErrorOfAMergedTelemetryBlock(t *testing.T) {
+	// The block reaches the manifest only through a merge, so no top-level key can be dropped.
+	raw := "base: &base\n  " + "telemetry: {ui: {metrics: [{name: logs.render, instrument: gauge}]}}\n" +
+		"<<: *base\n" + uiManifest
+	manifest, err := DecodeManifest([]byte(raw))
+	require.ErrorIs(t, err, config.ErrInvalidTelemetry)
+	require.NoError(t, manifest.DroppedTelemetry)
+}
+
+func TestReadMetadataReportingDropsInvalidTelemetry(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, manifestName), []byte(uiManifest+invalidTelemetry), 0o600))
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer root.Close()
+
+	manifest, err := ReadMetadataReporting(root)
+	require.NoError(t, err)
+	require.ErrorIs(t, manifest.DroppedTelemetry, config.ErrInvalidTelemetry)
+	assert.Nil(t, manifest.Meta.Telemetry)
+
+	plain, err := ReadMetadata(root)
+	require.NoError(t, err)
+	assert.Equal(t, manifest.Meta, plain)
+}

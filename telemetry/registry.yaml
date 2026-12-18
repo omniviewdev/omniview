@@ -1196,6 +1196,13 @@ metrics:
     buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
     owner: core
     expires: never
+  omniview.plugin.manifest.telemetry_rejected:
+    instrument: counter
+    unit: "{load}"
+    owner: core
+    expires: never
+    attributes: [omniview.plugin.id]
+    note: plugin loads whose manifest telemetry block failed validation (config.ErrInvalidTelemetry); the host drops the block and loads the plugin (plans/03 sections 2.12 and 2.13)
   omniview.plugin.process.cpu_time:
     instrument: counter
     unit: "s"
