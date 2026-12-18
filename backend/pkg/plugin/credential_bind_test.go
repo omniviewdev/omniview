@@ -725,10 +725,10 @@ func TestTheBindIsInPlaceBeforeAnyControllerStartsAndSaysWhatTheHostOffers(t *te
 	}, fake.offered)
 	require.Equal(t, 1, fake.services, "the service the bind was given is the registry's, with nothing bound")
 	require.Zero(t, fake.stopped())
-	require.Equal(t, []string{credential.PluginID}, counting.dispenses(), "the client is dispensed once, and kept")
+	require.Equal(t, []string{credential.PluginID}, counting.dispensesOf(credential.PluginID), "the client is dispensed once, and kept")
 	require.Same(t, fake, requireBoundCredential(t, pm, credentialPluginID).client)
 	require.NoError(t, pm.UnloadPlugin(credentialPluginID))
-	require.Equal(t, []string{credential.PluginID}, counting.dispenses(), "and never dispensed again, not even to retire it")
+	require.Equal(t, []string{credential.PluginID}, counting.dispensesOf(credential.PluginID), "and never dispensed again, not even to retire it")
 }
 
 // credentialProbeManager is a plugin manager of the host that runs what it is given at the steps of a load.
@@ -776,6 +776,18 @@ func (b *dispenseCountingBackend) dispenses() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]string(nil), b.dispensed...)
+}
+
+// dispensesOf is the dispenses of one capability; other bindings, such as the telemetry
+// level's lifecycle client, dispense their own.
+func (b *dispenseCountingBackend) dispensesOf(name string) []string {
+	var of []string
+	for _, dispensed := range b.dispenses() {
+		if dispensed == name {
+			of = append(of, dispensed)
+		}
+	}
+	return of
 }
 
 // A plugin whose manifest does not declare the capability is not dispensed a client of it, though its process advertises
