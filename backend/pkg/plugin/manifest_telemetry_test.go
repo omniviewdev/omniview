@@ -99,6 +99,12 @@ func TestDecodePluginManifestInstallsWithoutAnInvalidTelemetryBlock(t *testing.T
 	assert.Equal(t, "logs-viewer", meta.ID)
 	assert.Nil(t, meta.Telemetry)
 
-	_, err = decodePluginManifest([]byte("id: logs-viewer\ntelemetry:\n  ui:\n    events: [{nam: reset}]\n"))
+	// A misspelled key inside the block is an invalid telemetry declaration too: the block goes, the plugin installs.
+	meta, err = decodePluginManifest([]byte("id: logs-viewer\ntelemetry:\n  ui:\n    events: [{nam: reset}]\n"))
+	require.NoError(t, err)
+	assert.Nil(t, meta.Telemetry)
+
+	// Any other error still makes the manifest invalid.
+	_, err = decodePluginManifest([]byte("id: logs-viewer\n---\nid: shifted\n"))
 	require.ErrorIs(t, err, errInvalidPluginManifest)
 }
