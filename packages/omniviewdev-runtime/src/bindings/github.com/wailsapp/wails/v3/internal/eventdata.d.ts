@@ -43,6 +43,9 @@ import type * as mcprelay$0 from "../../../../omniviewdev/omniview/internal/mcpr
 import type * as telemetry$0 from "../../../../omniviewdev/omniview/internal/telemetry/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as crashsend$0 from "../../../../omniviewdev/omniview/internal/telemetry/crashsend/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as config$0 from "../../../../omniviewdev/plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -55,6 +58,7 @@ declare module "@wailsio/runtime" {
             "connection/status": resource$0.ConnectionStatusPayload;
             "core/networker/portforward/closed": networker$0.PortForwardSession | null;
             "core/networker/portforward/created": networker$0.PortForwardSession | null;
+            "crash/notice": crashsend$0.Notice;
             "credential/binding_changed": plugin$0.CredentialBindingChangedPayload;
             "credential/changed": plugin$0.CredentialChangedPayload;
             "credential/lease_changed": plugin$0.CredentialLeaseChangedPayload;

@@ -120,6 +120,7 @@ import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } fro
 import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
+import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
 import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
 import { createResourceShells } from './resourceShells';
 import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
@@ -249,6 +250,8 @@ export type PluginHostProps = {
   readonly history?: HistorySource | undefined;
   /** The host's word that the window's webview is unresponsive or keeps crashing (`webviewNotice.ts`): shown as notices, with Reload window for a page that stopped answering. Absent: the window hears none (a test of another part). */
   readonly webviewNotices?: WebviewNoticeSource | undefined;
+  /** The host's word that Omniview quit unexpectedly last time (`crashNotice.ts`): shown as a notice per the consent level, with Review, Send and Don't send, or the safe start after a crash loop. Absent: the window shows none (a test of another part). */
+  readonly crashNotices?: CrashNoticeHost | undefined;
   /**
    * The host's order of the rail and what the person can do with it (`railLayout.ts`): which plugins they took off the rail, and the two things they say, an entry dropped before another and an entry taken off the rail or put back. The window waits for the host's
    * answer before it draws the rail (`status`), so no entry is drawn and then moved. Absent: no order but the plugins' own, and a rail that cannot be arranged (a test of another part).
@@ -2294,7 +2297,7 @@ function WindowProviders({ actions, commands, navigation, children }: {
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, history, webviewNotices, rail: arrangement, devtools }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, history, webviewNotices, crashNotices, rail: arrangement, devtools }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2418,6 +2421,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => (webviewNotices === undefined ? undefined : watchWebviewNotices(webviewNotices, host.notices.store, () => {
     window.location.reload();
   })), [webviewNotices, host]);
+
+  // What an earlier launch left behind: the host's crash notice, once and for the window it is for.
+  useEffect(() => (crashNotices === undefined ? undefined : watchCrashNotices(crashNotices, host.notices.store)), [crashNotices, host]);
 
   const location = useSyncExternalStore(tabs.subscribe, () => {
     const state = tabs.getSnapshot();

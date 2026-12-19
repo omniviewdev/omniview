@@ -87,7 +87,7 @@ describe('the Privacy page', () => {
     expect(document.querySelector('[data-settings-row="telemetry.endpoint"]')).toBeNull();
     await openAdvanced(m);
     const rows = [...document.querySelectorAll<HTMLElement>('[data-settings-part="advanced"] [data-settings-row]')].map((row) => row.dataset.settingsRow);
-    expect(rows).toEqual(['telemetry.endpoint', 'telemetry.endpoint_header', 'telemetry.profiling', 'telemetry.deployment_tag']);
+    expect(rows).toEqual(['telemetry.endpoint', 'telemetry.endpoint_header', 'telemetry.profiling', 'telemetry.crash_auto_send', 'telemetry.deployment_tag']);
     expect(levelNote()).toBeNull();
   });
 

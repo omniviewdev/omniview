@@ -92,6 +92,10 @@ func (s *Service) startHub(ctx context.Context) error {
 	return nil
 }
 
+// SentLedger is the sent ledger (plan 01 §2.9) the hub started, or nil before it runs. Uploads that do not go through the exporters
+// (crash summaries) write to it too.
+func (s *Service) SentLedger() *sent.Ledger { return sentTarget.Ledger() }
+
 func (s *Service) hubError(err error) {
 	if log := s.hubs.log.Load(); log != nil {
 		log.Warn("telemetry hub error", zap.String(telemetryutil.LogKeyErrorType, telemetryutil.ErrorType(err)))

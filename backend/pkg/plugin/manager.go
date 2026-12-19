@@ -277,9 +277,11 @@ type DevServerChecker interface {
 
 // pluginManager is the concrete implementation.
 type pluginManager struct {
-	ctx                 context.Context
-	logger              logging.Logger
-	stateRoot           *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
+	ctx       context.Context
+	logger    logging.Logger
+	stateRoot *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
+	// safeStart is set for one launch after a crash loop (SetSafeStart): Initialize loads no plugin.
+	safeStart           atomic.Bool
 	pluginsRoot         *appstate.ScopedRoot // scoped to ~/.omniview/plugins
 	recordsMu           sync.RWMutex
 	records             map[string]*plugintypes.PluginRecord
@@ -772,6 +774,10 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 
 	// Phase 1: Load all plugins using existing binaries on disk.
 	toLoad, devPlugins := pm.planPluginLoads(files, states)
+	if pm.safeStart.Load() {
+		pm.logger.Infow(pm.ctx, "safe start: no plugins are loaded this launch")
+		toLoad, devPlugins = nil, nil
+	}
 
 	// Second pass: load plugins concurrently with a bounded worker pool.
 	pm.loadPluginsConcurrently(toLoad)
@@ -789,7 +795,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 
 	pm.railSettled.Store(true)
 	pm.emitter.Emit(EventInitComplete)
-	if builtinErr == nil {
+	if builtinErr == nil && !pm.safeStart.Load() {
 		go pm.syncHostChannelPlugins(ctx)
 	}
 

@@ -20,7 +20,7 @@ export const LEVEL_FIELD = 'telemetry.level';
 export const POLICY_LOCK = 'Set by your organization.';
 
 /** The order of the advanced fields on the page (plan 01 §2.3): where the data goes, then what is sent there. A field the host adds later comes after them. */
-const ADVANCED_ORDER: readonly string[] = ['telemetry.endpoint', 'telemetry.endpoint_header', 'telemetry.profiling', 'telemetry.deployment_tag'];
+const ADVANCED_ORDER: readonly string[] = ['telemetry.endpoint', 'telemetry.endpoint_header', 'telemetry.profiling', 'telemetry.crash_auto_send', 'telemetry.deployment_tag'];
 
 const rank = (id: string): number => {
   const at = ADVANCED_ORDER.indexOf(id);

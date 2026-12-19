@@ -17,13 +17,13 @@ import (
 type Query struct {
 	// Since keeps lines accepted at or after this time. Zero keeps all.
 	Since time.Time
-	// Signal keeps one signal: SignalTraces, SignalMetrics or SignalLogs. Empty keeps all.
+	// Signal keeps one signal: SignalTraces, SignalMetrics, SignalLogs or SignalCrash. Empty keeps all.
 	Signal string
 }
 
 // ValidSignal reports whether s names a signal of the ledger.
 func ValidSignal(s string) bool {
-	return s == SignalTraces || s == SignalMetrics || s == SignalLogs
+	return s == SignalTraces || s == SignalMetrics || s == SignalLogs || s == SignalCrash
 }
 
 // Scan calls fn for each matching line of the ledger in dir, oldest first. raw is the line without its newline and is only valid

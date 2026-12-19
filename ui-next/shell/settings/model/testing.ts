@@ -134,6 +134,7 @@ export const TELEMETRY = category('telemetry', 'Privacy & diagnostics', 'Choose 
   setting('endpoint', 'text', 'Endpoint', 'Advanced: your own OTLP HTTP endpoint (for example localhost:4318). Traces, metrics and logs go to its standard paths when the level is set to share performance data.', ''),
   setting('endpoint_header', 'password', 'Endpoint header', 'Advanced: one HTTP header sent to your endpoint, written as Name: value (for example Authorization: Bearer token).', '', { sensitive: true }),
   setting('profiling', 'toggle', 'Profiling', 'Advanced: allow CPU and memory profiles when Omniview shares performance data.', false),
+  setting('crash_auto_send', 'toggle', 'Send crash reports without asking', 'Advanced: send a short crash summary after a crash, with no prompt. Applies when Omniview shares crash reports or more. At most one report an hour and five a day are sent, and the crash text is never included.', false),
   setting('deployment_tag', 'text', 'Deployment tag', 'Advanced: a label for this installation, sent only to your own endpoint. Up to 32 lower-case letters, digits and hyphens. Changes require restart.', '', { requiresRestart: true }),
 ]);
 

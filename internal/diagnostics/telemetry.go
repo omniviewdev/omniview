@@ -350,7 +350,7 @@ func querySent(dir string, q url.Values) ([][]byte, int, error) {
 	}
 	signal := q.Get("signal")
 	if signal != "" && !sent.ValidSignal(signal) {
-		return nil, 0, queryError("signal must be traces, metrics or logs")
+		return nil, 0, queryError("signal must be traces, metrics, logs or crash")
 	}
 	limit := effectiveLimit(n)
 	lines, err := readSent(dir, sent.Query{Since: since, Signal: signal}, limit)
