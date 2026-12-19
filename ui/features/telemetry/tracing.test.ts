@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { SpanStatusCode } from '@opentelemetry/api';
+import { frontendSpanSchema } from '@omniviewdev/runtime';
 
 const ingest = vi.hoisted(() => vi.fn(async (_payload: string) => Promise.resolve()));
 vi.mock('@omniviewdev/runtime/api', () => ({ TelemetryClient: { IngestFrontend: ingest } }));
@@ -89,5 +92,37 @@ describe('frontend trace bridge', () => {
     expect(ingest).toHaveBeenCalledTimes(4);
     expect(results).toEqual([ExportResultCode.SUCCESS, ExportResultCode.SUCCESS, ExportResultCode.SUCCESS, ExportResultCode.SUCCESS]);
     ingest.mockImplementation(async () => Promise.resolve());
+  });
+
+  // The Go test TestIngestFrontendAcceptsTheLegacyExporterEnvelope feeds this same fixture to
+  // IngestFrontend. Regenerate it with UPDATE_FIXTURES=1.
+  it('sends the envelope the host contract fixture holds', async () => {
+    const provider = initTracing('test');
+    const tracer = provider.getTracer('test');
+    for (const name of Object.keys(frontendSpanSchema)) {
+      const span = tracer.startSpan(name);
+      if (name === 'frontend.resource.call') {
+        span.setAttribute('operation', 'get');
+        span.setAttribute('outcome', 'success');
+        span.setAttribute('plugin_id', 'kubernetes');
+      }
+
+      span.end();
+    }
+
+    await provider.forceFlush();
+    const envelopes = ingest.mock.calls.map((call) => JSON.parse(call[0]) as { v: number; seq: number; sentAtMs: number; dropped: number; records: Array<Record<string, unknown>> });
+    const records = envelopes.flatMap((e) => e.records).map((r) => ({
+      ...r, traceId: 'TRACE', spanId: 'SPAN', parentSpanId: undefined, startMs: 0, endMs: 0,
+    }));
+    const actual = JSON.stringify({ v: 1, seq: 1, sentAtMs: 0, dropped: 0, records }, null, 2) + '\n';
+    const fixture = resolve(__dirname, '../../../internal/telemetry/testdata/legacy_exporter_envelope.json');
+    if (process.env.UPDATE_FIXTURES === '1' || !existsSync(fixture)) {
+      mkdirSync(dirname(fixture), { recursive: true });
+      writeFileSync(fixture, actual);
+    }
+
+    expect(actual).toBe(readFileSync(fixture, 'utf8'));
+    expect(records).toHaveLength(Object.keys(frontendSpanSchema).length);
   });
 });
