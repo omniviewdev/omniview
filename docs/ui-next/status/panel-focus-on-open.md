@@ -36,10 +36,16 @@ The plugin paths are covered without touching a plugin: a resource shell opens w
 - `⌘J` hid the panel (`[data-shell-region="panel"].hidden` true) and `⌘J` again reopened it with the keys in the body on screen (the log list, Logs being the tool on screen).
 - Load averages before the run: 4.39 5.39 6.67 (machine shared).
 
+2026-12-19: Probes (rule 17) at `FONT_DELAY_MS=40`, and the same set in a second worktree at `origin/main` (`df0818ba1`) as a baseline, because WebKit will not start on this machine (`pw_run.sh` hangs; `ENGINES=chromium` was used, so the WebKit half of the nightly set stays unrun here). Chromium verdicts on this branch — kit fail, table fail, fonts fail, tooltip pass, detail fail, rail pass, strip fail, shell fail. Every difference line the failing probes print is byte-identical to the baseline at main (kit 170 findings, table 10, fonts 2, strip 2; detail, rail, shell fail on the same two lines: a 404 for `/wails/custom.js` and a mock geometry offset), so this row regresses nothing: the local probe set is red against the pinned mock before this change and after it (the errata pass, row N10). Tooltip passed here and failed in the baseline run, which started in the same second as another probe; the direction is not this row's.
+
+2026-12-19: Local Go (`GOWORK=off go build . && go vet ./... && go test -short ./... -count=1`): `backend/pkg/terminal` integration tests fail here — `/var/folders` against `/private/var` path expectations (macOS symlink), xtrace `unconfirmed`, one `CLOSE_TIMEOUT` and one SIGQUIT test over their PTY budgets under load. No Go file is touched by this row, so they are environment artifacts.
+
+2026-12-19: Done. PR #1383 — https://github.com/omniviewdev/omniview/pull/1383.
+
 ## Not verified
 
-- Native WKWebView: the checks below ran in Chromium against `Omniview-server` (browser server mode). Focus semantics differ between the engines sometimes; the WKWebView surface was not run.
-- The Pods cluster check (`scripts/ui-next-pods/pods-cluster.check.mjs`), which rule 30 attaches to a change in the session tabs; and the seam check, the kit/table/fonts/tooltip/shell/strip/rail/detail probes, and the application suite (rule 17, rule 39) — see the exit-test line below for what was actually run on the real host.
+- Native WKWebView: everything here ran in Chromium (browser server mode, and Chromium-only probes because WebKit will not start on this machine). Focus semantics differ between the engines sometimes; the WebKit half of the seam and probe set is left to the nightly.
+- The seam check, the Pods cluster check (rule 30 attaches it to a change in the session tabs) and the application suite (e2e) were not run locally; they are nightly checks, and the second and third need the pinned plugin archive and the canonical harness.
 - The generic plugin `openSession` path and other panel bodies (Preview, page tools): out of scope by the owner's instruction.
 
 ## Backend catalog
