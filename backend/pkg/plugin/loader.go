@@ -1153,7 +1153,8 @@ func (pm *pluginManager) controllerFor(c sdktypes.Capability) plugintypes.Lifecy
 }
 
 // pluginTelemetryEnv returns the OMNIVIEW_TELEMETRY_* environment entries for a
-// plugin process. OMNIVIEW_TELEMETRY_LEVEL and OMNIVIEW_PLUGIN_LOG_LEVEL are
+// plugin process. The host environment cannot set them: createBackend drops every
+// OMNIVIEW_TELEMETRY_* entry first. OMNIVIEW_TELEMETRY_LEVEL and OMNIVIEW_PLUGIN_LOG_LEVEL are
 // added only when set.
 func pluginTelemetryEnv(cfg TelemetryEnvConfig) []string {
 	env := []string{
@@ -1164,6 +1165,9 @@ func pluginTelemetryEnv(cfg TelemetryEnvConfig) []string {
 		"OMNIVIEW_TELEMETRY_CLIENT_ID=" + cfg.ClientID,
 		"OMNIVIEW_TELEMETRY_PROFILING=" + strconv.FormatBool(cfg.Profiling),
 		"OMNIVIEW_TELEMETRY_PYROSCOPE_ENDPOINT=" + cfg.PyroscopeEndpoint,
+		// Protocol 2: the host's receiver takes gzip traces and profile pushes. Plugins send
+		// neither to an older host, which never sets this.
+		"OMNIVIEW_TELEMETRY_PROTOCOL=2",
 	}
 	if cfg.Level != "" {
 		env = append(env, "OMNIVIEW_TELEMETRY_LEVEL="+cfg.Level)
