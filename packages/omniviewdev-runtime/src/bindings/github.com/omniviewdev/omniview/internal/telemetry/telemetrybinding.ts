@@ -19,12 +19,36 @@ import * as capture$0 from "./capture/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AnswerConsent records the answer given on the consent sheet. The page has already saved level as the telemetry.level setting, so
+ * the effective level is what the setting, the environment and the policy now decide; the record keeps that level and what decided it.
+ */
+export function AnswerConsent(level: string): $CancellablePromise<void> {
+    return $Call.ByID(2243158310, level);
+}
+
+/**
  * Catalog returns the telemetry catalogue, in Markdown: the generated list of everything Omniview may record about itself and
  * what each level uploads (telemetry/gen/CATALOG.md, embedded in the binary). It is the text `omniview --telemetry-catalog`
  * prints.
  */
 export function Catalog(): $CancellablePromise<string> {
     return $Call.ByID(2842684697);
+}
+
+/**
+ * ConsentSheet returns what the page needs to decide whether to show the first-run consent sheet.
+ */
+export function ConsentSheet(): $CancellablePromise<$models.ConsentSheetState> {
+    return $Call.ByID(3973884879).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
+ * DismissConsent records "Not now": the sheet was shown and closed without an answer.
+ */
+export function DismissConsent(): $CancellablePromise<void> {
+    return $Call.ByID(3821022656);
 }
 
 /**
@@ -61,7 +85,7 @@ export function IngestFrontend(payload: string): $CancellablePromise<void> {
  */
 export function Level(): $CancellablePromise<$models.LevelState> {
     return $Call.ByID(4225220600).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
@@ -99,7 +123,7 @@ export function Sent(): $CancellablePromise<string> {
  */
 export function SlownessStatus(): $CancellablePromise<capture$0.Status> {
     return $Call.ByID(4072628806).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -113,7 +137,7 @@ export function SlownessStatus(): $CancellablePromise<capture$0.Status> {
  */
 export function StartSlownessRecording(pluginID: string): $CancellablePromise<capture$0.Status> {
     return $Call.ByID(919233183, pluginID).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -124,7 +148,7 @@ export function StartSlownessRecording(pluginID: string): $CancellablePromise<ca
  */
 export function StopSlownessRecording(): $CancellablePromise<capture$0.Status> {
     return $Call.ByID(4190380575).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -136,10 +160,11 @@ export function StopSlownessRecording(): $CancellablePromise<capture$0.Status> {
  */
 export function TakeSlownessRetro(): $CancellablePromise<capture$0.Status> {
     return $Call.ByID(3811178577).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
 // Private type creation functions
-const $$createType0 = $models.LevelState.createFrom;
-const $$createType1 = capture$0.Status.createFrom;
+const $$createType0 = $models.ConsentSheetState.createFrom;
+const $$createType1 = $models.LevelState.createFrom;
+const $$createType2 = capture$0.Status.createFrom;

@@ -20,6 +20,8 @@ import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
 import { attachWkPerf, WkPerfCommit, wkperfBarItem } from './perf/wkperf';
 import { PluginHostScreen } from './plugins';
+import { ConsentPrompt } from './shell/consent/ConsentPrompt';
+import { useInteractive, windowInteractive } from './shell/consent/windowInteractive';
 import { providePageTelemetry } from './plugins/loader/pageTelemetry';
 import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
@@ -70,7 +72,13 @@ import.meta.hot?.dispose(stopRegistryCache);
 // The main window's first page, or its state with no tab, has drawn something meaningful: the startup marks take the frame that paints it as `ui_interactive`.
 const startupSettled = (): void => {
   pageStartup?.settled();
+  windowInteractive.settle();
 };
+
+// The first-run consent sheet (plan 01 §2.2): the main window only, ten seconds after its first page settled.
+function MainWindowConsent() {
+  return <ConsentPrompt interactive={useInteractive()} />;
+}
 
 // A plugin's page records under its own name, and only what its manifest declares (plugins/loader/pageTelemetry.ts).
 const stopPageTelemetry = providePageTelemetry((pluginId, manifest) => windowTelemetry.telemetry.forPlugin(pluginId, manifest));
@@ -120,6 +128,7 @@ function Screen() {
           <WindowSettledContext value={startupSettled}>
             <PluginHostScreen />
           </WindowSettledContext>
+          <MainWindowConsent />
         </ChromeItemsProvider>
       </WindowKindScreen>
     </WindowAppearance>

@@ -50,7 +50,10 @@ type state struct {
 	ConsentVersion int           `json:"consent_version"`
 	ConsentAt      time.Time     `json:"consent_at,omitzero"`
 	PromptedAt     time.Time     `json:"prompted_at,omitzero"`
-	CrashAutoSend  bool          `json:"crash_auto_send"`
+	// PromptCount is how many times the consent sheet was dismissed with "Not now". The sheet
+	// comes back once after a "Not now", so the count tells the first dismissal from the second.
+	PromptCount   int  `json:"prompt_count,omitempty"`
+	CrashAutoSend bool `json:"crash_auto_send"`
 }
 
 // retired is a rotated install id, kept with its token so a deletion request still covers it.
@@ -128,6 +131,9 @@ func (st *state) validate() error {
 	}
 	if st.ConsentVersion < 0 {
 		return errors.New("negative consent version")
+	}
+	if st.PromptCount < 0 {
+		return errors.New("negative prompt count")
 	}
 	if st.InstallID != "" && !validInstallID(st.InstallID) {
 		return errors.New("malformed install id")

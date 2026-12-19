@@ -83,6 +83,8 @@ type Consent struct {
 	At time.Time
 	// PromptedAt is when the consent sheet was last shown; zero means never.
 	PromptedAt time.Time
+	// PromptCount is how many times the sheet was dismissed with "Not now".
+	PromptCount int
 	// CrashAutoSend is the person's "Send crash reports without asking" choice.
 	CrashAutoSend bool
 }
@@ -205,6 +207,7 @@ func (s *Store) Consent() Consent {
 		Version:       s.st.ConsentVersion,
 		At:            s.st.ConsentAt,
 		PromptedAt:    s.st.PromptedAt,
+		PromptCount:   s.st.PromptCount,
 		CrashAutoSend: s.st.CrashAutoSend,
 	}
 }
@@ -269,12 +272,13 @@ func (s *Store) SetConsent(c Choice) (bool, error) {
 }
 
 // MarkPrompted records that the consent sheet was shown and dismissed without an answer
-// ("Not now").
+// ("Not now"), and counts the dismissal.
 func (s *Store) MarkPrompted() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.st.clone()
 	next.PromptedAt = s.utcNow()
+	next.PromptCount++
 	return s.commitLocked(next)
 }
 
@@ -373,6 +377,7 @@ func Peek(dir string) (Consent, error) {
 		Version:       st.ConsentVersion,
 		At:            st.ConsentAt,
 		PromptedAt:    st.PromptedAt,
+		PromptCount:   st.PromptCount,
 		CrashAutoSend: st.CrashAutoSend,
 	}, nil
 }

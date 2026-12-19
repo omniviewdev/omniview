@@ -6,6 +6,85 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * ConsentSheetState is what the page reads to decide whether the first-run consent sheet is due.
+ */
+export class ConsentSheetState {
+    /**
+     * Level is the effective level; Locked says the machine policy fixes it.
+     */
+    "level": string;
+    "locked": boolean;
+
+    /**
+     * PromptAllowed is false when the machine policy turns the sheet off (consentPrompt: false).
+     */
+    "promptAllowed": boolean;
+
+    /**
+     * AnsweredVersion is the consent_version the person last answered; 0 means never.
+     */
+    "answeredVersion": number;
+
+    /**
+     * CurrentVersion is the consent_version of this build.
+     */
+    "currentVersion": number;
+
+    /**
+     * Changed is the one line that says what changed since AnsweredVersion; empty when there is none.
+     */
+    "changed": string;
+
+    /**
+     * PromptedAt is when the sheet was last dismissed with "Not now", in milliseconds since the epoch; 0 means never.
+     */
+    "promptedAt": number;
+
+    /**
+     * PromptCount is how many times the sheet was dismissed with "Not now".
+     */
+    "promptCount": number;
+
+    /** Creates a new ConsentSheetState instance. */
+    constructor($$source: Partial<ConsentSheetState> = {}) {
+        if (!("level" in $$source)) {
+            this["level"] = "";
+        }
+        if (!("locked" in $$source)) {
+            this["locked"] = false;
+        }
+        if (!("promptAllowed" in $$source)) {
+            this["promptAllowed"] = false;
+        }
+        if (!("answeredVersion" in $$source)) {
+            this["answeredVersion"] = 0;
+        }
+        if (!("currentVersion" in $$source)) {
+            this["currentVersion"] = 0;
+        }
+        if (!("changed" in $$source)) {
+            this["changed"] = "";
+        }
+        if (!("promptedAt" in $$source)) {
+            this["promptedAt"] = 0;
+        }
+        if (!("promptCount" in $$source)) {
+            this["promptCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConsentSheetState instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConsentSheetState {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConsentSheetState($$parsedSource as Partial<ConsentSheetState>);
+    }
+}
+
+/**
  * LevelState is the effective consent level and what decided it, as the page receives it.
  */
 export class LevelState {
