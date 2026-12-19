@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,16 +34,31 @@ const (
 	pluginDiagnosticsStale = 3 * pluginDiagnosticsInterval
 
 	maxPluginDiagnosticsBytes = 64 << 10
+	// Byte cost charged against the host-wide budget: a point, each of its attributes, each bucket.
+	pointCost, attrCost, bucketCost = 96, 48, 16
 	// Host-wide budgets. The collector rejects a whole sample over 256 KiB and a
 	// metric over 64 series, so plugin data gets a fixed share of both.
 	maxPluginDiagnosticsPlugins = 32
-	maxPluginDiagnosticsNames   = 32
+	// A plugin sends at most the most the host can grant plus the reserved runtime slots.
+	maxPluginDiagnosticsNames   = diagnostics.MaxGrantedMetrics + diagnostics.RuntimeSlots
 	maxPluginSeriesPerMetric    = 64
 	pluginDiagnosticsByteBudget = 96 << 10
 
+	// PluginDiagnosticsMetricBudget is the metric slots the host grants a schema 2 plugin
+	// (outside the reserved runtime slots). A schema 1 plugin keeps its own limit of
+	// diagnostics.LegacyMaxMetrics.
+	PluginDiagnosticsMetricBudget = diagnostics.MaxMetrics
+	// PluginDiagnosticsSchema is the newest payload schema the host asks for.
+	PluginDiagnosticsSchema = diagnostics.SchemaVersion
+
 	// PluginDiagnosticsStatusMetric is the host-owned availability gauge.
 	PluginDiagnosticsStatusMetric = "omniview.plugin.diagnostics.status"
-	pluginDiagnosticsScope        = "omniview/plugin-diagnostics"
+	// PluginHealthMetric is the host-owned readiness gauge: one series per plugin, labelled with the
+	// readiness the plugin reports. PluginHealthReasonsMetric carries the closed reason codes a
+	// degraded or failing plugin reports; it never carries free text.
+	PluginHealthMetric        = "omniview.plugin.health"
+	PluginHealthReasonsMetric = "omniview.plugin.health.reasons"
+	pluginDiagnosticsScope    = "omniview/plugin-diagnostics"
 )
 
 // Availability states reported by PluginDiagnosticsStatusMetric. A plugin that
@@ -63,6 +79,8 @@ type PluginDiagnosticsTarget struct {
 	PluginID   string
 	Generation any
 	Fetch      func(ctx context.Context) (*lifecyclepb.GetDiagnosticsResponse, error)
+	// Health reads the plugin's readiness. Nil, or an Unimplemented reply, means the plugin reports none.
+	Health func(ctx context.Context) (*lifecyclepb.HealthCheckResponse, error)
 }
 
 type pluginDiagnosticsEntry struct {
@@ -71,12 +89,27 @@ type pluginDiagnosticsEntry struct {
 	inFlight   bool
 	at         time.Time
 	reply      *validatedDiagnostics
+	health     *validatedHealth
+	healthAt   time.Time
+}
+
+// validatedHealth is the readiness of one plugin, reduced to closed tokens.
+type validatedHealth struct {
+	state   string
+	reasons []healthReason
+}
+
+// healthReason is one reason code with the times it was reported, summed over scopes.
+type healthReason struct {
+	code  string
+	count uint32
 }
 
 type validatedDiagnostics struct {
 	startNano int64
 	metrics   []*lifecyclepb.DiagMetric
 	truncated bool
+	schema    uint32
 }
 
 var pluginDiagnostics = struct {
@@ -125,7 +158,7 @@ func pollPluginDiagnostics(ctx context.Context, targets []PluginDiagnosticsTarge
 	sort.Slice(targets, func(i, j int) bool { return targets[i].PluginID < targets[j].PluginID })
 	pluginDiagnostics.Lock()
 	live := make(map[string]bool, len(targets))
-	var launch []PluginDiagnosticsTarget
+	var launch []launchedDiagnostics
 	for _, target := range targets {
 		if len(live) >= maxPluginDiagnosticsPlugins {
 			break
@@ -140,11 +173,12 @@ func pollPluginDiagnostics(ctx context.Context, targets []PluginDiagnosticsTarge
 			entry = &pluginDiagnosticsEntry{generation: target.Generation}
 			pluginDiagnostics.entries[target.PluginID] = entry
 		}
-		if entry.inFlight || entry.state == DiagnosticsUnsupported {
+		skipDiagnostics := entry.state == DiagnosticsUnsupported
+		if entry.inFlight || (skipDiagnostics && target.Health == nil) {
 			continue
 		}
 		entry.inFlight = true
-		launch = append(launch, target)
+		launch = append(launch, launchedDiagnostics{target: target, skipDiagnostics: skipDiagnostics})
 	}
 	for id := range pluginDiagnostics.entries {
 		if !live[id] {
@@ -152,29 +186,26 @@ func pollPluginDiagnostics(ctx context.Context, targets []PluginDiagnosticsTarge
 		}
 	}
 	pluginDiagnostics.Unlock()
-	for _, target := range launch {
-		go fetchPluginDiagnostics(ctx, target)
+	for _, l := range launch {
+		go fetchPluginDiagnostics(ctx, l.target, l.skipDiagnostics)
 	}
 }
 
-func fetchPluginDiagnostics(ctx context.Context, target PluginDiagnosticsTarget) {
-	callCtx, cancel := context.WithTimeout(ctx, pluginDiagnosticsTimeout)
-	defer cancel()
-	reply, err := target.Fetch(callCtx)
-	state, valid := DiagnosticsError, (*validatedDiagnostics)(nil)
-	switch {
-	case err != nil && status.Code(err) == codes.Unimplemented:
-		state = DiagnosticsUnsupported
-	case err != nil:
-	default:
-		var ok bool
-		if valid, ok = validatePluginDiagnostics(target.PluginID, reply); !ok {
-			state, valid = DiagnosticsInvalid, nil
-		} else if valid.truncated {
-			state = DiagnosticsTruncated
-		} else {
-			state = DiagnosticsOK
-		}
+// launchedDiagnostics is one poll: a plugin whose diagnostics are known to be unsupported is
+// polled for its readiness alone.
+type launchedDiagnostics struct {
+	target          PluginDiagnosticsTarget
+	skipDiagnostics bool
+}
+
+func fetchPluginDiagnostics(ctx context.Context, target PluginDiagnosticsTarget, skipDiagnostics bool) {
+	state, valid := DiagnosticsUnsupported, (*validatedDiagnostics)(nil)
+	if !skipDiagnostics {
+		state, valid = fetchDiagnosticsReply(ctx, target)
+	}
+	health, healthKnown := (*validatedHealth)(nil), false
+	if target.Health != nil {
+		health, healthKnown = fetchPluginHealth(ctx, target)
 	}
 	pluginDiagnostics.Lock()
 	defer pluginDiagnostics.Unlock()
@@ -184,28 +215,150 @@ func fetchPluginDiagnostics(ctx context.Context, target PluginDiagnosticsTarget)
 	}
 	entry.inFlight = false
 	entry.state = state
-	entry.reply = valid
-	if valid != nil {
-		entry.at = pluginDiagnostics.now()
+	if !skipDiagnostics {
+		entry.reply = valid
+		if valid != nil {
+			entry.at = pluginDiagnostics.now()
+		}
+	}
+	if healthKnown {
+		entry.health = health
+		entry.healthAt = pluginDiagnostics.now()
 	}
 }
 
-// validatePluginDiagnostics rejects the whole reply for a wrong schema, wrong
-// plugin_id or oversize payload, and drops (never clamps) nonconforming
-// metrics and points.
-func validatePluginDiagnostics(pluginID string, reply *lifecyclepb.GetDiagnosticsResponse) (*validatedDiagnostics, bool) {
-	if reply == nil || reply.GetSchemaVersion() != diagnostics.SchemaVersion || reply.GetPluginId() != pluginID ||
-		reply.GetProcessStartUnixNs() <= 0 || proto.Size(reply) > maxPluginDiagnosticsBytes {
+func fetchDiagnosticsReply(ctx context.Context, target PluginDiagnosticsTarget) (string, *validatedDiagnostics) {
+	callCtx, cancel := context.WithTimeout(ctx, pluginDiagnosticsTimeout)
+	defer cancel()
+	reply, err := target.Fetch(callCtx)
+	switch {
+	case err != nil && status.Code(err) == codes.Unimplemented:
+		return DiagnosticsUnsupported, nil
+	case err != nil:
+		return DiagnosticsError, nil
+	}
+	valid, ok := validatePluginDiagnostics(target.PluginID, reply)
+	switch {
+	case !ok:
+		return DiagnosticsInvalid, nil
+	case valid.truncated:
+		return DiagnosticsTruncated, valid
+	}
+	return DiagnosticsOK, valid
+}
+
+// fetchPluginHealth reads the plugin's readiness. known is false when the call failed, so the
+// last reading stays until it goes stale; a plugin that reports no readiness is known, with none.
+func fetchPluginHealth(ctx context.Context, target PluginDiagnosticsTarget) (*validatedHealth, bool) {
+	callCtx, cancel := context.WithTimeout(ctx, pluginDiagnosticsTimeout)
+	defer cancel()
+	reply, err := target.Health(callCtx)
+	switch {
+	case err != nil && status.Code(err) == codes.Unimplemented:
+		return nil, true
+	case err != nil:
 		return nil, false
 	}
-	out := &validatedDiagnostics{startNano: reply.GetProcessStartUnixNs(), truncated: reply.GetTruncated()}
-	seen := map[string]bool{}
-	for _, metric := range reply.GetMetrics() {
-		if len(out.metrics) >= diagnostics.MaxMetrics {
-			out.truncated = true
+	return validatePluginHealth(reply), true
+}
+
+// healthState is the token of a readiness; empty for a plugin that reports none or one this host
+// does not know.
+func healthState(readiness lifecyclepb.HealthReadiness) string {
+	switch readiness {
+	case lifecyclepb.HealthReadiness_HEALTH_READINESS_STARTING:
+		return "starting"
+	case lifecyclepb.HealthReadiness_HEALTH_READINESS_READY:
+		return "ready"
+	case lifecyclepb.HealthReadiness_HEALTH_READINESS_DEGRADED:
+		return "degraded"
+	case lifecyclepb.HealthReadiness_HEALTH_READINESS_FAILING:
+		return "failing"
+	case lifecyclepb.HealthReadiness_HEALTH_READINESS_UNSPECIFIED:
+		return ""
+	default:
+		return ""
+	}
+}
+
+// healthReasonOther is the reason of a code this host does not know.
+const healthReasonOther = "other"
+
+// maxHealthReasons bounds the reasons read from one reply: the closed code set times two scopes.
+const maxHealthReasons = 16
+
+// validatePluginHealth reduces a reply to the closed readiness states and reason codes. Reasons
+// matter only below READY. A readiness this host does not know, or none (a plugin built before
+// SDK 0.53), gives nil: unknown is absent, never guessed.
+func validatePluginHealth(reply *lifecyclepb.HealthCheckResponse) *validatedHealth {
+	state := healthState(reply.GetReadiness())
+	if state == "" {
+		return nil
+	}
+	out := &validatedHealth{state: state, reasons: nil}
+	if state != "degraded" && state != "failing" {
+		return out
+	}
+	counts := map[string]uint32{}
+	for i, reason := range reply.GetReasons() {
+		if i >= maxHealthReasons {
 			break
 		}
-		clean, ok := validateDiagMetric(metric)
+		code := healthReasonCode(reason.GetCode())
+		counts[code] = satAdd(counts[code], reason.GetCount())
+	}
+	for code, count := range counts {
+		out.reasons = append(out.reasons, healthReason{code: code, count: count})
+	}
+	sort.Slice(out.reasons, func(i, j int) bool { return out.reasons[i].code < out.reasons[j].code })
+	return out
+}
+
+func satAdd(a, b uint32) uint32 {
+	if math.MaxUint32-a < b {
+		return math.MaxUint32
+	}
+	return a + b
+}
+
+// healthReasonCode is the lower-case name of a reason code, or "other" for a code from a newer plugin.
+func healthReasonCode(code lifecyclepb.DegradedReasonCode) string {
+	if code <= lifecyclepb.DegradedReasonCode_DEGRADED_REASON_CODE_UNSPECIFIED ||
+		code > lifecyclepb.DegradedReasonCode_DEGRADED_REASON_CODE_CONFIG_INVALID {
+		return healthReasonOther
+	}
+	return strings.ToLower(strings.TrimPrefix(code.String(), "DEGRADED_REASON_CODE_"))
+}
+
+// validatePluginDiagnostics rejects the whole reply for a schema the host did not ask for,
+// wrong plugin_id or oversize payload, and drops (never clamps) nonconforming metrics and
+// points. A schema 1 reply holds at most LegacyMaxMetrics metrics and none of the schema 2
+// fields. A schema 2 reply holds at most the granted budget plus the reserved runtime metrics.
+func validatePluginDiagnostics(pluginID string, reply *lifecyclepb.GetDiagnosticsResponse) (*validatedDiagnostics, bool) {
+	schema := reply.GetSchemaVersion()
+	if reply == nil || schema < diagnostics.LegacySchemaVersion || schema > PluginDiagnosticsSchema ||
+		reply.GetPluginId() != pluginID || reply.GetProcessStartUnixNs() <= 0 || proto.Size(reply) > maxPluginDiagnosticsBytes {
+		return nil, false
+	}
+	budget := diagnostics.LegacyMaxMetrics
+	if schema >= diagnostics.SchemaVersion {
+		budget = PluginDiagnosticsMetricBudget
+	}
+	out := &validatedDiagnostics{startNano: reply.GetProcessStartUnixNs(), metrics: nil, truncated: reply.GetTruncated(), schema: schema}
+	seen := map[string]bool{}
+	plain, runtime := 0, 0
+	for _, metric := range reply.GetMetrics() {
+		reserved := strings.HasPrefix(metric.GetName(), diagnostics.RuntimePrefix)
+		if reserved {
+			runtime++
+		} else {
+			plain++
+		}
+		if (reserved && (schema < diagnostics.SchemaVersion || runtime > diagnostics.RuntimeSlots)) || (!reserved && plain > budget) {
+			out.truncated = true
+			continue
+		}
+		clean, ok := validateDiagMetric(schema, metric)
 		if !ok || seen[metric.GetName()] {
 			out.truncated = true
 			continue
@@ -221,7 +374,7 @@ func validatePluginDiagnostics(pluginID string, reply *lifecyclepb.GetDiagnostic
 	return out, true
 }
 
-func validateDiagMetric(metric *lifecyclepb.DiagMetric) (*lifecyclepb.DiagMetric, bool) {
+func validateDiagMetric(schema uint32, metric *lifecyclepb.DiagMetric) (*lifecyclepb.DiagMetric, bool) {
 	kind := metric.GetKind()
 	if !diagnostics.ValidName(metric.GetName()) || !diagnostics.ValidUnit(metric.GetUnit()) ||
 		kind < lifecyclepb.DiagKind_DIAG_KIND_COUNTER || kind > lifecyclepb.DiagKind_DIAG_KIND_HISTOGRAM {
@@ -233,7 +386,7 @@ func validateDiagMetric(metric *lifecyclepb.DiagMetric) (*lifecyclepb.DiagMetric
 		if len(clean.Points) >= diagnostics.MaxPoints {
 			break
 		}
-		id, ok := validateDiagPoint(kind, point)
+		id, ok := validateDiagPoint(schema, kind, point)
 		if !ok || seen[id] {
 			continue
 		}
@@ -245,7 +398,33 @@ func validateDiagMetric(metric *lifecyclepb.DiagMetric) (*lifecyclepb.DiagMetric
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-func validateDiagPoint(kind lifecyclepb.DiagKind, point *lifecyclepb.DiagPoint) (string, bool) {
+func validateDiagPoint(schema uint32, kind lifecyclepb.DiagKind, point *lifecyclepb.DiagPoint) (string, bool) {
+	id, ok := pointIdentity(schema, point)
+	if !ok {
+		return "", false
+	}
+	switch kind {
+	case lifecyclepb.DiagKind_DIAG_KIND_COUNTER:
+		return id, finite(point.GetValue()) && point.GetValue() >= 0 && point.GetExp() == nil && point.GetExemplar() == nil
+	case lifecyclepb.DiagKind_DIAG_KIND_GAUGE:
+		return id, finite(point.GetValue()) && point.GetExp() == nil && point.GetExemplar() == nil
+	case lifecyclepb.DiagKind_DIAG_KIND_UNSPECIFIED, lifecyclepb.DiagKind_DIAG_KIND_HISTOGRAM:
+	}
+	if schema < diagnostics.SchemaVersion && (point.GetExp() != nil || point.GetExemplar() != nil) {
+		return "", false
+	}
+	if !validExemplar(point.GetExemplar()) {
+		point.Exemplar = nil // a bad exemplar costs the exemplar, not the measurement
+	}
+	if point.GetExp() != nil {
+		return id, validExpHistogram(point)
+	}
+	return id, validExplicitHistogram(point)
+}
+
+// pointIdentity checks the attributes of a point and returns the series identity they make.
+// The class keys exist in schema 2 only.
+func pointIdentity(schema uint32, point *lifecyclepb.DiagPoint) (string, bool) {
 	if point == nil || len(point.GetAttrs()) > diagnostics.MaxAttrs {
 		return "", false
 	}
@@ -254,35 +433,34 @@ func validateDiagPoint(kind lifecyclepb.DiagKind, point *lifecyclepb.DiagPoint) 
 	sort.Slice(attrs, func(i, j int) bool { return attrs[i].GetKey() < attrs[j].GetKey() })
 	id := ""
 	for _, attr := range attrs {
-		if !diagnostics.ValidKey(attr.GetKey()) || !diagnostics.ValidValue(attr.GetValue()) || keys[attr.GetKey()] {
+		if !diagnostics.ValidKey(attr.GetKey()) || !diagnostics.ValidValue(attr.GetValue()) || keys[attr.GetKey()] ||
+			(schema < diagnostics.SchemaVersion && attr.GetKey() > diagnostics.KeyEvent) {
 			return "", false
 		}
 		keys[attr.GetKey()] = true
 		id += attr.GetKey().String() + "=" + attr.GetValue() + ";"
 	}
-	switch kind {
-	case lifecyclepb.DiagKind_DIAG_KIND_COUNTER:
-		return id, finite(point.GetValue()) && point.GetValue() >= 0
-	case lifecyclepb.DiagKind_DIAG_KIND_GAUGE:
-		return id, finite(point.GetValue())
-	}
+	return id, true
+}
+
+func validExplicitHistogram(point *lifecyclepb.DiagPoint) bool {
 	bounds, buckets := point.GetBounds(), point.GetBucketCounts()
 	if len(bounds) == 0 || len(bounds) > diagnostics.MaxBounds || len(buckets) != len(bounds)+1 || !finite(point.GetSum()) {
-		return "", false
+		return false
 	}
 	var total uint64
 	for i, bound := range bounds {
 		if !finite(bound) || (i > 0 && bound <= bounds[i-1]) {
-			return "", false
+			return false
 		}
 	}
 	for _, count := range buckets {
 		if math.MaxUint64-total < count {
-			return "", false
+			return false
 		}
 		total += count
 	}
-	return id, total == point.GetCount()
+	return total == point.GetCount()
 }
 
 // pluginDiagnosticsProducer converts cached replies to OpenTelemetry data. It
@@ -299,9 +477,10 @@ func (pluginDiagnosticsProducer) Produce(context.Context) ([]metricdata.ScopeMet
 }
 
 type cachedDiagnostics struct {
-	id    string
-	state string
-	reply *validatedDiagnostics
+	id     string
+	state  string
+	reply  *validatedDiagnostics
+	health *validatedHealth
 }
 
 func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
@@ -316,7 +495,11 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 		if reply != nil && now.Sub(entry.at) > pluginDiagnosticsStale {
 			state, reply = DiagnosticsStale, nil
 		}
-		cached = append(cached, cachedDiagnostics{id: id, state: state, reply: reply})
+		health := entry.health
+		if health != nil && now.Sub(entry.healthAt) > pluginDiagnosticsStale {
+			health = nil
+		}
+		cached = append(cached, cachedDiagnostics{id: id, state: state, reply: reply, health: health})
 	}
 	pluginDiagnostics.Unlock()
 	if len(cached) == 0 {
@@ -340,6 +523,22 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 		sum        *metricdata.Sum[float64]
 		gauge      *metricdata.Gauge[float64]
 		hist       *metricdata.Histogram[float64]
+		exp        *metricdata.ExponentialHistogram[float64]
+	}
+	// One metric name is one data type. It is exponential only when every plugin that
+	// reports it does; one explicit-bucket series (a schema 1 plugin) makes the rest explicit.
+	explicitNames := map[string]bool{}
+	for _, c := range cached {
+		if c.reply == nil {
+			continue
+		}
+		for _, metric := range c.reply.metrics {
+			for _, point := range metric.GetPoints() {
+				if metric.GetKind() == lifecyclepb.DiagKind_DIAG_KIND_HISTOGRAM && point.GetExp() == nil {
+					explicitNames[metric.GetName()] = true
+				}
+			}
+		}
 	}
 	byName := map[string]*merged{}
 	var names []string
@@ -358,13 +557,15 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 						continue
 					}
 					m = &merged{unit: metric.GetUnit(), kind: metric.GetKind().String()}
-					switch metric.GetKind() {
-					case lifecyclepb.DiagKind_DIAG_KIND_COUNTER:
+					switch {
+					case metric.GetKind() == lifecyclepb.DiagKind_DIAG_KIND_COUNTER:
 						m.sum = &metricdata.Sum[float64]{Temporality: metricdata.CumulativeTemporality, IsMonotonic: true}
-					case lifecyclepb.DiagKind_DIAG_KIND_GAUGE:
+					case metric.GetKind() == lifecyclepb.DiagKind_DIAG_KIND_GAUGE:
 						m.gauge = &metricdata.Gauge[float64]{}
-					default:
+					case explicitNames[metric.GetName()]:
 						m.hist = &metricdata.Histogram[float64]{Temporality: metricdata.CumulativeTemporality}
+					default:
+						m.exp = &metricdata.ExponentialHistogram[float64]{DataPoints: nil, Temporality: metricdata.CumulativeTemporality}
 					}
 					byName[metric.GetName()] = m
 					names = append(names, metric.GetName())
@@ -373,7 +574,10 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 					continue
 				}
 				for i, point := range metric.GetPoints() {
-					cost := 96 + 48*len(point.GetAttrs()) + 16*len(point.GetBucketCounts())
+					cost := pointCost + attrCost*len(point.GetAttrs()) + bucketCost*(len(point.GetBucketCounts())+len(point.GetExp().GetCounts()))
+					if point.GetExemplar() != nil {
+						cost += exemplarCost
+					}
 					if i >= perPlugin || cost > budget {
 						dropped = true
 						continue
@@ -390,10 +594,25 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 						m.sum.DataPoints = append(m.sum.DataPoints, metricdata.DataPoint[float64]{Attributes: set, StartTime: start, Time: now, Value: point.GetValue()})
 					case m.gauge != nil:
 						m.gauge.DataPoints = append(m.gauge.DataPoints, metricdata.DataPoint[float64]{Attributes: set, StartTime: start, Time: now, Value: point.GetValue()})
-					default:
+					case m.hist != nil:
+						bounds, buckets := point.GetBounds(), point.GetBucketCounts()
+						if exp := point.GetExp(); exp != nil {
+							bounds, buckets = explicitBuckets(exp)
+						}
 						m.hist.DataPoints = append(m.hist.DataPoints, metricdata.HistogramDataPoint[float64]{
 							Attributes: set, StartTime: start, Time: now, Count: point.GetCount(), Sum: point.GetSum(),
-							Bounds: append([]float64(nil), point.GetBounds()...), BucketCounts: append([]uint64(nil), point.GetBucketCounts()...),
+							Bounds: append([]float64(nil), bounds...), BucketCounts: append([]uint64(nil), buckets...),
+							Exemplars: exemplarsOf(point),
+						})
+					default:
+						exp := point.GetExp()
+						m.exp.DataPoints = append(m.exp.DataPoints, metricdata.ExponentialHistogramDataPoint[float64]{
+							Attributes: set, StartTime: start, Time: now, Count: point.GetCount(), Sum: point.GetSum(),
+							Min: metricdata.Extrema[float64]{}, Max: metricdata.Extrema[float64]{},
+							Scale: exp.GetScale(), ZeroCount: exp.GetZeroCount(), ZeroThreshold: 0,
+							PositiveBucket: metricdata.ExponentialBucket{Offset: exp.GetOffset(), Counts: append([]uint64(nil), exp.GetCounts()...)},
+							NegativeBucket: metricdata.ExponentialBucket{Offset: 0, Counts: nil},
+							Exemplars:      exemplarsOf(point),
 						})
 					}
 				}
@@ -412,6 +631,7 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 		Name: PluginDiagnosticsStatusMetric, Description: "Plugin diagnostics availability; absent measurements are unavailable, not zero.", Unit: "1",
 		Data: metricdata.Gauge[float64]{DataPoints: status},
 	})
+	metrics = appendPluginHealth(metrics, cached, now)
 	sort.Strings(names)
 	for _, name := range names {
 		m := byName[name]
@@ -423,12 +643,59 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 			out.Data = *m.gauge
 		case m.hist != nil && len(m.hist.DataPoints) > 0:
 			out.Data = *m.hist
+		case m.exp != nil && len(m.exp.DataPoints) > 0:
+			out.Data = *m.exp
 		default:
 			continue
 		}
 		metrics = append(metrics, out)
 	}
 	return []metricdata.ScopeMetrics{{Scope: instrumentation.Scope{Name: pluginDiagnosticsScope}, Metrics: metrics}}
+}
+
+// appendPluginHealth adds the readiness gauge, one series per plugin that reports one, and the reason
+// gauge for the plugins below READY. Every attribute value is a closed token: a state, or a reason code.
+// A collector rejects a metric over 64 series, so the reasons share that count.
+func appendPluginHealth(metrics []metricdata.Metrics, cached []cachedDiagnostics, now time.Time) []metricdata.Metrics {
+	var states, reasons []metricdata.DataPoint[float64]
+	below := 0
+	for _, c := range cached {
+		if c.health != nil && len(c.health.reasons) > 0 {
+			below++
+		}
+	}
+	perPlugin := max(1, maxPluginSeriesPerMetric/max(below, 1))
+	for _, c := range cached {
+		if c.health == nil {
+			continue
+		}
+		states = append(states, metricdata.DataPoint[float64]{
+			Attributes: attribute.NewSet(attribute.String("plugin", c.id), attribute.String("state", c.health.state)),
+			StartTime:  time.Time{}, Time: now, Value: 1, Exemplars: nil,
+		})
+		for i, reason := range c.health.reasons {
+			if i >= perPlugin {
+				break
+			}
+			reasons = append(reasons, metricdata.DataPoint[float64]{
+				Attributes: attribute.NewSet(attribute.String("plugin", c.id), attribute.String("reason", reason.code)),
+				StartTime:  time.Time{}, Time: now, Value: float64(reason.count), Exemplars: nil,
+			})
+		}
+	}
+	if len(states) > 0 {
+		metrics = append(metrics, metricdata.Metrics{
+			Name: PluginHealthMetric, Unit: "1", Data: metricdata.Gauge[float64]{DataPoints: states},
+			Description: "Readiness a plugin reports; absent when it reports none.",
+		})
+	}
+	if len(reasons) > 0 {
+		metrics = append(metrics, metricdata.Metrics{
+			Name: PluginHealthReasonsMetric, Unit: "{report}", Data: metricdata.Gauge[float64]{DataPoints: reasons},
+			Description: "Times a plugin reported each degraded or failing reason since it recovered from it.",
+		})
+	}
+	return metrics
 }
 
 // diagAttr returns the series attribute of a plugin diagnostics key: each closed SDK key has
@@ -451,6 +718,12 @@ func diagAttr(key lifecyclepb.DiagKey, value string) attribute.KeyValue {
 		return attribute.String("queue", value)
 	case diagnostics.KeyDirection:
 		return attribute.String("direction", value)
+	case diagnostics.KeyKindClass:
+		return attribute.String("kind_class", value)
+	case diagnostics.KeyVerbClass:
+		return attribute.String("verb_class", value)
+	case diagnostics.KeyReasonClass:
+		return attribute.String("reason_class", value)
 	default:
 		return attribute.String("event", value)
 	}

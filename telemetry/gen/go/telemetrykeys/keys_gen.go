@@ -168,6 +168,8 @@ const (
 	AttrK8sStatusCode = attribute.Key("k8s.status_code")
 	// AttrKind is string, class local. Note: legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class.
 	AttrKind = attribute.Key("kind")
+	// AttrKindClass is string, class local. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyKindClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it.
+	AttrKindClass = attribute.Key("kind_class")
 	// AttrLateSettle is bool, class technical.
 	AttrLateSettle = attribute.Key("late_settle")
 	// AttrLatest is string, class technical.
@@ -366,6 +368,8 @@ const (
 	AttrQueue = attribute.Key("queue")
 	// AttrReason is string, class technical.
 	AttrReason = attribute.Key("reason")
+	// AttrReasonClass is string, class local. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyReasonClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it.
+	AttrReasonClass = attribute.Key("reason_class")
 	// AttrRecords is int, class technical.
 	AttrRecords = attribute.Key("records")
 	// AttrRemotePort is int, class technical.
@@ -482,6 +486,8 @@ const (
 	AttrTrigger = attribute.Key("trigger")
 	// AttrURLPath is string, class local. Note: legacy, registry URL path.
 	AttrURLPath = attribute.Key("url.path")
+	// AttrVerbClass is string, class local. Note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyVerbClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it.
+	AttrVerbClass = attribute.Key("verb_class")
 	// AttrVersion is string, class public.
 	AttrVersion = attribute.Key("version")
 	// AttrVersionPinned is string, class technical.
@@ -1782,10 +1788,14 @@ const (
 	MetricPluginActiveUnit                    = "{plugin}"
 	MetricPluginCrashes                       = "omniview.plugin.crashes"
 	MetricPluginCrashesUnit                   = "{crash}"
+	MetricPluginHealth                        = "omniview.plugin.health"
+	MetricPluginHealthUnit                    = "1"
 	MetricPluginHealthProbeDuration           = "omniview.plugin.health.probe.duration"
 	MetricPluginHealthProbeDurationUnit       = "ms"
 	MetricPluginHealthProbes                  = "omniview.plugin.health.probes"
 	MetricPluginHealthProbesUnit              = "{probe}"
+	MetricPluginHealthReasons                 = "omniview.plugin.health.reasons"
+	MetricPluginHealthReasonsUnit             = "{report}"
 	MetricPluginInstallDuration               = "omniview.plugin.install.duration"
 	MetricPluginInstallDurationUnit           = "ms"
 	MetricPluginInstalls                      = "omniview.plugin.installs"
@@ -1919,8 +1929,10 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricOperationCalls:                  {},
 	MetricPluginActive:                    {},
 	MetricPluginCrashes:                   {},
+	MetricPluginHealth:                    {AttrPlugin, AttrState},
 	MetricPluginHealthProbeDuration:       {},
 	MetricPluginHealthProbes:              {},
+	MetricPluginHealthReasons:             {AttrPlugin, AttrReason},
 	MetricPluginInstallDuration:           {},
 	MetricPluginInstalls:                  {},
 	MetricPluginLoadDuration:              {},

@@ -332,6 +332,11 @@ attributes:
     owner: core
     note: "legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class"
     expires: 2027-06-30
+  kind_class:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyKindClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it
   latest:
     type: string
     class: technical
@@ -729,6 +734,11 @@ attributes:
     type: string
     class: technical
     owner: core
+  reason_class:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyReasonClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it
   remote_port:
     type: int
     class: technical
@@ -944,6 +954,11 @@ attributes:
     owner: core
     note: "legacy, registry URL path"
     expires: 2027-06-30
+  verb_class:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyVerbClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it
   version:
     type: string
     class: public
@@ -1213,12 +1228,26 @@ metrics:
     unit: "{crash}"
     owner: core
     expires: never
+  omniview.plugin.health:
+    instrument: gauge
+    unit: "1"
+    owner: core
+    expires: never
+    attributes: [plugin, state]
+    note: readiness a plugin reports (starting, ready, degraded or failing), one series per plugin; absent when the plugin reports none (plans/03 section 2.11)
   omniview.plugin.health.probe.duration:
     instrument: histogram
     unit: "ms"
     buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
     owner: core
     expires: never
+  omniview.plugin.health.reasons:
+    instrument: gauge
+    unit: "{report}"
+    owner: core
+    expires: never
+    attributes: [plugin, reason]
+    note: times a degraded or failing plugin reported each reason since it recovered from it; reason is a closed code (auth_failed, endpoint_unreachable, sync_backlog, queue_overflow, panic_recovered, quota_exceeded, dependency_missing, config_invalid, other), never free text
   omniview.plugin.health.probes:
     instrument: counter
     unit: "{probe}"

@@ -128,6 +128,7 @@ func safeAttributes(set attribute.Set) map[string]string {
 		key := string(kv.Key)
 		switch key {
 		case "operation", "outcome", "controller", "provider", "phase", "state", "kind", "status", "reason", "cache", "queue", "direction", "type", "event", "work",
+			"kind_class", "verb_class", "reason_class",
 			"cpu.mode", "go.memory.type", pluginDimension, "domain", "rpc.system.name", "rpc.response.status_code", "audience", "stat":
 		default:
 			continue
