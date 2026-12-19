@@ -477,3 +477,10 @@ func TestAcceleratorsAndTextAreWrittenAsTheLibraryAndTheMenuTakeThem(t *testing.
 	assert.Equal(t, "Ctrl+Shift+Tab", textOf("Control+Shift+Tab"))
 	assert.Equal(t, "Ctrl+W", textOf("Mod+W"))
 }
+
+func TestHelpMenuHoldsTheTwoReportItems(t *testing.T) {
+	rows := submenuRows(t, "Help", func(menu *application.Menu) {
+		addHelpMenu(menu, func(string) {})
+	})
+	assert.Equal(t, []menuRow{{Label: "Report a Problem…"}, {Label: "Report Slowness…"}}, rows)
+}

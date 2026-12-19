@@ -85,6 +85,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/crashcapture"
 	telemetryhub "github.com/omniviewdev/omniview/internal/telemetry/hub"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/report"
 	"github.com/omniviewdev/omniview/internal/telemetry/stall"
 	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
@@ -201,6 +202,7 @@ func boundServiceTypes() []any {
 		(*mcprelay.ServiceWrapper)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
+		(*report.Service)(nil),
 		(*wkperf.Service)(nil), // registered only by a build with the wkperf tag, and only for opt-in profiling
 	}
 }
@@ -1069,6 +1071,8 @@ func main() {
 
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
+	// The Report a problem window's binding; the window service drops its draft when the window closes.
+	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings, appService)
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
@@ -1278,6 +1282,7 @@ func main() {
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
 		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}),
+		application.NewService(reportService),
 	}
 
 	if registryService != nil {
@@ -1435,6 +1440,7 @@ func main() {
 		WindowTemplate: windowTemplate,
 		SessionPath:    stateDir.RootDir().ResolvePath(window.SessionFileName),
 		Log:            log.Named("window"),
+		ReportClosed:   reportService.Discard,
 		// The window_shown startup phase: the main window's first show to the user. The new UI keeps the window hidden
 		// until its page has drawn, so the window service reports the reveal, not Wails' show (plans/06 section 2.3).
 		MainWindowShown: func(at time.Time) {
@@ -1462,6 +1468,11 @@ func main() {
 		}
 	}, menus.AppMenuOptions{
 		Reload: profile.Descriptor.Kind == "development",
+		ReportProblem: func(category string) {
+			if _, openErr := windowService.OpenReport(window.ReportLaunch{RequestID: 0, Category: category, Plugin: "", CrashID: ""}); openErr != nil {
+				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open the report window", openErr)
+			}
+		},
 		CheckForUpdates: func() {
 			if _, openErr := windowService.OpenSettings("/settings?section=core&category=updates"); openErr != nil {
 				log.Errorw(context.Background(), "failed to open update settings", "error", openErr)

@@ -113,6 +113,9 @@ type serviceDependencies struct {
 	// Settings page to say it has drawn it. Zero is for a host whose page does
 	// not say so: the window is then shown at once.
 	settingsGrace time.Duration
+	// reportClosed is called, without the service's lock, when the Report a
+	// problem window has closed. Nil is not called.
+	reportClosed func()
 }
 
 // dropResponse is a target's answer to a drop.
@@ -153,6 +156,11 @@ type Service struct {
 	settingsRender *settingsRenderWait
 	shutdownFlag   atomic.Bool
 
+	// reportState is the last request for the Report a problem window and
+	// reportClosed what runs when it closes. Guarded by mu.
+	reportState  ReportLaunch
+	reportClosed func()
+
 	// mu guards registry, drags, shuttingDown and the restore queue. Events
 	// are emitted while holding it so their order matches the state
 	// transitions.
@@ -178,6 +186,8 @@ func newService(deps serviceDependencies) *Service {
 		persister:       nil,
 		settingsGrace:   deps.settingsGrace,
 		settingsRender:  nil,
+		reportState:     ReportLaunch{RequestID: 0, Category: "", Plugin: "", CrashID: ""},
+		reportClosed:    deps.reportClosed,
 		mu:              sync.Mutex{},
 		registry:        newWindowRegistry(),
 		drags:           map[string]*dragSession{},
@@ -224,7 +234,7 @@ func (s *Service) restoreWindows(session persistedSession) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, saved := range session.Windows {
-		if saved.Kind == KindSettings || saved.Name == SettingsWindowName {
+		if saved.Kind == KindSettings || saved.Name == SettingsWindowName || saved.Kind == KindReport || saved.Name == ReportWindowName {
 			continue
 		}
 		spec := windowSpec{
@@ -282,6 +292,9 @@ func (s *Service) createNativeWindow(spec windowSpec) {
 func (s *Service) Open(req OpenRequest) (string, error) {
 	if req.Kind == KindSettings {
 		return "", fmt.Errorf("%w: use OpenSettings", ErrInvalidKind)
+	}
+	if req.Kind == KindReport {
+		return "", fmt.Errorf("%w: use OpenReport", ErrInvalidKind)
 	}
 	if req.HasPosition && req.AnchorWindow == SettingsWindowName {
 		return "", fmt.Errorf("%w: settings cannot transfer tabs", ErrInvalidDrag)
@@ -556,7 +569,11 @@ func (s *Service) windowClosed(name string) {
 		States: entry.copyStates(),
 	})
 	s.emitWindowsChangedLocked()
+	reportClosed := s.reportClosed
 	s.mu.Unlock()
+	if entry.kind == KindReport && reportClosed != nil {
+		reportClosed()
+	}
 	s.persister.schedule()
 }
 
@@ -567,7 +584,7 @@ func (s *Service) snapshotSession() persistedSession {
 	session := emptySession()
 	for _, name := range s.registry.creationOrder {
 		entry := s.registry.entries[name]
-		if entry.kind == KindSettings {
+		if entry.kind == KindSettings || entry.kind == KindReport {
 			continue
 		}
 		session.States[name] = entry.copyStates()
@@ -699,6 +716,9 @@ func (s *Service) emitWindowsChangedLocked() {
 func defaultSize(kind Kind) (int, int) {
 	if kind == KindPanel {
 		return defaultPanelWidth, defaultPanelHeight
+	}
+	if kind == KindReport {
+		return reportDefaultWidth, reportDefaultHeight
 	}
 	return defaultWorkspaceWidth, defaultWorkspaceHeight
 }

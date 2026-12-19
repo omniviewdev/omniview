@@ -268,6 +268,28 @@ func (b *Bundle) Remove(id ItemID) bool {
 	return len(b.Items) != n
 }
 
+// SetReport replaces the form in the bundle: report.json is encoded again, redacted with the
+// redactor the bundle was built with. Items are not collected again.
+func (b *Bundle) SetReport(r Report) {
+	b.Report, b.reportFile = encodeReport(b.redact, b.Category, b.ReportID, b.CreatedAt, r)
+}
+
+// ReportFile is the redacted report.json the bundle writes.
+func (b *Bundle) ReportFile() File { return b.reportFile }
+
+// Subset returns a bundle that holds the items keep accepts. It shares the files of the items
+// with b, and changes nothing in b.
+func (b *Bundle) Subset(keep func(ItemID) bool) *Bundle {
+	cp := *b
+	cp.Items = nil
+	for _, it := range b.Items {
+		if keep(it.ID) {
+			cp.Items = append(cp.Items, it)
+		}
+	}
+	return &cp
+}
+
 // Item returns the item with the given id, or nil.
 func (b *Bundle) Item(id ItemID) *Item {
 	for _, it := range b.Items {

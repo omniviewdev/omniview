@@ -1,5 +1,6 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
+import type { ReportCategory } from './palette';
 import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
@@ -66,6 +67,11 @@ function closeWindow(): void {
  */
 async function showSettingsWindow(target?: string): Promise<void> {
   await WindowClient.OpenSettings(target ?? '');
+}
+
+/** Where the app has native windows, Report a problem and Report slowness open the host's report window (`OpenReport`): one window, which is focused when it is open already. A browser has none. */
+async function showReportWindow(category: ReportCategory): Promise<void> {
+  await WindowClient.OpenReport({ requestId: 0, category, plugin: '', crashId: '' });
 }
 
 /** The id of the forward a closed event of the host is about: its payload is the session, and its `id` is the only thing of it read here. */
@@ -172,6 +178,7 @@ export function PluginHostScreen() {
   const [onCloseWindow] = useState(() => (isNativeWindow() ? closeWindow : undefined));
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
+  const [openReportWindow] = useState(() => (isNativeWindow() ? showReportWindow : undefined));
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
   // What each person arranged (the columns of the lists, the tabs and sections of the detail pages, the bars' order): ONE store for the window, over the host's `layout` document, started with the window and before any page of any plugin
@@ -304,6 +311,7 @@ export function PluginHostScreen() {
                   onCloseWindow={onCloseWindow}
                   windows={windows}
                   openSettingsWindow={openSettingsWindow}
+                  openReportWindow={openReportWindow}
                   session={loaded.session}
                   savedNotices={loaded.notices}
                   scopes={loaded.scopes}

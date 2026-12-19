@@ -1,0 +1,432 @@
+// Package report is the host side of the Report a problem window (plan 05 section 2.8). It
+// holds one draft diagnostics bundle for the window, lets the person look at every item, switch
+// items off, hide more text and fill in the form, and then saves the bundle or builds the GitHub
+// issue address. The bundle itself comes from internal/telemetry/hub/bundle, which redacts
+// every item before anything here sees it.
+//
+// Nothing here sends anything. Opening the issue address is the only network step, and it is
+// the person's browser that makes it. "Send privately" is not part of this package.
+package report
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
+)
+
+// Limits of the form, in bytes.
+const (
+	maxTitleBytes = 300
+	maxTextBytes  = 64 << 10
+	maxLiterals   = 50
+	maxLiteralLen = 200
+)
+
+// Launch is what the window was opened for. It is the page's launch context.
+type Launch struct {
+	// Category is bug, slow, crash or plugin. Empty is bug.
+	Category string `json:"category"`
+	// Plugin is the plugin the report is about, when it was opened from a plugin surface.
+	Plugin string `json:"plugin"`
+	// CrashID is the session id of the crash report to put in the issue. Empty selects the
+	// newest crash report of a crash report.
+	CrashID string `json:"crashId"`
+}
+
+// Form is what the person typed.
+type Form struct {
+	Category    string `json:"category"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Steps       string `json:"steps"`
+	Plugin      string `json:"plugin"`
+}
+
+// RebuildRequest asks for the bundle to be collected again.
+type RebuildRequest struct {
+	Category string `json:"category"`
+	Plugin   string `json:"plugin"`
+	// HideMore are the texts the person asked to hide.
+	HideMore []string `json:"hideMore"`
+	// CrashID is the crash report the issue names; empty keeps the one chosen before.
+	CrashID string `json:"crashId"`
+}
+
+// FileView is one file of an item.
+type FileView struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// ItemView is one row of the include list.
+type ItemView struct {
+	ID       string     `json:"id"`
+	Title    string     `json:"title"`
+	Size     int64      `json:"size"`
+	Records  int        `json:"records"`
+	Replaced int        `json:"replaced"`
+	On       bool       `json:"on"`
+	Empty    bool       `json:"empty"`
+	Note     string     `json:"note"`
+	Files    []FileView `json:"files"`
+}
+
+// PluginChoice is a plugin the report can be about.
+type PluginChoice struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// CrashChoice is a crash report the issue can name.
+type CrashChoice struct {
+	ID          string `json:"id"`
+	Service     string `json:"service"`
+	Kind        string `json:"kind"`
+	Fingerprint string `json:"fingerprint"`
+	When        string `json:"when"`
+}
+
+// Draft is what the window draws: the include list, its total size and the choices.
+type Draft struct {
+	ReportID   string         `json:"reportId"`
+	Category   string         `json:"category"`
+	Plugin     string         `json:"plugin"`
+	Items      []ItemView     `json:"items"`
+	TotalBytes int64          `json:"totalBytes"`
+	Replaced   int            `json:"replaced"`
+	HideMore   []string       `json:"hideMore"`
+	Plugins    []PluginChoice `json:"plugins"`
+	Crashes    []CrashChoice  `json:"crashes"`
+	CrashID    string         `json:"crashId"`
+	// Destination names the tracker "Open a GitHub issue" goes to.
+	Destination string `json:"destination"`
+}
+
+// SaveResult is the answer of SaveBundle.
+type SaveResult struct {
+	// Saved is false when the person closed the dialog.
+	Saved bool   `json:"saved"`
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
+// Config is what the host gives the service.
+type Config struct {
+	// StateDir is the state root the bundle reads.
+	StateDir string
+	App      bundle.AppInfo
+	// Settings gives the settings summary its declarations and values. Optional.
+	Settings *bundle.SettingsSource
+	// CurrentCrashSession is the live host's crash session, which is never reported.
+	CurrentCrashSession string
+	// SaveDialog asks the person where to save. It returns "" when the dialog is closed.
+	SaveDialog func(defaultName string) (string, error)
+	// OpenURL opens an address in the browser, without the short-address limit of the page's opener.
+	OpenURL func(address string, maxBytes int) error
+	// CoreRepo is the Omniview issue tracker address. Empty is the project's own.
+	CoreRepo string
+	// Now is the clock. Default time.Now.
+	Now func() time.Time
+}
+
+// Service is the window's binding. It holds one draft at a time: a new Begin replaces it.
+type Service struct {
+	cfg Config
+
+	mu    sync.Mutex
+	draft *draft
+}
+
+type draft struct {
+	category bundle.Category
+	plugin   string
+	hide     []string
+	crashID  string
+	// form is the text as the person typed it, kept so that a rebuild redacts it again with the new literals.
+	form    bundle.Report
+	enabled map[bundle.ItemID]bool
+	b       *bundle.Bundle
+}
+
+func newDraft(cat bundle.Category, plugin string, hide []string, crashID string, form bundle.Report, enabled map[bundle.ItemID]bool, b *bundle.Bundle) *draft {
+	return &draft{category: cat, plugin: plugin, hide: hide, crashID: crashID, form: form, enabled: enabled, b: b}
+}
+
+// New makes the service.
+func New(cfg Config) *Service {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.CoreRepo == "" {
+		cfg.CoreRepo = CoreRepo
+	}
+	return &Service{cfg: cfg, mu: sync.Mutex{}, draft: nil}
+}
+
+// windowItems are the items the include list offers. The sent ledger is not one of them.
+func windowItems() []bundle.ItemID {
+	return slices.DeleteFunc(bundle.AllItems(), func(id bundle.ItemID) bool { return id == bundle.ItemSent })
+}
+
+//nolint:exhaustruct // the options the CLI leaves unset stay unset here: the default windows, this process's session and the host policy
+func (s *Service) build(ctx context.Context, cat bundle.Category, plugin string, hide []string, form bundle.Report) (*bundle.Bundle, error) {
+	form.Plugin = plugin
+	return bundle.Build(ctx, bundle.Options{
+		StateDir:            s.cfg.StateDir,
+		Category:            cat,
+		Report:              form,
+		Include:             windowItems(),
+		ExtraLiterals:       hide,
+		App:                 s.cfg.App,
+		Settings:            s.cfg.Settings,
+		CurrentCrashSession: s.cfg.CurrentCrashSession,
+		Now:                 s.cfg.Now,
+	})
+}
+
+// Begin collects a new draft for the launch and returns it. It replaces any draft held before.
+func (s *Service) Begin(ctx context.Context, launch Launch) (Draft, error) {
+	cat, err := bundle.ParseCategory(launch.Category)
+	if err != nil {
+		return Draft{}, err
+	}
+	plugin := cleanPlugin(launch.Plugin)
+	b, err := s.build(ctx, cat, plugin, nil, bundle.Report{Title: "", Description: "", Steps: "", Plugin: ""})
+	if err != nil {
+		return Draft{}, fmt.Errorf("cannot collect the diagnostics: %w", err)
+	}
+	d := newDraft(cat, plugin, nil, strings.TrimSpace(launch.CrashID), bundle.Report{Title: "", Description: "", Steps: "", Plugin: ""}, defaults(b, cat), b)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.draft = d
+	return s.view(d), nil
+}
+
+// Rebuild collects the bundle again, with another category, plugin or more hidden text. The
+// switches the person set stay, unless the category changed: a new category starts from its
+// default items.
+func (s *Service) Rebuild(ctx context.Context, req RebuildRequest) (Draft, error) {
+	cat, err := bundle.ParseCategory(req.Category)
+	if err != nil {
+		return Draft{}, err
+	}
+	hide, err := cleanLiterals(req.HideMore)
+	if err != nil {
+		return Draft{}, err
+	}
+	s.mu.Lock()
+	old := s.draft
+	s.mu.Unlock()
+	if old == nil {
+		return Draft{}, errNoDraft
+	}
+	plugin := cleanPlugin(req.Plugin)
+	b, err := s.build(ctx, cat, plugin, hide, old.form)
+	if err != nil {
+		return Draft{}, fmt.Errorf("cannot collect the diagnostics: %w", err)
+	}
+	d := newDraft(cat, plugin, hide, strings.TrimSpace(req.CrashID), old.form, defaults(b, cat), b)
+	if cat == old.category && plugin == old.plugin {
+		for id, on := range old.enabled {
+			if it := b.Item(id); it != nil {
+				d.enabled[id] = on && len(it.Files) > 0
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.draft != old {
+		return Draft{}, errNoDraft // another Begin replaced the draft while this one was collected
+	}
+	s.draft = d
+	return s.view(d), nil
+}
+
+// SetItem switches an item on or off.
+func (s *Service) SetItem(id string, on bool) (Draft, error) {
+	item, err := bundle.ParseItemID(id)
+	if err != nil {
+		return Draft{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.draft
+	if d == nil {
+		return Draft{}, errNoDraft
+	}
+	it := d.b.Item(item)
+	if it == nil {
+		return Draft{}, fmt.Errorf("the draft has no item %q", id)
+	}
+	d.enabled[item] = on && len(it.Files) > 0
+	return s.view(d), nil
+}
+
+// Preview returns what an item holds, as the person will send it.
+func (s *Service) Preview(id string) (Preview, error) {
+	item, err := bundle.ParseItemID(id)
+	if err != nil {
+		return Preview{}, err
+	}
+	s.mu.Lock()
+	d := s.draft
+	var it *bundle.Item
+	if d != nil {
+		it = d.b.Item(item)
+	}
+	s.mu.Unlock()
+	switch {
+	case d == nil:
+		return Preview{}, errNoDraft
+	case it == nil:
+		return Preview{}, fmt.Errorf("the draft has no item %q", id)
+	}
+	return previewOf(it), nil
+}
+
+// SaveBundle asks where to save, then writes the zip of the items that are on, with the form.
+// The person closing the dialog is not an error.
+func (s *Service) SaveBundle(form Form) (SaveResult, error) {
+	b, err := s.snapshot(form)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	if s.cfg.SaveDialog == nil {
+		return SaveResult{}, errors.New("this build cannot ask where to save")
+	}
+	path, err := s.cfg.SaveDialog("omniview-bundle-" + b.CreatedAt.Format("20060102-150405") + ".zip")
+	if err != nil {
+		return SaveResult{}, fmt.Errorf("cannot ask where to save: %w", err)
+	}
+	if path == "" {
+		return SaveResult{Saved: false, Path: "", Bytes: 0}, nil
+	}
+	n, err := writeZip(b, path)
+	if err != nil {
+		return SaveResult{}, fmt.Errorf("cannot write the bundle: %w", err)
+	}
+	return SaveResult{Saved: true, Path: path, Bytes: n}, nil
+}
+
+// snapshot returns the bundle to write or summarise: the items that are on and the form as it is now.
+func (s *Service) snapshot(form Form) (*bundle.Bundle, error) {
+	if strings.TrimSpace(form.Description) == "" {
+		return nil, errNoDescription
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.draft
+	if d == nil {
+		return nil, errNoDraft
+	}
+	d.form = bundle.Report{
+		Title: clip(form.Title, maxTitleBytes), Description: clip(form.Description, maxTextBytes),
+		Steps: clip(form.Steps, maxTextBytes), Plugin: d.plugin,
+	}
+	d.b.SetReport(d.form)
+	return d.b.Subset(func(id bundle.ItemID) bool { return d.enabled[id] }), nil
+}
+
+// Discard drops the draft, so that the collected text is not kept after the window closes.
+func (s *Service) Discard() {
+	s.mu.Lock()
+	s.draft = nil
+	s.mu.Unlock()
+}
+
+var errNoDescription = errors.New("describe the problem first: the description is required")
+
+var errNoDraft = errors.New("there is no draft: open the report window again")
+
+func defaults(b *bundle.Bundle, cat bundle.Category) map[bundle.ItemID]bool {
+	on := make(map[bundle.ItemID]bool, len(b.Items))
+	for _, it := range b.Items {
+		on[it.ID] = bundle.DefaultOn(it.ID, cat) && len(it.Files) > 0
+	}
+	return on
+}
+
+func cleanPlugin(id string) string {
+	id = strings.TrimSpace(id)
+	if len(id) > maxLiteralLen || strings.ContainsAny(id, "/\\\x00") {
+		return ""
+	}
+	return id
+}
+
+func cleanLiterals(in []string) ([]string, error) {
+	if len(in) > maxLiterals {
+		return nil, fmt.Errorf("at most %d texts can be hidden", maxLiterals)
+	}
+	var out []string
+	for _, lit := range in {
+		lit = strings.TrimSpace(lit)
+		if lit == "" {
+			continue
+		}
+		if len(lit) > maxLiteralLen {
+			return nil, fmt.Errorf("a hidden text can have at most %d bytes", maxLiteralLen)
+		}
+		if !slices.Contains(out, lit) {
+			out = append(out, lit)
+		}
+	}
+	return out, nil
+}
+
+// clip cuts s to at most n bytes at a character boundary.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !isRuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+func isRuneStart(b byte) bool { return utf8.RuneStart(b) }
+
+// writeZip writes the bundle next to path and renames it, so a failed write leaves no half file.
+func writeZip(b *bundle.Bundle, path string) (int64, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".omniview-bundle-*.tmp")
+	if err != nil {
+		return 0, err
+	}
+	name := tmp.Name()
+	fail := func(err error) (int64, error) {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+		return 0, err
+	}
+	if err = b.WriteZip(tmp); err != nil {
+		return fail(err)
+	}
+	info, err := tmp.Stat()
+	if err != nil {
+		return fail(err)
+	}
+	if err = tmp.Close(); err != nil {
+		_ = os.Remove(name)
+		return 0, err
+	}
+	if err = os.Chmod(name, 0o600); err != nil {
+		_ = os.Remove(name)
+		return 0, err
+	}
+	if err = os.Rename(name, path); err != nil {
+		_ = os.Remove(name)
+		return 0, err
+	}
+	return info.Size(), nil
+}
