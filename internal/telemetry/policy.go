@@ -38,7 +38,8 @@ type Policy struct {
 	Endpoint string
 	// EndpointHeaders are sent with every request to Endpoint.
 	EndpointHeaders map[string]string
-	// CrashAutoSend is never, ask or always. The crash upload reads it; nothing in this package does.
+	// CrashAutoSend is never, ask or always, or empty when the policy leaves it to the person. It wins over telemetry.crash_auto_send
+	// (see [Config.CrashSend]).
 	CrashAutoSend string
 	// AllowReportUpload is false when the policy forbids the private bundle upload of Report a problem.
 	AllowReportUpload bool
@@ -60,7 +61,7 @@ func (p *Policy) Get() Policy {
 
 func noPolicy() Policy {
 	return Policy{
-		Level: "", LockLevel: false, ConsentPrompt: true, Endpoint: "", EndpointHeaders: nil, CrashAutoSend: CrashAutoSendAsk,
+		Level: "", LockLevel: false, ConsentPrompt: true, Endpoint: "", EndpointHeaders: nil, CrashAutoSend: "",
 		AllowReportUpload: true, ReportIssueURL: "", Profiling: true, UnknownKeys: nil,
 	}
 }

@@ -158,6 +158,23 @@ func (c Config) withPolicy() Config {
 	return c
 }
 
+// CrashSend resolves how crash summaries leave the machine. The machine policy's crashAutoSend wins over the person's
+// telemetry.crash_auto_send. It returns (never, auto): never means no upload and no Send button, always means upload without asking, ask means
+// the person is asked. Without a policy value the setting decides.
+func (c Config) CrashSend() (bool, bool) {
+	if p := c.LevelInputs.Policy; p != nil {
+		switch p.CrashAutoSend {
+		case CrashAutoSendNever:
+			return true, false
+		case CrashAutoSendAlways:
+			return false, true
+		case CrashAutoSendAsk:
+			return false, false
+		}
+	}
+	return false, c.CrashAutoSend
+}
+
 // policyEndpoint reports whether the machine policy sets the upload endpoint.
 func (c Config) policyEndpoint() bool {
 	return c.LevelInputs.Policy != nil && c.LevelInputs.Policy.Endpoint != ""

@@ -37,7 +37,7 @@ func TestParsePolicyDefaultsRestrictNothing(t *testing.T) {
 	assert.Equal(t, noPolicy(), *p)
 	assert.Equal(t, noPolicy(), (*Policy)(nil).Get(), "no policy is the policy that restricts nothing")
 	assert.True(t, p.ConsentPrompt && p.AllowReportUpload && p.Profiling)
-	assert.Equal(t, CrashAutoSendAsk, p.CrashAutoSend)
+	assert.Empty(t, p.CrashAutoSend, "left to the person")
 }
 
 func TestParsePolicyLockNeedsALevel(t *testing.T) {
@@ -252,4 +252,27 @@ func TestPolicyFileWithUnknownKeysDoesNotMarkTheFileInvalid(t *testing.T) {
 	p, err := LoadPolicy(writePolicy(t, `{"telemetryLevel":"error","futureKey":true}`))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"futureKey"}, p.UnknownKeys)
+}
+
+func TestPolicyCrashAutoSendWinsOverTheSetting(t *testing.T) {
+	for _, tc := range []struct {
+		policy      string
+		setting     bool
+		never, auto bool
+	}{
+		{"", false, false, false},
+		{"", true, false, true},
+		{CrashAutoSendNever, true, true, false},
+		{CrashAutoSendAlways, false, false, true},
+		{CrashAutoSendAsk, true, false, false},
+	} {
+		cfg := DefaultConfig(false).WithSettings(map[string]any{"crash_auto_send": tc.setting}).
+			WithInputs(LevelInputs{Policy: &Policy{CrashAutoSend: tc.policy, Profiling: true}})
+		never, auto := cfg.CrashSend()
+		assert.Equal(t, tc.never, never, "policy %q setting %v", tc.policy, tc.setting)
+		assert.Equal(t, tc.auto, auto, "policy %q setting %v", tc.policy, tc.setting)
+	}
+	never, auto := DefaultConfig(false).WithSettings(map[string]any{"crash_auto_send": true}).CrashSend()
+	assert.False(t, never)
+	assert.True(t, auto, "no policy: the setting decides")
 }

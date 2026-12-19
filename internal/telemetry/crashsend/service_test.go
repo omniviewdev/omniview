@@ -528,3 +528,15 @@ func TestMetaMapsToTheGatewaysEnums(t *testing.T) {
 	_, ok = buildMeta(rep)
 	assert.False(t, ok, "an architecture the gateway refuses for good is not sent")
 }
+
+func TestPolicyNeverSendsNothingAndOffersNoSend(t *testing.T) {
+	r := newRig(t, privacy.LevelAll, true)
+	r.settings.Never = true
+	r.crashed(1, fp(1), time.Minute)
+	require.NoError(t, r.svc.Start(context.Background()))
+	assert.Empty(t, r.gw.received(), "no auto-send under never")
+	assert.Equal(t, NoticeQuit, r.svc.Pending().Kind, "a notice with no Send button")
+	_, err := r.svc.Send(context.Background(), []string{fmt.Sprintf("%032x", 1)})
+	require.Error(t, err)
+	assert.Empty(t, r.gw.received())
+}

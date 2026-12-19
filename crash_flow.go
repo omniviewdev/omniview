@@ -34,7 +34,8 @@ func newCrashFlow(svc *telemetry.Service, telemetryDir, crashDir string) *crashs
 		Settings: func() crashsend.Settings {
 			cfg := svc.Config()
 			state := cfg.Level()
-			return crashsend.Settings{Level: privacy.Level(state.Level), Source: levelSource(state.Source), AutoSend: cfg.CrashAutoSend}
+			never, auto := cfg.CrashSend()
+			return crashsend.Settings{Level: privacy.Level(state.Level), Source: levelSource(state.Source), AutoSend: auto, Never: never}
 		},
 		Ledger:  func() *sent.Ledger { return svc.SentLedger() },
 		WebView: telemetry.WebviewEngine(),

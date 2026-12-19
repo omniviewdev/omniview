@@ -52,6 +52,8 @@ type Settings struct {
 	Source identity.LevelSource
 	// AutoSend is telemetry.crash_auto_send.
 	AutoSend bool
+	// Never is the machine policy's crashAutoSend never: nothing is uploaded and the notice has no Send button.
+	Never bool
 }
 
 // Options configures [New].
@@ -144,7 +146,7 @@ type Result struct {
 func (r Result) Done() bool { return r.Sent+r.Coalesced > 0 }
 
 func (s *Service) canUpload(set Settings) bool {
-	return s.gw != nil && set.Level.AtLeast(privacy.LevelCrash)
+	return s.gw != nil && !set.Never && set.Level.AtLeast(privacy.LevelCrash)
 }
 
 // Start finds the reports earlier launches left, uploads or announces them as the level says (plans/05 section 2.5). It runs
