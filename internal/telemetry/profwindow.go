@@ -12,6 +12,9 @@ import (
 )
 
 // bindingBudgetID is the budget of perf/budgets.yaml that a binding trigger compares the p95 of binding calls with.
+// windowStateFile is where the window starts of the last 24 hours are kept, under the hub directory.
+const windowStateFile = "profwindows.json"
+
 const bindingBudgetID = "binding-p95"
 
 // bindingBudget returns the binding-p95 budget of this machine's tier, or 0 when the file has none for it.
@@ -47,12 +50,14 @@ func (s *Service) NewProfilingWindows(host profwindow.HostRecorder, plugins prof
 		return nil
 	}
 	m := profwindow.New(profwindow.Options{
-		Dir:     filepath.Join(dir, ProfilesDirName),
-		Host:    host,
-		Plugins: plugins,
-		Upload:  nil,
-		Level:   func() privacy.Level { return privacy.Level(s.Config().Level().Level) },
-		Allowed: func() bool { return s.Policy().Profiling },
+		Dir: filepath.Join(dir, ProfilesDirName),
+		// Outside profiles/, which the janitor sweeps and the plugins' pushes fill.
+		StateFile: filepath.Join(dir, windowStateFile),
+		Host:      host,
+		Plugins:   plugins,
+		Upload:    nil,
+		Level:     func() privacy.Level { return privacy.Level(s.Config().Level().Level) },
+		Allowed:   func() bool { return s.Policy().Profiling },
 		// The plan's limits.
 		Window: 0, MinGap: 0, MaxPerDay: 0, Now: nil,
 		OnError: s.hubError,

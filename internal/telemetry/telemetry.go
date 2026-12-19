@@ -210,7 +210,7 @@ func (s *Service) Init(ctx context.Context) error {
 		}
 		s.profiler = profiler
 	}
-	s.scheduleCohortDraw()
+	s.startCohortDraw()
 
 	return nil
 }
@@ -392,12 +392,24 @@ func (s *Service) SetLogShipLevel(level string) {
 // telemetry settings via the UI. The context is used for exporter creation.
 // A change of the effective level is then published (see PublishLevel).
 func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
+	return s.applyConfig(ctx, func() Config { return cfg })
+}
+
+// reapplyConfig applies the config the service holds, for a change that is not in the settings (a new
+// week's cohort draw). It reads the config under the lock, so a settings change made meanwhile is kept.
+func (s *Service) reapplyConfig(ctx context.Context) error {
+	return s.applyConfig(ctx, func() Config { return s.cfg })
+}
+
+// applyConfig is ApplyConfig for the config that pick returns once the lock is held.
+func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { //nolint:gocognit // the body is ApplyConfig's, moved as it was
 	// Deferred first, so they run after the unlock.
 	defer s.publishCohort()
 	defer s.publishLevelChange()
 	defer s.syncHubLevel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	cfg := pick()
 	if !IsValidClientID(cfg.ClientID) {
 		return errors.New("invalid telemetry client ID")
 	}

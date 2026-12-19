@@ -234,3 +234,22 @@ func TestCohortGrantFollowsTheHostToEveryPlugin(t *testing.T) {
 	SetTelemetryProfilingCohort(pm, false)
 	require.Eventually(t, func() bool { return !running.Config().Profiling.Active(time.Now()) }, 2*time.Second, 5*time.Millisecond)
 }
+
+type silentClient struct{}
+
+func (silentClient) SetTelemetryConfig(ctx context.Context, _ *lifecyclepb.TelemetryConfig) (*lifecyclepb.TelemetryConfigAck, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestWindowGrantToASilentPluginEndsAtTheTimeout(t *testing.T) {
+	pm := newTelemetryPushManager(t)
+	pm.setTelemetryLevel("all")
+	pm.telemetry.mu.Lock()
+	pm.telemetry.clients = map[string]telemetryConfigClient{"slow": silentClient{}}
+	pm.telemetry.mu.Unlock()
+	start := time.Now()
+	err := GrantProfilingWindow(context.Background(), pm, "slow", time.Now().Add(time.Minute))
+	require.Error(t, err)
+	require.Less(t, time.Since(start), telemetryPushTimeout+2*time.Second)
+}

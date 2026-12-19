@@ -92,7 +92,8 @@ type Watcher struct {
 
 	mu           sync.Mutex
 	sink         func(Trigger)
-	bindings     []bindingSample // ring, oldest first, at most maxBindingSamples
+	bindings     []bindingSample // oldest first from bindHead; spans before bindHead are pruned
+	bindHead     int
 	lastEval     time.Time
 	quietUntil   time.Time
 	interactions []time.Time
@@ -129,7 +130,7 @@ func (*Watcher) ForceFlush(context.Context) error { return nil }
 func (w *Watcher) OnEnd(s sdktrace.ReadOnlySpan) {
 	name := s.Name()
 	plugin := pluginOf(s)
-	if plugin == "" && name != telemetrykeys.SpanBindingHandle && name != telemetrykeys.SpanFrontendInteraction {
+	if plugin == "" && name != telemetrykeys.SpanBindingHandle && !isInteraction(name) {
 		return
 	}
 	d := s.EndTime().Sub(s.StartTime())
@@ -139,10 +140,10 @@ func (w *Watcher) OnEnd(s sdktrace.ReadOnlySpan) {
 	if plugin != "" {
 		w.tallyLocked(now, plugin, d)
 	}
-	switch name {
-	case telemetrykeys.SpanBindingHandle:
+	switch {
+	case name == telemetrykeys.SpanBindingHandle:
 		fire = w.bindingLocked(now, d)
-	case telemetrykeys.SpanFrontendInteraction:
+	case isInteraction(name):
 		fire = w.interactionLocked(now, d)
 	}
 	sink := w.sink
@@ -150,6 +151,11 @@ func (w *Watcher) OnEnd(s sdktrace.ReadOnlySpan) {
 	if fire != nil && sink != nil {
 		sink(*fire)
 	}
+}
+
+// isInteraction reports whether name is a page interaction span: ui-next's, or the old page's.
+func isInteraction(name string) bool {
+	return name == telemetrykeys.SpanUIInteraction || name == telemetrykeys.SpanFrontendInteraction
 }
 
 // Stall reports a stall of the named detector that ended with a duration of d. It is the stall
@@ -208,10 +214,17 @@ func (w *Watcher) dominantLocked(now time.Time) string {
 // bindingLocked records a binding call and returns a trigger when the p95 of the last minute is
 // over the budget.
 func (w *Watcher) bindingLocked(now time.Time, d time.Duration) *Trigger {
-	if len(w.bindings) == maxBindingSamples {
-		w.bindings = slices.Delete(w.bindings, 0, 1)
-	}
 	w.bindings = append(w.bindings, bindingSample{at: now, ms: float64(d) / float64(time.Millisecond)})
+	// Prune on every append: by age, and by count. Moving the head costs nothing; the slice is
+	// compacted only when the pruned part is the larger half, so a span pays O(1) on average.
+	for w.bindHead < len(w.bindings) &&
+		(now.Sub(w.bindings[w.bindHead].at) > Horizon || len(w.bindings)-w.bindHead > maxBindingSamples) {
+		w.bindHead++
+	}
+	if w.bindHead > maxBindingSamples/2 && w.bindHead*2 > len(w.bindings) {
+		w.bindings = slices.Delete(w.bindings, 0, w.bindHead)
+		w.bindHead = 0
+	}
 	if now.Sub(w.lastEval) < evalEvery || now.Before(w.quietUntil) || w.budget == nil {
 		return nil
 	}
@@ -220,16 +233,12 @@ func (w *Watcher) bindingLocked(now time.Time, d time.Duration) *Trigger {
 	if budget <= 0 {
 		return nil
 	}
-	cut := 0
-	for cut < len(w.bindings) && now.Sub(w.bindings[cut].at) > Horizon {
-		cut++
-	}
-	w.bindings = slices.Delete(w.bindings, 0, cut)
-	if len(w.bindings) < MinBindingSamples {
+	live := w.bindings[w.bindHead:]
+	if len(live) < MinBindingSamples {
 		return nil
 	}
-	ms := make([]float64, len(w.bindings))
-	for i, b := range w.bindings {
+	ms := make([]float64, len(live))
+	for i, b := range live {
 		ms[i] = b.ms
 	}
 	slices.Sort(ms)

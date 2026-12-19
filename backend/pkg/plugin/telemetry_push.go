@@ -124,6 +124,9 @@ func (pm *pluginManager) grantProfilingWindow(ctx context.Context, id string, de
 	pm.telemetry.gen++
 	gen := pm.telemetry.gen
 	pm.telemetry.mu.Unlock()
+	// A plugin that does not answer must not hold the window back.
+	ctx, cancel := context.WithTimeout(ctx, telemetryPushTimeout)
+	defer cancel()
 	err := pm.pushTelemetryConfig(ctx, id, client, gen, level)
 	if status.Code(err) == codes.Unimplemented {
 		pm.forgetTelemetryClient(id, client)

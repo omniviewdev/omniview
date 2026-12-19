@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -111,4 +112,30 @@ func TestCohortProfilerSettings(t *testing.T) {
 	require.Equal(t, 60*time.Second, c.UploadRate)
 	require.Len(t, c.ProfileTypes, 3)
 	require.False(t, profilingConfig("v", "pyroscope.test:4040", "", false).DisableGCRuns)
+}
+
+// The draw records the effective level before it reads the install id, so the level that the consent flow records
+// next does not retire the id the draw was made with.
+func TestCohortDrawDoesNotLeaveAnIdThatTheNextLevelRecordRetires(t *testing.T) {
+	s, cfg, _ := profilingServiceFor(t, privacy.LevelAll)
+	_ = s.profilingOn(cfg)
+	st, err := s.Identity()
+	require.NoError(t, err)
+	before, err := st.InstallID()
+	require.NoError(t, err)
+	retired, err := st.SetLevel(privacy.LevelAll, identity.SourceUser)
+	require.NoError(t, err)
+	require.False(t, retired)
+	after, err := st.InstallID()
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+// A development build profiles itself but is no cohort member, so its plugins are not told to profile.
+func TestDevBuildIsNoCohortMember(t *testing.T) {
+	cfg := DefaultConfig(true)
+	cfg.UserLevel = privacy.LevelAll
+	s := New(cfg, "test", "", "", true, t.TempDir())
+	require.True(t, s.profilingOn(cfg))
+	require.False(t, s.cohortMember())
 }

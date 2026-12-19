@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -89,6 +88,9 @@ type Uploader interface {
 type Options struct {
 	// Dir is the profiles directory (<hub dir>/profiles). Required.
 	Dir string
+	// StateFile keeps the starts of the last 24 hours, so the limits hold across restarts. It must be
+	// outside every directory the janitor sweeps. Empty keeps them in memory only.
+	StateFile string
 	// Host profiles the host. Required.
 	Host HostRecorder
 	// Plugins grants a plugin its window. Nil profiles the host only.
@@ -139,7 +141,7 @@ func New(o Options) *Manager {
 	}
 	m := &Manager{o: o} //nolint:exhaustruct // the other fields start at their zero values
 	m.ctx, m.cancel = context.WithCancel(context.Background())
-	m.starts = readStarts(o.Dir, o.Now())
+	m.starts = readStarts(o.StateFile, o.Now())
 	return m
 }
 
@@ -166,6 +168,11 @@ func (m *Manager) Request(t Trigger) error {
 		return ErrRate
 	}
 	m.starts = append(m.starts, now)
+	if m.o.StateFile != "" {
+		if err := writeStarts(m.o.StateFile, m.starts); err != nil && m.o.OnError != nil {
+			m.o.OnError(err)
+		}
+	}
 	m.running = true
 	m.wg.Add(1)
 	go m.run(t, now)
@@ -257,30 +264,29 @@ func writeFile(path string, data []byte) error {
 	return nil
 }
 
-// readStarts returns the starts of the windows recorded in dir within the last 24 hours, oldest
-// first. A record that cannot be read does not count.
-func readStarts(dir string, now time.Time) []time.Time {
-	entries, err := os.ReadDir(dir)
+// readStarts returns the window starts kept in file within the last 24 hours, oldest first.
+// A file that is missing or cannot be read counts for none.
+func readStarts(file string, now time.Time) []time.Time {
+	if file == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		return nil
 	}
-	var starts []time.Time
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasPrefix(name, filePrefix) || !strings.HasSuffix(name, metaSuffix) {
-			continue
-		}
-		raw, readErr := os.ReadFile(filepath.Join(dir, name))
-		if readErr != nil {
-			continue
-		}
-		var r struct {
-			Start time.Time `json:"start"`
-		}
-		if json.Unmarshal(raw, &r) == nil && !r.Start.IsZero() && now.Sub(r.Start) < day {
-			starts = append(starts, r.Start)
-		}
+	var all []time.Time
+	if json.Unmarshal(raw, &all) != nil {
+		return nil
 	}
+	starts := slices.DeleteFunc(all, func(t time.Time) bool { return t.IsZero() || now.Sub(t) >= day })
 	slices.SortFunc(starts, func(a, b time.Time) int { return a.Compare(b) })
 	return starts
+}
+
+func writeStarts(file string, starts []time.Time) error {
+	b, err := json.Marshal(starts)
+	if err != nil {
+		return err
+	}
+	return writeFile(file, b)
 }

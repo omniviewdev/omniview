@@ -98,7 +98,8 @@ func TestLimitsAreOneInFifteenMinutesAndFourADay(t *testing.T) {
 	dir := t.TempDir()
 	clk := newClock()
 	host := &instantHost{}
-	m := profwindow.New(profwindow.Options{Dir: dir, Host: host, Level: level(privacy.LevelLocal), Now: clk.now})
+	state := filepath.Join(t.TempDir(), "profwindows.json")
+	m := profwindow.New(profwindow.Options{Dir: dir, StateFile: state, Host: host, Level: level(privacy.LevelLocal), Now: clk.now})
 	trigger := profwindow.Trigger{Reason: profwindow.ReasonStall}
 
 	require.NoError(t, m.Request(trigger))
@@ -116,7 +117,9 @@ func TestLimitsAreOneInFifteenMinutesAndFourADay(t *testing.T) {
 	require.Len(t, windowRecords(t, dir), 4)
 
 	// A new launch keeps the count: the limits are read back from the records.
-	again := profwindow.New(profwindow.Options{Dir: dir, Host: host, Level: level(privacy.LevelLocal), Now: clk.now})
+	// The janitor may sweep the profiles directory; the limits do not depend on it.
+	require.NoError(t, os.RemoveAll(dir))
+	again := profwindow.New(profwindow.Options{Dir: dir, StateFile: state, Host: host, Level: level(privacy.LevelLocal), Now: clk.now})
 	require.ErrorIs(t, again.Request(trigger), profwindow.ErrRate)
 	clk.advance(24 * time.Hour)
 	require.NoError(t, again.Request(trigger), "the oldest window is a day old")
@@ -359,4 +362,41 @@ func TestWatcherTriggers(t *testing.T) {
 	require.Equal(t, "k8s", got[0].Plugin)
 	clk.advance(2 * time.Minute)
 	require.Empty(t, w.Dominant(), "a plugin that ran nothing for a minute does not dominate")
+}
+
+// ui-next names its interaction span ui.interaction; the old page's is frontend.interaction. Both count.
+func TestInteractionTriggerMatchesBothPageSpanNames(t *testing.T) {
+	for _, name := range []string{telemetrykeys.SpanUIInteraction, telemetrykeys.SpanFrontendInteraction} {
+		clk := newClock()
+		w := profwindow.NewWatcher(profwindow.WatcherOptions{Now: clk.now})
+		var got []profwindow.Trigger
+		w.SetSink(func(tr profwindow.Trigger) { got = append(got, tr) })
+		for range 3 {
+			w.OnEnd(tracetest.SpanStub{Name: name, StartTime: clk.now(), EndTime: clk.now().Add(700 * time.Millisecond)}.Snapshot())
+			clk.advance(time.Second)
+		}
+		require.Len(t, got, 1, name)
+		require.Equal(t, profwindow.ReasonInteractionSlow, got[0].Reason)
+	}
+}
+
+// Binding samples older than the horizon are pruned on append, so a long quiet evaluation window cannot grow them,
+// and the p95 reads only the last minute.
+func TestBindingSamplesOutsideTheHorizonDoNotCount(t *testing.T) {
+	clk := newClock()
+	w := profwindow.NewWatcher(profwindow.WatcherOptions{BindingBudget: func() time.Duration { return 100 * time.Millisecond }, Now: clk.now})
+	var got []profwindow.Trigger
+	w.SetSink(func(tr profwindow.Trigger) { got = append(got, tr) })
+	span := func(d time.Duration) sdktrace.ReadOnlySpan {
+		return tracetest.SpanStub{Name: telemetrykeys.SpanBindingHandle, StartTime: clk.now(), EndTime: clk.now().Add(d)}.Snapshot()
+	}
+	// Too few to evaluate, but over the budget: they would tip the p95 if they were kept.
+	for range 19 {
+		w.OnEnd(span(500 * time.Millisecond))
+	}
+	clk.advance(2 * time.Minute)
+	for range 30 {
+		w.OnEnd(span(10 * time.Millisecond))
+	}
+	require.Empty(t, got, "slow calls older than a minute are gone; the fast ones are under the budget")
 }
