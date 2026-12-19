@@ -2,11 +2,13 @@ package telemetry
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/sdk/resource"
 
 	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/omniview/internal/telemetry/capture"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/registry"
 )
 
@@ -36,6 +38,8 @@ type TelemetryBinding struct {
 	// plugins is the host's view of what each loaded plugin's manifest lets its page record
 	// (WirePluginUITelemetry).
 	plugins pluginCache
+	// slowness takes the captures of Report slowness (WireSlowness); nil until set.
+	slowness atomic.Pointer[capture.Service]
 }
 
 // NewTelemetryBinding creates a binding backed by the given telemetry Service.
@@ -49,6 +53,7 @@ func NewTelemetryBinding(svc *Service) *TelemetryBinding {
 		revealer:    reveal.New(),
 		pageName:    frontendPageName,
 		plugins:     pluginCache{source: nil, mu: sync.Mutex{}, entries: nil},
+		slowness:    atomic.Pointer[capture.Service]{},
 	}
 }
 

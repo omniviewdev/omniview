@@ -107,6 +107,8 @@ omniview.outcome
 omniview.plugin.id
 omniview.process.type
 omniview.query.category
+omniview.report.mode
+omniview.report.trace_ids
 omniview.resource.kind_class
 omniview.sampling.reason
 omniview.span.operation
@@ -155,6 +157,7 @@ remote_port
 replay.bytes
 replay.lines
 replay.unknown
+report_id
 restored
 result_bytes
 results

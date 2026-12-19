@@ -266,6 +266,10 @@ const (
 	AttrProcessType = attribute.Key("omniview.process.type")
 	// AttrQueryCategory is enum, class technical. Note: a closed class of a failed query's key (its first two elements); the key itself is never recorded.
 	AttrQueryCategory = attribute.Key("omniview.query.category")
+	// AttrReportMode is enum, class technical. Note: how a slowness capture was taken - from the buffers that already existed, or by recording a window (plans/05 section 2.8).
+	AttrReportMode = attribute.Key("omniview.report.mode")
+	// AttrReportTraceIds is string, class pseudonymous. Note: comma-separated ids of the traces with a slow or failed span in the capture window; at most 20 (plans/05 section 2.8).
+	AttrReportTraceIds = attribute.Key("omniview.report.trace_ids")
 	// AttrResourceID is string, class local. Note: legacy, object name.
 	AttrResourceID = attribute.Key("omniview.resource.id")
 	// AttrResourceKindClass is enum, class technical. Note: contract key (plans/00 section 5).
@@ -374,6 +378,8 @@ const (
 	AttrReplayUnknown = attribute.Key("replay.unknown")
 	// AttrRepo is string, class local. Note: legacy, Helm repo name/URL.
 	AttrRepo = attribute.Key("repo")
+	// AttrReportID is string, class pseudonymous. Note: id of a diagnostics bundle (ovb_ and a UUID); links a report to the session and traces it holds (plans/05 section 2.8).
+	AttrReportID = attribute.Key("report_id")
 	// AttrResourceIDLegacy is string, class local. Note: legacy, object name.
 	AttrResourceIDLegacy = attribute.Key("resource.id")
 	// AttrResourceKind is string, class local. Note: legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class.
@@ -675,6 +681,15 @@ const (
 
 // QueryCategoryValues lists the values of omniview.query.category.
 var QueryCategoryValues = []string{"resource", "plugin", "settings", "connection", "metric", "logs", "exec", "networker", "other"}
+
+// Values of omniview.report.mode.
+const (
+	ReportModeRetro  = "retro"
+	ReportModeRecord = "record"
+)
+
+// ReportModeValues lists the values of omniview.report.mode.
+var ReportModeValues = []string{"retro", "record"}
 
 // Values of omniview.resource.kind_class.
 const (
@@ -1233,6 +1248,7 @@ const (
 	SpanRegistryHTTP                                                 = "registry.http"
 	SpanRegistryListPlugins                                          = "registry.list_plugins"
 	SpanRegistrySearchPlugins                                        = "registry.search_plugins"
+	SpanReportCapture                                                = "report.capture"
 	SpanResourceAction                                               = "resource.action"
 	SpanResourceActionBulk                                           = "resource.action.bulk"
 	SpanResourceActionBulkChild                                      = "resource.action.bulk_child"
@@ -1639,6 +1655,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanRegistryHTTP:                                                 {AttrArtifact, AttrErrorType, AttrErrorClassSnake, AttrHTTPRequestMethod, AttrHTTPResponseStatusCode, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanRegistryListPlugins:                                          {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanRegistrySearchPlugins:                                        {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrHasCategory, AttrHasQuery, AttrHasSort, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
+	SpanReportCapture:                                                {AttrReportMode, AttrSessionID},
 	SpanResourceAction:                                               {AttrAction, AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
 	SpanResourceActionBulk:                                           {AttrAction, AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
 	SpanResourceActionBulkChild:                                      {AttrAction, AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
@@ -1979,6 +1996,7 @@ const (
 	EventPluginOpsLockAcquired            = "plugin.ops_lock.acquired"
 	EventRecoverySuperseded               = "recovery.superseded"
 	EventRefreshFailed                    = "refresh_failed"
+	EventReportCreated                    = "report.created"
 	EventResourceActionAdmission          = "resource.action.admission"
 	EventResourceActionCancel             = "resource.action.cancel"
 	EventResourceActionCompletion         = "resource.action.completion"
@@ -2104,6 +2122,8 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrPluginID:                 true,
 	AttrProcessType:              true,
 	AttrQueryCategory:            true,
+	AttrReportMode:               true,
+	AttrReportTraceIds:           true,
 	AttrResourceKindClass:        true,
 	AttrSamplingReason:           true,
 	AttrSpanOperation:            true,
@@ -2152,6 +2172,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrReplayBytes:              true,
 	AttrReplayLines:              true,
 	AttrReplayUnknown:            true,
+	AttrReportID:                 true,
 	AttrRestored:                 true,
 	AttrResultBytes:              true,
 	AttrResults:                  true,

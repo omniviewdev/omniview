@@ -40,6 +40,15 @@ type ManifestItem struct {
 	Files    []ManifestFile `json:"files"`
 }
 
+// ManifestCapture is the slowness capture in the manifest.
+type ManifestCapture struct {
+	ID      string    `json:"id"`
+	Mode    string    `json:"mode"`
+	TakenAt time.Time `json:"taken_at"`
+	// WindowSeconds is the length of the recorded window; 0 for a capture with none.
+	WindowSeconds int `json:"window_seconds"`
+}
+
 // Manifest is manifest.json. It holds no install id: a bundle built here is not an upload.
 type Manifest struct {
 	Format         string         `json:"format"`
@@ -48,7 +57,11 @@ type Manifest struct {
 	SessionID      string         `json:"session_id"`
 	Category       Category       `json:"category"`
 	CreatedAt      time.Time      `json:"created_at"`
-	Items          []ManifestItem `json:"items"`
+	// TraceIDs are the traces in the bundle with a slow or failed span, slowest first.
+	TraceIDs []string `json:"trace_ids"`
+	// Capture says how the slowness capture was taken; nil without one.
+	Capture *ManifestCapture `json:"capture,omitempty"`
+	Items   []ManifestItem   `json:"items"`
 	// Files lists the files that are not part of an item.
 	Files      []ManifestFile `json:"files"`
 	TotalBytes int64          `json:"total_bytes"`
@@ -70,7 +83,10 @@ func (b *Bundle) Manifest() Manifest {
 			"crash_report": crash.ReportSchemaVersion, "identity_state": identity.SchemaVersion,
 		},
 		ReportID: b.ReportID, SessionID: b.SessionID, Category: b.Category, CreatedAt: b.CreatedAt,
-		Items: []ManifestItem{},
+		Items: []ManifestItem{}, TraceIDs: append([]string{}, b.TraceIDs...),
+	}
+	if cp := b.Capture; cp != nil {
+		m.Capture = &ManifestCapture{ID: cp.ID, Mode: cp.Mode, TakenAt: cp.TakenAt, WindowSeconds: int(cp.Window.Seconds())}
 	}
 	rf := manifestFile(b.reportFile)
 	m.Files = []ManifestFile{rf}
@@ -114,6 +130,7 @@ func (b *Bundle) readme() []byte {
 		"system.json": "app, OS, machine class, WebView engine and telemetry level", "plugins.json": "installed plugins and versions",
 		"settings.json": "settings that choose from a fixed list", "events.jsonl": "events and errors from the local store (OTLP/JSON)",
 		"traces.jsonl": "traces from the local store (OTLP/JSON)", "metrics.jsonl": "metrics and span aggregates (OTLP/JSON)",
+		"perf.jsonl": "frame, interaction, heartbeat, binding, memory and CPU series of the last 15 minutes (OTLP/JSON)",
 	}
 	for _, it := range b.Items {
 		for _, f := range it.Files {
@@ -123,6 +140,10 @@ func (b *Bundle) readme() []byte {
 				d = "log records at Info level and above (JSON lines)"
 			case strings.HasPrefix(f.Name, "crashes/"):
 				d = "a crash report"
+			case strings.HasPrefix(f.Name, "profiles/"):
+				d = "a Go profile (gzip pprof; `go tool pprof` opens it)"
+			case strings.HasPrefix(f.Name, "flight/"):
+				d = "a flight-recorder trace of about the last 10 seconds (`go tool trace` opens it)"
 			case strings.HasPrefix(f.Name, "sent/"):
 				d = "a record of what Omniview uploaded"
 			}

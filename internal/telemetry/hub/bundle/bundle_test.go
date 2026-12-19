@@ -146,6 +146,16 @@ func fixture(t *testing.T, now time.Time) (string, string) {
 				Count: 2, Sum: &sum, Scale: 3, Positive: &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: 4, BucketCounts: []uint64{1, 1}},
 			}},
 		}},
+	}, {
+		Name: "omniview.ui.frame.duration", Unit: "ms",
+		Data: &metricspb.Metric_Histogram{Histogram: &metricspb.Histogram{
+			AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA,
+			DataPoints: []*metricspb.HistogramDataPoint{{
+				Attributes:        []*commonpb.KeyValue{str("omniview.ui.surface", "logs"), str("omniview.ui.measure.source", nsCanary)},
+				StartTimeUnixNano: uint64(now.Add(-4 * time.Minute).UnixNano()), TimeUnixNano: uint64(now.Add(-3 * time.Minute).UnixNano()),
+				Count: 2, Sum: &sum, ExplicitBounds: []float64{8, 12}, BucketCounts: []uint64{0, 1, 1},
+			}},
+		}},
 	}}}}}}})
 	require.NoError(t, st.Close(context.Background()))
 
@@ -183,8 +193,9 @@ func baseOptions(dir string, now time.Time) Options {
 	return Options{
 		StateDir: dir, Category: CategoryBug, Now: func() time.Time { return now }, Identity: fakeIdentity(),
 		ExtraLiterals: []string{ctxCanary, nsCanary}, Include: AllItems(), Settings: fixtureSettings(),
-		App:    AppInfo{Version: "9.9.9", Commit: "abc"},
-		Report: Report{Title: "broken on " + hostCanary, Description: "see " + homeCanary + " " + ctxCanary, Plugin: "kubernetes"},
+		App:     AppInfo{Version: "9.9.9", Commit: "abc"},
+		Capture: fixtureCapture(),
+		Report:  Report{Title: "broken on " + hostCanary, Description: "see " + homeCanary + " " + ctxCanary, Plugin: "kubernetes"},
 	}
 }
 
@@ -254,8 +265,8 @@ func TestBuildLeavesNoCanaryInAnyEntry(t *testing.T) {
 	}
 	require.NotEmpty(t, crashFile)
 	require.Equal(t, []string{
-		"README.txt", crashFile, "events.jsonl", "logs/host.jsonl", "logs/plugin.kubernetes.jsonl", "logs/ui.jsonl", "manifest.json",
-		"metrics.jsonl", "plugins.json", "report.json", "sent/2026-12-18.jsonl", "settings.json", "system.json", "traces.jsonl",
+		"README.txt", crashFile, "events.jsonl", "flight/flight-retro.trace", "logs/host.jsonl", "logs/plugin.kubernetes.jsonl", "logs/ui.jsonl",
+		"manifest.json", "metrics.jsonl", "perf.jsonl", "plugins.json", "profiles/host-cpu.pb.gz", "report.json", "sent/2026-12-18.jsonl", "settings.json", "system.json", "traces.jsonl",
 	}, entryNames(entries))
 	requireNoCanary(t, entries, append(canaries(), installID)...)
 
@@ -341,6 +352,12 @@ func TestManifestListsItemsAndReplacementCounts(t *testing.T) {
 	require.NotNil(t, byID[ItemLogs].Since)
 	require.False(t, byID[ItemSent].Default)
 	require.True(t, byID[ItemLogs].Default)
+	require.False(t, byID[ItemPerf].Default)
+	require.Equal(t, "ovc_fixture", m.Capture.ID)
+	require.Equal(t, CaptureRecord, m.Capture.Mode)
+	require.Equal(t, 10, m.Capture.WindowSeconds)
+	require.Equal(t, []string{"01020300000000000000000000000000"}, m.TraceIDs, "the one slow trace that came through the policy")
+	require.Equal(t, b.TraceIDs, m.TraceIDs)
 
 	// Settings: only declared enum values, never free text or secrets.
 	settingsDoc := string(entries["settings.json"])
@@ -409,6 +426,9 @@ func TestCategoryDefaults(t *testing.T) {
 		require.NotNil(t, b.Item(ItemSystem), cat)
 		require.NotNil(t, b.Item(ItemCrashes), cat)
 		require.Nil(t, b.Item(ItemSent), "the ledger is never on by default")
+		for _, id := range []ItemID{ItemPerf, ItemProfiles, ItemFlight} {
+			require.Equal(t, cat == CategorySlow, b.Item(id) != nil, "%s on a %s report", id, cat)
+		}
 	}
 }
 

@@ -132,6 +132,8 @@ export const Attr = {
   PluginID: "omniview.plugin.id",
   ProcessType: "omniview.process.type",
   QueryCategory: "omniview.query.category",
+  ReportMode: "omniview.report.mode",
+  ReportTraceIds: "omniview.report.trace_ids",
   ResourceID: "omniview.resource.id",
   ResourceKindClass: "omniview.resource.kind_class",
   ResourceType: "omniview.resource.type",
@@ -186,6 +188,7 @@ export const Attr = {
   ReplayLines: "replay.lines",
   ReplayUnknown: "replay.unknown",
   Repo: "repo",
+  ReportID: "report_id",
   ResourceIDLegacy: "resource.id",
   ResourceKind: "resource.kind",
   ResourceNamespace: "resource.namespace",
@@ -377,6 +380,8 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.plugin.id": "technical",
   "omniview.process.type": "technical",
   "omniview.query.category": "technical",
+  "omniview.report.mode": "technical",
+  "omniview.report.trace_ids": "pseudonymous",
   "omniview.resource.id": "local",
   "omniview.resource.kind_class": "technical",
   "omniview.resource.type": "local",
@@ -431,6 +436,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "replay.lines": "technical",
   "replay.unknown": "technical",
   "repo": "local",
+  "report_id": "pseudonymous",
   "resource.id": "local",
   "resource.kind": "local",
   "resource.namespace": "local",
@@ -533,6 +539,9 @@ export type ProcessType = (typeof ProcessTypeValues)[number];
 
 export const QueryCategoryValues = ["resource", "plugin", "settings", "connection", "metric", "logs", "exec", "networker", "other"] as const;
 export type QueryCategory = (typeof QueryCategoryValues)[number];
+
+export const ReportModeValues = ["retro", "record"] as const;
+export type ReportMode = (typeof ReportModeValues)[number];
 
 export const ResourceKindClassValues = ["core", "apps", "batch", "k8s", "crd", "other"] as const;
 export type ResourceKindClass = (typeof ResourceKindClassValues)[number];
@@ -890,6 +899,7 @@ export const Span = {
   RegistryHTTP: "registry.http",
   RegistryListPlugins: "registry.list_plugins",
   RegistrySearchPlugins: "registry.search_plugins",
+  ReportCapture: "report.capture",
   ResourceAction: "resource.action",
   ResourceActionBulk: "resource.action.bulk",
   ResourceActionBulkChild: "resource.action.bulk_child",
@@ -1296,6 +1306,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "registry.http": ["artifact", "error.type", "error_class", "http.request.method", "http.response.status_code", "omniview.error.go_type", "omniview.outcome", "outcome"],
   "registry.list_plugins": ["count", "error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome"],
   "registry.search_plugins": ["count", "error.type", "error_class", "has_category", "has_query", "has_sort", "omniview.error.go_type", "omniview.outcome", "outcome"],
+  "report.capture": ["omniview.report.mode", "session_id"],
   "resource.action": ["action", "error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
   "resource.action.bulk": ["action", "error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
   "resource.action.bulk_child": ["action", "error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
@@ -1548,6 +1559,7 @@ export const Event = {
   PluginOpsLockAcquired: "plugin.ops_lock.acquired",
   RecoverySuperseded: "recovery.superseded",
   RefreshFailed: "refresh_failed",
+  ReportCreated: "report.created",
   ResourceActionAdmission: "resource.action.admission",
   ResourceActionCancel: "resource.action.cancel",
   ResourceActionCompletion: "resource.action.completion",
