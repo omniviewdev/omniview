@@ -14,6 +14,7 @@ const (
 	telemetryEndpoint       = "endpoint"
 	telemetryEndpointHeader = "endpoint_header"
 	telemetryProfiling      = "profiling"
+	telemetryCrashAutoSend  = "crash_auto_send"
 	telemetryDeploymentTag  = "deployment_tag"
 )
 
@@ -86,6 +87,14 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 			Description: "Advanced: allow CPU and memory profiles when Omniview shares performance data.",
 			Type:        settings.Toggle,
 			Default:     defaults.Profiling,
+		},
+		telemetryCrashAutoSend: {
+			ID:    telemetryCrashAutoSend,
+			Label: "Send crash reports without asking",
+			Description: "Advanced: send a short crash summary after a crash, with no prompt. " +
+				"Applies when Omniview shares crash reports or more. At most one report an hour and five a day are sent, and the crash text is never included.",
+			Type:    settings.Toggle,
+			Default: false,
 		},
 		telemetryDeploymentTag: {
 			ID:    telemetryDeploymentTag,

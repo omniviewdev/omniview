@@ -2,7 +2,7 @@
 // read exactly what left the machine.
 //
 // The ledger lives in <state>/telemetry/sent as one file per UTC day, YYYY-MM-DD.jsonl.gz. Each line is one JSON object: the signal
-// (traces, metrics or logs), the time the endpoint accepted the payload, and the request body as OTLP/JSON. The ledger mirrors the
+// (traces, metrics, logs or crash), the time the endpoint accepted the payload, and the request body as OTLP/JSON. The ledger mirrors the
 // bytes that went on the wire: it decodes what the exporter sent, never what the code handed the exporter before the upload policy
 // ran, so a key the policy removed is not in it.
 //
@@ -32,6 +32,8 @@ const (
 	SignalTraces  = "traces"
 	SignalMetrics = "metrics"
 	SignalLogs    = "logs"
+	// SignalCrash is a crash summary sent to the ingest gateway.
+	SignalCrash = "crash"
 )
 
 // Budgets of the ledger: plan 01 §2.9. The janitor holds the directory to the same numbers.

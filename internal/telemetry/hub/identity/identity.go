@@ -290,6 +290,27 @@ func (s *Store) SetCrashAutoSend(on bool) error {
 	return s.commitLocked(next)
 }
 
+// Token returns the gateway token of the install id and when it expires. The token is empty
+// when none was stored, and always empty after the install id changes.
+func (s *Store) Token() (string, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st.Token, s.st.TokenExpiresAt
+}
+
+// SetToken stores the gateway token issued for the current install id. It fails when there is
+// no install id yet: a token belongs to one id.
+func (s *Store) SetToken(token string, expiresAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st.InstallID == "" {
+		return errors.New("identity: token without install id")
+	}
+	next := s.st.clone()
+	next.Token, next.TokenExpiresAt = token, expiresAt.UTC()
+	return s.commitLocked(next)
+}
+
 // Reset retires the install id, as "Delete shared data" does after its deletion request; the
 // next [Store.InstallID] creates a new one. With no install id it writes nothing.
 func (s *Store) Reset() error {

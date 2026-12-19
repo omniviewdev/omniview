@@ -22,7 +22,7 @@ const (
 	telemetrySentUsage  = 2
 )
 
-const telemetrySentUsageText = "usage: omniview telemetry sent [--since 7d|RFC3339] [--signal traces|metrics|logs]"
+const telemetrySentUsageText = "usage: omniview telemetry sent [--since 7d|RFC3339] [--signal traces|metrics|logs|crash]"
 
 // telemetrySent answers `omniview telemetry sent`: whether the arguments asked for it, and the exit code. stateRoot names the
 // profile's state directory; the ledger is <stateRoot>/telemetry/sent.

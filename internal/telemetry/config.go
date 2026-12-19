@@ -57,6 +57,8 @@ type Config struct {
 	PyroscopeEndpoint string
 	AuthHeader        string
 	AuthValue         string
+	// CrashAutoSend is telemetry.crash_auto_send: send crash summaries after a crash without asking, at level crash and above.
+	CrashAutoSend bool
 }
 
 // DefaultConfig returns sensible defaults based on whether the app is running
@@ -112,6 +114,9 @@ func (c Config) WithSettings(vals map[string]any) Config {
 	}
 	if v, ok := vals["profiling"].(bool); ok {
 		c.Profiling = v
+	}
+	if v, ok := vals["crash_auto_send"].(bool); ok {
+		c.CrashAutoSend = v
 	}
 	if v, ok := vals["endpoint"].(string); ok {
 		c.OTLPEndpoint = v

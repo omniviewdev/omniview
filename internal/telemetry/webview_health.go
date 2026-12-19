@@ -93,6 +93,9 @@ func NewWebviewHealth(opts WebviewHealthOptions) *WebviewHealth {
 	}
 }
 
+// WebviewEngine is the omniview.webview.engine value of the OS the host runs on.
+func WebviewEngine() string { return engineOfOS(runtime.GOOS) }
+
 func engineOfOS(goos string) string {
 	switch goos {
 	case "darwin":

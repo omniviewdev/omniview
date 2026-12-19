@@ -5,6 +5,7 @@ import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from 
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { MAIN_WINDOW } from '../../shell/session/window';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
@@ -24,6 +25,8 @@ import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChan
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
 import { windowFollower, type HistorySource } from './historyHost';
+import { type CrashNoticeHost } from './crashNotice';
+import { CrashNoticeBinding } from './hostCrashClient';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
@@ -120,6 +123,24 @@ const networker: PortForwardNetwork = {
 const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview/notice', ({ data }) => {
   handler(data);
 });
+
+/**
+ * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
+ * host's report window on the crash tab with the report preselected.
+ */
+const crashNoticeHost: CrashNoticeHost = {
+  pending: async () => ((await windowName()) === MAIN_WINDOW ? CrashNoticeBinding.Pending() : undefined),
+  subscribe: (handler) => Events.On('crash/notice', ({ data }) => {
+    handler(data);
+  }),
+  send: async (ids) => CrashNoticeBinding.Send([...ids]),
+  dismiss: async (ids) => CrashNoticeBinding.Dismiss([...ids]),
+  acknowledge: async () => CrashNoticeBinding.Acknowledge(),
+  startWithoutPlugins: async () => CrashNoticeBinding.StartWithoutPlugins(),
+  openReport: async (crashId) => {
+    await WindowClient.OpenReport({ requestId: 0, category: 'crash', plugin: '', crashId });
+  },
+};
 
 /** The name of the window this page is in, as the host's window service knows it (`resolveWindowName`): the key of its slots. */
 const windowName = async (): Promise<string> => resolveWindowName({ name: async () => Window.Name(), list: async () => WindowClient.List() });
@@ -322,6 +343,7 @@ export function PluginHostScreen() {
                   networker={networker}
                   history={historySource}
                   webviewNotices={webviewNoticeSource}
+                  crashNotices={crashNoticeHost}
                   rail={rail}
                   devtools={devPlugins}
                 />

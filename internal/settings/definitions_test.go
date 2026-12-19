@@ -27,7 +27,7 @@ func TestDefinitionsUseModeSpecificTelemetryDefaults(t *testing.T) {
 		defaults := telemetry.DefaultConfig(isDev)
 		expected := map[string]any{
 			"level": "local", "endpoint": defaults.OTLPEndpoint, "endpoint_header": "",
-			"profiling": defaults.Profiling, "deployment_tag": "",
+			"profiling": defaults.Profiling, "crash_auto_send": false, "deployment_tag": "",
 		}
 		require.Len(t, definition.Settings, len(expected), "the telemetry settings are the collapsed set (plan 01 §2.3)")
 		for id, want := range expected {

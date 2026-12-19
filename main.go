@@ -83,6 +83,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/telemetry/bindingtrace"
 	"github.com/omniviewdev/omniview/internal/telemetry/crashcapture"
+	"github.com/omniviewdev/omniview/internal/telemetry/crashsend"
 	telemetryhub "github.com/omniviewdev/omniview/internal/telemetry/hub"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/report"
@@ -204,6 +205,7 @@ func boundServiceTypes() []any {
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
 		(*report.Service)(nil),
+		(*crashsend.Binding)(nil),
 		(*wkperf.Service)(nil), // registered only by a build with the wkperf tag, and only for opt-in profiling
 	}
 }
@@ -740,12 +742,18 @@ func main() {
 	} else {
 		log.Debugw(context.Background(), "crash capture on")
 	}
-	// What earlier launches left behind becomes local events, once the hub runs. The reports stay on disk (upload is a later step).
+	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
+	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
+	// sent, counted or dismissed.
+	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir)
 	if hub := telemetrySvc.Hub(); hub != nil {
 		go func() {
 			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
 			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), hub.TracerProvider()); collectErr != nil {
 				log.Debugw(context.Background(), "crash collection failed", "errorClass", telemetryutil.ErrorClass(collectErr))
+			}
+			if flowErr := crashFlow.Start(context.Background()); flowErr != nil {
+				log.Debugw(context.Background(), "crash notice flow failed", "errorClass", telemetryutil.ErrorClass(flowErr))
 			}
 		}()
 	}
@@ -968,6 +976,8 @@ func main() {
 	// An uninstall releases the plugin's cached store and data roots, so that a
 	// plugin installed again under the same ID gets roots on its new directories.
 	pluginManager.SetPluginStateReleaser(stateDir.ReleasePluginRoots)
+	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
+	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
@@ -1290,6 +1300,7 @@ func main() {
 		application.NewService(credentialService),
 		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}),
 		application.NewService(reportService),
+		application.NewService(crashsend.NewBinding(crashFlow)),
 	}
 
 	if registryService != nil {
@@ -1381,6 +1392,9 @@ func main() {
 		app.Window.OnCreate(visibility.watch)
 		// WKWebView and WebView2 report the end of their webview process (window event, Wails log); WebKitGTK does not in Wails 3.1,
 		// so on Linux a page that misses three heartbeats in a row is the signal (plans/05 section 2.4).
+		crashFlow.SetNotifier(func(n crashsend.Notice) {
+			mainWindow.DispatchWailsEvent(&application.CustomEvent{Name: crashsend.NoticeEvent, Data: n, Sender: ""})
+		})
 		webviewHealth := telemetrySvc.StartWebviewHealth(telemetry.NewWailsWebviewNotifier(mainWindow))
 		webviewHealth.WatchWindow(mainWindow)
 		app.Window.OnCreate(webviewHealth.WatchWindow)
