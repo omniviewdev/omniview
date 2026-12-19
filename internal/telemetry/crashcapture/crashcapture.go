@@ -78,9 +78,11 @@ func start(dir string, meta crash.Meta, install func(string, crash.Options) (*cr
 func Collect(dir, currentSession string) ([]*crash.Report, error) {
 	return crash.Collect(dir, crash.CollectOptions{ //nolint:exhaustruct // the other options take the kit's defaults, caps included
 		CurrentSession: currentSession,
-		InApp:          func(function string) bool { return strings.HasPrefix(function, modulePrefix) },
+		InApp:          inApp,
 	})
 }
+
+func inApp(function string) bool { return strings.HasPrefix(function, modulePrefix) }
 
 // Emit records, at collection time, each report as a crash.collected span, and an unclean exit also as app.unclean_exit, on tp. Both carry
 // the kind, the exit class and the fingerprint, and nothing else of the report. A crash is an error span, which the hub's

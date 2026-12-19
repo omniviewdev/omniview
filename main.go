@@ -1113,6 +1113,12 @@ func main() {
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window reaches it through TelemetryBinding.
 	slowness := telemetrySvc.NewSlownessCapture(stalls, pluginManager.PluginProfilingURL)
 	telemetry.WireSlowness(telemetryBinding, slowness)
+	diagnosticsHTTP.SetTools(appdiagnostics.Tools{
+		Flight:              stalls,
+		Profiler:            slowness,
+		Bundle:              localBundleOptions(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings, slowness),
+		CurrentCrashSession: telemetryidentity.SessionID(),
+	})
 	appearanceService := &settingsservice.Binding{Service: coreSettings}
 	themeService := new(plugin.ThemeService)
 	themeService.Mgr = pluginManager
