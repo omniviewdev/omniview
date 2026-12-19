@@ -76,6 +76,10 @@ func previewFile(id bundle.ItemID, f bundle.File) PreviewFile {
 		eventTable(&pf, f.Data)
 	case id == bundle.ItemTraces:
 		traceTree(&pf, f.Data)
+	case id == bundle.ItemProfiles && strings.HasSuffix(f.Name, ".pb.gz"):
+		profileTable(&pf, f.Data)
+	case id == bundle.ItemFlight && strings.HasSuffix(f.Name, ".trace"):
+		traceNote(&pf, len(f.Data))
 	case strings.HasSuffix(f.Name, ".jsonl"):
 		prettyLines(&pf, f.Data)
 	default:

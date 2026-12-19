@@ -9,3 +9,6 @@
  * plugin code out of the window that shows the draft is that the window loads none (`window.imports.test.ts`).
  */
 export * as ReportBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/telemetry/hub/report/service';
+
+/** The slowness capture's calls live on the telemetry binding, the one the page already holds; they are listed here so that the window has one place it reads bindings from. */
+export * as TelemetryBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/telemetry/telemetrybinding';

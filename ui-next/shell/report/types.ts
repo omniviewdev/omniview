@@ -100,3 +100,21 @@ export type LaunchClient = {
   readonly current: () => Promise<Launch>;
   readonly onLaunch: (listener: (launch: Launch) => void) => () => void;
 };
+
+/** What the host's slowness capture holds (`internal/telemetry/capture` Status). */
+export type CaptureStatus = {
+  readonly state: string;
+  readonly mode: string;
+  readonly pluginId: string;
+  readonly windowSeconds: number;
+  readonly endsAt: string;
+  readonly notes: readonly string[];
+};
+
+/** The host's slowness capture, as the telemetry binding gives it (`TakeSlownessRetro`, `StartSlownessRecording`, `StopSlownessRecording`, `SlownessStatus`). */
+export type CaptureClient = {
+  readonly retro: () => Promise<CaptureStatus>;
+  readonly start: (plugin: string) => Promise<CaptureStatus>;
+  readonly stop: () => Promise<CaptureStatus>;
+  readonly status: () => Promise<CaptureStatus>;
+};

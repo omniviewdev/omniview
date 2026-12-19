@@ -365,6 +365,7 @@ func (s *Service) OpenIssue(form Form) (IssueLink, error) {
 		return link, err
 	}
 	link.Opened = true
+	s.reportDraftCreated()
 	return link, nil
 }
 

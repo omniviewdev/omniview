@@ -18,7 +18,7 @@ import (
 // `reportIssueUrl` is not read: the host has no policy loader yet.
 //
 //nolint:exhaustruct // the options and dialog fields that are not set here keep their defaults
-func newReportService(stateRoot, channel string, core *settingsservice.Service, app *AppService, plugins plugin.Manager) *report.Service {
+func newReportService(stateRoot, channel string, core *settingsservice.Service, app *AppService, plugins plugin.Manager, slowness *capture.Service) *report.Service {
 	return report.New(report.Config{
 		StateDir: stateRoot,
 		App:      bundle.AppInfo{Version: version.Version, Commit: version.GitCommit, Channel: channel},
@@ -49,7 +49,10 @@ func newReportService(stateRoot, channel string, core *settingsservice.Service, 
 			}
 			return nil
 		},
-		Now: nil,
+		// The slowness capture the window took, and the report.created event of a report that leaves.
+		Capture:       slowness.Capture,
+		ReportCreated: slowness.ReportCreated,
+		Now:           nil,
 	})
 }
 

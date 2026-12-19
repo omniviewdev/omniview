@@ -1,7 +1,7 @@
 import { WindowClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
-import { ReportBinding } from './hostReportClient';
-import type { Launch, LaunchClient, ReportClient } from './types';
+import { ReportBinding, TelemetryBinding } from './hostReportClient';
+import type { CaptureClient, Launch, LaunchClient, ReportClient } from './types';
 
 // The production clients over the generated bindings. This module and the ones it imports are all the Report window loads of the host: no plugin loader, no plugin host.
 
@@ -14,6 +14,15 @@ export function runtimeReportClient(): ReportClient {
     saveBundle: async (form) => ReportBinding.SaveBundle(form),
     openIssue: async (form) => ReportBinding.OpenIssue(form),
     discard: async () => ReportBinding.Discard(),
+  };
+}
+
+export function runtimeCaptureClient(): CaptureClient {
+  return {
+    retro: async () => TelemetryBinding.TakeSlownessRetro(),
+    start: async (plugin) => TelemetryBinding.StartSlownessRecording(plugin),
+    stop: async () => TelemetryBinding.StopSlownessRecording(),
+    status: async () => TelemetryBinding.SlownessStatus(),
   };
 }
 
