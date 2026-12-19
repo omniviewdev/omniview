@@ -256,7 +256,11 @@ func TestStallDroppedAtItsEndForASleepKeepsNoSnapshot(t *testing.T) {
 	}
 	var mu sync.Mutex
 	base := time.Now()
-	now := reading{at: base, wall: base.Round(0), awake: 0, hasAwake: false}
+	// The wall clock stands a minute behind the monotonic one until the stall's recovery beat,
+	// which carries the clocks as they are: a sleep during the stall, as far as the readings
+	// before the recovery beat can tell.
+	behind := base.Round(0).Add(-time.Minute)
+	now := reading{at: base, wall: behind, awake: 0, hasAwake: false}
 	h.mon.clock = func() reading {
 		mu.Lock()
 		defer mu.Unlock()
@@ -269,7 +273,7 @@ func TestStallDroppedAtItsEndForASleepKeepsNoSnapshot(t *testing.T) {
 	}
 	r := newReport(h.mon, telemetrykeys.StallSourceGoScheduler) // its first beat is at base
 	// Detected awake, 300 ms late on the beat due at base+Interval.
-	set(reading{at: base.Add(400 * time.Millisecond), wall: base.Round(0).Add(400 * time.Millisecond), awake: 0, hasAwake: false})
+	set(reading{at: base.Add(400 * time.Millisecond), wall: behind.Add(400 * time.Millisecond), awake: 0, hasAwake: false})
 	r.onStall(flight.Stall{Source: r.source, Late: 300 * time.Millisecond})
 	d := r.cur
 	if d == nil || d.asleep || d.snapped == nil {
@@ -279,9 +283,12 @@ func TestStallDroppedAtItsEndForASleepKeepsNoSnapshot(t *testing.T) {
 	if d.path == "" {
 		t.Fatalf("no snapshot taken during the stall: %v", d.err)
 	}
-	// The system sleeps before the stall ends: the wall clock runs a minute ahead.
-	set(reading{at: base.Add(600 * time.Millisecond), wall: base.Round(0).Add(time.Minute), awake: 0, hasAwake: false})
-	r.onStall(flight.Stall{Source: r.source, Late: 300 * time.Millisecond, Duration: 600 * time.Millisecond})
+	// The system sleeps before the stall ends: the recovery beat's wall clock is a minute ahead
+	// of where the readings before it put it.
+	r.onStall(flight.Stall{
+		Source: r.source, Late: 300 * time.Millisecond, Duration: 600 * time.Millisecond,
+		End: base.Add(600 * time.Millisecond),
+	})
 	h.mon.Close() // waits for the drop
 
 	if got := h.stalls(t); len(got) != 0 {
@@ -340,5 +347,47 @@ func TestSleptChecksTheNotices(t *testing.T) {
 	}
 	if h.mon.Slept(woke.Add(resumeGrace+time.Second), woke.Add(resumeGrace+2*time.Second)) {
 		t.Fatal("a delay after the grace is no sleep")
+	}
+}
+
+// A stall is checked for a sleep up to the detector's reading at the recovery beat. A sleep
+// after that beat, before the report is handled, is not part of the stall; one between the
+// beat before the stall and the recovery beat is.
+func TestStallSleepCheckUsesTheRecoveryBeatReading(t *testing.T) {
+	const length = 500 * time.Millisecond
+	for _, tc := range []struct {
+		name string
+		// wallShift moves the wall clock of the readings before the recovery beat, which
+		// leaves them alone and so puts a sleep between them and the recovery beat.
+		wallShift time.Duration
+		// laterSleep is how far the host's clock runs ahead when the report is handled.
+		laterSleep time.Duration
+		want       int64
+	}{
+		{name: "sleep after the recovery beat", wallShift: 0, laterSleep: time.Minute, want: 1},
+		{name: "sleep before the recovery beat", wallShift: -time.Minute, laterSleep: 0, want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Options{Getenv: func(string) string { return "" }})
+			base := time.Now()
+			var clockNow time.Time
+			var clockShift time.Duration
+			h.mon.clock = func() reading {
+				return reading{at: clockNow, wall: clockNow.Round(0).Add(clockShift), awake: 0, hasAwake: false}
+			}
+			clockNow, clockShift = base.Add(-10*time.Second), tc.wallShift
+			r := newReport(h.mon, "test")
+			// Detected 200 ms late, 10 s after the beat before it was logged.
+			clockNow = base
+			r.onStall(flight.Stall{Source: "test", Late: 200 * time.Millisecond})
+			// The report is handled after a later sleep; the recovery beat was read before it.
+			clockNow, clockShift = base.Add(time.Hour), tc.laterSleep
+			r.onStall(flight.Stall{
+				Source: "test", Duration: length + Interval, End: base.Add(length), Late: 200 * time.Millisecond,
+			})
+			if got := h.stalls(t)["test"]; got != tc.want {
+				t.Fatalf("stalls = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }
