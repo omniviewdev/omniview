@@ -1,6 +1,7 @@
 import { Icon, Text, isIconName } from '@omniviewdev/kit';
 import type { ToolId } from '../core/panel';
 import { useTablist } from '../tablist';
+import { askShownBodyFocus } from './bodyFocus';
 import { usePanel } from './context';
 import { useActiveTool, useToolBadge, useToolIds, useToolItem } from './hooks';
 import styles from './Header.module.css';
@@ -47,6 +48,8 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
       data-shell-focus={stop ? '' : undefined}
       onClick={() => {
         store.activateTool(id);
+        // A tool brought on screen by a press is wanting to work in it: the keyboard goes into the body of its session (./bodyFocus.ts), which takes it when it can.
+        askShownBodyFocus(store);
       }}
     >
       <Icon name={isIconName(item.icon) ? item.icon : FALLBACK_GLYPH} />

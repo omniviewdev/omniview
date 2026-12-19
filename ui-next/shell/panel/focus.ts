@@ -1,9 +1,10 @@
+import { askShownBodyFocus, clearBodyFocus, focusBody } from './bodyFocus';
 import { extentOf } from './panes/geometry';
-import { paneToward, type PaneStep, type PanelStore, type SessionId, type ShowOptions, type ToolId } from '../core/panel';
+import { paneToward, type PaneStep, type PanelStore, type ShowOptions, type ToolId } from '../core/panel';
 
 // Where the focus goes when the panel opens and closes (ch16 S105, S116; the mock's `focusPanel` and `focusPage`). The regions say where their focus goes (`data-shell-region`,
-// `data-shell-focus`, as ../useRegionKeys.ts reads them): opening the panel puts the focus on its tool on screen, and closing it from inside returns the focus to the page, so an action
-// never leaves the focus on <body>.
+// `data-shell-focus`, as ../useRegionKeys.ts reads them): opening the panel asks for the body of the session on screen (./bodyFocus.ts) and puts the focus on its tool on screen when no body
+// takes it, and closing it from inside returns the focus to the page, so an action never leaves the focus on <body>.
 
 const PANEL = '[data-shell-region="panel"]';
 const HANDLE = '[data-shell-part="panelHandle"]';
@@ -30,26 +31,23 @@ export function focusPage(): boolean {
   return element !== null && document.activeElement === element;
 }
 
-/** Opens the panel and moves the focus into it, once React has drawn it (the region is hidden until then, and a hidden element takes no focus). */
+/** Opens the panel and moves the keyboard into the body of the session it opens on, once React has drawn it (the region is hidden until then, and a hidden element takes no focus). */
 export function showPanel(store: PanelStore, options?: ShowOptions): void {
   store.show(options);
-  focusAfterOpen();
+  focusAfterOpen(store);
 }
 
-function focusAfterOpen(): void {
-  queueMicrotask(() => {
-    if (!focusPanel()) {
-      requestAnimationFrame(() => {
-        focusPanel();
-      });
-    }
-  });
+// A body that cannot take the keys yet (an emulator still loading, a stream not made yet) keeps its ask and takes the keyboard the moment it can; the panel's own stop takes them meanwhile, so opening the panel never leaves the window without a keyboard.
+function focusAfterOpen(store: PanelStore): void {
+  askShownBodyFocus(store, focusPanel);
 }
 
 /** Hides the panel. A focus that was inside it, or on its separator, goes to the page: the element it was on is about to stop being drawn. */
 export function hidePanel(store: PanelStore): void {
   const inside = inPanel(document.activeElement) || onHandle(document.activeElement);
   store.hide();
+  // The bodies go with the panel: an ask that waited for one is not a keyboard the panel may take when it opens again.
+  clearBodyFocus(store);
   if (inside) {
     queueMicrotask(() => {
       focusPage();
@@ -72,7 +70,7 @@ export function leaveHandle(): void {
 export function togglePanelMaximized(store: PanelStore): void {
   store.toggleMaximized();
   if (store.getSnapshot().maximized && !inPanel(document.activeElement)) {
-    focusAfterOpen();
+    focusAfterOpen(store);
   }
 }
 
@@ -93,16 +91,6 @@ export function focusTab(strip: 'sessionTabs' | 'panelTools', id: string): void 
   });
 }
 
-const PANE_BODY = '[data-shell-part="panelBody"][data-session-id]';
-
-/** Puts the keyboard in the body of a pane: its emulator's input (where a terminal takes the keys), else the first control it has. False when the body has nothing to take it. */
-export function focusPaneBody(session: SessionId): boolean {
-  const body = [...document.querySelectorAll<HTMLElement>(PANE_BODY)].find((one) => one.getAttribute('data-session-id') === session);
-  const target = body?.querySelector<HTMLElement>('.xterm-helper-textarea') ?? body?.querySelector<HTMLElement>('button, [tabindex="0"], textarea, input');
-  target?.focus();
-  return target !== undefined && target !== null && document.activeElement === target;
-}
-
 /**
  * The pane chords (the `host.panel.pane.*` commands of the keymap): moves the keyboard from the active pane of the tool on screen to the pane `step` asks for, and makes that pane the active one. False when there is nowhere to go (one pane, the end of a row), so that the key is
  * left alone.
@@ -117,7 +105,7 @@ export function moveToPane(store: PanelStore, step: PaneStep, tool?: ToolId): bo
   }
 
   store.focusPane(shown.tool, target);
-  focusPaneBody(pane.session);
+  focusBody(pane.session);
   return true;
 }
 

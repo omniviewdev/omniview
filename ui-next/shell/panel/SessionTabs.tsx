@@ -6,6 +6,7 @@ import { useTabLabels } from '../labels';
 import { useMaybeNotices } from '../notices/context';
 import { SessionGlyph } from '../SubjectGlyph';
 import { useTablist } from '../tablist';
+import { askBodyFocus } from './bodyFocus';
 import { usePanel } from './context';
 import type { PanelNewSessionMenu } from './host';
 import { focusTab } from './focus';
@@ -87,6 +88,8 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
         {...hoverCard(id, { arrow: 'down' })}
         onClick={() => {
           store.activateSession(id);
+          // Choosing a session by pressing is wanting to work in it: the keyboard goes into its body (./bodyFocus.ts), which takes it when it can.
+          askBodyFocus(store, id);
         }}
         onDoubleClick={() => {
           onRename(id);
