@@ -286,7 +286,7 @@ export class InteractionLatency {
     const attrs = { [ATTR.INTERACTION_TYPE]: p.kind, [ATTR.UI_SURFACE]: p.surface, [ATTR.MEASURE_SOURCE]: source };
     const kept = p.ctx !== undefined && (p.ctx.sampled || latency >= this.#o.slowSpanMs);
     // The span below is kept, so the point can name it as its exemplar.
-    recorder.histogram(METRIC.INTERACTION_LATENCY, latency, attrs, kept ? { traceId: p.ctx!.traceId, spanId: p.ctx!.spanId } : undefined);
+    recorder.histogram(METRIC.INTERACTION_LATENCY, latency, attrs, kept ? { traceId: p.ctx.traceId, spanId: p.ctx.spanId } : undefined);
     this.#stats.measured++;
     if (p.ctx && kept) {
       const startMs = clock.now() - (env.now() - p.t0);
