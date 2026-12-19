@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 )
@@ -46,11 +47,55 @@ func TestIssueURLStaysUnderLimitForEveryCategory(t *testing.T) {
 		require.NoError(t, err, cat)
 		require.Equal(t, "/omniviewdev/omniview/issues/new", u.Path)
 		require.Equal(t, "bug.yml", u.Query().Get("template"))
-		body := u.Query().Get("body")
-		require.Equal(t, link.Body, body)
-		require.True(t, utf8.ValidString(body) && utf8.ValidString(u.Query().Get("title")), cat)
+		require.False(t, u.Query().Has("body"), "an issue form ignores the body parameter")
+		fields := u.Query().Get("description") + u.Query().Get("steps") + u.Query().Get("diagnostics")
+		require.NotEmpty(t, u.Query().Get("description"), cat)
+		require.LessOrEqual(t, len(fields), MaxBody, cat)
+		require.True(t, utf8.ValidString(fields) && utf8.ValidString(u.Query().Get("title")), cat)
 		require.True(t, link.Truncated, cat)
 	}
+}
+
+// The address and the issue form meet only here: every field id the address sets is a field id of bug.yml.
+func TestIssueURLFieldsAreFormFieldIDs(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "ISSUE_TEMPLATE", issueTemplate))
+	require.NoError(t, err)
+	var form struct {
+		Body []struct {
+			Type string `yaml:"type"`
+			ID   string `yaml:"id"`
+		} `yaml:"body"`
+	}
+	require.NoError(t, yaml.Unmarshal(raw, &form))
+	ids := map[string]bool{}
+	for _, f := range form.Body {
+		ids[f.ID] = true
+	}
+	require.True(t, ids[fieldDescription] && ids[fieldSteps] && ids[fieldDiagnostics], "%v", ids)
+
+	link := BuildIssue(IssueInput{Tracker: CoreRepo, Prefill: true, Template: issueTemplate, Category: "bug",
+		Description: "it broke", Steps: "click", App: "1.0.0", ReportID: "ovb_1"})
+	u, err := url.Parse(link.URL)
+	require.NoError(t, err)
+	for key := range u.Query() {
+		if key == "template" || key == "title" {
+			continue
+		}
+		require.True(t, ids[key], "the form has no field %q", key)
+	}
+	require.False(t, u.Query().Has("labels"), "a label needs triage permission; the form sets it")
+	require.Equal(t, "it broke", u.Query().Get("description"))
+	require.Equal(t, "click", u.Query().Get("steps"))
+	require.Contains(t, u.Query().Get("diagnostics"), "Omniview: 1.0.0")
+	require.Contains(t, link.Body, "### Description\n\nit broke")
+}
+
+func TestOtherTrackersGetTheBodyParameter(t *testing.T) {
+	link := BuildIssue(IssueInput{Tracker: "https://github.com/corp/demo", Prefill: true, Category: "bug", Description: "it broke", App: "1.0.0"})
+	u, err := url.Parse(link.URL)
+	require.NoError(t, err)
+	require.Equal(t, link.Body, u.Query().Get("body"))
+	require.False(t, u.Query().Has("description"))
 }
 
 func TestIssueBodyCapTruncatesCleanly(t *testing.T) {
@@ -206,7 +251,7 @@ func TestTogglesTotalsAndCategoryDefaults(t *testing.T) {
 	require.Equal(t, "github.com/acme/demo", d.Destination)
 }
 
-func TestPluginReportRoutesToManifestTrackerOrCoreWithLabel(t *testing.T) {
+func TestPluginReportRoutesToManifestTrackerOrCore(t *testing.T) {
 	now := time.Now()
 	s := newService(t, state(t, "zz", now), now)
 	_, err := s.Begin(context.Background(), Launch{Category: "plugin", Plugin: "demo"})
@@ -220,7 +265,7 @@ func TestPluginReportRoutesToManifestTrackerOrCoreWithLabel(t *testing.T) {
 	require.NoError(t, err)
 	link, err = s.IssueURL(Form{Description: "broken"})
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(link.URL, CoreRepo+"/issues/new?template=bug.yml&labels=plugin&"), link.URL)
+	require.True(t, strings.HasPrefix(link.URL, CoreRepo+"/issues/new?template=bug.yml&title="), link.URL)
 	require.Contains(t, link.Body, "Plugin: other")
 }
 

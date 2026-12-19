@@ -26,7 +26,6 @@ const (
 	// CoreRepo is the Omniview issue tracker.
 	CoreRepo      = "https://github.com/omniviewdev/omniview"
 	issueTemplate = "bug.yml"
-	pluginLabel   = "plugin"
 
 	maxIssueTitle  = 200
 	maxDescription = 2500
@@ -53,8 +52,6 @@ type IssueInput struct {
 	Prefill bool
 	// Template is the issue form name, for the core tracker only.
 	Template string
-	// Label is added when set.
-	Label string
 
 	Category, Title, Description, Steps string
 	App, Commit, Channel, OS, WebView   string
@@ -106,35 +103,90 @@ func BuildIssue(in IssueInput) IssueLink {
 	if title == "" {
 		title = categoryTitle(in.Category) + " report"
 	}
-	body, truncated := issueBody(in)
+	parts, truncated := issueParts(in)
 	link := IssueLink{URL: "", Destination: displayTracker(in.Tracker), Prefilled: in.Prefill, BodyBytes: 0, URLBytes: 0, Truncated: false, Opened: false, Body: ""}
 	if !in.Prefill {
 		link.URL, link.URLBytes = in.Tracker, len(in.Tracker)
 		return link
 	}
-	build := func(body string) string { return issueURL(in, title, body) }
-	address := build(body)
+	budget := len(bodyOf(parts))
+	fitted := parts
+	address := issueURL(in, title, fitted)
 	// Escaped text is longer than its source: shrink until the address fits.
-	for len(address) > MaxURL && len(body) > 0 {
-		next := len(body) - (len(address)-MaxURL)/escapeGrowth - urlSlack
-		next = max(next, 0)
-		body, truncated = cutBody(body, next), true
-		address = build(body)
+	for len(address) > MaxURL && budget > 0 {
+		budget = max(budget-(len(address)-MaxURL)/escapeGrowth-urlSlack, 0)
+		fitted, truncated = fitParts(parts, budget), true
+		address = issueURL(in, title, fitted)
 	}
+	body := bodyOf(fitted)
 	link.URL, link.URLBytes, link.BodyBytes, link.Truncated, link.Body = address, len(address), len(body), truncated, body
 	return link
 }
 
-func issueURL(in IssueInput, title, body string) string {
+// issueURL makes the address. The core tracker has an issue form, which ignores the body parameter and takes one
+// parameter for each field, named by the field id in .github/ISSUE_TEMPLATE/bug.yml. Any other tracker takes the body.
+func issueURL(in IssueInput, title string, parts []part) string {
 	q := []string{}
 	if in.Template != "" {
 		q = append(q, "template="+escape(in.Template))
 	}
-	if in.Label != "" {
-		q = append(q, "labels="+escape(in.Label))
+	q = append(q, "title="+escape(title))
+	if in.Template != "" {
+		for _, p := range parts {
+			q = append(q, p.id+"="+escape(p.text))
+		}
+	} else {
+		q = append(q, "body="+escape(bodyOf(parts)))
 	}
-	q = append(q, "title="+escape(title), "body="+escape(body))
 	return strings.TrimRight(in.Tracker, "/") + "/issues/new?" + strings.Join(q, "&")
+}
+
+// part is one block of the issue text. The id is the field id in the issue form.
+type part struct{ id, head, text string }
+
+// Field ids of the issue form.
+const (
+	fieldDescription = "description"
+	fieldSteps       = "steps"
+	fieldDiagnostics = "diagnostics"
+)
+
+func bodyOf(parts []part) string {
+	var b strings.Builder
+	for i, p := range parts {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(p.head + p.text)
+	}
+	return b.String() + "\n"
+}
+
+// fitParts keeps the parts in order within n bytes of body. The part that does not fit is cut; the parts after it go.
+func fitParts(parts []part, n int) []part {
+	if len(bodyOf(parts)) <= n {
+		return parts
+	}
+	out := make([]part, 0, len(parts))
+	room := n - 1
+	for i, p := range parts {
+		overhead := len(p.head)
+		if i > 0 {
+			overhead += 2
+		}
+		avail := room - overhead
+		if avail <= 0 {
+			break
+		}
+		if len(p.text) > avail {
+			p.text = cutBody(p.text, avail)
+			out = append(out, p)
+			break
+		}
+		room -= overhead + len(p.text)
+		out = append(out, p)
+	}
+	return out
 }
 
 func escape(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
@@ -163,35 +215,39 @@ func cutBody(s string, n int) string {
 	return strings.TrimRight(head, " \n") + cutNotice
 }
 
-// issueBody lays out the text. When it is too long, the parts that matter least shrink first.
+// issueBody lays out the text.
 func issueBody(in IssueInput) (string, bool) {
+	parts, truncated := issueParts(in)
+	return bodyOf(parts), truncated
+}
+
+// issueParts lays out the text. When it is too long, the parts that matter least shrink first.
+func issueParts(in IssueInput) ([]part, bool) {
 	steps := []struct{ desc, steps, plugins, frames, perf int }{
 		{maxDescription, maxSteps, maxPluginLines, maxCrashFrames, maxPerfLines},
 		{maxDescription, maxSteps / 2, 10, maxCrashFrames, 0},
 		{maxDescription, 300, 0, maxCrashFrames / 2, 0},
 		{1500, 0, 0, maxCrashFrames / 2, 0},
 	}
-	var body string
+	var parts []part
 	for _, l := range steps {
-		body = layout(in, l.desc, l.steps, l.plugins, l.frames, l.perf)
-		if len(body) <= MaxBody {
+		parts = layout(in, l.desc, l.steps, l.plugins, l.frames, l.perf)
+		if len(bodyOf(parts)) <= MaxBody {
 			cutAny := len(in.Description) > l.desc || len(strings.TrimSpace(in.Steps)) > l.steps ||
 				len(in.Plugins) > l.plugins || len(in.CrashFrames) > l.frames || len(in.Perf) > l.perf
-			return body, cutAny
+			return parts, cutAny
 		}
 	}
-	return cutBody(body, MaxBody), true
+	return fitParts(parts, MaxBody), true
 }
 
-func layout(in IssueInput, desc, steps, plugins, frames, perf int) string {
+func layout(in IssueInput, desc, steps, plugins, frames, perf int) []part {
+	parts := []part{{fieldDescription, "### Description\n\n", clipMark(in.Description, desc)}}
+	if s := strings.TrimSpace(in.Steps); s != "" && steps > 0 {
+		parts = append(parts, part{fieldSteps, "### Steps to reproduce\n\n", clipMark(s, steps)})
+	}
 	var b strings.Builder
 	section := func(title string) { fmt.Fprintf(&b, "### %s\n\n", title) }
-	section("Description")
-	b.WriteString(clipMark(in.Description, desc) + "\n\n")
-	if s := strings.TrimSpace(in.Steps); s != "" && steps > 0 {
-		section("Steps to reproduce")
-		b.WriteString(clipMark(s, steps) + "\n\n")
-	}
 	section("Environment")
 	writeEnvironment(&b, in)
 	if plugins > 0 && len(in.Plugins) > 0 {
@@ -215,7 +271,7 @@ func layout(in IssueInput, desc, steps, plugins, frames, perf int) string {
 	if in.ReportID != "" {
 		fmt.Fprintf(&b, "Report id: `%s`. The diagnostics bundle is not attached; it can be added by hand.\n", in.ReportID)
 	}
-	return strings.TrimRight(b.String(), "\n") + "\n"
+	return append(parts, part{fieldDiagnostics, "", strings.TrimRight(b.String(), "\n")})
 }
 
 func writeEnvironment(b *strings.Builder, in IssueInput) {
@@ -293,23 +349,21 @@ type tracker struct {
 	display string
 	prefill bool
 	core    bool
-	label   string
 }
 
 // target chooses the tracker: the machine policy's when it sets one; else the plugin's own for a plugin report that has
-// one; else the core repository, with a plugin label for a plugin report.
+// one; else the core repository.
 func (s *Service) target(cat bundle.Category, plugin string) tracker {
 	if s.cfg.IssueURL != "" {
 		return policyTracker(s.cfg.IssueURL)
 	}
-	core := tracker{address: s.cfg.CoreRepo, display: displayTracker(s.cfg.CoreRepo), prefill: true, core: true, label: ""}
+	core := tracker{address: s.cfg.CoreRepo, display: displayTracker(s.cfg.CoreRepo), prefill: true, core: true}
 	if cat != bundle.CategoryPlugin || plugin == "" {
 		return core
 	}
 	if addr, ok := pluginIssues(s.cfg.StateDir, plugin); ok {
-		return tracker{address: addr, display: displayTracker(addr), prefill: isGitHub(addr), core: false, label: ""}
+		return tracker{address: addr, display: displayTracker(addr), prefill: isGitHub(addr), core: false}
 	}
-	core.label = pluginLabel
 	return core
 }
 
@@ -319,9 +373,9 @@ func (s *Service) target(cat bundle.Category, plugin string) tracker {
 func policyTracker(address string) tracker {
 	if isGitHub(address) {
 		base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimRight(address, "/"), "/new"), "/issues")
-		return tracker{address: base, display: displayTracker(base), prefill: true, core: false, label: ""}
+		return tracker{address: base, display: displayTracker(base), prefill: true, core: false}
 	}
-	return tracker{address: address, display: displayTracker(address), prefill: false, core: false, label: ""}
+	return tracker{address: address, display: displayTracker(address), prefill: false, core: false}
 }
 
 func isGitHub(address string) bool {
@@ -401,7 +455,7 @@ func (s *Service) issueInput(form Form) (IssueInput, error) {
 	}
 	t := s.target(cat, plugin)
 	in := IssueInput{
-		Tracker: t.address, Prefill: t.prefill, Label: t.label, Category: string(cat),
+		Tracker: t.address, Prefill: t.prefill, Category: string(cat),
 		Title: b.Report.Title, Description: b.Report.Description, Steps: b.Report.Steps, Plugin: b.Report.Plugin,
 		App: s.cfg.App.Version, Commit: shortCommit(s.cfg.App.Commit), Channel: s.cfg.App.Channel, ReportID: b.ReportID,
 	}
