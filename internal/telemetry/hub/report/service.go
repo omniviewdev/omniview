@@ -142,6 +142,9 @@ type Config struct {
 	Capture func() *bundle.Capture
 	// ReportCreated records that a bundle was saved or opened as an issue (report.created). Optional.
 	ReportCreated func(ctx context.Context, b *bundle.Bundle)
+	// IssueURL is the issue tracker address of the machine policy (reportIssueUrl). When set, every report goes there, in
+	// place of the core repository and the plugins' own trackers. Empty means no policy.
+	IssueURL string
 	// Now is the clock. Default time.Now.
 	Now func() time.Time
 }

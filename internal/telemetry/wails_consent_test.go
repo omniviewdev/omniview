@@ -1,8 +1,6 @@
 package telemetry
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,19 +10,34 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 )
 
-func TestConsentPromptAllowedByPolicy(t *testing.T) {
-	dir := t.TempDir()
-	write := func(body string) string {
-		p := filepath.Join(dir, "policy.json")
-		require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
-		return p
+func TestConsentSheetReadsThePolicy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		policy  string
+		allowed bool
+		locked  bool
+	}{
+		"no policy":           {"", true, false},
+		"field absent":        {`{"telemetryLevel":"error"}`, true, false},
+		"prompt on":           {`{"consentPrompt":true}`, true, false},
+		"prompt off":          {`{"consentPrompt":false}`, false, false},
+		"locked level":        {`{"telemetryLevel":"crash","lockLevel":true}`, true, true},
+		"invalid file":        {`not json`, true, false},
+		"invalid prompt type": {`{"consentPrompt":"no"}`, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := DefaultConfig(false)
+			if tc.policy != "" {
+				p, err := ParsePolicy([]byte(tc.policy))
+				if err == nil {
+					cfg = cfg.WithInputs(LevelInputs{Policy: p})
+				}
+			}
+			svc := New(cfg, "t", "c", "d", false, t.TempDir())
+			got := consentSheetState(identity.Consent{}, svc.Config().Level(), svc.Policy().ConsentPrompt)
+			assert.Equal(t, tc.allowed, got.PromptAllowed)
+			assert.Equal(t, tc.locked, got.Locked)
+		})
 	}
-	assert.True(t, consentPromptAllowedByPolicy(""), "no policy path")
-	assert.True(t, consentPromptAllowedByPolicy(filepath.Join(dir, "missing.json")), "no policy file")
-	assert.True(t, consentPromptAllowedByPolicy(write(`{"telemetryLevel":"error"}`)), "policy without the field")
-	assert.True(t, consentPromptAllowedByPolicy(write(`{"consentPrompt":true}`)))
-	assert.False(t, consentPromptAllowedByPolicy(write(`{"consentPrompt":false}`)))
-	assert.True(t, consentPromptAllowedByPolicy(write(`not json`)), "an invalid policy is ignored, as the level policy is")
 }
 
 func TestConsentSheetState(t *testing.T) {

@@ -43,41 +43,41 @@ func otlpSignalURL(endpoint, signal string) string {
 }
 
 // NewTraceExporter creates an OTLP HTTP trace exporter.
-func NewTraceExporter(ctx context.Context, endpoint, authHeader, authValue string) (sdktrace.SpanExporter, error) {
+func NewTraceExporter(ctx context.Context, endpoint string, headers map[string]string) (sdktrace.SpanExporter, error) {
 	opts := []otlptracehttp.Option{
 		otlptracehttp.WithEndpointURL(otlpSignalURL(endpoint, "traces")),
 		otlptracehttp.WithHTTPClient(sent.NewClient(&sentTarget, sent.SignalTraces)),
 	}
-	if authHeader != "" && authValue != "" {
-		opts = append(opts, otlptracehttp.WithHeaders(map[string]string{authHeader: authValue}))
+	if len(headers) > 0 {
+		opts = append(opts, otlptracehttp.WithHeaders(headers))
 	}
 	return otlptracehttp.New(ctx, opts...)
 }
 
 // NewMetricExporter creates an OTLP HTTP metric exporter.
-func NewMetricExporter(ctx context.Context, endpoint, authHeader, authValue string) (sdkmetric.Exporter, error) {
+func NewMetricExporter(ctx context.Context, endpoint string, headers map[string]string) (sdkmetric.Exporter, error) {
 	opts := []otlpmetrichttp.Option{
 		otlpmetrichttp.WithEndpointURL(otlpSignalURL(endpoint, "metrics")),
 		otlpmetrichttp.WithHTTPClient(sent.NewClient(&sentTarget, sent.SignalMetrics)),
 	}
-	if authHeader != "" && authValue != "" {
-		opts = append(opts, otlpmetrichttp.WithHeaders(map[string]string{authHeader: authValue}))
+	if len(headers) > 0 {
+		opts = append(opts, otlpmetrichttp.WithHeaders(headers))
 	}
 	return otlpmetrichttp.New(ctx, opts...)
 }
 
 // NewLogExporter creates an OTLP HTTP log exporter.
-func NewLogExporter(ctx context.Context, endpoint, authHeader, authValue, tenantID string) (sdklog.Exporter, error) {
+func NewLogExporter(ctx context.Context, endpoint string, authHeaders map[string]string, tenantID string) (sdklog.Exporter, error) {
 	opts := []otlploghttp.Option{
 		otlploghttp.WithEndpointURL(otlpSignalURL(endpoint, "logs")),
 		otlploghttp.WithHTTPClient(sent.NewClient(&sentTarget, sent.SignalLogs)),
 	}
-	headers := make(map[string]string)
-	if authHeader != "" && authValue != "" {
-		if tenantID != "" && strings.EqualFold(authHeader, "X-Scope-OrgID") {
+	headers := make(map[string]string, len(authHeaders)+1)
+	for name, value := range authHeaders {
+		if tenantID != "" && strings.EqualFold(name, "X-Scope-OrgID") {
 			return nil, fmt.Errorf("OTLP log auth header conflicts with X-Scope-OrgID tenant header")
 		}
-		headers[authHeader] = authValue
+		headers[name] = value
 	}
 	if tenantID != "" {
 		headers["X-Scope-OrgID"] = tenantID

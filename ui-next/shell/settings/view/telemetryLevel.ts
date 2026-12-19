@@ -6,7 +6,7 @@ import * as TelemetryBinding from '../../../../packages/omniviewdev-runtime/src/
 // policy, or set for the process by an environment variable. The Privacy page reads it to say when the choice in settings is not the level in effect.
 
 /** What decided the level in effect. */
-export type LevelSource = 'settings' | 'policy' | 'env';
+export type LevelSource = 'settings' | 'policy' | 'env' | 'remote';
 
 export type EffectiveLevel = {
   /** off, local, crash, error or all. */
@@ -14,6 +14,8 @@ export type EffectiveLevel = {
   /** The machine policy fixes the level: the person cannot change it. */
   readonly locked: boolean;
   readonly source: LevelSource;
+  /** Set when the machine policy file is there but cannot be used, so it does not apply. The host words it; the page shows it as given. */
+  readonly policyWarning?: string;
 };
 
 /** Where the page reads the level in effect: once when it is drawn, then each change the host publishes. */
@@ -23,7 +25,7 @@ export type LevelReader = {
   readonly subscribe: (listener: (state: EffectiveLevel) => void) => () => void;
 };
 
-const SOURCES: readonly string[] = ['settings', 'policy', 'env'];
+const SOURCES: readonly string[] = ['settings', 'policy', 'env', 'remote'];
 
 /** The host's answer as a level the page can trust, or nothing: a field it does not know reads as no answer, never as a guess. */
 export function effectiveLevelOf(data: unknown): EffectiveLevel | undefined {
@@ -31,12 +33,13 @@ export function effectiveLevelOf(data: unknown): EffectiveLevel | undefined {
     return undefined;
   }
 
-  const { level, locked, source } = data as Record<string, unknown>;
+  const { level, locked, source, policyWarning } = data as Record<string, unknown>;
   if (typeof level !== 'string' || level === '' || typeof locked !== 'boolean' || typeof source !== 'string' || !SOURCES.includes(source)) {
     return undefined;
   }
 
-  return { level, locked, source: source as LevelSource };
+  const state: EffectiveLevel = { level, locked, source: source as LevelSource };
+  return typeof policyWarning === 'string' && policyWarning !== '' ? { ...state, policyWarning } : state;
 }
 
 /** The host itself: its telemetry binding for the first read, and its `telemetry/level` event after that. */

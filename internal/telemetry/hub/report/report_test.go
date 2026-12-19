@@ -263,3 +263,30 @@ func TestTracePreviewIsATree(t *testing.T) {
 	require.Equal(t, KindTree, pf.Kind)
 	require.Equal(t, []TreeRow{{0, "trace aaaaaaaa", "2 spans"}, {1, "root", "4ms error"}, {2, "child", "1ms"}}, pf.Tree)
 }
+
+func TestPolicyIssueURLReplacesEveryTracker(t *testing.T) {
+	now := time.Now()
+	dir := state(t, "zz", now)
+	for _, tc := range []struct {
+		name, policy, prefix string
+		prefilled            bool
+	}{
+		{"github tracker is prefilled from its base", "https://github.com/corp/omniview/issues/new", "https://github.com/corp/omniview/issues/new?title=", true},
+		{"another tracker is opened as given, with no text", "https://git.corp.example/omniview/issues/new", "https://git.corp.example/omniview/issues/new", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(Config{StateDir: dir, IssueURL: tc.policy, App: bundle.AppInfo{Version: "1.0.0"}, Now: func() time.Time { return now },
+				SaveDialog: func(string) (string, error) { return "", nil }})
+			for _, launch := range []Launch{{Category: "bug"}, {Category: "plugin", Plugin: "demo"}} {
+				_, err := s.Begin(context.Background(), launch)
+				require.NoError(t, err)
+				link, err := s.IssueURL(Form{Description: "broken", Title: "t"})
+				require.NoError(t, err)
+				require.True(t, strings.HasPrefix(link.URL, tc.prefix), link.URL)
+				require.Equal(t, tc.prefilled, link.Prefilled)
+				require.NotContains(t, link.URL, "omniviewdev")
+				require.NotContains(t, link.URL, "acme/demo", "the plugin's own tracker does not win over the policy")
+			}
+		})
+	}
+}

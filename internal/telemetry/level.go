@@ -1,8 +1,6 @@
 package telemetry
 
 import (
-	"encoding/json"
-	"fmt"
 	"os"
 	"sync"
 
@@ -21,6 +19,7 @@ const (
 	LevelSourceSettings = "settings"
 	LevelSourcePolicy   = "policy"
 	LevelSourceEnv      = "env"
+	LevelSourceRemote   = "remote"
 )
 
 // LevelState is the effective consent level and what decided it, as the page receives it.
@@ -31,54 +30,41 @@ type LevelState struct {
 	Locked bool `json:"locked"`
 	// Source is what decided the level: settings, policy or env.
 	Source string `json:"source"`
-}
-
-// LevelPolicy is the part of the machine policy file that the level model reads.
-type LevelPolicy struct {
-	// Level is the highest level the user may choose; empty means no cap.
-	Level privacy.Level
-	// Locked fixes the level at Level, whatever the user chose.
-	Locked bool
+	// PolicyWarning is set when the machine policy file is there but cannot be used; it explains why the policy does not apply.
+	PolicyWarning string `json:"policyWarning"`
 }
 
 // LevelInputs are what the effective level is resolved from besides the user's setting.
 // The zero value reads no environment and has no policy.
 type LevelInputs struct {
 	Getenv func(string) string
-	Policy *LevelPolicy
+	// Remote is the highest level a gateway directive allows; empty means no directive. It can only lower the level.
+	Remote privacy.Level
+	// Policy is the machine policy, or nil when there is none or the file was refused.
+	Policy *Policy
+	// PolicyWarning says why the policy file was refused, for the Privacy page; empty when it was read or absent. A refused
+	// file is no policy: it never lets anything upload.
+	PolicyWarning string
 }
+
+// PolicyWarningText is what the Privacy page shows when the policy file is there but cannot be used. It names no content of the file.
+const PolicyWarningText = "Omniview could not use the policy file your organization installed, so it is ignored. Ask your administrator to check it."
 
 // SystemLevelInputs reads the process environment and the platform's machine policy file.
-// A policy that cannot be read or is invalid is ignored, and the error says why.
+// A policy that cannot be read or is invalid is ignored: the inputs then carry the warning, and the error says why.
 func SystemLevelInputs() (LevelInputs, error) {
-	policy, err := LoadLevelPolicy(privacy.MachinePolicyPath())
-	return LevelInputs{Getenv: os.Getenv, Policy: policy}, err
-}
-
-// LoadLevelPolicy reads the level cap and lock from the policy file at path. A missing file
-// returns (nil, nil). Other policy fields are left to the SDK and later work.
-func LoadLevelPolicy(path string) (*LevelPolicy, error) {
-	policy, err := privacy.LoadMachinePolicy(path)
-	if err != nil || policy == nil {
-		return nil, err
-	}
-	// The SDK's policy type has no lock yet, so the lock is read from the same file.
-	raw, err := os.ReadFile(path)
+	policy, err := LoadPolicy(MachinePolicyPath())
+	in := LevelInputs{Getenv: os.Getenv, Remote: "", Policy: policy, PolicyWarning: ""}
 	if err != nil {
-		return nil, err
+		in.PolicyWarning = PolicyWarningText
 	}
-	var lock struct {
-		LockLevel bool `json:"lockLevel"`
-	}
-	if err = json.Unmarshal(raw, &lock); err != nil {
-		return nil, fmt.Errorf("telemetry: policy %s: %w", path, err)
-	}
-	return &LevelPolicy{Level: policy.TelemetryLevel, Locked: lock.LockLevel && policy.TelemetryLevel != ""}, nil
+	return in, err
 }
 
 // ResolveLevel applies plan 01 §2.1, strongest first: DO_NOT_TRACK and OMNIVIEW_TELEMETRY=off
 // give off; OMNIVIEW_TELEMETRY=<level> caps the level; the machine policy caps it, or fixes it
-// when locked; then the user's setting, or [privacy.DefaultLevel] when it is empty or unknown.
+// when locked; then the user's setting, or [privacy.DefaultLevel] when it is empty or unknown. A remote directive then
+// lowers the result, never raises it.
 func ResolveLevel(user privacy.Level, in LevelInputs) LevelState {
 	if !user.Valid() {
 		user = privacy.DefaultLevel
@@ -91,7 +77,7 @@ func ResolveLevel(user privacy.Level, in LevelInputs) LevelState {
 	locked := false
 	if p := in.Policy; p != nil && p.Level.Valid() {
 		policy = &privacy.MachinePolicy{TelemetryLevel: p.Level, Endpoint: ""}
-		if p.Locked {
+		if p.LockLevel {
 			user, locked = p.Level, true
 		}
 	}
@@ -106,7 +92,10 @@ func ResolveLevel(user privacy.Level, in LevelInputs) LevelState {
 	if limit, err := privacy.ParseLevel(getenv(envTelemetry)); err == nil && !limit.AtLeast(level) {
 		level, source = limit, LevelSourceEnv
 	}
-	return LevelState{Level: string(level), Locked: locked, Source: source}
+	if in.Remote.Valid() && !in.Remote.AtLeast(level) {
+		level, source = in.Remote, LevelSourceRemote
+	}
+	return LevelState{Level: string(level), Locked: locked, Source: source, PolicyWarning: in.PolicyWarning}
 }
 
 // levelPublisher sends the effective level to the page, and to the host's own listeners,

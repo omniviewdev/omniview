@@ -228,13 +228,13 @@ func TestApplyConfig_FailureReleasesAllocatedExporters(t *testing.T) {
 	metricExp := &shutdownCountingMetricExporter{}
 	origTrace, origMetric, origLog := newTraceExporter, newMetricExporter, newLogExporter
 	t.Cleanup(func() { newTraceExporter, newMetricExporter, newLogExporter = origTrace, origMetric, origLog })
-	newTraceExporter = func(context.Context, string, string, string) (sdktrace.SpanExporter, error) {
+	newTraceExporter = func(context.Context, string, map[string]string) (sdktrace.SpanExporter, error) {
 		return traceExp, nil
 	}
-	newMetricExporter = func(context.Context, string, string, string) (sdkmetric.Exporter, error) {
+	newMetricExporter = func(context.Context, string, map[string]string) (sdkmetric.Exporter, error) {
 		return metricExp, nil
 	}
-	newLogExporter = func(context.Context, string, string, string, string) (sdklog.Exporter, error) {
+	newLogExporter = func(context.Context, string, map[string]string, string) (sdklog.Exporter, error) {
 		return nil, errors.New("log exporter unavailable")
 	}
 

@@ -67,7 +67,7 @@ func TestClientIDMetricExporterOTLP(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	inner, err := NewMetricExporter(context.Background(), server.URL, "", "")
+	inner, err := NewMetricExporter(context.Background(), server.URL, nil)
 	require.NoError(t, err)
 	defer func() { _ = inner.Shutdown(context.Background()) }()
 	res := resourceWithClientID(resource.Empty(), "site-1")
