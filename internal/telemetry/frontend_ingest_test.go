@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -343,4 +344,35 @@ func TestIngestFrontendKeepsOneValuePerKey(t *testing.T) {
 	}
 	assert.Equal(t, 1, count, "a key sent in attrs and local is stored once")
 	assert.Equal(t, uint64(1), svc.Hub().Status().Rejected[rejectLocalFieldDrop])
+}
+
+// TestIngestFrontendAcceptsTheLegacyExporterEnvelope feeds IngestFrontend the envelope the legacy
+// shell's exporter (ui/features/telemetry/tracing.ts) sends. The fixture is written by that
+// exporter's test; every runtime frontend.* span in it must reach the local store.
+func TestIngestFrontendAcceptsTheLegacyExporterEnvelope(t *testing.T) {
+	raw, err := os.ReadFile("testdata/legacy_exporter_envelope.json")
+	require.NoError(t, err)
+	var env struct {
+		V       int              `json:"v"`
+		Seq     int              `json:"seq"`
+		Dropped int              `json:"dropped"`
+		Records []map[string]any `json:"records"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &env))
+	require.NotEmpty(t, env.Records)
+
+	end := nowMs()
+	for i, r := range env.Records {
+		r["traceId"] = testTraceID
+		r["spanId"] = fmt.Sprintf("%016x", i+1)
+		r["startMs"] = end - 5
+		r["endMs"] = end
+	}
+	payload, err := json.Marshal(map[string]any{"v": env.V, "seq": env.Seq, "sentAtMs": end, "dropped": env.Dropped, "records": env.Records})
+	require.NoError(t, err)
+
+	svc, _ := startHubService(t, Config{UserLevel: privacy.LevelLocal})
+	require.NoError(t, NewTelemetryBinding(svc).IngestFrontend(string(payload)))
+	assert.Empty(t, svc.Hub().Status().Rejected, "the host accepts every record of the legacy envelope")
+	assert.Len(t, storedTrace(t, svc.Hub(), testTraceID), len(env.Records))
 }
