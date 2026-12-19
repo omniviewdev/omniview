@@ -330,6 +330,40 @@ func TestSetLevelRejectsUnknownValues(t *testing.T) {
 	assert.Equal(t, privacy.LevelLocal, s.Consent().Level)
 }
 
+func TestConsentFieldsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	clock := newClock()
+	s := open(t, dir, clock)
+
+	// Not now twice: each dismissal is counted and stamped, and neither is an answer.
+	require.NoError(t, s.MarkPrompted())
+	clock.Advance(15 * 24 * time.Hour)
+	require.NoError(t, s.MarkPrompted())
+	c := s.Consent()
+	assert.Equal(t, 2, c.PromptCount)
+	assert.True(t, c.PromptedAt.Equal(clock.Now()))
+	assert.True(t, c.At.IsZero())
+	assert.Zero(t, c.Version)
+
+	clock.Advance(time.Hour)
+	_, err := s.SetConsent(Choice{Level: privacy.LevelCrash, Source: SourceUser, Version: 2})
+	require.NoError(t, err)
+	want := s.Consent()
+	assert.Equal(t, 2, want.Version)
+	assert.Equal(t, 2, want.PromptCount, "an answer does not count as a dismissal")
+
+	m := readState(t, dir)
+	assert.InDelta(t, 2, m["consent_version"], 0)
+	assert.InDelta(t, 2, m["prompt_count"], 0)
+	assert.Contains(t, m, "consent_at")
+	assert.Contains(t, m, "prompted_at")
+
+	assert.Equal(t, want, open(t, dir, clock).Consent())
+	peeked, err := Peek(dir)
+	require.NoError(t, err)
+	assert.Equal(t, want, peeked)
+}
+
 func TestSetConsentRecordsAnswer(t *testing.T) {
 	dir := t.TempDir()
 	clock := newClock()

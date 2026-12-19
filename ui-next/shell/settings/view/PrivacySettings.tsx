@@ -75,7 +75,7 @@ function useEffectiveLevel(): EffectiveLevel | undefined {
 }
 
 /** The catalogue, read when the sheet opens: what Omniview may record and what each level uploads, as the host's binary carries it. */
-function CatalogSheet({ onClose }: { readonly onClose: () => void }) {
+export function CatalogSheet({ onClose }: { readonly onClose: () => void }) {
   const actions = useContext(PrivacyActionsContext);
   // Each read is an attempt; an answer that belongs to an earlier attempt, or comes after the sheet closed, is dropped.
   const [attempt, setAttempt] = useState(0);
