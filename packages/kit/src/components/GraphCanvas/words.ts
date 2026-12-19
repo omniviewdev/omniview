@@ -7,6 +7,12 @@ import type { CanvasNode, GraphMark, GraphNodeState, GraphNoun, GraphNouns } fro
 /** The words in force for one graph. Counts come in as numbers so that a word can take its plural. */
 export type Words = {
   readonly tools: string;
+  readonly layout: string;
+  readonly layoutRings: string;
+  readonly layoutFlow: string;
+  readonly direction: string;
+  readonly directionRight: string;
+  readonly directionDown: string;
   readonly zoomIn: string;
   readonly zoomOut: string;
   readonly fit: string;
@@ -36,6 +42,15 @@ export type Words = {
   readonly noConnections: string;
   /** The line of a graph's list view: how many nodes and connections it holds. */
   readonly listSummary: (nodes: number, edges: number) => string;
+  readonly firstPage: string;
+  readonly previousPage: string;
+  readonly nextPage: string;
+  readonly lastPage: string;
+  readonly atStart: string;
+  readonly atEnd: string;
+  readonly listPage: (page: number, total: number) => string;
+  /** Which of a single row's connections appear on this page. */
+  readonly listRange: (first: number, last: number, total: number) => string;
   /** What a node's state is called when the caller gave no `stateLabel`. */
   readonly state: Readonly<Record<GraphNodeState, string>>;
   readonly activity: Readonly<Record<NonNullable<CanvasNode['activity']>, string>>;
@@ -44,7 +59,8 @@ export type Words = {
   readonly retry: string;
   /** What the busy bar of a graph that is being read is called. */
   readonly loading: string;
-  /** The two options of the switch between the picture and the list. */
+  /** The switch between the picture and the list, and its two options. */
+  readonly view: string;
   readonly viewGraph: string;
   readonly viewList: string;
 };
@@ -71,7 +87,13 @@ function sentence(label: string | undefined, direction: 'out' | 'in', other: str
 
 /** The words that do not depend on what the things are called. */
 export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'listSummary'> = {
-  tools: 'Zoom and fit',
+  tools: 'Graph tools',
+  layout: 'Layout',
+  layoutRings: 'Rings',
+  layoutFlow: 'Flow',
+  direction: 'Direction',
+  directionRight: 'Right',
+  directionDown: 'Down',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   fit: 'Fit and tidy',
@@ -87,6 +109,14 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   listKind: 'Kind',
   listGroup: 'Group',
   listState: 'State',
+  firstPage: 'First page',
+  previousPage: 'Previous page',
+  nextPage: 'Next page',
+  lastPage: 'Last page',
+  atStart: 'Already on the first page',
+  atEnd: 'Already on the last page',
+  listPage: (page, total) => `Page ${String(page)} of ${String(total)}`,
+  listRange: (first, last, total) => `${String(first)}–${String(last)} of ${String(total)}`,
   noConnections: 'None',
   state: {
     present: 'Exists',
@@ -100,6 +130,7 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   mark: { added: 'Added', removed: 'Removed', changed: 'Changed' },
   retry: 'Try again',
   loading: 'Reading the graph',
+  view: 'View',
   viewGraph: 'Graph',
   viewList: 'List',
 };

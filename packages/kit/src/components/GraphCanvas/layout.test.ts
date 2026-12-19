@@ -40,15 +40,22 @@ describe('layout', () => {
     expect(() => layoutGraph(model, 'unsupported', 2)).toThrow(/unsupported.*layout.*rings.*flow/i);
   });
 
-  const edge = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, state: 'present' as const });
+  const edge = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, role: 'flow' as const, state: 'present' as const });
 
   it('ranks a cycle by reversing the back edge rather than dropping it', () => {
-    const nodes = [{ id: 'a', rank: 5 }, { id: 'b', rank: 0 }, { id: 'c' }].map((node) => ({ ...node, kind: 'host', label: node.id, step: 1, state: 'present' as const }));
+    const nodes = [{ id: 'a', tier: 5 }, { id: 'b', tier: 0 }, { id: 'c' }].map((node) => ({ ...node, kind: 'host', label: node.id, step: 1, state: 'present' as const }));
     const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'a')];
-    const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2);
-    // With only b feeding c, c would precede a. Reversing c → a also makes a feed c.
-    expect(layout.byId.get('b')!.x).toBeLessThan(layout.byId.get('a')!.x);
-    expect(layout.byId.get('a')!.x).toBeLessThan(layout.byId.get('c')!.x);
+    const lanes = [{ tier: 0, label: 'Start' }, { tier: 5, label: 'End' }];
+    const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'right', groups: [], lanes });
+    // The pin on b is impossible after a. Reversing c → a makes a the earliest parent of c;
+    // dropping the back edge would leave b as its only parent.
+    expect(layout.flow?.conflicts).toEqual(['b']);
+    expect(layout.flow?.rank).toEqual(new Map([['a', 5], ['b', 6], ['c', 7]]));
+    expect(layout.flow?.reversed).toEqual(new Set(['c>a']));
+    expect(layout.flow?.parent.get('c')).toBe('a');
+    expect(layout.edges.find(({ id }) => id === 'c>a')).toMatchObject({ from: 'c', to: 'a' });
+    expect(layout.byId.get('a')!.x).toBeLessThan(layout.byId.get('b')!.x);
+    expect(layout.byId.get('b')!.x).toBeLessThan(layout.byId.get('c')!.x);
   });
 
   it('reverses a flow cycle back to an ancestor but not edges into an already finished branch', () => {
@@ -57,6 +64,7 @@ describe('layout', () => {
     const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'a'), edge('a', 'd'), edge('d', 'c'), edge('x', 'a')];
     const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2);
     const rankAt = (id: string) => layout.byId.get(id)!.x;
+    expect(layout.flow?.reversed).toEqual(new Set(['c>a']));
     expect(rankAt('x')).toBeLessThan(rankAt('a'));
     expect(rankAt('a')).toBeLessThan(rankAt('b'));
     expect(rankAt('b')).toBe(rankAt('d'));
@@ -81,7 +89,8 @@ describe('layout', () => {
       { id: 'end', label: 'End', parentId: outer.id },
     ];
     const after = layoutGraph(model, 'flow', 2, undefined, { direction, groups });
-    expect(after.groups?.map((group) => group.id)).toEqual([outer.id, left.id, right.id]);
+    // Parent first, then siblings by id, not by the caller's order.
+    expect(after.groups?.map((group) => group.id)).toEqual([outer.id, right.id, left.id]);
     expect(after.groups).toEqual(before.groups);
     expect(after.nodes).toEqual(before.nodes);
     expect(after.content).toEqual(before.content);

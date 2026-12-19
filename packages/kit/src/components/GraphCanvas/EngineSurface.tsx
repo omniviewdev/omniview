@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, type Ref, type RefObject } from 'react';
 import type { GraphEngine, GraphEngineFrame, GraphEngineHost, GraphEngineInstance, GraphEngineReport, GraphPalette } from './engine';
 import styles from './GraphCanvas.module.css';
 import { readPalette } from './palette';
@@ -18,6 +18,9 @@ type EngineSurfaceProps = {
   readonly engine: GraphEngine;
   readonly frame: Omit<GraphEngineFrame, 'palette'>;
   readonly handlers: EngineHandlers;
+  /** A part-owned gesture paints on the same instance and palette without a React frame per input. */
+  readonly preview: RefObject<GraphViewport | undefined>;
+  readonly ref: Ref<() => void>;
   /** The engine could not start or cannot go on. The canvas stops mounting it and draws the graph itself. */
   readonly onFail: (reason: string) => void;
 };
@@ -48,10 +51,10 @@ function release(instance: GraphEngineInstance | undefined): void {
   }
 }
 
-/** Draws a frame: nothing when it was drawn, else why it could not be. */
-function draw(instance: GraphEngineInstance, frame: GraphEngineFrame): string | undefined {
+/** Add the palette and current pose. Pass the scene and paths through by identity so engines can reuse unchanged geometry. */
+function draw(instance: GraphEngineInstance, frame: EngineSurfaceProps['frame'], palette: GraphPalette, viewport: GraphViewport): string | undefined {
   try {
-    instance.render(frame);
+    instance.render({ ...frame, viewport, palette });
     return undefined;
   } catch (error) {
     return reasonOf(error);
@@ -62,10 +65,13 @@ function draw(instance: GraphEngineInstance, frame: GraphEngineFrame): string | 
  * The box a drawing engine draws into: it mounts the engine when it appears, gives it every frame with the theme's colours resolved, and tears it down (and empties the box) when it goes. An engine that throws on mount or
  * on a frame, or says `fail`, is reported once to `onFail`, and the canvas draws the baseline from the same state.
  */
-export function EngineSurface({ engine, frame, handlers, onFail }: EngineSurfaceProps) {
+export function EngineSurface({ engine, frame, handlers, onFail, preview, ref }: EngineSurfaceProps) {
   const box = useRef<HTMLDivElement>(null);
   const paint = useRef<(() => void) | undefined>(undefined);
   const latest = useRef({ frame, handlers, onFail });
+  useImperativeHandle(ref, () => () => {
+    paint.current?.();
+  }, []);
   useLayoutEffect(() => {
     latest.current = { frame, handlers, onFail };
   });
@@ -107,11 +113,13 @@ export function EngineSurface({ engine, frame, handlers, onFail }: EngineSurface
     const { instance } = started;
     const root = element.ownerDocument.documentElement;
     let previousFrame: EngineSurfaceProps['frame'] | undefined;
+    let previousViewport: GraphViewport | undefined;
     let previousTheme: string | null;
     let previousRevision: string | null;
     let palette: GraphPalette | undefined;
     const repaint = () => {
       const { frame, onFail } = latest.current;
+      const viewport = preview.current ?? frame.viewport;
       const theme = root.getAttribute(THEME);
       const revision = root.getAttribute(REVISION);
       // A frame can arrive before the observer reports a theme change in the same commit.
@@ -119,12 +127,13 @@ export function EngineSurface({ engine, frame, handlers, onFail }: EngineSurface
         palette = readPalette(element, frame.time);
         previousTheme = theme;
         previousRevision = revision;
-      } else if (previousFrame === frame) {
+      } else if (previousFrame === frame && previousViewport === viewport) {
         return;
       }
 
       previousFrame = frame;
-      const failure = draw(instance, { ...frame, palette });
+      previousViewport = viewport;
+      const failure = draw(instance, frame, palette, viewport);
       if (failure !== undefined) {
         onFail(failure);
       }
@@ -140,7 +149,7 @@ export function EngineSurface({ engine, frame, handlers, onFail }: EngineSurface
       release(instance);
       element.replaceChildren();
     };
-  }, [engine]);
+  }, [engine, preview]);
   useLayoutEffect(() => {
     paint.current?.();
   }, [engine, frame]);

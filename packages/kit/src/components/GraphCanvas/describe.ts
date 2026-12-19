@@ -1,6 +1,6 @@
 import type { GraphLayout } from './layout';
 import { hiddenOf } from './layout';
-import type { GraphModel } from './model';
+import { compare, type GraphModel } from './model';
 import type { CanvasEdge, GraphKind, CanvasNode, GraphSlot } from './types';
 import { lowerFirst, WORDS, type Words } from './words';
 
@@ -12,7 +12,7 @@ export type GraphConnectionRow = {
   /** `out` when the row's node is where the connection starts, `in` when it is where it ends. */
   readonly direction: 'out' | 'in';
   readonly other: CanvasNode;
-  /** The connection read from the row's node, with the kind and name at the other end: "Owns Service checkout". */
+  /** The connection read from this end, with the other end's kind and name. A flow list also says the strength, state, comparison mark and how many share a merged line. */
   readonly text: string;
 };
 
@@ -30,6 +30,10 @@ export type GraphRow = {
   readonly slots: readonly string[];
   /** `flow` only: the labels of the node's groups, outermost first ("prod-main / zone-1a"). */
   readonly group?: string | undefined;
+  /** `flow` only: the original node's parents, lane and boundaries in words. */
+  readonly context?: string | undefined;
+  /** `flow` only: how the drawing represents this node, separate from the node's own state. */
+  readonly reduction?: string | undefined;
   readonly connections: readonly GraphConnectionRow[];
 };
 
@@ -62,11 +66,37 @@ function stateSuffix(node: CanvasNode, words: Words): string | undefined {
   return node.state === 'present' || node.state === 'group' ? undefined : lowerFirst(words.state[node.state]);
 }
 
-/** One row for each node, in reading order. Each node's connections are by the reading order of the other end, those that start at the node before those that end at it, then by id. A row does not depend on what the caller calls the things. */
-export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonly<Record<string, GraphKind>>, slots: readonly GraphSlot[] = []): GraphRow[] {
-  const rank = new Map(layout.nodes.map((node, index) => [node.id, index] as const));
+export type RowPosition = Pick<GraphRow, 'centre' | 'group' | 'context' | 'reduction'> & { readonly id: string };
+
+type FlowText = {
+  readonly order: readonly RowPosition[];
+  /** Original edge id to the size of its merged line. Single lines have no entry. */
+  readonly bundleSizes: ReadonlyMap<string, number>;
+};
+
+/** One row for each node, in reading order. Each node's connections are by the reading order of the other end, those that start at the node before those that end at it, then by id. */
+export function buildRows(model: GraphModel, layout: GraphLayout | undefined, kinds: Readonly<Record<string, GraphKind>>, slots: readonly GraphSlot[] = [], flow?: FlowText): GraphRow[] {
+  // An oversized graph has no layout. The model already has a stable reading order for rings.
+  const order: ReadonlyArray<Partial<RowPosition> & { readonly id: string }> = flow?.order ?? layout?.nodes ?? model.nodes;
+  const position = new Map<string, number>();
+  for (const [index, node] of order.entries()) {
+    position.set(node.id, index);
+  }
+
+  // The keyboard reads the drawing's rows directly, without the expanded order of the flow list.
+  const isFlow = flow !== undefined || layout?.groups !== undefined;
+  const notes = new Map<string, string[]>();
+  for (const slot of slots) {
+    const labels = notes.get(slot.nodeId);
+    if (labels === undefined) {
+      notes.set(slot.nodeId, [slot.label]);
+    } else {
+      labels.push(slot.label);
+    }
+  }
+
   const rows: GraphRow[] = [];
-  for (const placed of layout.nodes) {
+  for (const placed of order) {
     const node = model.byId.get(placed.id);
     if (node === undefined) {
       continue;
@@ -77,21 +107,43 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
       for (const edge of edges) {
         const other = model.byId.get(direction === 'out' ? edge.to : edge.from);
         if (other !== undefined) {
-          connections.push({ edge, direction, other, text: WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false, edge.strength === 'weak') });
+          const weak = edge.strength === 'weak';
+          let text = WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false, weak);
+          if (isFlow) {
+            if (!weak && flow !== undefined) {
+              text += ', strong';
+            }
+
+            if (edge.state !== 'present') {
+              text += `, ${lowerFirst(WORDS.state[edge.state])}`;
+            }
+
+            if (edge.mark !== undefined) {
+              text += `, marked ${lowerFirst(WORDS.mark[edge.mark])}`;
+            }
+
+            const count = flow?.bundleSizes.get(edge.id);
+            if (count !== undefined) {
+              text += `, one of ${String(count)} merged`;
+            }
+          }
+
+          connections.push({ edge, direction, other, text });
         }
       }
     }
 
-    connections.sort((a, b) => (rank.get(a.other.id) ?? 0) - (rank.get(b.other.id) ?? 0) || (a.direction === b.direction ? 0 : a.direction === 'out' ? -1 : 1) || (a.edge.id < b.edge.id ? -1 : a.edge.id > b.edge.id ? 1 : 0));
+    connections.sort((a, b) => (position.get(a.other.id) ?? 0) - (position.get(b.other.id) ?? 0) || (a.direction === b.direction ? 0 : a.direction === 'out' ? -1 : 1) || compare(a.edge.id, b.edge.id));
     rows.push({
       node,
-      centre: placed.centre,
+      centre: placed.centre ?? node === model.centre,
       kind: kindLabel(kinds, node),
       state: stateLabel(node, WORDS) ?? WORDS.state[node.state],
       mark: node.mark === undefined ? undefined : WORDS.mark[node.mark],
       hidden: hiddenOf(node),
-      slots: slots.filter((slot) => slot.nodeId === node.id).map((slot) => slot.label),
-      group: layout.groupPaths?.get(node.id)?.join(' / '),
+      slots: notes.get(node.id) ?? [],
+      group: placed.group ?? layout?.groupPaths?.get(node.id)?.join(' / '),
+      ...(flow === undefined ? undefined : { context: placed.context, reduction: placed.reduction }),
       connections,
     });
   }
@@ -124,6 +176,14 @@ export function describeRow(row: GraphRow, words: Words, selected: boolean): str
   }
 
   const sentences = [head.join(', ')];
+  if (row.reduction !== undefined) {
+    sentences.push(row.reduction);
+  }
+
+  if (row.context !== undefined) {
+    sentences.push(row.context);
+  }
+
   if (node.state === 'removed') {
     sentences.push(words.noLive(row.kind));
   }

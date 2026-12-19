@@ -1,0 +1,268 @@
+import { memo, useMemo, type ReactElement, type ReactNode } from 'react';
+import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Icon } from '../Icon';
+import { KindTile } from '../KindTile';
+import { MiddleEllipsis } from '../MiddleEllipsis';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
+import { tip } from '../TooltipHost';
+import type { GraphRect, GraphSceneIcon, GraphSceneNode } from './engine';
+import styles from './FlowCard.module.css';
+import { CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle } from './geometry';
+import type { GraphZoom } from './levels';
+import type { CanvasNode, GraphMark } from './types';
+import { WORDS } from './words';
+
+type FlowCardProps = {
+  readonly node: GraphSceneNode;
+  readonly zoom: GraphZoom;
+  readonly selected?: boolean | undefined;
+  readonly focused?: boolean | undefined;
+  readonly hovered?: boolean | undefined;
+  readonly muted?: boolean | undefined;
+  readonly inGap?: boolean | undefined;
+  readonly motion?: 'auto' | 'still' | undefined;
+  readonly onImageError: (src: string) => void;
+};
+
+type Activity = NonNullable<CanvasNode['activity']>;
+type Observation = Pick<CanvasNode, 'state' | 'stateLabel' | 'activity' | 'mark'>;
+const PRIORITY: Readonly<Record<Activity, number>> = { healthy: 0, progress: 1, attention: 2, error: 3 };
+const SIGNS: Readonly<Record<GraphMark, string>> = { added: '+', removed: '−', changed: '≠' };
+const GRID_LIMIT = 8 * 3;
+
+/** A missing observation is not a verdict. The 24 visible squares are only a sample, never the basis of the totals. */
+function totals(members: readonly CanvasNode[]) {
+  let worst: Activity | undefined;
+  let failed = 0;
+  let affected = 0;
+  let observed = 0;
+  for (const { activity } of members) {
+    if (activity === undefined) {
+      continue;
+    }
+
+    observed += 1;
+    if (worst === undefined || PRIORITY[activity] > PRIORITY[worst]) {
+      worst = activity;
+    }
+
+    if (activity === 'error') {
+      failed += 1;
+    }
+
+    if (activity === 'error' || activity === 'attention') {
+      affected += 1;
+    }
+  }
+
+  const count = members.length;
+  const size = `${String(count)} ${count === 1 ? 'member' : 'members'}`;
+  const summary = failed > 0 || (observed > 0 && observed === count) ? `${size} · ${String(failed)} failed` : size;
+  const report = affected > 0 ? `${summary}, ${String(affected)} of ${String(count)} not healthy` : summary;
+  return { count, worst, summary, report };
+}
+
+function describe(node: Observation, activity = node.activity): string {
+  const status = activity === undefined ? WORDS.state[node.state] : node.state === 'present' || node.state === 'group' ? WORDS.activity[activity] : `${WORDS.state[node.state]} · ${WORDS.activity[activity]}`;
+  const state = node.stateLabel !== undefined && node.stateLabel.trim() !== '' ? node.stateLabel : status;
+  return node.mark === undefined ? state : `${state}, ${WORDS.mark[node.mark]}`;
+}
+
+type ItemProps = {
+  readonly box: GraphRect;
+  readonly name: string;
+  readonly label: string;
+  readonly children?: ReactNode;
+} & DataAttributes;
+
+/** Siblings, not nested hit areas: a docked leaf has its own target and its own name. All boxes are in world units. */
+function Item({ box, name, label, children, ...rest }: ItemProps) {
+  return (
+    <span
+      {...dataAttributes(rest)}
+      {...dataAttributes(tip(name))}
+      className={styles.item}
+      role="img"
+      aria-label={label}
+      style={{ '--_x': `${box.x0}px`, '--_y': `${box.y0}px`, '--_width': `${box.x1 - box.x0}px`, '--_height': `${box.y1 - box.y0}px` }}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** The scene already resolved the window's visuals in one subscription. Report failures back to that shared cache. */
+function Art({ icon, node, small, inGap, onImageError }: {
+  readonly icon: GraphSceneIcon;
+  readonly node: Observation;
+  readonly small: boolean;
+  readonly inGap: boolean;
+  readonly onImageError: FlowCardProps['onImageError'];
+}) {
+  const { src, glyph } = icon;
+  const sign = node.mark !== undefined ? SIGNS[node.mark] : node.state === 'removed' ? '−' : node.state === 'unknown' ? '?' : undefined;
+  const clock = node.state === 'last-seen' && !inGap;
+  return (
+    <span className={styles.art} onErrorCapture={src === undefined ? undefined : () => {
+      onImageError(src);
+    }}>
+      {src === undefined && icon.tone === undefined ? (
+        <Icon name={glyph} size={small ? 12 : 16} />
+      ) : (
+        <KindTile icon={glyph} visual={icon} size={16} data-ov-picture={src === undefined ? undefined : icon.mode} />
+      )}
+      {sign !== undefined || clock ? <span className={styles.sign}>{sign ?? <Icon name="clock" size={12} />}</span> : null}
+    </span>
+  );
+}
+
+function Verdict({ activity, moving }: { readonly activity: Activity; readonly moving: boolean }) {
+  return (
+    <span className={statusPaintClass(styles.verdict, activity)} data-ov-role={activity}>
+      <StatusGlyph role={activity} size={16} motion={moving ? 'auto' : 'still'} />
+    </span>
+  );
+}
+
+function MemberGrid({ members }: { readonly members: readonly CanvasNode[] }) {
+  const cells: ReactElement[] = [];
+  const shown = Math.min(members.length, GRID_LIMIT);
+  for (let i = 0; i < shown; i += 1) {
+    const member = members.at(i)!;
+    cells.push(
+      <span
+        key={member.id}
+        className={styles.cell}
+        data-ov-member={member.id}
+        data-ov-activity={member.activity}
+        data-ov-state={member.state}
+        {...dataAttributes(tip(`${member.label}, ${describe(member)}`))}
+      />,
+    );
+  }
+
+  return (
+    <span className={styles.sample}>
+      <span className={styles.grid}>{cells}</span>
+      {members.length > shown ? <span>{`+${String(members.length - shown)}`}</span> : null}
+    </span>
+  );
+}
+
+/** A short dock may fit only the end. Even there, keep the last character, not a row of identical prefixes. */
+function dockName(text: string, box: GraphRect): string {
+  const room = Math.max(2, Math.floor((box.x1 - box.x0 - 24) / CHAR_WIDTH));
+  if (room >= 6 || text.length <= room) {
+    return truncateMiddle(text, room);
+  }
+
+  const characters = Array.from(text);
+  return characters.length <= room ? text : `…${characters.slice(1 - room).join('')}`;
+}
+
+function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false, motion = 'auto', onImageError }: FlowCardProps) {
+  const { form, members, docked } = node;
+  // Only non-dot flow nodes reach this layer. Their box is the same at every level.
+  const box = node.box!;
+  const rollup = useMemo(() => members !== undefined && (form === 'stack' || form === 'summary') ? totals(members) : undefined, [form, members]);
+  const activity = rollup?.worst ?? node.activity;
+  const name = node.fullLabel ?? node.label;
+  const stack = form === 'stack' && rollup !== undefined;
+  const title = stack && node.kindLabel !== undefined && node.kindLabel.trim() !== '' ? node.kindLabel : name;
+  const detail = rollup === undefined ? [node.kindLabel, node.scope, node.fullSublabel ?? node.sublabel].filter(Boolean).join(' · ') : '';
+  const description = rollup?.report ?? detail;
+  const full = zoom === 'full';
+  const small = form === 'pill';
+  const hasDock = docked !== undefined && docked.length > 0;
+  const hidden = node.hiddenConnections > 0 ? `${String(node.hiddenConnections)} more ${node.hiddenConnections === 1 ? 'connection' : 'connections'}` : undefined;
+  const spoken = [title, description, describe(node, activity), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
+  return (
+    <>
+      <Item
+        box={box}
+        name={name}
+        label={spoken}
+        data-ov-id={node.id}
+        data-ov-form={form}
+        data-ov-hue={node.hue}
+        data-ov-state={node.state}
+        data-ov-activity={activity}
+        data-ov-mark={node.mark}
+        data-ov-centre={node.centre ? 'true' : undefined}
+        data-ov-selected={selected ? 'true' : undefined}
+        data-ov-focused={focused ? 'true' : undefined}
+        data-ov-hovered={hovered ? 'true' : undefined}
+        data-ov-muted={muted ? 'true' : undefined}
+        data-ov-dimmed={node.dimmed ? 'true' : undefined}
+        data-ov-block={zoom === 'overview' ? 'true' : undefined}
+        data-ov-has-dock={full && hasDock ? 'true' : undefined}
+      >
+        {zoom === 'overview' ? null : (
+          <>
+            <span className={styles.line}>
+              <Art icon={node.icon} node={node} small={small} inGap={inGap} onImageError={onImageError} />
+              <span className={styles.words}>
+                <span className={styles.name}>
+                  <MiddleEllipsis tail={small ? 4 : 6}>{stack ? title : node.label}</MiddleEllipsis>
+                </span>
+                {full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(detail))}>{detail}</span> : null}
+              </span>
+              {stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
+              {activity === undefined ? null : <Verdict activity={activity} moving={motion === 'auto' && !inGap && node.state === 'present'} />}
+            </span>
+            {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
+            {full && form === 'summary' && rollup !== undefined ? <span className={styles.detail}>{rollup.summary}</span> : null}
+          </>
+        )}
+      </Item>
+      {full && hidden !== undefined ? (
+        <Item
+          box={flowPillBox(box, node.hiddenConnections, hasDock)}
+          name={hidden}
+          label={`${name}, ${hidden}`}
+          data-ov-expand={node.id}
+          data-ov-muted={muted ? 'true' : undefined}
+          data-ov-dimmed={node.dimmed ? 'true' : undefined}
+        >{`+${String(node.hiddenConnections)}`}</Item>
+      ) : null}
+      {full && hasDock ? node.dockedBoxes?.map((bounds, index) => {
+        if (index === DOCKED_LIMIT) {
+          const more = docked.length - DOCKED_LIMIT;
+          return (
+            <Item key="more" box={bounds} name={`Show ${String(more)} more docked`} label={`${name}, ${String(more)} more docked`} data-ov-dock-more={node.id} data-ov-muted={muted ? 'true' : undefined} data-ov-dimmed={node.dimmed ? 'true' : undefined}>
+              {`+${String(more)}`}
+            </Item>
+          );
+        }
+
+        const leaf = docked.at(index)!;
+        const visual = node.dockedVisuals!.at(index)!;
+        return (
+          <Item
+            key={`leaf:${leaf.id}`}
+            box={bounds}
+            name={leaf.label}
+            label={`${visual.kindLabel} ${leaf.label}, ${describe(leaf)}`}
+            data-ov-id={leaf.id}
+            data-ov-docked={node.id}
+            data-ov-form="pill"
+            data-ov-hue={visual.hue}
+            data-ov-state={leaf.state}
+            data-ov-activity={leaf.activity}
+            data-ov-mark={leaf.mark}
+            data-ov-muted={muted ? 'true' : undefined}
+            data-ov-dimmed={leaf.dimmed ? 'true' : undefined}
+          >
+            <span className={styles.line}>
+              <Art icon={visual.icon} node={leaf} small inGap={inGap} onImageError={onImageError} />
+              <span className={styles.end}><bdi>{dockName(leaf.label, bounds)}</bdi></span>
+              {leaf.activity === undefined ? null : <Verdict activity={leaf.activity} moving={false} />}
+            </span>
+          </Item>
+        );
+      }) : null}
+    </>
+  );
+}
+
+export const FlowCard = memo(Drawing);

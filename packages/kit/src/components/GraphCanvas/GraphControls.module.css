@@ -1,0 +1,20 @@
+@layer ov.components {
+  .surface {
+    box-sizing: border-box;
+    width: fit-content;
+    min-width: 0;
+    max-width: 100%;
+    padding: var(--ov-spacing-4);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-island);
+  }
+
+  /* Wrap between choices first, keeping the camera commands together when they fit. */
+  .commands {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+}

@@ -1,10 +1,12 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
-import { layoutGraph } from './layout';
+import { EDGE_SLOP } from './hit';
+import * as layouts from './layout';
 import { buildModel } from './model';
+import { pathData, pathPoint } from './path';
 import type { CanvasEdge, CanvasNode, GraphSlot } from './types';
 
 beforeAll(() => {
@@ -51,20 +53,21 @@ const small = (): { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] }
     { id: 'key', kind: 'credential', label: 'checkout-api-db', step: 1, state: 'present', live: true },
   ],
   edges: [
-    { id: 'e1', from: 'app', to: 'cfg', label: 'uses', state: 'present' },
-    { id: 'e2', from: 'app', to: 'key', label: 'uses', state: 'present' },
+    { id: 'e1', from: 'app', to: 'cfg', label: 'uses', role: 'reference', state: 'present' },
+    { id: 'e2', from: 'app', to: 'key', label: 'uses', role: 'reference', state: 'present' },
   ],
 });
 
 const ready = () => ({ state: 'ready' as const, label: 'Graph', ...small(), kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, centreId: 'app', onSelect: vi.fn() });
 
 const canvasOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
+const cameraOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[data-ov-camera]')!;
 
-/** Where a point of the graph is on the screen: the pan and zoom of the group the shapes are in. */
+/** Project through the painted CSS matrix shared by the SVG lines and HTML cards. */
 function screenOfWorld(container: HTMLElement, x: number, y: number): { readonly clientX: number; readonly clientY: number } {
-  const shape = container.querySelector('svg g[data-ov-hue]')!;
-  const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')!;
-  return { clientX: Number(outer[1]) + Number(outer[3]) * x, clientY: Number(outer[2]) + Number(outer[3]) * y };
+  const { left, top } = canvasOf(container).getBoundingClientRect();
+  const [a, b, c, d, tx, ty] = /^matrix\((.+)\)$/.exec(cameraOf(container).style.transform)!.at(1)!.split(',');
+  return { clientX: left + Number(tx) + Number(a) * x + Number(c) * y, clientY: top + Number(ty) + Number(b) * x + Number(d) * y };
 }
 
 const press = (element: HTMLElement, point: { readonly clientX: number; readonly clientY: number }) => {
@@ -74,7 +77,7 @@ const press = (element: HTMLElement, point: { readonly clientX: number; readonly
 
 const middleOf = (edgeId: string) => {
   const { nodes, edges } = small();
-  const layout = layoutGraph(buildModel(nodes, edges, 'app'), 'rings', 2);
+  const layout = layouts.layoutGraph(buildModel(nodes, edges, 'app'), 'rings', 2);
   return layout.edges.find((edge) => edge.id === edgeId)!.route.labelAt;
 };
 
@@ -91,54 +94,264 @@ describe('GraphCanvas connections', () => {
     expect(onSelectEdge).toHaveBeenCalledTimes(2);
   });
 
-  it('picks the drawn word away from its blocked midpoint, but not when zoom hides it', () => {
+  it('picks a word on a routed reference away from the intervening node, but not when zoom hides it', () => {
     const props = ready();
-    // The vertical connection from the first rank to the last must move its word past the middle node.
-    const nodes = props.nodes.map((node, rank) => ({ ...node, label: node.id, rank }));
-    const edges = [{ ...props.edges.at(1)!, label: 'depends on' }];
-    const input = { ...props, nodes, edges, centreId: undefined, layout: 'flow' as const, direction: 'down' as const, onSelectEdge: vi.fn() };
-    const middle = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'down', groups: [] }).edges.at(0)!.route.labelAt;
-    const { container, rerender } = render(<GraphCanvas {...input} viewport={{ x: 100, y: 50, k: 1 }} />);
+    const nodes = props.nodes.map((node, tier): CanvasNode => ({ ...node, label: node.id, tier }));
+    const lanes = nodes.map(({ label }, tier) => ({ tier, label }));
+    const edges: CanvasEdge[] = [
+      { ...props.edges.at(0)!, label: undefined, role: 'flow' },
+      { ...props.edges.at(1)!, label: 'depends on', role: 'reference' },
+      { id: 'e3', from: 'cfg', to: 'key', role: 'flow', state: 'present' },
+    ];
+    const options = { direction: 'down' as const, groups: [], lanes };
+    const input = { ...props, nodes, edges, centreId: undefined, layout: 'flow' as const, ...options, onSelectEdge: vi.fn() };
+    const layout = layouts.layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { ...options, aspect: 1.6 });
+    const path = layout.edges.find(({ id }) => id === 'e2')!.route.path;
+    const blocker = layout.byId.get('cfg')!.box;
+    const { container, rerender } = render(<GraphCanvas {...input} viewport={{ x: 100, y: 50, k: 0.6 }} />);
     const group = canvasOf(container);
+    expect(cameraOf(container).dataset.ovZoom).toBe('full');
+    expect(container.querySelector('svg g[data-ov-id="e2"] path')?.getAttribute('d')).toBe(pathData(path));
+    expect(container.querySelector('svg text[data-ov-id="e2"]')).toBeNull();
+    const point = pathPoint(path, 0.25);
+    fireEvent.pointerMove(group, { ...screenOfWorld(container, point.x, point.y), pointerType: 'mouse' });
     const word = container.querySelector('svg text[data-ov-id="e2"]')!;
-    // The left end of the word is outside both the line and the middle node's hit area.
-    const x = Number(word.getAttribute('x')) - 30;
+    expect(word.textContent).toBe('depends on');
+    const centre = Number(word.getAttribute('x'));
     const y = Number(word.getAttribute('y'));
-    press(group, screenOfWorld(container, x, middle.y));
-    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(undefined);
+    // Use the outer tip of the word, outside the line's hit slop even when zoomed out.
+    const x = centre + (centre < (blocker.x0 + blocker.x1) / 2 ? -30 : 30);
+    expect(x < blocker.x0 || x > blocker.x1 || y < blocker.y0 || y > blocker.y1).toBe(true);
     press(group, screenOfWorld(container, x, y));
     expect(input.onSelectEdge).toHaveBeenCalledExactlyOnceWith('e2');
 
-    rerender(<GraphCanvas {...input} selectedEdgeId="e2" viewport={{ x: 100, y: 50, k: 0.5 }} />);
+    // Full detail holds down to 0.55. From compact it takes 0.65 to reveal the word again.
+    const zoomTo = (k: number) => {
+      rerender(<GraphCanvas {...input} selectedEdgeId="e2" viewport={{ x: 100, y: 50, k }} />);
+    };
+
+    zoomTo(0.55);
+    expect(container.querySelector('svg text[data-ov-id="e2"]')?.textContent).toBe('depends on');
+    zoomTo(0.54);
+    expect(cameraOf(container).dataset.ovZoom).toBe('compact');
     expect(container.querySelector('svg text[data-ov-id="e2"]')).toBeNull();
     press(group, screenOfWorld(container, x, y));
-    expect(input.onSelectEdge).toHaveBeenLastCalledWith(undefined);
+    expect(input.onSelectEdge.mock.calls).toEqual([['e2'], [undefined]]);
+    zoomTo(0.64);
+    expect(container.querySelector('svg text[data-ov-id="e2"]')).toBeNull();
+    zoomTo(0.65);
+    expect(container.querySelector('svg text[data-ov-id="e2"]')?.textContent).toBe('depends on');
+    press(group, screenOfWorld(container, x, y));
+    expect(input.onSelectEdge.mock.calls).toEqual([['e2'], [undefined], ['e2']]);
   });
 
-  it('picks a crowded word only while its connection is picked, hovered or touches the selected node', () => {
+  it('shows and picks a flow word only on line selection or hover, not when its endpoint is selected', () => {
     const props = ready();
     const nodes = props.nodes.slice(0, 2);
-    const edges = [{ ...props.edges.at(0)!, label: 'uses configuration' }];
+    const edges: CanvasEdge[] = [{ ...props.edges.at(0)!, label: 'uses configuration', role: 'flow' }];
     const input = { ...props, nodes, edges, layout: 'flow' as const, viewport: { x: 100, y: 50, k: 1 }, onSelectEdge: vi.fn() };
-    const middle = layoutGraph(buildModel(nodes, edges, 'app'), 'flow', 2).edges.at(0)!.route.labelAt;
+    const middle = layouts.layoutGraph(buildModel(nodes, edges, 'app', false), 'flow', 2).edges.at(0)!.route.labelAt;
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const group = canvasOf(container);
-    const word = screenOfWorld(container, middle.x, middle.y + 8);
+    const word = screenOfWorld(container, middle.x, middle.y + EDGE_SLOP + 1);
     fireEvent.keyDown(group, { key: 'c' });
     expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
     press(group, word);
+    for (const node of nodes) {
+      rerender(<GraphCanvas {...input} selectedId={node.id} />);
+      expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
+      press(group, word);
+    }
+
     expect(input.onSelectEdge).not.toHaveBeenCalled();
 
-    rerender(<GraphCanvas {...input} selectedId="cfg" />);
-    press(group, word);
     rerender(<GraphCanvas {...input} selectedEdgeId="e1" />);
+    expect(container.querySelector('svg text[data-ov-id="e1"]')?.textContent).toBe('uses configuration');
     press(group, word);
     rerender(<GraphCanvas {...input} />);
     fireEvent.pointerMove(group, { ...screenOfWorld(container, middle.x, middle.y), pointerType: 'mouse' });
     fireEvent.pointerMove(group, { ...word, pointerType: 'mouse' });
     expect(container.querySelector('svg text[data-ov-id="e1"]')?.textContent).toBe('uses configuration');
     press(group, word);
-    expect(input.onSelectEdge.mock.calls).toEqual([['e1'], ['e1'], ['e1']]);
+    expect(input.onSelectEdge.mock.calls).toEqual([['e1'], ['e1']]);
+  });
+
+  it.each([
+    { zoom: 'full', k: 1 },
+    { zoom: 'compact', k: 0.45 },
+    { zoom: 'overview', k: 0.2 },
+  ])('keeps weak and strong lines between the same ends distinct and independently selectable at $zoom zoom', ({ zoom, k }) => {
+    const props = ready();
+    const route = { ...props.edges.at(0)!, role: 'flow' as const };
+    const edges: CanvasEdge[] = [
+      { ...route, id: 'reads', label: 'reads', strength: 'weak' },
+      { ...route, id: 'writes', label: 'writes' },
+    ];
+    const onSelectEdge = vi.fn();
+    const { container } = render(<GraphCanvas {...props} nodes={props.nodes.slice(0, 2)} edges={edges} layout="flow" viewport={{ x: 100, y: 50, k }} onSelectEdge={onSelectEdge} />);
+    const group = canvasOf(container);
+    expect(cameraOf(container).dataset.ovZoom).toBe(zoom);
+    expect(group.querySelector('svg g[data-ov-id="reads"]')?.getAttribute('data-ov-strength')).toBe('weak');
+    expect(group.querySelector('svg g[data-ov-id="writes"]')?.hasAttribute('data-ov-strength')).toBe(false);
+    expect(within(group).queryByText('×2')).toBeNull();
+    expect(screen.queryByRole('button', { name: '1 connection merged' })).toBeNull();
+
+    fireEvent.keyDown(group, { key: 'c' });
+    fireEvent.keyDown(group, { key: 'Enter' });
+    fireEvent.keyDown(group, { key: 'c' });
+    fireEvent.keyDown(group, { key: ' ' });
+    expect(onSelectEdge.mock.calls).toEqual([['reads'], ['writes']]);
+  });
+
+  it('opens a counted line before selecting, returns focus, and remembers the original instead of its representative', () => {
+    const props = ready();
+    const nodes = props.nodes.slice(0, 2);
+    const edges: CanvasEdge[] = [
+      { ...props.edges.at(0)!, id: 'z', label: 'reads', strength: 'strong' },
+      { ...props.edges.at(0)!, id: 'a', label: 'writes', role: 'flow' },
+    ];
+    const input = { ...props, nodes, edges, layout: 'flow' as const, onSelectEdge: vi.fn() };
+    const { container, rerender } = render(<GraphCanvas {...input} selectedId="app" />);
+    const group = canvasOf(container);
+    expect(cameraOf(container).dataset.ovZoom).toBe('full');
+    expect(group.querySelector('svg g[data-ov-id="z"]')).toBeNull();
+    const count = within(group).getByText('×2', { selector: 'svg text[data-ov-id="a"]' });
+    const x = Number(count.getAttribute('x'));
+    const y = Number(count.getAttribute('y'));
+    press(group, screenOfWorld(container, x, y));
+    const choices = screen.getByRole('group', { name: /2 merged/ });
+    const buttons = within(choices).getAllByRole('button');
+    expect(buttons).toHaveLength(2);
+    const first = buttons.at(0)!;
+    const second = buttons.at(1)!;
+    expect(document.activeElement).toBe(first);
+    expect(first.textContent).toMatch(/checkout-api.*writes.*checkout-api-config.*strong/i);
+    expect(second.textContent).toMatch(/checkout-api.*reads.*checkout-api-config.*strong/i);
+    expect(input.onSelectEdge).not.toHaveBeenCalled();
+    expect(input.onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(second);
+    fireEvent.click(second);
+    expect(input.onSelectEdge).toHaveBeenCalledExactlyOnceWith('z');
+    expect(input.onSelect).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(document.activeElement).toBe(group);
+
+    rerender(<GraphCanvas {...input} selectedEdgeId="z" />);
+    const picked = group.querySelectorAll('svg g[data-ov-picked="true"]');
+    expect(picked).toHaveLength(1);
+    expect(picked.item(0).getAttribute('data-ov-id')).toBe('a');
+    fireEvent.keyDown(group, { key: 'Enter' });
+    const selected = screen.getByRole('button', { name: /reads/i, pressed: true });
+    expect(document.activeElement).toBe(selected);
+    fireEvent.keyDown(selected, { key: 'Escape' });
+    expect(document.activeElement).toBe(group);
+    expect(screen.queryByRole('group', { name: /2 merged/ })).toBeNull();
+    expect(input.onSelectEdge).toHaveBeenCalledTimes(1);
+
+    // Zoom the fitted pair from 1 to 0.512. The count disappears, but the line still opens its originals.
+    const zoomOut = screen.getByRole('button', { name: 'Zoom out' });
+    fireEvent.click(zoomOut);
+    fireEvent.click(zoomOut);
+    expect(container.querySelector('svg text[data-ov-id="a"]')?.textContent).toContain('×2');
+    fireEvent.click(zoomOut);
+    expect(cameraOf(container).dataset.ovZoom).toBe('compact');
+    expect(container.querySelector('svg text[data-ov-id="a"]')).toBeNull();
+    press(group, screenOfWorld(container, x, y));
+    const reopened = screen.getByRole('button', { name: /reads/i, pressed: true });
+    expect(document.activeElement).toBe(reopened);
+    fireEvent.keyDown(reopened, { key: 'Escape' });
+    expect(document.activeElement).toBe(group);
+    expect(input.onSelectEdge).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(group, { key: 'l' });
+    expect(container.querySelectorAll('li[data-ov-edge="z"] button[aria-pressed="true"]')).toHaveLength(2);
+    expect(container.querySelectorAll('li[data-ov-edge="a"] button[aria-pressed="false"]')).toHaveLength(2);
+  });
+
+  it('hits a loop on its curve and visits it as a connection, without adding a keyboard neighbour', () => {
+    const props = ready();
+    const nodes = props.nodes.slice(0, 1);
+    const edges: CanvasEdge[] = [{ id: 'loop', from: 'app', to: 'app', role: 'flow', label: 'retries', state: 'present' }];
+    const input = { ...props, nodes, edges, layout: 'flow' as const, viewport: { x: 100, y: 50, k: 1 }, onSelectEdge: vi.fn() };
+    const { container } = render(<GraphCanvas {...input} />);
+    const group = canvasOf(container);
+    const { path } = layouts.layoutGraph(buildModel(nodes, edges, 'app', false), 'flow', 2).edges.at(0)!.route;
+    expect(path.kind).toBe('curve');
+    expect(container.querySelector('svg g[data-ov-id="loop"] path')?.getAttribute('d')).toBe(pathData(path));
+    const at = pathPoint(path, 0.5);
+    press(group, screenOfWorld(container, at.x, at.y));
+    expect(input.onSelectEdge).toHaveBeenCalledExactlyOnceWith('loop');
+    fireEvent.keyDown(group, { key: 'Home' });
+    fireEvent.keyDown(group, { key: 'c' });
+    expect(screen.getAllByRole('status').at(0)?.textContent).toMatch(/retries.*checkout-api/i);
+    fireEvent.keyDown(group, { key: 'n' });
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(input.onSelectEdge.mock.calls).toEqual([['loop'], ['loop']]);
+    expect(input.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('raises the incident lines and spine to the centre on hover and selection without another placement', () => {
+    const props = ready();
+    const nodes = [...props.nodes, { ...props.nodes.at(1)!, id: 'other', label: 'other' }];
+    const edges: CanvasEdge[] = [
+      { id: 'start', from: 'app', to: 'cfg', role: 'flow', state: 'present' },
+      { id: 'end', from: 'cfg', to: 'key', role: 'flow', state: 'present' },
+      { id: 'side', from: 'app', to: 'other', role: 'hierarchy', state: 'present' },
+    ];
+    const input = { ...props, nodes, edges, layout: 'flow' as const, viewport: { x: 100, y: 50, k: 1 }, onSelectEdge: vi.fn() };
+    const placed = layouts.layoutGraph(buildModel(nodes, edges, 'app', false), 'flow', 2, undefined, { direction: 'right', groups: [], aspect: 1.6 });
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const group = canvasOf(container);
+    const start = container.querySelector('svg g[data-ov-id="start"]')!;
+    const end = container.querySelector('svg g[data-ov-id="end"]')!;
+    const side = container.querySelector('svg g[data-ov-id="side"]')!;
+    const card = (id: string) => container.querySelector<HTMLElement>(`[data-ov-form="card"][data-ov-id="${id}"]`)!;
+    const other = card('other');
+    const key = placed.byId.get('key')!;
+    const placement = vi.spyOn(layouts, 'layoutGraph');
+    try {
+      const point = screenOfWorld(container, key.x, key.y);
+      fireEvent.pointerMove(group, { ...point, pointerType: 'mouse' });
+      expect(card('key').getAttribute('data-ov-hovered')).toBe('true');
+      expect(start.getAttribute('data-ov-selected')).toBe('true');
+      expect(end.getAttribute('data-ov-selected')).toBe('true');
+      expect(side.getAttribute('data-ov-muted')).toBe('true');
+      expect(other.getAttribute('data-ov-muted')).toBe('true');
+      fireEvent.pointerLeave(group);
+      expect(side.hasAttribute('data-ov-muted')).toBe(false);
+      expect(start.hasAttribute('data-ov-selected')).toBe(false);
+
+      rerender(<GraphCanvas {...input} selectedId="key" />);
+      expect(start.getAttribute('data-ov-selected')).toBe('true');
+      expect(side.getAttribute('data-ov-muted')).toBe('true');
+      rerender(<GraphCanvas {...input} selectedEdgeId="end" />);
+      expect(start.getAttribute('data-ov-muted')).toBe('true');
+      expect(end.getAttribute('data-ov-picked')).toBe('true');
+      expect(card('app').getAttribute('data-ov-muted')).toBe('true');
+      for (const id of ['cfg', 'key']) {
+        expect(card(id).hasAttribute('data-ov-muted')).toBe(false);
+      }
+
+      press(card('key'), point);
+      expect(input.onSelect).toHaveBeenCalledExactlyOnceWith('key');
+      expect(input.onSelectEdge).toHaveBeenCalledExactlyOnceWith(undefined);
+      expect(placement).not.toHaveBeenCalled();
+    } finally {
+      placement.mockRestore();
+    }
+  });
+
+  it('reveals a read-only flow word on hover without taking a click meant for the background', () => {
+    const props = ready();
+    const nodes = props.nodes.slice(0, 2);
+    const edges: CanvasEdge[] = [{ ...props.edges.at(0)!, role: 'flow' }];
+    const { container } = render(<GraphCanvas {...props} nodes={nodes} edges={edges} layout="flow" viewport={{ x: 100, y: 50, k: 1 }} />);
+    const { labelAt } = layouts.layoutGraph(buildModel(nodes, edges, 'app', false), 'flow', 2).edges.at(0)!.route;
+    const group = canvasOf(container);
+    const point = screenOfWorld(container, labelAt.x, labelAt.y);
+    fireEvent.pointerMove(group, { ...point, pointerType: 'mouse' });
+    expect(container.querySelector('svg text[data-ov-id="e1"]')?.textContent).toBe('uses');
+    press(group, point);
+    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(undefined);
   });
 
   it('passes the line by when the caller cannot take a selected connection', () => {

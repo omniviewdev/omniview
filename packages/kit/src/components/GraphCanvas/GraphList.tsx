@@ -1,5 +1,7 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataColor } from '../../theme/dataColor';
+import { Button } from '../Button';
 import { isIconName } from '../Icon';
 import type { KindTileTone } from '../KindTile';
 import { ResourceGlyph } from '../ResourceGlyph';
@@ -21,6 +23,11 @@ export type GraphListProps = {
   readonly time?: GraphTime | undefined;
   /** One row for each node of the graph, in reading order (`graphRows`). */
   readonly rows: readonly GraphRow[];
+  /** When the graph exceeds a drawing limit, explain why and page through all the original rows and connections. */
+  readonly pagedReason?: string | undefined;
+  /** The original node and connection the keyboard reached, for entering a paged list without a selection. */
+  readonly focusedId?: string | undefined;
+  readonly focusedEdgeId?: string | undefined;
   readonly kinds: Readonly<Record<string, GraphKind>>;
   /** What the nodes and the connections are called: the summary line and two of the headings. */
   readonly nouns: GraphNouns;
@@ -37,21 +44,189 @@ export type GraphListProps = {
   readonly onExpand?: ((id: string) => void) | undefined;
 } & DataAttributes;
 
+const PAGE_ROWS = 50;
+const PAGE_CONNECTIONS = 200;
+
+type Page = { readonly start: number; readonly end: number; readonly offset: number };
+
+/** Pack whole rows together. Only a row that cannot fit on a page by itself needs a continuation. */
+function listPages(rows: readonly GraphRow[]): Page[] {
+  const pages: Page[] = [];
+  let start = 0;
+  let used = 0;
+  for (const [index, row] of rows.entries()) {
+    const count = row.connections.length;
+    if (index > start && (index - start === PAGE_ROWS || used + count > PAGE_CONNECTIONS)) {
+      pages.push({ start, end: index, offset: 0 });
+      start = index;
+      used = 0;
+    }
+
+    if (count > PAGE_CONNECTIONS) {
+      for (let offset = 0; offset < count; offset += PAGE_CONNECTIONS) {
+        pages.push({ start: index, end: index + 1, offset });
+      }
+
+      start = index + 1;
+    } else {
+      used += count;
+    }
+  }
+
+  if (start < rows.length) {
+    pages.push({ start, end: rows.length, offset: 0 });
+  }
+
+  return pages;
+}
+
+/** Prefer the end the user was reading. An edge selected outside the list may have no known end. */
+function pageOf(rows: readonly GraphRow[], pages: readonly Page[], id: string | undefined, edgeId: string | undefined, offset = 0): number | undefined {
+  let at = id === undefined ? -1 : rows.findIndex((row) => row.node.id === id);
+  let index = -1;
+  if (edgeId !== undefined) {
+    if (at >= 0) {
+      index = rows.at(at)!.connections.findIndex((entry) => entry.edge.id === edgeId);
+    }
+
+    if (index < 0) {
+      for (const [i, row] of rows.entries()) {
+        if (i !== at) {
+          index = row.connections.findIndex((entry) => entry.edge.id === edgeId);
+          if (index >= 0) {
+            at = i;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (at < 0) {
+    return undefined;
+  }
+
+  const first = pages.findIndex((page) => page.start <= at && at < page.end);
+  const position = index >= 0 ? index : Math.min(offset, Math.max(0, rows.at(at)!.connections.length - 1));
+  return first + Math.floor(position / PAGE_CONNECTIONS);
+}
+
+type Visit = {
+  readonly page: Page;
+  readonly index: number;
+  readonly nodeId: string;
+  readonly edgeId: string | undefined;
+  readonly requestedId: string | undefined;
+  readonly requestedEdgeId: string | undefined;
+};
+
+function connectionCount(rows: readonly GraphRow[]): number {
+  let count = 0;
+  for (const row of rows) {
+    for (const connection of row.connections) {
+      if (connection.direction === 'out') {
+        count += 1;
+      }
+    }
+  }
+
+  return count;
+}
+
 /**
  * The text alternative of a graph: every node as a row of a table (its name, its kind, its state in words, and every connection it has, read from it, with the notes of its slots), made from the same rows as the screen
- * reader's sentences, so it holds exactly the nodes and connections the picture draws. A node's name selects it, a connection is a button that selects it, a node that is live has an Open command, and a node with
+ * reader's sentences. It keeps the originals even when the picture folds nodes or merges lines. A node's name selects it, a connection is a button that selects it, a node that is live has an Open command, and a node with
  * connections left out has a command that asks for them: what the picture does by pointer is here by button. The buttons are one Tab stop (the arrows move between them). Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  */
-export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
+export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReason, focusedId, focusedEdgeId, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
   const words = wordsFor(nouns);
-  const connections = rows.reduce((sum, row) => sum + row.connections.filter((connection) => connection.direction === 'out').length, 0);
-  const grouped = rows.some((row) => row.group !== undefined);
-  const limit = progressLimit(rows, (row) => row.node);
+  const connections = useMemo(() => connectionCount(rows), [rows]);
+  const grouped = useMemo(() => rows.some((row) => row.group !== undefined), [rows]);
+  const paged = pagedReason !== undefined;
+  const pages = useMemo(() => paged ? listPages(rows) : [], [paged, rows]);
+  const requestedId = selectedId ?? focusedId;
+  const requestedEdgeId = selectedEdgeId ?? (selectedId === undefined ? focusedEdgeId : undefined);
+  const [visit, setVisit] = useState<Visit>();
+
+  // Paging away from the selection is intentional. Follow a new selection, but don't jump to the
+  // opposite end of a link when the user selects the one that already has focus here.
+  if (visit !== undefined && (!paged || visit.requestedId !== requestedId || visit.requestedEdgeId !== requestedEdgeId)) {
+    const here = requestedEdgeId === undefined ? visit.nodeId === requestedId : visit.edgeId === requestedEdgeId;
+    setVisit(paged && here ? { ...visit, requestedId, requestedEdgeId } : undefined);
+  }
+
+  const current = useMemo(() => {
+    if (pages.length === 0) {
+      return 0;
+    }
+
+    if (visit === undefined) {
+      const end = selectedEdgeId === undefined ? selectedId : selectedId ?? focusedId;
+      return pageOf(rows, pages, end, selectedEdgeId) ?? pageOf(rows, pages, focusedId, focusedEdgeId) ?? 0;
+    }
+
+    if (pages.at(visit.index) === visit.page) {
+      return visit.index;
+    }
+
+    // Live inserts may move the active control across a page break; stay with its original id.
+    return pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page.offset) ?? Math.min(visit.index, pages.length - 1);
+  }, [rows, pages, visit, selectedId, selectedEdgeId, focusedId, focusedEdgeId]);
+  const page = pages.at(current);
+  const visible = useMemo(() => page === undefined ? rows : rows.slice(page.start, page.end), [rows, page]);
+  const limit = progressLimit(visible, (row) => row.node);
+  const goTo = (index: number) => {
+    const next = pages.at(index)!;
+    setVisit({ page: next, index, nodeId: rows.at(next.start)!.node.id, edgeId: undefined, requestedId, requestedEdgeId });
+  };
+
+  const body = useRef<HTMLTableSectionElement>(null);
+  const active = useRef<HTMLElement | null>(null);
+  const targetId = visit?.nodeId ?? requestedId;
+  const targetEdgeId = visit === undefined ? requestedEdgeId : visit.edgeId;
+  useLayoutEffect(() => {
+    const table = body.current;
+    if (page === undefined || table === null) {
+      return;
+    }
+
+    const previous = active.current;
+    const lost = previous !== null && !previous.isConnected && table.ownerDocument.activeElement === table.ownerDocument.body;
+    if (lost || visit === undefined) {
+      const target = table.querySelector<HTMLElement>('[data-ov-target]') ?? table.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (lost) {
+        const button = target?.matches('button') === true ? target : target?.querySelector('button');
+        (button ?? table.querySelector('button'))?.focus();
+      } else {
+        target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+  }, [page, visit, targetId, targetEdgeId]);
+
+  const last = pages.length - 1;
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="list">
+    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="list" data-ov-paged={paged ? 'true' : undefined}>
+      {paged ? <p className={styles.limit} role="status" data-ov-part="graph-limit">{pagedReason}</p> : null}
       <p className={styles.summary}>{words.listSummary(rows.length, connections)}</p>
-      <RovingGroup label={label} kind="column">
+      {pages.length > 1 ? (
+        <div className={styles.pages}>
+          {last > 1 ? <Button size="row" disabledReason={current === 0 ? words.atStart : undefined} onClick={() => {
+            goTo(0); 
+          }}>{words.firstPage}</Button> : null}
+          <Button size="row" disabledReason={current === 0 ? words.atStart : undefined} onClick={() => {
+            goTo(current - 1); 
+          }}>{words.previousPage}</Button>
+          <span aria-live="polite" aria-atomic="true">{words.listPage(current + 1, pages.length)}</span>
+          <Button size="row" disabledReason={current === last ? words.atEnd : undefined} onClick={() => {
+            goTo(current + 1); 
+          }}>{words.nextPage}</Button>
+          {last > 1 ? <Button size="row" disabledReason={current === last ? words.atEnd : undefined} onClick={() => {
+            goTo(last); 
+          }}>{words.lastPage}</Button> : null}
+        </div>
+      ) : null}
+      <RovingGroup key={current} label={label} kind="column">
         <table className={styles.table}>
           <thead>
             <tr>
@@ -62,17 +237,36 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId
               <th scope="col">{words.listConnections}</th>
             </tr>
           </thead>
-          <tbody>
-            {rows.map((row, index) => {
+          <tbody
+            ref={body}
+            onFocus={page === undefined ? undefined : (event) => {
+              const nodeId = event.target.closest('tr')?.dataset.ovId;
+              if (nodeId !== undefined) {
+                active.current = event.target;
+                const edgeId = event.target.closest('li')?.dataset.ovEdge;
+                setVisit({ page, index: current, nodeId, edgeId, requestedId, requestedEdgeId });
+              }
+            }}
+            onBlur={page === undefined ? undefined : (event) => {
+              if (event.relatedTarget !== null) {
+                active.current = null;
+              }
+            }}
+          >
+            {visible.map((row, index) => {
               const { node } = row;
+              const split = page !== undefined && row.connections.length > PAGE_CONNECTIONS;
+              const offset = page?.offset ?? 0;
+              const links = split ? row.connections.slice(offset, offset + PAGE_CONNECTIONS) : row.connections;
               const kind = kindOf(kinds, node.kind);
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
               return (
                 <tr key={node.id} data-ov-id={node.id} data-ov-centre={row.centre ? 'true' : undefined}>
-                  <th scope="row" className={styles.name}>
+                  <th scope="row" className={styles.name} data-ov-reduced={row.reduction === undefined ? undefined : 'true'}>
                     <button
                       type="button"
                       className={styles.select}
+                      data-ov-target={paged && targetEdgeId === undefined && node.id === targetId ? 'true' : undefined}
                       aria-pressed={node.id === selectedId}
                       onClick={() => {
                         onSelect(node.id);
@@ -82,6 +276,8 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId
                       <span>{node.label}</span>
                     </button>
                     {row.centre ? <span className={styles.note}>{words.centre}</span> : null}
+                    {row.reduction === undefined ? null : <span className={styles.detail}>{row.reduction}</span>}
+                    {row.context === undefined ? null : <span className={styles.detail}>{row.context}</span>}
                   </th>
                   <td>{row.kind}</td>
                   {grouped ? <td>{row.group ?? ''}</td> : null}
@@ -94,12 +290,18 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, selectedId
                     {row.mark === undefined ? null : ` · ${row.mark}`}
                   </td>
                   <td>
+                    {split ? <span className={styles.detail}>{words.listConnections} {words.listRange(offset + 1, offset + links.length, row.connections.length)}</span> : null}
                     {row.connections.length === 0 && row.slots.length === 0 ? (
                       <span className={styles.note}>{words.noConnections}</span>
                     ) : (
                       <ul className={styles.connections}>
-                        {row.connections.map((connection) => (
-                          <li key={`${connection.direction}:${connection.edge.id}`} data-ov-edge={connection.edge.id} data-ov-direction={connection.direction}>
+                        {links.map((connection) => (
+                          <li
+                            key={`${connection.direction}:${connection.edge.id}`}
+                            data-ov-edge={connection.edge.id}
+                            data-ov-direction={connection.direction}
+                            data-ov-target={paged && connection.edge.id === targetEdgeId && (visit === undefined || node.id === targetId) ? 'true' : undefined}
+                          >
                             {onSelectEdge === undefined ? (
                               connection.text
                             ) : (

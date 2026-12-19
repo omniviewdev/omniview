@@ -1,5 +1,5 @@
 import { LABEL_LEVELS, SUBLABEL_LEVELS, SUBLABEL_MAX_CHARS, lengthOf } from './geometry';
-import type { CanvasEdge, CanvasNode } from './types';
+import type { CanvasEdge, CanvasNode, GraphView } from './types';
 
 // The graph as the part reasons about it: the caller's nodes and edges with what cannot be drawn left out, in an order that does not depend on the order the caller gave them in, and with the adjacency every other step reads. Pure:
 // the same nodes, edges and centre always give the same model, which is what makes the layout the same.
@@ -10,10 +10,10 @@ export function compare(a: string, b: string): number {
 }
 
 export type GraphModel = {
-  /** Every node once, by the ring it is drawn on, then its kind, label and id. */
+  /** Every node once: by id in a flow; by ring, kind, label and id in rings. */
   readonly nodes: readonly CanvasNode[];
   readonly byId: ReadonlyMap<string, CanvasNode>;
-  /** Every connection once, by id, that joins two different nodes the graph holds. */
+  /** Every connection once, by id, between known nodes. Flows retain self-loops for cycle detection. */
   readonly edges: readonly CanvasEdge[];
   readonly centre: CanvasNode | undefined;
   /** The ring each node is drawn on: the centre on 0, every other node on 1 or more. */
@@ -28,10 +28,10 @@ function ringOf(step: number): number {
 }
 
 /**
- * The model of a graph. A node whose id was already seen is dropped (the first stays); so is an edge whose id was, one whose ends are not nodes, and one that starts and ends at the same node. The centre is the node named by
- * `centreId`, else the one on the lowest ring. Only the centre is on ring 0.
+ * Keep the first node and edge of each id and drop edges with missing ends. Rings pick a centre when none is named.
+ * In a flow the ranker sees every loop. Only the list visits both ends of a loop; a node is never its own keyboard neighbour.
  */
-export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], centreId: string | undefined, pick = true): GraphModel {
+export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], centreId: string | undefined, pick = true, view: GraphView = 'graph'): GraphModel {
   const seen = new Map<string, CanvasNode>();
   for (const node of nodes) {
     if (!seen.has(node.id)) {
@@ -54,13 +54,15 @@ export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasE
     rings.set(node.id, node === centre ? 0 : ringOf(node.step));
   }
 
-  const ordered = [...seen.values()].sort((a, b) => (rings.get(a.id) ?? 0) - (rings.get(b.id) ?? 0) || compare(a.kind, b.kind) || compare(a.label, b.label) || compare(a.id, b.id));
+  const ordered = [...seen.values()].sort(pick
+    ? (a, b) => (rings.get(a.id) ?? 0) - (rings.get(b.id) ?? 0) || compare(a.kind, b.kind) || compare(a.label, b.label) || compare(a.id, b.id)
+    : (a, b) => compare(a.id, b.id));
   const byId = new Map(ordered.map((node) => [node.id, node] as const));
 
   const known = new Set<string>();
   const kept: CanvasEdge[] = [];
   for (const edge of edges) {
-    if (known.has(edge.id) || edge.from === edge.to || !byId.has(edge.from) || !byId.has(edge.to)) {
+    if (known.has(edge.id) || (pick && edge.from === edge.to) || !byId.has(edge.from) || !byId.has(edge.to)) {
       continue;
     }
 
@@ -72,6 +74,10 @@ export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasE
   const outgoing = new Map<string, CanvasEdge[]>();
   const incoming = new Map<string, CanvasEdge[]>();
   for (const edge of kept) {
+    if (view === 'graph' && edge.from === edge.to) {
+      continue;
+    }
+
     const out = outgoing.get(edge.from);
     if (out === undefined) {
       outgoing.set(edge.from, [edge]);
@@ -133,7 +139,8 @@ function updateNodes(before: GraphObservation, nodes: readonly CanvasNode[], edg
       continue;
     }
 
-    if (node.id !== old.id || node.step !== old.step || node.kind !== old.kind || node.label !== old.label || node.hiddenConnections !== old.hiddenConnections || node.rank !== old.rank || node.groupId !== old.groupId || node.visual !== old.visual || !sameSecondLineBox(old, node)) {
+    if (node.id !== old.id || node.step !== old.step || node.kind !== old.kind || node.label !== old.label || node.hiddenConnections !== old.hiddenConnections
+      || node.tier !== old.tier || node.form !== old.form || node.groupId !== old.groupId || node.visual !== old.visual || !sameSecondLineBox(old, node)) {
       return undefined;
     }
 

@@ -1,4 +1,6 @@
-import type { GraphLabelSide, GraphPoint, GraphRect } from './engine';
+import type { GraphLabelSide, GraphPoint, GraphRect, GraphScenePath } from './engine';
+import { ARROW_LENGTH, pathArrow, pathPoint } from './path';
+import type { CanvasNode, GraphNodeForm } from './types';
 
 // The measures of the drawing, in the graph's own units (one unit is one pixel at zoom 1): a node's body, the double ring of the centre, the halo of the selection, the badge and the "+N" pill, and
 // the estimates of how much room a label takes. Nothing here measures the DOM: the layout is a pure function of the graph, so the same graph is laid out the same in every browser, font and test.
@@ -17,10 +19,8 @@ export const SUBLABEL_MAX_CHARS = 32;
 export const LABEL_LEVELS = [LABEL_MAX_CHARS, 18, 12, 8] as const;
 export const SUBLABEL_LEVELS = 2;
 export const EDGE_LABEL_MAX_CHARS = 18;
-/** A graph of more nodes than this draws no label but those of the centre, the selection, the focus and the hover, and its layout leaves no room for them. */
+/** Rings above this node count reserve no label space and name only the centre, selection, focus and hover. */
 export const LABELLED_NODE_LIMIT = 150;
-export const ARROW_LENGTH = 9;
-export const ARROW_HALF_WIDTH = 4.2;
 
 /** The radius of a node's body: the centre is the larger. */
 export function bodyRadius(centre: boolean): number {
@@ -116,9 +116,13 @@ export function labelAnchor(centre: boolean, side: GraphLabelSide, hasSublabel: 
   return { x: 0, y: -(radius + 8) - (hasSublabel ? 14 : 0), subY: -(radius + 8), anchor: 'middle' };
 }
 
+function textWidth(centre: boolean, first: number, second: number): number {
+  return Math.max(first * CHAR_WIDTH * (centre ? 1.06 : 1), second * CHAR_WIDTH);
+}
+
 /** How wide a label's text is, estimated from its characters: the wider of its two lines (the centre's name is bold). */
 export function labelWidth(centre: boolean, label: string, sublabel: string | undefined): number {
-  return Math.max(lengthOf(label) * CHAR_WIDTH * (centre ? 1.06 : 1), sublabel === undefined ? 0 : lengthOf(sublabel) * CHAR_WIDTH);
+  return textWidth(centre, lengthOf(label), sublabel === undefined ? 0 : lengthOf(sublabel));
 }
 
 /** The room a label takes, in the graph's units: its text block, from above the first baseline to below the last. */
@@ -146,6 +150,80 @@ export function bodyBox(x: number, y: number, centre: boolean, hidden: number): 
   return { x0, y0: y - reach, x1, y1 };
 }
 
+function centredBox(width: number, height: number): GraphRect {
+  return { x0: -width / 2, y0: -height / 2, x1: width / 2, y1: height / 2 };
+}
+
+const CARD = centredBox(184, 44);
+const ROLLUP = centredBox(184, 64);
+const PILL_MAX_WIDTH = 120;
+const PILL_HEIGHT = 22;
+export const DOCKED_LIMIT = 3;
+
+/** Leave room for the glyph and status mark. A standalone pill has 28 units of padding and glyph. */
+export function flowLabel(label: string, form: GraphNodeForm): string {
+  return truncateMiddle(label, form === 'dot' ? LABEL_MAX_CHARS : form === 'pill' ? Math.floor((PILL_MAX_WIDTH - 28) / CHAR_WIDTH) : 18);
+}
+
+export function nodeSublabel(sublabel: string | undefined, form?: GraphNodeForm): string | undefined {
+  return sublabel === undefined || sublabel === '' ? undefined : truncateMiddle(sublabel, form === undefined || form === 'dot' ? SUBLABEL_MAX_CHARS : 21);
+}
+
+/** The hidden-connection count straddles the right corner opposite the docked row. */
+export function flowPillBox(box: GraphRect, count: number, docked: boolean): GraphRect {
+  const y = docked ? box.y0 : box.y1;
+  return { x0: box.x1 - pillWidth(count), y0: y - 8, x1: box.x1, y1: y + 8 };
+}
+
+/** Fit at most three equally wide leaves and one overflow count along the lower edge. Never resize the card. */
+export function flowDockBoxes(box: GraphRect, count: number): readonly GraphRect[] {
+  if (count === 0) {
+    return [];
+  }
+
+  const visible = Math.min(count, DOCKED_LIMIT);
+  const gap = 4;
+  const more = count > visible ? pillWidth(count - visible) + gap : 0;
+  const width = Math.min(PILL_MAX_WIDTH, (box.x1 - box.x0 - (visible + 1) * gap - more) / visible);
+  const y0 = box.y1 + 3 - PILL_HEIGHT / 2;
+  const y1 = y0 + PILL_HEIGHT;
+  let x0 = (box.x0 + box.x1 - visible * width - (visible - 1) * gap - more) / 2;
+  const boxes: GraphRect[] = [];
+  for (let i = 0; i < visible; i += 1) {
+    boxes.push({ x0, y0, x1: x0 + width, y1 });
+    x0 += width + gap;
+  }
+
+  if (more > 0) {
+    boxes.push({ x0, y0, x1: x0 + more - gap, y1 });
+  }
+
+  return boxes;
+}
+
+/** The footprint about a flow node's centre, independent of zoom and of which labels are currently visible. */
+export function flowBox(node: CanvasNode): GraphRect {
+  switch (node.form) {
+    case 'summary':
+    case 'stack':
+      return ROLLUP;
+    case 'pill':
+      // The glyph and padding use 28 units. The name takes the remaining room.
+      return centredBox(Math.min(PILL_MAX_WIDTH, 28 + Math.ceil(lengthOf(node.label) * CHAR_WIDTH)), PILL_HEIGHT);
+    case 'dot': {
+      // Leave room for a side label on either side of the anchor, including the bold centre and its ring.
+      const width = textWidth(true, Math.min(lengthOf(node.label), LABEL_MAX_CHARS), node.sublabel === undefined ? 0 : Math.min(lengthOf(node.sublabel), SUBLABEL_MAX_CHARS));
+      const count = node.hiddenConnections ?? 0;
+      const body = bodyBox(0, 0, true, Number.isFinite(count) ? Math.floor(count) : 0);
+      return centredBox(2 * Math.max(body.x1, LABEL_GAP + width), 2 * body.y1);
+    }
+
+    case 'card':
+    case undefined:
+      return CARD;
+  }
+}
+
 /** The room a node takes: its body and, when labels are drawn, its label. A large graph names the nodes that matter (the centre, the selection, the focus) and not the rest, so its layout leaves no room for names. */
 export function nodeBox(x: number, y: number, centre: boolean, side: GraphLabelSide, label: string, sublabel: string | undefined, hidden: number, labels: boolean): GraphRect {
   const body = bodyBox(x, y, centre, hidden);
@@ -160,60 +238,34 @@ export function unite(a: GraphRect | undefined, b: GraphRect): GraphRect {
   return a === undefined ? b : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
 }
 
-/** The line between two nodes, as the scene draws it: the ends are on the nodes' rings, a bend turns it into a quadratic curve through `(cx, cy)`, and the arrow is the head at the end. */
+/** Geometry shared by the renderer, hit testing and label placement. */
 export type Route = {
-  readonly x1: number;
-  readonly y1: number;
-  readonly x2: number;
-  readonly y2: number;
-  readonly cx: number | undefined;
-  readonly cy: number | undefined;
+  readonly path: GraphScenePath;
   readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint];
   readonly labelAt: GraphPoint;
 };
 
-/**
- * The route of one connection from the centre of one node to the centre of another. `bend` is how far a curve leaves the straight line (0 is straight; connections that join the same pair take different bends so that
- * they do not lie on each other). Two nodes too close for the line and its head to fit get a zero-length route in the middle.
- */
-export function routeBetween(from: GraphPoint, fromCentre: boolean, to: GraphPoint, toCentre: boolean, bend: number): Route {
+/** A straight ring connection, clipped to the two halos. Collapse to the middle when even the head would not fit. */
+export function routeBetween(from: GraphPoint, fromCentre: boolean, to: GraphPoint, toCentre: boolean): Route {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const distance = Math.hypot(dx, dy);
   const startGap = lineRadius(fromCentre);
   const endGap = lineRadius(toCentre) + 3;
-  if (distance <= startGap + endGap + ARROW_LENGTH) {
-    const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-    return { x1: middle.x, y1: middle.y, x2: middle.x, y2: middle.y, cx: undefined, cy: undefined, arrow: [middle, middle, middle], labelAt: middle };
-  }
-
-  const ux = dx / distance;
-  const uy = dy / distance;
-  let control: GraphPoint | undefined;
   let start: GraphPoint;
   let end: GraphPoint;
-  let tangent: GraphPoint;
-  if (bend === 0) {
+  if (distance <= startGap + endGap + ARROW_LENGTH) {
+    start = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    end = start;
+  } else {
+    const ux = dx / distance;
+    const uy = dy / distance;
     start = { x: from.x + ux * startGap, y: from.y + uy * startGap };
     end = { x: to.x - ux * endGap, y: to.y - uy * endGap };
-    tangent = { x: ux, y: uy };
-  } else {
-    control = { x: (from.x + to.x) / 2 - uy * bend, y: (from.y + to.y) / 2 + ux * bend };
-    const startLength = Math.hypot(control.x - from.x, control.y - from.y);
-    const endLength = Math.hypot(to.x - control.x, to.y - control.y);
-    start = { x: from.x + ((control.x - from.x) / startLength) * startGap, y: from.y + ((control.y - from.y) / startLength) * startGap };
-    end = { x: to.x - ((to.x - control.x) / endLength) * endGap, y: to.y - ((to.y - control.y) / endLength) * endGap };
-    tangent = { x: (to.x - control.x) / endLength, y: (to.y - control.y) / endLength };
   }
 
-  const base = { x: end.x - tangent.x * ARROW_LENGTH, y: end.y - tangent.y * ARROW_LENGTH };
-  const arrow: readonly [GraphPoint, GraphPoint, GraphPoint] = [
-    end,
-    { x: base.x - tangent.y * ARROW_HALF_WIDTH, y: base.y + tangent.x * ARROW_HALF_WIDTH },
-    { x: base.x + tangent.y * ARROW_HALF_WIDTH, y: base.y - tangent.x * ARROW_HALF_WIDTH },
-  ];
-  const labelAt = control === undefined ? { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 } : { x: (start.x + 2 * control.x + end.x) / 4, y: (start.y + 2 * control.y + end.y) / 4 };
-  return { x1: start.x, y1: start.y, x2: end.x, y2: end.y, cx: control?.x, cy: control?.y, arrow, labelAt };
+  const path: GraphScenePath = { kind: 'straight', points: [start, end] };
+  return { path, arrow: pathArrow(path), labelAt: pathPoint(path, 0.5) };
 }
 
 /** The point of an ellipse at the angle `angle` (radians, clockwise from the right, as the screen counts). */

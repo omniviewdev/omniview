@@ -1,0 +1,105 @@
+/// <reference types="vite/client" />
+
+import { useState } from 'react';
+import { flushSync } from 'react-dom';
+import { describe } from 'vitest';
+import { GraphCanvas, ThemeProvider } from '@omniviewdev/kit';
+import '@omniviewdev/kit/styles.css';
+
+import { FLOW_KINDS, SAMPLE_NOUNS, graphScenarios, type FlowGraph } from '../../packages/kit/src/components/GraphCanvas/exampleGraphs';
+import { screenBench } from './harness/bench';
+import { forceLayout, mount, nextFrame, waitFor, type Mounted } from './harness/dom';
+
+// Keep all 250 cards on screen, including leaves that would otherwise dock. Build both
+// observations before timing; untouched records keep their identity across deliveries.
+const cluster = graphScenarios.cluster250();
+const initial: FlowGraph = { ...cluster, nodes: cluster.nodes.map((node) => ({ ...node, form: 'card' })) };
+const healthy = initial.nodes.filter((node) => node.activity === 'healthy').slice(0, 20);
+const checking = new Set(healthy.map((node) => node.id));
+const replacements = new Map(healthy.slice(0, 10).map(({ id }) => [id, `${id}-next`]));
+if (initial.nodes.length !== 250 || initial.edges.length !== 500 || checking.size !== 20) {
+  throw new Error('Expected a 250-node, 500-edge cluster with 20 healthy instances');
+}
+
+// A rollout removes ten instances and adds ten new ones, including their incident links.
+const rollout: FlowGraph = {
+  ...initial,
+  nodes: initial.nodes.map((node) => {
+    const id = replacements.get(node.id);
+    return id === undefined ? node : { ...node, id, label: id, sublabel: 'Starting', activity: 'progress' };
+  }),
+  edges: initial.edges.map((edge) => {
+    const from = replacements.get(edge.from) ?? edge.from;
+    const to = replacements.get(edge.to) ?? edge.to;
+    return from === edge.from && to === edge.to ? edge : { ...edge, id: `${edge.id}-next`, from, to };
+  }),
+};
+
+// Healthy and in-progress have the same folding eligibility. Change only the paint field.
+const statusOnly: FlowGraph = {
+  ...initial,
+  nodes: initial.nodes.map((node) => checking.has(node.id) ? { ...node, activity: 'progress' } : node),
+};
+
+function GraphScreen({ graph }: { readonly graph: FlowGraph }) {
+  const [selectedId, select] = useState<string>();
+  return (
+    <ThemeProvider>
+      <GraphCanvas {...graph} state="ready" layout="flow" label="Live cluster graph" kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} selectedId={selectedId} onSelect={select} />
+    </ThemeProvider>
+  );
+}
+
+const first = <GraphScreen graph={initial} />;
+const card = '[data-ov-form="card"][data-ov-id]';
+
+async function firstPaint({ container }: Mounted) {
+  await waitFor(() => container.querySelector('svg g[data-ov-id] > path[d]'), { label: 'routed graph lines' });
+  // A frame callback runs before paint. Leave a full paint opportunity before teardown.
+  await nextFrame();
+  await nextFrame();
+  const cards = container.querySelectorAll(card);
+  if (cards.length !== 250 || !cards.item(0).getBoundingClientRect().width) {
+    throw new Error(`Expected 250 laid-out flow cards, found ${cards.length}`);
+  }
+}
+
+function updateBench(name: string, graph: FlowGraph, pending: ReadonlySet<string>) {
+  const next = <GraphScreen graph={graph} />;
+  let mounted: Mounted;
+  let changed = false;
+  const update = () => {
+    changed = !changed;
+    flushSync(() => mounted.root.render(changed ? next : first));
+    // Measure commit and browser layout without a refresh-interval floor on small updates.
+    forceLayout();
+    const active = mounted.container.querySelectorAll<HTMLElement>(`${card}[data-ov-activity="progress"]`);
+    if (active.length !== (changed ? pending.size : 0)) throw new Error(`Unexpected in-progress card count: ${active.length}`);
+    for (const node of active) {
+      if (!pending.has(node.dataset.ovId ?? '')) throw new Error(`Unexpected in-progress card: ${node.dataset.ovId}`);
+    }
+  };
+  screenBench(name, update, {
+    setup: async () => {
+      changed = false;
+      mounted = mount(first);
+      await firstPaint(mounted);
+      update();
+      update(); // Verify both directions and start each run on the original observation.
+    },
+    teardown: () => mounted.unmount(),
+  });
+}
+
+describe('graph canvas, 250 flow cards / 500 links', () => {
+  screenBench('first paint (fresh mount through paint and teardown)', async () => {
+    const mounted = mount(first);
+    try {
+      await firstPaint(mounted);
+    } finally {
+      mounted.unmount();
+    }
+  });
+  updateBench('20-change delta through layout (10 removed, 10 added)', rollout, new Set(replacements.values()));
+  updateBench('status-only batch through layout (20 activity changes)', statusOnly, checking);
+});
