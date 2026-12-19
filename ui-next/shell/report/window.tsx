@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { runtimeLaunchClient, runtimeReportClient } from './runtime';
-import type { LaunchClient, ReportClient } from './types';
+import { runtimeCaptureClient, runtimeLaunchClient, runtimeReportClient } from './runtime';
+import type { CaptureClient, LaunchClient, ReportClient } from './types';
 import { useReport } from './useReport';
 import { ReportView } from './view/ReportView';
 
@@ -12,15 +12,18 @@ export type ReportWindowProps = {
   readonly client?: ReportClient | undefined;
   /** The host's window service. Absent: the runtime's. */
   readonly launches?: LaunchClient | undefined;
+  /** The host's slowness capture. Absent: the runtime's. */
+  readonly capture?: CaptureClient | undefined;
 };
 
-export default function ReportWindow({ client, launches }: ReportWindowProps) {
+export default function ReportWindow({ client, launches, capture }: ReportWindowProps) {
   const [report] = useState(() => client ?? runtimeReportClient());
   const [window] = useState(() => launches ?? runtimeLaunchClient());
-  return <Window client={report} launches={window} />;
+  const [slowness] = useState(() => capture ?? runtimeCaptureClient());
+  return <Window client={report} launches={window} capture={slowness} />;
 }
 
-function Window({ client, launches }: { readonly client: ReportClient; readonly launches: LaunchClient }) {
-  const report = useReport(client, launches);
+function Window({ client, launches, capture }: { readonly client: ReportClient; readonly launches: LaunchClient; readonly capture: CaptureClient }) {
+  const report = useReport(client, launches, capture);
   return <ReportView report={report} />;
 }

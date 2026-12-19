@@ -77,6 +77,8 @@ export function ReportView({ report }: ReportViewProps) {
           ) : null}
         </section>
 
+        {category === 'slow' ? <SlownessSection report={report} /> : null}
+
         <section className={styles.section} aria-label="What to include">
           <h2 className={styles.heading}>What to include</h2>
           {draft === undefined ? (
@@ -169,5 +171,54 @@ export function ReportView({ report }: ReportViewProps) {
 
       {preview === undefined ? null : <PreviewSheet state={preview} onClose={report.closePreview} />}
     </div>
+  );
+}
+
+const RECORD_SECONDS = 10;
+
+/** The Slow category's capture: what "It was slow just now" took, and the window of 10 seconds to record while the slow thing is done again. */
+function SlownessSection({ report }: ReportViewProps) {
+  const { slowness, building } = report;
+  const recording = slowness.phase === 'recording';
+  const seconds = slowness.windowSeconds > 0 ? slowness.windowSeconds : RECORD_SECONDS;
+  return (
+    <section className={styles.section} aria-label="Slowness" data-report-part="slowness">
+      <h2 className={styles.heading}>Slowness</h2>
+      <Text tone="muted">
+        {slowness.phase === 'none' ? 'Taking what the app holds of the last seconds…' : 'It was slow just now: the last seconds of the app are in the list below. To catch it as it happens, record and do the slow thing again.'}
+      </Text>
+      {slowness.error === undefined ? null : <Notice tone="warning" live="status">{slowness.error}</Notice>}
+      {recording ? <Notice tone="info" live="status">{`Recording for ${seconds} seconds; keep doing what was slow.`}</Notice> : null}
+      {slowness.phase === 'done' && slowness.error === undefined ? <Notice tone="success" live="status">Recording done. Its profiles are in the list below.</Notice> : null}
+      {slowness.notes.length === 0 ? null : (
+        <ul className={styles.hidden} aria-label="Notes on the capture">
+          {slowness.notes.map((note) => (
+            <li key={note} className={styles.hiddenItem}><span>{note}</span></li>
+          ))}
+        </ul>
+      )}
+      <div className={styles.actions}>
+        {recording ? (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              void report.stopRecording();
+            }}
+          >
+            Stop recording
+          </Button>
+        ) : (
+          <Button
+            variant="secondary"
+            disabledReason={building ? 'Collecting.' : undefined}
+            onClick={() => {
+              void report.record();
+            }}
+          >
+            {slowness.phase === 'done' ? 'Record again' : `Record ${RECORD_SECONDS} seconds`}
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }

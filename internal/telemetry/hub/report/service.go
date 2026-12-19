@@ -137,6 +137,11 @@ type Config struct {
 	OpenURL func(address string, maxBytes int) error
 	// CoreRepo is the Omniview issue tracker address. Empty is the project's own.
 	CoreRepo string
+	// Capture returns the latest slowness capture (package capture), which the build holds as the perf,
+	// profiles and flight items. Optional: nil or a nil answer builds without one.
+	Capture func() *bundle.Capture
+	// ReportCreated records that a bundle was saved or opened as an issue (report.created). Optional.
+	ReportCreated func(ctx context.Context, b *bundle.Bundle)
 	// Now is the clock. Default time.Now.
 	Now func() time.Time
 }
@@ -147,6 +152,8 @@ type Service struct {
 
 	mu    sync.Mutex
 	draft *draft
+	// created is the id of the last report that ReportCreated was told of: a report is told once, however many ways it leaves.
+	created string
 }
 
 type draft struct {
@@ -172,7 +179,7 @@ func New(cfg Config) *Service {
 	if cfg.CoreRepo == "" {
 		cfg.CoreRepo = CoreRepo
 	}
-	return &Service{cfg: cfg, mu: sync.Mutex{}, draft: nil}
+	return &Service{cfg: cfg, mu: sync.Mutex{}, draft: nil, created: ""}
 }
 
 // windowItems are the items the include list offers. The sent ledger is not one of them.
@@ -183,7 +190,12 @@ func windowItems() []bundle.ItemID {
 //nolint:exhaustruct // the options the CLI leaves unset stay unset here: the default windows, this process's session and the host policy
 func (s *Service) build(ctx context.Context, cat bundle.Category, plugin string, hide []string, form bundle.Report) (*bundle.Bundle, error) {
 	form.Plugin = plugin
+	var capture *bundle.Capture
+	if s.cfg.Capture != nil {
+		capture = s.cfg.Capture()
+	}
 	return bundle.Build(ctx, bundle.Options{
+		Capture:             capture,
 		StateDir:            s.cfg.StateDir,
 		Category:            cat,
 		Report:              form,
@@ -240,7 +252,11 @@ func (s *Service) Rebuild(ctx context.Context, req RebuildRequest) (Draft, error
 	}
 	d := newDraft(cat, plugin, hide, strings.TrimSpace(req.CrashID), old.form, defaults(b, cat), b)
 	if cat == old.category && plugin == old.plugin {
+		fresh := captureID(b) != captureID(old.b)
 		for id, on := range old.enabled {
+			if fresh && isCaptureItem(id) {
+				continue // a new capture starts from the defaults: the person has not seen its items yet
+			}
 			if it := b.Item(id); it != nil {
 				d.enabled[id] = on && len(it.Files) > 0
 			}
@@ -318,7 +334,44 @@ func (s *Service) SaveBundle(form Form) (SaveResult, error) {
 	if err != nil {
 		return SaveResult{}, fmt.Errorf("cannot write the bundle: %w", err)
 	}
+	s.reportCreated(b)
 	return SaveResult{Saved: true, Path: path, Bytes: n}, nil
+}
+
+func captureID(b *bundle.Bundle) string {
+	if b.Capture == nil {
+		return ""
+	}
+	return b.Capture.ID
+}
+
+func isCaptureItem(id bundle.ItemID) bool {
+	return id == bundle.ItemPerf || id == bundle.ItemProfiles || id == bundle.ItemFlight
+}
+
+// reportCreated tells the capture service about a bundle that left the window, once per report id. A preview or a rebuild
+// never calls it.
+func (s *Service) reportCreated(b *bundle.Bundle) {
+	if s.cfg.ReportCreated == nil {
+		return
+	}
+	s.mu.Lock()
+	again := s.created == b.ReportID
+	s.created = b.ReportID
+	s.mu.Unlock()
+	if !again {
+		s.cfg.ReportCreated(context.Background(), b)
+	}
+}
+
+// reportDraftCreated is reportCreated for the draft as it stands: an issue opened with no bundle saved.
+func (s *Service) reportDraftCreated() {
+	s.mu.Lock()
+	d := s.draft
+	s.mu.Unlock()
+	if d != nil {
+		s.reportCreated(d.b)
+	}
 }
 
 // snapshot returns the bundle to write or summarise: the items that are on and the form as it is now.

@@ -17,9 +17,11 @@ Not done: server mode (a browser has no native window; the plan's sheet with a "
 - Destinations: Open a GitHub issue (the text holds the description, versions, plugins, a crash fingerprint and top frames, and a few performance numbers; at most 6 KiB, never logs; at most 8000 bytes of address) and Save bundle… (native save dialog). "Send privately" and the contact e-mail field are not drawn: they need the gateway path, which is not approved yet.
 - A machine policy `reportIssueUrl` is not read: the host has no policy loader yet.
 
-## Follow-up
+## Slow reports
 
-PR #1371 (slowness capture) adds `Service.ReportCreated`; the report window must call it on save. It is not merged, so it is not called here.
+Category Slow takes the "It was slow just now" capture (`TakeSlownessRetro`) before the draft is collected, and offers Record 10 seconds (`StartSlownessRecording` with the launch plugin, polled until it ends, or `StopSlownessRecording`) and Record again. When a capture changes, the draft is collected again, and the perf, profiles and flight items appear on. A profile preview lists its top 20 functions (`hub/report/profile.go`). The host calls `ReportCreated` once per report id when a bundle is saved or the issue is opened; a preview or a rebuild does not.
+
+No default shortcut: the palette command `host.report.slowness` is bindable in Keyboard settings, but a default chord lives in `shell/core/keymap/defaults.ts`, outside this window.
 
 ## Checks
 

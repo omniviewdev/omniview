@@ -1083,7 +1083,11 @@ func main() {
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
-	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings, appService, pluginManager)
+	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
+	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
+	// report service builds the bundle from it.
+	slowness := telemetrySvc.NewSlownessCapture(stalls, pluginManager.PluginProfilingURL)
+	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings, appService, pluginManager, slowness)
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
@@ -1119,9 +1123,6 @@ func main() {
 	// A plugin page's telemetry is accepted only under the names its running plugin's manifest declares.
 	telemetryBinding := telemetry.NewTelemetryBinding(telemetrySvc)
 	telemetry.WirePluginUITelemetry(telemetryBinding, pluginManager.UITelemetry)
-	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
-	// surface, for the diagnostics bundle (plans/05 section 2.8). The window reaches it through TelemetryBinding.
-	slowness := telemetrySvc.NewSlownessCapture(stalls, pluginManager.PluginProfilingURL)
 	telemetry.WireSlowness(telemetryBinding, slowness)
 	diagnosticsHTTP.SetTools(appdiagnostics.Tools{
 		Flight:              stalls,
