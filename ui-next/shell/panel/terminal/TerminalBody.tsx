@@ -2,6 +2,7 @@ import { Button } from '@omniviewdev/kit';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { platformOf } from '../../core/chords';
 import type { Session, SessionId } from '../../core/panel';
+import { focusIsFree } from '../bodyFocus';
 import { copyToClipboard } from '../logs/clipboard';
 import { PanelEmpty } from '../PanelEmpty';
 import { usePaneRoom, usePaneSeat } from '../panes/room';
@@ -129,12 +130,6 @@ function canTakeBack(sessions: TerminalSessions, id: SessionId, status: Terminal
  */
 function canRestart(sessions: TerminalSessions, id: SessionId, status: TerminalFeedSnapshot): boolean {
   return (status.state === 'ended' || status.state === 'failed') && sessions.canRestart(id);
-}
-
-/** The keyboard goes into a terminal the user started when it is not somewhere else: nowhere in particular (the page after a click), or in the panel (its `+`, its empty state's button, its tabs). */
-function focusIsFree(): boolean {
-  const active = document.activeElement;
-  return active === null || active === document.body || active.closest('[data-shell-region="panel"]') !== null;
 }
 
 type TerminalBodyProps = {
@@ -391,7 +386,7 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
 
     const started = sessions.takeFocus(session.id);
     const pressed = takeKeyboard();
-    if ((started || pressed) && focusIsFree()) {
+    if (started || (pressed && focusIsFree())) {
       screen.focus();
     }
   }, [screen, sessions, session.id, visible, view.ready, running, takeKeyboard]);
@@ -519,6 +514,7 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
     <div
       className={styles.terminal}
       data-shell-part="terminalBody"
+      data-shell-keyboard="own"
       onFocus={() => {
         void viewFiles?.warm();
       }}

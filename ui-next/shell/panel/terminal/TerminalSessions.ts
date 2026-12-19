@@ -1,4 +1,5 @@
 import { HOST, type PanelStore, type Session, type SessionId } from '../../core/panel';
+import { askBodyFocus, dropBodyFocus, takeBodyFocus } from '../bodyFocus';
 import { subjectOfResource } from '../resourceSubject';
 import { offersTakeBack, type TerminalFeedHandle, type TerminalFeedSnapshot, type TerminalFinished, type TerminalRestart, type TerminalTarget } from './feed';
 import { sessionStateOf } from './state';
@@ -132,7 +133,10 @@ export type TerminalSessions = {
   readonly feedOf: (session: SessionId) => TerminalFeedHandle | undefined;
   /** What the card of a session needs of its feed; `undefined` when it has none. */
   readonly recordOf: (session: SessionId) => TerminalSessionRecord | undefined;
-  /** Whether the user asked for the keyboard in this session when it opened and nobody took the request yet: true once. */
+  /**
+   * Whether this session's body may take the keyboard now: an opening the user asked for (`open(target, { focus: true })`) is still waiting for it, and the focus is somewhere the panel may take.
+   * True once: the ask is spent here, on the panel's one rule for an ask (`../bodyFocus.ts`), which is what keeps a body that is only drawn again from stealing the keys.
+   */
   readonly takeFocus: (session: SessionId) => boolean;
   /**
    * Whether the terminal of this session was lost by this page and may be taken back now: the host's own terminal, whose feed is over for this page with a `detached` that says the tab that took it has gone (`free`: nobody
@@ -283,7 +287,6 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
   /** Where the page is served from, read when a link is followed: a window that moves is still the page it was. A window with no `location` (a test's) has no server to point at. */
   const ownOrigin = (): Origin => options.origin ?? page.location ?? NOWHERE;
   const entries = new Map<SessionId, Entry>();
-  const wanted = new Set<SessionId>();
   /** The command each session's view is asked to move to, until its body takes the request; and who follows them. */
   const jumps = new Map<SessionId, { readonly command: string; readonly generation: number }>();
   const jumpListeners = new Set<() => void>();
@@ -382,7 +385,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
   /** Lets a session's process go: out of the registry first (a feed that publishes as it closes finds nobody), then its listener, then the feed (closed, or left: `end`), unless an unload already ended it. */
   const release = (id: SessionId, how: 'close' | 'leave' = 'close'): void => {
     const entry = entries.get(id);
-    wanted.delete(id);
+    dropBodyFocus(store, id);
     if (jumps.delete(id)) {
       tellJumps();
     }
@@ -793,7 +796,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       }
 
       if (opening.focus === true) {
-        wanted.add(id);
+        askBodyFocus(store, id);
       }
 
       // The first status names the session when the feed already says what it runs, and a status that changed since the first read (while the panel announced the session) is the session's state now: a subscription
@@ -830,7 +833,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       return entry === undefined ? undefined : { id: entry.target, plugin: entry.plugin, resource: entry.resource, snapshot: entry.final ?? entry.feed.getSnapshot() };
     },
 
-    takeFocus: (session) => wanted.delete(session),
+    takeFocus: (session) => takeBodyFocus(store, session),
 
     requestJump: (session, command, generation = 0) => {
       if (!entries.has(session)) {
