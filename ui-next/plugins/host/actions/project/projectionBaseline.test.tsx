@@ -315,7 +315,7 @@ it('filters warm palette actions without rendering the list or dispatching the b
   const workspace = await openWindow();
   const calls = workspace.traffic();
   const rendered = workspace.listWork();
-  fireEvent.click(screen.getByRole('button', { name: /^Search / }));
+  fireEvent.click(screen.getByRole('button', { name: /^Search$/ }));
   const palette = screen.getByRole('dialog', { name: 'Search' });
   fireEvent.click(within(palette).getByRole('tab', { name: 'Commands' }));
   const query = within(palette).getByRole('combobox', { name: 'Search in Acme › North' });

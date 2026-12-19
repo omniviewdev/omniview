@@ -44,7 +44,7 @@ export { copyToClipboard } from './panel/logs/clipboard';
 export { createRailChoice, loadSession, resolveWindowName, windowStorage } from './session';
 export { defaultKeymap } from './core/keymap/keymap';
 export type { Keymap } from './core/keymap/keymap';
-export { chordGlyphs } from './core/keymap/glyphs';
+export { chordGlyphs } from '@omniviewdev/kit';
 export type { LoadedSession, RailChoice, WindowState } from './session';
 export { createPaletteStore, seedChips } from './core/palette';
 export type { Candidate as PaletteCandidate, CommandOutcome as PaletteCommandOutcome, CommandRef as PaletteCommandRef, OpenPalette, PaletteSeam, PaletteStore, Provider as PaletteSource, ProviderAnswer as PaletteAnswer, SearchScope as PaletteScope } from './core/palette';

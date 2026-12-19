@@ -1,7 +1,7 @@
 import { IconButton, RovingGroup, SearchField, tip, type IconName } from '@omniviewdev/kit';
 import type { KeyboardEvent, Ref } from 'react';
 import type { Platform } from '../../../core/chords';
-import { chordGlyphs } from '../../../core/keymap/glyphs';
+import { chordGlyphs } from '@omniviewdev/kit';
 import type { FindState } from '../engine';
 import styles from './FindBar.module.css';
 import { barKeyOf, countText, FIND_FLAGS, type FindFlag, type FindInput } from './findModel';

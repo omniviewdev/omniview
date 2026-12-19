@@ -452,6 +452,15 @@ export type ChooserPanelProps = {
 };
 
 // @public
+export function chordGlyphs(chord: string, platform: KeyboardPlatform): string;
+
+// @public
+export function chordKeys(chord: string, platform: KeyboardPlatform): string;
+
+// @public
+export function chordName(chord: string, platform: KeyboardPlatform): string;
+
+// @public
 export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
     preload(): Promise<void>;
     supportsPresentation: true;
@@ -2345,13 +2354,19 @@ export const isStatusRole: (name: string) => name is StatusRole;
 export function justBefore(instant: TimeInstant): TimeInstant | undefined;
 
 // @public
+export type KeyboardPlatform = 'mac' | 'other';
+
+// @public
+export function keyboardPlatform(): KeyboardPlatform;
+
+// @public
 export function KeyHint(input: KeyHintProps): JSX.Element;
 
 // @public (undocumented)
 export type KeyHintProps = {
     readonly keys: string;
-    readonly spokenKeys?: string | undefined;
     readonly label?: string | undefined;
+    readonly platform?: KeyboardPlatform | undefined;
 } & DataAttributes;
 
 // @public

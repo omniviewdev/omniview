@@ -1,6 +1,6 @@
 import type { IconName } from '@omniviewdev/kit';
 import type { Platform } from '../core/chords';
-import { shortcutText } from '../core/keymap/glyphs';
+import { shortcutText } from '../core/keymap/shortcuts';
 import { defaultKeymap, type Keymap } from '../core/keymap/keymap';
 import { closeSet, type CloseResult, type CloseScope, type TabId, type TabResult, type TabsStore } from '../core/tabs';
 

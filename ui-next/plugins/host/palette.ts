@@ -36,7 +36,8 @@ import {
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { AcceptedAction, KeymapBindings } from '../../shell/chords/bindings';
-import { chordGlyphs, shortcutText } from '../../shell/core/keymap/glyphs';
+import { chordGlyphs } from '@omniviewdev/kit';
+import { shortcutText } from '../../shell/core/keymap/shortcuts';
 import { defaultKeymap, type Keymap } from '../../shell/core/keymap/keymap';
 import type { TabRoute } from '../../shell/core/tabs';
 import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';

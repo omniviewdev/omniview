@@ -24,6 +24,9 @@ export const AbsoluteTime = () => <Text data-ov-tip="2026-11-05 10:42 UTC · 4 d
 /** A tip with lines of its own: plain text, newlines kept. */
 export const Lines = () => <Text data-ov-tip={'Created 4 days ago\n2026-11-05 10:42 UTC'}>Created</Text>;
 
+/** A tip that says a key under its words: the host writes the shortcut line as keycaps, one per key, joined as the platform writes them. */
+export const WithShortcut = () => <Button data-ov-tip={'Run\nCtrl+Enter'} data-ov-tip-shortcut="Ctrl+Enter">Run</Button>;
+
 /** A trigger that opens at once, for a control that is only its name (a rail tool). */
 export const Immediate = () => <IconButton icon="box" label="Resources" variant="ghost" data-ov-tip="Resources" data-ov-tip-delay="0" />;
 

@@ -34,6 +34,9 @@ const first = action('first', 'First action', 'Mod+Shift+D');
 const second = action('second', 'Second action', 'Mod+Shift+D');
 const reserved = action('reserved', 'Reserved action', 'Mod+K');
 const group = (name: string) => within(screen.getByRole('group', { name }));
+
+/** The chords a group's rows draw: the glyphs of each keycap run, pluses and all. */
+const shownChords = (name: string): string[] => [...screen.getByRole('group', { name }).querySelectorAll('kbd [aria-hidden="true"]')].map((node) => node.textContent ?? '');
 const COMMANDS = [{ id: 'host.panel.toggle', title: 'Toggle panel' }, { id: 'host.panel.maximize', title: 'Toggle maximized panel' }, { id: 'host.appearance.changeTheme', title: 'Change theme' }];
 
 async function rig(items: readonly ActionItemV1[], host = memoryHost()) {
@@ -116,7 +119,7 @@ describe('the Keyboard page', () => {
   it('lists a command with its chord, changes it, and gives it back on Reset', async () => {
     const { user, bindings } = await setup([]);
     const row = group('Toggle panel');
-    expect(row.getAllByText('Ctrl+J').length).toBeGreaterThan(0);
+    expect(shownChords('Toggle panel')).toContain('Ctrl+J');
     expect(row.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
     // A screen reader is told the words of the chord, not its glyphs.
     expect(row.getByText('Control J')).toBeInTheDocument();
@@ -125,10 +128,10 @@ describe('the Keyboard page', () => {
     noProse();
     await user.click(row.getByRole('button', { name: 'Save shortcut' }));
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+Shift+Y');
-    expect(row.getAllByText('Ctrl+Shift+Y').length).toBeGreaterThan(0);
+    expect(shownChords('Toggle panel')).toContain('Ctrl+Shift+Y');
     await user.click(row.getByRole('button', { name: 'Reset' }));
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+J');
-    expect(row.getAllByText('Ctrl+J').length).toBeGreaterThan(0);
+    expect(shownChords('Toggle panel')).toContain('Ctrl+J');
     await user.click(group('Change theme').getByRole('button', { name: 'Set shortcut' }));
     expect(group('Change theme').getByRole('textbox', { name: 'New shortcut' })).toHaveFocus();
   });

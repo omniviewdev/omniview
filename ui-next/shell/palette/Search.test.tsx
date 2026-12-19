@@ -65,28 +65,24 @@ function mountDetail() {
 const control = (): HTMLElement => screen.getByRole('button', { name: /^Search/ });
 
 describe('the Search control', () => {
-  it('is a button named Search in the top row, with its chord as text and as a keyboard shortcut, and opens a dialog', () => {
+  it('is a square icon button named Search in the top row, with its chord in its tip and as a keyboard shortcut, and opens a dialog', () => {
     mountShell();
     const button = control();
     expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     expect(button).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
-    expect(button.querySelector('kbd')).toHaveTextContent('⌘K');
+    expect(button.querySelector('kbd')).toBeNull();
     expect(button).toHaveAttribute('data-ov-tip', 'Search\n⌘K');
+    expect(button).toHaveAttribute('data-ov-tip-shortcut', '⌘K');
     expect(button.closest('[data-shell-region="topRow"]')).not.toBeNull();
     expect(button).toHaveAttribute('data-shell-part', 'search');
-  });
-
-  it('is named by its label and the chord it shows, so the name holds what is drawn: a voice user who reads "Search ⌘K" can say it (WCAG 2.5.3)', () => {
-    mountShell();
-    expect(control()).toHaveAccessibleName('Search ⌘K');
   });
 
   it('says Control K elsewhere', () => {
     mountShell('Linux x86_64');
     expect(control()).toHaveAttribute('aria-keyshortcuts', 'Control+K');
-    expect(control().querySelector('kbd')).toHaveTextContent('Ctrl+K');
-    expect(control()).toHaveAccessibleName('Search Ctrl+K');
+    expect(control()).toHaveAccessibleName('Search');
     expect(control()).toHaveAttribute('data-ov-tip', 'Search\nCtrl+K');
+    expect(control()).toHaveAttribute('data-ov-tip-shortcut', 'Ctrl+K');
   });
 
   it('is one Tab stop of its own, reached with Tab after the tab strip: a disabled or skipped control would not be', async () => {

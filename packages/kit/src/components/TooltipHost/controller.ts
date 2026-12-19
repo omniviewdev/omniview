@@ -1,5 +1,6 @@
 import { place, type Side } from './placement';
 import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE, TIP_SIDE_ATTRIBUTE } from './tip';
+import { keyCaps, keyJoiner, keyboardPlatform } from '../../shared/keys';
 
 /**
  * The delegated tooltip: ONE set of listeners on the document and the window serves every trigger in the application, however many
@@ -305,10 +306,23 @@ export function attachTooltips(host: HTMLElement): () => void {
     if (said.shortcut === undefined) {
       body.textContent = said.text;
     } else {
-      // The name, then the chord as a key on the line after it: what the body holds as text is still the whole tip.
+      // The name, then the chord as keycaps on the line after it: what the body holds as text is still the whole tip.
       const key = doc.createElement('kbd');
       key.setAttribute('data-ov-tip-key', '');
-      key.textContent = said.shortcut;
+      const platform = keyboardPlatform();
+      const between = keyJoiner(said.shortcut, platform);
+      const fragment = doc.createDocumentFragment();
+      keyCaps(said.shortcut, platform).forEach((cap, index) => {
+        if (index > 0 && between !== '') {
+          fragment.append('+');
+        }
+
+        const capElement = doc.createElement('span');
+        capElement.setAttribute('data-ov-key-cap', '');
+        capElement.textContent = cap.glyph;
+        fragment.append(capElement);
+      });
+      key.append(fragment);
       body.replaceChildren(said.text.slice(0, said.text.length - said.shortcut.length), key);
     }
 

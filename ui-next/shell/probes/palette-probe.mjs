@@ -145,9 +145,9 @@ function compareScene(where, scene, mock, shell) {
   };
   const first = (side, name, index = 0) => side[name]?.[index] ?? null;
 
-  // The Search control is there in every scene. Its width, its hint's and the footer keys' follow the text of a key, which is written for the platform: the mock was measured on a Mac (the Command sign and K),
-  // a Linux runner writes Ctrl+K, and the first runner run was off by up to 157 px at the fifth key with every other box at 0 px. So for these the probe compares what the text does not decide: the heights,
-  // where each part ends or starts, and the gaps between the parts.
+  // The Search control is there in every scene. The owner ruled on 2026-12-19 (`status/KEYCAP.md`) that the row's tools draw no chord: the control is the square of its neighbours and the key is said by the
+  // tip. The mock still draws `kbd` in `#topbar-search`; the probe checks the shell does not, that the control keeps the mock's place by its right edge, and that the glyph stands where it stood. The footer
+  // keys' widths follow the text of a key, which is written for the platform and cannot be the mock's on a runner: their heights, edges and gaps stay compared at 1 px, their widths are reported.
   const rightEdge = (rect) => (rect === null ? null : [round(rect[0] + rect[2]), rect[1], 0, rect[3]]);
   const inside = (outer, part) => (outer === null || part === null ? null : [round(part[0] - outer[0]), round(part[1] - outer[1]), part[2], part[3]]);
   const gapAfter = (a, b) => (a === null || b === null ? null : [round(b[0] - (a[0] + a[2])), 0, 0, 0]);
@@ -156,13 +156,12 @@ function compareScene(where, scene, mock, shell) {
   };
   const [mockSearch, shellSearch] = [first(mock, 'search'), first(shell, 'search')];
   const [mockGlyph, shellGlyph] = [first(mock, 'searchGlyph'), first(shell, 'searchGlyph')];
-  const [mockHint, shellHint] = [first(mock, 'searchHint'), first(shell, 'searchHint')];
   near('search right edge', rightEdge(mockSearch), rightEdge(shellSearch), [0, 1, 3], 1, 'keys');
-  near('search glyph from the control\'s left edge', inside(mockSearch, mockGlyph), inside(shellSearch, shellGlyph), [0, 1, 2, 3], 1, 'keys');
-  near('search hint right edge', rightEdge(mockHint), rightEdge(shellHint), [0, 1, 3], 1, 'keys');
-  near('search hint gap after the glyph', gapAfter(mockGlyph, mockHint), gapAfter(shellGlyph, shellHint), [0], 1, 'keys');
+  near('search glyph from the control\'s left edge', inside(mockSearch, mockGlyph), inside(shellSearch, shellGlyph), [0, 1, 3], 1, 'keys');
   keyWidth('search control', mockSearch, shellSearch);
-  keyWidth('search hint', mockHint, shellHint);
+  if (shell.searchHint.length > 0) {
+    problems.push('the Search control draws a chord: the row of tools draws none (owner ruling, status/KEYCAP.md)');
+  }
   if (scene === 'closed') {
     if (shell.frame.length > 0) problems.push('the palette is drawn while it is closed');
     return { problems, worst, classes, widths };
@@ -235,10 +234,15 @@ function compareScene(where, scene, mock, shell) {
     const withTrailing = first(mock, name, 1);
     return [withTrailing[0], rect[1], withTrailing[2], rect[3]];
   };
-  near('row 1 name', column('rowText'), first(shell, 'rowText'));
+  // The name column ends where the trailing column begins, and the trailing column sizes itself to the keys, which the shell draws as caps and the mock drew as plain text (owner ruling, status/KEYCAP.md): the widths follow the caps. Where the name starts and how tall it stands are compared.
+  near('row 1 name', column('rowText'), first(shell, 'rowText'), [0, 1, 3]);
+  keyWidth('row 1 name', column('rowText'), first(shell, 'rowText'));
   // The context and the trailing column are on some rows only. The context column starts where the group's columns put it. The trailing cells end at one edge, the column's, whatever they hold (a
   // chevron, a chord, a word); where one starts depends on the first row that has one.
-  if (mock.rowBody.length > 0) near('context column', column('rowBody'), first(shell, 'rowBody'), [0, 2, 3]);
+  if (mock.rowBody.length > 0) {
+    near('context column', column('rowBody'), first(shell, 'rowBody'), [2, 3]);
+    keyWidth('context column', column('rowBody'), first(shell, 'rowBody'));
+  }
   else if (shell.rowBody.length > 0) problems.push('the shell draws a context column the mock does not');
   const edge = (rect) => (rect === null ? null : [round(rect[0] + rect[2]), rect[3]]);
   if (mock.rowMeta.length > 0) near('trailing column right edge', edge(first(mock, 'rowMeta')), edge(first(shell, 'rowMeta')), [0, 1]);
@@ -261,6 +265,8 @@ function compareStyles(mock, shell, scene) {
   const problems = [];
   for (const [name, wanted] of Object.entries(mock)) {
     if (scene === 'query' && name === 'label#0') continue;
+    // The mock's Search control carries a chord; the shell's draws none (owner ruling, status/KEYCAP.md). The geometry step checks the shell stays empty.
+    if (name === 'searchHint') continue;
     const got = shell[name];
     if (got === undefined) {
       problems.push(`${name}: the shell does not draw it`);
@@ -273,8 +279,8 @@ function compareStyles(mock, shell, scene) {
   return problems;
 }
 
-/** The nodes whose text is a key: the Search control's hint, a key of the footer, and a chord in the trailing cell of a row. The commands scene has all three. */
-const KEY_NODES = { 'search hint': '[data-shell-part="search"] kbd', 'footer key': '[data-palette-part="hint"] kbd', 'chord in a row': '[data-palette-part="meta"] kbd' };
+/** The nodes whose text is a key: a key of the footer and a chord in the trailing cell of a row. The commands scene has both. */
+const KEY_NODES = { 'footer key': '[data-palette-part="hint"] kbd', 'chord in a row': '[data-palette-part="meta"] kbd' };
 
 /** The fonts the engine really drew those nodes' text with, from the DevTools protocol (Chromium only: WebKit does not say): the kit's own faces are `bundled`, any other is `system`. */
 async function platformFontsOf(page) {

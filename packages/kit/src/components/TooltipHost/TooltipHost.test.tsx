@@ -308,6 +308,7 @@ describe('TooltipHost', () => {
       const key = host().querySelector('kbd');
       expect(key?.textContent).toBe('\u2318\u21b5');
       expect(key?.hasAttribute('data-ov-tip-key')).toBe(true);
+      expect([...key!.querySelectorAll('[data-ov-key-cap]')].map((cap) => cap.textContent)).toEqual(['\u2318', '\u21b5']);
     });
 
     it('draws a second line that is not a shortcut as plain text: only a trigger that names its chord gets a key', () => {
