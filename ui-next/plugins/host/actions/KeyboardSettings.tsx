@@ -248,9 +248,9 @@ function KeyRow({ row, rows, snapshot, bindings, platform, editing, onEdit, onFi
         <span id={title}><Text variant="title">{name}</Text></span>
         {identity === undefined ? <span id={details} /> : <span id={details}><Text variant="caption" tone="muted">{identity}</Text></span>}
         {available ? null : <Text variant="caption" tone="muted">Not available</Text>}
-        {chord === undefined ? <Text tone="muted">No shortcut</Text> : <KeyHint keys={chord} />}
+        {chord === undefined ? <Text tone="muted">No shortcut</Text> : <KeyHint keys={chord} platform={platform} />}
         {suggestion === undefined ? null : (
-          <Text variant="caption">Suggested <KeyHint keys={suggestion} /></Text>
+          <Text variant="caption">Suggested <KeyHint keys={suggestion} platform={platform} /></Text>
         )}
         {suggestionProblem === undefined ? null : (
           // The disabled command already exposes this reason as its accessible description.

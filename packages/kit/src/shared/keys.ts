@@ -45,7 +45,8 @@ export function keyboardPlatform(): KeyboardPlatform {
   const value = scope?.platform ?? scope?.userAgent ?? '';
   if (value !== userAgentValue) {
     userAgentValue = value;
-    detected = /mac/i.test(value) ? 'mac' : 'other';
+    // Apple's tablets and phones write the Command key too, as the old `isApple` of the docs site knew.
+    detected = /mac|iPad|iPhone/i.test(value) ? 'mac' : 'other';
   }
 
   return detected;
@@ -53,9 +54,12 @@ export function keyboardPlatform(): KeyboardPlatform {
 
 const GRAMMAR_KEYS = new Set<string>(Object.keys(GLYPHS.mac));
 
+/** A plus between two keys divides them; a plus at an edge or against another plus is the key itself: `Alt++` is Alt and the Plus key, not a chord with a hole in it. */
+const splitChord = (chord: string): string[] => chord.split(/(?<=\S)\+(?=\S)/).filter((part) => part !== '');
+
 /** The parts of a chord: its modifiers in the order of the grammar, then its keys. A hint that is no chord (`Esc`) is its keys alone. Text that is not the grammar keeps its own order: `Ctrl+Alt+,` is already written, and `Ctrl` is not a word of the grammar to move. */
 function partsOf(chord: string): string[] {
-  const parts = chord.split('+').filter((part) => part !== '');
+  const parts = splitChord(chord);
   if (!parts.some((part) => MODIFIER_SET.has(part)) || !parts.every((part) => MODIFIER_SET.has(part) || GRAMMAR_KEYS.has(part) || part.length === 1)) {
     return parts;
   }
@@ -65,7 +69,7 @@ function partsOf(chord: string): string[] {
 
 /** The plus that stands between the caps of a chord: pluses between words off a Mac, none between a Mac's glyphs. Text already written for another platform keeps its pluses (`Ctrl+Alt+O` keeps them on a Mac too); a key the grammar lacks that is no written word (`F5`) is just a key. */
 export function keyJoiner(input: string, platform: KeyboardPlatform): string {
-  const parts = input.split('+').filter((part) => part !== '');
+  const parts = splitChord(input);
   if (parts.length < 2) {
     return '';
   }
@@ -111,7 +115,7 @@ function capOf(word: string): KeyCap {
 export function keyCaps(input: string, platform: KeyboardPlatform): KeyCap[] {
   const parts = partsOf(input);
   if (written(parts)) {
-    return parts.map((part) => ({ glyph: part, name: WRITTEN_SPOKEN[part] ?? NAMES[platform][part] ?? part }));
+    return parts.map((part) => ({ glyph: part, name: WRITTEN_SPOKEN[part] ?? NAMES[platform][part] ?? GLYPH_NAMES[part] ?? part }));
   }
 
   const table = GLYPHS[platform];

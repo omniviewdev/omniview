@@ -1875,7 +1875,7 @@ async function checkPalette(page, base, engine) {
   assert.equal(await page.getByRole('tab').count(), 3, `${engine}: a plain Enter on the page a keyword names opened it in the tab on screen`);
 
   // The Search control of the top row opens it with a click, and Escape gives the focus back to the control.
-  const search = page.getByRole('button', { name: /^Search / });
+  const search = page.getByRole('button', { name: 'Search', exact: true });
   await search.click();
   await dialog.waitFor();
   assert.ok(await hasFocus(field), `${engine}: the Search control opens the palette with the focus in its input`);

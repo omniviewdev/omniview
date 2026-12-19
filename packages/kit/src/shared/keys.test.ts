@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { capsName, capsText, chordGlyphs, chordKeys, chordName, keyCaps } from './keys';
+import { describe, expect, it, vi } from 'vitest';
+import { capsName, capsText, chordGlyphs, chordKeys, chordName, keyCaps, keyJoiner, keyboardPlatform } from './keys';
 
 describe('the chord of a key hint (S70)', () => {
   it('writes the keys the way the mock does on a Mac: one glyph for each key, Command before Shift', () => {
@@ -92,6 +92,36 @@ describe('the caps of a hint', () => {
     ]);
     expect(capsText(keyCaps('Mod+F5', 'mac'), 'mac')).toBe(chordGlyphs('Mod+F5', 'mac'));
     expect(capsName(keyCaps('Mod+F5', 'mac'))).toBe(chordName('Mod+F5', 'mac'));
+  });
+
+  it('keeps a literal Plus key when text carries its glyph', () => {
+    // `Alt+Plus` draws `Alt++` off a Mac and `⌥+` on one; read back, the plus at the edge or against another plus is the key, not a separator.
+    expect(keyCaps('Alt++', 'other').map((cap) => cap.glyph)).toEqual(['Alt', '+']);
+    expect(capsText(keyCaps('Alt+Plus', 'other'), 'other')).toBe(chordGlyphs('Alt+Plus', 'other'));
+    expect(keyCaps('⌥+', 'mac')).toEqual([
+      { glyph: '⌥', name: 'Option' },
+      { glyph: '+', name: 'Plus' },
+    ]);
+    expect(keyJoiner('⌥+', 'mac')).toBe('');
+    expect(keyJoiner('Alt++', 'other')).toBe('+');
+  });
+
+  it('says the word for a glyph carried in written text', () => {
+    expect(keyCaps('Ctrl+↑', 'mac')).toEqual([
+      { glyph: 'Ctrl', name: 'Control' },
+      { glyph: '↑', name: 'Up Arrow' },
+    ]);
+  });
+
+  it('writes Command for Apple tablets and phones', () => {
+    for (const platform of ['iPhone', 'iPad']) {
+      vi.stubGlobal('navigator', { platform });
+      expect(keyboardPlatform()).toBe('mac');
+    }
+
+    vi.stubGlobal('navigator', { platform: 'Linux x86_64' });
+    expect(keyboardPlatform()).toBe('other');
+    vi.unstubAllGlobals();
   });
 
   it('keeps a word key as one cap', () => {

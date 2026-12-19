@@ -56,7 +56,7 @@ export async function checkThemeCommand(page) {
   };
   const signalPaint = await paint(signal);
   assert.equal(signalPaint, initialCache.colors['graph-edge'], 'the installed palette must supply the paint');
-  const search = page.getByRole('button', { name: /^Search / });
+  const search = page.getByRole('button', { name: 'Search', exact: true });
   const picker = page.getByRole('dialog', { name: 'Change theme', exact: true });
   const option = (name) => picker.getByRole('option', { name });
   const open = async () => {
