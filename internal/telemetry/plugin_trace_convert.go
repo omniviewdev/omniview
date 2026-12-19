@@ -131,8 +131,9 @@ func otlpAttributes(in []*commonpb.KeyValue) []attribute.KeyValue {
 }
 
 func otlpArray(key string, values []*commonpb.AnyValue) (attribute.KeyValue, bool) {
+	var none attribute.KeyValue
 	if len(values) == 0 {
-		return attribute.KeyValue{Key: "", Value: attribute.Value{}}, false
+		return none, false
 	}
 	switch values[0].GetValue().(type) {
 	case *commonpb.AnyValue_StringValue:
@@ -152,7 +153,7 @@ func otlpArray(key string, values []*commonpb.AnyValue) (attribute.KeyValue, boo
 			return otlpKV(key, attribute.Float64SliceValue(s)), true
 		}
 	}
-	return attribute.KeyValue{Key: "", Value: attribute.Value{}}, false
+	return none, false
 }
 
 func isString(v *commonpb.AnyValue) bool {
