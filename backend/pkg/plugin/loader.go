@@ -737,7 +737,7 @@ func (pm *pluginManager) createBackend(
 		case overran:
 			err = startTimeoutError{err: err}
 		case isHandshake:
-			pm.logger.Warnw(pm.lifecycleCtx(id), "go-plugin refused the handshake of the plugin's process", "pluginID", id, "error", refusedByGoPlugin.cause)
+			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "go-plugin refused the handshake of the plugin's process", refusedByGoPlugin.cause, "pluginID", id)
 		}
 		return nil, err
 	}

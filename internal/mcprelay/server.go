@@ -581,7 +581,7 @@ func (r *Relay) readyConnections(parent context.Context, pluginID string) []stri
 	defer cancel()
 	all, err := r.connectionStates(ctx, pluginID)
 	if err != nil {
-		r.log.Warnw(context.Background(), "mcp relay: list connections", errorLogFields(err)...)
+		r.log.Warnw(parent, "mcp relay: list connections", errorLogFields(err)...)
 		return nil
 	}
 	return readyIDs(all[pluginID])

@@ -95,5 +95,5 @@ func (r graphQueryReporter) Failed(ctx context.Context, operation string, err er
 
 func (r graphQueryReporter) Broke(ctx context.Context, operation string, err error) {
 	// The text of the error says which rule of the seam was broken in fixed words, and holds nothing of the answer.
-	r.log.Warnw(ctx, "graph history returned an answer that breaks the seam", "operation", operation, "rule", err.Error())
+	telemetryutil.LogError(ctx, r.log, logging.LevelWarn, "graph history returned an answer that breaks the seam", err, "operation", operation)
 }
