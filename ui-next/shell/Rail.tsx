@@ -141,7 +141,7 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
       }}
     >
       <div className={styles.cells} {...(onHide === undefined ? {} : { ...menuTrigger(overflow, undefined, 'context'), 'data-ov-menu-label': rail.label })}>
-        <RovingGroup label={rail.label} kind="column">
+        <RovingGroup label={rail.label} kind="column" data-ov-tip-side="right">
           {drawn.map((entry) => (
             <RailItem
               key={entry.id}
@@ -175,7 +175,7 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
       </div>
       {footer.length === 0 ? null : (
         <div className={styles.foot}>
-          <RovingGroup label={rail.footer?.label ?? ''} kind="column">
+          <RovingGroup label={rail.footer?.label ?? ''} kind="column" data-ov-tip-side="right">
             {footer.map((entry) => (
               <RailItem
                 key={entry.id}

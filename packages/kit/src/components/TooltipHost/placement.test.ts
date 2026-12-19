@@ -33,6 +33,12 @@ describe('place', () => {
     expect(place(box(0, 0, 28, 28), TIP, VIEWPORT).top).toBe(36);
   });
 
+  it('centres a side tip on the trigger on the cross axis, so it never stands in front of the items above or below it', () => {
+    // A trigger in a tall column: the tip on the right sits level with its trigger, not under it.
+    const result = place(box(140, 500, 28, 28), TIP, VIEWPORT, 'right');
+    expect(result).toMatchObject({ side: 'right', left: 140 + 28 + GAP, top: 500 + (28 - TIP.height) / 2 });
+  });
+
   it('rounds to whole pixels, as the mock does, so a rectangle is the same in every engine', () => {
     const result = place(box(400.4, 300.2, 101, 27.6), { width: 121, height: 34 }, VIEWPORT);
     expect(Number.isInteger(result.left)).toBe(true);
@@ -48,6 +54,22 @@ describe('place', () => {
       const overlaps = rect.left < anchor.right && rect.right > anchor.left && rect.top < anchor.bottom && rect.bottom > anchor.top;
       expect(overlaps, JSON.stringify({ anchor, result })).toBe(false);
     }
+  });
+
+  it('puts a tip on the side its view asks for, before the default order: a column of controls keeps its tip off the path the pointer travels', () => {
+    const result = place(box(400, 300, 100, 28), TIP, VIEWPORT, 'right');
+    expect(result).toMatchObject({ side: 'right', left: 400 + 100 + GAP, top: 300 + (28 - TIP.height) / 2 });
+  });
+
+  it('prefers the other side of the trigger before above or below: a named side is an answer, not a hint to lose first', () => {
+    // Right room is 24 px: no. Left has room, and the tip of a column goes to the free side, not back over the row's path.
+    expect(place(box(1380, 820, 20, 28), TIP, VIEWPORT, 'right')).toMatchObject({ side: 'left', left: 1380 - GAP - TIP.width });
+    // Above asked, no room above, room below: the mirror of the side asked comes before right and left.
+    expect(place(box(400, 10, 100, 28), TIP, VIEWPORT, 'top')).toMatchObject({ side: 'bottom' });
+  });
+
+  it('keeps the default order when no side is asked', () => {
+    expect(place(box(400, 300, 100, 28), TIP, VIEWPORT, undefined).side).toBe('bottom');
   });
 
   it('never covers its trigger when no side has room: a vertical side with a limited height, not a clamped horizontal one', () => {
