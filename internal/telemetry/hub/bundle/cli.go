@@ -211,3 +211,7 @@ func printSummary(out io.Writer, b *Bundle, path string) {
 	}
 	_, _ = fmt.Fprintf(out, "total %d bytes before compression, %d replaced\n", m.TotalBytes, m.Scrubbed)
 }
+
+// WriteFile writes the bundle as a zip at path, through a temporary file next to it, so that a
+// failed write leaves no half-written bundle. The file is private to the user (0600).
+func (b *Bundle) WriteFile(path string) error { return writeZipFile(b, path) }

@@ -6,6 +6,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
+	"github.com/omniviewdev/omniview/internal/telemetry/capture"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/report"
@@ -50,4 +51,23 @@ func newReportService(stateRoot, channel string, core *settingsservice.Service, 
 		},
 		Now: nil,
 	})
+}
+
+// localBundleOptions gives the diagnostics endpoint's bundle route the options of the report window's bundle: the same state
+// directory, app, settings and crash session, and the latest slowness capture. The route sets the category and the plugin.
+//
+//nolint:exhaustruct // the options the window leaves unset stay unset here
+func localBundleOptions(stateRoot, channel string, core *settingsservice.Service, slowness *capture.Service) func() bundle.Options {
+	return func() bundle.Options {
+		return bundle.Options{
+			StateDir: stateRoot,
+			App:      bundle.AppInfo{Version: version.Version, Commit: version.GitCommit, Channel: channel},
+			Settings: &bundle.SettingsSource{
+				Categories: coresettings.Definitions(version.IsDevelopment()),
+				Values:     func(id string) (map[string]any, error) { return core.CategoryValues(id), nil },
+			},
+			CurrentCrashSession: telemetryidentity.SessionID(),
+			Capture:             slowness.Capture(),
+		}
+	}
 }

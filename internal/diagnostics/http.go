@@ -35,6 +35,14 @@ type HTTPServer struct {
 	sentDir string
 	// telemetryCap overrides the NDJSON response cap when positive; tests lower it.
 	telemetryCap atomic.Int64
+	// stateRoot is the profile's state root, which holds telemetry/{crashes,flight,bundles}.
+	stateRoot string
+	// tools are the host parts of the crash, flight, profile and bundle routes.
+	tools atomic.Pointer[Tools]
+	// rateInterval overrides the POST rate limit interval when positive; tests lower it.
+	rateInterval atomic.Int64
+	rateMu       sync.Mutex
+	rateLast     map[string]time.Time
 }
 
 // StartHTTP starts diagnostics in desktop and development builds alike.
@@ -89,7 +97,7 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 	}
 	identity := EndpointIdentity{SchemaVersion: 1, WorkspaceID: options.WorkspaceID, InstanceID: service.GetCatalog().Identity.InstanceID, Generation: generation, StateRoot: options.StateRoot, Endpoint: "http://" + listener.Addr().String(), Process: process, Capabilities: []string{"catalog", "snapshot", "history", "captures", "compare", "prometheus", "telemetry"}}
 	s := &HTTPServer{ //nolint:exhaustruct // the server, the sync fields and the telemetry hooks are set later or zero
-		service: service, identity: identity, token: token, directory: directory, sentDir: filepath.Join(options.StateRoot, "telemetry", "sent"), done: make(chan struct{})}
+		service: service, identity: identity, token: token, directory: directory, sentDir: filepath.Join(options.StateRoot, "telemetry", "sent"), stateRoot: options.StateRoot, done: make(chan struct{})}
 	s.server = &http.Server{Handler: s, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192}
 	tokenFile := filepath.Join(directory, "token-"+generation+".secret")
 	if err = devsession.WritePrivateFile(tokenFile, token); err == nil {
@@ -230,6 +238,8 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	} else if r.Method == http.MethodPost && s.servePost(w, r) {
+		return
 	} else if r.Method == http.MethodPost && path == "/diagnostics/v1/captures" {
 		if r.Header.Get("Content-Type") != "application/json" {
 			reject(415, "JSON content required")

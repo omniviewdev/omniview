@@ -287,3 +287,47 @@ func TestProcessRemovesUncleanPluginSessionsWithoutRecording(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(dir, "unclean1.json"))
 	require.Equal(t, []string{"hostunclean", "p1"}, readLedger(LedgerPath(state)), "the host's own unclean exit is still recorded")
 }
+
+func TestPeekChangesNothing(t *testing.T) {
+	dir := t.TempDir()
+	writeSession(t, dir, "panicked1", false, panicTrace)
+	writeSession(t, dir, "unclean1", true, "")
+	writeSession(t, dir, "current1", true, "")
+	pluginDir := filepath.Join(dir, pluginsDir, "acme")
+	require.NoError(t, os.MkdirAll(pluginDir, 0o700))
+	writeSession(t, pluginDir, "plug1", false, panicTrace)
+	before := listing(t, dir)
+
+	reports, err := Peek(dir, "current1")
+	require.NoError(t, err)
+	ids := map[string]bool{}
+	for _, r := range reports {
+		ids[r.SessionID] = true
+		require.Empty(t, r.RawPath, "the path would point into the copy")
+	}
+	require.Equal(t, map[string]bool{"panicked1": true, "unclean1": true, "plug1": true}, ids)
+	require.Equal(t, before, listing(t, dir), "peeking removes, moves and writes nothing")
+
+	again, err := Peek(dir, "current1")
+	require.NoError(t, err)
+	require.Len(t, again, 3)
+
+	empty, err := Peek(filepath.Join(dir, "missing"), "")
+	require.NoError(t, err)
+	require.Empty(t, empty)
+}
+
+func listing(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	require.NoError(t, filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, infoErr := d.Info()
+		require.NoError(t, infoErr)
+		out = append(out, path+"|"+info.ModTime().String())
+		return nil
+	}))
+	return out
+}

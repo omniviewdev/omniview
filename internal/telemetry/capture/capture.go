@@ -77,6 +77,10 @@ var (
 	ErrNotRecording = errors.New("capture: no recording in progress")
 	// ErrClosed is returned after Close.
 	ErrClosed = errors.New("capture: service closed")
+	// ErrBusy is returned by [Service.Profile] while another CPU profile of the host runs.
+	ErrBusy = errors.New("capture: a CPU profile of the host is already running")
+	// ErrNoPluginProfiler is returned by [Service.Profile] when the host has no plugin profiler client.
+	ErrNoPluginProfiler = errors.New("capture: this host has no plugin profiler client")
 )
 
 // Flight takes the flight-recorder snapshot of a capture. *stall.Monitor does.
@@ -398,6 +402,51 @@ func (s *Service) record(ctx context.Context, r *recording, c *bundle.Capture, p
 type hostRecord struct {
 	profiles []bundle.CaptureFile
 	notes    []string
+}
+
+// Profile takes one CPU profile of seconds seconds and returns it as pprof bytes: the host's when
+// pluginID is empty, else the plugin's, from its own profiler (see [PluginProfiler]). It does not
+// touch the latest capture. It fails with [ErrBusy] while a window or another host profile runs,
+// and with ctx's error when ctx ends first.
+func (s *Service) Profile(ctx context.Context, pluginID string, seconds int) ([]byte, error) {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return nil, ErrClosed
+	}
+	window := time.Duration(seconds) * time.Second
+	if pluginID != "" {
+		if s.opts.Plugins == nil {
+			return nil, ErrNoPluginProfiler
+		}
+		base, err := s.opts.Plugins(ctx, pluginID)
+		if err != nil {
+			return nil, err
+		}
+		fetchCtx, cancel := context.WithTimeout(ctx, window+pluginSlack)
+		defer cancel()
+		return s.fetch(fetchCtx, base, "profile?seconds="+strconv.Itoa(seconds))
+	}
+	if !s.runtimeMu.TryLock() {
+		return nil, ErrBusy
+	}
+	defer s.runtimeMu.Unlock()
+	var cpu bytes.Buffer
+	if err := pprof.StartCPUProfile(&cpu); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBusy, err)
+	}
+	timer := time.NewTimer(window)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	pprof.StopCPUProfile()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return cpu.Bytes(), nil
 }
 
 // recordHost profiles the host for the window: CPU for the whole window, mutex and block

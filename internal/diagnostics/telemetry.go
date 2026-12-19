@@ -220,8 +220,14 @@ func telemetryRoute(path string) (string, string, bool) {
 		return "", "", false
 	}
 	switch rest {
-	case "telemetry/status", "machine", "sent", "spans", "aggregates", "logs", "events":
+	case "telemetry/status", "machine", "sent", "spans", "aggregates", "logs", "events", routeCrashes, routeFlight:
 		return rest, "", true
+	}
+	if id, isCrash := strings.CutPrefix(rest, "crashes/"); isCrash {
+		return routeCrash, id, true
+	}
+	if id, isFlight := strings.CutPrefix(rest, "flight/"); isFlight {
+		return routeFlightFile, id, true
 	}
 	if id, isTrace := strings.CutPrefix(rest, "traces/"); isTrace {
 		return "traces", id, true
@@ -279,6 +285,11 @@ func (s *HTTPServer) serveTelemetry(w http.ResponseWriter, r *http.Request) bool
 	}
 	if st.Level == privacy.LevelOff {
 		telemetryError(w, http.StatusNotFound, "telemetry_off", "telemetry is off, so its local store is not served")
+		return true
+	}
+	switch route {
+	case routeCrashes, routeCrash, routeFlight, routeFlightFile:
+		s.serveLocal(w, r, route, arg)
 		return true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), telemetryQueryTimeout)

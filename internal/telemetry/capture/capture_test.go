@@ -225,3 +225,45 @@ func TestClosedServiceRefusesRequests(t *testing.T) {
 	_, err = s.StartRecord(context.Background(), "")
 	require.ErrorIs(t, err, ErrClosed)
 }
+
+func TestProfileHostAndPlugin(t *testing.T) {
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.RequestURI()
+		_, _ = w.Write([]byte("plugin-pprof"))
+	}))
+	defer srv.Close()
+	s := New(Options{Plugins: func(_ context.Context, id string) (string, error) {
+		if id != "acme" {
+			return "", errors.New("plugin " + id + " does not run")
+		}
+		return srv.URL + "/debug/pprof/", nil
+	}})
+	defer s.Close()
+
+	got, err := s.Profile(context.Background(), "acme", 2)
+	require.NoError(t, err)
+	require.Equal(t, "plugin-pprof", string(got))
+	require.Equal(t, "/debug/pprof/profile?seconds=2", gotPath)
+	_, err = s.Profile(context.Background(), "other", 1)
+	require.ErrorContains(t, err, "does not run")
+
+	host, err := s.Profile(context.Background(), "", 1)
+	require.NoError(t, err)
+	require.NotEmpty(t, host, "a pprof profile is never empty")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = s.Profile(ctx, "", 1)
+	require.ErrorIs(t, err, context.Canceled)
+
+	s.runtimeMu.Lock()
+	_, err = s.Profile(context.Background(), "", 1)
+	s.runtimeMu.Unlock()
+	require.ErrorIs(t, err, ErrBusy)
+
+	noPlugins := New(Options{})
+	defer noPlugins.Close()
+	_, err = noPlugins.Profile(context.Background(), "acme", 1)
+	require.ErrorIs(t, err, ErrNoPluginProfiler)
+}
