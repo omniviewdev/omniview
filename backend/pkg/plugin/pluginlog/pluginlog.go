@@ -26,18 +26,21 @@ package pluginlog
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	otellog "go.opentelemetry.io/otel/log"
+	oteltrace "go.opentelemetry.io/otel/trace"
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"github.com/omniviewdev/omniview/internal/devdiag"
@@ -80,6 +83,12 @@ type LogEntry struct {
 	Source    string `json:"source"` // "plugin" (from hclog) — extensible
 	Level     string `json:"level"`  // "trace" | "debug" | "info" | "warn" | "error"
 	Message   string `json:"message"`
+
+	// TraceID and SpanID are the hex ids a plugin on a JSON-logging SDK wrote
+	// for the span its log context held. They are for the shipping sink only and
+	// are not part of the UI event.
+	TraceID string `json:"-"`
+	SpanID  string `json:"-"`
 }
 
 // EmitFunc is called for each log entry. Implementations must be safe for
@@ -177,8 +186,32 @@ func RemoteSink(logger otellog.Logger, config func() (enabled bool, level string
 		record.SetSeverityText(strings.ToUpper(entry.Level))
 		record.SetBody(attribute.StringValue(entry.Message))
 		record.AddAttributes(attribute.String("plugin.id", entry.PluginID), attribute.String("log.source", "plugin"))
-		logger.Emit(context.Background(), record)
+		logger.Emit(entryContext(entry), record)
 	}
+}
+
+// entryContext carries the plugin's trace and span ids to the log SDK, which
+// copies them to the record. An entry without a valid pair gets a plain context.
+func entryContext(entry LogEntry) context.Context {
+	ctx := context.Background()
+	if entry.TraceID == "" || entry.SpanID == "" {
+		return ctx
+	}
+	traceID, err := oteltrace.TraceIDFromHex(entry.TraceID)
+	if err != nil {
+		return ctx
+	}
+	spanID, err := oteltrace.SpanIDFromHex(entry.SpanID)
+	if err != nil {
+		return ctx
+	}
+	return oteltrace.ContextWithSpanContext(ctx, oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
+		TraceID:    traceID,
+		SpanID:     spanID,
+		TraceFlags: 0,
+		TraceState: oteltrace.TraceState{},
+		Remote:     true,
+	}))
 }
 
 func logSeverity(level string) otellog.Severity {
@@ -456,22 +489,29 @@ func reportedCount(p []byte, written int, err error) int {
 	return min(written, len(p))
 }
 
-// hclog output format (default): "2024-01-15T10:30:00.000Z [DEBUG] plugin-name: message here"
-// hclog output format (json):    {"@level":"debug","@message":"...","@timestamp":"..."}
-// We handle the text format since that's what go-plugin uses by default.
+// hclog output format (text):  "2024-01-15T10:30:00.000Z [DEBUG] plugin-name: message here"
+// hclog output format (json):  {"@level":"debug","@message":"...","@module":"...","@timestamp":"...", ...fields}
+// The host asks its plugins for JSON (OMNIVIEW_PLUGIN_LOG_FORMAT) and writes its own
+// go-plugin logger as JSON. A plugin on an older SDK, and a line that is not JSON, is text.
 var hclogLineRe = regexp.MustCompile(
 	`^(\d{4}-\d{2}-\d{2}T[\d:.Z+-]+)\s+\[(\w+)]\s+(.*)$`,
 )
 
-// parseLine extracts structured fields from an hclog-formatted line.
+// parseLine extracts structured fields from an hclog-formatted line, JSON or text.
 // Falls back to treating the entire line as the message if parsing fails.
 func parseLine(pluginID, line string) LogEntry {
+	if entry, ok := parseJSONLine(pluginID, line); ok {
+		return entry
+	}
+
 	entry := LogEntry{
 		Timestamp: time.Now().Format(time.RFC3339),
 		PluginID:  pluginID,
 		Source:    "plugin",
 		Level:     "info",
 		Message:   line,
+		TraceID:   "",
+		SpanID:    "",
 	}
 
 	if m := hclogLineRe.FindStringSubmatch(line); m != nil {
@@ -481,6 +521,113 @@ func parseLine(pluginID, line string) LogEntry {
 	}
 
 	return entry
+}
+
+// jsonReservedKeys are the keys of an hclog JSON line that are not fields:
+// they become the entry's own columns or are dropped.
+func isReservedJSONKey(key string) bool {
+	switch key {
+	case "@level", "@message", "@module", "@timestamp", "@caller", "timestamp", "trace_id", "span_id":
+		return true
+	}
+	return false
+}
+
+// parseJSONLine reads one hclog JSON line. It reports false when the line is not a JSON
+// object with an hclog level or message, so that the caller reads it as text.
+func parseJSONLine(pluginID, line string) (LogEntry, bool) {
+	if !strings.HasPrefix(line, "{") {
+		return LogEntry{Timestamp: "", PluginID: "", Source: "", Level: "", Message: "", TraceID: "", SpanID: ""}, false
+	}
+	var raw map[string]any
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.UseNumber()
+	if err := dec.Decode(&raw); err != nil {
+		return LogEntry{Timestamp: "", PluginID: "", Source: "", Level: "", Message: "", TraceID: "", SpanID: ""}, false
+	}
+	level, hasLevel := raw["@level"].(string)
+	message, hasMessage := raw["@message"].(string)
+	if !hasLevel && !hasMessage {
+		return LogEntry{Timestamp: "", PluginID: "", Source: "", Level: "", Message: "", TraceID: "", SpanID: ""}, false
+	}
+
+	entry := LogEntry{
+		Timestamp: time.Now().Format(time.RFC3339),
+		PluginID:  pluginID,
+		Source:    "plugin",
+		Level:     jsonLevel(level),
+		Message:   message,
+		TraceID:   "",
+		SpanID:    "",
+	}
+	// "timestamp" is the plugin's own time, which go-plugin passes on; "@timestamp" is the host's.
+	for _, key := range []string{"timestamp", "@timestamp"} {
+		if ts, ok := raw[key].(string); ok {
+			if _, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+				entry.Timestamp = ts
+				break
+			}
+		}
+	}
+	entry.TraceID, _ = raw["trace_id"].(string)
+	entry.SpanID, _ = raw["span_id"].(string)
+
+	var text strings.Builder
+	if module, ok := raw["@module"].(string); ok && module != "" {
+		text.WriteString(module)
+		text.WriteString(": ")
+	}
+	text.WriteString(message)
+	keys := make([]string, 0, len(raw))
+	for key := range raw {
+		if !isReservedJSONKey(key) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		text.WriteByte(' ')
+		text.WriteString(key)
+		text.WriteByte('=')
+		text.WriteString(fieldText(raw[key]))
+	}
+	entry.Message = text.String()
+	return entry, true
+}
+
+// jsonLevel maps an hclog level name to one of the five the UI knows.
+func jsonLevel(level string) string {
+	switch l := strings.ToLower(level); l {
+	case "trace", "debug", "info", "warn", "error":
+		return l
+	case "warning":
+		return "warn"
+	default:
+		return "info"
+	}
+}
+
+// fieldText renders a field value as hclog's text format does: quoted only when it holds a space or a quote.
+func fieldText(v any) string {
+	var s string
+	switch t := v.(type) {
+	case string:
+		s = t
+	case json.Number:
+		return t.String()
+	case nil, bool, []any, map[string]any:
+		b, err := json.Marshal(t)
+		if err != nil {
+			return strconv.Quote(fmt.Sprint(t))
+		}
+		return string(b)
+	default:
+		s = fmt.Sprint(t)
+	}
+	if s == "" || strings.ContainsAny(s, " \t\r\n\"=") {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // ringBuffer is a fixed-size circular buffer for LogEntry values.

@@ -744,3 +744,80 @@ func TestRemoteShippingBoundsOversizedLines(t *testing.T) {
 		t.Fatalf("unexpected shipped entries: %+v", entries)
 	}
 }
+
+const (
+	testTraceID = "0af7651916cd43dd8448eb211c80319c"
+	testSpanID  = "b7ad6b7169203331"
+)
+
+func TestParseLineJSON(t *testing.T) {
+	line := `{"@level":"warn","@message":"cache stale","@module":"alpha.plugin","@timestamp":"2024-01-15T10:30:00.000000Z","age":12,"name":"a b","trace_id":"` + testTraceID + `","span_id":"` + testSpanID + `"}`
+	e := parseLine("alpha", line)
+	if e.Level != "warn" || e.Timestamp != "2024-01-15T10:30:00.000000Z" || e.TraceID != testTraceID || e.SpanID != testSpanID {
+		t.Fatalf("unexpected entry: %+v", e)
+	}
+	if want := `alpha.plugin: cache stale age=12 name="a b"`; e.Message != want {
+		t.Fatalf("message = %q, want %q", e.Message, want)
+	}
+}
+
+func TestParseLineTextStillParsed(t *testing.T) {
+	e := parseLine("alpha", "2024-01-15T10:30:00.000Z [WARN] alpha: old sdk")
+	if e.Level != "warn" || e.Message != "alpha: old sdk" || e.TraceID != "" {
+		t.Fatalf("unexpected entry: %+v", e)
+	}
+}
+
+func TestParseLineMalformedOrForeignJSONFallsBackToText(t *testing.T) {
+	for _, line := range []string{`{"@level":"warn","@message":"cut`, `{"foo":"bar"}`} {
+		e := parseLine("alpha", line)
+		if e.Level != "info" || e.Message != line {
+			t.Errorf("%q: unexpected entry %+v", line, e)
+		}
+	}
+}
+
+func TestJSONFieldsAreRedactedLikeText(t *testing.T) {
+	mgr, err := NewManager(t.TempDir(), DefaultRotation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	var shipped []LogEntry
+	mgr.OnRemote(func(e LogEntry) { shipped = append(shipped, e) })
+	line := `{"@level":"error","@message":"call failed","password":"hunter2","header":"Authorization: Bearer abc123def456ghi789"}` + "\n"
+	if _, werr := mgr.Stream("alpha").Write([]byte(line)); werr != nil {
+		t.Fatal(werr)
+	}
+	if len(shipped) != 1 || shipped[0].Level != "error" {
+		t.Fatalf("shipped = %+v", shipped)
+	}
+	requireNoLeak(t, "shipped message", shipped[0].Message)
+}
+
+func TestRemoteSinkSetsTraceAndSpanID(t *testing.T) {
+	mgr, err := NewManager(t.TempDir(), DefaultRotation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	capture := &remoteCapture{}
+	provider := sdklog.NewLoggerProvider(sdklog.WithProcessor(capture))
+	defer func() { _ = provider.Shutdown(context.Background()) }()
+	mgr.OnRemote(RemoteSink(provider.Logger("plugin-test"), func() (bool, string) { return true, "debug" }))
+	stream := mgr.Stream("alpha")
+	fmt.Fprintln(stream, `{"@level":"warn","@message":"traced","trace_id":"`+testTraceID+`","span_id":"`+testSpanID+`"}`)
+	fmt.Fprintln(stream, `{"@level":"warn","@message":"bad ids","trace_id":"zz","span_id":"`+testSpanID+`"}`)
+	fmt.Fprintln(stream, `{"@level":"warn","@message":"plain"}`)
+	if len(capture.records) != 3 {
+		t.Fatalf("records = %d", len(capture.records))
+	}
+	if got := capture.records[0]; got.Severity() != otellog.SeverityWarn || got.TraceID().String() != testTraceID || got.SpanID().String() != testSpanID {
+		t.Fatalf("traced record: severity=%v trace=%s span=%s", got.Severity(), got.TraceID(), got.SpanID())
+	}
+	for _, i := range []int{1, 2} {
+		if capture.records[i].TraceID().IsValid() || capture.records[i].SpanID().IsValid() {
+			t.Fatalf("record %d has ids it must not have", i)
+		}
+	}
+}
