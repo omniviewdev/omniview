@@ -1,4 +1,5 @@
 import type { PanelStore, SessionId } from '../../core/panel';
+import { askBodyFocus, dropBodyFocus, takeBodyFocus } from '../bodyFocus';
 import { subjectOfResource } from '../resourceSubject';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
 import type { LogFeedHandle, LogFeedStatus, LogOpenOptions, LogSourceListing, LogSupportedOptions, LogTarget } from './feed';
@@ -130,6 +131,11 @@ export type LogStreams = {
    * hidden, and so does what is written. `undefined` for a session the registry does not hold; the signal that was given for a session it let go of is the aborted one.
    */
   readonly releasedOf: (session: SessionId) => AbortSignal | undefined;
+  /**
+   * Whether this session's body may take the keyboard now: the press that opened or showed the session asked for it, and the focus is somewhere the panel may take (`../bodyFocus.ts`).
+   * True once, and only for a session the person opened: one the panel restored, or a stream a reload left, asks for nothing.
+   */
+  readonly takeFocus: (session: SessionId) => boolean;
   /**
    * Reads a session again with other options (Since, Previous; LOGS-MS 3.3): opens the target again with the selection and the limit the session has, the time the reader asked for (worked out from the range and the clock at every reading, so
    * that a range that is asked for again, or kept while the other option changes, is counted back from now) and whether the previous instance is read, puts the new feed in the session in place of the old one and lets the old one go. The panel session stays: its tab, its title and its place; its
@@ -378,6 +384,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     }
 
     entries.delete(id);
+    dropBodyFocus(store, id);
     entry.released.abort();
     end(entry);
   };
@@ -586,6 +593,8 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       const existing = sessionOf(plugin, targetId);
       if (existing !== undefined) {
         store.revealSession(existing);
+        // The press that asked for this target's logs wants to read them: the keyboard goes to the session on screen (./bodyFocus.ts), which takes it once its view is drawn.
+        askBodyFocus(store, existing);
         return handleOf(existing);
       }
 
@@ -681,11 +690,14 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         restoreChoice(id, entry);
       }
 
+      // The press that opened these logs wants to read them: the keyboard goes to the session it made (./bodyFocus.ts), which takes it once its view is drawn.
+      askBodyFocus(store, id);
       return handleOf(id);
     },
 
     feedOf: (session) => entries.get(session)?.feed,
     releasedOf: (session) => entries.get(session)?.released.signal,
+    takeFocus: (session) => takeBodyFocus(store, session),
 
     stopOf: (session) => {
       const entry = entries.get(session);

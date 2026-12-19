@@ -293,6 +293,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     <div
       ref={listRef}
       className={styles.list}
+      data-ov-part="log-list"
       data-ov-wrap={wrapped ? 'true' : undefined}
       role="grid"
       tabIndex={0}

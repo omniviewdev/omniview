@@ -451,3 +451,29 @@ describe('the strip of a Logs session and the rate its feed says it has (S1)', (
     expect(rows()).toBeGreaterThan(0);
   });
 });
+
+describe('the keyboard when the logs come on screen (ch16 S116a)', () => {
+  /** The list is the log view's keyboard: what the arrows, `Page Down` and `/` are for, once the logs are open in front. */
+  const list = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-ov-part="log-list"]');
+
+  it('goes into the list of a session that was opened, and is not taken again when the body is drawn again', () => {
+    const opened = mount();
+    expect(list()).not.toBeNull();
+    expect(document.activeElement).toBe(list());
+
+    // The reader moved to a control of the body: the ask is spent, so a body that is merely drawn again (its tab comes back) leaves the keys where they were put.
+    const control = document.querySelector<HTMLElement>('[data-shell-part="logsBody"] button');
+    control?.focus();
+    expect(document.activeElement).toBe(control);
+    opened.show(false);
+    opened.show(true);
+    expect(document.activeElement).toBe(control);
+    expect(opened.streams.takeFocus(opened.session.id)).toBe(false);
+  });
+
+  it('is left where it is for a session restored from the last run, which nobody opened', () => {
+    const restored = document.activeElement;
+    mount({ stream: false });
+    expect(document.activeElement).toBe(restored);
+  });
+});
