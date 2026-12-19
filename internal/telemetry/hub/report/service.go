@@ -129,6 +129,8 @@ type Config struct {
 	Settings *bundle.SettingsSource
 	// CurrentCrashSession is the live host's crash session, which is never reported.
 	CurrentCrashSession string
+	// LiteralSource gives the texts running plugins have seen, to hide as well. The person never sees them. Optional.
+	LiteralSource func(ctx context.Context) []string
 	// SaveDialog asks the person where to save. It returns "" when the dialog is closed.
 	SaveDialog func(defaultName string) (string, error)
 	// OpenURL opens an address in the browser, without the short-address limit of the page's opener.
@@ -187,6 +189,7 @@ func (s *Service) build(ctx context.Context, cat bundle.Category, plugin string,
 		Report:              form,
 		Include:             windowItems(),
 		ExtraLiterals:       hide,
+		LiteralSource:       s.cfg.LiteralSource,
 		App:                 s.cfg.App,
 		Settings:            s.cfg.Settings,
 		CurrentCrashSession: s.cfg.CurrentCrashSession,
