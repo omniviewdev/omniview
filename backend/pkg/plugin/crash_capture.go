@@ -3,10 +3,6 @@ package plugin
 import (
 	"context"
 
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry/crashcapture"
 )
@@ -37,7 +33,7 @@ func (pm *pluginManager) newStderrRing(id string) *stderrRing {
 
 // collectPluginCrash reads the crash reports of the plugin's ended process and claims the ones not recorded yet (crashcapture.ClaimPlugin),
 // with the tail of its stderr to complete a fatal message. The last claimed report is the one of this crash: its attributes are
-// returned for the crash span (nil when there is none). Any earlier unrecorded report (a crash from a time the host was not running) gets a span of its own.
+// returned for the plugin.Crash span (nil when there is none). Any earlier unrecorded report (a crash from a time the host was not running) is recorded as a plugin.crash.collected event.
 func (pm *pluginManager) collectPluginCrash(pluginID string) *crashcapture.Outcome {
 	if pm.stateRoot == nil {
 		return nil
@@ -56,10 +52,7 @@ func (pm *pluginManager) collectPluginCrash(pluginID string) *crashcapture.Outco
 		return nil
 	}
 	for _, o := range outcomes[:len(outcomes)-1] {
-		_, span := tracer.Start(context.Background(), "plugin.Crash", trace.WithAttributes(
-			append(o.Attributes(), attribute.String("plugin_id", pluginID))...))
-		span.SetStatus(codes.Error, "")
-		span.End()
+		crashcapture.LogPluginCrash(pm.logger, pluginID, o)
 	}
 	return &outcomes[len(outcomes)-1]
 }

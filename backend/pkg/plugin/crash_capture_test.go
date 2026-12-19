@@ -16,6 +16,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/telemetry/crashcapture"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdkcrash "github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 )
@@ -208,4 +211,33 @@ func TestHandlePluginCrashRecordsUncleanSessionOfUnexpectedExit(t *testing.T) {
 	require.Equal(t, "exited", exit.AsString())
 	kind, _ := lifecycleSpanAttr(spans[0], "omniview.crash.kind")
 	require.Equal(t, "unclean_exit", kind.AsString())
+}
+
+// An earlier unrecorded report is an event of its own; the crash being handled keeps its plugin.Crash span, and none is a second span.
+func TestHandlePluginCrashRecordsEarlierReportAsEvent(t *testing.T) {
+	recorder := recordLifecycleSpans(t)
+	pm := crashingManager(t, "crashy")
+	sink := &logtest.RecordingSink{}
+	pm.logger = logging.New(logging.Config{Name: "plugins", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
+	writePluginCrashFixture(t, pm, "crashy", "sess1")
+	writePluginCrashFixture(t, pm, "crashy", "sess2")
+
+	pm.HandlePluginCrash("crashy")
+
+	require.Len(t, crashSpans(recorder), 1)
+	var events int
+	for _, r := range sink.Records() {
+		fields := map[string]any{}
+		for _, f := range r.Fields {
+			fields[f.Key] = f.Value
+		}
+		if fields["event"] != telemetrykeys.EventPluginCrashCollected {
+			continue
+		}
+		events++
+		require.Equal(t, logging.LevelError, r.Level)
+		require.Equal(t, "crashy", fields["plugin_id"])
+		require.Equal(t, "panic", fields["omniview.crash.kind"])
+	}
+	require.Equal(t, 1, events)
 }

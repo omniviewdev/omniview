@@ -30,10 +30,8 @@ messages; never uploaded).
 | `app.stall` | head | host | `omniview.stall.source`, `omniview.stall.duration_class` | `omniview.flight.snapshot_ref` | core | never |
 | `app.startup` | head | host | `omniview.startup.kind` | - | core | never |
 | `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase` | - | core | never |
-| `app.unclean_exit` | head | host | `omniview.crash.kind`, `exit_class`, `omniview.crash.fingerprint` | - | core | never |
 | `binding.call` | always_keep_errors | frontend | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `omniview.sampling.reason`, `omniview.trace.propagation` | - | core | never |
 | `binding.handle` | always_keep_errors | host | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type` | - | core | never |
-| `crash.collected` | head | host | `omniview.crash.kind`, `exit_class`, `omniview.crash.fingerprint` | - | core | never |
 | `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
@@ -426,8 +424,6 @@ messages; never uploaded).
 | `viewdata.refresh` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `viewdata.sync` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `viewdata.visible` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `webview.process_terminated` | head | host | `omniview.webview.engine`, `omniview.webview.termination_reason`, `omniview.webview.process_kind` | - | core | never |
-| `webview.unresponsive` | head | host | `omniview.webview.engine` | - | core | never |
 | `window.restore_session` | head | host | `error.type`, `error_class`, `failed`, `omniview.outcome`, `outcome`, `restored`, `window_count` | `omniview.error.go_type` | core | never |
 | `window.save_state` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `window_count` | `omniview.error.go_type` | core | never |
 
@@ -508,6 +504,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `action.readiness_violation` | info | technical | `reason` |
 | `action.ready` | info | technical | - |
 | `action.rejected` | info | technical | `action_phase`, `error_code` |
+| `app.unclean_exit` | error | technical | `omniview.crash.kind`, `exit_class`, `omniview.crash.fingerprint` |
+| `crash.collected` | error | technical | `omniview.crash.kind`, `exit_class`, `omniview.crash.fingerprint` |
 | `create_client` | info | technical | - |
 | `destroy_client` | info | technical | - |
 | `joined_inflight_start` | info | technical | - |
@@ -519,6 +517,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `page` | info | technical | `items`, `page` |
 | `panic_recovered` | info | technical | `operation`, `panic_type` |
 | `phase` | info | technical | `phase` |
+| `plugin.crash.collected` | error | technical | `omniview.crash.kind`, `exit_class`, `omniview.crash.fingerprint`, `plugin_id` |
 | `plugin.ops_lock.acquired` | info | technical | `wait_ms` |
 | `recovery.superseded` | info | technical | - |
 | `refresh_failed` | info | technical | - |
@@ -537,6 +536,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `source.begin_timeout` | info | technical | - |
 | `source.reset_required` | info | technical | `reason` |
 | `ui.error` | error | technical | `omniview.ui.error.type`, `omniview.error.source`, `omniview.ui.surface`, `plugin_id`, `omniview.error.fingerprint`, `omniview.error.message`, `omniview.error.raw_message`, `omniview.error.raw_stack`, `omniview.error.component_stack` |
+| `webview.process_terminated` | error | technical | `omniview.webview.engine`, `omniview.webview.termination_reason`, `omniview.webview.process_kind` |
+| `webview.unresponsive` | error | technical | `omniview.webview.engine` |
 
 ## Attributes
 

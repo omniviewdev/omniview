@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"sync/atomic"
 
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
@@ -28,6 +30,8 @@ type hubState struct {
 	earlier bool
 	hub     *hub.Hub
 	upload  *privacy.PolicyExporter
+	// uploadLogs is the upload policy of the hub's events, at the same level as upload.
+	uploadLogs *privacy.PolicyLogExporter
 	// log receives the hub's store and janitor errors once the service's logger exists.
 	log atomic.Pointer[zap.Logger]
 }
@@ -75,18 +79,28 @@ func (s *Service) startHub(ctx context.Context) error {
 		MaxValueLen:   0,
 		OnDrop:        nil,
 	})
+	uploadLogs := privacy.NewPolicyLogExporter(keepOpenLogs{Exporter: s.switchableLogExp}, privacy.ExporterOptions{
+		Policy:        policy,
+		Level:         level,
+		Destination:   privacy.DestUpload,
+		Scrubber:      nil,
+		SlowThreshold: 0,
+		MaxValueLen:   0,
+		OnDrop:        nil,
+	})
 	h, err := hub.New(ctx, hub.Options{ //nolint:exhaustruct // the other options take the hub's defaults
 		Dir:         s.hubs.dir,
 		Resource:    s.resource,
 		Level:       level,
 		LevelSource: hubLevelSource(state.Source),
 		Upload:      upload,
+		UploadLogs:  uploadLogs,
 		OnError:     s.hubError,
 	})
 	if err != nil {
 		return err
 	}
-	s.hubs.hub, s.hubs.upload = h, upload
+	s.hubs.hub, s.hubs.upload, s.hubs.uploadLogs = h, upload, uploadLogs
 	// From here on, every payload the endpoint accepts is copied to <state>/telemetry/sent (plan 01 §2.9).
 	sentTarget.Set(sent.New(filepath.Join(s.hubs.dir, SentDirName)), s.hubError)
 	return nil
@@ -115,13 +129,14 @@ func (s *Service) globalTracerProvider() trace.TracerProvider {
 // syncHubLevel moves the hub and its upload policy to the effective level.
 func (s *Service) syncHubLevel() {
 	s.mu.RLock()
-	h, upload, state := s.hubs.hub, s.hubs.upload, s.cfg.Level()
+	h, upload, uploadLogs, state := s.hubs.hub, s.hubs.upload, s.hubs.uploadLogs, s.cfg.Level()
 	s.mu.RUnlock()
 	if h == nil {
 		return
 	}
 	level := privacy.Level(state.Level)
 	upload.SetLevel(level)
+	uploadLogs.SetLevel(level)
 	h.SetLevel(level, hubLevelSource(state.Source))
 }
 
@@ -152,3 +167,26 @@ type keepOpen struct {
 }
 
 func (keepOpen) Shutdown(context.Context) error { return nil }
+
+// keepOpenLogs hands events to the service's log exporter without shutting it down: the
+// service's logger provider owns it.
+type keepOpenLogs struct {
+	sdklog.Exporter
+}
+
+func (keepOpenLogs) Shutdown(context.Context) error { return nil }
+
+// hubEventCore is the zap core that turns the log records naming a declared event into OTel
+// log records in the hub (eventcore.go), or nil when the service has no hub. Its drops are
+// counted in the hub's status. Callers hold s.mu.
+func (s *Service) hubEventCore() zapcore.Core {
+	h := s.hubs.hub
+	if h == nil {
+		return nil
+	}
+	policy, err := hostregistry.Policy()
+	if err != nil {
+		return nil
+	}
+	return newEventCore(h.LoggerProvider(), policy.Registry().Events, h.CountDropped)
+}

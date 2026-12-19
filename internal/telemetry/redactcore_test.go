@@ -610,7 +610,7 @@ func TestHostConsoleCoreRedacts(t *testing.T) {
 	require.NoError(t, err)
 	stderr := os.Stderr
 	os.Stderr = writer // buildZapLogger gives the console core os.Stderr as it is when it is called
-	logger, _, buildErr := buildZapLogger(true, nil, "warn", t.TempDir())
+	logger, _, buildErr := buildZapLogger(true, nil, "warn", t.TempDir(), nil)
 	os.Stderr = stderr
 	require.NoError(t, buildErr)
 

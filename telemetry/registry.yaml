@@ -1600,30 +1600,6 @@ spans:
     sources: [host]
     attributes: [omniview.report.mode, session_id]
     note: one slowness capture, from the press that started it to the bundle built from it; carries the report.created event (plans/05 section 2.8)
-  app.unclean_exit:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
-    note: the last launch ended without a clean quit and left no crash text; recorded locally at the next start (plans/05 section 2.5)
-  crash.collected:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
-    note: one crash report the host found on disk at start; recorded locally, nothing is uploaded (plans/05 section 2.5)
-  webview.process_terminated:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [omniview.webview.engine, omniview.webview.termination_reason, omniview.webview.process_kind]
-    note: the webview's content process ended; a span with error status, as the hub has no event core yet (plans/05 section 2.4)
-  webview.unresponsive:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [omniview.webview.engine]
-    note: three heartbeat pings in a row got no pong while the window was visible; once per episode, a span with error status (plans/05 section 2.4)
   exec.attach_session:
     owner: core
     expires: never
@@ -3866,6 +3842,36 @@ events:
     owner: core
     attributes: [report_id, session_id, omniview.report.mode, omniview.report.trace_ids]
     note: span event on report.capture; links a report id to the session and the traces of slow spans in its window (plans/05 section 2.8)
+  app.unclean_exit:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
+    note: log event; the last launch ended without a clean quit and left no crash text; recorded at the next start (plans/05 section 2.5)
+  crash.collected:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
+    note: log event; one crash report the host found on disk at start; the report stays on disk and is not uploaded (plans/05 section 2.5)
+  plugin.crash.collected:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint, plugin_id]
+    note: log event; one crash report of a plugin the host found beyond the plugin.crash span of the crash it is handling (earlier crash, or a report found at start); recorded once through the crash ledger
+  webview.process_terminated:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.webview.engine, omniview.webview.termination_reason, omniview.webview.process_kind]
+    note: log event; the webview's content process ended (plans/05 section 2.4)
+  webview.unresponsive:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.webview.engine]
+    note: log event; three heartbeat pings in a row got no pong while the window was visible; once per episode (plans/05 section 2.4)
   native.launch.failed:
     level: info
     class: technical
