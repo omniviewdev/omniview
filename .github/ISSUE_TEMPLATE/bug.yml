@@ -1,0 +1,21 @@
+name: Bug report
+description: Report a bug, a crash, slowness or a plugin problem.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The steps that lead to the problem, if you know them.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Versions, installed plugins, crash and performance details. Omniview fills this in when you use Help > Report a problem. Do not paste logs or secrets here.
