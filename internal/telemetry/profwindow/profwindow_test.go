@@ -156,13 +156,14 @@ func TestUploadOnlyAtAll(t *testing.T) {
 
 func TestLevelLoweredDuringTheWindowDropsIt(t *testing.T) {
 	dir := t.TempDir()
-	var l atomic.Value
-	l.Store(privacy.LevelLocal)
+	var l atomic.Pointer[privacy.Level]
+	local, off := privacy.LevelLocal, privacy.LevelOff
+	l.Store(&local)
 	host := hostFunc(func(context.Context, time.Duration) ([]bundle.CaptureFile, []string) {
-		l.Store(privacy.LevelOff)
+		l.Store(&off)
 		return []bundle.CaptureFile{{Name: "host-cpu", Data: []byte("x")}}, nil
 	})
-	m := profwindow.New(profwindow.Options{Dir: dir, Host: host, Level: func() privacy.Level { return l.Load().(privacy.Level) }})
+	m := profwindow.New(profwindow.Options{Dir: dir, Host: host, Level: func() privacy.Level { return *l.Load() }})
 	require.NoError(t, m.Request(profwindow.Trigger{Reason: profwindow.ReasonStall}))
 	m.Wait()
 	entries, err := os.ReadDir(dir)
@@ -219,8 +220,8 @@ func TestSyntheticStallMakesAWindowForHostAndPlugin(t *testing.T) {
 	plugins := &fakeGranter{}
 	var during atomic.Int64
 	during.Store(-1)
-	real := capture.New(capture.Options{})
-	t.Cleanup(real.Close)
+	slowness := capture.New(capture.Options{})
+	t.Cleanup(slowness.Close)
 	host := hostFunc(func(ctx context.Context, d time.Duration) ([]bundle.CaptureFile, []string) {
 		go func() { // contend a mutex and block on a channel while the window runs
 			var mu sync.Mutex
@@ -241,7 +242,7 @@ func TestSyntheticStallMakesAWindowForHostAndPlugin(t *testing.T) {
 			time.Sleep(d / 4)
 			during.Store(int64(runtime.SetMutexProfileFraction(-1)))
 		}()
-		return real.HostWindow(ctx, d)
+		return slowness.HostWindow(ctx, d)
 	})
 	m := profwindow.New(profwindow.Options{
 		Dir: dir, Host: host, Plugins: plugins, Level: level(privacy.LevelLocal), Window: window,
@@ -293,10 +294,10 @@ func TestSyntheticStallMakesAWindowForHostAndPlugin(t *testing.T) {
 	kinds := map[string]bool{}
 	for _, f := range res.Files {
 		kinds[strings.TrimSuffix(strings.TrimPrefix(f, "window-"+res.ID+"-"), ".pb.gz")] = true
-		raw, err := os.ReadFile(filepath.Join(dir, f))
-		require.NoError(t, err)
-		_, err = profile.Parse(strings.NewReader(string(raw)))
-		require.NoError(t, err, f)
+		data, readErr := os.ReadFile(filepath.Join(dir, f))
+		require.NoError(t, readErr)
+		_, parseErr := profile.Parse(strings.NewReader(string(data)))
+		require.NoError(t, parseErr, f)
 	}
 	for _, want := range []string{"host-cpu", "host-allocs", "host-goroutine", "host-mutex", "host-block"} {
 		require.True(t, kinds[want], "missing %s in %v", want, res.Files)

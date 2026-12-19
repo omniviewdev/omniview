@@ -26,6 +26,7 @@ const (
 	cohortKind = "profiling.cohort"
 	// cohortUploadRate is how often a cohort member pushes its profiles.
 	cohortUploadRate = 60 * time.Second
+	daysInWeek       = 7
 )
 
 // cohortThreshold is the largest ref value (64 bits) of a member.
@@ -40,9 +41,9 @@ func cohortWeek(at time.Time) string {
 // nextCohortWeek is the start of the ISO week after the one of at: when membership is drawn again.
 func nextCohortWeek(at time.Time) time.Time {
 	at = at.UTC()
-	daysSinceMonday := (int(at.Weekday()) + 6) % 7
+	daysSinceMonday := (int(at.Weekday()) + daysInWeek - 1) % daysInWeek
 	monday := time.Date(at.Year(), at.Month(), at.Day()-daysSinceMonday, 0, 0, 0, 0, time.UTC)
-	return monday.AddDate(0, 0, 7)
+	return monday.AddDate(0, 0, daysInWeek)
 }
 
 // InCohort reports whether the install is in the profiling cohort in the ISO week of at. The draw is a

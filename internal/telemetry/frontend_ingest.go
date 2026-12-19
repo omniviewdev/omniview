@@ -617,7 +617,7 @@ func exemplars(e *frontendExemplar, start, end time.Time) []*metricspb.Exemplar 
 	if at.Before(start) || at.After(end) {
 		return nil
 	}
-	return []*metricspb.Exemplar{{ //nolint:exhaustruct // no filtered attributes
+	return []*metricspb.Exemplar{{
 		TimeUnixNano: uint64(at.UnixNano()),
 		Value:        &metricspb.Exemplar_AsDouble{AsDouble: e.Value},
 		SpanId:       sid[:],

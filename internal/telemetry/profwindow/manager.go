@@ -199,7 +199,7 @@ func (m *Manager) run(t Trigger, start time.Time) {
 	}()
 	res := Result{
 		ID: strconv.FormatInt(start.UnixNano(), 10), Reason: t.Reason, Plugin: t.Plugin, Start: start.UTC(),
-		Seconds: int(m.o.Window / time.Second), MutexFraction: capture.MutexFraction, BlockRate: capture.BlockRate, Files: []string{},
+		Seconds: int(m.o.Window / time.Second), MutexFraction: capture.MutexFraction, BlockRate: capture.BlockRate, PluginGrant: false, Files: []string{}, Notes: nil,
 	}
 	// The record goes first: it holds the window's place in the limits if the app ends meanwhile.
 	m.fail(writeMeta(m.o.Dir, res))
@@ -270,8 +270,8 @@ func readStarts(dir string, now time.Time) []time.Time {
 		if !strings.HasPrefix(name, filePrefix) || !strings.HasSuffix(name, metaSuffix) {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // a file of the profiles directory
-		if err != nil {
+		raw, readErr := os.ReadFile(filepath.Join(dir, name))
+		if readErr != nil {
 			continue
 		}
 		var r struct {

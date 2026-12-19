@@ -53,6 +53,8 @@ func (s *Service) NewProfilingWindows(host profwindow.HostRecorder, plugins prof
 		Upload:  nil,
 		Level:   func() privacy.Level { return privacy.Level(s.Config().Level().Level) },
 		Allowed: func() bool { return s.Policy().Profiling },
+		// The plan's limits.
+		Window: 0, MinGap: 0, MaxPerDay: 0, Now: nil,
 		OnError: s.hubError,
 	})
 	s.windows.SetSink(func(t profwindow.Trigger) { _ = m.Request(t) })

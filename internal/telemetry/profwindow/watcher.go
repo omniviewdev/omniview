@@ -51,6 +51,9 @@ const (
 	MinBindingSamples = 20
 	// maxBindingSamples bounds the binding calls kept; the oldest go first.
 	maxBindingSamples = 4096
+	// percentile and percentDiv make 95 %: the rank is the ceiling of n * percentile / percentDiv.
+	percentile = 95
+	percentDiv = 100
 	// evalEvery is the least time between two p95 evaluations.
 	evalEvery = 5 * time.Second
 )
@@ -231,7 +234,7 @@ func (w *Watcher) bindingLocked(now time.Time, d time.Duration) *Trigger {
 	}
 	slices.Sort(ms)
 	// Nearest rank: the smallest value with at least 95 % of the samples at or below it.
-	p95 := ms[(len(ms)*95+99)/100-1]
+	p95 := ms[(len(ms)*percentile+percentDiv-1)/percentDiv-1]
 	if p95 <= float64(budget)/float64(time.Millisecond) {
 		return nil
 	}

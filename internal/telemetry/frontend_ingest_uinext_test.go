@@ -122,8 +122,8 @@ func TestIngestFrontendKeepsTheHistogramExemplar(t *testing.T) {
 			}
 			exemplars[domain] = len(dp.GetExemplars())
 			for _, ex := range dp.GetExemplars() {
-				assert.Equal(t, 16, len(ex.GetTraceId()))
-				assert.Equal(t, 8, len(ex.GetSpanId()))
+				assert.Len(t, ex.GetTraceId(), 16)
+				assert.Len(t, ex.GetSpanId(), 8)
 				assert.InDelta(t, 4, ex.GetAsDouble(), 0)
 			}
 		}
