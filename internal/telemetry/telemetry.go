@@ -402,7 +402,7 @@ func (s *Service) reapplyConfig(ctx context.Context) error {
 }
 
 // applyConfig is ApplyConfig for the config that pick returns once the lock is held.
-func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { //nolint:gocognit // the body is ApplyConfig's, moved as it was
+func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { //nolint:gocognit,gocyclo // the body is ApplyConfig's, moved as it was
 	// Deferred first, so they run after the unlock.
 	defer s.publishCohort()
 	defer s.publishLevelChange()
