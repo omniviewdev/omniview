@@ -96,13 +96,17 @@ func (r *report) detect(st flight.Stall) {
 // end counts a stall that ended and records its span once its snapshot is done. A stall that
 // overlaps a system sleep is dropped, with its snapshot.
 func (r *report) end(d *detected, st flight.Stall) {
-	now := r.m.clock()
+	// The sleep check runs to the detector's own reading at the recovery beat, not to a later
+	// one: a sleep between that beat and this call is not part of the stall. The detector's
+	// clock has no awake clock, so on Windows only a sleep that began before the stall was
+	// detected shows from the clocks here; the system's notices cover the rest.
+	end := reading{at: st.End, wall: st.End.Round(0), awake: 0, hasAwake: false}
 	// The beat was due when the stall began; it came Duration after the beat before it, which
 	// is Interval less than the stall's length after that.
 	start := d.at.at.Add(-d.late)
 	length := st.Duration - Interval
-	end := start.Add(length)
-	if d.asleep || (d.hasBefore && sleptBetween(d.before, now)) || r.m.suspended(start, end) {
+	stop := start.Add(length)
+	if d.asleep || (d.hasBefore && sleptBetween(d.before, end)) || r.m.suspended(start, stop) {
 		r.drop(d)
 		return
 	}
@@ -112,7 +116,7 @@ func (r *report) end(d *detected, st flight.Stall) {
 	}
 	r.m.stalls.Add(context.Background(), 1, metric.WithAttributes(attrs...))
 	if d.snapped == nil {
-		r.span(start, end, attrs)
+		r.span(start, stop, attrs)
 		return
 	}
 	r.m.wg.Add(1)
@@ -122,7 +126,7 @@ func (r *report) end(d *detected, st flight.Stall) {
 		if d.path != "" {
 			attrs = append(attrs, telemetrykeys.AttrFlightSnapshotRef.String(filepath.Base(d.path)))
 		}
-		r.span(start, end, attrs)
+		r.span(start, stop, attrs)
 	}()
 }
 
