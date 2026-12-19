@@ -382,7 +382,8 @@ func (s *Service) record(ctx context.Context, r *recording, c *bundle.Capture, p
 		}()
 	}
 
-	host := s.recordHost(ctx)
+	files, notes := s.HostWindow(ctx, s.opts.Window)
+	host := hostRecord{profiles: files, notes: notes}
 	plugin.Wait()
 	// The flight snapshot at the end of the window, taken before the capture is changed: the
 	// capture is read by Status until then.
@@ -449,9 +450,13 @@ func (s *Service) Profile(ctx context.Context, pluginID string, seconds int) ([]
 	return cpu.Bytes(), nil
 }
 
-// recordHost profiles the host for the window: CPU for the whole window, mutex and block
-// profiling on for it only. It returns when the window ends or ctx does.
-func (s *Service) recordHost(ctx context.Context) hostRecord {
+// HostWindow profiles the host for window: CPU for the whole window, mutex (one event in ten) and
+// block (one sample per 100 µs) profiling on for it only and restored after it. At the end it
+// returns the CPU, allocation, goroutine, mutex and block profiles as host-cpu, host-allocs,
+// host-goroutine, host-mutex and host-block, with a note for each that could not be taken. It
+// returns early when ctx ends, and it waits while another window or host CPU profile holds the
+// process-wide profiler settings. It does not touch the latest capture.
+func (s *Service) HostWindow(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string) {
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
 	var out hostRecord
@@ -464,7 +469,7 @@ func (s *Service) recordHost(ctx context.Context) hostRecord {
 
 	var cpu bytes.Buffer
 	cpuErr := pprof.StartCPUProfile(&cpu)
-	timer := time.NewTimer(s.opts.Window)
+	timer := time.NewTimer(window)
 	select {
 	case <-timer.C:
 	case <-ctx.Done():
@@ -486,7 +491,7 @@ func (s *Service) recordHost(ctx context.Context) hostRecord {
 		}
 		out.profiles = append(out.profiles, bundle.CaptureFile{Name: p.file, Data: buf.Bytes()})
 	}
-	return out
+	return out.profiles, out.notes
 }
 
 // pluginProfiles takes the CPU profile of the window and the allocation and goroutine profiles

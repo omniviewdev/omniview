@@ -259,6 +259,9 @@ test('unsampled calls keep a span only when slow', async () => {
   assert.equal(s.rec.hist.length, 2, 'metrics are never sampled');
   assert.equal(s.rec.spans.length, 1);
   assert.equal(s.rec.spans[0].attrs[ATTR.SAMPLING_REASON], 'slow');
+  // Only the call whose span is kept can be an exemplar: the fast, unsampled one names no trace.
+  assert.equal(s.rec.hist[0].exemplar, undefined);
+  assert.deepEqual(s.rec.hist[1].exemplar, { traceId: s.rec.spans[0].traceId, spanId: s.rec.spans[0].spanId });
   assert.ok(s.wails.requests.every((r) => r.headers[TRACEPARENT_HEADER].endsWith('-00')), 'unsampled flag reaches Go');
 });
 

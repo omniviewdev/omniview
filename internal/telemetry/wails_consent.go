@@ -3,7 +3,6 @@ package telemetry
 import (
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
@@ -41,29 +40,6 @@ type ConsentSheetState struct {
 
 var errNoConsentStore = errors.New("this Omniview keeps no consent record")
 
-// consentStore opens the identity store of the telemetry root once.
-type consentStore struct {
-	mu    sync.Mutex
-	store *identity.Store
-}
-
-func (c *consentStore) get(dir string) (*identity.Store, error) {
-	if dir == "" {
-		return nil, errNoConsentStore
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.store != nil {
-		return c.store, nil
-	}
-	s, err := identity.Open(dir, identity.Options{Now: nil})
-	if err != nil {
-		return nil, fmt.Errorf("the consent record could not be opened: %w", err)
-	}
-	c.store = s
-	return s, nil
-}
-
 // consentSheetState builds the page's view from the recorded answer and the effective level.
 func consentSheetState(c identity.Consent, level LevelState, promptAllowed bool) ConsentSheetState {
 	changed := ""
@@ -88,7 +64,7 @@ func consentSheetState(c identity.Consent, level LevelState, promptAllowed bool)
 
 // ConsentSheet returns what the page needs to decide whether to show the first-run consent sheet.
 func (b *TelemetryBinding) ConsentSheet() (ConsentSheetState, error) {
-	store, err := b.consent.get(b.svc.HubDir())
+	store, err := b.svc.Identity()
 	if err != nil {
 		return ConsentSheetState{}, err
 	}
@@ -102,7 +78,7 @@ func (b *TelemetryBinding) AnswerConsent(level string) error {
 	if !chosen.Valid() {
 		return fmt.Errorf("unknown level %q", level)
 	}
-	store, err := b.consent.get(b.svc.HubDir())
+	store, err := b.svc.Identity()
 	if err != nil {
 		return err
 	}
@@ -123,7 +99,7 @@ func (b *TelemetryBinding) AnswerConsent(level string) error {
 
 // DismissConsent records "Not now": the sheet was shown and closed without an answer.
 func (b *TelemetryBinding) DismissConsent() error {
-	store, err := b.consent.get(b.svc.HubDir())
+	store, err := b.svc.Identity()
 	if err != nil {
 		return err
 	}

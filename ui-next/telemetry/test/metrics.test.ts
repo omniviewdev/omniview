@@ -115,3 +115,30 @@ test('an idle aggregator opens its window at the next observation, never at the 
   const [p] = agg.drain();
   assert.equal(p.endMs - p.startMs, 5000);
 });
+
+test('a histogram series keeps one exemplar per window: the slowest observation that has a trace', () => {
+  const time = new FakeTime();
+  const agg = new MetricAggregator({ clock: time });
+  const attrs = { [ATTR.OP_DOMAIN]: 'resource', [ATTR.OUTCOME]: 'success' };
+  const other = { [ATTR.OP_DOMAIN]: 'plugin', [ATTR.OUTCOME]: 'success' };
+  const a = { traceId: 'a'.repeat(32), spanId: 'a'.repeat(16) };
+  const b = { traceId: 'b'.repeat(32), spanId: 'b'.repeat(16) };
+
+  agg.histogram(METRIC.BINDING_DURATION, 50, attrs, a);
+  time.advance(10);
+  agg.histogram(METRIC.BINDING_DURATION, 900, attrs); // slower, but its trace is not kept: no exemplar
+  agg.histogram(METRIC.BINDING_DURATION, 20, attrs, b); // kept, but not the slowest
+  time.advance(10);
+  agg.histogram(METRIC.BINDING_DURATION, 70, other);
+
+  const points = agg.drain();
+  const withExemplar = points.find((p) => p.attrs[ATTR.OP_DOMAIN] === 'resource')!;
+  assert.deepEqual(withExemplar.exemplar, { ...a, value: 50, atMs: withExemplar.exemplar!.atMs });
+  assert.equal(withExemplar.count, 3, 'the exemplar does not change the aggregate');
+  assert.equal(withExemplar.max, 900);
+  assert.equal(points.find((p) => p.attrs[ATTR.OP_DOMAIN] === 'plugin')!.exemplar, undefined, 'no observation named a trace');
+
+  // The next window starts with no exemplar.
+  agg.histogram(METRIC.BINDING_DURATION, 5, attrs);
+  assert.equal(agg.drain()[0].exemplar, undefined);
+});

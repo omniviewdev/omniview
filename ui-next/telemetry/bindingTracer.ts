@@ -160,9 +160,10 @@ export function wrapBinding(service: string, method: string, fn: AnyFn, recorder
           attrs = { [ATTR.OP_DOMAIN]: op.domain, [ATTR.OUTCOME]: c.outcome, [ATTR.ERROR_TYPE]: c.errorType };
         }
 
-        recorder.histogram(METRIC.BINDING_DURATION, ms, attrs);
         const isError = failed && c!.outcome !== 'canceled';
         const reason = ctx.sampled ? 'head' : isError ? 'error' : ms >= slowMs ? 'slow' : undefined;
+        // The span below is kept, so the point can name it as its exemplar.
+        recorder.histogram(METRIC.BINDING_DURATION, ms, attrs, reason ? { traceId: ctx.traceId, spanId: ctx.spanId } : undefined);
         if (reason) {
           recorder.span({
             name: SPAN.BINDING,

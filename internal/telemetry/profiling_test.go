@@ -24,7 +24,7 @@ func TestHostProfileClientLabel(t *testing.T) {
 			}))
 			defer server.Close()
 			t.Setenv("PYROSCOPE_ADHOC_SERVER_ADDRESS", server.URL)
-			profiler, err := startProfiling("test", server.URL, clientID)
+			profiler, err := startProfiling("test", server.URL, clientID, false)
 			require.NoError(t, err)
 			require.NoError(t, profiler.Stop())
 			select {

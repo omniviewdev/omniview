@@ -194,7 +194,7 @@ export class FakeEnv implements PageEnv {
   }
 }
 
-export type Hist = { name: string; value: number; attrs: Attrs };
+export type Hist = { name: string; value: number; attrs: Attrs; exemplar?: { traceId: string; spanId: string } };
 
 export class RecordingRecorder implements Recorder {
   spans: SpanRecord[] = [];
@@ -205,8 +205,8 @@ export class RecordingRecorder implements Recorder {
     this.spans.push({ kind: 'span', ...s });
   }
 
-  histogram(name: string, value: number, attrs: Attrs): void {
-    this.hist.push({ name, value, attrs });
+  histogram(name: string, value: number, attrs: Attrs, exemplar?: { traceId: string; spanId: string }): void {
+    this.hist.push({ name, value, attrs, exemplar });
   }
 
   count(name: string, inc: number, attrs: Attrs): void {

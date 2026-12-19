@@ -1087,6 +1087,11 @@ func main() {
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
 	// report service builds the bundle from it.
 	slowness := telemetrySvc.NewSlownessCapture(stalls, pluginManager.PluginProfilingURL)
+	// Triggered profiling windows (plans/06 section 2.5): a stall, a slow binding p95 or slow interactions profile the host and
+	// the plugin whose spans dominate, for 30 s, into the local profiles directory. A member of the profiling cohort also
+	// tells its plugins to profile.
+	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
+	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
 	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc.Policy().ReportIssueURL, coreSettings, appService, pluginManager, slowness)
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
@@ -1377,6 +1382,9 @@ func main() {
 	app.OnShutdown(startupJoin.Close)
 	app.OnShutdown(stalls.Close)
 	app.OnShutdown(slowness.Close)
+	if profilingWindows != nil {
+		app.OnShutdown(profilingWindows.Close)
+	}
 	app.OnShutdown(procSampler.Close)
 	// A stall across a system sleep is the sleep, not the host (plans/06 section 2.4).
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })

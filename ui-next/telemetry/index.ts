@@ -120,12 +120,12 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
         batcher.push({ kind: 'span', ...s });
       }
     },
-    histogram(name, value, attrs) {
+    histogram(name, value, attrs, exemplar) {
       if (!on()) {
         return;
       }
 
-      agg.histogram(name, value, attrs);
+      agg.histogram(name, value, attrs, exemplar);
       batcher.markDirty();
     },
     count(name, inc, attrs) {

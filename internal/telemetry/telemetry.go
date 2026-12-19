@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	otelpyroscope "github.com/grafana/otel-profiling-go"
 	"github.com/grafana/pyroscope-go"
 	"go.opentelemetry.io/contrib/bridges/otelzap"
 	otelruntime "go.opentelemetry.io/contrib/instrumentation/runtime"
@@ -31,6 +30,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/diagnostics"
+	"github.com/omniviewdev/omniview/internal/telemetry/profwindow"
 	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
@@ -76,6 +76,8 @@ type Service struct {
 	hubs        hubState                  // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
 	heartbeat   atomic.Pointer[Heartbeat] // the IPC heartbeat, once StartHeartbeat ran (heartbeat.go)
 	startup     *startup.Join             // this launch's startup phases, once StartStartup ran (startupwiring.go)
+	cohort      cohortState               // the host's profiling cohort (cohort.go)
+	windows     *profwindow.Watcher       // the triggers of the profiling windows (profwindow.go)
 }
 
 // New creates a telemetry Service. Call Init to start it.
@@ -104,6 +106,8 @@ func New(cfg Config, version, commit, date string, isDev bool, logDir string) *S
 		hubs:                hubState{},       //nolint:exhaustruct // Set by SetHubDir and Init.
 		heartbeat:           atomic.Pointer[Heartbeat]{},
 		startup:             nil,
+		cohort:              cohortState{}, //nolint:exhaustruct // The fields start at their zero values.
+		windows:             newWindowWatcher(),
 	}
 }
 
@@ -148,8 +152,9 @@ func (s *Service) Init(ctx context.Context) error {
 			fmt.Fprintf(os.Stderr, "telemetry hub did not start, continuing without the local store: %v\n", hubErr)
 		}
 	}
-	if s.cfg.Exporting() && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
-		otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.globalTracerProvider()))
+	if s.profilingOn(s.cfg) {
+		otel.SetTracerProvider(profilingTracerProvider(s.globalTracerProvider(), s.isDev))
+		s.cohort.wrapped = true
 	} else {
 		otel.SetTracerProvider(s.globalTracerProvider())
 	}
@@ -195,16 +200,17 @@ func (s *Service) Init(ctx context.Context) error {
 		s.zapLogger.Debug("telemetry machine policy has keys this build ignores", zap.Strings("keys", p.UnknownKeys))
 	}
 
-	// Start profiling if enabled at boot.
-	if s.cfg.Exporting() && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
+	// Start profiling if enabled at boot, and draw the cohort again each week.
+	if s.profilingOn(s.cfg) {
 		profiler, profErr := startProfiling(
-			s.version, s.cfg.PyroscopeEndpoint, clientIDFromResource(s.resource),
+			s.version, s.cfg.PyroscopeEndpoint, clientIDFromResource(s.resource), !s.isDev,
 		)
 		if profErr != nil {
 			return profErr
 		}
 		s.profiler = profiler
 	}
+	s.scheduleCohortDraw()
 
 	return nil
 }
@@ -243,6 +249,7 @@ func (s *Service) swapInInitialExporters(ctx context.Context) error {
 func (s *Service) Shutdown(ctx context.Context) error {
 	StopPluginProcessSampling()
 	StopPluginDiagnostics()
+	s.stopCohortDraw()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Off with no policy: nothing can raise it again.
@@ -386,6 +393,7 @@ func (s *Service) SetLogShipLevel(level string) {
 // A change of the effective level is then published (see PublishLevel).
 func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 	// Deferred first, so they run after the unlock.
+	defer s.publishCohort()
 	defer s.publishLevelChange()
 	defer s.syncHubLevel()
 	s.mu.Lock()
@@ -460,12 +468,12 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 		}
 	}
 
-	needProfilerStart := cfg.Profiling && s.profiler == nil && cfg.PyroscopeEndpoint != ""
-	needProfilerEndpointChange := cfg.Profiling && s.profiler != nil &&
-		cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint && cfg.PyroscopeEndpoint != ""
+	profilingOn := s.profilingOn(cfg)
+	needProfilerStart := profilingOn && s.profiler == nil
+	needProfilerEndpointChange := profilingOn && s.profiler != nil && cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint
 	if needProfilerStart || needProfilerEndpointChange {
 		newProfiler, err = startProfiling(
-			s.version, cfg.PyroscopeEndpoint, clientIDFromResource(s.resource),
+			s.version, cfg.PyroscopeEndpoint, clientIDFromResource(s.resource), !s.isDev,
 		)
 		if err != nil {
 			return err
@@ -622,12 +630,14 @@ func (s *Service) disableAll() {
 // replaced by cfg. Callers must hold s.mu.
 func (s *Service) applyProfiling(cfg Config, newProfiler *pyroscope.Profiler) {
 	// Update tracer provider wrapper when profiling changes.
-	if (cfg.Profiling != s.cfg.Profiling || cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint) && s.tracerProvider != nil {
-		if cfg.Profiling && cfg.PyroscopeEndpoint != "" {
-			otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.globalTracerProvider()))
+	on := s.profilingOn(cfg)
+	if (on != s.cohort.wrapped || cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint) && s.tracerProvider != nil {
+		if on {
+			otel.SetTracerProvider(profilingTracerProvider(s.globalTracerProvider(), s.isDev))
 		} else {
 			otel.SetTracerProvider(s.globalTracerProvider())
 		}
+		s.cohort.wrapped = on
 	}
 
 	// Profiling toggle.
@@ -638,7 +648,7 @@ func (s *Service) applyProfiling(cfg Config, newProfiler *pyroscope.Profiler) {
 			}
 		}
 		s.profiler = newProfiler
-	} else if !cfg.Profiling && s.profiler != nil {
+	} else if !on && s.profiler != nil {
 		if err := s.profiler.Stop(); err != nil {
 			s.warnReleaseUnapplied("profiler", err)
 		}

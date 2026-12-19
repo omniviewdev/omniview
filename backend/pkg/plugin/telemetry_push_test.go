@@ -177,3 +177,60 @@ func TestHostGrantsTheDiagnosticsSchemaAndBudgetItEnforces(t *testing.T) {
 	require.EqualValues(t, telemetry.PluginDiagnosticsSchema, cfg.DiagSchemaVersion)
 	require.EqualValues(t, telemetry.PluginDiagnosticsMetricBudget, cfg.DiagMetricBudget)
 }
+
+// A window grant reaches the plugin as a WINDOW grant with mutex and block sampling that ends at its deadline; the
+// level survives it, and a later level change does not bring back a window that is over.
+func TestWindowGrantReachesThePluginAndEndsByItself(t *testing.T) {
+	pm := newTelemetryPushManager(t)
+	pm.setTelemetryLevel("all")
+	state := live.New(privacy.LevelAll)
+	pm.attachTelemetryConfig("k8s", &lifecycleBackend{client: newInProcessLifecycle(state)})
+	require.False(t, state.Config().Profiling.Active(time.Now()), "no grant before the host asks")
+
+	deadline := time.Now().Add(30 * time.Second)
+	require.NoError(t, GrantProfilingWindow(context.Background(), pm, "k8s", deadline))
+	grant := state.Config().Profiling
+	require.Equal(t, live.ProfilingWindow, grant.Mode)
+	require.True(t, grant.MutexBlock)
+	require.False(t, grant.SpanIDLabels)
+	require.WithinDuration(t, deadline, grant.Deadline, time.Millisecond)
+	require.True(t, grant.Active(time.Now()))
+	require.False(t, grant.Active(deadline.Add(time.Millisecond)), "the grant ends at its deadline with no message")
+	require.Equal(t, privacy.LevelAll, state.Level())
+
+	// An expired window is not sent again with the next change.
+	pm.telemetry.mu.Lock()
+	pm.telemetry.windows["k8s"] = time.Now().Add(-time.Second)
+	pm.telemetry.mu.Unlock()
+	pm.setTelemetryLevel("local")
+	requireLevel(t, state, privacy.LevelLocal)
+	require.Equal(t, live.ProfilingOff, state.Config().Profiling.Mode)
+}
+
+func TestWindowGrantFailsForAPluginThatCannotTakeIt(t *testing.T) {
+	pm := newTelemetryPushManager(t)
+	require.ErrorIs(t, GrantProfilingWindow(context.Background(), pm, "k8s", time.Now().Add(time.Minute)), ErrNoTelemetryClient,
+		"not running")
+	pm.setTelemetryLevel("all")
+	pm.attachTelemetryConfig("old", &lifecycleBackend{client: newInProcessLifecycle(nil)})
+	require.ErrorIs(t, GrantProfilingWindow(context.Background(), pm, "old", time.Now().Add(time.Minute)), ErrNoTelemetryClient,
+		"an SDK with no telemetry settings")
+}
+
+func TestCohortGrantFollowsTheHostToEveryPlugin(t *testing.T) {
+	pm := newTelemetryPushManager(t)
+	pm.setTelemetryLevel("all")
+	running := live.New(privacy.LevelAll)
+	pm.attachTelemetryConfig("k8s", &lifecycleBackend{client: newInProcessLifecycle(running)})
+
+	SetTelemetryProfilingCohort(pm, true)
+	require.Eventually(t, func() bool { return running.Config().Profiling.Mode == live.ProfilingCohort }, 2*time.Second, 5*time.Millisecond)
+	require.False(t, running.Config().Profiling.MutexBlock, "mutex and block only in a window")
+
+	later := live.New(privacy.LevelAll)
+	pm.attachTelemetryConfig("helm", &lifecycleBackend{client: newInProcessLifecycle(later)})
+	require.Equal(t, live.ProfilingCohort, later.Config().Profiling.Mode, "a plugin started later joins")
+
+	SetTelemetryProfilingCohort(pm, false)
+	require.Eventually(t, func() bool { return !running.Config().Profiling.Active(time.Now()) }, 2*time.Second, 5*time.Millisecond)
+}

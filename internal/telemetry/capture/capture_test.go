@@ -267,3 +267,27 @@ func TestProfileHostAndPlugin(t *testing.T) {
 	_, err = noPlugins.Profile(context.Background(), "acme", 1)
 	require.ErrorIs(t, err, ErrNoPluginProfiler)
 }
+
+// HostWindow turns mutex and block sampling on for the window only, and ends early with its context.
+func TestHostWindowSamplesMutexAndBlockOnlyInsideTheWindow(t *testing.T) {
+	prev := runtime.SetMutexProfileFraction(-1)
+	s := New(Options{})
+	ctx, cancel := context.WithCancel(context.Background())
+	inside := make(chan int, 1)
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		inside <- runtime.SetMutexProfileFraction(-1)
+		cancel() // the window is 1 hour long; the context ends it
+	}()
+	files, notes := s.HostWindow(ctx, time.Hour)
+
+	require.Empty(t, notes)
+	require.Equal(t, MutexFraction, <-inside)
+	require.Equal(t, prev, runtime.SetMutexProfileFraction(-1))
+	var names []string
+	for _, f := range files {
+		names = append(names, f.Name)
+		require.NotEmpty(t, f.Data, f.Name)
+	}
+	require.ElementsMatch(t, []string{"host-cpu", "host-allocs", "host-goroutine", "host-mutex", "host-block"}, names)
+}

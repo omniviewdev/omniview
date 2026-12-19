@@ -98,6 +98,9 @@ type Options struct {
 	// Store configures the local store. The hub sets its Dir and, when unset, its Now and
 	// OnError.
 	Store store.Options
+	// Observer sees every ended span, the host's own and the ones [Hub.IngestSpans] takes, after
+	// the aggregator and before any sampling. It must not block. Nil means none.
+	Observer sdktrace.SpanProcessor
 	// Upload receives the traces the selector picks for upload, in batches. Nil discards them.
 	Upload sdktrace.SpanExporter
 	// UploadLogs receives the host's events behind the upload policy, which decides by the
@@ -118,15 +121,17 @@ type Hub struct {
 	onError  func(error)
 	interval time.Duration
 
-	store  *store.Store
-	jan    *janitor.Janitor
-	agg    *sampling.Aggregator
-	keep   *sampling.Keep
-	sel    *sampling.Selector
-	rate   *sampling.RateLimit
-	sdk    *sdktrace.TracerProvider
-	mp     *sdkmetric.MeterProvider
-	tracer *tracerProvider
+	store *store.Store
+	jan   *janitor.Janitor
+	agg   *sampling.Aggregator
+	// observer is Options.Observer.
+	observer sdktrace.SpanProcessor
+	keep     *sampling.Keep
+	sel      *sampling.Selector
+	rate     *sampling.RateLimit
+	sdk      *sdktrace.TracerProvider
+	mp       *sdkmetric.MeterProvider
+	tracer   *tracerProvider
 
 	// logs is the provider of the host's events; logLocal feeds the store and logUpload (nil
 	// without [Options.UploadLogs]) the upload exporter.
@@ -276,6 +281,7 @@ func janitorConfig(o Options) janitor.Config {
 // selector, which feeds the upload batch processor.
 func (h *Hub) buildProviders(o Options) {
 	h.agg = sampling.NewAggregator(o.Aggregator)
+	h.observer = o.Observer
 
 	var upload sdktrace.SpanProcessor = discard{}
 	if o.Upload != nil {
@@ -288,12 +294,15 @@ func (h *Hub) buildProviders(o Options) {
 	h.keep = sampling.NewKeep(sampling.Fanout(storeBSP, h.sel), o.Keep)
 	h.rate = sampling.NewRateLimit(o.StoreRate, o.Now)
 
-	h.sdk = sdktrace.NewTracerProvider(
+	opts := []sdktrace.TracerProviderOption{
 		sdktrace.WithResource(o.Resource),
 		sdktrace.WithSampler(sampling.NewSampler(h.rate)),
 		sdktrace.WithSpanProcessor(h.agg),
-		sdktrace.WithSpanProcessor(h.keep),
-	)
+	}
+	if o.Observer != nil {
+		opts = append(opts, sdktrace.WithSpanProcessor(o.Observer))
+	}
+	h.sdk = sdktrace.NewTracerProvider(append(opts, sdktrace.WithSpanProcessor(h.keep))...)
 	h.tracer = &tracerProvider{TracerProvider: nil, hub: h}
 	h.mp = sdkmetric.NewMeterProvider(sdkmetric.WithResource(o.Resource))
 	h.buildLogProviders(o)

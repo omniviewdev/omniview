@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"sync"
 	"time"
 
@@ -33,6 +35,101 @@ type telemetryPush struct {
 	gen     uint64
 	level   privacy.Level // empty until the host sets one; nothing is sent until then
 	clients map[string]telemetryConfigClient
+	// cohort is whether the host is in the profiling cohort: every plugin then runs its profiler.
+	cohort bool
+	// windows is the end of the profiling window granted to each plugin, until it passes.
+	windows map[string]time.Time
+}
+
+// profiling is the profiling grant of plugin id at now: its window while one runs, else the cohort's,
+// else none. Callers hold t.mu.
+func (t *telemetryPush) profilingLocked(id string, now time.Time) *lifecyclepb.TelemetryProfiling {
+	if deadline, ok := t.windows[id]; ok {
+		if now.Before(deadline) {
+			return &lifecyclepb.TelemetryProfiling{
+				Mode:           lifecyclepb.TelemetryProfilingMode_TELEMETRY_PROFILING_MODE_WINDOW,
+				DeadlineUnixMs: deadline.UnixMilli(),
+				MutexBlock:     true,
+				SpanIdLabels:   false,
+			}
+		}
+		delete(t.windows, id)
+	}
+	if t.cohort {
+		return &lifecyclepb.TelemetryProfiling{
+			Mode: lifecyclepb.TelemetryProfilingMode_TELEMETRY_PROFILING_MODE_COHORT, DeadlineUnixMs: 0,
+			MutexBlock: false, SpanIdLabels: false,
+		}
+	}
+	return nil
+}
+
+// ErrNoTelemetryClient is returned by [GrantProfilingWindow] for a plugin that is not running or takes no telemetry settings.
+var ErrNoTelemetryClient = errors.New("plugin: the plugin takes no telemetry settings")
+
+// SetTelemetryProfilingCohort tells every running plugin, and each that starts later, whether the host is in the
+// profiling cohort. A plugin of a cohort host runs its profiler and pushes the profiles to the host, which keeps them
+// (plan 06 section 2.5). It does not wait for the plugins.
+func SetTelemetryProfilingCohort(manager Manager, cohort bool) {
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		return
+	}
+	pm.setTelemetryProfilingCohort(cohort)
+}
+
+func (pm *pluginManager) setTelemetryProfilingCohort(cohort bool) {
+	pm.telemetry.mu.Lock()
+	if cohort == pm.telemetry.cohort {
+		pm.telemetry.mu.Unlock()
+		return
+	}
+	pm.telemetry.cohort = cohort
+	pm.telemetry.gen++
+	gen, level := pm.telemetry.gen, pm.telemetry.level
+	targets := maps.Clone(pm.telemetry.clients)
+	pm.telemetry.mu.Unlock()
+	if level == "" {
+		return // attach sends the grant with the first level
+	}
+	for id, client := range targets {
+		go pm.sendTelemetryConfig(id, client, gen, level)
+	}
+}
+
+// GrantProfilingWindow lets plugin pluginID run its profiler, with mutex and block sampling, until deadline, and
+// returns when the plugin has answered. The grant ends by itself at the deadline (plan 03 section 2.10), so there is
+// no stop to send. It fails with [ErrNoTelemetryClient] for a plugin that is not running or has an SDK without
+// telemetry settings, and when the host has set no level yet.
+func GrantProfilingWindow(ctx context.Context, manager Manager, pluginID string, deadline time.Time) error {
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		return ErrNoTelemetryClient
+	}
+	return pm.grantProfilingWindow(ctx, pluginID, deadline)
+}
+
+func (pm *pluginManager) grantProfilingWindow(ctx context.Context, id string, deadline time.Time) error {
+	pm.telemetry.mu.Lock()
+	client, ok := pm.telemetry.clients[id]
+	level := pm.telemetry.level
+	if !ok || level == "" {
+		pm.telemetry.mu.Unlock()
+		return ErrNoTelemetryClient
+	}
+	if pm.telemetry.windows == nil {
+		pm.telemetry.windows = make(map[string]time.Time)
+	}
+	pm.telemetry.windows[id] = deadline
+	pm.telemetry.gen++
+	gen := pm.telemetry.gen
+	pm.telemetry.mu.Unlock()
+	err := pm.pushTelemetryConfig(ctx, id, client, gen, level)
+	if status.Code(err) == codes.Unimplemented {
+		pm.forgetTelemetryClient(id, client)
+		return ErrNoTelemetryClient
+	}
+	return err
 }
 
 // SetTelemetryLevel sends level to every running plugin that takes telemetry settings, and to
@@ -59,10 +156,7 @@ func (pm *pluginManager) setTelemetryLevel(raw string) {
 	pm.telemetry.gen++
 	pm.telemetry.level = level
 	gen := pm.telemetry.gen
-	targets := make(map[string]telemetryConfigClient, len(pm.telemetry.clients))
-	for id, client := range pm.telemetry.clients {
-		targets[id] = client
-	}
+	targets := maps.Clone(pm.telemetry.clients)
 	pm.telemetry.mu.Unlock()
 	for id, client := range targets {
 		go pm.sendTelemetryConfig(id, client, gen, level)
@@ -116,24 +210,9 @@ func (pm *pluginManager) forgetTelemetryClient(id string, client telemetryConfig
 }
 
 func (pm *pluginManager) sendTelemetryConfig(id string, client telemetryConfigClient, gen uint64, level privacy.Level) {
-	wire, ok := telemetryLevelToProto(level)
-	if !ok {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), telemetryPushTimeout)
 	defer cancel()
-	// Only the level is the host's to set for now. The rest is left at the plugin's defaults,
-	// and the pseudonym key waits on the host's own (plan 03 §2.4).
-	_, err := client.SetTelemetryConfig(ctx, &lifecyclepb.TelemetryConfig{
-		Generation:        gen,
-		Level:             wire,
-		Sampling:          nil,
-		LogLevel:          lifecyclepb.TelemetryLogLevel_TELEMETRY_LOG_LEVEL_UNSPECIFIED,
-		Profiling:         nil,
-		PseudonymKey:      nil,
-		DiagMetricBudget:  telemetry.PluginDiagnosticsMetricBudget,
-		DiagSchemaVersion: telemetry.PluginDiagnosticsSchema,
-	})
+	err := pm.pushTelemetryConfig(ctx, id, client, gen, level)
 	if err == nil {
 		return
 	}
@@ -146,6 +225,32 @@ func (pm *pluginManager) sendTelemetryConfig(id string, client telemetryConfigCl
 		pm.logger.Warnw(pm.lifecycleCtx(id), "plugin did not take the telemetry level", "pluginID", id,
 			"level", string(level), "generation", gen, "errorClass", telemetryutil.ErrorClass(err))
 	}
+}
+
+// pushTelemetryConfig sends one plugin its settings: the level and its profiling grant now.
+func (pm *pluginManager) pushTelemetryConfig(
+	ctx context.Context, id string, client telemetryConfigClient, gen uint64, level privacy.Level,
+) error {
+	wire, ok := telemetryLevelToProto(level)
+	if !ok {
+		return nil
+	}
+	pm.telemetry.mu.Lock()
+	profiling := pm.telemetry.profilingLocked(id, time.Now())
+	pm.telemetry.mu.Unlock()
+	// The pseudonym key waits on the host's own (plan 03 section 2.4). The log level and the sampling stay at the
+	// plugin's defaults.
+	_, err := client.SetTelemetryConfig(ctx, &lifecyclepb.TelemetryConfig{
+		Generation:        gen,
+		Level:             wire,
+		Sampling:          nil,
+		LogLevel:          lifecyclepb.TelemetryLogLevel_TELEMETRY_LOG_LEVEL_UNSPECIFIED,
+		Profiling:         profiling,
+		PseudonymKey:      nil,
+		DiagMetricBudget:  telemetry.PluginDiagnosticsMetricBudget,
+		DiagSchemaVersion: telemetry.PluginDiagnosticsSchema,
+	})
+	return err
 }
 
 func telemetryLevelToProto(level privacy.Level) (lifecyclepb.TelemetryLevel, bool) {
@@ -163,4 +268,13 @@ func telemetryLevelToProto(level privacy.Level) (lifecyclepb.TelemetryLevel, boo
 	default:
 		return lifecyclepb.TelemetryLevel_TELEMETRY_LEVEL_UNSPECIFIED, false
 	}
+}
+
+// WindowGranter gives plugins their profiling windows for the host's triggered windows
+// (internal/telemetry/profwindow).
+type WindowGranter struct{ Mgr Manager }
+
+// GrantWindow implements profwindow.PluginGranter.
+func (g WindowGranter) GrantWindow(ctx context.Context, pluginID string, deadline time.Time) error {
+	return GrantProfilingWindow(ctx, g.Mgr, pluginID, deadline)
 }

@@ -378,3 +378,32 @@ func TestSnapshotNowObeysTheKillSwitch(t *testing.T) {
 		t.Fatalf("SnapshotNow = %v, want ErrFlightOff", err)
 	}
 }
+
+// OnStall hears each counted stall once, with its source and length, and none that was dropped.
+func TestOnStallHearsACountedStall(t *testing.T) {
+	type heard struct {
+		source string
+		length time.Duration
+	}
+	got := make(chan heard, 4)
+	h := newHarness(t, Options{OnStall: func(source string, length time.Duration) { got <- heard{source, length} }})
+	h.mon.SetLevel(privacy.LevelLocal)
+	loop := newMainLoop(t)
+	h.mon.WatchMainThread(loop.invoke)
+	time.Sleep(3 * Interval)
+	loop.invoke(func() { time.Sleep(400 * time.Millisecond) })
+	h.waitStalls(t, telemetrykeys.StallSourceMainThread, 1)
+	h.mon.Close()
+
+	select {
+	case s := <-got:
+		if s.source != telemetrykeys.StallSourceMainThread || s.length < Threshold {
+			t.Fatalf("OnStall heard %+v", s)
+		}
+	default:
+		t.Fatal("OnStall heard nothing")
+	}
+	if len(got) != 0 {
+		t.Fatalf("OnStall heard %d more", len(got))
+	}
+}

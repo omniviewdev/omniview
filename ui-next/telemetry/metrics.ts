@@ -1,7 +1,7 @@
 // In-page pre-aggregation. A histogram observation is a few array writes; one MetricPoint per series leaves the page per
 // flush, never one record per frame or per binding call.
 
-import type { Attrs, Clock, MetricPoint } from './types';
+import type { Attrs, Clock, Exemplar, MetricPoint } from './types';
 import { ATTR, METRICS, type MetricDef } from './registry';
 
 type Series = {
@@ -14,6 +14,7 @@ type Series = {
   max: number;
   bounds?: readonly number[];
   buckets?: number[];
+  exemplar?: Exemplar;
 };
 
 export type AggregatorOptions = {
@@ -90,7 +91,11 @@ export class MetricAggregator {
     this.#windowStart = this.#clock.now();
   }
 
-  histogram(name: string, value: number, attrs: Attrs): void {
+  /**
+   * Observes `value`. A series keeps one exemplar per window: the slowest observation that came with a trace context
+   * (callers pass one only for a trace the host keeps), so a slow bucket can be opened as its trace.
+   */
+  histogram(name: string, value: number, attrs: Attrs, exemplar?: { traceId: string; spanId: string }): void {
     if (!Number.isFinite(value)) {
       return;
     }
@@ -111,6 +116,9 @@ export class MetricAggregator {
     }
 
     s.buckets![bucketIndex(s.bounds!, value)]++;
+    if (exemplar && (!s.exemplar || value > s.exemplar.value)) {
+      s.exemplar = { traceId: exemplar.traceId, spanId: exemplar.spanId, value, atMs: this.#clock.now() };
+    }
   }
 
   count(name: string, inc: number, attrs: Attrs): void {
@@ -158,7 +166,7 @@ export class MetricAggregator {
 
         out.push(
           s.instrument === 'histogram'
-            ? { kind: 'metric', name: s.name, instrument: s.instrument, attrs: s.attrs, startMs: this.#windowStart, endMs: end, count: s.count, sum: s.sum, min: s.min, max: s.max, bounds: s.bounds, buckets: s.buckets!.slice() }
+            ? { kind: 'metric', name: s.name, instrument: s.instrument, attrs: s.attrs, startMs: this.#windowStart, endMs: end, count: s.count, sum: s.sum, min: s.min, max: s.max, bounds: s.bounds, buckets: s.buckets!.slice(), ...(s.exemplar && { exemplar: s.exemplar }) }
             : { kind: 'metric', name: s.name, instrument: s.instrument, attrs: s.attrs, startMs: this.#windowStart, endMs: end, count: s.count, sum: s.sum },
         );
       }
