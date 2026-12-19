@@ -43,7 +43,9 @@ function preferredSide(owner: Element, box: Where, viewportWidth: number): Side 
     return named;
   }
 
-  return owner.closest('[role="toolbar"][aria-orientation="vertical"]') === null ? undefined : box.left + box.width / 2 < viewportWidth / 2 ? 'right' : 'left';
+  // The bar the trigger stands in decides, by its own orientation: a horizontal bar nested in a vertical one is still a row, and its tips
+  // keep the default order rather than the outer column's side.
+  return owner.closest('[role="toolbar"]')?.getAttribute('aria-orientation') !== 'vertical' ? undefined : box.left + box.width / 2 < viewportWidth / 2 ? 'right' : 'left';
 }
 
 const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;

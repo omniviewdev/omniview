@@ -1220,6 +1220,20 @@ describe('TooltipHost', () => {
       expect(host().getAttribute('data-placement')).toBe('bottom');
     });
 
+    it('reads the orientation of the bar a trigger stands in: a horizontal bar nested in a vertical one keeps its tips below', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <div role="toolbar" aria-orientation="horizontal">
+            <button type="button" id="inner" {...tip('Find')}>f</button>
+          </div>
+        </div>,
+      );
+      const trigger = document.getElementById('inner')!;
+      layout(trigger, { left: 140, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('bottom');
+    });
+
     it('reads the side a group names, so a column that is not a toolbar can ask too', () => {
       mount(
         <nav data-ov-tip-side="right">
