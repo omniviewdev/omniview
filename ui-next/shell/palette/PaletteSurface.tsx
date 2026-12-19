@@ -416,7 +416,7 @@ export function PaletteSurface() {
             }}
           />
         ) : null}
-        <Foot state={state} platform={platform} />
+        <Foot state={state} />
         <LiveRegion />
       </div>
     </dialog>

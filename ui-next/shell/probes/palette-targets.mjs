@@ -33,7 +33,8 @@ export const PARTS = [
 export const SEARCH = [
   { name: 'search', mock: '#topbar-search', shell: '[data-shell-part="search"]' },
   { name: 'searchGlyph', mock: '#topbar-search svg', shell: '[data-shell-part="search"] svg' },
-  { name: 'searchHint', mock: '#topbar-search kbd', shell: '[data-shell-part="search"] kbd' },
+  // The mock's Search control carries a chord; the shell's draws none (owner ruling, status/KEYCAP.md): the mock side keeps its box, the shell side must stay empty.
+  { name: 'searchHint', mock: '#topbar-search kbd', shell: '[data-shell-part="search"] kbd', shellMustBeEmpty: true },
 ];
 
 /**
@@ -55,7 +56,6 @@ export const STYLES = [
   { name: 'foot', props: ['color', 'fontSize', 'lineHeight', 'borderTopColor', 'borderTopWidth', 'paddingLeft'] },
   { name: 'hint', index: 0, props: ['color', 'fontSize', 'columnGap'] },
   { name: 'search', props: ['color', 'backgroundColor', 'fontSize', 'borderTopLeftRadius', 'paddingLeft', 'columnGap'] },
-  { name: 'searchHint', props: ['color', 'fontSize'] },
 ];
 
 /** The scenes, in the order they are shown. The words are the scene's own business on each side; what a scene shows is described here. */

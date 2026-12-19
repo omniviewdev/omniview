@@ -6,7 +6,6 @@ import {
 import { setAppearance, useAppearance } from './appearance';
 import { PageLink } from './PageLink';
 import { isPagePath } from './router';
-import { isApple } from './search/useSearch';
 import { siteHref } from './site';
 import { ThemeSwatch } from './ThemeSwatch';
 import './header.css';
@@ -148,7 +147,7 @@ export function Header({ revision, version, links, onSearch, onWarmSearch, onOpe
         >
           <Icon name="search" />
           <span className="search-button-label">Search components, props, tokens…</span>
-          <KeyHint keys={isApple ? '⌘K' : 'Ctrl K'} spokenKeys={isApple ? 'Command K' : 'Control K'} />
+          <KeyHint keys="Mod+K" />
         </button>
         <AppearanceMenu />
         <a className="header-link header-storybook" href={links.storybook}>Storybook <span aria-hidden="true">↗</span></a>

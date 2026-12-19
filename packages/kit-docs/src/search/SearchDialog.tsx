@@ -323,8 +323,6 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
     }
   }
 
-  const meta = isApple ? '⌘' : 'Ctrl';
-  const alt = isApple ? '⌥' : 'Alt';
   let index = -1;
   return (
     <div
@@ -363,7 +361,7 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
           }}
           onKeyDown={onKeyDown}
         />
-        <KeyHint keys="esc" spokenKeys="Escape" />
+        <KeyHint keys="Escape" />
         <IconButton data-search-close="" icon="close" label="Close search" variant="ghost" onClick={onClose} />
       </div>
       <div className="search-scopes" role="group" aria-label="Scope">
@@ -425,12 +423,12 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
       <footer className="search-footer">
         {notice ? <span className="search-notice"><Icon name="check" /> {notice}</span> : (
           <>
-            <KeyHint keys="↑↓" spokenKeys="Up and Down" label="move" />
-            <KeyHint keys="⇥" spokenKeys="Tab" label="scope" />
-            <KeyHint keys="↵" spokenKeys="Enter" label="open" />
-            <KeyHint keys={`${meta}↵`} spokenKeys={`${isApple ? 'Command' : 'Control'} Enter`} label="new tab" />
-            <KeyHint keys={`${alt}↵`} spokenKeys={`${isApple ? 'Option' : 'Alt'} Enter`} label="copy" />
-            <KeyHint keys="esc" spokenKeys="Escape" label="close" />
+            <KeyHint keys="↑↓" label="move" />
+            <KeyHint keys="Tab" label="scope" />
+            <KeyHint keys="Enter" label="open" />
+            <KeyHint keys="Mod+Enter" label="new tab" />
+            <KeyHint keys="Alt+Enter" label="copy" />
+            <KeyHint keys="Escape" label="close" />
           </>
         )}
       </footer>

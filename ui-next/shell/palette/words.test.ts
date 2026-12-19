@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chip } from '../core/palette';
 import { inputLabel, noteText } from './words';
 
-// The words and the ids of the palette: what the input is called, what an empty list says. One place, so no component builds its own. A chord is written by `chordGlyphs` (`core/keymap/glyphs.test.ts`).
+// The words and the ids of the palette: what the input is called, what an empty list says. One place, so no component builds its own. A chord is written by the kit's `chordGlyphs` (`packages/kit/src/shared/keys.test.ts`).
 
 describe('what the input is called', () => {
   const chip = (kind: Chip['kind'], label: string): Chip => ({ kind, id: label, label, plugin: 'acme', noun: kind === 'plugin' ? 'plugin' : 'scope', icon: '' });
