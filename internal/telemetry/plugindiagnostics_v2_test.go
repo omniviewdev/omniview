@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"testing"
 	"time"
@@ -447,4 +448,34 @@ func TestPluginThatReportsNoReadinessHasNoHealthSeries(t *testing.T) {
 	}})
 	settle(t, "old")
 	require.NotContains(t, collect(t), PluginHealthMetric)
+}
+
+// Two halvings take 61 buckets at scale -4 to 16 buckets at scale -6, and the top edge from 2^992 to
+// 2^1024, which is +Inf. The collector refuses a whole collection with a non-finite bound, so the
+// point is dropped at validation and the other series of the plugin stay.
+func TestExponentialPointWhoseExplicitFormOverflowsIsDropped(t *testing.T) {
+	wide := &lifecyclepb.DiagPoint{Count: 61, Sum: 1, Exp: &lifecyclepb.DiagExpHistogram{Scale: -4, Offset: 0, Counts: make([]uint64, 61)}}
+	for i := range wide.GetExp().GetCounts() {
+		wide.GetExp().GetCounts()[i] = 1
+	}
+	fits := &lifecyclepb.DiagPoint{
+		Attrs: []*lifecyclepb.DiagAttr{{Key: lifecyclepb.DiagKey_DIAG_KEY_OPERATION, Value: "get"}},
+		Count: 3, Sum: 1, Exp: &lifecyclepb.DiagExpHistogram{Scale: -4, Offset: 0, Counts: []uint64{1, 1, 1}},
+	}
+	reply := &lifecyclepb.GetDiagnosticsResponse{
+		SchemaVersion: 2, PluginId: "kube", ProcessStartUnixNs: 1,
+		Metrics: []*lifecyclepb.DiagMetric{{
+			Name: "omniview.plugin.self.lat", Unit: "ms", Kind: lifecyclepb.DiagKind_DIAG_KIND_HISTOGRAM,
+			Points: []*lifecyclepb.DiagPoint{wide, fits},
+		}},
+	}
+	out, ok := validatePluginDiagnostics("kube", reply)
+	require.True(t, ok)
+	require.Len(t, out.metrics[0].GetPoints(), 1)
+	require.Equal(t, "get", out.metrics[0].GetPoints()[0].GetAttrs()[0].GetValue())
+	require.True(t, out.truncated)
+	bounds, _ := explicitBuckets(fits.GetExp())
+	for _, b := range bounds {
+		require.False(t, math.IsInf(b, 0))
+	}
 }

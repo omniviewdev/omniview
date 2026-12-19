@@ -83,6 +83,11 @@ func validExpHistogram(point *lifecyclepb.DiagPoint) bool {
 		}
 		total += count
 	}
+	// A schema 1 plugin's name makes this point explicit, and the conversion coarsens the scale,
+	// which raises the top edge: the bounds it makes must be finite, positive and increasing.
+	if !validBounds(explicitBuckets(exp)) {
+		return false
+	}
 	return total == point.GetCount()
 }
 
@@ -117,4 +122,13 @@ func halveBuckets(offset int32, counts []uint64) (int32, []uint64) {
 		merged[((offset+int32(i))>>1)-first] += count
 	}
 	return first, merged
+}
+
+func validBounds(bounds []float64, _ []uint64) bool {
+	for i, bound := range bounds {
+		if !finite(bound) || bound <= 0 || (i > 0 && bound <= bounds[i-1]) {
+			return false
+		}
+	}
+	return true
 }
