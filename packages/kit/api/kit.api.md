@@ -5179,6 +5179,7 @@ export function tip(text: string | undefined, options?: TipOptions): TipAttribut
 export type TipAttributes = {
     readonly 'data-ov-tip'?: string;
     readonly 'data-ov-tip-delay'?: '0';
+    readonly 'data-ov-tip-side'?: TipSide;
     readonly 'data-ov-tip-shortcut'?: string;
 };
 
@@ -5186,7 +5187,11 @@ export type TipAttributes = {
 export type TipOptions = {
     readonly delay?: 0;
     readonly shortcut?: string;
+    readonly side?: TipSide;
 };
+
+// @public
+export type TipSide = 'bottom' | 'top' | 'right' | 'left';
 
 // @public
 export function Toggle(input: ToggleProps): JSX.Element;

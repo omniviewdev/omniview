@@ -1,5 +1,5 @@
-import { place } from './placement';
-import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE } from './tip';
+import { place, type Side } from './placement';
+import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE, TIP_SIDE_ATTRIBUTE } from './tip';
 
 /**
  * The delegated tooltip: ONE set of listeners on the document and the window serves every trigger in the application, however many
@@ -31,6 +31,20 @@ export const DELAY_MS = 500;
 
 /** A pixel is the rounding of a layout, not a move (as `isCut` allows a pixel of text): a trigger this near its place has not moved. */
 const MOVED_PX = 1;
+
+/**
+ * The side the view wants for its tip: one named on the trigger, or on the nearest group that names one (a rail, a column of tools);
+ * else, for a toolbar that runs up and down, the horizontal side away from the window edge it stands against: the pointer travels that
+ * column, and a tip below or above it stands in the path. A named side the host cannot place on is no side. Everything else keeps the default order.
+ */
+function preferredSide(owner: Element, box: Where, viewportWidth: number): Side | undefined {
+  const named = owner.closest(`[${TIP_SIDE_ATTRIBUTE}]`)?.getAttribute(TIP_SIDE_ATTRIBUTE);
+  if (named === 'bottom' || named === 'top' || named === 'right' || named === 'left') {
+    return named;
+  }
+
+  return owner.closest('[role="toolbar"][aria-orientation="vertical"]') === null ? undefined : box.left + box.width / 2 < viewportWidth / 2 ? 'right' : 'left';
+}
 
 const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;
 const SENSITIVE = `[${SENSITIVE_ATTRIBUTE}]`;
@@ -249,12 +263,13 @@ export function attachTooltips(host: HTMLElement): () => void {
     observer?.disconnect();
   }
 
-  /** Below, above, right or left of the trigger; the host measures itself first, so the text is already in. */
-  function position(box: Where) {
+  /** Below, above, right or left of the trigger, on the side the view asks for when it has room; the host measures itself first, so the text is already in. */
+  function position(owner: Element, box: Where) {
     host.style.maxHeight = '';
     host.style.left = '0px';
     host.style.top = '0px';
-    const where = place(box, { width: host.offsetWidth, height: host.offsetHeight }, { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight });
+    const viewport = { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight };
+    const where = place(box, { width: host.offsetWidth, height: host.offsetHeight }, viewport, preferredSide(owner, box, viewport.width));
     host.style.left = `${where.left}px`;
     host.style.top = `${where.top}px`;
     host.setAttribute('data-placement', where.side);
@@ -305,7 +320,7 @@ export function attachTooltips(host: HTMLElement): () => void {
     }
 
     reached = box;
-    position(box);
+    position(owner, box);
     watch();
   }
 
