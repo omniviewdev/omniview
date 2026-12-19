@@ -133,6 +133,8 @@ type Manager interface {
 	PluginProfilingURL(ctx context.Context, pluginID string) (string, error)
 	GetPluginProcesses() []PluginProcessInfo
 	DiagnosticsTargets() []telemetry.PluginDiagnosticsTarget
+	// SensitiveLiterals gathers the literals running plugins have seen, for the report scrubber only; never a Wails method.
+	SensitiveLiterals(ctx context.Context) []string
 	// UITelemetry is a running plugin's validated telemetry.ui declaration, for the host's frontend ingest; never a Wails method.
 	UITelemetry(id string) *config.UITelemetrySpec
 

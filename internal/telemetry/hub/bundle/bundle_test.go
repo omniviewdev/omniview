@@ -569,3 +569,24 @@ func TestOpenSettingsFileReadsACopyAndLeavesTheOriginal(t *testing.T) {
 	_, _, err = OpenSettingsFile(filepath.Join(t.TempDir(), "missing.db"))
 	require.Error(t, err)
 }
+
+func TestLiteralSourceTextsNeverReachABundle(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	dir, _ := fixture(t, now)
+	opts := baseOptions(dir, now)
+	// The person hides nothing: only the literal source knows the two canaries.
+	opts.ExtraLiterals = nil
+	calls := 0
+	opts.LiteralSource = func(context.Context) []string {
+		calls++
+		return []string{ctxCanary, nsCanary}
+	}
+	b, err := Build(context.Background(), opts)
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
+	var buf bytes.Buffer
+	require.NoError(t, b.WriteZip(&buf))
+	entries := zipEntries(t, buf.Bytes())
+	requireNoCanary(t, entries, canaries()...)
+	require.NotEmpty(t, entries)
+}

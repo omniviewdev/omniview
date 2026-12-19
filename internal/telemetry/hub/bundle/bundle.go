@@ -178,6 +178,10 @@ type Options struct {
 	Since time.Duration
 	// ExtraLiterals are the texts the person asked to hide ("Hide more text").
 	ExtraLiterals []string
+	// LiteralSource supplies more texts to hide, such as the context names and server addresses
+	// running plugins have seen. They go to the scrubber like ExtraLiterals but the person never
+	// sees them. Build calls it once; nil adds none (the command line has no plugins).
+	LiteralSource func(ctx context.Context) []string
 	App           AppInfo
 	// Settings supplies the settings summary; without it the item says so and holds nothing.
 	Settings *SettingsSource
@@ -365,7 +369,7 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 	if opts.Identity != nil {
 		ident = *opts.Identity
 	}
-	c := &collector{opts: opts, now: opts.Now().UTC(), redact: newRedactor(ident, opts.ExtraLiterals), policy: policy, root: opts.StateDir}
+	c := &collector{opts: opts, now: opts.Now().UTC(), redact: newRedactor(ident, hiddenLiterals(ctx, opts)), policy: policy, root: opts.StateDir}
 
 	want := opts.Include
 	if want == nil {
@@ -475,3 +479,12 @@ func levelOf(s string) int {
 // severityKeep is the lowest OTLP severity an events and errors item keeps for records that are
 // not declared events.
 const severityKeep = log.SeverityError
+
+// hiddenLiterals joins the texts the person asked to hide with those of the literal source. The
+// result goes to the scrubber only.
+func hiddenLiterals(ctx context.Context, opts Options) []string {
+	if opts.LiteralSource == nil {
+		return opts.ExtraLiterals
+	}
+	return append(slices.Clone(opts.ExtraLiterals), opts.LiteralSource(ctx)...)
+}
