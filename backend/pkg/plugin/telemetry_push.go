@@ -10,6 +10,7 @@ import (
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
@@ -130,8 +131,8 @@ func (pm *pluginManager) sendTelemetryConfig(id string, client telemetryConfigCl
 		LogLevel:          lifecyclepb.TelemetryLogLevel_TELEMETRY_LOG_LEVEL_UNSPECIFIED,
 		Profiling:         nil,
 		PseudonymKey:      nil,
-		DiagMetricBudget:  0,
-		DiagSchemaVersion: 0,
+		DiagMetricBudget:  telemetry.PluginDiagnosticsMetricBudget,
+		DiagSchemaVersion: telemetry.PluginDiagnosticsSchema,
 	})
 	if err == nil {
 		return

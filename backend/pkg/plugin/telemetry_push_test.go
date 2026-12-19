@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/live"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 	sdklifecycle "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
@@ -163,4 +164,16 @@ func TestEveryHostLevelHasAWireLevel(t *testing.T) {
 	}
 	_, ok := telemetryLevelToProto("loud")
 	require.False(t, ok)
+}
+
+// The host grants the schema 2 budget it enforces, so a plugin serves what the host accepts.
+func TestHostGrantsTheDiagnosticsSchemaAndBudgetItEnforces(t *testing.T) {
+	pm := newTelemetryPushManager(t)
+	state := live.New(privacy.LevelAll)
+	client := newInProcessLifecycle(state)
+	pm.sendTelemetryConfig("k8s", client, 1, privacy.LevelAll)
+
+	cfg := state.Config()
+	require.EqualValues(t, telemetry.PluginDiagnosticsSchema, cfg.DiagSchemaVersion)
+	require.EqualValues(t, telemetry.PluginDiagnosticsMetricBudget, cfg.DiagMetricBudget)
 }

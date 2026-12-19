@@ -28,6 +28,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -58,16 +59,30 @@ func pluginProcessLogOutput(stdout io.Writer, logs *pluginlog.Manager, id string
 const (
 	pluginLogFormatEnv  = "OMNIVIEW_PLUGIN_LOG_FORMAT"
 	pluginLogFormatJSON = "json"
+
+	// The SDK reads these two for its build info, its profile tags and the diagnostics reply.
+	pluginVersionEnv = "OMNIVIEW_PLUGIN_VERSION"
+	hostVersionEnv   = "OMNIVIEW_HOST_VERSION"
 )
 
+// pluginVersionEntries are the environment entries that tell a plugin its own version (from its
+// installed manifest) and the host's. An empty plugin version sets none.
+func pluginVersionEntries(pluginVersion string) []string {
+	if pluginVersion == "" {
+		return []string{hostVersionEnv + "=" + version.Version}
+	}
+	return []string{pluginVersionEnv + "=" + pluginVersion, hostVersionEnv + "=" + version.Version}
+}
+
 // pluginLaunchEnv is the base environment of a plugin process, with host-set entries added. It
-// drops the OTLP credentials and exporter configuration and any log format of the host's
-// own environment, so that none reaches a plugin, and then sets the log format.
+// drops the OTLP credentials and exporter configuration, any log format and any plugin or host
+// version of the host's own environment, so that none reaches a plugin, and then sets the log format.
 func pluginLaunchEnv(base, hostSet []string) []string {
 	filtered := make([]string, 0, len(base)+len(hostSet)+1)
 	for _, entry := range base {
 		key, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(key, "OMNIVIEW_TELEMETRY_") || strings.HasPrefix(key, "OTEL_EXPORTER_OTLP_") || key == pluginLogFormatEnv {
+		if strings.HasPrefix(key, "OMNIVIEW_TELEMETRY_") || strings.HasPrefix(key, "OTEL_EXPORTER_OTLP_") ||
+			key == pluginLogFormatEnv || key == pluginVersionEnv || key == hostVersionEnv {
 			continue
 		}
 		filtered = append(filtered, entry)
@@ -638,7 +653,7 @@ func (pm *pluginManager) createBackend(
 	}
 	cmd.Env = perfemulate.WithPluginEnvironment(pm.pluginProfilingEnvironment(childEnv))
 
-	cmd.Env = pluginLaunchEnv(cmd.Env, pm.pluginCrashEnv(id))
+	cmd.Env = pluginLaunchEnv(cmd.Env, append(pm.pluginCrashEnv(id), pluginVersionEntries(metadata.Version)...))
 	if pm.telemetryConfigFn != nil {
 		cfg, configErr := pm.telemetryConfigFn(id)
 		if configErr != nil {

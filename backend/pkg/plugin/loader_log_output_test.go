@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
 	"github.com/omniviewdev/omniview/internal/devdiag"
+	"github.com/omniviewdev/omniview/internal/version"
 )
 
 // go-plugin writes the log of a plugin process (its stderr, a line at a time, and the
@@ -81,6 +82,24 @@ func TestPluginLaunchEnvSetsJSONLogFormatAndIgnoresTheHostValue(t *testing.T) {
 	}, []string{"OMNIVIEW_CRASH_DIR=/c"})
 
 	require.Equal(t, []string{"PATH=/bin", "OMNIVIEW_CRASH_DIR=/c", "OMNIVIEW_PLUGIN_LOG_FORMAT=json"}, env)
+}
+
+// The SDK reads these two names for its build info and profile tags. The host sets them for the
+// plugin and never passes on the value of its own environment.
+func TestPluginLaunchEnvCarriesPluginAndHostVersionAndIgnoresInheritedOnes(t *testing.T) {
+	env := pluginLaunchEnv([]string{
+		"PATH=/bin",
+		"OMNIVIEW_PLUGIN_VERSION=9.9.9",
+		"OMNIVIEW_HOST_VERSION=8.8.8",
+	}, pluginVersionEntries("1.2.3"))
+
+	require.Equal(t, []string{
+		"PATH=/bin",
+		"OMNIVIEW_PLUGIN_VERSION=1.2.3",
+		"OMNIVIEW_HOST_VERSION=" + version.Version,
+		"OMNIVIEW_PLUGIN_LOG_FORMAT=json",
+	}, env)
+	require.Equal(t, []string{"OMNIVIEW_HOST_VERSION=" + version.Version}, pluginVersionEntries(""), "no manifest version, none is set")
 }
 
 // The host's go-plugin logger writes JSON, so a plugin's warn line reaches the stream at warn

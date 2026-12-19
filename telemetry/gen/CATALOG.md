@@ -446,8 +446,10 @@ Metrics never carry install or session IDs.
 | `omniview.operation.calls` | counter | `{call}` | - | - | core | never |
 | `omniview.plugin.active` | updown_counter | `{plugin}` | - | - | core | never |
 | `omniview.plugin.crashes` | counter | `{crash}` | - | - | core | never |
+| `omniview.plugin.health` | gauge | `1` | - | `plugin`, `state` | core | never |
 | `omniview.plugin.health.probe.duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.plugin.health.probes` | counter | `{probe}` | - | - | core | never |
+| `omniview.plugin.health.reasons` | gauge | `{report}` | - | `plugin`, `reason` | core | never |
 | `omniview.plugin.install.duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.plugin.installs` | counter | `{install}` | - | - | core | never |
 | `omniview.plugin.load_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
@@ -621,6 +623,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `k8s.resource` | string | - | local | no (local only) | core | legacy, raw resource incl. CRDs; migrate to omniview.resource.kind_class |
 | `k8s.status_code` | string | - | technical | yes, at the consented level | core |  |
 | `kind` | string | - | local | no (local only) | core | legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class |
+| `kind_class` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyKindClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it |
 | `late_settle` | bool | - | technical | yes, at the consented level | core |  |
 | `latest` | string | - | technical | yes, at the consented level | core |  |
 | `leases` | string | - | technical | yes, at the consented level | core |  |
@@ -720,6 +723,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `provider_count` | int | - | technical | yes, at the consented level | core |  |
 | `queue` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a token the plugin chooses; local, so the relay never admits it |
 | `reason` | string | - | technical | yes, at the consented level | core |  |
+| `reason_class` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyReasonClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it |
 | `records` | int | - | technical | yes, at the consented level | core |  |
 | `remote_port` | int | - | technical | yes, at the consented level | core |  |
 | `replay.bytes` | string | - | technical | yes, at the consented level | core |  |
@@ -778,6 +782,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `transport` | string | - | technical | yes, at the consented level | core |  |
 | `trigger` | string | - | technical | yes, at the consented level | core |  |
 | `url.path` | string | - | local | no (local only) | core | legacy, registry URL path |
+| `verb_class` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyVerbClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it |
 | `version` | string | - | public | yes, at the consented level | core |  |
 | `version_pinned` | string | - | technical | yes, at the consented level | core |  |
 | `wait_ms` | int | - | technical | yes, at the consented level | core |  |
