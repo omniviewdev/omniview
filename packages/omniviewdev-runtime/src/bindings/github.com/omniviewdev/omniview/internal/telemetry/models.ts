@@ -103,6 +103,11 @@ export class LevelState {
      */
     "source": string;
 
+    /**
+     * PolicyWarning is set when the machine policy file is there but cannot be used; it explains why the policy does not apply.
+     */
+    "policyWarning": string;
+
     /** Creates a new LevelState instance. */
     constructor($$source: Partial<LevelState> = {}) {
         if (!("level" in $$source)) {
@@ -113,6 +118,9 @@ export class LevelState {
         }
         if (!("source" in $$source)) {
             this["source"] = "";
+        }
+        if (!("policyWarning" in $$source)) {
+            this["policyWarning"] = "";
         }
 
         Object.assign(this, $$source);

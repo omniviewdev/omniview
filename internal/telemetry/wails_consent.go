@@ -1,10 +1,8 @@
 package telemetry
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
@@ -66,28 +64,6 @@ func (c *consentStore) get(dir string) (*identity.Store, error) {
 	return s, nil
 }
 
-// consentPromptAllowedByPolicy reports whether the machine policy at path leaves the first-run sheet on. A missing, unreadable or
-// invalid file leaves it on.
-//
-// Hook: the machine policy change (PR #1375) gives the policy a ConsentPrompt field; when it lands, read the field from the loaded
-// policy and delete this function.
-func consentPromptAllowedByPolicy(path string) bool {
-	if path == "" {
-		return true
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return true
-	}
-	var f struct {
-		ConsentPrompt *bool `json:"consentPrompt"`
-	}
-	if json.Unmarshal(raw, &f) != nil || f.ConsentPrompt == nil {
-		return true
-	}
-	return *f.ConsentPrompt
-}
-
 // consentSheetState builds the page's view from the recorded answer and the effective level.
 func consentSheetState(c identity.Consent, level LevelState, promptAllowed bool) ConsentSheetState {
 	changed := ""
@@ -116,7 +92,7 @@ func (b *TelemetryBinding) ConsentSheet() (ConsentSheetState, error) {
 	if err != nil {
 		return ConsentSheetState{}, err
 	}
-	return consentSheetState(store.Consent(), b.svc.Config().Level(), consentPromptAllowedByPolicy(privacy.MachinePolicyPath())), nil
+	return consentSheetState(store.Consent(), b.svc.Config().Level(), b.svc.Policy().ConsentPrompt), nil
 }
 
 // AnswerConsent records the answer given on the consent sheet. The page has already saved level as the telemetry.level setting, so

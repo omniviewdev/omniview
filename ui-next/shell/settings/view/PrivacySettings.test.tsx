@@ -118,6 +118,19 @@ describe('the Privacy page', () => {
     expect(screen.getByRole('combobox', { name: 'What Omniview shares' })).not.toHaveAttribute('aria-disabled');
   });
 
+  it('warns when the policy file cannot be used, and leaves the choice to the person', async () => {
+    await openPrivacy({ level: 'local', locked: false, source: 'settings', policyWarning: 'Omniview could not use the policy file.' });
+    const warning = document.querySelector('[data-settings-part="policy-warning"]');
+    expect(warning).toHaveTextContent('Omniview could not use the policy file.');
+    expect(levelNote()).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'What Omniview shares' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('draws no policy warning when the policy file is fine', async () => {
+    await openPrivacy({ level: 'local', locked: false, source: 'settings' });
+    expect(document.querySelector('[data-settings-part="policy-warning"]')).toBeNull();
+  });
+
   it('says when an environment variable sets the level for this session', async () => {
     await openPrivacy({ level: 'off', locked: false, source: 'env' });
     expect(levelNote()).toHaveTextContent('An environment variable sets what Omniview shares to Off until Omniview restarts.');
@@ -349,6 +362,8 @@ describe('the level the host publishes', () => {
     expect(effectiveLevelOf({ level: 'all', locked: 'no', source: 'settings' })).toBeUndefined();
     expect(effectiveLevelOf({ level: '', locked: false, source: 'settings' })).toBeUndefined();
     expect(effectiveLevelOf({ level: 'all', locked: false, source: 'plugin' })).toBeUndefined();
+    expect(effectiveLevelOf({ level: 'off', locked: false, source: 'remote', policyWarning: '' })).toEqual({ level: 'off', locked: false, source: 'remote' });
+    expect(effectiveLevelOf({ level: 'all', locked: false, source: 'settings', policyWarning: 'x' })).toEqual({ level: 'all', locked: false, source: 'settings', policyWarning: 'x' });
     expect(effectiveLevelOf(null)).toBeUndefined();
     expect(effectiveLevelOf('all')).toBeUndefined();
   });

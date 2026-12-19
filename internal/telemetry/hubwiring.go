@@ -140,6 +140,8 @@ func hubLevelSource(source string) hub.LevelSource {
 		return hub.SourcePolicy
 	case LevelSourceEnv:
 		return hub.SourceEnv
+	case LevelSourceRemote:
+		return hub.SourceRemote
 	default:
 		return hub.SourceSettings
 	}

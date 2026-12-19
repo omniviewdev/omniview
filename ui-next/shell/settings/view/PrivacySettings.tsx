@@ -40,6 +40,10 @@ function levelNote(state: EffectiveLevel | undefined, form: FormStore): { readon
   }
 
   const label = levelLabel(form, state.level);
+  if (state.source === 'remote') {
+    return { title: 'Paused by Omniview', text: `Omniview limits what it shares to ${label} for now.` };
+  }
+
   if (state.source === 'env') {
     return { title: 'Set for this session', text: `An environment variable sets what Omniview shares to ${label} until Omniview restarts.` };
   }
@@ -207,6 +211,11 @@ export function PrivacySettings({ fields, form, session, level }: PrivacyProps) 
 
   return (
     <Stack gap={12}>
+      {state?.policyWarning === undefined ? null : (
+        <Notice tone="warning" title="Your organization's policy file is not used" data-settings-part="policy-warning">
+          {state.policyWarning}
+        </Notice>
+      )}
       {note === undefined ? null : (
         <Notice tone="info" title={note.title} data-settings-part="level-note">
           {note.text}

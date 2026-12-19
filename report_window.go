@@ -14,13 +14,14 @@ import (
 )
 
 // newReportService makes the binding of the Report a problem window (plan 05 section 2.8). It reads the same
-// state directory as `omniview diagnostics bundle`, and the live settings for the settings summary. A machine policy
-// `reportIssueUrl` is not read: the host has no policy loader yet.
+// state directory as `omniview diagnostics bundle`, and the live settings for the settings summary. issueURL is the machine
+// policy's `reportIssueUrl`: when set, every report goes to that tracker.
 //
 //nolint:exhaustruct // the options and dialog fields that are not set here keep their defaults
-func newReportService(stateRoot, channel string, core *settingsservice.Service, app *AppService, plugins plugin.Manager, slowness *capture.Service) *report.Service {
+func newReportService(stateRoot, channel, issueURL string, core *settingsservice.Service, app *AppService, plugins plugin.Manager, slowness *capture.Service) *report.Service {
 	return report.New(report.Config{
 		StateDir: stateRoot,
+		IssueURL: issueURL,
 		App:      bundle.AppInfo{Version: version.Version, Commit: version.GitCommit, Channel: channel},
 		Settings: &bundle.SettingsSource{
 			Categories: coresettings.Definitions(version.IsDevelopment()),

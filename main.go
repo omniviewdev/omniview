@@ -633,7 +633,7 @@ func main() {
 	if policyErr != nil {
 		fmt.Fprintf(os.Stderr, "warning: telemetry machine policy ignored: %v\n", policyErr)
 	}
-	telemetryCfg.LevelInputs = levelInputs
+	telemetryCfg = telemetryCfg.WithInputs(levelInputs)
 	diagnosticsSource := ""
 	if profile.Workspace != nil {
 		diagnosticsSource, err = profile.Workspace.RepositoryPath("omniview")
@@ -1087,7 +1087,7 @@ func main() {
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
 	// report service builds the bundle from it.
 	slowness := telemetrySvc.NewSlownessCapture(stalls, pluginManager.PluginProfilingURL)
-	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings, appService, pluginManager, slowness)
+	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc.Policy().ReportIssueURL, coreSettings, appService, pluginManager, slowness)
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode

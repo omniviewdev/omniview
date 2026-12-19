@@ -296,9 +296,12 @@ type tracker struct {
 	label   string
 }
 
-// target chooses the tracker: the plugin's own for a plugin report that has one, else the core
-// repository, with a plugin label for a plugin report.
+// target chooses the tracker: the machine policy's when it sets one; else the plugin's own for a plugin report that has
+// one; else the core repository, with a plugin label for a plugin report.
 func (s *Service) target(cat bundle.Category, plugin string) tracker {
+	if s.cfg.IssueURL != "" {
+		return policyTracker(s.cfg.IssueURL)
+	}
 	core := tracker{address: s.cfg.CoreRepo, display: displayTracker(s.cfg.CoreRepo), prefill: true, core: true, label: ""}
 	if cat != bundle.CategoryPlugin || plugin == "" {
 		return core
@@ -308,6 +311,17 @@ func (s *Service) target(cat bundle.Category, plugin string) tracker {
 	}
 	core.label = pluginLabel
 	return core
+}
+
+// policyTracker is the tracker the machine policy names. A GitHub address gets the prefilled form, as the core repository
+// does, from its repository base. Any other tracker is opened at the address as given, which is its new-issue page, because
+// the form of its query is not known.
+func policyTracker(address string) tracker {
+	if isGitHub(address) {
+		base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimRight(address, "/"), "/new"), "/issues")
+		return tracker{address: base, display: displayTracker(base), prefill: true, core: false, label: ""}
+	}
+	return tracker{address: address, display: displayTracker(address), prefill: false, core: false, label: ""}
 }
 
 func isGitHub(address string) bool {

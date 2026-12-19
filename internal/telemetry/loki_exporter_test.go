@@ -123,7 +123,7 @@ func TestClientIDOTLPLogs(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	exp, err := NewLogExporter(context.Background(), server.URL, "", "", "")
+	exp, err := NewLogExporter(context.Background(), server.URL, nil, "")
 	require.NoError(t, err)
 	defer func() { _ = exp.Shutdown(context.Background()) }()
 	capture := &lokiRecordCapture{}

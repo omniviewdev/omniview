@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -189,6 +190,10 @@ func (s *Service) Init(ctx context.Context) error {
 		return err
 	}
 	s.hubs.log.Store(s.zapLogger)
+	if p := s.cfg.LevelInputs.Policy; p != nil && len(p.UnknownKeys) > 0 {
+		// Once per launch: Init runs once, and the keys are the file's, not a user's text.
+		s.zapLogger.Debug("telemetry machine policy has keys this build ignores", zap.Strings("keys", p.UnknownKeys))
+	}
 
 	// Start profiling if enabled at boot.
 	if s.cfg.Exporting() && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
@@ -208,20 +213,20 @@ func (s *Service) Init(ctx context.Context) error {
 // them into the switchable exporters. Callers must hold s.mu.
 func (s *Service) swapInInitialExporters(ctx context.Context) error {
 	if s.cfg.Traces && s.cfg.OTLPEndpoint != "" {
-		exp, err := NewTraceExporter(ctx, s.cfg.OTLPEndpoint, s.cfg.AuthHeader, s.cfg.AuthValue)
+		exp, err := NewTraceExporter(ctx, s.cfg.OTLPEndpoint, s.cfg.endpointHeaders())
 		if err != nil {
 			return err
 		}
 		s.switchableTraceExp.Swap(exp)
 	}
-	if s.cfg.Metrics && s.cfg.OTLPEndpoint != "" {
-		exp, err := NewMetricExporter(ctx, s.cfg.OTLPEndpoint, s.cfg.AuthHeader, s.cfg.AuthValue)
+	if s.cfg.metricsOn() && s.cfg.OTLPEndpoint != "" {
+		exp, err := NewMetricExporter(ctx, s.cfg.OTLPEndpoint, s.cfg.endpointHeaders())
 		if err != nil {
 			return err
 		}
 		s.switchableMetricExp.Swap(exp)
 	}
-	if s.cfg.LogsShip {
+	if s.cfg.logsOn() {
 		exp, err := logExporterFor(ctx, s.cfg, true)
 		if err != nil {
 			return err
@@ -241,7 +246,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Off with no policy: nothing can raise it again.
-	s.cfg.UserLevel, s.cfg.LevelInputs = privacy.LevelOff, LevelInputs{Getenv: nil, Policy: nil}
+	s.cfg.UserLevel, s.cfg.LevelInputs = privacy.LevelOff, LevelInputs{Getenv: nil, Remote: "", Policy: nil, PolicyWarning: ""}
 
 	// Swap globals to noop before shutting down the concrete providers.
 	if s.tracerProvider != nil {
@@ -338,7 +343,7 @@ func (s *Service) SetDiagnostics(service *diagnostics.Service) { s.diagnostics =
 
 func (s *Service) updateDiagnosticsIdentity(cfg Config) {
 	if s.diagnostics != nil {
-		s.diagnostics.SetRemoteEnabled(cfg.Exporting() && cfg.Metrics && cfg.OTLPEndpoint != "")
+		s.diagnostics.SetRemoteEnabled(cfg.Exporting() && cfg.metricsOn() && cfg.OTLPEndpoint != "")
 		s.diagnostics.SetConfigID(DiagnosticsConfigID(cfg))
 	}
 }
@@ -405,6 +410,7 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 	configChanged := cfg.OTLPEndpoint != s.cfg.OTLPEndpoint ||
 		cfg.AuthHeader != s.cfg.AuthHeader ||
 		cfg.AuthValue != s.cfg.AuthValue ||
+		!maps.Equal(cfg.EndpointHeaders, s.cfg.EndpointHeaders) ||
 		!wasEnabled
 
 	// Stage 1: Allocate all new exporters/profiler into locals. If any
@@ -433,22 +439,22 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 		}
 	}
 
-	needMetricSwap := cfg.Metrics != s.cfg.Metrics || configChanged
+	needMetricSwap := cfg.metricsOn() != s.cfg.metricsOn() || configChanged
 	if needMetricSwap {
-		newMetricExp, err = metricExporterFor(ctx, cfg, cfg.Metrics && hasEndpoint)
+		newMetricExp, err = metricExporterFor(ctx, cfg, cfg.metricsOn() && hasEndpoint)
 		if err != nil {
 			return err
 		}
 	}
 
-	needLogSwap := cfg.LogsShip != s.cfg.LogsShip || configChanged ||
+	needLogSwap := cfg.logsOn() != s.cfg.logsOn() || configChanged ||
 		cfg.LogFormat != s.cfg.LogFormat || cfg.OTLPLogEndpoint != s.cfg.OTLPLogEndpoint ||
 		cfg.OTLPLogAuthHeader != s.cfg.OTLPLogAuthHeader || cfg.OTLPLogAuthValue != s.cfg.OTLPLogAuthValue ||
 		cfg.OTLPLogTenantID != s.cfg.OTLPLogTenantID ||
 		cfg.LokiEndpoint != s.cfg.LokiEndpoint || cfg.LokiTenantID != s.cfg.LokiTenantID ||
 		cfg.LokiAuthHeader != s.cfg.LokiAuthHeader || cfg.LokiAuthValue != s.cfg.LokiAuthValue
 	if needLogSwap {
-		newLogExp, err = logExporterFor(ctx, cfg, cfg.LogsShip)
+		newLogExp, err = logExporterFor(ctx, cfg, cfg.logsOn())
 		if err != nil {
 			return err
 		}
@@ -583,7 +589,7 @@ func (s *Service) logConfigChange(cfg Config, traces, metrics, logs bool) {
 		s.logExporterConfig("trace", modeOTLP, cfg.Traces && cfg.OTLPEndpoint != "", cfg.OTLPEndpoint)
 	}
 	if metrics {
-		s.logExporterConfig("metric", modeOTLP, cfg.Metrics && cfg.OTLPEndpoint != "", cfg.OTLPEndpoint)
+		s.logExporterConfig("metric", modeOTLP, cfg.metricsOn() && cfg.OTLPEndpoint != "", cfg.OTLPEndpoint)
 	}
 	if logs {
 		mode, endpoint := modeOTLP, cfg.OTLPLogEndpoint
@@ -593,7 +599,7 @@ func (s *Service) logConfigChange(cfg Config, traces, metrics, logs bool) {
 		if cfg.LogFormat == modeLoki {
 			mode, endpoint = modeLoki, cfg.LokiEndpoint
 		}
-		s.logExporterConfig("log", mode, cfg.LogsShip && endpoint != "", endpoint)
+		s.logExporterConfig("log", mode, cfg.logsOn() && endpoint != "", endpoint)
 	}
 }
 
@@ -652,7 +658,7 @@ func traceExporterFor(ctx context.Context, cfg Config, enabled bool) (sdktrace.S
 	if !enabled {
 		return noopSpanExporter{}, nil
 	}
-	exp, err := newTraceExporter(ctx, cfg.OTLPEndpoint, cfg.AuthHeader, cfg.AuthValue)
+	exp, err := newTraceExporter(ctx, cfg.OTLPEndpoint, cfg.endpointHeaders())
 	if err != nil {
 		return nil, err
 	}
@@ -664,7 +670,7 @@ func metricExporterFor(ctx context.Context, cfg Config, enabled bool) (sdkmetric
 	if !enabled {
 		return noopMetricExporter{}, nil
 	}
-	exp, err := newMetricExporter(ctx, cfg.OTLPEndpoint, cfg.AuthHeader, cfg.AuthValue)
+	exp, err := newMetricExporter(ctx, cfg.OTLPEndpoint, cfg.endpointHeaders())
 	if err != nil {
 		return nil, err
 	}
@@ -683,17 +689,24 @@ func logExporterFor(ctx context.Context, cfg Config, enabled bool) (sdklog.Expor
 		}
 		return NewLokiLogExporter(cfg.LokiEndpoint, cfg.LokiTenantID, cfg.LokiAuthHeader, cfg.LokiAuthValue)
 	case "", modeOTLP:
-		endpoint, header, value := cfg.OTLPLogEndpoint, cfg.OTLPLogAuthHeader, cfg.OTLPLogAuthValue
+		endpoint, headers := cfg.OTLPLogEndpoint, authHeaders(cfg.OTLPLogAuthHeader, cfg.OTLPLogAuthValue)
 		if endpoint == "" {
-			endpoint, header, value = cfg.OTLPEndpoint, cfg.AuthHeader, cfg.AuthValue
+			endpoint, headers = cfg.OTLPEndpoint, cfg.endpointHeaders()
 		}
 		if endpoint == "" {
 			return noopLogExporter{}, nil
 		}
-		return newLogExporter(ctx, endpoint, header, value, cfg.OTLPLogTenantID)
+		return newLogExporter(ctx, endpoint, headers, cfg.OTLPLogTenantID)
 	default:
 		return nil, fmt.Errorf("unsupported log format %q", cfg.LogFormat)
 	}
+}
+
+// Policy returns the machine policy, or the policy that restricts nothing when there is none.
+func (s *Service) Policy() Policy {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.LevelInputs.Policy.Get()
 }
 
 // Config returns the current telemetry configuration.

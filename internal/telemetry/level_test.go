@@ -18,13 +18,13 @@ func envOf(vars map[string]string) func(string) string {
 }
 
 func TestResolveLevelPrecedence(t *testing.T) {
-	capError := &LevelPolicy{Level: privacy.LevelError, Locked: false}
-	lockCrash := &LevelPolicy{Level: privacy.LevelCrash, Locked: true}
+	capError := &Policy{Level: privacy.LevelError, LockLevel: false}
+	lockCrash := &Policy{Level: privacy.LevelCrash, LockLevel: true}
 	for _, tc := range []struct {
 		name   string
 		user   privacy.Level
 		env    map[string]string
-		policy *LevelPolicy
+		policy *Policy
 		want   LevelState
 	}{
 		{"default is local", "", nil, nil, LevelState{Level: "local", Locked: false, Source: LevelSourceSettings}},
@@ -43,7 +43,7 @@ func TestResolveLevelPrecedence(t *testing.T) {
 		{"DO_NOT_TRACK", privacy.LevelAll, map[string]string{"DO_NOT_TRACK": "1"}, nil, LevelState{Level: "off", Locked: false, Source: LevelSourceEnv}},
 		{"DO_NOT_TRACK beats a lock and an env cap", privacy.LevelAll, map[string]string{"DO_NOT_TRACK": "1", envTelemetry: "all"}, lockCrash, LevelState{Level: "off", Locked: true, Source: LevelSourceEnv}},
 		{"DO_NOT_TRACK=0 is no request", privacy.LevelAll, map[string]string{"DO_NOT_TRACK": "0"}, nil, LevelState{Level: "all", Locked: false, Source: LevelSourceSettings}},
-		{"policy without a level", privacy.LevelAll, nil, &LevelPolicy{Level: "", Locked: true}, LevelState{Level: "all", Locked: false, Source: LevelSourceSettings}},
+		{"policy without a level", privacy.LevelAll, nil, &Policy{Level: "", LockLevel: true}, LevelState{Level: "all", Locked: false, Source: LevelSourceSettings}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ResolveLevel(tc.user, LevelInputs{Getenv: envOf(tc.env), Policy: tc.policy})
@@ -63,29 +63,6 @@ func writePolicy(t *testing.T, body string) string {
 	path := filepath.Join(t.TempDir(), "policy.json")
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 	return path
-}
-
-func TestLoadLevelPolicy(t *testing.T) {
-	policy, err := LoadLevelPolicy(filepath.Join(t.TempDir(), "missing.json"))
-	require.NoError(t, err)
-	assert.Nil(t, policy, "no file is no policy")
-
-	policy, err = LoadLevelPolicy(writePolicy(t, `{"version":1,"telemetryLevel":"error","lockLevel":true,"endpoint":"https://otel.example"}`))
-	require.NoError(t, err)
-	assert.Equal(t, &LevelPolicy{Level: privacy.LevelError, Locked: true}, policy)
-
-	policy, err = LoadLevelPolicy(writePolicy(t, `{"telemetryLevel":"crash"}`))
-	require.NoError(t, err)
-	assert.Equal(t, &LevelPolicy{Level: privacy.LevelCrash, Locked: false}, policy)
-
-	policy, err = LoadLevelPolicy(writePolicy(t, `{"lockLevel":true}`))
-	require.NoError(t, err)
-	assert.Equal(t, &LevelPolicy{Level: "", Locked: false}, policy, "a lock needs a level to fix")
-
-	_, err = LoadLevelPolicy(writePolicy(t, `{"telemetryLevel":"everything"}`))
-	require.Error(t, err)
-	_, err = LoadLevelPolicy(writePolicy(t, `{"telemetryLevel":`))
-	require.Error(t, err)
 }
 
 func TestLevelSettingSetsTheUserLevel(t *testing.T) {
@@ -115,8 +92,8 @@ func TestLevelSettingSetsTheUserLevel(t *testing.T) {
 
 func TestExportingNeedsTheUsersChoiceAndTheEffectiveLevel(t *testing.T) {
 	doNotTrack := LevelInputs{Getenv: envOf(map[string]string{"DO_NOT_TRACK": "1"}), Policy: nil}
-	capped := LevelInputs{Getenv: nil, Policy: &LevelPolicy{Level: privacy.LevelError, Locked: false}}
-	lockedAll := LevelInputs{Getenv: nil, Policy: &LevelPolicy{Level: privacy.LevelAll, Locked: true}}
+	capped := LevelInputs{Getenv: nil, Policy: &Policy{Level: privacy.LevelError, LockLevel: false}}
+	lockedAll := LevelInputs{Getenv: nil, Policy: &Policy{Level: privacy.LevelAll, LockLevel: true}}
 
 	assert.False(t, Config{UserLevel: privacy.LevelAll, LevelInputs: doNotTrack}.Exporting(), "DO_NOT_TRACK stops the exporters")
 	assert.False(t, Config{UserLevel: privacy.LevelAll, LevelInputs: capped}.Exporting(), "a policy below all stops them")
@@ -190,7 +167,7 @@ func TestLevelEventOnStartAndOnChange(t *testing.T) {
 }
 
 func TestLevelEventCarriesTheLock(t *testing.T) {
-	inputs := LevelInputs{Getenv: nil, Policy: &LevelPolicy{Level: privacy.LevelCrash, Locked: true}}
+	inputs := LevelInputs{Getenv: nil, Policy: &Policy{Level: privacy.LevelCrash, LockLevel: true}}
 	svc := New(Config{UserLevel: privacy.LevelAll, LevelInputs: inputs}, "test", "abc", "2026-01-01", true, t.TempDir())
 	events := &levelEvents{}
 	svc.PublishLevel(events.publish)
@@ -223,4 +200,31 @@ func TestOnLevelHearsTheLevelNowAndOnEachChange(t *testing.T) {
 	_, states := events.received()
 	require.Equal(t, []string{"local", "all"}, []string{states[0].Level, states[1].Level})
 	require.Equal(t, []string{"local", "all", "local", "all"}, levels)
+}
+
+func TestResolveLevelRemoteOnlyLowers(t *testing.T) {
+	lockAll := &Policy{Level: privacy.LevelAll, LockLevel: true}
+	for _, tc := range []struct {
+		name   string
+		user   privacy.Level
+		remote privacy.Level
+		policy *Policy
+		want   LevelState
+	}{
+		{"lowers", privacy.LevelAll, privacy.LevelCrash, nil, LevelState{Level: "crash", Source: LevelSourceRemote}},
+		{"lowers a lock", privacy.LevelLocal, privacy.LevelOff, lockAll, LevelState{Level: "off", Locked: true, Source: LevelSourceRemote}},
+		{"cannot raise", privacy.LevelCrash, privacy.LevelAll, nil, LevelState{Level: "crash", Source: LevelSourceSettings}},
+		{"cannot raise a policy cap", privacy.LevelAll, privacy.LevelAll, &Policy{Level: privacy.LevelError}, LevelState{Level: "error", Source: LevelSourcePolicy}},
+		{"unknown directive is ignored", privacy.LevelAll, "paused", nil, LevelState{Level: "all", Source: LevelSourceSettings}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, ResolveLevel(tc.user, LevelInputs{Remote: tc.remote, Policy: tc.policy}))
+		})
+	}
+}
+
+func TestResolveLevelCarriesThePolicyWarning(t *testing.T) {
+	got := ResolveLevel(privacy.LevelAll, LevelInputs{PolicyWarning: PolicyWarningText})
+	assert.Equal(t, LevelState{Level: "all", Source: LevelSourceSettings, PolicyWarning: PolicyWarningText}, got,
+		"a refused policy file lowers nothing and says so")
 }
