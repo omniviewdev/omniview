@@ -95,8 +95,12 @@ export function activateSession(state: PanelState, id: SessionId): Step<PanelRes
 
 /**
  * Shows a session: the panel opens, its tool comes on screen and the session is its tool's, in one change, with its body mounted. What a press of the command that opened a session does when that session is
- * already there (the mock's `openLogsFor`, shell-panel.js:2565: `setActive` and `Shell.panel.show('logs', { focus: false })`): it is shown as a session the user starts is (S116), moves no focus (the model has
- * none: the caller decides), and starts nothing. A session that is hidden, or not there, is refused, as `activateSession` refuses it.
+ * already there (the mock's `openLogsFor`, shell-panel.js:2565: `setActive` then `Shell.panel.show('logs', { focus: false })`): it is shown as a session the user starts is (S116) and starts nothing.
+ *
+ * That `focus: false` is not "no keyboard for the session": in the mock it only says the panel's own stop does not take the keys, because the session asks for them itself, and gets them when its body is
+ * drawn — `focusWanted` set on the open, the log table focused when the view renders (shell-panel.js:2590 with 1791). `openLogsFor` shows the tab without setting that request, so the mock leaves the keys
+ * where they are on this path; the host asks, and the log view takes them (`ui-next/shell/panel/logs/LogStreams.ts` `open` → `askBodyFocus`), because a press that shows a log is a press that wants to read (S116a).
+ * The model itself moves no focus, as it never does: it has none, the caller decides. A session that is hidden, or not there, is refused, as `activateSession` refuses it.
  */
 export function revealSession(state: PanelState, id: SessionId): Step<PanelResult> {
   const session = own(state.sessions, id);
