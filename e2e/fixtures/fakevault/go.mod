@@ -3,7 +3,7 @@ module github.com/omniviewdev/fakevault
 go 1.27.0
 
 require (
-	github.com/omniviewdev/plugin-sdk v0.51.0
+	github.com/omniviewdev/plugin-sdk v0.52.0
 	google.golang.org/grpc v1.85.0
 )
 
@@ -15,7 +15,6 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/grafana/otel-profiling-go v0.7.0 // indirect
 	github.com/grafana/pyroscope-go v1.4.3 // indirect
 	github.com/grafana/pyroscope-go/godeltaprof v0.1.12 // indirect
 	github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.4 // indirect

@@ -1073,7 +1073,7 @@ func main() {
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
-	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings, appService)
+	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings, appService, pluginManager)
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode

@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -49,4 +50,47 @@ func TestDiagnosticsTargetsOnlyRunningBackendsAndPullThroughLifecycle(t *testing
 	require.EqualValues(t, 1, rpc.max)
 	_, err = targets["builtin"](context.Background())
 	require.Equal(t, codes.Unimplemented, status.Code(err))
+}
+
+type literalsRPCClient struct {
+	lifecyclepb.PluginLifecycleClient
+	values []string
+	err    error
+	block  bool
+}
+
+func (c *literalsRPCClient) GetSensitiveLiterals(ctx context.Context, _ *lifecyclepb.GetSensitiveLiteralsRequest, _ ...grpc.CallOption) (*lifecyclepb.GetSensitiveLiteralsResponse, error) {
+	if c.block {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if c.err != nil {
+		return nil, c.err
+	}
+	resp := &lifecyclepb.GetSensitiveLiteralsResponse{}
+	for _, v := range c.values {
+		resp.Literals = append(resp.Literals, &lifecyclepb.SensitiveLiteral{Kind: lifecyclepb.SensitiveLiteralKind_SENSITIVE_LITERAL_KIND_SERVER, Value: v})
+	}
+	return resp, nil
+}
+
+func literalsRecord(id string, rpc lifecyclepb.PluginLifecycleClient, phase lifecycle.PluginPhase) *plugintypes.PluginRecord {
+	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"lifecycle": lc.NewClient(rpc)}})
+	return &plugintypes.PluginRecord{ID: id, Phase: phase, Backend: backend}
+}
+
+func TestSensitiveLiteralsMergesDedupsAndToleratesFailures(t *testing.T) {
+	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
+		"a":       literalsRecord("a", &literalsRPCClient{values: []string{"prod-ctx", "10.0.0.7", ""}}, lifecycle.PhaseRunning),
+		"b":       literalsRecord("b", &literalsRPCClient{values: []string{"10.0.0.7", "team-ns"}}, lifecycle.PhaseRunning),
+		"old":     literalsRecord("old", &literalsRPCClient{err: status.Error(codes.Unimplemented, "no")}, lifecycle.PhaseRunning),
+		"broken":  literalsRecord("broken", &literalsRPCClient{err: status.Error(codes.Internal, "boom")}, lifecycle.PhaseRunning),
+		"slow":    literalsRecord("slow", &literalsRPCClient{block: true}, lifecycle.PhaseRunning),
+		"loading": literalsRecord("loading", &literalsRPCClient{values: []string{"not-asked"}}, lifecycle.PhaseStarting),
+		"none":    {ID: "none", Phase: lifecycle.PhaseRunning},
+	}}
+	start := time.Now()
+	got := pm.SensitiveLiterals(context.Background())
+	require.Equal(t, []string{"10.0.0.7", "prod-ctx", "team-ns"}, got)
+	require.Less(t, time.Since(start), 3*time.Second)
 }

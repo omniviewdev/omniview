@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
@@ -16,7 +17,7 @@ import (
 // `reportIssueUrl` is not read: the host has no policy loader yet.
 //
 //nolint:exhaustruct // the options and dialog fields that are not set here keep their defaults
-func newReportService(stateRoot, channel string, core *settingsservice.Service, app *AppService) *report.Service {
+func newReportService(stateRoot, channel string, core *settingsservice.Service, app *AppService, plugins plugin.Manager) *report.Service {
 	return report.New(report.Config{
 		StateDir: stateRoot,
 		App:      bundle.AppInfo{Version: version.Version, Commit: version.GitCommit, Channel: channel},
@@ -26,6 +27,8 @@ func newReportService(stateRoot, channel string, core *settingsservice.Service, 
 		},
 		// The host's own crash session is never reported by the window that reports the earlier ones.
 		CurrentCrashSession: telemetryidentity.SessionID(),
+		// Context names, server addresses and namespaces the plugins have seen are hidden too; the window never shows them.
+		LiteralSource: plugins.SensitiveLiterals,
 		SaveDialog: func(name string) (string, error) {
 			return app.SaveFileDialog(FileDialogOptions{
 				Title:                "Save the diagnostics bundle",
