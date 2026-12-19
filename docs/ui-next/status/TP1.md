@@ -21,7 +21,8 @@ Design 12 (the tooltip host) names one static order: "Below, then above, then ri
 
 ## Log
 
-- 2026-12-19: red tests committed (`241c5f25f`): placement preferred side, `tip` side option, host tests for derivation, inheritance, mirror-first fallback, invalid names. Fix committed (`d8f4ac5ef`). Kit verify green (generate:check, tsc, stylelint, 140+ tests, build, API report; `TipSide` exported to close the forgotten-export warning).
+- 2026-12-19: red tests committed (`241c5f25f`): placement preferred side, `tip` side option, host tests for derivation, inheritance, mirror-first fallback, invalid names. Fix committed (`d8f4ac5ef`). Kit verify green (generate:check, tsc, stylelint, 140+ tests, build, API report; `TipSide` exported to close the forgotten-export warning). PR #1385 opened; all rule-17 local checks green (see Exit test).
+- 2026-12-19: CodeRabbit reviewed: 1 comment (minor, functional correctness) — a horizontal toolbar nested in a vertical one took the outer column's side. Fixed: `preferredSide` resolves the nearest `[role="toolbar"]` and reads its own `aria-orientation`; regression test added (suite 114/114 green). Comment answered, thread resolved. Next: CI answers; lead merges.
 
 ## Dev tools
 
