@@ -1,11 +1,11 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { PanelStore, Session, ToolInput } from '../core/panel';
 import type { ShellRegistration } from '../registration';
 import { StaticShell } from '../testing';
-import { askBodyFocus, keyboardOfBody, pendingBodyFocus, takeBodyFocus } from './bodyFocus';
+import { askBodyFocus, bodyFocusGeneration, keyboardOfBody, pendingBodyFocus, subscribeBodyFocus, takeBodyFocus } from './bodyFocus';
 import { hidePanel, showPanel } from './focus';
 import { staticPanel, type StaticPanelOptions, type StaticSession } from './testing';
 
@@ -19,6 +19,9 @@ const LOGS: ToolInput = { id: 'logs', label: 'Logs', icon: 'file-text', order: 2
 
 /** The session whose body marks its own keyboard: the panel takes what a body marks, and its first control when it marks nothing. */
 const MARKED = 'zsh';
+
+/** The session whose body serves its own keyboard, as the emulator does: the panel will not reach into it, so only the body itself takes the keys. */
+const SELF = 'own-shell';
 
 const originalHeight = window.innerHeight;
 
@@ -43,15 +46,24 @@ type FixtureProps = {
  */
 function FixtureBody({ store, session, visible }: FixtureProps) {
   const root = useRef<HTMLDivElement>(null);
+  // A body that took its keys through its own API (the emulator) has nothing else to wake it when a press asks for them after it is drawn, so it watches the panel's asks: `TerminalBody` does this through `sessions.subscribeKeyboard`.
+  const subscribe = useMemo(() => (onChange: () => void) => subscribeBodyFocus(store, onChange), [store]);
+  const asked = useSyncExternalStore(subscribe, () => bodyFocusGeneration(store));
   useEffect(() => {
     const element = root.current;
     if (visible && element !== null && takeBodyFocus(store, session.id)) {
       keyboardOfBody(element)?.focus();
     }
-  }, [store, session.id, visible]);
+  }, [store, session.id, visible, asked]);
 
   return (
-    <div ref={root} data-fixture="body" data-session={session.title} data-visible={visible ? 'true' : 'false'}>
+    <div
+      ref={root}
+      data-fixture="body"
+      data-session={session.title}
+      data-visible={visible ? 'true' : 'false'}
+      {...(session.title === SELF ? { 'data-shell-keyboard': 'own' } : {})}
+    >
       <button type="button" {...(session.title === MARKED ? { 'data-shell-focus': '' } : {})}>{`Work in ${session.title}`}</button>
       <button type="button">{`Elsewhere in ${session.title}`}</button>
     </div>
@@ -92,6 +104,66 @@ const idOf = (store: PanelStore, title: string): string => {
 };
 
 describe('the keyboard when a body comes on screen', () => {
+  it('goes into a body that is drawn already when a press asks for its keys again', async () => {
+    const { store, user } = mount({ open: true, sessions: [{ tool: 'terminal', title: SELF, state: 'running' }, zsh()] });
+    const ownId = idOf(store, SELF);
+
+    // The panel will not reach into a body that serves its own keyboard: an ask is served by the body, and a body that is drawn already is woken by the ask alone.
+    act(() => {
+      askBodyFocus(store, ownId);
+    });
+
+    await waitFor(() => {
+      expect(work(SELF)).toHaveFocus();
+    });
+
+    // The keyboard goes to a control of the page that is not being typed in, and a press asks for this body again: the model changes nothing about it, and nothing else is waiting — the ask alone must wake it.
+    await user.click(inPage());
+    expect(work(SELF)).not.toHaveFocus();
+    act(() => {
+      askBodyFocus(store, ownId);
+    });
+
+    await waitFor(() => {
+      expect(work(SELF)).toHaveFocus();
+    });
+
+    expect(pendingBodyFocus(store, ownId)).toBe(false);
+  });
+
+  it('is retired by the choice made after it: a body that was not drawn when it was asked for cannot take the keys back later', async () => {
+    const { store, user } = mount({ sessions: three() });
+    const workerId = idOf(store, 'worker/app');
+    await user.click(inPage());
+
+    // The logs session is asked for while the panel is closed: its body is not drawn, so the ask waits.
+    act(() => {
+      askBodyFocus(store, workerId);
+    });
+
+    // The panel opens on its own tool, and that body takes the keys: the ask that is still waiting for the logs body is retired, because the newest press wins.
+    act(() => {
+      showPanel(store);
+    });
+
+    await waitFor(() => {
+      expect(work(MARKED)).toHaveFocus();
+    });
+
+    // The logs body comes on screen by the model, with no press behind it: it serves nothing, and the terminal keeps the keyboard.
+    act(() => {
+      store.revealSession(workerId);
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(takeBodyFocus(store, workerId)).toBe(false);
+    expect(work(MARKED)).toHaveFocus();
+    expect(pendingBodyFocus(store, workerId)).toBe(false);
+  });
+
   it('goes into the body of the session on screen when the panel opens, and not onto the tool tab', async () => {
     const { store, user } = mount({ sessions: three() });
     await user.click(inPage());

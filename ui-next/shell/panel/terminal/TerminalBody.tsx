@@ -379,6 +379,8 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
   // The user started this session and wants to type in it (S116a), or pressed Take it back in the lane and wants to type in the terminal the registry made a screen for: once its screen is there and its process is, the
   // keyboard goes in, unless the person went somewhere else meanwhile. Both requests are spent when the keyboard is due, wherever it goes.
   const running = status.state === 'running';
+  // A press can ask for the keyboard of a terminal that is already on screen and running (the same command pressed twice, its tab chosen again): nothing else changes for this body then, so it watches the panel's asks and wakes on one.
+  const keyboardAsked = useSyncExternalStore(sessions.subscribeKeyboard, sessions.keyboardAsks);
   useEffect(() => {
     if (!visible || !view.ready || !running) {
       return;
@@ -389,7 +391,7 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
     if (started || (pressed && focusIsFree())) {
       screen.focus();
     }
-  }, [screen, sessions, session.id, visible, view.ready, running, takeKeyboard]);
+  }, [screen, sessions, session.id, visible, view.ready, running, takeKeyboard, keyboardAsked]);
   // A request to show a command (the finished-command notice's Show): once this body is on screen and its screen is there, the view moves to the command, and the keyboard goes in the terminal, which the person asked for by pressing Show,
   // wherever it was. The registry keeps the request until it is taken; a command the screen no longer holds is said, and the request is spent all the same.
   const jump = useSyncExternalStore(sessions.subscribeJumps, () => sessions.pendingJump(session.id));

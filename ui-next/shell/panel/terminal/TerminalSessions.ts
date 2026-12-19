@@ -1,5 +1,5 @@
 import { HOST, type PanelStore, type Session, type SessionId } from '../../core/panel';
-import { askBodyFocus, dropBodyFocus, takeBodyFocus } from '../bodyFocus';
+import { askBodyFocus, bodyFocusGeneration, dropBodyFocus, subscribeBodyFocus, takeBodyFocus } from '../bodyFocus';
 import { subjectOfResource } from '../resourceSubject';
 import { offersTakeBack, type TerminalFeedHandle, type TerminalFeedSnapshot, type TerminalFinished, type TerminalRestart, type TerminalTarget } from './feed';
 import { sessionStateOf } from './state';
@@ -138,6 +138,13 @@ export type TerminalSessions = {
    * True once: the ask is spent here, on the panel's one rule for an ask (`../bodyFocus.ts`), which is what keeps a body that is only drawn again from stealing the keys.
    */
   readonly takeFocus: (session: SessionId) => boolean;
+  /**
+   * Watches the panel's keyboard asks, so a body that is already drawn, ready and running — and so has no effect left that a later press would wake — takes an ask that arrives after it: a second press
+   * on a command whose terminal is already the one on screen, or a tab chosen while the panel stayed open (an external store with `keyboardAsks`).
+   */
+  readonly subscribeKeyboard: (listener: () => void) => () => void;
+  /** How often the panel's asks changed, whether taken, dropped or newly made: the count a body watches with `subscribeKeyboard`, which changes on every one of them. */
+  readonly keyboardAsks: () => number;
   /**
    * Whether the terminal of this session was lost by this page and may be taken back now: the host's own terminal, whose feed is over for this page with a `detached` that says the tab that took it has gone (`free`: nobody
    * holds it), with no end known for the terminal itself (an ended terminal has nothing to take back), in a window that can attach a terminal again (`TerminalSessionsOptions.reattach`). The status of the feed decides it, so it
@@ -834,6 +841,10 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
     },
 
     takeFocus: (session) => takeBodyFocus(store, session),
+
+    subscribeKeyboard: (listener) => subscribeBodyFocus(store, listener),
+
+    keyboardAsks: () => bodyFocusGeneration(store),
 
     requestJump: (session, command, generation = 0) => {
       if (!entries.has(session)) {
