@@ -953,10 +953,8 @@ const (
 	SpanAppStall                                                     = "app.stall"
 	SpanAppStartup                                                   = "app.startup"
 	SpanAppStartupPhase                                              = "app.startup.phase"
-	SpanAppUncleanExit                                               = "app.unclean_exit"
 	SpanBindingCall                                                  = "binding.call"
 	SpanBindingHandle                                                = "binding.handle"
-	SpanCrashCollected                                               = "crash.collected"
 	SpanExecAttachSession                                            = "exec.attach_session"
 	SpanExecAttachTerminal                                           = "exec.attach_terminal"
 	SpanExecChannelTerminalBusy                                      = "exec.channel_terminal_busy"
@@ -1349,8 +1347,6 @@ const (
 	SpanViewdataRefresh                                              = "viewdata.refresh"
 	SpanViewdataSync                                                 = "viewdata.sync"
 	SpanViewdataVisible                                              = "viewdata.visible"
-	SpanWebviewProcessTerminated                                     = "webview.process_terminated"
-	SpanWebviewUnresponsive                                          = "webview.unresponsive"
 	SpanWindowRestoreSession                                         = "window.restore_session"
 	SpanWindowSaveState                                              = "window.save_state"
 )
@@ -1360,10 +1356,8 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanAppStall:                                                     {AttrStallSource, AttrStallDurationClass, AttrFlightSnapshotRef},
 	SpanAppStartup:                                                   {AttrStartupKind},
 	SpanAppStartupPhase:                                              {AttrStartupKind, AttrStartupPhase},
-	SpanAppUncleanExit:                                               {AttrCrashKind, AttrExitClass, AttrCrashFingerprint},
 	SpanBindingCall:                                                  {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType, AttrSamplingReason, AttrTracePropagation},
 	SpanBindingHandle:                                                {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType},
-	SpanCrashCollected:                                               {AttrCrashKind, AttrExitClass, AttrCrashFingerprint},
 	SpanExecAttachSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanExecAttachTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrSessionID},
 	SpanExecChannelTerminalBusy:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
@@ -1756,8 +1750,6 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanViewdataRefresh:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanViewdataSync:                                                 {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanViewdataVisible:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
-	SpanWebviewProcessTerminated:                                     {AttrWebviewEngine, AttrWebviewTerminationReason, AttrWebviewProcessKind},
-	SpanWebviewUnresponsive:                                          {AttrWebviewEngine},
 	SpanWindowRestoreSession:                                         {AttrErrorType, AttrErrorClassSnake, AttrFailed, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrRestored, AttrWindowCount},
 	SpanWindowSaveState:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrWindowCount},
 }
@@ -1982,6 +1974,8 @@ const (
 	EventActionReadinessViolation         = "action.readiness_violation"
 	EventActionReady                      = "action.ready"
 	EventActionRejected                   = "action.rejected"
+	EventAppUncleanExit                   = "app.unclean_exit"
+	EventCrashCollected                   = "crash.collected"
 	EventCreateClient                     = "create_client"
 	EventDestroyClient                    = "destroy_client"
 	EventJoinedInflightStart              = "joined_inflight_start"
@@ -1993,6 +1987,7 @@ const (
 	EventPage                             = "page"
 	EventPanicRecovered                   = "panic_recovered"
 	EventPhase                            = "phase"
+	EventPluginCrashCollected             = "plugin.crash.collected"
 	EventPluginOpsLockAcquired            = "plugin.ops_lock.acquired"
 	EventRecoverySuperseded               = "recovery.superseded"
 	EventRefreshFailed                    = "refresh_failed"
@@ -2011,6 +2006,8 @@ const (
 	EventSourceBeginTimeout               = "source.begin_timeout"
 	EventSourceResetRequired              = "source.reset_required"
 	EventUIError                          = "ui.error"
+	EventWebviewProcessTerminated         = "webview.process_terminated"
+	EventWebviewUnresponsive              = "webview.unresponsive"
 )
 
 // UploadableKeys are the keys that may leave the machine (class != local).

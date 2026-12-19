@@ -14,10 +14,9 @@ import (
 	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 )
 
@@ -30,8 +29,6 @@ const (
 
 	// pluginsDir holds the sessions of the plugins, one directory per plugin, inside the host's crash directory.
 	pluginsDir = "plugins"
-
-	tracerName = "github.com/omniviewdev/omniview/internal/telemetry/crashcapture"
 )
 
 // ErrNoCapture says crash capture could not start.
@@ -84,31 +81,24 @@ func Collect(dir, currentSession string) ([]*crash.Report, error) {
 
 func inApp(function string) bool { return strings.HasPrefix(function, modulePrefix) }
 
-// Emit records, at collection time, each report as a crash.collected span, and an unclean exit also as app.unclean_exit, on tp. Both carry
-// the kind, the exit class and the fingerprint, and nothing else of the report. A crash is an error span, which the hub's
-// sampling always keeps: a plain span would be rate-limited, and a launch that finds several crashes would store one. Nil tp records nothing.
-func Emit(tp trace.TracerProvider, reports []*crash.Report) {
-	if tp == nil {
+// Emit records, at collection time, each report as a crash.collected event, and an unclean exit also as an app.unclean_exit event, on
+// log. Both carry the kind, the exit class and the fingerprint, and nothing else of the report. An event is an error-level log
+// record that the host's event core turns into an OTel log record in the hub (internal/telemetry/eventcore.go): unlike a span it
+// is never sampled, so a launch that finds several crashes stores each. Nil log records nothing.
+func Emit(log logging.Logger, reports []*crash.Report) {
+	if log == nil {
 		return
 	}
-	tracer := tp.Tracer(tracerName)
+	ctx := context.Background()
 	for _, r := range reports {
 		if r == nil {
 			continue
 		}
-		attrs := trace.WithAttributes(
-			telemetrykeys.AttrCrashKind.String(kindValue(r.Kind)),
-			telemetrykeys.AttrExitClass.String(r.ExitClass),
-			telemetrykeys.AttrCrashFingerprint.String(r.Fingerprint),
-		)
+		o := outcomeOf(r)
 		if r.Kind == crash.KindUncleanExit {
-			_, span := tracer.Start(context.Background(), telemetrykeys.SpanAppUncleanExit, attrs)
-			span.SetStatus(codes.Error, "")
-			span.End()
+			log.Errorw(ctx, "unclean exit", o.fields(telemetrykeys.EventAppUncleanExit)...)
 		}
-		_, span := tracer.Start(context.Background(), telemetrykeys.SpanCrashCollected, attrs)
-		span.SetStatus(codes.Error, "")
-		span.End()
+		log.Errorw(ctx, "crash collected", o.fields(telemetrykeys.EventCrashCollected)...)
 	}
 }
 
@@ -136,6 +126,25 @@ func (o Outcome) Attributes() []attribute.KeyValue {
 		telemetrykeys.AttrExitClass.String(o.ExitClass),
 		telemetrykeys.AttrCrashFingerprint.String(o.Fingerprint),
 	}
+}
+
+// fields are the log fields of the outcome as the event named event: the event name, then the declared attributes of the event.
+func (o Outcome) fields(event string, extra ...any) []any {
+	return append([]any{
+		string(telemetrykeys.AttrEvent), event,
+		string(telemetrykeys.AttrCrashKind), o.Kind,
+		string(telemetrykeys.AttrExitClass), o.ExitClass,
+		string(telemetrykeys.AttrCrashFingerprint), o.Fingerprint,
+	}, extra...)
+}
+
+// LogPluginCrash records a plugin's crash report found beyond the crash the host is handling, as a plugin.crash.collected event on log.
+func LogPluginCrash(log logging.Logger, pluginID string, o Outcome) {
+	if log == nil {
+		return
+	}
+	log.Errorw(context.Background(), "plugin crash collected",
+		o.fields(telemetrykeys.EventPluginCrashCollected, string(telemetrykeys.AttrPluginIDSnake), pluginID)...)
 }
 
 func outcomeOf(r *crash.Report) Outcome {
@@ -220,49 +229,18 @@ func removeUnclean(dir string, reports []*crash.Report) error {
 	return errors.Join(errs...)
 }
 
-// emitPlugin records each report of a plugin as a plugin.crash error span on tp, with the kind, the exit class and the fingerprint.
-func emitPlugin(tp trace.TracerProvider, pluginID string, outcomes []Outcome) {
-	tracer := tp.Tracer(tracerName)
-	for _, o := range outcomes {
-		_, span := tracer.Start(context.Background(), telemetrykeys.SpanPluginCrash,
-			trace.WithAttributes(append(o.Attributes(), telemetrykeys.AttrPluginIDSnake.String(pluginID))...))
-		span.SetStatus(codes.Error, "")
-		span.End()
-	}
-}
-
 // Process collects the reports of the host (in dir, the Root) and of the plugins (in dir/plugins/<id>; their unclean exits are removed, not recorded) and records each one
 // once, however many starts find it: a report stays on disk until something removes it, and Collect returns it every time.
 // The ids already recorded are kept in the ledger file, which must lie outside dir (Collect may treat an unknown file there
 // as a leftover). After a run the ledger holds only the ids of reports still on disk, so it stays within the SDK's caps. A
-// missing or unreadable ledger means nothing was recorded yet. A host report is a crash.collected span, a plugin report a
-// plugin.crash span. Nil tp records nothing and leaves the ledger alone.
-func Process(dir, ledger, currentSession string, tp trace.TracerProvider) error {
+// missing or unreadable ledger means nothing was recorded yet. A host report is a crash.collected event, a plugin report a
+// plugin.crash.collected event. Nil log records nothing and leaves the ledger alone.
+func Process(dir, ledger, currentSession string, log logging.Logger) error {
 	reports, err := Collect(dir, currentSession)
-	type pluginReports struct {
-		id      string
-		reports []*crash.Report
-	}
-	var plugins []pluginReports
-	entries, readErr := os.ReadDir(filepath.Join(dir, pluginsDir))
-	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-		err = errors.Join(err, readErr)
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		pdir := filepath.Join(dir, pluginsDir, e.Name())
-		rs, pluginErr := Collect(pdir, "")
-		err = errors.Join(err, pluginErr)
-		// A plugin session with no crash text is a plugin the host killed or lost with itself, not a crash of the plugin.
-		if tp != nil {
-			err = errors.Join(err, removeUnclean(pdir, rs))
-		}
-		rs = slices.DeleteFunc(rs, func(r *crash.Report) bool { return r == nil || r.Kind == crash.KindUncleanExit })
-		plugins = append(plugins, pluginReports{id: e.Name(), reports: rs})
-	}
-	if tp == nil {
+	// A plugin session with no crash text is a plugin the host killed or lost with itself, not a crash of the plugin.
+	plugins, pluginErr := collectPlugins(dir, log != nil)
+	err = errors.Join(err, pluginErr)
+	if log == nil {
 		return err
 	}
 	ledgerMu.Lock()
@@ -279,25 +257,52 @@ func Process(dir, ledger, currentSession string, tp trace.TracerProvider) error 
 			fresh = append(fresh, r)
 		}
 	}
-	Emit(tp, fresh)
+	Emit(log, fresh)
 	for _, p := range plugins {
-		var outcomes []Outcome
 		for _, r := range p.reports {
-			if r == nil {
-				continue
-			}
 			ids = append(ids, r.SessionID)
 			if !slices.Contains(done, r.SessionID) {
-				outcomes = append(outcomes, outcomeOf(r))
+				LogPluginCrash(log, p.id, outcomeOf(r))
 			}
 		}
-		emitPlugin(tp, p.id, outcomes)
 	}
 	slices.Sort(ids)
 	if err != nil || slices.Equal(ids, done) {
 		return err
 	}
 	return writeLedger(ledger, ids)
+}
+
+// pluginReports are the crash reports in the dir of one plugin.
+type pluginReports struct {
+	id      string
+	reports []*crash.Report
+}
+
+// collectPlugins reads the reports of every plugin under dir/plugins. Unclean exits are never returned; with removeUncleanSessions they are removed from disk.
+func collectPlugins(dir string, removeUncleanSessions bool) ([]pluginReports, error) {
+	var (
+		plugins []pluginReports
+		err     error
+	)
+	entries, readErr := os.ReadDir(filepath.Join(dir, pluginsDir))
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		err = readErr
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		pdir := filepath.Join(dir, pluginsDir, e.Name())
+		rs, pluginErr := Collect(pdir, "")
+		err = errors.Join(err, pluginErr)
+		if removeUncleanSessions {
+			err = errors.Join(err, removeUnclean(pdir, rs))
+		}
+		rs = slices.DeleteFunc(rs, func(r *crash.Report) bool { return r == nil || r.Kind == crash.KindUncleanExit })
+		plugins = append(plugins, pluginReports{id: e.Name(), reports: rs})
+	}
+	return plugins, err
 }
 
 // readLedger returns the recorded session ids, sorted, or nil when the file is missing or not a JSON list of strings.

@@ -9,11 +9,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/codes"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 )
 
@@ -64,29 +63,20 @@ func TestCollectAndEmit(t *testing.T) {
 	require.NotEmpty(t, kinds[crash.KindPanic].Crashed.Frames)
 	require.True(t, kinds[crash.KindPanic].Crashed.Frames[0].InApp, "omniview functions are in-app")
 
-	rec := tracetest.NewSpanRecorder()
-	Emit(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)), reports)
+	log, sink := recordingLogger()
+	Emit(log, reports)
 	byName := map[string]int{}
-	for _, s := range rec.Ended() {
-		byName[s.Name()]++
-		var kind, fp string
-		for _, a := range s.Attributes() {
-			switch a.Key {
-			case telemetrykeys.AttrCrashKind:
-				kind = a.Value.AsString()
-			case telemetrykeys.AttrCrashFingerprint:
-				fp = a.Value.AsString()
-			}
-		}
-		require.NotEmpty(t, kind)
-		require.NotEmpty(t, fp)
-		require.Equal(t, codes.Error, s.Status().Code, "error spans survive the hub's rate limit")
-		require.Len(t, s.Attributes(), 3, "kind, exit class and fingerprint only")
-		if s.Name() == telemetrykeys.SpanAppUncleanExit {
-			require.Equal(t, crash.KindUncleanExit, kind)
+	for _, e := range recordedEvents(sink) {
+		byName[e.name]++
+		require.Equal(t, logging.LevelError, e.level, "a crash is an error-level event")
+		require.NotEmpty(t, e.fields[string(telemetrykeys.AttrCrashKind)])
+		require.NotEmpty(t, e.fields[string(telemetrykeys.AttrCrashFingerprint)])
+		require.Len(t, e.fields, 4, "event name, kind, exit class and fingerprint only")
+		if e.name == telemetrykeys.EventAppUncleanExit {
+			require.Equal(t, crash.KindUncleanExit, e.fields[string(telemetrykeys.AttrCrashKind)])
 		}
 	}
-	require.Equal(t, map[string]int{telemetrykeys.SpanCrashCollected: 2, telemetrykeys.SpanAppUncleanExit: 1}, byName)
+	require.Equal(t, map[string]int{telemetrykeys.EventCrashCollected: 2, telemetrykeys.EventAppUncleanExit: 1}, byName)
 
 	// The reports stay on disk until something removes them: a second start collects them again.
 	again, err := Collect(dir, "current1")
@@ -123,10 +113,37 @@ func TestStartFailureLeavesNoCapture(t *testing.T) {
 	require.NoError(t, c.Close(), "a missing capture closes without error")
 }
 
-func recordedNames(rec *tracetest.SpanRecorder) map[string]int {
+// recordingLogger is a logger that keeps what it is given, for the tests to read.
+func recordingLogger() (logging.Logger, *logtest.RecordingSink) {
+	sink := &logtest.RecordingSink{}
+	return logging.New(logging.Config{Name: "test", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}), sink
+}
+
+type recordedEvent struct {
+	name   string
+	level  logging.Level
+	fields map[string]any
+}
+
+// recordedEvents are the records that carry an event field, with the field's value as the name.
+func recordedEvents(sink *logtest.RecordingSink) []recordedEvent {
+	var out []recordedEvent
+	for _, r := range sink.Records() {
+		fields := map[string]any{}
+		for _, f := range r.Fields {
+			fields[f.Key] = f.Value
+		}
+		if name, ok := fields[string(telemetrykeys.AttrEvent)].(string); ok {
+			out = append(out, recordedEvent{name: name, level: r.Level, fields: fields})
+		}
+	}
+	return out
+}
+
+func recordedNames(sink *logtest.RecordingSink) map[string]int {
 	out := map[string]int{}
-	for _, s := range rec.Ended() {
-		out[s.Name()]++
+	for _, e := range recordedEvents(sink) {
+		out[e.name]++
 	}
 	return out
 }
@@ -137,26 +154,25 @@ func TestProcessRecordsEachReportOnce(t *testing.T) {
 	writeSession(t, dir, "unclean1", true, "")
 	writeSession(t, dir, "panicked1", false, panicTrace)
 
-	rec := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
-	require.NoError(t, Process(dir, ledger, "now", tp))
-	require.Equal(t, map[string]int{telemetrykeys.SpanCrashCollected: 2, telemetrykeys.SpanAppUncleanExit: 1}, recordedNames(rec))
+	log, rec := recordingLogger()
+	require.NoError(t, Process(dir, ledger, "now", log))
+	require.Equal(t, map[string]int{telemetrykeys.EventCrashCollected: 2, telemetrykeys.EventAppUncleanExit: 1}, recordedNames(rec))
 
 	// A later start finds the same two reports on disk and records nothing.
-	require.NoError(t, Process(dir, ledger, "later", tp))
-	require.Equal(t, map[string]int{telemetrykeys.SpanCrashCollected: 2, telemetrykeys.SpanAppUncleanExit: 1}, recordedNames(rec))
+	require.NoError(t, Process(dir, ledger, "later", log))
+	require.Equal(t, map[string]int{telemetrykeys.EventCrashCollected: 2, telemetrykeys.EventAppUncleanExit: 1}, recordedNames(rec))
 
 	// A new crash is the only one recorded next.
 	writeSession(t, dir, "panicked2", false, panicTrace)
-	require.NoError(t, Process(dir, ledger, "later", tp))
-	require.Equal(t, map[string]int{telemetrykeys.SpanCrashCollected: 3, telemetrykeys.SpanAppUncleanExit: 1}, recordedNames(rec))
+	require.NoError(t, Process(dir, ledger, "later", log))
+	require.Equal(t, map[string]int{telemetrykeys.EventCrashCollected: 3, telemetrykeys.EventAppUncleanExit: 1}, recordedNames(rec))
 	require.Equal(t, []string{"panicked1", "panicked2", "unclean1"}, readLedger(ledger))
 
 	// A report that is gone leaves the ledger, so it stays within the caps.
 	require.NoError(t, crash.Remove(dir, "unclean1"))
-	require.NoError(t, Process(dir, ledger, "later", tp))
+	require.NoError(t, Process(dir, ledger, "later", log))
 	require.Equal(t, []string{"panicked1", "panicked2"}, readLedger(ledger))
-	require.Equal(t, 3, recordedNames(rec)[telemetrykeys.SpanCrashCollected])
+	require.Equal(t, 3, recordedNames(rec)[telemetrykeys.EventCrashCollected])
 }
 
 func TestProcessCorruptLedgerRecordsAgain(t *testing.T) {
@@ -165,13 +181,13 @@ func TestProcessCorruptLedgerRecordsAgain(t *testing.T) {
 	writeSession(t, dir, "panicked1", false, panicTrace)
 	require.NoError(t, os.WriteFile(ledger, []byte("{not json"), 0o600))
 
-	rec := tracetest.NewSpanRecorder()
-	require.NoError(t, Process(dir, ledger, "now", sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))))
-	require.Equal(t, 1, recordedNames(rec)[telemetrykeys.SpanCrashCollected])
+	log, rec := recordingLogger()
+	require.NoError(t, Process(dir, ledger, "now", log))
+	require.Equal(t, 1, recordedNames(rec)[telemetrykeys.EventCrashCollected])
 	require.Equal(t, []string{"panicked1"}, readLedger(ledger), "the ledger is rewritten")
 }
 
-func TestProcessWithoutTracerKeepsLedger(t *testing.T) {
+func TestProcessWithoutLoggerKeepsLedger(t *testing.T) {
 	dir := t.TempDir()
 	ledger := filepath.Join(t.TempDir(), "crashes.emitted")
 	writeSession(t, dir, "panicked1", false, panicTrace)
@@ -217,9 +233,8 @@ func TestClaimPluginReturnsEachReportOnce(t *testing.T) {
 	require.Empty(t, again, "a claimed report is not claimed twice")
 
 	// The next start finds the same report on disk and records nothing.
-	rec := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
-	require.NoError(t, Process(Root(state), LedgerPath(state), "now", tp))
+	log, rec := recordingLogger()
+	require.NoError(t, Process(Root(state), LedgerPath(state), "now", log))
 	require.Empty(t, recordedNames(rec))
 	require.Equal(t, []string{"p1"}, readLedger(LedgerPath(state)))
 }
@@ -237,31 +252,28 @@ func TestProcessRecordsPluginReportOnceWithoutText(t *testing.T) {
 	pluginSession(t, state, "beta", "p2", panicTrace)
 	writeSession(t, Root(state), "h1", false, panicTrace)
 
-	rec := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
-	require.NoError(t, Process(Root(state), LedgerPath(state), "now", tp))
-	require.Equal(t, map[string]int{telemetrykeys.SpanPluginCrash: 2, telemetrykeys.SpanCrashCollected: 1}, recordedNames(rec))
+	log, rec := recordingLogger()
+	require.NoError(t, Process(Root(state), LedgerPath(state), "now", log))
+	require.Equal(t, map[string]int{telemetrykeys.EventPluginCrashCollected: 2, telemetrykeys.EventCrashCollected: 1}, recordedNames(rec))
 
 	plugins := map[string]bool{}
-	for _, s := range rec.Ended() {
-		if s.Name() != telemetrykeys.SpanPluginCrash {
+	for _, e := range recordedEvents(rec) {
+		if e.name != telemetrykeys.EventPluginCrashCollected {
 			continue
 		}
-		require.Equal(t, codes.Error, s.Status().Code)
-		attrs := map[string]string{}
-		for _, kv := range s.Attributes() {
-			attrs[string(kv.Key)] = kv.Value.String()
-		}
-		require.Len(t, attrs, 4, "kind, exit class, fingerprint, plugin id and nothing else: %v", attrs)
-		require.Equal(t, "panic", attrs["omniview.crash.kind"])
-		require.Equal(t, "panic", attrs["exit_class"])
-		require.Len(t, attrs["omniview.crash.fingerprint"], 16)
-		plugins[attrs["plugin_id"]] = true
+		require.Equal(t, logging.LevelError, e.level)
+		require.Len(t, e.fields, 5, "event name, kind, exit class, fingerprint, plugin id and nothing else: %v", e.fields)
+		require.Equal(t, "panic", e.fields["omniview.crash.kind"])
+		require.Equal(t, "panic", e.fields["exit_class"])
+		require.Len(t, e.fields["omniview.crash.fingerprint"], 16)
+		id, isString := e.fields["plugin_id"].(string)
+		require.True(t, isString)
+		plugins[id] = true
 	}
 	require.Equal(t, map[string]bool{"alpha": true, "beta": true}, plugins)
 
-	require.NoError(t, Process(Root(state), LedgerPath(state), "later", tp))
-	require.Equal(t, 2, recordedNames(rec)[telemetrykeys.SpanPluginCrash], "a later start records nothing")
+	require.NoError(t, Process(Root(state), LedgerPath(state), "later", log))
+	require.Equal(t, 2, recordedNames(rec)[telemetrykeys.EventPluginCrashCollected], "a later start records nothing")
 	require.Equal(t, []string{"h1", "p1", "p2"}, readLedger(LedgerPath(state)))
 
 	// A claim after Process finds the report recorded already.
@@ -278,11 +290,10 @@ func TestProcessRemovesUncleanPluginSessionsWithoutRecording(t *testing.T) {
 	pluginSession(t, state, "alpha", "p1", panicTrace)
 	writeSession(t, Root(state), "hostunclean", true, "")
 
-	rec := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
-	require.NoError(t, Process(Root(state), LedgerPath(state), "now", tp))
+	log, rec := recordingLogger()
+	require.NoError(t, Process(Root(state), LedgerPath(state), "now", log))
 
-	require.Equal(t, map[string]int{telemetrykeys.SpanPluginCrash: 1, telemetrykeys.SpanCrashCollected: 1, telemetrykeys.SpanAppUncleanExit: 1}, recordedNames(rec))
+	require.Equal(t, map[string]int{telemetrykeys.EventPluginCrashCollected: 1, telemetrykeys.EventCrashCollected: 1, telemetrykeys.EventAppUncleanExit: 1}, recordedNames(rec))
 	require.NoFileExists(t, filepath.Join(dir, "unclean1.running"))
 	require.NoFileExists(t, filepath.Join(dir, "unclean1.json"))
 	require.Equal(t, []string{"hostunclean", "p1"}, readLedger(LedgerPath(state)), "the host's own unclean exit is still recorded")

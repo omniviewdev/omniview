@@ -749,7 +749,7 @@ func main() {
 	if hub := telemetrySvc.Hub(); hub != nil {
 		go func() {
 			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
-			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), hub.TracerProvider()); collectErr != nil {
+			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), log); collectErr != nil {
 				log.Debugw(context.Background(), "crash collection failed", "errorClass", telemetryutil.ErrorClass(collectErr))
 			}
 			if flowErr := crashFlow.Start(context.Background()); flowErr != nil {

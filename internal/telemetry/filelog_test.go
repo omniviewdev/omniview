@@ -12,7 +12,7 @@ import (
 func TestFileLogDropsDebugAndKeepsInfo(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	zl, _, err := buildZapLogger(false, nil, "warn", dir)
+	zl, _, err := buildZapLogger(false, nil, "warn", dir, nil)
 	require.NoError(t, err)
 	zl.Debug("debug-line-marker")
 	zl.Info("info-line-marker")

@@ -184,7 +184,7 @@ func (s *Service) Init(ctx context.Context) error {
 	s.loggerProvider = NewLoggerProvider(s.resource, s.switchableLogExp)
 
 	var otelLevel *zap.AtomicLevel
-	s.zapLogger, otelLevel, err = buildZapLogger(s.isDev, s.loggerProvider, s.cfg.LogsShipLevel, s.logDir)
+	s.zapLogger, otelLevel, err = buildZapLogger(s.isDev, s.loggerProvider, s.cfg.LogsShipLevel, s.logDir, s.hubEventCore())
 	s.otelLevel = otelLevel
 	if err != nil {
 		return err
@@ -805,6 +805,8 @@ func newFileWriter(logDir string) *lumberjack.Logger {
 //   - fileCore: JSON logs rotated by lumberjack
 //   - consoleCore: human-readable stderr output (dev mode only)
 //   - otelCore: OTel log bridge (when loggerProvider is non-nil)
+//   - eventCore: the hub's event core (when events is non-nil): the records that name a
+//     declared event become OTel log records in the hub
 //
 // Every core is wrapped by NewRedactingCore, so none of them is given text with
 // the shape of a credential. A core added here has to be wrapped the same way.
@@ -819,6 +821,7 @@ func buildZapLogger(
 	loggerProvider *sdklog.LoggerProvider,
 	shipLevel string,
 	logDir string,
+	events zapcore.Core,
 ) (*zap.Logger, *zap.AtomicLevel, error) {
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return nil, nil, err
@@ -834,6 +837,10 @@ func buildZapLogger(
 		consoleEncoder := zapcore.NewConsoleEncoder(zap.NewDevelopmentEncoderConfig())
 		consoleCore := NewRedactingCore(zapcore.NewCore(consoleEncoder, zapcore.AddSync(os.Stderr), zapcore.DebugLevel))
 		cores = append(cores, consoleCore)
+	}
+
+	if events != nil {
+		cores = append(cores, NewRedactingCore(events))
 	}
 
 	var atomicLevel *zap.AtomicLevel

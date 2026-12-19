@@ -16,6 +16,7 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/telemetry/stall"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -386,11 +387,17 @@ func (s *Service) StartHeartbeat(window HeartbeatWindow, slept func(from, to tim
 	return hb
 }
 
-// StartWebviewHealth makes the webview health recorder on the service's providers (webview_health.go).
+// StartWebviewHealth makes the webview health recorder, which records its events on the service's logger (webview_health.go).
 // notify tells the main window's page a notice. Call it after Init.
 func (s *Service) StartWebviewHealth(notify func(WebviewNotice)) *WebviewHealth {
 	s.mu.RLock()
-	tracer := s.globalTracerProvider()
+	zl := s.zapLogger
 	s.mu.RUnlock()
-	return NewWebviewHealth(WebviewHealthOptions{Tracer: tracer, Notify: notify, Now: nil, Engine: ""})
+	var log logging.Logger
+	if zl != nil {
+		log = logging.New(logging.Config{
+			Name: "webview", Backend: NewZapBackend(zl), Level: logging.NewLevelController(logging.LevelDebug), Fields: nil, Now: nil,
+		})
+	}
+	return NewWebviewHealth(WebviewHealthOptions{Log: log, Notify: notify, Now: nil, Engine: ""})
 }

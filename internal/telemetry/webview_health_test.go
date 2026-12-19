@@ -7,16 +7,15 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/codes"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 )
 
 type webviewHarness struct {
 	health  *WebviewHealth
-	spans   *tracetest.InMemoryExporter
+	sink    *logtest.RecordingSink
 	mu      sync.Mutex
 	notices []WebviewNotice
 	now     time.Time
@@ -24,9 +23,9 @@ type webviewHarness struct {
 
 func newWebviewHarness(t *testing.T) *webviewHarness {
 	t.Helper()
-	h := &webviewHarness{spans: tracetest.NewInMemoryExporter(), mu: sync.Mutex{}, notices: nil, now: time.Date(2026, time.December, 18, 9, 0, 0, 0, time.UTC)}
+	h := &webviewHarness{sink: new(logtest.RecordingSink), mu: sync.Mutex{}, notices: nil, now: time.Date(2026, time.December, 18, 9, 0, 0, 0, time.UTC)}
 	h.health = NewWebviewHealth(WebviewHealthOptions{
-		Tracer: sdktrace.NewTracerProvider(sdktrace.WithSyncer(h.spans)),
+		Log: logging.New(logging.Config{Name: "test", Backend: logging.NewSinkBackend(h.sink), Level: logging.NewLevelController(logging.LevelDebug)}),
 		Notify: func(n WebviewNotice) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
@@ -48,11 +47,29 @@ func (h *webviewHarness) kinds() []string {
 	return out
 }
 
-func attrsOf(t *testing.T, span tracetest.SpanStub) map[string]string {
-	t.Helper()
-	out := map[string]string{}
-	for _, kv := range span.Attributes {
-		out[string(kv.Key)] = kv.Value.AsString()
+// webviewEvent is a log record that carries a declared event.
+type webviewEvent struct {
+	name  string
+	level logging.Level
+	attrs map[string]string
+}
+
+// events are the records with an event field: the event name apart, the other fields are its attributes.
+func (h *webviewHarness) events() []webviewEvent {
+	var out []webviewEvent
+	for _, r := range h.sink.Records() {
+		e := webviewEvent{level: r.Level, attrs: map[string]string{}}
+		for _, f := range r.Fields {
+			v, _ := f.Value.(string)
+			if f.Key == "event" {
+				e.name = v
+				continue
+			}
+			e.attrs[f.Key] = v
+		}
+		if e.name != "" {
+			out = append(out, e)
+		}
 	}
 	return out
 }
@@ -63,14 +80,14 @@ func TestMacContentProcessTerminationIsRecordedAndReloads(t *testing.T) {
 	h.health.ContentProcessTerminated(func() { reloads++ })
 
 	assert.Equal(t, 1, reloads)
-	spans := h.spans.GetSpans()
-	require.Len(t, spans, 1)
-	assert.Equal(t, telemetrykeys.SpanWebviewProcessTerminated, spans[0].Name)
-	assert.Equal(t, codes.Error, spans[0].Status.Code)
+	events := h.events()
+	require.Len(t, events, 1)
+	assert.Equal(t, telemetrykeys.EventWebviewProcessTerminated, events[0].name)
+	assert.Equal(t, logging.LevelError, events[0].level)
 	assert.Equal(t, map[string]string{
 		"omniview.webview.engine":             "wkwebview",
 		"omniview.webview.termination_reason": "unknown",
-	}, attrsOf(t, spans[0]))
+	}, events[0].attrs)
 	assert.Empty(t, h.kinds())
 }
 
@@ -79,9 +96,9 @@ func TestWebView2ProcessFailureCarriesTheKindName(t *testing.T) {
 	h.health.ProcessFailed(2)
 	h.health.ProcessFailed(42)
 
-	spans := h.spans.GetSpans()
-	require.Len(t, spans, 2)
-	first, second := attrsOf(t, spans[0]), attrsOf(t, spans[1])
+	events := h.events()
+	require.Len(t, events, 2)
+	first, second := events[0].attrs, events[1].attrs
 	assert.Equal(t, "webview2", first["omniview.webview.engine"])
 	assert.Equal(t, "render_process_unresponsive", first["omniview.webview.process_kind"])
 	assert.Equal(t, "unknown", second["omniview.webview.process_kind"])
@@ -127,15 +144,15 @@ func TestTerminationsSpreadOverMoreThanTenMinutesAreNoLoop(t *testing.T) {
 	assert.Empty(t, h.kinds())
 }
 
-func TestUnresponsiveIsASpanAndANotice(t *testing.T) {
+func TestUnresponsiveIsAnEventAndANotice(t *testing.T) {
 	h := newWebviewHarness(t)
 	h.health.Unresponsive()
 
-	spans := h.spans.GetSpans()
-	require.Len(t, spans, 1)
-	assert.Equal(t, telemetrykeys.SpanWebviewUnresponsive, spans[0].Name)
-	assert.Equal(t, codes.Error, spans[0].Status.Code)
-	assert.Equal(t, map[string]string{"omniview.webview.engine": "webkitgtk"}, attrsOf(t, spans[0]))
+	events := h.events()
+	require.Len(t, events, 1)
+	assert.Equal(t, telemetrykeys.EventWebviewUnresponsive, events[0].name)
+	assert.Equal(t, logging.LevelError, events[0].level)
+	assert.Equal(t, map[string]string{"omniview.webview.engine": "webkitgtk"}, events[0].attrs)
 	assert.Equal(t, []string{WebviewNoticeUnresponsive}, h.kinds())
 	// An unresponsive page is not a termination: it does not count toward a crash loop.
 	h.health.Unresponsive()

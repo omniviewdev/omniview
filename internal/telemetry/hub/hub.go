@@ -29,7 +29,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -98,6 +100,9 @@ type Options struct {
 	Store store.Options
 	// Upload receives the traces the selector picks for upload, in batches. Nil discards them.
 	Upload sdktrace.SpanExporter
+	// UploadLogs receives the host's events behind the upload policy, which decides by the
+	// consent level what leaves. Nil keeps events local.
+	UploadLogs LogUpload
 	// Interval is how often aggregates are written and the janitor runs (DefaultInterval).
 	Interval time.Duration
 	// FreeSpace reports the free bytes of the volume holding Dir; it defaults to the
@@ -122,6 +127,12 @@ type Hub struct {
 	sdk    *sdktrace.TracerProvider
 	mp     *sdkmetric.MeterProvider
 	tracer *tracerProvider
+
+	// logs is the provider of the host's events; logLocal feeds the store and logUpload (nil
+	// without [Options.UploadLogs]) the upload exporter.
+	logs      otellog.LoggerProvider
+	logLocal  *sdklog.LoggerProvider
+	logUpload *sdklog.LoggerProvider
 
 	// tracing is true when the tracer delegates to the SDK (level above off, not shut down).
 	tracing atomic.Bool
@@ -285,6 +296,7 @@ func (h *Hub) buildProviders(o Options) {
 	)
 	h.tracer = &tracerProvider{TracerProvider: nil, hub: h}
 	h.mp = sdkmetric.NewMeterProvider(sdkmetric.WithResource(o.Resource))
+	h.buildLogProviders(o)
 }
 
 // TracerProvider returns the hub's tracer provider. It is the same value for the hub's
@@ -348,13 +360,16 @@ func (h *Hub) Status() Status {
 	}
 }
 
-// Flush exports the spans the processors hold, writes the aggregates of every finished minute
+// Flush exports the spans and events the processors hold, writes the aggregates of every finished minute
 // and waits until the store has written what was queued. It does nothing after Shutdown.
 func (h *Hub) Flush(ctx context.Context) error {
 	if h.isClosed() {
 		return nil
 	}
-	err := h.sdk.ForceFlush(ctx)
+	err := errors.Join(h.sdk.ForceFlush(ctx), h.logLocal.ForceFlush(ctx))
+	if h.logUpload != nil {
+		err = errors.Join(err, h.logUpload.ForceFlush(ctx))
+	}
 	h.writeAggregates(h.agg.Drain())
 	return errors.Join(err, h.store.Flush(ctx))
 }
@@ -398,7 +413,10 @@ func (h *Hub) cleanup(parent context.Context) error {
 	case <-h.loopDone:
 	case <-ctx.Done():
 	}
-	err := h.sdk.Shutdown(ctx)
+	err := errors.Join(h.sdk.Shutdown(ctx), h.logLocal.Shutdown(ctx))
+	if h.logUpload != nil {
+		err = errors.Join(err, h.logUpload.Shutdown(ctx))
+	}
 	h.writeAggregates(h.agg.DrainAll())
 	err = errors.Join(err, h.mp.Shutdown(ctx), h.store.Close(ctx))
 	if err != nil {

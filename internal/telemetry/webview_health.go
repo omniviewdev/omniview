@@ -6,17 +6,13 @@ import (
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
-	nooptrace "go.opentelemetry.io/otel/trace/noop"
-
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 // Webview health (plans/05 section 2.4). A webview whose content process ends, or whose page
-// stops answering the IPC heartbeat, is recorded as a span with error status (the hub has no
-// event core yet), and the page is told in a notice: "Reload window" for an unresponsive page,
+// stops answering the IPC heartbeat, is recorded as an error-level event (the host's event core
+// turns it into a log record in the hub), and the page is told in a notice: "Reload window" for an unresponsive page,
 // and "Omniview's window keeps crashing" for three terminations in ten minutes.
 
 // WebviewNoticeEvent is the page event that carries a [WebviewNotice] to the main window.
@@ -49,8 +45,8 @@ type WebviewNotice struct {
 
 // WebviewHealthOptions configures a [WebviewHealth].
 type WebviewHealthOptions struct {
-	// Tracer receives the spans. Nil means no-op.
-	Tracer trace.TracerProvider
+	// Log receives the events. Nil means they are not recorded.
+	Log logging.Logger
 	// Notify tells the main window's page a notice. Nil means nobody is told.
 	Notify func(WebviewNotice)
 	// Now reads the clock. Nil means time.Now.
@@ -63,7 +59,7 @@ type WebviewHealthOptions struct {
 // WebviewHealth records webview terminations and unresponsive pages, and finds crash loops.
 // Its methods are nil-safe and may run on any goroutine.
 type WebviewHealth struct {
-	tracer trace.Tracer
+	log    logging.Logger
 	notify func(WebviewNotice)
 	now    func() time.Time
 	engine string
@@ -75,9 +71,9 @@ type WebviewHealth struct {
 
 // NewWebviewHealth builds a [WebviewHealth].
 func NewWebviewHealth(opts WebviewHealthOptions) *WebviewHealth {
-	tracerProvider := opts.Tracer
-	if tracerProvider == nil {
-		tracerProvider = nooptrace.NewTracerProvider()
+	log := opts.Log
+	if log == nil {
+		log = logging.NewNop()
 	}
 	now := opts.Now
 	if now == nil {
@@ -88,7 +84,7 @@ func NewWebviewHealth(opts WebviewHealthOptions) *WebviewHealth {
 		engine = engineOfOS(runtime.GOOS)
 	}
 	return &WebviewHealth{
-		tracer: tracerProvider.Tracer("github.com/omniviewdev/omniview/internal/telemetry/webview"),
+		log:    log,
 		notify: opts.Notify, now: now, engine: engine, mu: sync.Mutex{}, terminations: nil,
 	}
 }
@@ -114,14 +110,15 @@ func (w *WebviewHealth) Terminated(engine, reason, kind string) {
 	if w == nil {
 		return
 	}
-	attrs := []attribute.KeyValue{
-		telemetrykeys.AttrWebviewEngine.String(engine),
-		telemetrykeys.AttrWebviewTerminationReason.String(reason),
+	fields := []any{
+		string(telemetrykeys.AttrEvent), telemetrykeys.EventWebviewProcessTerminated,
+		string(telemetrykeys.AttrWebviewEngine), engine,
+		string(telemetrykeys.AttrWebviewTerminationReason), reason,
 	}
 	if kind != "" {
-		attrs = append(attrs, telemetrykeys.AttrWebviewProcessKind.String(kind))
+		fields = append(fields, string(telemetrykeys.AttrWebviewProcessKind), kind)
 	}
-	w.span(telemetrykeys.SpanWebviewProcessTerminated, "webview process terminated", attrs)
+	w.log.Errorw(context.Background(), "webview process terminated", fields...)
 	if w.countTermination() && w.notify != nil {
 		w.notify(WebviewNotice{Kind: WebviewNoticeCrashLoop})
 	}
@@ -170,18 +167,12 @@ func (w *WebviewHealth) Unresponsive() {
 	if w == nil {
 		return
 	}
-	w.span(telemetrykeys.SpanWebviewUnresponsive, "webview unresponsive", []attribute.KeyValue{
-		telemetrykeys.AttrWebviewEngine.String(w.engine),
-	})
+	w.log.Errorw(context.Background(), "webview unresponsive",
+		string(telemetrykeys.AttrEvent), telemetrykeys.EventWebviewUnresponsive,
+		string(telemetrykeys.AttrWebviewEngine), w.engine)
 	if w.notify != nil {
 		w.notify(WebviewNotice{Kind: WebviewNoticeUnresponsive})
 	}
-}
-
-func (w *WebviewHealth) span(name, description string, attrs []attribute.KeyValue) {
-	_, span := w.tracer.Start(context.Background(), name, trace.WithAttributes(attrs...))
-	span.SetStatus(codes.Error, description)
-	span.End()
 }
 
 // The values of WebView2's COREWEBVIEW2_PROCESS_FAILED_KIND, in the enum's order.
