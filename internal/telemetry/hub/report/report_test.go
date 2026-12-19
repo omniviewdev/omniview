@@ -73,16 +73,17 @@ func TestIssueURLFieldsAreFormFieldIDs(t *testing.T) {
 	}
 	require.True(t, ids[fieldDescription] && ids[fieldSteps] && ids[fieldDiagnostics], "%v", ids)
 
-	link := BuildIssue(IssueInput{Tracker: CoreRepo, Prefill: true, Template: issueTemplate, Category: "bug", Label: "plugin",
+	link := BuildIssue(IssueInput{Tracker: CoreRepo, Prefill: true, Template: issueTemplate, Category: "bug",
 		Description: "it broke", Steps: "click", App: "1.0.0", ReportID: "ovb_1"})
 	u, err := url.Parse(link.URL)
 	require.NoError(t, err)
 	for key := range u.Query() {
-		if key == "template" || key == "labels" || key == "title" {
+		if key == "template" || key == "title" {
 			continue
 		}
 		require.True(t, ids[key], "the form has no field %q", key)
 	}
+	require.False(t, u.Query().Has("labels"), "a label needs triage permission; the form sets it")
 	require.Equal(t, "it broke", u.Query().Get("description"))
 	require.Equal(t, "click", u.Query().Get("steps"))
 	require.Contains(t, u.Query().Get("diagnostics"), "Omniview: 1.0.0")
@@ -250,7 +251,7 @@ func TestTogglesTotalsAndCategoryDefaults(t *testing.T) {
 	require.Equal(t, "github.com/acme/demo", d.Destination)
 }
 
-func TestPluginReportRoutesToManifestTrackerOrCoreWithLabel(t *testing.T) {
+func TestPluginReportRoutesToManifestTrackerOrCore(t *testing.T) {
 	now := time.Now()
 	s := newService(t, state(t, "zz", now), now)
 	_, err := s.Begin(context.Background(), Launch{Category: "plugin", Plugin: "demo"})
@@ -264,7 +265,7 @@ func TestPluginReportRoutesToManifestTrackerOrCoreWithLabel(t *testing.T) {
 	require.NoError(t, err)
 	link, err = s.IssueURL(Form{Description: "broken"})
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(link.URL, CoreRepo+"/issues/new?template=bug.yml&labels=plugin&"), link.URL)
+	require.True(t, strings.HasPrefix(link.URL, CoreRepo+"/issues/new?template=bug.yml&title="), link.URL)
 	require.Contains(t, link.Body, "Plugin: other")
 }
 

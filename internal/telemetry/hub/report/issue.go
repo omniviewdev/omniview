@@ -26,7 +26,6 @@ const (
 	// CoreRepo is the Omniview issue tracker.
 	CoreRepo      = "https://github.com/omniviewdev/omniview"
 	issueTemplate = "bug.yml"
-	pluginLabel   = "plugin"
 
 	maxIssueTitle  = 200
 	maxDescription = 2500
@@ -53,8 +52,6 @@ type IssueInput struct {
 	Prefill bool
 	// Template is the issue form name, for the core tracker only.
 	Template string
-	// Label is added when set.
-	Label string
 
 	Category, Title, Description, Steps string
 	App, Commit, Channel, OS, WebView   string
@@ -132,9 +129,6 @@ func issueURL(in IssueInput, title string, parts []part) string {
 	q := []string{}
 	if in.Template != "" {
 		q = append(q, "template="+escape(in.Template))
-	}
-	if in.Label != "" {
-		q = append(q, "labels="+escape(in.Label))
 	}
 	q = append(q, "title="+escape(title))
 	if in.Template != "" {
@@ -355,23 +349,21 @@ type tracker struct {
 	display string
 	prefill bool
 	core    bool
-	label   string
 }
 
 // target chooses the tracker: the machine policy's when it sets one; else the plugin's own for a plugin report that has
-// one; else the core repository, with a plugin label for a plugin report.
+// one; else the core repository.
 func (s *Service) target(cat bundle.Category, plugin string) tracker {
 	if s.cfg.IssueURL != "" {
 		return policyTracker(s.cfg.IssueURL)
 	}
-	core := tracker{address: s.cfg.CoreRepo, display: displayTracker(s.cfg.CoreRepo), prefill: true, core: true, label: ""}
+	core := tracker{address: s.cfg.CoreRepo, display: displayTracker(s.cfg.CoreRepo), prefill: true, core: true}
 	if cat != bundle.CategoryPlugin || plugin == "" {
 		return core
 	}
 	if addr, ok := pluginIssues(s.cfg.StateDir, plugin); ok {
-		return tracker{address: addr, display: displayTracker(addr), prefill: isGitHub(addr), core: false, label: ""}
+		return tracker{address: addr, display: displayTracker(addr), prefill: isGitHub(addr), core: false}
 	}
-	core.label = pluginLabel
 	return core
 }
 
@@ -381,9 +373,9 @@ func (s *Service) target(cat bundle.Category, plugin string) tracker {
 func policyTracker(address string) tracker {
 	if isGitHub(address) {
 		base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimRight(address, "/"), "/new"), "/issues")
-		return tracker{address: base, display: displayTracker(base), prefill: true, core: false, label: ""}
+		return tracker{address: base, display: displayTracker(base), prefill: true, core: false}
 	}
-	return tracker{address: address, display: displayTracker(address), prefill: false, core: false, label: ""}
+	return tracker{address: address, display: displayTracker(address), prefill: false, core: false}
 }
 
 func isGitHub(address string) bool {
@@ -463,7 +455,7 @@ func (s *Service) issueInput(form Form) (IssueInput, error) {
 	}
 	t := s.target(cat, plugin)
 	in := IssueInput{
-		Tracker: t.address, Prefill: t.prefill, Label: t.label, Category: string(cat),
+		Tracker: t.address, Prefill: t.prefill, Category: string(cat),
 		Title: b.Report.Title, Description: b.Report.Description, Steps: b.Report.Steps, Plugin: b.Report.Plugin,
 		App: s.cfg.App.Version, Commit: shortCommit(s.cfg.App.Commit), Channel: s.cfg.App.Channel, ReportID: b.ReportID,
 	}
