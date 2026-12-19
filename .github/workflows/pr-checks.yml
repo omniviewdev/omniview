@@ -166,6 +166,10 @@ jobs:
       - name: Test development control (devcontrol tag)
         run: task check:go-test-devcontrol GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
+      # `wails_server_test.go` builds only with the server tag, so the step above never runs it.
+      - name: Test binding trace (server tag)
+        run: task check:go-test-bindingtrace-server GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
+
       # Bindings freshness (it was a job of its own).
       - name: Install pinned private Wails CLI
         if: ${{ !cancelled() }}
