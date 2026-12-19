@@ -71,3 +71,32 @@ func TestPluginProcessLogOutputRedactsStdoutWithoutALogManager(t *testing.T) {
 	requireNoCredential(t, "the stdout copy", stdout.String())
 	require.Contains(t, stdout.String(), "plugin stderr")
 }
+
+func TestPluginLaunchEnvSetsJSONLogFormatAndIgnoresTheHostValue(t *testing.T) {
+	env := pluginLaunchEnv([]string{
+		"PATH=/bin",
+		"OMNIVIEW_PLUGIN_LOG_FORMAT=text",
+		"OMNIVIEW_TELEMETRY_AUTH_VALUE=secret",
+		"OTEL_EXPORTER_OTLP_HEADERS=x",
+	}, []string{"OMNIVIEW_CRASH_DIR=/c"})
+
+	require.Equal(t, []string{"PATH=/bin", "OMNIVIEW_CRASH_DIR=/c", "OMNIVIEW_PLUGIN_LOG_FORMAT=json"}, env)
+}
+
+// The host's go-plugin logger writes JSON, so a plugin's warn line reaches the stream at warn
+// with its fields (go-plugin re-logs a parsed plugin line through this logger).
+func TestJSONHostLoggerKeepsPluginLevelAndFieldsInTheStream(t *testing.T) {
+	logs, err := pluginlog.NewManager(t.TempDir(), pluginlog.DefaultRotation())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = logs.Close() })
+
+	logger := hclog.New(&hclog.LoggerOptions{Name: "alpha", Output: pluginProcessLogOutput(io.Discard, logs, "alpha"), Level: hclog.Debug, JSONFormat: true})
+	logger.Named("plugin").Warn("cache stale", "age", 12, "trace_id", "0af7651916cd43dd8448eb211c80319c", "span_id", "b7ad6b7169203331")
+
+	entries := logs.GetLogs("alpha", 0)
+	require.Len(t, entries, 1)
+	require.Equal(t, "warn", entries[0].Level)
+	require.Contains(t, entries[0].Message, "cache stale")
+	require.Contains(t, entries[0].Message, "age=12")
+	require.Equal(t, "0af7651916cd43dd8448eb211c80319c", entries[0].TraceID)
+}

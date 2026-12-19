@@ -51,6 +51,31 @@ func pluginProcessLogOutput(stdout io.Writer, logs *pluginlog.Manager, id string
 	return io.MultiWriter(out, logs.Stream(id))
 }
 
+// pluginLogFormatEnv asks a plugin whose SDK supports it to write its log as hclog JSON
+// lines (with trace_id and span_id when a span is active). A plugin of an older SDK
+// ignores it and writes text, which pluginlog still reads. The host sets it for every
+// plugin and drops any value from its own environment.
+const (
+	pluginLogFormatEnv  = "OMNIVIEW_PLUGIN_LOG_FORMAT"
+	pluginLogFormatJSON = "json"
+)
+
+// pluginLaunchEnv is the base environment of a plugin process, with host-set entries added. It
+// drops the OTLP credentials and exporter configuration and any log format of the host's
+// own environment, so that none reaches a plugin, and then sets the log format.
+func pluginLaunchEnv(base, hostSet []string) []string {
+	filtered := make([]string, 0, len(base)+len(hostSet)+1)
+	for _, entry := range base {
+		key, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(key, "OMNIVIEW_TELEMETRY_") || strings.HasPrefix(key, "OTEL_EXPORTER_OTLP_") || key == pluginLogFormatEnv {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	filtered = append(filtered, hostSet...)
+	return append(filtered, pluginLogFormatEnv+"="+pluginLogFormatJSON)
+}
+
 // pluginStartTimeout bounds how long a plugin process may take to start, so
 // broken plugins don't block startup (go-plugin's default is 60s).
 const pluginStartTimeout = 15 * time.Second
@@ -613,17 +638,7 @@ func (pm *pluginManager) createBackend(
 	}
 	cmd.Env = perfemulate.WithPluginEnvironment(pm.pluginProfilingEnvironment(childEnv))
 
-	// Do not inherit OTLP credentials or exporter configuration into plugins.
-	filtered := cmd.Env[:0]
-	for _, entry := range cmd.Env {
-		key, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(key, "OMNIVIEW_TELEMETRY_") || strings.HasPrefix(key, "OTEL_EXPORTER_OTLP_") {
-			continue
-		}
-		filtered = append(filtered, entry)
-	}
-	filtered = append(filtered, pm.pluginCrashEnv(id)...)
-	cmd.Env = filtered
+	cmd.Env = pluginLaunchEnv(cmd.Env, pm.pluginCrashEnv(id))
 	if pm.telemetryConfigFn != nil {
 		cfg, configErr := pm.telemetryConfigFn(id)
 		if configErr != nil {
@@ -679,6 +694,9 @@ func (pm *pluginManager) createBackend(
 			Name:   id,
 			Output: logOutput,
 			Level:  hclog.Debug,
+			// The host's own log of the plugin process is JSON as well, so that a plugin's
+			// level and fields reach pluginlog as structure.
+			JSONFormat: true,
 		}),
 	})
 
