@@ -111,12 +111,12 @@ func (c *eventCore) Write(ent zapcore.Entry, fields []zapcore.Field) error {
 				continue
 			}
 			f.AddTo(enc)
-			kv, converted := eventAttribute(f.Key, enc.Fields[f.Key])
+			value, converted := eventAttributeValue(enc.Fields[f.Key])
 			if !converted {
 				dropped++
 				continue
 			}
-			attrs = append(attrs, kv)
+			attrs = append(attrs, keyValue(f.Key, value))
 		}
 	}
 	if dropped > 0 {
@@ -155,40 +155,40 @@ func eventName(bound, fields []zapcore.Field) (string, bool) {
 	return "", false
 }
 
-// eventAttribute converts the encoded value of a field to an attribute; a value of a kind an
+// eventAttributeValue converts the encoded value of a field to an attribute value; a value of a kind an
 // attribute cannot hold (an object, an error) is not converted.
-func eventAttribute(key string, v any) (attribute.KeyValue, bool) {
+func eventAttributeValue(v any) (attribute.Value, bool) {
 	switch x := v.(type) {
 	case string:
-		return keyValue(key, attribute.StringValue(x)), true
+		return attribute.StringValue(x), true
 	case bool:
-		return keyValue(key, attribute.BoolValue(x)), true
+		return attribute.BoolValue(x), true
 	case int:
-		return keyValue(key, attribute.IntValue(x)), true
+		return attribute.IntValue(x), true
 	case int8:
-		return keyValue(key, attribute.Int64Value(int64(x))), true
+		return attribute.Int64Value(int64(x)), true
 	case int16:
-		return keyValue(key, attribute.Int64Value(int64(x))), true
+		return attribute.Int64Value(int64(x)), true
 	case int32:
-		return keyValue(key, attribute.Int64Value(int64(x))), true
+		return attribute.Int64Value(int64(x)), true
 	case int64:
-		return keyValue(key, attribute.Int64Value(x)), true
+		return attribute.Int64Value(x), true
 	case uint:
-		return keyValue(key, attribute.Int64Value(int64(x))), true //nolint:gosec // event attributes are small counts and sizes.
+		return attribute.Int64Value(int64(x)), true //nolint:gosec // event attributes are small counts and sizes.
 	case uint8:
-		return keyValue(key, attribute.Int64Value(int64(x))), true
+		return attribute.Int64Value(int64(x)), true
 	case uint16:
-		return keyValue(key, attribute.Int64Value(int64(x))), true
+		return attribute.Int64Value(int64(x)), true
 	case uint32:
-		return keyValue(key, attribute.Int64Value(int64(x))), true
+		return attribute.Int64Value(int64(x)), true
 	case uint64:
-		return keyValue(key, attribute.Int64Value(int64(x))), true //nolint:gosec // event attributes are small counts and sizes.
+		return attribute.Int64Value(int64(x)), true //nolint:gosec // event attributes are small counts and sizes.
 	case float32:
-		return keyValue(key, attribute.Float64Value(float64(x))), true
+		return attribute.Float64Value(float64(x)), true
 	case float64:
-		return keyValue(key, attribute.Float64Value(x)), true
+		return attribute.Float64Value(x), true
 	}
-	return attribute.KeyValue{Key: "", Value: attribute.Value{}}, false
+	return attribute.Value{}, false
 }
 
 func keyValue(key string, v attribute.Value) attribute.KeyValue {
