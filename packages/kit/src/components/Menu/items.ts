@@ -21,6 +21,8 @@ export type MenuEntry = {
   readonly icon?: IconName | undefined;
   /** The visual of the thing the item stands for (a resource or one of its parts), drawn in place of `icon`, which stays its fallback. */
   readonly visual?: VisualRef | undefined;
+  /** The id of the brand the item stands for (`BRAND_MARK_IDS`): its mark is drawn in place of `icon` and `visual`. An id the kit has no mark for is no brand. */
+  readonly brand?: string | undefined;
   /** Display text for a shortcut already owned by the application. */
   readonly shortcut?: string | undefined;
   readonly metadata?: string | MenuMetadata | undefined;
@@ -160,7 +162,7 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
     }
 
     mark ||= checked !== undefined;
-    icon ||= entry.icon !== undefined || entry.visual !== undefined;
+    icon ||= entry.icon !== undefined || entry.visual !== undefined || entry.brand !== undefined;
     arrow ||= typeof action !== 'function';
     metadataIcon ||= typeof entry.metadata === 'object' && entry.metadata.icon !== undefined;
     return { kind: 'row', row: item };

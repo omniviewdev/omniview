@@ -40,6 +40,8 @@ export type HomeConnectionRow = {
   /** The plugin's glyph and colour: the tile the row wears until the window's visual store has a visual for the connection (`visual`). */
   readonly icon: IconName;
   readonly tone: KindTileTone;
+  /** The brand the plugin is the product of: its mark is the tile until the window's visual store has a visual for the connection. */
+  readonly brand?: string | undefined;
   /** The key of the connection in the window's visual store (`conn:<plugin>/<key>`, made by the runtime's `connectionVisualKey`): what a pack or a rule of the person's draws it as wins over the plugin's glyph. Never drawn as text. */
   readonly visual: string;
   /** The state's role and the host's word for it: the glyph and the word of the kit's `Status`. */
@@ -200,7 +202,7 @@ const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen }: RowProp
         }
       }}
     >
-      <ResourceGlyph visual={row.visual} fallback={row.icon} tone={row.tone} size={16} />
+      <ResourceGlyph visual={row.visual} fallback={row.icon} brand={row.brand} tone={row.tone} size={16} />
       <span className={styles.text}>
         <span className={styles.line} data-ov-clip="">
           <Text variant="title">{row.name}</Text>

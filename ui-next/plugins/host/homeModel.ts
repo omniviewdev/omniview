@@ -27,9 +27,9 @@ export const homeIdOf = (plugin: string, key: string): string => JSON.stringify(
 /** The row each connection made, and the glyph and colour it wears: the same connection in the same plugin's glyph and colour is the same row. */
 const made = new WeakMap<HostConnection, HomeConnectionRow>();
 
-function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone): HomeConnectionRow {
+function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone, brand: string | undefined): HomeConnectionRow {
   const known = made.get(connection);
-  if (known?.icon === icon && known.tone === tone) {
+  if (known?.icon === icon && known.tone === tone && known.brand === brand) {
     return known;
   }
 
@@ -42,6 +42,7 @@ function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone): 
     detail: connection.detail,
     icon,
     tone,
+    ...(brand === undefined ? {} : { brand }),
     visual: connectionVisualKey(connection.plugin, connection.key),
     role,
     word,
@@ -87,7 +88,7 @@ export function homeConnectionsOf(entries: readonly PluginEntry[], connections: 
     }
 
     const tone = entry.accent ?? 'neutral';
-    const drawn = own.map((connection) => rowOf(connection, entry.icon, tone));
+    const drawn = own.map((connection) => rowOf(connection, entry.icon, tone, entry.brand));
     for (const row of drawn) {
       rows.set(row.id, row);
     }

@@ -307,6 +307,8 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
   const rail = railOf(entries);
   // The palette draws a plugin's home by one glyph, with no room for the badge of a state: a plugin that did not load has the fault glyph, as it always had; the rail and the page of plugins draw its own icon with the badge on it.
   const glyphs = new Map([...rail, ...failedOf(entries)].map((entry) => [entry.id, entry.status === 'error' ? 'status-error' : entry.icon]));
+  // A plugin that is the product of a brand is drawn by the brand's mark, as the rail draws it, unless it did not load: the fault glyph says that.
+  const brands = new Map([...rail, ...failedOf(entries)].flatMap((entry) => (entry.brand === undefined || entry.status === 'error' ? [] : [[entry.id, entry.brand] as const])));
   const wanted = inRailOrder(entries).filter((entry) => only === null || entry.id === only);
   const active = activeRoute(tabs);
   const onScreen = active?.plugin;
@@ -366,7 +368,7 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
     }
 
     if (home !== undefined) {
-      rows.push({ id: `home:${entry.id}`, kind: 'home', noun: 'Plugin home', title: name, icon: glyphs.get(entry.id) ?? DEFAULT_RAIL_ICON, tone: 'neutral', route: home, context, keywords: wordsOf(found), aliases: wordsOf(homeWords), order: rows.length });
+      rows.push({ id: `home:${entry.id}`, kind: 'home', noun: 'Plugin home', title: name, icon: glyphs.get(entry.id) ?? DEFAULT_RAIL_ICON, tone: 'neutral', ...(brands.has(entry.id) ? { brand: brands.get(entry.id) } : {}), route: home, context, keywords: wordsOf(found), aliases: wordsOf(homeWords), order: rows.length });
     }
 
     for (const { node, groups, route, words, places } of pages.values()) {
