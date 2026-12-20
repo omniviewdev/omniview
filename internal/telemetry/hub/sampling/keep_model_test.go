@@ -18,7 +18,7 @@ import (
 // rescued often, and requires the same spans forwarded, in the same order, and the same counters.
 func TestKeepMatchesTheQueueItReplaced(t *testing.T) {
 	for seed := uint64(1); seed <= 400; seed++ {
-		r := rand.New(rand.NewPCG(seed, 3)) //nolint:gosec // Test data.
+		r := rand.New(rand.NewPCG(seed, 3))
 		c := newClock()
 		opts := KeepOptions{Slow: 100 * time.Millisecond, Window: time.Duration(2+r.IntN(20)) * time.Second, MaxSpans: 2 + r.IntN(30), Now: c.Now}
 		var gotRec, wantRec recorder

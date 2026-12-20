@@ -34,7 +34,7 @@ type refHeldRef struct {
 
 // NewKeep returns a Keep that forwards to next.
 func newRefKeep(next sdktrace.SpanProcessor, o KeepOptions) *refKeep {
-	k := &refKeep{ //nolint:exhaustruct // The other fields start at their zero values.
+	k := &refKeep{
 		next:     next,
 		slow:     o.Slow,
 		window:   o.Window,

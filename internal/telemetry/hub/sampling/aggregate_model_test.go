@@ -29,8 +29,10 @@ type modelKey struct {
 
 // TestAggregatorMatchesAModel feeds the aggregator spans from several minutes, zones and
 // durations, and compares its aggregates with a model that follows the contract.
+//
+//nolint:gocognit // One model run, read top to bottom.
 func TestAggregatorMatchesAModel(t *testing.T) {
-	r := rand.New(rand.NewPCG(7, 9)) //nolint:gosec // Test data.
+	r := rand.New(rand.NewPCG(7, 9))
 	zones := []*time.Location{time.UTC, time.FixedZone("x", -7*3600), time.Local}
 	base := time.Date(2026, 12, 17, 12, 0, 30, 0, time.UTC)
 	agg := NewAggregator(AggregatorOptions{MaxKeys: 1 << 20})

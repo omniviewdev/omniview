@@ -211,7 +211,7 @@ func (k *Keep) makeRoom() {
 	if k.tail-k.head < uint64(len(k.ring)) {
 		return
 	}
-	size := max(initialRing, 2*len(k.ring))
+	size := max(initialRing, len(k.ring)<<1)
 	ring := make([]heldSlot, size)
 	for seq := k.head; seq < k.tail; seq++ {
 		ring[seq&uint64(size-1)] = k.ring[seq&k.mask()]
