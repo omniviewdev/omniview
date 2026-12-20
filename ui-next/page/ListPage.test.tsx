@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from './ListPage';
@@ -119,6 +120,17 @@ describe('ListPage: the composition', () => {
 });
 
 describe('ListPage: the search (applied 500 ms after the last key)', () => {
+  it('resumes an unapplied search when a tab returns before the debounce fired', () => {
+    const view = render(<Activity mode="visible">{page()}</Activity>);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'beta' } });
+    view.rerender(<Activity mode="hidden">{page()}</Activity>);
+    view.rerender(<Activity mode="visible">{page()}</Activity>);
+    act(() => {
+      vi.advanceTimersByTime(SEARCH_DELAY_MS);
+    });
+    expect(rowNames()).toEqual(['beta-one', 'beta-two']);
+  });
+
   it('shows what is typed at once and narrows the list, the counts and the footer when the delay is over', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { container } = render(page());

@@ -41,7 +41,7 @@ export function ReportView({ report }: ReportViewProps) {
             }}
           />
           <Field label="Title" layout="stacked">
-            <TextInput value={form.title} maxLength={MAX_TITLE} onValueChange={(title) => {
+            <TextInput autoFocus value={form.title} maxLength={MAX_TITLE} onValueChange={(title) => {
               report.edit({ title }); 
             }} />
           </Field>

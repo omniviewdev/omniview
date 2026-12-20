@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST, type PanelStore, type Session } from '../../core/panel';
+import { askBodyFocus } from '../bodyFocus';
 import { RenamingProvider, type Renaming } from '../renaming';
 import type { TerminalFeedHandle, TerminalFeedSnapshot, TerminalRestart, TerminalTarget } from './feed';
 import { createScreenReaderChoice, SCREEN_READER_COMMAND, type ScreenReaderChoice } from './screenReader';
@@ -437,6 +438,20 @@ describe('the keyboard', () => {
     (document.activeElement as HTMLElement | null)?.blur();
   };
 
+  it.each(['ended', 'failed'] as const)('accepts explicit pane entry on a ready %s terminal', async (state) => {
+    const { loader, store, session, feed } = mount();
+    await flush();
+    act(() => {
+      feed.set({ state });
+    });
+    expect(loader.engines[0]?.focuses()).toBe(0);
+    act(() => {
+      askBodyFocus(store, session().id);
+    });
+    await flush();
+    expect(loader.engines[0]?.focuses()).toBe(1);
+  });
+
   it('goes into the terminal of a session the user started, once, when it is running and the focus is nowhere in particular: the person pressed New terminal and types', async () => {
     free();
     const { loader } = mount({ focus: true });
@@ -868,6 +883,25 @@ describe('the lane\'s Take it back', () => {
       await flush();
       expect(loader.engines[1]?.focuses()).toBe(0);
       field.remove();
+    });
+
+    it('leaves a newly chosen panel control alone when reattaching finishes', async () => {
+      const { loader, next } = await freed();
+      await press();
+      const panel = document.createElement('section');
+      panel.dataset.shellRegion = 'panel';
+      const button = panel.appendChild(document.createElement('button'));
+      document.body.append(panel);
+      try {
+        button.focus();
+        act(() => {
+          next.set({ state: 'running' });
+        });
+        await flush();
+        expect(loader.engines[1]?.focuses()).toBe(0);
+      } finally {
+        panel.remove();
+      }
     });
 
     it('does not take the keyboard for a feed the registry swapped in by itself: nobody pressed anything', async () => {

@@ -243,7 +243,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
             {registryPicker.onManage === undefined ? null : <Button variant="ghost" size="row" onClick={registryPicker.onManage}>Manage registries</Button>}
           </div>
         )}
-        <div><SearchField label="Search plugins" value={draft} onValueChange={setDraft} /></div>
+        <div><SearchField label="Search plugins" value={draft} onValueChange={setDraft} data-page-entry="" /></div>
         <RovingGroup label="List options" role="toolbar" gap={4}>
           <Button icon="list-filter" size="compact" variant="ghost" description={filtered === 0 ? undefined : `${filtered} filters applied`} data-pl-filtered={filtered === 0 ? undefined : ''} {...menuTrigger(filterMenu)}>
             {onClearThemeFilter === undefined ? 'Filter' : 'Filter: Themes'}

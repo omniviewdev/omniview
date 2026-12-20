@@ -182,6 +182,7 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
       onClose={onClose}
       closeDisabledReason={pending ? 'Working' : undefined}
       data-cu-part="bind"
+      data-ov-form={mode.kind === 'clear' || (ask && ready === undefined) ? undefined : mode.kind}
       footer={<FormActions lead={consequence === undefined ? undefined : <span data-cu-part="holds">{consequence}</span>} cancel={{ label: 'Cancel', onSelect: cancel }} primary={{ label: words.confirm, onSelect: submit, busy: pending, disabledReason: blocked }} />}
     >
       {declared === null ? <Notice tone="info">{BIND.reading}</Notice> : null}

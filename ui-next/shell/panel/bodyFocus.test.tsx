@@ -208,6 +208,48 @@ describe('the keyboard when a body comes on screen', () => {
     expect(store.getSnapshot().active.terminal).toBe(idOf(store, 'fish'));
   });
 
+  it('takes the keyboard from page search when the panel chord explicitly opens a session', async () => {
+    const { user } = mount({ sessions: three() });
+    await user.click(typing());
+    await user.keyboard('{Control>}j{/Control}');
+    await waitFor(() => expect(work(MARKED)).toHaveFocus());
+  });
+
+  it('lets arrows browse the strip, then gives Enter to the chosen body', async () => {
+    const { user } = mount({ open: true, sessions: three() });
+    act(() => {
+      tab(MARKED).focus();
+    });
+    await user.keyboard('{ArrowRight}');
+    expect(tab('fish')).toHaveFocus();
+    expect(tab(MARKED)).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Enter}');
+    expect(work('fish')).toHaveFocus();
+  });
+
+  it('does not replay a queued opening after the panel has already closed', async () => {
+    const { store, user } = mount({ sessions: three() });
+    await user.click(inPage());
+    await act(async () => {
+      showPanel(store);
+      hidePanel(store);
+      await Promise.resolve();
+    });
+    expect(inPage()).toHaveFocus();
+    expect(pendingBodyFocus(store)).toBe(false);
+  });
+
+  it('keeps the new focus when a panel close and a page choice share one turn', async () => {
+    const { store, user } = mount({ open: true, sessions: three() });
+    await user.click(tab(MARKED));
+    await act(async () => {
+      hidePanel(store);
+      typing().focus();
+      await Promise.resolve();
+    });
+    expect(typing()).toHaveFocus();
+  });
+
   it('is asked for by one press only: a body drawn again does not take the keyboard back', async () => {
     const { store, user } = mount({ open: true, sessions: three() });
     await user.click(tab('fish'));

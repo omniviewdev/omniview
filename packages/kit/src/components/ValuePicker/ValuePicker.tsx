@@ -1,9 +1,10 @@
-import { useCallback, useId, useRef, useState } from 'react';
+import { useId } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { useFieldControl } from '../FormControl/useFieldControl';
 import { Icon } from '../Icon';
 import { tip } from '../TooltipHost';
+import { usePicker } from './usePicker';
 import styles from './ValuePicker.module.css';
 import { ValuePickerPopup } from './ValuePickerPopup';
 
@@ -55,31 +56,13 @@ export type ValuePickerProps = {
  */
 export function ValuePicker({ label, options, value, onValueChange, allOption, searchable = true, disabledReason, ...rest }: ValuePickerProps) {
   const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason });
-  const trigger = useRef<HTMLButtonElement>(null);
-  const anchor = useCallback(() => trigger.current, []);
+  const { trigger, anchor, open, setOpen, close } = usePicker(control.locked);
   const listId = useId();
   const summaryId = useId();
-  const [open, setOpen] = useState(false);
-  // A picker that becomes unavailable while it is open closes, and does not open again when it is available.
-  const [locked, setLocked] = useState(control.locked);
-  if (locked !== control.locked) {
-    setLocked(control.locked);
-    if (control.locked) {
-      setOpen(false);
-    }
-  }
 
   // The mock's multi-select trigger (`H.valuePicker`, core.js:1811) says "N selected" for one value as for many, "None selected" for an empty set and the all row's name for no narrowing: it never says the one value's label.
   const summary = value.length === 0 ? (allOption ?? 'None selected') : `${value.length} selected`;
   const describedBy = [summaryId, control.describedBy].filter((id) => id !== undefined).join(' ');
-
-  const close = (restoreFocus: boolean) => {
-    if (restoreFocus) {
-      trigger.current?.focus({ preventScroll: true });
-    }
-
-    setOpen(false);
-  };
 
   return (
     <div className={styles.root} data-ov-part="value-picker">
@@ -90,6 +73,7 @@ export function ValuePicker({ label, options, value, onValueChange, allOption, s
         id={control.id}
         type="button"
         role="combobox"
+        tabIndex={0}
         className={`${commandStyles.root} ${styles.trigger}`}
         data-ov-variant="secondary"
         data-ov-tone="neutral"

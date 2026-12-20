@@ -1414,6 +1414,9 @@ export type FindingCell = {
 };
 
 // @public
+export function focusEntry(root: Element): boolean;
+
+// @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;
 
 // @public (undocumented)
@@ -3988,6 +3991,9 @@ export type RefCell = {
     readonly to?: LinkTarget;
     readonly tip?: string;
 };
+
+// @public
+export function requestEntry(root: Element): (() => void) | undefined;
 
 // @public
 export function resolveColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, layout: DataTableLayout | undefined, previous?: ReadonlyArray<DataTableColumn<TRow>>): ReadonlyArray<DataTableColumn<TRow>>;

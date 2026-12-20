@@ -13,9 +13,19 @@ function SourceSurface({ input: props }: { readonly input: CodeEditorProps }) {
   const visuals = useVisualSource();
   const { container, phase } = useEditorSurface('source', props, (runtime, node, scope, notify) =>
     runtime.createSource(node, scope, notify, glyphNodeOf(visuals)), props.autoFocus);
+  const entry = props.autoFocus === true && phase !== 'error';
+  const writable = props.onChange !== undefined && !props.readOnly && phase !== 'error';
   return (
     <div className={styles.surface}>
-      <div ref={container} className={styles.viewport} aria-busy={phase === 'loading'} data-ov-editor-input="" data-ov-selectable="" />
+      <div
+        ref={container}
+        className={styles.viewport}
+        aria-busy={phase === 'loading'}
+        tabIndex={entry || writable ? -1 : undefined}
+        data-page-entry={entry ? '' : undefined}
+        data-ov-editor-input=""
+        data-ov-selectable=""
+      />
       <EditorPlaceholder phase={phase} kind="editor" />
     </div>
   );

@@ -1,4 +1,4 @@
-import { brandMarkOfIconName, Icon, isIconName, PluginIcon, RovingGroup, SearchField, Text, type IconName } from '@omniviewdev/kit';
+import { brandMarkOfIconName, focusEntry, Icon, isIconName, PluginIcon, RovingGroup, SearchField, Text, type IconName } from '@omniviewdev/kit';
 import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { press, stopOf, toggled, visibleRows } from '../../core/tree';
 import type { PageView } from './Page';
@@ -209,7 +209,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
       event.preventDefault();
       event.stopPropagation();
       setQuery('');
-      nav.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+      focusEntry(event.currentTarget);
     }
   };
 
@@ -219,6 +219,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
         <SearchField
           label="Search settings"
           data-settings-part="search"
+          data-page-entry=""
           value={query}
           onValueChange={setQuery}
         />
@@ -292,7 +293,10 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
             ) : null}
             {notices.map(note => note.retry ? (
               <button key={note.id} type="button" className={styles.result} onClick={() => {
-                nav.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+                if (nav.current) {
+                  focusEntry(nav.current);
+                }
+
                 note.retry?.();
               }}>{note.label}</button>
             ) : <p key={note.id} className={styles.empty} role="status">{note.label}</p>)}

@@ -1455,9 +1455,15 @@ describe('entering a credential', () => {
     expect(within(sheet).queryByRole('combobox')).toBeNull();
     expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
     expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription('Choose a kind of credential.');
+    expect(within(sheet).getByRole('searchbox')).toHaveFocus();
     // What the plugins declare was read with the inventory, once for each: the gallery is made of it, and choosing a kind asks nothing more.
     expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
     typeOf(sheet, 'core.bearer/v1');
+    expect(boxOf(sheet, /^Name/)).toHaveFocus();
+    const back = within(sheet).getByRole('button', { name: 'Change kind' });
+    back.focus();
+    fireEvent.click(back);
+    expect(within(sheet).getByRole('searchbox')).toHaveFocus();
     expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
   });
 
