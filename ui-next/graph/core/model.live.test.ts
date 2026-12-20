@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createGraphDouble, deltaOf, LIVE_STATE, NO_CHANGES } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
 import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, version, versions, world, type World } from '../testing';
-import { CHANGES_PAGE, CHANGES_PAGES, createGraphModel, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
+import { CHANGES_PAGE, CHANGES_PAGES, createGraphModel, FACTS_GAP_MS, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
 import { createWindowMemory } from './windowMemory';
 
 // A page that follows the history reads it when the host says that it changed and on no other cause. The host here is a client that counts every call and answers when the test says; the clock is the test's, and ten minutes of it pass with the host saying
@@ -74,14 +74,15 @@ describe('the resolved visuals of a neighbourhood', () => {
         };
       },
     };
+    const clock = fakeTimers();
     const model = createGraphModel({
       history: host.reads, graphVisuals,
       kinds: fakeKinds().port, connections: fakeConnections().source, recorded: fakeRecorded().source,
       writeRoute: vi.fn(), memory: fakeMemory(), window: createWindowMemory(),
-      clock: { now: () => START, tick: () => 0 }, timers: fakeTimers().timers,
+      clock: { now: () => START, tick: () => 0 }, timers: clock.timers,
     }, params);
     host.bindings.drive(model);
-    return { model, host, styles, listeners, subscribed, calls: host.calls.neighbourhood };
+    return { model, host, styles, listeners, subscribed, calls: host.calls.neighbourhood, advance: clock.advance };
   }
 
   it('uses only known types on the next read and draws the recorded facts without a read loop', async () => {
@@ -99,16 +100,16 @@ describe('the resolved visuals of a neighbourhood', () => {
     expect(calls[0]?.request.attributes).toEqual(['status', 'statusRole']);
     calls[0]?.resolve(READ);
     await settle();
-    expect(calls).toHaveLength(1);
+    // The types of the answer say which facts their packs hint: they are asked once, and asking does not loop.
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole', 'owner', 'elapsed']);
     expect(model.getSnapshot().graphLensChoices.map(({ id }) => id)).toContain(preset.id);
     expect(model.getSnapshot().graphLensChoices.map(({ id }) => id)).not.toContain('acme.neighbour');
     const id = keyOf(address('sprockets', 's1'));
     model.select({ kind: 'node', id });
     expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.chips).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
 
-    host.bindings.signal({ data: true });
-    expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole', 'owner', 'elapsed']);
     calls[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), { ...node('sprockets', 's1', 1), attributes: { owner: true, elapsed: 1250 } }], [edge(0, 1)]));
     await settle();
     const drawn = model.getSnapshot();
@@ -132,6 +133,65 @@ describe('the resolved visuals of a neighbourhood', () => {
     expect(calls).toHaveLength(4);
     detach();
     expect(listeners.size).toBe(0);
+  });
+
+  it('asks once more for the facts that the types of an answer hint, at a fixed instant too, and for no more than that answers', async () => {
+    const { model, host, styles, calls } = page({ ...paramsOf(REQUEST), at: instant(-1000) });
+    styles.set(nextKey, { id: 2, graph: { types: [{ target, chips: [{ fact: 'owner' }] }] } });
+    model.setProjection(undefined, false, 'flow');
+    const detach = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
+    expect(calls[0]?.request).not.toHaveProperty('attributes');
+    calls[0]?.resolve(READ);
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.request.attributes).toEqual(['owner']);
+    calls[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), { ...node('sprockets', 's1', 1), attributes: { owner: 'East' } }], [edge(0, 1)]));
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(model.getSnapshot().scene?.nodes.find((item) => item.id === keyOf(address('sprockets', 's1')))?.chips).toEqual([{ id: 'owner', text: 'East' }]);
+    detach();
+  });
+
+  it('learns the types that applied changes bring, and asks once for the facts their packs hint', async () => {
+    const { model, host, styles, calls } = page();
+    styles.set(typeVisualKey(PLUGIN, 'gadgets'), { id: 3, graph: { types: [{ target: { provider: PLUGIN, type: 'gadgets' }, chips: [{ fact: 'owner' }] }] } });
+    model.setProjection(undefined, false, 'flow');
+    const detach = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
+    calls[0]?.resolve(settledAt(READ, 1_000));
+    await settle();
+    expect(calls).toHaveLength(1);
+
+    host.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(2_000), 'gadgets', 'g1')], edges: [edgeChange('added', instant(2_000), ['sprockets', 's1'], ['gadgets', 'g1'])] }));
+    expect(model.getSnapshot().scene?.nodes.map(({ label }) => label).sort(), 'the change is applied').toEqual(['g1', 's1', 's2', 'w1']);
+    expect(calls, 'and the facts of the type it brought are asked once').toHaveLength(2);
+    expect(calls[1]?.request.attributes).toEqual(['owner']);
+    detach();
+  });
+
+  it('keeps a chosen pack preset while the centre changes, and takes it again once a read offers it', async () => {
+    const { model, host, styles, calls } = page();
+    styles.set(centreKey, { id: 1, graph: { lenses: [preset] } });
+    styles.set(typeVisualKey(PLUGIN, 'gadgets'), { id: 3, graph: { lenses: [preset] } });
+    const detach = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
+    calls[0]?.resolve(READ);
+    await settle();
+    const offered = model.getSnapshot().graphLensChoices.find(({ id }) => id === preset.id);
+    expect(offered).toBeDefined();
+    model.setProjection(offered, false);
+    expect(model.getSnapshot().projection).toEqual({ layout: 'flow', lens: offered, status: false });
+
+    model.setRoute(paramsOf({ ...REQUEST, resource: address('gadgets', 'g1') }));
+    expect(model.getSnapshot().projection, 'the preset waits for what the new centre offers').toEqual({ layout: 'flow', lens: undefined, status: false });
+    calls.at(-1)?.resolve(neighbourhood([node('gadgets', 'g1', 0, 'live')]));
+    await settle();
+    expect(model.getSnapshot().projection.lens?.id).toBe(preset.id);
+    detach();
   });
 
   it('follows only the centre in rings, replaces a chosen preset on reload and releases keys while hidden', async () => {
@@ -192,9 +252,9 @@ describe('the resolved visuals of a neighbourhood', () => {
     calls[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]));
     host.calls.changes.find(({ request }) => request.limit === 0)?.resolve(changePage());
     await settle();
-    expect(calls).toHaveLength(2);
-    host.bindings.signal({ data: true });
+    // What the two answers say of their types is asked for once, at both ends.
     const bounded = ['status', 'statusRole', ...facts.slice(0, 14)];
+    expect(calls).toHaveLength(4);
     expect(calls[2]?.request.attributes).toEqual(bounded);
     expect(calls[3]?.request.attributes).toEqual(bounded);
     expect(host.calls.changes.at(-1)?.request).not.toHaveProperty('attributes');
@@ -1512,18 +1572,72 @@ describe('a graph that shows now, and the changes the host tells of the resource
     expect(counts(made).neighbourhood).toBe(reads);
   });
 
-  it('reads a graph that carries facts again for a change around its centre, because a change tells no fact', async () => {
+  /** A page that shows now and carries the status of its resources, read as of 2 s, with the gap that follows a read of facts gone by. */
+  async function withFacts(): Promise<World & { readonly detach: () => void }> {
     const made = await followed();
     made.model.setProjection(undefined, true);
-    const asked = made.host.calls.neighbourhood.at(-1);
-    expect(asked?.request.attributes).toEqual(['status', 'statusRole']);
-    asked?.resolve(settledAt(READ, 2_000));
+    expect(made.host.calls.neighbourhood.at(-1)?.request.attributes).toEqual(['status', 'statusRole']);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
     await settle();
-    const reads = counts(made).neighbourhood;
+    made.advance(FACTS_GAP_MS);
+    return made;
+  }
+
+  it('follows the changes around its centre, from the instant it was first read as of, and keeps that feed through the reads that answer them', async () => {
+    const made = await withFacts();
+    const feeds = () => made.bindings.held('changes').map(({ request }) => request);
+    expect(feeds()).toEqual([expect.objectContaining({ target: expect.anything(), from: instant(1_000) })]);
+    const bound = made.bindings.bound('changes').length;
 
     made.bindings.more(deltaOf({ nodes: [nodeChange('modified', instant(3_000), 'sprockets', 's1')] }));
-    expect(counts(made).neighbourhood, 'the graph is read again, and nothing is applied to it').toBe(reads + 1);
-    expect(made.host.calls.neighbourhood.at(-1)?.request.attributes).toEqual(['status', 'statusRole']);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 3_000));
+    await settle();
+    expect(feeds()).toEqual([expect.objectContaining({ target: expect.anything(), from: instant(1_000) })]);
+    expect(made.bindings.bound('changes'), 'a read is not a new feed').toHaveLength(bound);
+  });
+
+  it('draws what a read answers, and not what the host tells: a change tells no fact', async () => {
+    const made = await withFacts();
+    const reads = counts(made).neighbourhood;
+    made.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(3_000), 'sprockets', 'late')], edges: [edgeChange('added', instant(3_000), CENTRE_END, ['sprockets', 'late'])] }));
+    expect(counts(made).neighbourhood).toBe(reads + 1);
+    expect(drawnOf(made).map(({ label }) => label).sort()).toEqual(['s1', 's2', 'w1']);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(BIGGER, 3_000));
+    await settle();
+    expect(drawnOf(made).map(({ label }) => label).sort()).toEqual(['s1', 's2', 's3', 'w1']);
+  });
+
+  it('reads a graph that carries facts again at most once in the gap, and once more when the gap ends for what came meanwhile', async () => {
+    const made = await withFacts();
+    const reads = counts(made).neighbourhood;
+    made.bindings.more(deltaOf());
+    expect(counts(made).neighbourhood, 'a change after the gap is read at once').toBe(reads + 1);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 3_000));
+    await settle();
+
+    made.bindings.more(deltaOf());
+    made.bindings.more(deltaOf());
+    expect(counts(made).neighbourhood, 'what comes within the gap waits for it').toBe(reads + 1);
+    made.advance(FACTS_GAP_MS - 1);
+    expect(counts(made).neighbourhood).toBe(reads + 1);
+    made.advance(1);
+    expect(counts(made).neighbourhood, 'and is one read, however many came').toBe(reads + 2);
+  });
+
+  it.each([
+    { name: 'after the read', at: 1_500, reads: 2 },
+    { name: 'before the read answered', at: 1_000, reads: 1 },
+  ])('reads a graph that carries facts again for a change in the first page of its feed only when it is $name', async ({ at, reads }) => {
+    const made = world();
+    made.bindings.feed(changePage([nodeChange('added', instant(at), 'sprockets', 'early')], [edgeChange('added', instant(at), CENTRE_END, ['sprockets', 'early'])]));
+    made.model.setProjection(undefined, true);
+    made.attach();
+    made.host.calls.info[0]?.resolve(info());
+    await settle();
+    made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
+    await settle();
+    made.advance(FACTS_GAP_MS);
+    expect(counts(made).neighbourhood).toBe(reads);
   });
 });
 

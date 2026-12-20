@@ -283,6 +283,55 @@ func TestGraphPackBudgetsChipsAndLensesInDeclarationOrder(t *testing.T) {
 	}
 }
 
+func graphTestHints(prefix, typ string, count, selectors int) string {
+	types := make([]string, count)
+	for i := range types {
+		when := make([]string, selectors)
+		for j := range when {
+			when[j] = fmt.Sprintf(`{"field":"pgo.%s%dx%d","op":"present"}`, prefix, i, j)
+		}
+		types[i] = fmt.Sprintf(`{"target":{"provider":"kubernetes","type":%q},"when":[%s],"tier":1}`, typ, strings.Join(when, ","))
+	}
+	return `{"types":[` + strings.Join(types, ",") + `]}`
+}
+
+// The style of every type that a wildcard hint matches carries it, in each snapshot and delta of the window's visuals, and the style of a
+// type carries the hints that name it: the packs of one plugin share the cap on what a style carries, and the one that goes over it loses its hints.
+func TestGraphBudgetCapsWhatAStyleCarries(t *testing.T) {
+	heavy := len(graphTestHints("a", "*", 1, maxSelectors))
+	load := func(t *testing.T, first, second string) []*loadedPack {
+		t.Helper()
+		a, b := mustGraphTestPack(t, "pgo", "a", first), mustGraphTestPack(t, "pgo", "b", second)
+		loaded := []*loadedPack{
+			{pack: &a, assets: nil, issues: nil, failure: "", file: ""},
+			{pack: &b, assets: nil, issues: nil, failure: "", file: ""},
+		}
+		applyGraphBudget(loaded)
+		return loaded
+	}
+	for _, tc := range []struct{ name, first, second, message string }{
+		{"wildcard declarations", graphTestHints("a", "*", maxGraphViewDeclarations/2, 1), graphTestHints("b", "*", maxGraphViewDeclarations/2+1, 1), "wildcard type hints"},
+		{"wildcard bytes", graphTestHints("a", "*", maxGraphViewBytes*6/10/heavy, maxSelectors), graphTestHints("b", "*", maxGraphViewBytes*6/10/heavy, maxSelectors), "wildcard type hints"},
+		{"declarations of one type", graphTestHints("a", "core::v1::Pod", maxGraphViewDeclarations/2, 1), graphTestHints("b", "core::v1::Pod", maxGraphViewDeclarations/2+1, 1), "the type"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loaded := load(t, tc.first, tc.second)
+			require.NotNil(t, loaded[0].pack.Graph)
+			require.Empty(t, loaded[0].issues)
+			require.Nil(t, loaded[1].pack.Graph, "the hints of the pack that goes over the cap are dropped")
+			require.Len(t, loaded[1].issues, 1)
+			require.Contains(t, loaded[1].issues[0].Message, "Graph hints ignored: graph")
+			require.Contains(t, loaded[1].issues[0].Message, tc.message)
+		})
+	}
+	t.Run("hints within the cap stay", func(t *testing.T) {
+		for _, held := range load(t, graphTestHints("a", "*", 16, 1), graphTestHints("b", "core::v1::Pod", 16, 1)) {
+			require.NotNil(t, held.pack.Graph)
+			require.Empty(t, held.issues)
+		}
+	})
+}
+
 func TestGraphPackRejectsOverBudgetHints(t *testing.T) {
 	t.Run("fifth chip per type", func(t *testing.T) {
 		graph := graphTestWithBudgets([]string{"abcdx", "efgh", "ijkl", "mna"}, 8)

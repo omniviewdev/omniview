@@ -26,11 +26,15 @@ Use `omniview-dev plugin verify --path <plugin-directory>` to check declared vis
 
 A personal choice wins over a lens, which wins over the pack. Use at most four chips per type and fourteen distinct chip facts per pack. A duration is in milliseconds; other formats use the Kit unit registry. Missing facts are not zero. Supply the window’s visual reader to `sceneOf` and use `graphHintAttributes` for the next neighbourhood read after the first answer identifies the types. `graphLensChoices` includes the centre provider’s presets.
 
+`CanvasNode.chips` carries the facts a pack asks to show. The Kit does not draw them on cards yet: they are drawn from F11, and until then a node that carries them is drawn as before.
+
 ## Project a neighbourhood through a lens (F7)
 
 Import `sceneOf`, `graphLenses`, `sameNeighbourhood` and `settledMillis` from `@omniviewdev/runtime/ui/v2` instead of copying them into a plugin. Give `sceneOf` your names and state labels, filters and a `lens` such as `graphLenses.ownership`. The scene supplies the structural roles, drawing direction, groups, lanes and boundaries. With no lens, the distance used by rings remains absolute. A flow can distinguish upstream and downstream nodes.
 
 Pass `graphAttributes(lens, status)` as `attributes` on the neighbourhood request. Read only the returned facts. An omitted fact is not an empty or healthy value. Changing the lens can change the facts needed by the drawing.
+
+`CanvasEdge.equivalent` marks the two ends of an equivalent pair, and a bundle keeps it only when every connection in it does. The Kit does not draw the double line yet: it is drawn from F11.
 
 ## Connection paths in a custom engine (F3)
 

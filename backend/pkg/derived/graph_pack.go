@@ -29,6 +29,13 @@ const (
 	graphLensesKey    = "lenses"
 )
 
+// A type's style carries every relation and lens of its plugin and each hint whose target matches it. The style of every type a
+// wildcard hint matches repeats it, in each snapshot and delta of the window's visuals, so what one style carries is capped.
+const (
+	maxGraphViewDeclarations = maxGraphRelations + maxGraphLenses + 32
+	maxGraphViewBytes        = 32 << 10
+)
+
 // GraphHints is the data a visual pack contributes to the graph. Declaration
 // order determines which facts are requested first. Treat loaded hints as immutable.
 type GraphHints struct {
@@ -365,6 +372,8 @@ type GraphBudget struct {
 	lenses    map[string]bool
 	types     int
 	targets   map[Target]graphTargetBudget
+	view      graphCost
+	exact     map[Target]graphCost
 }
 
 type graphTargetBudget struct {
@@ -389,6 +398,7 @@ func (b *GraphBudget) Add(h *GraphHints) error {
 	pending := GraphBudget{
 		relations: make(map[string]bool, len(h.Relations)), lenses: make(map[string]bool, len(h.Lenses)),
 		types: len(h.Types), targets: make(map[Target]graphTargetBudget),
+		view: b.view, exact: make(map[Target]graphCost),
 	}
 	for i := range h.Relations {
 		typ := h.Relations[i].Type
@@ -407,6 +417,9 @@ func (b *GraphBudget) Add(h *GraphHints) error {
 	if err := b.checkTargets(h.Types, pending.targets); err != nil {
 		return err
 	}
+	if err := b.checkView(h, &pending); err != nil {
+		return err
+	}
 	if b.relations == nil {
 		*b = pending
 		return nil
@@ -414,7 +427,9 @@ func (b *GraphBudget) Add(h *GraphHints) error {
 	maps.Copy(b.relations, pending.relations)
 	maps.Copy(b.lenses, pending.lenses)
 	maps.Copy(b.targets, pending.targets)
+	maps.Copy(b.exact, pending.exact)
 	b.types += pending.types
+	b.view = pending.view
 	return nil
 }
 
@@ -437,6 +452,67 @@ func (b *GraphBudget) checkTargets(types []GraphTypeHint, pending map[Target]gra
 		}
 		used.grouped = used.grouped || hint.GroupBy != nil
 		pending[hint.Target] = used
+	}
+	return nil
+}
+
+// graphCost is what hints add to one type's style.
+type graphCost struct{ declarations, bytes int }
+
+func (c *graphCost) add(declarations int, hints any) {
+	if declarations == 0 {
+		return
+	}
+	c.declarations += declarations
+	raw, err := json.Marshal(hints)
+	if err != nil {
+		c.bytes += maxGraphViewBytes + 1 // hints that cannot be sent are over any cap
+		return
+	}
+	c.bytes += len(raw)
+}
+
+func (c graphCost) plus(other graphCost) graphCost {
+	return graphCost{declarations: c.declarations + other.declarations, bytes: c.bytes + other.bytes}
+}
+
+func (c graphCost) over() bool {
+	return c.declarations > maxGraphViewDeclarations || c.bytes > maxGraphViewBytes
+}
+
+// wildcardTarget reports a pattern that matches more than one type (see matchesPattern).
+func wildcardTarget(pattern string) bool {
+	return pattern == "*" || strings.HasSuffix(pattern, "/*")
+}
+
+// checkView bounds what one type's style carries. Relations, lenses and wildcard hints are in the style of every type
+// they match, so they share one budget; any other hint is in the style of the one type it names, on top of that.
+// Sums that include earlier packs of the plugin are left in pending.
+func (b *GraphBudget) checkView(h *GraphHints, pending *GraphBudget) error {
+	view := b.view
+	view.add(len(h.Relations), h.Relations)
+	view.add(len(h.Lenses), h.Lenses)
+	for i := range h.Types {
+		hint := &h.Types[i]
+		if wildcardTarget(hint.Target.Type) {
+			view.add(1, hint)
+			continue
+		}
+		cost, ok := pending.exact[hint.Target]
+		if !ok {
+			cost = b.exact[hint.Target]
+		}
+		cost.add(1, hint)
+		pending.exact[hint.Target] = cost
+	}
+	pending.view = view
+	if view.over() {
+		return graphErrorf("graph: at most %d declarations and %d bytes of relations, lenses and wildcard type hints per plugin, because the style of every type carries them", maxGraphViewDeclarations, maxGraphViewBytes)
+	}
+	for target, cost := range pending.exact {
+		if view.plus(cost).over() {
+			return graphErrorf("graph.types: at most %d declarations and %d bytes of hints in the style of the type %q", maxGraphViewDeclarations, maxGraphViewBytes, target.Type)
+		}
 	}
 	return nil
 }

@@ -97,7 +97,7 @@ export type GraphKind = {
   readonly glyph: IconName;
 };
 
-/** One fact on a node card. The text carries the meaning even without the tone or icon. */
+/** One fact on a node card. The text carries the meaning even without the tone or icon. Not drawn yet: the card shows chips from F11. */
 export type GraphChip = {
   readonly id: string;
   /** Full text, before the card's 14-character cut. */
@@ -156,7 +156,7 @@ export type CanvasNode = {
     /** Stack matching siblings that share this threshold once there are this many. Default 4. */
     readonly stackAt?: number;
   } | undefined;
-  /** Facts for the card, in priority order. */
+  /** Facts for the card, in priority order. Not drawn yet: the card shows them from F11. */
   readonly chips?: readonly GraphChip[] | undefined;
 };
 
@@ -170,7 +170,7 @@ export type CanvasEdge = {
   readonly label?: string | undefined;
   /** How the connection participates in shaping a flow. Default `reference`; never inferred from the label. */
   readonly role?: GraphEdgeRole | undefined;
-  /** Show equivalent ends with a double line. A bundle uses it only when every connection does. */
+  /** Show equivalent ends with a double line. A bundle uses it only when every connection does. The Kit carries and bundles the flag and does not draw the double line yet: it is drawn from F11. */
   readonly equivalent?: boolean | undefined;
   readonly state: GraphEdgeState;
   readonly mark?: GraphMark | undefined;

@@ -1,6 +1,9 @@
 import { graphHintAttributes, graphLensChoices, typeVisualKey, type GraphLens, type ReadNeighbourhood, type VisualKey, type VisualReader, type VisualStyle } from '@omniviewdev/runtime/ui/v2';
 
 type Layout = 'rings' | 'flow';
+
+/** What the page draws the neighbourhood through now: rings or a flow, the lens of a flow (none: the types' own defaults) and whether the status of the resources is shown. */
+export type GraphProjection = { readonly layout: 'rings' | 'flow'; readonly lens: GraphLens | undefined; readonly status: boolean };
 type Interest = { readonly stop: () => void; graph: VisualStyle['graph']; seen: number };
 
 const sameFacts = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((name, index) => name === b[index]);
@@ -9,7 +12,10 @@ const sameFacts = (a: readonly string[], b: readonly string[]): boolean => a.len
 export function createGraphVisuals(source: VisualReader | undefined, changed: () => void) {
   let layout: Layout = 'rings';
   let lens: GraphLens | undefined;
+  /** The id of the preset the person chose. It stays while the centre offers none by that id, and is the lens again when a read offers it. */
+  let chosen: string | undefined;
   let status = false;
+  let active: GraphProjection = { layout, lens, status };
   let choices = graphLensChoices();
   let known: ReadNeighbourhood | undefined;
   let attributes: readonly string[] = [];
@@ -29,15 +35,22 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
     }
   };
 
+  /** The projection the page draws now: the same object until one of its parts changes. */
+  const publish = (): void => {
+    if (active.layout !== layout || active.lens !== lens || active.status !== status) {
+      active = { layout, lens, status };
+    }
+  };
+
   const refresh = (ask: boolean): void => {
     const next = graphLensChoices(known, source);
-    // A chosen preset follows a reload by id. An inline lens belongs to the caller, even if it started from a preset.
-    const selected = lens;
-    if (selected !== undefined && choices.includes(selected)) {
-      lens = next.find((choice) => choice.id === selected.id);
+    // A chosen preset follows a reload and another centre by id, and waits while the centre offers none by that id. An inline lens belongs to the caller, even if it started from a preset.
+    if (chosen !== undefined) {
+      lens = next.find((choice) => choice.id === chosen);
     }
 
     choices = next;
+    publish();
     project(ask);
   };
 
@@ -122,6 +135,9 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
     get requested() {
       return requested; 
     },
+    get active() {
+      return active;
+    },
     started: () => {
       sent = attributes;
       replacing = requested;
@@ -134,9 +150,15 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
       }
 
       const switched = layout !== mode;
+      // Another lens or layout is a choice again; showing the status keeps the preset that waits for its centre.
+      if (switched || selected !== lens) {
+        chosen = selected !== undefined && choices.includes(selected) ? selected.id : undefined;
+      }
+
       layout = mode;
       lens = selected;
       status = showStatus;
+      publish();
       if (switched) {
         follow();
       }
@@ -150,8 +172,9 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
       }
 
       known = read;
+      // What the types of an answer hint is asked for once, at a fixed instant too. Forgetting the answer asks for nothing.
       if (follow() || read === undefined) {
-        refresh(false);
+        refresh(read !== undefined);
       }
     },
     attach: () => {
