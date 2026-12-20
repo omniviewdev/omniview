@@ -667,6 +667,13 @@ describe('the pages source', () => {
     expect(titlesOf(w, 'goto')).toEqual(['Beta', 'Acme', 'Delta plugin', 'Gamma plugin']);
   });
 
+  it('draws the home of a plugin that is the product of a brand by the brand\'s mark, as the rail does, and the fault glyph of one that did not load by no mark', () => {
+    const w = build({ entries: [{ ...BETA, brand: 'postgresql' }, ACME, { ...DELTA, brand: 'postgresql' }] });
+    w.store.open();
+
+    expect(rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon, row.tile?.brand])).toEqual([['Beta', 'server', 'postgresql'], ['Acme', 'layers', undefined], ['Delta plugin', 'status-error', undefined]]);
+  });
+
   it('makes one row for the home of each plugin, whatever state it is in: its glyph, its words, and the page it opens; a plugin that is not ready is Degraded', () => {
     const w = build();
     w.store.open();

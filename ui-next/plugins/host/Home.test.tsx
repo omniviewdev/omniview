@@ -938,6 +938,21 @@ describe('what the connections are drawn as', () => {
     expect(rows.map((row) => row.querySelector('[data-ov-tone]')?.getAttribute('data-ov-tone'))).toEqual(['green', 'green', 'orange']);
   });
 
+  it('is the mark of the plugin\'s brand where the plugin is the product of one, until the store has a visual for the connection', () => {
+    const store = fakeVisuals({ [connectionVisualKey('acme', 'c')]: { icon: 'database', tone: 'orange' } });
+    render(
+      <VisualSourceProvider source={store.source}>
+        <Home {...propsOf({ groups: [group('acme', 'Acme', named('a', 'c').map((row) => ({ ...row, brand: 'postgresql' })))] })} />
+      </VisualSourceProvider>,
+    );
+    const [first, second] = rowsOf(document.body);
+    expect(first?.querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('postgresql');
+    const glyphs = (row: HTMLElement | undefined) => [...(row?.querySelectorAll('svg[data-ov-glyph]') ?? [])].map((svg) => svg.getAttribute('data-ov-glyph'));
+    expect(glyphs(first)).toEqual(['status-success']);
+    expect(second?.querySelector('[data-ov-brand]')).toBeNull();
+    expect(glyphs(second)).toEqual(['database', 'status-success']);
+  });
+
   it('is the plugin\'s glyph in the plugin\'s tone when the window has no store at all', () => {
     mount({ groups: [group('acme', 'Acme', named('a'))] });
     const [only] = rowsOf(document.body);

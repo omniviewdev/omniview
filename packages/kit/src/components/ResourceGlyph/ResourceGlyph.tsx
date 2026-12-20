@@ -1,5 +1,7 @@
 import { createContext, memo, useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { BrandMark } from '../BrandMark/BrandMark';
+import { isBrandMarkId } from '../BrandMark/marks';
 import type { IconName } from '../Icon';
 import { KindTile, type KindTileProps, type KindTileSize, type KindTileTone, type TileVisual } from '../KindTile';
 
@@ -38,6 +40,8 @@ export type ResourceGlyphProps = {
   readonly type?: string | undefined;
   /** The glyph when neither key resolves. */
   readonly fallback: IconName;
+  /** The id of the brand the object belongs to (`BRAND_MARK_IDS`): its mark is drawn in place of `fallback` when neither key resolves, so what the person or a pack chose for the object still wins. An id the kit has no mark for is no brand. */
+  readonly brand?: string | undefined;
   readonly tone?: KindTileTone | undefined;
   readonly size?: KindTileSize | undefined;
   /** The words already beside the glyph (the name, the kind). A resolved identity is announced only when they do not say it. */
@@ -96,10 +100,14 @@ function Badged({ source, badge, ...tile }: Omit<KindTileProps, 'badge'> & { rea
   return <KindTile {...dataAttributes(tile)} icon={tile.icon} tone={tile.tone} size={tile.size} visual={tile.visual} visualLabel={tile.visualLabel} badge={{ ...resolved, fallback: badge.fallback }} />;
 }
 
-function Glyph({ visual, type, fallback, tone, size, label, badge, ...rest }: ResourceGlyphProps) {
+function Glyph({ visual, type, fallback, brand, tone, size, label, badge, ...rest }: ResourceGlyphProps) {
   const source = useContext(VisualSourceContext);
   const resolved = useResolved(source, visual, type);
   const visualLabel = spoken(resolved?.identity, label);
+  if (resolved === undefined && badge === undefined && size !== 32 && isBrandMarkId(brand)) {
+    return <BrandMark {...dataAttributes(rest)} brand={brand} icon={fallback} tone={tone} size={size} />;
+  }
+
   return badge === undefined
     ? <KindTile {...dataAttributes(rest)} icon={fallback} tone={tone} size={size} visual={resolved} visualLabel={visualLabel} />
     : <Badged {...dataAttributes(rest)} source={source} icon={fallback} tone={tone} size={size} visual={resolved} visualLabel={visualLabel} badge={badge} />;
@@ -125,7 +133,7 @@ function sameProps(previous: ResourceGlyphProps, next: ResourceGlyphProps): bool
 }
 
 /**
- * A resource's glyph: the visual the host resolved for `visual`, else the default of `type`, else `fallback`, in a `KindTile`, with another
+ * A resource's glyph: the visual the host resolved for `visual`, else the default of `type`, else the mark of `brand`, else `fallback`, in a `KindTile`, with another
  * resource's glyph as a corner badge when `badge` is given. It subscribes to its keys alone, through the nearest `VisualSourceProvider`, and
  * re-renders only when one of them changes or a prop does (a badge given inline compares by its members). Props are closed; `data-*` passes through.
  * @category Icons & identity

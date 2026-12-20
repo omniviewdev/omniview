@@ -3054,6 +3054,7 @@ export type MenuEntry = {
     readonly label: string;
     readonly icon?: IconName | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly brand?: string | undefined;
     readonly shortcut?: string | undefined;
     readonly metadata?: string | MenuMetadata | undefined;
     readonly count?: number | undefined;
@@ -4011,6 +4012,7 @@ export type ResourceGlyphProps = {
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
     readonly fallback: IconName;
+    readonly brand?: string | undefined;
     readonly tone?: KindTileTone | undefined;
     readonly size?: KindTileSize | undefined;
     readonly label?: string | undefined;
