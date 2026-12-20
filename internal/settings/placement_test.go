@@ -42,7 +42,7 @@ var pages = map[string]struct { //nolint:gochecknoglobals // test table
 
 var (
 	capitalWord = regexp.MustCompile(`\s[A-Z][a-z]`)
-	properNouns = []string{" Omniview", " Option", " Meta"}
+	properNouns = []string{" Omniview", " Option", " Meta"} //nolint:gochecknoglobals // a test table
 )
 
 func TestCorePagesCarryTheNavigationOfThePlan(t *testing.T) {
