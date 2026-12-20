@@ -595,6 +595,9 @@ func (g *GraphIngest) connectionRemoved(pluginID, connection, name string) {
 	if g == nil {
 		return
 	}
+	if views := g.views.Load(); views != nil {
+		views.connectionRemoved(pluginID, connection)
+	}
 	// A removed connection is not connected: the work of the ingest for it ends. A decision of it that is under way finishes with the record before it is
 	// forgotten, or finds the connection ended and writes nothing (see noteDetails), so nothing it decides after the removal takes the connection back.
 	held := g.connectionStopped(pluginID, connection)

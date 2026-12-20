@@ -69,6 +69,8 @@ type GraphIngest struct {
 	noRoom atomic.Bool
 	// watches joins the ingest to the hub's registry of watches (graph_watch_feed.go): nil until the hub is built over the ingest.
 	watches atomic.Pointer[graphWatchFeed]
+	// views hears of a committed connection removal, not the temporary end of its sources.
+	views atomic.Pointer[GraphViewArm]
 	// promptness is the level the history was last given, so that a level that the person did not change is not told as a change.
 	promptness atomic.Pointer[graphhistory.Promptness]
 	// capMu orders the caps that the ingest gives the history: the size limit is read and given under it, so that the cap an environment ends with is the limit of the

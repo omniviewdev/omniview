@@ -756,9 +756,14 @@ func TestTapReaderProjectionIsAppliedPerViewAtBothBoundaries(t *testing.T) {
 		synctest.Wait()
 		require.Empty(t, rig.provider.opens)
 		for _, detail := range []viewdata.Opened{score, name, whole} {
+			var generation string
 			var revisions []string
 			for _, emitted := range rig.events.EventsWithKey(detail.ViewID) {
 				event := requireSourceViewEvent(t, emitted)
+				// Sync may replace a snapshot that already committed. Check every projection, but count revisions in the final generation only.
+				if event.ViewGeneration != generation {
+					generation, revisions = event.ViewGeneration, revisions[:0]
+				}
 				for _, rec := range append(event.Records, event.Upserts...) {
 					rev := *rec.Record.SourceRevision
 					revisions = append(revisions, rev)
