@@ -810,7 +810,9 @@ describe('delegated MenuHost', () => {
     const move = (name: string, x: number, y: number) =>
       fireEvent.pointerMove(item(name), { pointerType: 'mouse', clientX: x, clientY: y });
     move('Open with', 300, 60);
-    act(() => { vi.advanceTimersByTime(300); });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
     const child = panel('Open with');
     vi.spyOn(child, 'getBoundingClientRect').mockReturnValue(new DOMRect(side === 'left' ? 0 : 400, 40, 200, 140));
     const direction = side === 'left' ? -1 : 1;

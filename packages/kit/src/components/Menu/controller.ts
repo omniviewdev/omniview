@@ -63,7 +63,7 @@ export type MenuController = {
   readonly panelReady: (level: MenuLevel) => void;
   readonly panelBlur: (level: MenuLevel) => void;
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
-  readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined) => void;
+  readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
   readonly pointerLeave: (level: MenuLevel) => void;
   readonly select: (level: MenuLevel, row: MenuRow) => void;
 };
@@ -196,7 +196,7 @@ export function createMenuController(rootId: string): MenuController {
   let menus: MenuRegistry | undefined;
   let session: Session | undefined;
   let epoch = 0;
-  let hover: { readonly level: MenuLevel; readonly row: MenuRow } | undefined;
+  let hover: { readonly level: MenuLevel; readonly row: MenuRow; x: number; y: number } | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
   const publish = () => {
@@ -691,33 +691,65 @@ export function createMenuController(rootId: string): MenuController {
     }
   }
 
-  function pointerMove(level: MenuLevel, row: MenuRow | undefined) {
+  // Only protect motion inside the triangle from the previous pointer sample to the child's near edge.
+  function approaching(child: MenuLevel, x: number, y: number): boolean {
+    if (!hover || x === hover.x) {
+      return false;
+    }
+
+    const box = panels.get(child)?.element.getBoundingClientRect();
+    if (!box) {
+      return false;
+    }
+
+    const edge = x > hover.x ? box.left : box.right;
+    const progress = (x - hover.x) / (edge - hover.x);
+    return progress > 0 && progress <= 1 &&
+      y >= hover.y + progress * (box.top - hover.y) &&
+      y <= hover.y + progress * (box.bottom - hover.y);
+  }
+
+  function pointerMove(level: MenuLevel, row: MenuRow | undefined, x: number, y: number) {
     const open = live(level);
-    if (open === undefined || (row !== undefined && hover?.level === level && hover.row === row)) {
+    if (open === undefined) {
+      return;
+    }
+
+    if (row === undefined) {
+      clearHover();
+      return;
+    }
+
+    const child = open.view.levels[level.depth + 1];
+    const otherBranch = child?.position.kind === 'branch' && child.position.parentIndex !== row.index;
+    const crossing = otherBranch && hover?.level === level && approaching(child, x, y);
+    if (hover?.level === level && hover.row === row && (!otherBranch || crossing)) {
+      hover.x = x;
+      hover.y = y;
       return;
     }
 
     clearHover();
-    if (row === undefined) {
-      return;
-    }
+    hover = { level, row, x, y };
+    if (!crossing) {
+      if (row.disabled) {
+        if (otherBranch) {
+          closeBranch(open, child);
+        }
 
-    const parent = panels.get(level);
-    const button = parent?.buttons.item(row.index);
-    const child = open.view.levels[level.depth + 1];
-    const otherBranch = child?.position.kind === 'branch' && child.position.row !== button;
-    hover = { level, row };
-    if (!otherBranch && !row.disabled) {
+        return;
+      }
+
       focusRow(open, level, row.index, false);
+      if (row.submenu === undefined || (child !== undefined && !otherBranch)) {
+        return;
+      }
     }
 
-    if (!otherBranch && (row.disabled || row.submenu === undefined || child !== undefined)) {
-      return;
-    }
-
-    // Delay a switch while crossing the parent on the way to its child; leaving the panel cancels it.
+    const button = panels.get(level)?.buttons.item(row.index);
     hoverTimer = setTimeout(() => {
       hoverTimer = undefined;
+      const pointer = hover;
       hover = undefined;
       const latest = open.view.levels[level.depth];
       if (button == null || latest?.epoch !== level.epoch || live(latest) !== open) {
@@ -731,7 +763,7 @@ export function createMenuController(rootId: string): MenuController {
         return;
       }
 
-      hover = { level: latest, row: target };
+      hover = { level: latest, row: target, x: pointer?.x ?? x, y: pointer?.y ?? y };
       const branch = open.view.levels[latest.depth + 1];
       if (target.disabled) {
         if (branch !== undefined) {

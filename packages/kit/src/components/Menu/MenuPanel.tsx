@@ -272,7 +272,7 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
       }}
       onPointerMove={(event) => {
         if (event.pointerType !== 'touch') {
-          controller.pointerMove(level, rowAt(level, event.target));
+          controller.pointerMove(level, rowAt(level, event.target), event.clientX, event.clientY);
         }
       }}
       onPointerLeave={() => {
