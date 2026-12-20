@@ -4,6 +4,7 @@ import type { VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
 import type { IconName } from '../Icon';
+import type { StatusRole } from '../Status';
 import type { GraphEngine } from './engine';
 
 /**
@@ -133,6 +134,8 @@ export type CanvasNode = {
    * The state and comparison mark still draw, and `live` alone controls whether the node can be opened.
    */
   readonly activity?: 'progress' | 'healthy' | 'attention' | 'error' | undefined;
+  /** The caller's status word on a present flow node. A role adds its glyph and ink; neither changes reach, activity or placement. */
+  readonly status?: { readonly role?: StatusRole; readonly label: string };
   /** A mark of a comparison. It is drawn as a ring, a sign and a colour, and said in words. */
   readonly mark?: GraphMark | undefined;
   /** Drawn faded, for what is not the point right now (a filter did not match it). It stays selectable. */
@@ -176,6 +179,8 @@ export type CanvasEdge = {
   /** Show equivalent ends with a double line. A bundle uses it only when every connection does. The Kit carries and bundles the flag and does not draw the double line yet: it is drawn from F11. */
   readonly equivalent?: boolean | undefined;
   readonly state: GraphEdgeState;
+  /** Status of this connection, independent of its relationship and strength. A merged line shows the worst eligible role. */
+  readonly status?: { readonly role: StatusRole };
   readonly mark?: GraphMark | undefined;
   readonly dimmed?: boolean | undefined;
   /**

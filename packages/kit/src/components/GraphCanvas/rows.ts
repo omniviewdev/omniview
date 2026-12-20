@@ -2,10 +2,11 @@ import { boundaryChoices, boundaryRuns } from './boundaryRuns';
 import { buildRows, type GraphRow, type RowDecoration, type RowPosition } from './describe';
 import { frameLabels, restrictedMember } from './frameLabels';
 import { checkLayout, layoutGraph, type GraphLayout } from './layout';
-import { buildModel, compare } from './model';
+import { buildModel, compare, type GraphModel } from './model';
 import { isOverloaded, shapeGraph, type ShapedGraph } from './shape';
+import { graphStatus, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphBoundary, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphLayoutKind, GraphSlot } from './types';
-import { WORDS } from './words';
+import { statusFailuresLabel, statusRoleLabel, statusRollupLabel, WORDS } from './words';
 
 export type GraphRowsInput = {
   readonly nodes: readonly CanvasNode[];
@@ -32,8 +33,11 @@ export type GraphRowsInput = {
 };
 
 /** Expand the drawing's reading order, not its connections. A stack or summary contributes its members in place of a row of its own. */
-export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined, decoration?: RowDecoration): GraphRow[] {
-  const model = buildModel(input.nodes, input.edges, input.centreId, false, 'list');
+export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined, decoration?: RowDecoration, status?: GraphStatus): GraphRow[] {
+  return flowRowsOf(buildModel(input.nodes, input.edges, input.centreId, false, 'list'), input, shaped, layout, decoration, status);
+}
+
+function flowRowsOf(model: GraphModel, input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined, decoration: RowDecoration | undefined, status: GraphStatus | undefined): GraphRow[] {
   const labels = decoration ?? frameLabels(layout, model, input.groups ?? [], input.lanes, shaped);
   const boundaries = input.boundaries ?? [];
   const outlines = decoration ?? (layout === undefined || boundaries.length === 0 ? undefined : boundaryRuns(layout, boundaries, { model, direction: input.direction }));
@@ -53,7 +57,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
       place(node, undefined, false);
     }
 
-    return buildRows(model, layout, input.kinds, input.slots, flow);
+    return buildRows(model, layout, input.kinds, input.slots, flow, undefined, status);
   }
 
   // Docking happens first. Even if its owner was then folded or left outside the drawing, a pill belongs immediately below that owner.
@@ -98,7 +102,17 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
     const members = shaped.members.get(card)!;
     const heads = families(members);
     const path = labels.summaryPaths.get(card);
-    const note = path === undefined ? WORDS.stackOf(heads.length) : WORDS.collapsedGroup(path, members.length);
+    const rollup = status?.rollups.get(card);
+    const failures = status?.failures.get(card);
+    let note = path === undefined ? WORDS.stackOf(heads.length) : WORDS.collapsedGroup(path, members.length);
+    if (rollup !== undefined) {
+      note += ` · ${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total)}`;
+    }
+
+    if (failures !== undefined) {
+      note += ` · ${statusFailuresLabel(failures.count)} (${statusRoleLabel(failures.role)})`;
+    }
+
     let previousStack: string | undefined;
     let familyNote = note;
     for (const id of heads) {
@@ -138,7 +152,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
     }
   }
 
-  return buildRows(model, layout, input.kinds, input.slots, flow);
+  return buildRows(model, layout, input.kinds, input.slots, flow, undefined, status);
 }
 
 /**
@@ -155,8 +169,10 @@ export function graphRows(input: GraphRowsInput): GraphRow[] {
     }
 
     const shaped = shapeGraph(input);
+    const originals = buildModel(nodes, edges, centreId, false, 'list');
+    const status = graphStatus(originals, shaped, input.spine);
     if (isOverloaded(input, shaped)) {
-      return flowRows(input, shaped, undefined);
+      return flowRowsOf(originals, input, shaped, undefined, undefined, status);
     }
 
     const model = buildModel(shaped.nodes, shaped.edges, centreId, false);
@@ -169,7 +185,7 @@ export function graphRows(input: GraphRowsInput): GraphRow[] {
       lanes: input.lanes,
       aspect: input.aspect,
     });
-    return flowRows(input, shaped, layout);
+    return flowRowsOf(originals, input, shaped, layout, undefined, status);
   }
 
   const model = buildModel(nodes, edges, centreId);

@@ -393,6 +393,95 @@ describe('the examples of the graph canvas', () => {
     expect(container.querySelector('[data-ov-part="activity-change"]')).toBeNull();
   });
 
+  describe('LiveStatus', () => {
+    const draw = () => {
+      const view = render(<examples.LiveStatus />);
+      fireEvent.click(screen.getByRole('button', { name: 'Draw the live status gallery' }));
+      return view;
+    };
+
+    const roster = () => within(screen.getByRole('group', { name: 'Status roles' }));
+    const inspector = () => screen.getByRole('group', { name: 'Graph inspector' });
+    const places = (container: HTMLElement) => Object.fromEntries([...container.querySelectorAll('svg g[data-ov-hue]')].map((shape) => [shape.getAttribute('data-ov-id') ?? '', shape.getAttribute('transform')]));
+
+    it('starts with live status off: all seven roles are named, and the graph draws no status and no count', () => {
+      const { container } = draw();
+      expect(screen.getByRole('switch', { name: 'Live status' }).getAttribute('aria-checked')).toBe('false');
+      expect(screen.getByText('Live status is off. The graph draws only what was recorded.')).toBeDefined();
+      expect(['Healthy', 'Running', 'In progress', 'Needs attention', 'Error', 'Stopped', 'Information'].map((word) => roster().getByText(word).textContent)).toHaveLength(7);
+      expect(container.querySelector('[data-ov-part="status"][data-ov-role]')).toBeNull();
+      expect(container.querySelector('[data-ov-part="status-rollup"]')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Update status' }).getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it('draws every role, a word with no role and the roll-ups of the stack and the folded group, and nothing for what was not read', () => {
+      const { container } = draw();
+      fireEvent.click(screen.getByRole('switch', { name: 'Live status' }));
+      const camera = container.querySelector('[data-ov-camera]')!;
+      const named = (name: RegExp) => within(camera as HTMLElement).getByRole('img', { name });
+      expect(named(/HTTPS.*Listening \(Running\)/)).toBeDefined();
+      expect(named(/checkout-api.*Degraded \(Needs attention\)/)).toBeDefined();
+      expect(named(/Cannot start \(Error\)/)).toBeDefined();
+      expect(named(/Ready \(Healthy\)/)).toBeDefined();
+      expect(named(/order-cache.*Scaled to zero \(Stopped\)/)).toBeDefined();
+      expect(named(/order-queue.*Reconciling/).getAttribute('aria-label')).not.toContain('Reconciling (');
+      expect(camera.querySelector('[data-ov-docked][data-ov-id="flags"] [data-ov-part="status"][data-ov-role="info"]')).not.toBeNull();
+      expect(camera.querySelector('[data-ov-docked][data-ov-id="token"] [data-ov-part="status"]')).toBeNull();
+      expect(camera.querySelector('[data-ov-form="stack"] [data-ov-part="status-rollup"]')).not.toBeNull();
+      expect(camera.querySelector('[data-ov-form="summary"] [data-ov-part="status-rollup"]')).not.toBeNull();
+      expect(roster().getByText('Healthy 12')).toBeDefined();
+      expect(roster().getByText('Information 1')).toBeDefined();
+      expect(container.querySelector('[data-ov-spin]')).toBeNull();
+    });
+
+    it('updates only the status: nothing moves, the recorded words stay and the live word changes', () => {
+      const { container } = draw();
+      fireEvent.click(screen.getByRole('switch', { name: 'Live status' }));
+      const before = places(container);
+      const camera = container.querySelector('[data-ov-camera]')!;
+      const zoom = camera.getAttribute('data-ov-zoom');
+      fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+      fireEvent.click(within(screen.getByRole('table')).getByText('checkout-authorisation-canary-7d9f-x2kq'));
+      expect(inspector().textContent).toContain('Recorded · Instance · Canary · West · Failed to start');
+      expect(inspector().textContent).toContain('Cannot start');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Update status' }));
+      expect(screen.getByText('Read at 14:04. The recorded facts did not change.')).toBeDefined();
+      expect(inspector().textContent).toContain('Recorded · Instance · Canary · West · Failed to start');
+      expect(inspector().textContent).toContain('Restarting');
+      expect(inspector().textContent).not.toContain('Cannot start');
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+      expect(places(container)).toEqual(before);
+      expect(container.querySelector('[data-ov-camera]')?.getAttribute('data-ov-zoom')).toBe(zoom);
+    });
+
+    it('says a resource that was not read is not read, and turns the live words off with the switch', () => {
+      draw();
+      fireEvent.click(screen.getByRole('switch', { name: 'Live status' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+      fireEvent.click(within(screen.getByRole('table')).getByText('token'));
+      expect(inspector().textContent).toContain('Live · not read');
+      fireEvent.click(screen.getByRole('switch', { name: 'Live status' }));
+      expect(inspector().textContent).toContain('Live · off');
+      expect(roster().getByText('Error')).toBeDefined();
+    });
+
+    it('changes the zoom without motion and keeps the recorded and the live word of a resource in the list', () => {
+      const { container } = draw();
+      fireEvent.click(screen.getByRole('switch', { name: 'Live status' }));
+      const camera = () => container.querySelector('[data-ov-camera]')!;
+      for (const [name, zoom] of [['Compact', 'compact'], ['Overview', 'overview'], ['Full', 'full']] as const) {
+        fireEvent.click(screen.getByRole('button', { name }));
+        expect(camera().getAttribute('data-ov-zoom')).toBe(zoom);
+        expect(container.querySelector('[data-ov-spin]')).toBeNull();
+      }
+
+      fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+      expect(within(screen.getByRole('table')).getByRole('cell', { name: 'Failed to start · Cannot start (Error)' })).toBeDefined();
+    });
+  });
+
   it('GrowsInPlace adds and removes instances, and the ones that stay do not move', () => {
     const { container } = render(<examples.GrowsInPlace />);
     const places = (): Record<string, string | null> => Object.fromEntries([...container.querySelectorAll('svg g[data-ov-hue]')].map((shape) => [shape.getAttribute('data-ov-id') ?? '', shape.getAttribute('transform')]));

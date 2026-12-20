@@ -1,4 +1,4 @@
-import { bucketMinutesFor, changeDensityOf, changeTimes, formatUnit, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
+import { bucketMinutesFor, changeDensityOf, changeTimes, formatUnit, instantFromMillis, instantOf, isRangePresetValue, isStatusRole, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphMatches, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphStatementResult, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf, type DataState, type GraphLens, type VisualReader } from '@omniviewdev/runtime/ui/v2';
 import {
@@ -227,6 +227,8 @@ export type GraphModel = {
   readonly setDepth: (depth: number) => void;
   /** A lens selects flow; without one, use rings unless the person selects flow with the types' own defaults. */
   readonly setProjection: (lens: GraphLens | undefined, status: boolean, layout?: 'rings' | 'flow') => void;
+  /** The host's status preference is independent of the tab's lens and layout. Off also excludes status from recorded projections. */
+  readonly setLiveStatus: (enabled: boolean) => void;
   readonly select: (selection: Selection) => void;
   /** Clears the selection when it is of that kind, and leaves it when it is not: the canvas says "no connection selected" as it selects a node, and that must not end the selection it just asked for. */
   readonly deselect: (kind: 'node' | 'edge') => void;
@@ -784,11 +786,29 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // ---- Snapshots ----
   let cached: GraphSnapshot | undefined;
-  let scene: { readonly read: unknown; readonly marks: unknown; readonly ghost: SceneGhost<GraphResource> | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly value: Scene<GraphResource> } | undefined;
+  let scene: { readonly read: unknown; readonly marks: unknown; readonly liveStatus: boolean; readonly recordedStatus: boolean; readonly ghost: SceneGhost<GraphResource> | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly value: Scene<GraphResource> } | undefined;
+  /** The accepted read explicitly requested recorded facts for the inspector, independently of live marks. */
+  let recordedStatusRead = false;
+
+  /** A retained picture can outlive the permission or freshness of its status facts. Only a successful read can restore them. Whether anything was retired. */
+  const retireStatus = (): boolean => {
+    const recorded = recordedStatusRead;
+    recordedStatusRead = false;
+    if (graph.kind !== 'ready' || !graph.data.liveStatus) {
+      return recorded;
+    }
+
+    graph = { ...graph, data: { ...graph.data, liveStatus: false } };
+    return true;
+  };
 
   // A lens or a pack can change the picture without changing the facts the next read needs.
   const projection = createGraphVisuals(deps.graphVisuals, () => {
     scene = undefined;
+    if (!projection.currentStatus && !projection.recordedStatus) {
+      retireStatus();
+    }
+
     sync();
     emit();
   });
@@ -802,17 +822,23 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const read = graph.data.read;
     const marks = compareView.kind === 'ready' ? compareView.data.marks : undefined;
     const kept = ghost !== undefined && selection?.kind === 'node' && selection.id === ghost.id ? ghost : undefined;
-    if (scene?.read === read && scene.marks === marks && scene.ghost === kept && scene.hiddenKinds === ui.hiddenKinds && scene.hiddenRelationships === ui.hiddenRelationships && scene.showRemoved === ui.showRemoved && scene.names === kindNames) {
+    // Status is drawn only from a read that asked for it while the preference holds, and only while the answer is current: a read that failed again or a feed that is not kept current leaves the last picture without it.
+    const fresh = graph.stale === undefined && feedHeld?.live !== false;
+    const liveStatus = fresh && projection.liveStatus && graph.data.liveStatus === true;
+    const recordedStatus = fresh && projection.recordedStatus && recordedStatusRead;
+    if (scene?.read === read && scene.marks === marks && scene.liveStatus === liveStatus && scene.recordedStatus === recordedStatus && scene.ghost === kept && scene.hiddenKinds === ui.hiddenKinds && scene.hiddenRelationships === ui.hiddenRelationships && scene.showRemoved === ui.showRemoved && scene.names === kindNames) {
       return scene.value;
     }
 
     const drawn = sceneOf(read, {
-      hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName, words: SCENE_WORDS, marks,
-      layout: projection.layout, lens: projection.lens, graphVisuals: deps.graphVisuals, formatUnit,
+      hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName, words: SCENE_WORDS,
+      // The comparison union can retain the earlier row when the later end only names a reference.
+      marks: (liveStatus || recordedStatus) && compareView.kind === 'ready' ? { ...compareView.data.marks, unknown: compareView.data.unknown } : marks,
+      layout: projection.layout, lens: projection.lens, graphVisuals: deps.graphVisuals, formatUnit, liveStatus, recordedStatus, isStatusRole,
     });
     const said = compareView.kind === 'ready' ? sayReplaced(drawn, compareView.data.replaced) : drawn;
     const value = kept === undefined ? said : withGhost(said, kept, SCENE_WORDS);
-    scene = { read, marks, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, value };
+    scene = { read, marks, liveStatus, recordedStatus, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, value };
     return value;
   };
 
@@ -1343,10 +1369,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       : {
         target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: request.resource } },
         at: request.at ?? '', up: depthOf(access), down: depthOf(access), relationships: [], maxNodes: MAX_NODES,
-        ...(projection.attributes.length === 0 ? {} : { attributes: projection.attributes }),
       };
 
   const syncGraph = (access: Access): void => {
+    projection.setTime(request.compare === 'live' ? 'compare-live' : request.at === undefined ? 'now' : 'fixed');
     const asked = neighbourhoodRequest(access);
     if (asked === undefined) {
       graphLane.stop();
@@ -1390,6 +1416,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     graphOwed = false;
     projection.started();
+    const { attributes, currentStatus: liveStatus, recordedStatus } = projection;
 
     const was = graph;
     if (!shown) {
@@ -1402,7 +1429,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const at = request.at;
     const began = clock.tick();
     const startedAt = rereads.graph.seen;
-    graphLane.start(key, asked, (outcome) => {
+    graphLane.start(key, attributes.length === 0 ? asked : { ...asked, attributes }, (outcome) => {
       graphAnswered = Math.max(graphAnswered, startedAt);
       readingAgain(false);
       if (outcome.ok) {
@@ -1411,7 +1438,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         const read = shown && was.kind === 'ready' && sameNeighbourhood(was.data.read, outcome.answer) ? was.data.read : outcome.answer;
         const settled = outcome.answer.settled ?? '';
         baseSettled = at === undefined ? settled : '';
-        graph = { kind: 'ready', data: { read, at, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
+        recordedStatusRead = recordedStatus;
+        graph = { kind: 'ready', data: { read, at, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
         projection.receive(read);
         if (projection.attributes.length > 0) {
           hold();
@@ -1432,6 +1460,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         return;
       } else {
         graph = absentOr(problemOf(outcome.error), kindState);
+      }
+
+      // A gap or an access change during the read invalidates its facts. An ordinary change that comes while the old feed drains only queues a newer read: the accepted marks stay.
+      if (graphOwed || feedHeld?.live === false) {
+        retireStatus();
       }
 
       // The graph that was read is the one the host is asked for the changes after (`follow`), and what the feed told since is applied to it.
@@ -1472,6 +1505,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     projection.started();
+    const { attributes, earlierAttributes, currentStatus: liveStatus, recordedStatus } = projection;
     const was = compareView;
     const wasGraph = graph;
     if (!shown) {
@@ -1485,14 +1519,17 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const depth = depthOf(access);
     const later = to === 'live' ? '' : to;
     const began = clock.tick();
-    compareLane.start(key, { a: { ...asked, at: from }, b: { ...asked, at: later }, changes: { target: asked.target, up: depth, down: depth, relationships: [], from, to: later, limit: 0, cursor: '' } }, (outcome) => {
+    // The preference reads the system as it is now: only the end that is now asks for it, while both ends keep the facts a lens or an explicit projection needs.
+    const askedAt = (facts: readonly string[], at: string) => ({ ...asked, at, ...(facts.length === 0 ? {} : { attributes: facts }) });
+    compareLane.start(key, { a: askedAt(earlierAttributes, from), b: askedAt(attributes, later), changes: { target: asked.target, up: depth, down: depth, relationships: [], from, to: later, limit: 0, cursor: '' } }, (outcome) => {
       readingAgain(false);
       if (outcome.ok) {
         const before = shown && wasGraph.kind === 'ready' ? sceneNow() : undefined;
         const data = compareOf(outcome.answer, { a: from, b: to });
         const settled = outcome.answer.b.settled ?? '';
         compareView = { kind: 'ready', data };
-        graph = { kind: 'ready', data: { read: data.read, at: from, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
+        recordedStatusRead = recordedStatus;
+        graph = { kind: 'ready', data: { read: data.read, at: from, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
         projection.receive(data.read);
         if (to === 'live') {
           nowMs = millisOf(settled) ?? clock.now();
@@ -2151,6 +2188,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     graphOwed = false;
     feedHeld = undefined;
     projection.receive(undefined);
+    recordedStatusRead = false;
     coverage = IDLE_COVERAGE;
     changes = IDLE_CHANGES;
     ghost = undefined;
@@ -2324,6 +2362,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const held = feedHeld;
     const was = told;
     const live = keptCurrent(heard.state);
+    // A binding waits for its first page after every settled read. That wait is no loss of coverage: retiring the status for it would blank the marks on every loading to ready change.
+    const starting = held.live === undefined && heard.data === undefined && (heard.state.phase === 'loading' || heard.state.phase === 'idle');
+    const retired = !starting && !live && retireStatus();
     let again = held.live === false && live;
     held.live = live;
     heardState.feed = heard.state;
@@ -2360,7 +2401,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     retell();
     const applied = again ? false : applyFeed();
-    if (news || again || applied || told !== was) {
+    if (news || again || applied || retired || told !== was) {
       sync();
       emit();
     }
@@ -2673,6 +2714,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       move({ ...request, depth: Math.min(MAX_DEPTH, Math.max(1, Math.round(depth))) }, 'replace');
     },
     setProjection: projection.choose,
+    setLiveStatus: projection.setLiveStatus,
     select: (next) => {
       selection = next;
       remember();

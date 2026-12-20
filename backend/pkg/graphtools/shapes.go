@@ -1,12 +1,15 @@
 package graphtools
 
 import (
+	"encoding/json"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/internal/devdiag"
 )
 
 // The shapes of what an agent reads. Each is copied from the hub's, field by field, so that nothing the hub gains reaches an agent until it is named here.
@@ -50,6 +53,8 @@ type node struct {
 	State string `json:"state"`
 	// Unresolved says that nothing is recorded of the resource at the instant, and that it is here because a relationship names it.
 	Unresolved bool `json:"unresolved,omitempty"`
+	// Attributes are the recorded facts that the call named, as a JSON object, and are not there when it named none or the resource holds none.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 }
 
 // edge is a relationship between two nodes of a graph, which it names by their position in the list of nodes. It reads from the first to the second in the sense of its relationship.
@@ -128,6 +133,10 @@ const (
 	listLabelKeys     = "label_keys"
 	listPopulations   = "populations"
 	listRuns          = "runs"
+	listGroups        = "by_relationship"
+	listValues        = "by_attribute"
+	listCounts        = "counts"
+	listLinked        = "linked"
 )
 
 // The names of the arguments that more than one tool takes.
@@ -139,6 +148,7 @@ const (
 	argConnections   = "connections"
 	argRelationships = "relationships"
 	argValue         = "value"
+	argAttributes    = "attributes"
 )
 
 // omitted says what an answer left out of its lists to fit the reply, by the name of the list: how many entries it left out of each. For an answer that has a cursor to withhold it also has a note,
@@ -168,18 +178,93 @@ type mapper struct {
 
 func newMapper() *mapper { return &mapper{plain: make(map[string]bool), withheld: false} }
 
-// text removes controls and defuses envelope tags before redacting: removing
-// invisible characters can join two fragments into a credential.
-func (m *mapper) text(s string) string {
-	if s == "" {
-		return ""
+func percentEscape(tail string) bool {
+	const hex = "0123456789abcdefABCDEF"
+	const digits = 2
+	return len(tail) >= digits && strings.IndexByte(hex, tail[0]) >= 0 && strings.IndexByte(hex, tail[1]) >= 0
+}
+
+func hasEscape(s string) bool {
+	if strings.Contains(s, "+") {
+		return true
+	}
+	for {
+		_, tail, found := strings.Cut(s, "%")
+		if !found || percentEscape(tail) {
+			return found
+		}
+		s = tail
+	}
+}
+
+// QueryUnescape rejects a whole string on one bare percent. Quote only
+// those literal percents so real escapes in the same text are still checked.
+func quoteLiteralPercents(s string) string {
+	var quoted strings.Builder
+	start := 0
+	for i := range len(s) {
+		if s[i] != '%' || percentEscape(s[i+1:]) {
+			continue
+		}
+		if start == 0 {
+			quoted.Grow(len(s) + len("%25"))
+		}
+		quoted.WriteString(s[start:i])
+		quoted.WriteString("%25")
+		start = i + 1
+	}
+	if start == 0 {
+		return s
+	}
+	quoted.WriteString(s[start:])
+	return quoted.String()
+}
+
+// Check both the original and what removing invisible characters reassembles.
+// A fact key protects its whole value, whatever shape the value has.
+func redactSpelling(s string, factKey bool) (string, bool) {
+	reserved := func(text string) bool {
+		return graphquery.ReservedHandle(text) || factKey && devdiag.SensitiveKey(text)
 	}
 	plain := agentout.Plain(s)
+	if reserved(plain) || plain != s && (reserved(s) || agentout.Redact(s) != s) {
+		return devdiag.Placeholder, false
+	}
 	text := agentout.Redact(plain)
-	if text != plain {
+	return text, text == plain
+}
+
+// Decode only for inspection: harmless escaped text stays escaped, but an
+// unsafe spelling or unfinished decoding hides the field.
+func filteredText(s string, factKey bool) (string, bool) {
+	if s == "" {
+		return "", true
+	}
+	shown, safe := redactSpelling(s, factKey)
+	if !hasEscape(shown) {
+		return shown, safe
+	}
+	const maxDecodes = 3
+	spelling := shown
+	for depth := 0; safe && depth < maxDecodes; depth++ {
+		decoded, err := url.QueryUnescape(quoteLiteralPercents(spelling))
+		if err != nil {
+			break
+		}
+		spelling, safe = redactSpelling(decoded, factKey)
+		if safe && !hasEscape(spelling) {
+			return shown, true
+		}
+	}
+	return devdiag.Placeholder, false
+}
+
+func (m *mapper) text(s string) string {
+	shown, safe := filteredText(s, false)
+	if !safe {
 		m.withheld = true
 	}
-	return text
+	return shown
 }
 
 // reads says whether a string is one that is shown as it is: nothing in it would be removed or defused. What names a resource is shown so or not at all, since an altered one names another.
@@ -190,7 +275,7 @@ func (m *mapper) reads(s string) bool {
 	if known, checked := m.plain[s]; checked {
 		return known
 	}
-	known := agentout.Plain(s) == s && agentout.Redact(s) == s
+	known := m.text(s) == s
 	m.plain[s] = known
 	if !known {
 		m.withheld = true
@@ -273,7 +358,7 @@ func (m *mapper) graph(nodes []graphquery.Node, edges []graphquery.Edge) ([]node
 			continue
 		}
 		position[i] = len(shown)
-		shown = append(shown, node{resource: named, Depth: nodes[i].Depth, State: string(nodes[i].State), Unresolved: nodes[i].Unresolved})
+		shown = append(shown, node{resource: named, Depth: nodes[i].Depth, State: string(nodes[i].State), Unresolved: nodes[i].Unresolved, Attributes: m.facts(nodes[i].Attributes)})
 	}
 	if len(nodes) > 0 && position[0] < 0 {
 		return nil, nil, false

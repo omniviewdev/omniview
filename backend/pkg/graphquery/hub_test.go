@@ -320,21 +320,34 @@ func TestOperationKindsBeforeGraphReach(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newAgentFixture(t, false)
-			ctx, principal := admittedAs(t, scope, OperationLinked)
-			_, batch := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots()[:1], Types: []string{"pods"}})
-			_, single := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.node(), Types: []string{"pods"}})
-			ctx, principal = admittedAs(t, scope, OperationDependents)
-			_, deps := f.hub.Dependents(ctx, principal, DependentsRequest{Target: f.node()})
-			for _, err := range []error{batch, single, deps} {
-				if name == "host" || name == "window" {
-					require.NoError(t, err)
-					continue
-				}
+			everyRead := name == "host" || name == "window"
+			// An agent reads the resources its roots are linked to, through the one tool that declares the operation, and counts no dependents. A plugin and an automation have neither read.
+			readsLinked := everyRead || name == "agent"
+			refused := func(err error, reaches, reads int) {
+				t.Helper()
 				require.Error(t, err)
 				assert.Equal(t, "FORBIDDEN", codeOf(err))
 				assert.Equal(t, resourcev2.NewError("FORBIDDEN", "Graph history is not read by this kind of caller.").Error(), err.Error())
-				assert.Zero(t, f.reaches)
-				assert.Zero(t, f.reader.callCount())
+				assert.Equal(t, reaches, f.reaches, "a refused kind costs the host nothing")
+				assert.Equal(t, reads, f.reader.callCount(), "a refused kind asks the history nothing")
+			}
+			ctx, principal := admittedAs(t, scope, OperationLinked)
+			_, batch := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots()[:1], Types: []string{"pods"}})
+			_, single := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.node(), Types: []string{"pods"}})
+			for _, err := range []error{batch, single} {
+				if readsLinked {
+					require.NoError(t, err)
+				} else {
+					refused(err, 0, 0)
+				}
+			}
+			reaches, reads := f.reaches, f.reader.callCount()
+			ctx, principal = admittedAs(t, scope, OperationDependents)
+			_, deps := f.hub.Dependents(ctx, principal, DependentsRequest{Target: f.node()})
+			if everyRead {
+				require.NoError(t, deps)
+			} else {
+				refused(deps, reaches, reads)
 			}
 		})
 	}

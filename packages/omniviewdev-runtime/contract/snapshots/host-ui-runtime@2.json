@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 2,
+  "revision": 3,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -2952,6 +2952,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphKit.isStatusRole",
+      "since": 3
+    },
+    {
       "key": "member:GraphKit.justBefore",
       "since": 0
     },
@@ -5020,6 +5024,10 @@
       "since": 0
     },
     {
+      "key": "member:SceneOptions.isStatusRole",
+      "since": 3
+    },
+    {
       "key": "member:SceneOptions.kindName",
       "since": 0
     },
@@ -5032,8 +5040,16 @@
       "since": 1
     },
     {
+      "key": "member:SceneOptions.liveStatus",
+      "since": 3
+    },
+    {
       "key": "member:SceneOptions.marks",
       "since": 0
+    },
+    {
+      "key": "member:SceneOptions.recordedStatus",
+      "since": 3
     },
     {
       "key": "member:SceneOptions.showRemoved",

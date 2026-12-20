@@ -1,5 +1,7 @@
+import { TOKEN_PREFIX } from '../../../tokens/manifest';
 import { dataColorVar, type DataColor } from '../../theme/dataColor';
 import { tokenVar } from '../../theme/tokenVar';
+import type { StatusRole } from '../Status';
 import type { GraphPalette } from './engine';
 import type { GraphTime } from './types';
 
@@ -12,6 +14,19 @@ function read(style: CSSStyleDeclaration, token: `var(${string})`): string {
 export function readPalette(element: Element, time: GraphTime): GraphPalette {
   const style = getComputedStyle(element);
   const hue = (color: DataColor, tint: `var(${string})`) => ({ ink: read(style, dataColorVar(color)), tint: read(style, tint) });
+  const statusPaint = (role: StatusRole) => ({
+    ink: read(style, tokenVar(`${TOKEN_PREFIX}status-${role}`)),
+    tint: read(style, tokenVar(`${TOKEN_PREFIX}status-${role}-tint`)),
+  });
+  const status = {
+    healthy: statusPaint('healthy'),
+    running: statusPaint('running'),
+    progress: statusPaint('progress'),
+    attention: statusPaint('attention'),
+    error: statusPaint('error'),
+    stopped: statusPaint('stopped'),
+    info: statusPaint('info'),
+  };
   return {
     background: read(style, time === 'live' ? tokenVar('--ov-graph-canvas') : tokenVar('--ov-graph-canvas-past')),
     text: read(style, tokenVar('--ov-fg')),
@@ -21,12 +36,13 @@ export function readPalette(element: Element, time: GraphTime): GraphPalette {
     ring: read(style, tokenVar('--ov-graph-ring')),
     edge: read(style, tokenVar('--ov-graph-edge')),
     edgeWeak: read(style, tokenVar('--ov-graph-edge-weak')),
-    success: read(style, tokenVar('--ov-status-healthy')),
-    error: read(style, tokenVar('--ov-status-error')),
-    warning: read(style, tokenVar('--ov-status-attention')),
-    successFill: read(style, tokenVar('--ov-status-healthy-tint')),
-    errorFill: read(style, tokenVar('--ov-status-error-tint')),
-    warningFill: read(style, tokenVar('--ov-status-attention-tint')),
+    status,
+    success: status.healthy.ink,
+    error: status.error.ink,
+    warning: status.attention.ink,
+    successFill: status.healthy.tint,
+    errorFill: status.error.tint,
+    warningFill: status.attention.tint,
     hues: {
       blue: hue('blue', tokenVar('--ov-tint-blue')),
       green: hue('green', tokenVar('--ov-tint-green')),
