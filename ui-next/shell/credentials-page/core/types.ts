@@ -13,7 +13,12 @@ export type Face = { readonly role: Role; readonly word: string };
 
 export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string };
 /** The answer of a reset: the status afterwards, and what the host could not revoke before it erased the store, which no other status says. */
-export type WireReset = WireStatus & { readonly unrevoked?: number | undefined; readonly unrevokedUntil?: string | null | undefined };
+export type WireReset = WireStatus & {
+  readonly unrevoked?: number | undefined;
+  readonly unrevokedUntil?: string | null | undefined;
+  readonly unrevocable?: number | undefined;
+  readonly unrevocableUntil?: string | null | undefined;
+};
 export type WireLease = {
   readonly state: string;
   readonly expires?: string | null | undefined;
@@ -249,8 +254,14 @@ export type CredentialsClient = {
 /** `none` while the store is usable; `unknown` for a word of a newer host. */
 export type Recovery = 'none' | 'retry' | 'user' | 'unknown';
 export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery };
-/** What a reset could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and the latest instant that one of them can be valid (`undefined` where none is known). The answer of the reset alone says it. */
-export type ResetLoss = { readonly count: number; readonly until: number | undefined };
+/** What a reset could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and the latest instant that one of them can be valid (`undefined` where none is known). The answer of the reset alone says it, and says apart from it the leases that could never be revoked. */
+export type ResetLoss = {
+  readonly count: number;
+  readonly until: number | undefined;
+  /** The leases that could never be revoked (the issuer cannot revoke them, or the host gave up on them), which the host does not count as lost, and the latest instant that one of them can be valid. */
+  readonly unrevocable: number;
+  readonly unrevocableUntil: number | undefined;
+};
 
 export type LeaseState = 'idle' | 'issuing' | 'active' | 'renewing' | 'expired' | 'needs-attention' | 'issuer-unavailable';
 /** How the last attempt failed, or why the host stopped asking: the first three it tries again after a wait, the rest it stopped for (`input-sign-in` it keeps trying, until a person acts). */

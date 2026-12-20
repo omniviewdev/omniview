@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,17 +83,10 @@ func awaitEntered(t *testing.T, entered <-chan struct{}) {
 // awaitReturn waits for the call that a test made on a goroutine of its own.
 func awaitReturn(t *testing.T, returned <-chan error, what string) error {
 	t.Helper()
-	return awaitReturnIn(t, returned, 30*time.Second, what)
-}
-
-// awaitReturnIn is awaitReturn for a call that the test has ended by moving the clock of the engine: the wall clock gives it much less than the
-// budget that is being tested, which a barrier that counted its budget on the wall clock would take whole.
-func awaitReturnIn(t *testing.T, returned <-chan error, wait time.Duration, what string) error {
-	t.Helper()
 	select {
 	case err := <-returned:
 		return err
-	case <-time.After(wait): // No verdict depends on it.
+	case <-time.After(30 * time.Second): // No verdict depends on it.
 		require.FailNow(t, what)
 		return nil
 	}
@@ -161,6 +155,7 @@ func TestADeleteOfALoginIsHeldForItsBudgetAtTheMostWhenTheIssuerDoesNotAnswer(t 
 	entered, release := rig.holdsRevocation(cf, func() (credential.Observation, error) {
 		return credential.Observation{}, status.Error(codes.Unavailable, "")
 	})
+	start := rig.clock.Now()
 	deleted := make(chan error, 1)
 	go func() { deleted <- cf.stored.Delete(t.Context(), login) }()
 	awaitEntered(t, entered)
@@ -169,10 +164,12 @@ func TestADeleteOfALoginIsHeldForItsBudgetAtTheMostWhenTheIssuerDoesNotAnswer(t 
 		require.FailNow(t, "the delete did not wait for the revocation", "%v", err)
 	default:
 	}
-
+	// What ends the wait is a call that the engine put off by its own clock, and moving that clock runs it: a budget that was counted by the wall
+	// clock is on no clock that the test moves, which is what this tells, whatever the wall clock does meanwhile.
+	awaitDue(t, rig.clock, start.Add(revokeDeleteBudget), 1, "the delete did not put its budget off on the engine's clock")
 	rig.clock.Advance(revokeDeleteBudget)
 
-	require.NoError(t, awaitReturnIn(t, deleted, 5*time.Second, "the delete was not ended by its budget on the engine's clock"))
+	require.NoError(t, awaitReturn(t, deleted, "the delete was not ended by its budget on the engine's clock"))
 	_, err := cf.stored.Info(t.Context(), login)
 	require.ErrorIs(t, err, ErrCredentialNotFound, "the login was deleted")
 	release()
@@ -416,6 +413,7 @@ func TestAResetOfTheStoreIsHeldForItsBudgetAtTheMostWhenTheIssuerDoesNotAnswer(t
 		return credential.Observation{}, status.Error(codes.Unavailable, "")
 	})
 	manager := managerOver(rig)
+	start := rig.clock.Now()
 	reset := make(chan CredentialStoreReset, 1)
 	failed := make(chan error, 1)
 	go func() {
@@ -430,12 +428,13 @@ func TestAResetOfTheStoreIsHeldForItsBudgetAtTheMostWhenTheIssuerDoesNotAnswer(t
 	default:
 	}
 
+	awaitDue(t, rig.clock, start.Add(revokeResetBudget), 1, "the reset did not put its budget off on the engine's clock")
 	rig.clock.Advance(revokeResetBudget)
 
 	var result CredentialStoreReset
 	select {
 	case result = <-reset:
-	case <-time.After(5 * time.Second): // No verdict depends on it; the budget is fifteen seconds of the wall clock for a reset that counts it there.
+	case <-time.After(30 * time.Second): // No verdict depends on it.
 		require.FailNow(t, "the reset was not ended by its budget on the engine's clock")
 	}
 	require.NoError(t, awaitReturn(t, failed, "the reset did not return"))
@@ -463,6 +462,7 @@ func TestAResetOfTheStoreCountsTheLeaseThatACopyHoldsBackWhenItsBudgetEnds(t *te
 	require.NoError(t, err)
 	defer unsubscribe()
 	manager := managerOver(rig)
+	start := rig.clock.Now()
 	reset := make(chan CredentialStoreReset, 1)
 	failed := make(chan error, 1)
 	go func() {
@@ -476,12 +476,13 @@ func TestAResetOfTheStoreCountsTheLeaseThatACopyHoldsBackWhenItsBudgetEnds(t *te
 		require.FailNow(t, "the reset did not end the lease")
 	}
 
+	awaitDue(t, rig.clock, start.Add(revokeResetBudget), 1, "the reset did not put its budget off on the engine's clock")
 	rig.clock.Advance(revokeResetBudget)
 
 	var result CredentialStoreReset
 	select {
 	case result = <-reset:
-	case <-time.After(5 * time.Second): // No verdict depends on it; the budget is fifteen seconds of the wall clock for a reset that counts it there.
+	case <-time.After(30 * time.Second): // No verdict depends on it.
 		require.FailNow(t, "the reset was not ended by its budget on the engine's clock")
 	}
 	require.NoError(t, awaitReturn(t, failed, "the reset did not return"))
@@ -625,4 +626,245 @@ func TestNoRecipeIsIssuedWhileTheStoreIsReset(t *testing.T) {
 	require.Len(t, rig.client.asked(), 1, "the issuer was not asked for another lease")
 	release()
 	require.NoError(t, awaitReturn(t, returned, "the reset did not return"))
+}
+
+// A lease that a host that was restarted finds in the journal is not known by the logins that it signs in with until its first attempt reads
+// them, and a delete of a login asks for it while the login is there, as it may sign in with it: its next attempt was put off, which a delete
+// does not wait for, and the wake is what has the issuer asked now.
+func TestADeleteOfALoginAsksForALeaseThatTheJournalHoldsAndWhoseLoginsAreNotKnownYet(t *testing.T) {
+	rig, cf, login := newLoginRig(t)
+	call, issued := rig.lease(1)
+	rig.answering(failing(status.Error(codes.Unavailable, "")))
+	rig.retire(call, issued, credentialhost.CauseWithdrawn)
+	rig.quiet()
+	owed := rig.entry(call)
+	require.Equal(t, leaseOwed, owed.state)
+	require.True(t, owed.next.After(rig.clock.Now()), "precondition: the issuer cannot be reached, and the next attempt is put off")
+	// The host that made the lease is gone: the one that starts loads the journal, and does not know the logins of the lease before it asks.
+	rig.issued.revoker.close()
+	second := newRevoker(rig.issued.journal, rig.processOf, rig.backend.source, rig.records.logger, rig.clock)
+	second.unit = func() float64 { return 0.5 }
+	t.Cleanup(second.close)
+	require.NoError(t, second.load(t.Context()))
+	rig.issued.revoker = second
+	var read string
+	rig.readsLogin(cf, func(text string) (credential.Observation, error) {
+		read = text
+		return revoked()
+	})
+
+	require.NoError(t, cf.stored.Delete(t.Context(), login))
+
+	require.Equal(t, "the-login", read, "the issuer was asked while the login was there")
+	require.Equal(t, leaseRevoked, rig.entry(call).state)
+}
+
+// A recipe that is closed because a login that it reads is being deleted is not issued and not renewed, whatever the cache did before: an issue
+// or a renewal that passed the recipe book before the login was closed reaches the backend, which refuses it, so that no lease is made, and
+// none is extended, that the delete would have to revoke at once.
+func TestAnIssueOrARenewalThatReachesTheIssuerAfterItsLoginWasClosedIsRefusedAndTheIssuerIsNotAsked(t *testing.T) {
+	rig, _, login := newLoginRig(t)
+	call, issued := rig.lease(1)
+	var asked, renewed atomic.Int32
+	rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
+		asked.Add(1)
+		return credential.Issued(credential.Material{"token": []byte("token-" + request.OperationID)}, credential.Until(time.Now().Add(time.Hour))), nil
+	}
+	rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
+		renewed.Add(1)
+		return credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(time.Now().Add(time.Hour))), nil
+	}
+	open := rig.issued.closeInput(login)
+
+	_, err := rig.backend.Issue(t.Context(), rig.issueCall(2))
+	require.ErrorIs(t, err, credentialhost.ErrUnavailable)
+	_, err = rig.backend.Renew(t.Context(), rig.renewalOf(call, issued))
+	require.ErrorIs(t, err, credentialhost.ErrUnavailable)
+
+	require.Zero(t, asked.Load(), "the issuer was not asked to issue")
+	require.Zero(t, renewed.Load(), "and not to renew")
+	open()
+	_, err = rig.backend.Issue(t.Context(), rig.issueCall(3))
+	require.NoError(t, err, "a recipe that is open again is issued")
+	require.Equal(t, int32(1), asked.Load())
+}
+
+// A renewal that the issuer is making when the login is deleted may answer with a handle that is not the one that the lease was retired with: the
+// issuer rotated it, so that the attempt that asks with the old one is told that it does not know it, which settles nothing. The delete is not
+// ended while the lease is owed and the login is there to sign in with: the attempt goes round again at once with the handle that the renewal gave,
+// and the lease that the renewal made is revoked by it, before the login is gone.
+func TestADeleteOfALoginWhileARenewalIsInFlightHasTheLeaseRevokedByTheHandleThatTheRenewalGave(t *testing.T) {
+	rig, cf, login := newLoginRig(t)
+	call, issued := rig.lease(1)
+	started, answer := make(chan struct{}), make(chan struct{})
+	rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
+		close(started)
+		<-answer
+		lease := credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(rig.clock.Now().Add(2*time.Hour)))
+		lease.RevocationHandle = []byte("handle-after-the-renewal")
+		return lease, nil
+	}
+	renewed := make(chan error, 1)
+	go func() {
+		_, err := rig.backend.Renew(t.Context(), rig.renewalOf(call, issued))
+		renewed <- err
+	}()
+	<-started
+	asking, unknown := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	logins := map[string]string{} // What each handle that the issuer was asked with read of the login.
+	rig.readsLoginFor(cf, func(asked revokeCall, text string) (credential.Observation, error) {
+		mu.Lock()
+		logins[string(asked.op.RevocationHandle)] = text
+		mu.Unlock()
+		if string(asked.op.RevocationHandle) == "handle-after-the-renewal" {
+			return revoked()
+		}
+		close(asking)
+		<-unknown
+		return credential.Observation{}, status.Error(codes.NotFound, "") // The issuer rotated the handle: it does not know this one.
+	})
+	rig.retire(call, issued, credentialhost.CauseLoginDeleted) // What the delete's retirement of the lease does.
+	<-asking
+	start := rig.clock.Now()
+	deleted := make(chan error, 1)
+	go func() { deleted <- cf.stored.Delete(t.Context(), login) }()
+	awaitDue(t, rig.clock, start.Add(revokeDeleteBudget), 1, "the delete is waiting for the lease")
+
+	close(answer) // The renewal answers, with the handle that finds the lease now.
+	require.NoError(t, awaitReturn(t, renewed, "the renewal did not return"))
+	close(unknown) // And the issuer says that it does not know the handle that the lease was retired with.
+
+	require.NoError(t, awaitReturn(t, deleted, "the delete did not return"))
+	_, err := cf.stored.Info(t.Context(), login)
+	require.ErrorIs(t, err, ErrCredentialNotFound, "the login was deleted")
+	require.Equal(t, leaseRevoked, rig.entry(call).state, "after the lease was revoked, and not before: nothing is left owed to a login that is gone")
+	asked := rig.revokeCalls()
+	require.Len(t, asked, 2)
+	require.Equal(t, []byte("handle-after-the-renewal"), asked[1].op.RevocationHandle)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, "the-login", logins["handle-after-the-renewal"], "and the issuer signed in with the login that was there")
+}
+
+// What the engine tells of what the erase of the store would take with it: the revocations that it owes, and apart from them the leases that it
+// gave up on, and none of a lease that is past its last instant, that was dropped with its issuer, or that is settled: the revocation was
+// answered and its record is owed, or the lease ended of itself.
+func TestTheEngineTalliesWhatItOwesAndWhatItGaveUpOnAndNothingOfALeasePastItsLastInstantOrSettled(t *testing.T) {
+	rig := newRevokeRig(t)
+	r := newRevoker(rig.issued.journal, rig.processOf, rig.backend.source, rig.records.logger, rig.clock)
+	t.Cleanup(r.close)
+	now := rig.clock.Now()
+	hour := now.Add(time.Hour)
+	held := func(notAfter time.Time, verdict *revokeVerdict, done *revokeVerdict) *revokeItem {
+		return &revokeItem{notAfter: notAfter, pending: verdict, done: done}
+	}
+	verdict := func(v revokeVerdict) *revokeVerdict { return &v }
+	r.mu.Lock()
+	r.items["owed"] = held(hour, nil, nil)
+	r.items["owed and unbounded"] = held(time.Time{}, nil, nil)
+	r.items["owed and asked"] = held(hour, verdict(retry(reasonUnreachable).asked()), nil)
+	r.items["past its last instant"] = held(now.Add(-time.Second), nil, nil)
+	r.items["at its last instant"] = held(now, nil, nil)
+	r.items["dropped"] = &revokeItem{notAfter: hour, gone: true}
+	r.items["revoked, and the record is owed"] = held(hour, verdict(ended(leaseRevoked, reasonNone)), nil)
+	r.items["ended of itself"] = held(hour, nil, verdict(ended(leaseNotNeeded, reasonNone)))
+	r.items["given up on, and the record is owed"] = held(hour.Add(30*time.Minute), verdict(ended(leaseFailed, reasonRefused)), nil)
+	r.items["unrevocable"] = held(hour, nil, verdict(ended(leaseUnknown, reasonIssuerCannot)))
+	r.items["given up on, and past its last instant"] = held(now.Add(-time.Minute), verdict(ended(leaseFailed, reasonRefused)), nil)
+	r.mu.Unlock()
+
+	owed, gaveUp := r.unconfirmed()
+
+	require.Equal(t, 3, owed.count)
+	require.True(t, owed.until.Equal(hour))
+	require.Equal(t, 2, gaveUp.count)
+	require.True(t, gaveUp.until.Equal(hour.Add(30*time.Minute)))
+}
+
+// The leases that the host's records hold in the journal as ones that could not be revoked and will not be are counted, and only those that
+// can still be valid: not one that was revoked, and not one past its last instant. A store that could not be listed gave no records.
+func TestTheLeasesThatCouldNeverBeRevokedAreTalliedFromTheRecordsOfTheJournalAndTheyCanStillBeValid(t *testing.T) {
+	rig := newRevokeRig(t)
+	var made atomic.Int32
+	rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
+		lease := credential.Issued(credential.Material{"token": []byte("t-" + request.OperationID)}, credential.Until(rig.clock.Now().Add(time.Hour)))
+		lease.Unrevocable = made.Add(1) == 1 // The first lease is one that its issuer cannot revoke.
+		if !lease.Unrevocable {
+			lease.RevocationHandle = []byte("handle-of-" + request.OperationID)
+		}
+		return lease, nil
+	}
+	call, issued := rig.lease(1)
+	rig.retire(call, issued, credentialhost.CauseWithdrawn)
+	other, otherIssued := rig.lease(2)
+	rig.retire(other, otherIssued, credentialhost.CauseWithdrawn)
+	rig.quiet()
+	require.Equal(t, leaseUnknown, rig.entry(call).state)
+	require.Equal(t, leaseRevoked, rig.entry(other).state)
+	view, err := rig.issued.journal.records.HostView(t.Context())
+	require.NoError(t, err)
+	records, err := view.ListWithDamaged(t.Context())
+	require.NoError(t, err)
+
+	tally := rig.issued.givenUpIn(records)
+
+	require.Equal(t, 1, tally.count, "the lease that the issuer cannot revoke, and not the one that was revoked")
+	require.True(t, tally.until.Equal(rig.entry(call).notAfter))
+	require.Zero(t, rig.issued.givenUpIn(nil).count, "a store that could not be listed gave none")
+	rig.clock.Advance(2 * time.Hour)
+	require.Zero(t, rig.issued.givenUpIn(records).count, "and a lease past its last instant is not one that can be valid")
+}
+
+// rigServingAnUnrevocableLease is a host whose issuer makes leases of an hour that it cannot revoke, and whose consumer was served one and gave
+// its copy back. It says the last instant that the lease can be valid, which is what its entry in the journal holds.
+func rigServingAnUnrevocableLease(t *testing.T) (*revokeRig, time.Time) {
+	t.Helper()
+	rig, _, _ := newLoginRig(t)
+	rig.clock = newFakeRevokeClockAt(time.Now())
+	rig.attach()
+	rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
+		lease := credential.Issued(credential.Material{"token": []byte("t-" + request.OperationID)}, credential.Until(time.Now().Add(time.Hour)))
+		lease.Unrevocable = true
+		return lease, nil
+	}
+	lease, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+	require.NoError(t, err)
+	rig.issued.Cache().Release(lease)
+	asked := rig.client.asked()
+	require.Len(t, asked, 1)
+	return rig, rig.entryOf(asked[0].OperationID).notAfter
+}
+
+// A reset says the leases that could never be revoked apart from the ones that it lost: a reset that lost no revocation is not read as one that
+// left nothing that can be valid at a service.
+func TestAResetOfTheStoreSaysTheLeasesThatCouldNeverBeRevokedAndThatItDidNotLoseThem(t *testing.T) {
+	rig, notAfter := rigServingAnUnrevocableLease(t)
+
+	reset, err := managerOver(rig).ResetCredentialStore(t.Context())
+
+	require.NoError(t, err)
+	require.True(t, reset.Began)
+	require.Zero(t, reset.Unrevoked, "no revocation was lost: the issuer cannot revoke the lease")
+	require.Equal(t, 1, reset.Unrevocable)
+	require.True(t, reset.UnrevocableUntil.Equal(notAfter), "and the lease can be valid until it expires")
+	require.Empty(t, rig.revokeCalls())
+}
+
+// The service tells them in the answer of the reset as well, and in no status after it.
+func TestTheServiceTellsTheLeasesThatCouldNeverBeRevokedInTheAnswerOfAResetAlone(t *testing.T) {
+	rig, notAfter := rigServingAnUnrevocableLease(t)
+	service := NewCredentialService(managerOver(rig), &testRecordingEmitter{}, nil, nil)
+
+	answered, err := service.ResetCredentialStore(t.Context(), CredentialStoreEraseEverything)
+
+	require.NoError(t, err)
+	require.Zero(t, answered.Unrevoked)
+	require.Nil(t, answered.UnrevokedUntil)
+	require.Equal(t, 1, answered.Unrevocable)
+	require.NotNil(t, answered.UnrevocableUntil)
+	require.True(t, answered.UnrevocableUntil.Equal(notAfter))
+	afterwards := service.GetCredentialStoreStatus(t.Context())
+	require.Zero(t, afterwards.Unrevocable)
+	require.Nil(t, afterwards.UnrevocableUntil)
 }

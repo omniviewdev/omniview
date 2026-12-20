@@ -694,18 +694,32 @@ func printStoreStatus(out io.Writer, afterReset bool, status devcontrol.Credenti
 }
 
 // printUnrevoked says what a reset left of the leases of the issuers that revoke: the host asked each issuer to revoke what it held before it
-// erased the store, and those that the issuers did not confirm are not recorded any more, so the person is told of them once.
+// erased the store, and those that the issuers did not confirm are not recorded any more, so the person is told of them once. The leases that
+// could never be revoked are not among them (nobody was to revoke them), and are told apart, so that a reset that lost no revocation is not
+// read as one that left nothing that can be valid.
 func printUnrevoked(out io.Writer, status devcontrol.CredentialStoreStatus) {
-	if status.Unrevoked == 0 {
-		return
-	}
 	if status.Unrevoked == 1 {
 		fmt.Fprint(out, "1 lease of an issuer that revokes could not be confirmed revoked before the store was erased, and nothing records it any more")
-	} else {
+	} else if status.Unrevoked > 1 {
 		fmt.Fprintf(out, "%d leases of issuers that revoke could not be confirmed revoked before the store was erased, and nothing records them any more", status.Unrevoked)
 	}
-	if status.UnrevokedUntil != nil {
-		fmt.Fprintf(out, "; the last can be valid until %s", status.UnrevokedUntil.UTC().Format(time.RFC3339))
+	if status.Unrevoked > 0 {
+		printUntil(out, status.UnrevokedUntil)
+	}
+	if status.Unrevocable == 1 {
+		fmt.Fprint(out, "1 lease that could never be revoked (the issuer cannot revoke it, or the host gave up on it) is not counted as lost, and can be valid until it expires")
+	} else if status.Unrevocable > 1 {
+		fmt.Fprintf(out, "%d leases that could never be revoked (the issuer cannot revoke them, or the host gave up on them) are not counted as lost, and can be valid until they expire", status.Unrevocable)
+	}
+	if status.Unrevocable > 0 {
+		printUntil(out, status.UnrevocableUntil)
+	}
+}
+
+// printUntil ends the line that says leases, with the instant that the last of them can be valid, where it is known.
+func printUntil(out io.Writer, until *time.Time) {
+	if until != nil {
+		fmt.Fprintf(out, "; the last can be valid until %s", until.UTC().Format(time.RFC3339))
 	}
 	fmt.Fprintln(out)
 }

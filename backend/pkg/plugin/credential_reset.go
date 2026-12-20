@@ -120,6 +120,13 @@ func hostStoreFiles() []string {
 // known. A reset that began and did not finish keeps its store (CredentialRecords.unfinished) for the repeat, which deletes through it the
 // keys that the files it erased named; a restart of the host in between loses that store, and the key stays in the custody (the doc above).
 func (c *CredentialRecords) reset(ctx context.Context, forget func()) (credentialstore.ResetResult, error) {
+	return c.resetReading(ctx, nil, forget)
+}
+
+// resetReading is reset for a caller that needs what the host's own records say before they are erased: once the reset has the gate and mu,
+// and before it erases the first record, read is called with the host's records as the store lists them, which are none for a store that
+// cannot be listed. Nothing else of the records is read or written between that and the erase.
+func (c *CredentialRecords) resetReading(ctx context.Context, read func([]credentialstore.Summary), forget func()) (credentialstore.ResetResult, error) {
 	refused := credentialstore.ResetResult{Begun: false, Key: ""}
 	if err := c.enterWrites(ctx); err != nil {
 		return refused, err
@@ -136,6 +143,13 @@ func (c *CredentialRecords) reset(ctx context.Context, forget func()) (credentia
 			return refused, err
 		}
 		store = opened
+	}
+	if read != nil {
+		summaries, listed := store.ListWithDamaged(keycustody.WithoutPrompts(ctx), credentialstore.HostOwner, credentialstore.KindCredential)
+		if listed != nil {
+			summaries = nil
+		}
+		read(summaries)
 	}
 	result, err := store.Reset(ctx, hostStoreFiles()...)
 	switch {
@@ -182,12 +196,17 @@ func resetFailureReason(err error) string {
 // CredentialStoreReset is what the reset of the credential store did, besides the answer of the store. Began says whether the store began,
 // which is whether anything may have changed. Unrevoked is how many leases of issuers that revoke the host could not confirm revoked before
 // the journal that records them was erased with the store, and UnrevokedUntil the latest instant that one of them can be valid at its
-// service, and the zero time when none is known: they are not recorded any more, and nothing asks the issuer to revoke them. Both are zero
-// when the store did not begin.
+// service, and the zero time when none is known: they are not recorded any more, and nothing asks the issuer to revoke them. Unrevocable and
+// UnrevocableUntil say the same of the leases that could never be revoked, which Unrevoked does not count since nobody was to revoke them: the
+// issuer states that it cannot revoke them, or the host gave up on them. They can be valid until they expire all the same, and the reset says
+// them so that a count of none is not read as none that stays valid. They are counted from the journal, which a store that cannot be read does
+// not give. All are zero when the store did not begin.
 type CredentialStoreReset struct {
-	Began          bool
-	Unrevoked      int
-	UnrevokedUntil time.Time
+	Began            bool
+	Unrevoked        int
+	UnrevokedUntil   time.Time
+	Unrevocable      int
+	UnrevocableUntil time.Time
 }
 
 // ResetCredentialStore erases every stored credential and every binding of every plugin, and says whether the store began, which is
@@ -211,13 +230,22 @@ func (pm *pluginManager) ResetCredentialStore(ctx context.Context) (CredentialSt
 	}
 	defer b.reading.leave()
 	var left CredentialStoreReset
-	result, err := stored.records.reset(ctx, func() {
+	var journaled leaseTally
+	result, err := stored.records.resetReading(ctx, func(host []credentialstore.Summary) {
+		if b.issued != nil {
+			// The leases that the journal records as ones that could never be revoked go with it: they are counted while it is there.
+			journaled = b.issued.givenUpIn(host)
+		}
+	}, func() {
 		b.dropAll()
 		stored.publishAllGone()
 		if b.issued != nil {
 			// What the engine still owes is lost with the journal that the store has just erased: it is counted before the cache lets go of
 			// what it holds.
-			left.Unrevoked, left.UnrevokedUntil = b.issued.unconfirmed()
+			owed, gaveUp := b.issued.unconfirmed()
+			gaveUp.merge(journaled)
+			left.Unrevoked, left.UnrevokedUntil = owed.count, owed.until
+			left.Unrevocable, left.UnrevocableUntil = gaveUp.count, gaveUp.until
 			b.issued.forgetAll()
 		}
 	})
