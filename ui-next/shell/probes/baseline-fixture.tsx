@@ -58,6 +58,8 @@ const PARTS: ReadonlyArray<readonly [string, ReactNode, number, boolean]> = [
   ['badge-count', <Badge count={3} label="Restarts" focusable={false} data-bl-part="" />, 16, false],
   ['badge-glyph-count', <Badge icon="eye-off" count={3} label="Not observed" focusable={false} data-bl-part="" />, 16, false],
   ['badge-glyph', <Badge icon="lock" label="Recorded by name only" focusable={false} data-bl-part="" />, 16, false],
+  ['badge-status', <Badge status="error" label="Errors" focusable={false} data-bl-part="" />, 16, false],
+  ['badge-status-count', <Badge status="error" count={3} label="Errors" focusable={false} data-bl-part="" />, 16, false],
   ['access-chip', <AccessChip mode="read-only" data-bl-part="" />, 16, false],
   ['resource-chip', <ResourceChip kind="Document" icon="scroll-text" data-bl-part="">quarterly-report</ResourceChip>, 16, false],
   ['facet-state', <FacetLabel visual={{ role: 'healthy' }} data-bl-part="">Running</FacetLabel>, 16, true],
