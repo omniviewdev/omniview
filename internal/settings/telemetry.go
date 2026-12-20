@@ -116,7 +116,7 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 				return settings.ValidationResult{Valid: true, Code: "deployment_tag_valid", Message: "Deployment tag is valid."}
 			},
 		},
-	}, telemetryRows...)
+	}, telemetryRows()...)
 }
 
 //nolint:gochecknoglobals // we're providing this as a package level variable
@@ -126,7 +126,7 @@ var Telemetry = settings.Category{
 	Description: "Choose what Omniview shares to help find crashes, errors and slow spots",
 	Icon:        "LuActivity",
 	Order:       orderTelemetry,
-	Groups:      telemetryGroups,
+	Groups:      telemetryGroups(),
 	Settings:    buildTelemetrySettings(false),
 }
 

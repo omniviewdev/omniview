@@ -544,6 +544,11 @@ type declaredPage struct {
 	ids  []string
 }
 
+// rootPage is the page of a plugin that declares none: only an id.
+func rootPage() declaredPage {
+	return declaredPage{meta: pkgsettings.Category{ID: rootPageID}, ids: nil}
+}
+
 // rootPageID is the plugin's first page, and the only page of a plugin that declares none.
 const rootPageID = "plugin"
 
@@ -590,20 +595,29 @@ func declaredPages(
 		return nil
 	}
 	if pages[0].meta.ID != rootPageID {
-		pages = append([]declaredPage{{meta: pkgsettings.Category{ID: rootPageID}}}, pages...) //nolint:exhaustruct // optional fields stay at their zero value
+		pages = append([]declaredPage{rootPage()}, pages...)
 	}
 	return pages
 }
 
 // Snapshot projects saved values through authoritative plugin schema onto the plugin's pages, in declared order.
 // Unknown persisted values remain secret, including when no plugin connection exists, and sit on the root page.
-func (c *controller) Snapshot(pluginID string) ([]pkgsettings.Category, error) { //nolint:gocognit,funlen // one pass that reports the first fault of an input
+func (c *controller) Snapshot(pluginID string) ([]pkgsettings.Category, error) {
 	c.tryHydrate(context.Background(), pluginID)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	projected, err := c.projectSettings(pluginID)
+	if err != nil {
+		return nil, err
+	}
+	return placeOnPages(c.pageCache[pluginID], projected), nil
+}
+
+// projectSettings joins the plugin's authoritative schema with its saved values and marks what restarts or stays secret.
+// The caller holds the read lock.
+func (c *controller) projectSettings(pluginID string) (map[string]pkgsettings.Setting, error) {
 	schema := c.schemaCache[pluginID]
 	baseline := c.baseline[pluginID]
-	declared := c.pageCache[pluginID]
 	projected := make(map[string]pkgsettings.Setting, len(schema))
 	for id, setting := range schema {
 		projected[id] = setting
@@ -637,9 +651,14 @@ func (c *controller) Snapshot(pluginID string) ([]pkgsettings.Category, error) {
 		}
 		projected[id] = setting
 	}
+	return projected, nil
+}
 
+// placeOnPages sets the projected settings on the declared pages, redacted. A stored value that no page declares goes to
+// the first page, which is the root page when the plugin declares none.
+func placeOnPages(declared []declaredPage, projected map[string]pkgsettings.Setting) []pkgsettings.Category {
 	if len(declared) == 0 {
-		declared = []declaredPage{{meta: pkgsettings.Category{ID: rootPageID}}} //nolint:exhaustruct // optional fields stay at their zero value
+		declared = []declaredPage{rootPage()}
 	}
 	pageOf := make(map[string]int, len(projected))
 	for index := len(declared) - 1; index >= 0; index-- {
@@ -667,7 +686,7 @@ func (c *controller) Snapshot(pluginID string) ([]pkgsettings.Category, error) {
 		meta.Settings = redactSettings(onPage[index], secret)
 		pages[index] = meta
 	}
-	return pages, nil
+	return pages
 }
 
 func sameValue(left, right any) bool {

@@ -17,12 +17,12 @@ var themeIDPattern = regexp.MustCompile(`^[A-Za-z0-9._~%:/-]+$`)
 
 //nolint:gochecknoglobals // we're providing this as a package level variable
 var Appearance = settings.Category{
-	ID:          "appearance",
-	Label:       "Appearance",
+	ID:          pageAppearance,
+	Label:       labelAppearance,
 	Description: "Customize the look and feel of the application",
 	Icon:        "LuPaintbrush",
 	Order:       orderAppearance,
-	Groups:      appearanceGroups,
+	Groups:      appearanceGroups(),
 	Settings: arrange(withNextAppearance(map[string]settings.Setting{
 		settingTheme: {
 			ID:          settingTheme,
@@ -63,16 +63,16 @@ var Appearance = settings.Category{
 			ID:          "motion",
 			Type:        settings.Text,
 			Label:       "Motion",
-			Default:     "system",
+			Default:     choiceSystem,
 			Description: "Follow the system accessibility preference or choose animation behavior.",
 			Options: []settings.SettingOption{
-				{Value: "system", Label: "Follow system"}, //nolint:exhaustruct // optional fields stay at their zero value
+				{Value: choiceSystem, Label: "Follow system"},
 				{Value: "normal", Label: "Normal"},
 				{Value: "reduced", Label: "Reduced"},
 			},
-			Validator: validateAppearanceChoice("system", "normal", "reduced"),
+			Validator: validateAppearanceChoice(choiceSystem, "normal", "reduced"),
 		},
-	}), appearanceRows...),
+	}), appearanceRows()...),
 }
 
 func validateAppearanceChoice(choices ...string) func(any) settings.ValidationResult {

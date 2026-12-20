@@ -16,7 +16,7 @@ const (
 
 // Notifications holds how the window's own notices are shown. The window reads it.
 //
-//nolint:gochecknoglobals,exhaustruct // host setting declaration
+//nolint:gochecknoglobals // host setting declaration
 var Notifications = settings.Category{
 	ID:          "notifications",
 	Label:       "Notifications",
@@ -34,7 +34,7 @@ var Notifications = settings.Category{
 			Default:     DefaultToastSeconds,
 			Validator:   validateToastDuration,
 		},
-	}, notificationsRows...),
+	}, notificationsRows()...),
 }
 
 func validateToastDuration(value any) settings.ValidationResult {

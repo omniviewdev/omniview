@@ -1,4 +1,3 @@
-//nolint:exhaustruct,goconst,mnd // declaration tables: a row names only the fields it sets, and the page ids repeat as they are declared
 package categories
 
 import "github.com/omniviewdev/plugin-sdk/settings"
@@ -18,6 +17,52 @@ type row struct {
 	disabled    string
 	advanced    bool
 	deprecated  string
+}
+
+// newRow starts a row with every other field at its zero value; the methods below set the ones a row uses.
+func newRow(id, group string) row {
+	return row{
+		id:          id,
+		group:       group,
+		display:     "",
+		editor:      "",
+		unit:        "",
+		min:         nil,
+		max:         nil,
+		visibleWhen: nil,
+		enabledWhen: nil,
+		disabled:    "",
+		advanced:    false,
+		deprecated:  "",
+	}
+}
+
+func (r row) asDisplay(hint settings.DisplayHint) row { r.display = hint; return r }
+
+func (r row) withEditor(editor string) row { r.editor = editor; return r }
+
+func (r row) withUnit(unit string) row { r.unit = unit; return r }
+
+func (r row) withRange(lo, hi float64) row { r.min, r.max = &lo, &hi; return r }
+
+func (r row) visibleIf(c *settings.Condition) row { r.visibleWhen = c; return r }
+
+func (r row) enabledIf(c *settings.Condition) row { r.enabledWhen = c; return r }
+
+func (r row) disabledBecause(reason string) row { r.disabled = reason; return r }
+
+func (r row) asAdvanced() row { r.advanced = true; return r }
+
+func (r row) deprecatedBy(note string) row { r.deprecated = note; return r }
+
+// numbered sets each group's Order to its place among the groups that share its parent, from 1.
+func numbered(groups []settings.Group) []settings.Group {
+	next := make(map[string]int32, len(groups))
+	for i := range groups {
+		next[groups[i].Parent]++
+		groups[i].Order = next[groups[i].Parent]
+	}
+	return groups
 }
 
 // arrange applies rows to fields in place and returns them. A condition that reads a setting the build does not declare is dropped.
@@ -75,201 +120,325 @@ const (
 	orderDeveloper
 )
 
-var appearanceGroups = []settings.Group{ //nolint:gochecknoglobals // static page declaration
-	{ID: "theme", Label: "Theme", Order: 1},
-	{ID: "layout-text", Label: "Layout & Text", Order: 2},
-	{ID: "window-material", Label: "Window Material", Order: 3},
-	{ID: "opacity", Label: "Opacity", Parent: "window-material", Order: 1},
-	{ID: "accessibility", Label: "Accessibility", Order: 4},
+// Values the page declarations share.
+const (
+	choiceSystem    = "system"
+	labelAppearance = "Appearance"
+	maxPercent      = 100.0
+)
+
+// Sub-pages of the appearance page: layout, then resource visuals.
+const (
+	pageAppearance       = "appearance"
+	orderLayout    int32 = 10
+	orderVisuals   int32 = 20
+)
+
+// Ids of the groups, settings and editors the pages place; each repeats across the pages.
+const (
+	editorRecordedConnections    = "host:recorded-connections"
+	editorThemePicker            = "host:theme-picker"
+	groupAccessibility           = "accessibility"
+	groupAppearance              = "appearance"
+	groupBehavior                = "behavior"
+	groupCodeEditing             = "code-editing"
+	groupCursor                  = "cursor"
+	groupExport                  = "export"
+	groupExtensions              = "extensions"
+	groupFont                    = "font"
+	groupGutter                  = "gutter"
+	groupLayoutText              = "layout-text"
+	groupMarketplace             = "marketplace"
+	groupMinimap                 = "minimap"
+	groupOpacity                 = "opacity"
+	groupProfiling               = "profiling"
+	groupRecording               = "recording"
+	groupRules                   = "rules"
+	groupSharing                 = "sharing"
+	groupShell                   = "shell"
+	groupStorage                 = "storage"
+	groupTheme                   = "theme"
+	groupToolchain               = "toolchain"
+	groupWindowMaterial          = "window-material"
+	settingBell                  = "bell"
+	settingBindings              = "bindings"
+	settingConfiguration         = "configuration"
+	settingCopyOnSelect          = "copyOnSelect"
+	settingCursorBlink           = "cursorBlink"
+	settingCursorStyle           = "cursorStyle"
+	settingDefaultShell          = "defaultShell"
+	settingDensity               = "density"
+	settingDocument              = "document"
+	settingFolding               = "folding"
+	settingFoldingHighlight      = "foldingHighlight"
+	settingFontFamily            = "fontFamily"
+	settingFontWeight            = "fontWeight"
+	settingFormatOnPaste         = "formatOnPaste"
+	settingFormatOnType          = "formatOnType"
+	settingGopath                = "gopath"
+	settingGpuAcceleration       = "gpuAcceleration"
+	settingLanguage              = "language"
+	settingLineNumbers           = "lineNumbers"
+	settingLineNumbersMinChars   = "lineNumbersMinChars"
+	settingMacOptionIsMeta       = "macOptionIsMeta"
+	settingMinimapEnabled        = "minimapEnabled"
+	settingMinimapScale          = "minimapScale"
+	settingMinimapShowSlider     = "minimapShowSlider"
+	settingMinimapSide           = "minimapSide"
+	settingMinimapSize           = "minimapSize"
+	settingMotion                = "motion"
+	settingMultiLinePasteWarning = "multiLinePasteWarning"
+	settingNativeApplication     = "nativeApplication"
+	settingNodepath              = "nodepath"
+	settingPluginPprofEnabled    = "plugin_pprof_enabled"
+	settingPnpmpath              = "pnpmpath"
+	settingPprofEnabled          = "pprof_enabled"
+	settingPprofPort             = "pprof_port"
+	settingRegistryPublicKey     = "registry_public_key"
+	settingRegistryURL           = "registry_url"
+	settingRemoteArtwork         = "remoteArtwork"
+	settingScrollback            = "scrollback"
+	settingShowFeatureChannels   = "show_feature_channels"
+	settingTextSize              = "textSize"
+	settingThemeMode             = "themeMode"
+	settingUIInspectionEnabled   = "ui_inspection_enabled"
+	settingWindowMaterial        = "windowMaterial"
+)
+
+func appearanceGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: groupTheme, Label: "Theme"},
+		{ID: groupLayoutText, Label: "Layout & Text"},
+		{ID: groupWindowMaterial, Label: "Window Material"},
+		{ID: groupOpacity, Label: "Opacity", Parent: groupWindowMaterial},
+		{ID: groupAccessibility, Label: "Accessibility"},
+	})
 }
 
-//nolint:gochecknoglobals,exhaustruct // static page declaration
-var appearanceRows = []row{
-	{id: "themeMode", group: "theme", display: settings.DisplaySegmented},
-	{id: settingTheme, group: "theme", editor: "host:theme-picker", visibleWhen: &settings.Condition{Setting: "themeMode", NotEquals: "system"}},
-	{id: "themeDark", group: "theme", editor: "host:theme-picker", visibleWhen: equals("themeMode", "system")},
-	{id: "themeLight", group: "theme", editor: "host:theme-picker", visibleWhen: equals("themeMode", "system")},
-	{id: "density", group: "layout-text", display: settings.DisplaySegmented},
-	{id: "textSize", group: "layout-text", display: settings.DisplaySegmented},
-	{id: "tabLabels", group: "layout-text", display: settings.DisplaySegmented},
-	{id: "windowMaterial", group: "window-material"},
-	{id: "glassStyle", group: "window-material", display: settings.DisplaySegmented, visibleWhen: equals("windowMaterial", "glass")},
-	{id: "chromeOpacity", group: "opacity", display: settings.DisplaySlider, unit: "%", min: new(0.0), max: new(100.0),
-		enabledWhen: oneOf("windowMaterial", "translucent", "glass"), disabled: "Requires a translucent material."},
-	{id: "contentOpacity", group: "opacity", display: settings.DisplaySlider, unit: "%", min: new(0.0), max: new(100.0),
-		enabledWhen: oneOf("windowMaterial", "translucent", "glass"), disabled: "Requires a translucent material."},
-	{id: "menuOpacity", group: "opacity", display: settings.DisplaySlider, unit: "%", min: new(0.0), max: new(100.0),
-		enabledWhen: oneOf("windowMaterial", "translucent", "glass"), disabled: "Requires a translucent material."},
-	{id: "sheetOpacity", group: "opacity", display: settings.DisplaySlider, unit: "%", min: new(0.0), max: new(100.0),
-		enabledWhen: oneOf("windowMaterial", "translucent", "glass"), disabled: "Requires a translucent material."},
-	{id: "motion", group: "accessibility"},
-	{id: "reduceTransparency", group: "accessibility"},
+func appearanceRows() []row {
+	return []row{
+		newRow(settingThemeMode, groupTheme).asDisplay(settings.DisplaySegmented),
+		newRow(settingTheme, groupTheme).withEditor(editorThemePicker).visibleIf(&settings.Condition{Setting: settingThemeMode, NotEquals: choiceSystem}),
+		newRow("themeDark", groupTheme).withEditor(editorThemePicker).visibleIf(equals(settingThemeMode, choiceSystem)),
+		newRow("themeLight", groupTheme).withEditor(editorThemePicker).visibleIf(equals(settingThemeMode, choiceSystem)),
+		newRow(settingDensity, groupLayoutText).asDisplay(settings.DisplaySegmented),
+		newRow(settingTextSize, groupLayoutText).asDisplay(settings.DisplaySegmented),
+		newRow("tabLabels", groupLayoutText).asDisplay(settings.DisplaySegmented),
+		newRow(settingWindowMaterial, groupWindowMaterial),
+		newRow("glassStyle", groupWindowMaterial).asDisplay(settings.DisplaySegmented).visibleIf(equals(settingWindowMaterial, "glass")),
+		newRow("chromeOpacity", groupOpacity).asDisplay(settings.DisplaySlider).withUnit("%").withRange(0.0, maxPercent).enabledIf(oneOf(settingWindowMaterial, "translucent", "glass")).disabledBecause("Requires a translucent material."),
+		newRow("contentOpacity", groupOpacity).asDisplay(settings.DisplaySlider).withUnit("%").withRange(0.0, maxPercent).enabledIf(oneOf(settingWindowMaterial, "translucent", "glass")).disabledBecause("Requires a translucent material."),
+		newRow("menuOpacity", groupOpacity).asDisplay(settings.DisplaySlider).withUnit("%").withRange(0.0, maxPercent).enabledIf(oneOf(settingWindowMaterial, "translucent", "glass")).disabledBecause("Requires a translucent material."),
+		newRow("sheetOpacity", groupOpacity).asDisplay(settings.DisplaySlider).withUnit("%").withRange(0.0, maxPercent).enabledIf(oneOf(settingWindowMaterial, "translucent", "glass")).disabledBecause("Requires a translucent material."),
+		newRow(settingMotion, groupAccessibility),
+		newRow("reduceTransparency", groupAccessibility),
+	}
 }
 
-var layoutRows = []row{{id: "document", editor: "host:layout"}} //nolint:gochecknoglobals // static page declaration
-
-var keymapRows = []row{{id: "bindings", editor: "host:keymap"}} //nolint:gochecknoglobals // static page declaration
-
-//nolint:gochecknoglobals,exhaustruct,mnd // static page declaration
-var generalGroups = []settings.Group{
-	{ID: "language-region", Label: "Language & Region", Order: 1},
-	{ID: "startup", Label: "Startup", Order: 2},
-	{ID: groupUpdates, Label: "Updates", Order: 3},
+func layoutRows() []row {
+	return []row{
+		newRow(settingDocument, "").withEditor("host:layout"),
+	}
 }
 
-//nolint:gochecknoglobals,exhaustruct,mnd // static page declaration
-var generalRows = []row{
-	{id: "language", group: "language-region"},
-	{id: settingRestoreSession, group: "startup"},
-	{id: settingUpdateMode, group: groupUpdates, display: settings.DisplayRadio},
-	{id: settingCheckInterval, group: groupUpdates, unit: "h", min: new(1.0), max: new(168.0),
-		enabledWhen: &settings.Condition{Setting: settingUpdateMode, NotEquals: UpdateModeManual}, disabled: "Choose Automatic or Check only to check in the background."},
+func keymapRows() []row {
+	return []row{
+		newRow(settingBindings, "").withEditor("host:keymap"),
+	}
 }
 
-//nolint:gochecknoglobals,exhaustruct,mnd // static page declaration
-var networkGroups = []settings.Group{
-	{ID: groupProxy, Label: "HTTP Proxy", Order: 1},
-	{ID: "certificates", Label: "Certificates", Order: 2},
+func generalGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: "language-region", Label: "Language & Region"},
+		{ID: "startup", Label: "Startup"},
+		{ID: groupUpdates, Label: "Updates"},
+	})
 }
 
-//nolint:gochecknoglobals,exhaustruct // static page declaration
-var networkRows = []row{
-	{id: settingProxyMode, group: groupProxy, display: settings.DisplayRadio},
-	{id: settingProxyURL, group: groupProxy, display: settings.DisplayMono, visibleWhen: equals(settingProxyMode, "manual")},
-	{id: settingNoProxy, group: groupProxy, display: settings.DisplayMono, visibleWhen: equals(settingProxyMode, "manual")},
-	{id: settingCAFiles, group: "certificates"},
+func generalRows() []row {
+	return []row{
+		newRow(settingLanguage, "language-region"),
+		newRow(settingRestoreSession, "startup"),
+		newRow(settingUpdateMode, groupUpdates).asDisplay(settings.DisplayRadio),
+		newRow(settingCheckInterval, groupUpdates).withUnit("h").withRange(1.0, float64(MaxCheckIntervalHours)).enabledIf(&settings.Condition{Setting: settingUpdateMode, NotEquals: UpdateModeManual}).disabledBecause("Choose Automatic or Check only to check in the background."),
+	}
 }
 
-//nolint:gochecknoglobals,exhaustruct // static page declaration
-var notificationsRows = []row{{id: settingToastDuration, group: "toasts", unit: "s", min: new(float64(MinToastSeconds)), max: new(float64(MaxToastSeconds))}}
-
-var editorGroups = []settings.Group{ //nolint:gochecknoglobals // static page declaration
-	{ID: "appearance", Label: "Appearance", Order: 1},
-	{ID: "font", Label: "Font", Order: 2},
-	{ID: "code-editing", Label: "Code Editing", Order: 3},
-	{ID: "gutter", Label: "Gutter", Order: 4},
-	{ID: "minimap", Label: "Minimap", Order: 5},
+func networkGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: groupProxy, Label: "HTTP Proxy"},
+		{ID: "certificates", Label: "Certificates"},
+	})
 }
 
-var editorRows = []row{ //nolint:gochecknoglobals // static page declaration
-	{id: settingTheme, group: "appearance"},
-	{id: settingFontSize, group: "font", unit: "px"},
-	{id: "fontWeight", group: "font"},
-	{id: "lineHeight", group: "font"},
-	{id: "formatOnPaste", group: "code-editing"},
-	{id: "formatOnType", group: "code-editing"},
-	{id: "lineNumbers", group: "gutter"},
-	{id: "lineNumbersMinChars", group: "gutter"},
-	{id: "folding", group: "gutter"},
-	{id: "foldingHighlight", group: "gutter", enabledWhen: truthy("folding")},
-	{id: "minimapEnabled", group: "minimap"},
-	{id: "minimapSide", group: "minimap", display: settings.DisplaySegmented, enabledWhen: truthy("minimapEnabled")},
-	{id: "minimapSize", group: "minimap", enabledWhen: truthy("minimapEnabled")},
-	{id: "minimapScale", group: "minimap", enabledWhen: truthy("minimapEnabled")},
-	{id: "minimapShowSlider", group: "minimap", display: settings.DisplaySegmented, enabledWhen: truthy("minimapEnabled")},
+func networkRows() []row {
+	return []row{
+		newRow(settingProxyMode, groupProxy).asDisplay(settings.DisplayRadio),
+		newRow(settingProxyURL, groupProxy).asDisplay(settings.DisplayMono).visibleIf(equals(settingProxyMode, "manual")),
+		newRow(settingNoProxy, groupProxy).asDisplay(settings.DisplayMono).visibleIf(equals(settingProxyMode, "manual")),
+		newRow(settingCAFiles, "certificates"),
+	}
 }
 
-var terminalGroups = []settings.Group{ //nolint:gochecknoglobals // static page declaration
-	{ID: "shell", Label: "Shell", Order: 1},
-	{ID: "appearance", Label: "Appearance", Order: 2},
-	{ID: "cursor", Label: "Cursor", Order: 3},
-	{ID: "behavior", Label: "Behavior", Order: 4},
-	{ID: "performance", Label: "Performance", Order: 5},
+func notificationsRows() []row {
+	return []row{
+		newRow(settingToastDuration, "toasts").withUnit("s").withRange(float64(MinToastSeconds), float64(MaxToastSeconds)),
+	}
 }
 
-//nolint:gochecknoglobals,exhaustruct // static page declaration
-var terminalRows = []row{
-	{id: "defaultShell", group: "shell"},
-	{id: settingRemoteShells, group: "shell"},
-	{id: settingShellIntegration, group: "shell"},
-	{id: "nativeApplication", group: "shell", editor: "host:native-terminal"},
-	{id: settingTheme, group: "appearance"},
-	{id: "fontFamily", group: "appearance", display: settings.DisplayMono},
-	{id: settingFontSize, group: "appearance", unit: "px"},
-	{id: settingLineHeight, group: "appearance"},
-	{id: "cursorStyle", group: "cursor", display: settings.DisplaySegmented},
-	{id: settingCursorBlinkNext, group: "cursor"},
-	{id: "cursorBlink", group: "cursor", deprecated: "Superseded by Blinking cursor."},
-	{id: "scrollback", group: "behavior"},
-	{id: "copyOnSelect", group: "behavior"},
-	{id: "multiLinePasteWarning", group: "behavior"},
-	{id: "macOptionIsMeta", group: "behavior"},
-	{id: "bell", group: "behavior"},
-	{id: settingConfirmOnExit, group: "behavior"},
-	{id: settingWordSeparators, group: "behavior", display: settings.DisplayMono},
-	{id: "gpuAcceleration", group: "performance"},
+func editorGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: groupAppearance, Label: labelAppearance},
+		{ID: groupFont, Label: "Font"},
+		{ID: groupCodeEditing, Label: "Code Editing"},
+		{ID: groupGutter, Label: "Gutter"},
+		{ID: groupMinimap, Label: "Minimap"},
+	})
 }
 
-var graphHistoryGroups = []settings.Group{ //nolint:gochecknoglobals // static page declaration
-	{ID: "recording", Label: "Recording", Order: 1},
-	{ID: "storage", Label: "Storage", Order: 2},
+func editorRows() []row {
+	return []row{
+		newRow(settingTheme, groupAppearance),
+		newRow(settingFontSize, groupFont).withUnit("px"),
+		newRow(settingFontWeight, groupFont),
+		newRow(settingLineHeight, groupFont),
+		newRow(settingFormatOnPaste, groupCodeEditing),
+		newRow(settingFormatOnType, groupCodeEditing),
+		newRow(settingLineNumbers, groupGutter),
+		newRow(settingLineNumbersMinChars, groupGutter),
+		newRow(settingFolding, groupGutter),
+		newRow(settingFoldingHighlight, groupGutter).enabledIf(truthy(settingFolding)),
+		newRow(settingMinimapEnabled, groupMinimap),
+		newRow(settingMinimapSide, groupMinimap).asDisplay(settings.DisplaySegmented).enabledIf(truthy(settingMinimapEnabled)),
+		newRow(settingMinimapSize, groupMinimap).enabledIf(truthy(settingMinimapEnabled)),
+		newRow(settingMinimapScale, groupMinimap).enabledIf(truthy(settingMinimapEnabled)),
+		newRow(settingMinimapShowSlider, groupMinimap).asDisplay(settings.DisplaySegmented).enabledIf(truthy(settingMinimapEnabled)),
+	}
 }
 
-var graphHistoryRows = []row{ //nolint:gochecknoglobals // static page declaration
-	{id: settingGraphHistoryEnabled, group: "recording"},
-	{id: settingGraphHistoryRecord, editor: "host:recorded-connections"},
-	{id: settingGraphHistoryExcluded, editor: "host:recorded-connections"},
-	{id: settingGraphHistoryConnections, group: "recording", editor: "host:recorded-connections"},
-	{id: settingGraphHistoryNoticed, editor: "host:recorded-connections"},
-	{id: settingGraphHistoryPromptness, group: "recording", display: settings.DisplaySegmented},
-	{id: settingGraphHistoryDepth, group: "recording"},
-	{id: settingGraphHistoryRetention, group: "storage", unit: "days"},
-	{id: settingGraphHistorySize, group: "storage", unit: "MiB"},
+func terminalGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: groupShell, Label: "Shell"},
+		{ID: groupAppearance, Label: labelAppearance},
+		{ID: groupCursor, Label: "Cursor"},
+		{ID: groupBehavior, Label: "Behavior"},
+		{ID: "performance", Label: "Performance"},
+	})
 }
 
-var extensionsGroups = []settings.Group{{ID: "extensions", Label: "Extensions", Order: 1}} //nolint:gochecknoglobals // static page declaration
-
-var extensionsRows = []row{ //nolint:gochecknoglobals // static page declaration
-	{id: settingExtensionsEnabled, group: "extensions"},
-	{id: settingExtensionsDisabled, group: "extensions", editor: "host:extensions-disabled", enabledWhen: truthy(settingExtensionsEnabled)},
+func terminalRows() []row {
+	return []row{
+		newRow(settingDefaultShell, groupShell),
+		newRow(settingRemoteShells, groupShell),
+		newRow(settingShellIntegration, groupShell),
+		newRow(settingNativeApplication, groupShell).withEditor("host:native-terminal"),
+		newRow(settingTheme, groupAppearance),
+		newRow(settingFontFamily, groupAppearance).asDisplay(settings.DisplayMono),
+		newRow(settingFontSize, groupAppearance).withUnit("px"),
+		newRow(settingLineHeight, groupAppearance),
+		newRow(settingCursorStyle, groupCursor).asDisplay(settings.DisplaySegmented),
+		newRow(settingCursorBlinkNext, groupCursor),
+		newRow(settingCursorBlink, groupCursor).deprecatedBy("Superseded by Blinking cursor."),
+		newRow(settingScrollback, groupBehavior),
+		newRow(settingCopyOnSelect, groupBehavior),
+		newRow(settingMultiLinePasteWarning, groupBehavior),
+		newRow(settingMacOptionIsMeta, groupBehavior),
+		newRow(settingBell, groupBehavior),
+		newRow(settingConfirmOnExit, groupBehavior),
+		newRow(settingWordSeparators, groupBehavior).asDisplay(settings.DisplayMono),
+		newRow(settingGpuAcceleration, "performance"),
+	}
 }
 
-var resourceVisualsGroups = []settings.Group{ //nolint:gochecknoglobals // static page declaration
-	{ID: "artwork", Label: "Artwork", Order: 1},
-	{ID: "rules", Label: "Rules", Order: 2},
+func graphHistoryGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: groupRecording, Label: "Recording"},
+		{ID: groupStorage, Label: "Storage"},
+	})
 }
 
-var resourceVisualsRows = []row{ //nolint:gochecknoglobals // static page declaration
-	{id: "remoteArtwork", group: "artwork"},
-	{id: "configuration", group: "rules", editor: "host:resource-visuals"},
+func graphHistoryRows() []row {
+	return []row{
+		newRow(settingGraphHistoryEnabled, groupRecording),
+		newRow(settingGraphHistoryRecord, "").withEditor(editorRecordedConnections),
+		newRow(settingGraphHistoryExcluded, "").withEditor(editorRecordedConnections),
+		newRow(settingGraphHistoryConnections, groupRecording).withEditor(editorRecordedConnections),
+		newRow(settingGraphHistoryNoticed, "").withEditor(editorRecordedConnections),
+		newRow(settingGraphHistoryPromptness, groupRecording).asDisplay(settings.DisplaySegmented),
+		newRow(settingGraphHistoryDepth, groupRecording),
+		newRow(settingGraphHistoryRetention, groupStorage).withUnit("days"),
+		newRow(settingGraphHistorySize, groupStorage).withUnit("MiB"),
+	}
 }
 
-var telemetryGroups = []settings.Group{ //nolint:gochecknoglobals // static page declaration
-	{ID: "sharing", Label: "Data Sharing", Order: 1},
-	{ID: "export", Label: "Export Endpoint", Order: 2, Collapsed: true},
+func extensionsGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: groupExtensions, Label: "Extensions"},
+	})
 }
 
-var telemetryRows = []row{ //nolint:gochecknoglobals // static page declaration
-	{id: telemetryLevel, group: "sharing"},
-	{id: telemetryCrashAutoSend, group: "sharing", advanced: true,
-		enabledWhen: oneOf(telemetryLevel, "crash", "error", "all"), disabled: "Share crash reports to send them automatically."},
-	{id: telemetryProfiling, group: "sharing", advanced: true,
-		enabledWhen: equals(telemetryLevel, "all"), disabled: "Share performance data to allow profiling."},
-	{id: telemetryEndpoint, group: "export", advanced: true},
-	{id: telemetryEndpointHeader, group: "export", advanced: true},
-	{id: telemetryDeploymentTag, group: "export", advanced: true},
+func extensionsRows() []row {
+	return []row{
+		newRow(settingExtensionsEnabled, groupExtensions),
+		newRow(settingExtensionsDisabled, groupExtensions).withEditor("host:extensions-disabled").enabledIf(truthy(settingExtensionsEnabled)),
+	}
 }
 
-var developerGroups = []settings.Group{ //nolint:gochecknoglobals // static page declaration
-	{ID: "general", Label: "General", Order: 1},
-	{ID: "diagnostics", Label: "Diagnostics", Order: 2},
-	{ID: "profiling", Label: "Profiling", Order: 3},
-	{ID: "marketplace", Label: "Marketplace", Order: 4},
-	{ID: "toolchain", Label: "Toolchain Paths", Order: 5},
+func resourceVisualsGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: "artwork", Label: "Artwork"},
+		{ID: groupRules, Label: "Rules"},
+	})
 }
 
-var developerRows = []row{ //nolint:gochecknoglobals // static page declaration
-	{id: "show_feature_channels", group: "general"},
-	{id: "ui_inspection_enabled", group: "diagnostics"},
-	{id: "pprof_enabled", group: "profiling"},
-	{id: "plugin_pprof_enabled", group: "profiling"},
-	{id: "pprof_port", group: "profiling", enabledWhen: anyOf(*truthy("pprof_enabled"), *truthy("plugin_pprof_enabled")),
-		disabled: "Turn on host or plugin profiling to set a port."},
-	{id: "registry_url", group: "marketplace"},
-	{id: "registry_public_key", group: "marketplace", display: settings.DisplayMono, advanced: true},
-	{id: "gopath", group: "toolchain"},
-	{id: "pnpmpath", group: "toolchain"},
-	{id: "nodepath", group: "toolchain"},
+func resourceVisualsRows() []row {
+	return []row{
+		newRow(settingRemoteArtwork, "artwork"),
+		newRow(settingConfiguration, groupRules).withEditor("host:resource-visuals"),
+	}
+}
+
+func telemetryGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: groupSharing, Label: "Data Sharing"},
+		{ID: groupExport, Label: "Export Endpoint", Collapsed: true},
+	})
+}
+
+func telemetryRows() []row {
+	return []row{
+		newRow(telemetryLevel, groupSharing),
+		newRow(telemetryCrashAutoSend, groupSharing).enabledIf(oneOf(telemetryLevel, "crash", "error", "all")).disabledBecause("Share crash reports to send them automatically.").asAdvanced(),
+		newRow(telemetryProfiling, groupSharing).enabledIf(equals(telemetryLevel, "all")).disabledBecause("Share performance data to allow profiling.").asAdvanced(),
+		newRow(telemetryEndpoint, groupExport).asAdvanced(),
+		newRow(telemetryEndpointHeader, groupExport).asAdvanced(),
+		newRow(telemetryDeploymentTag, groupExport).asAdvanced(),
+	}
+}
+
+func developerGroups() []settings.Group {
+	return numbered([]settings.Group{
+		{ID: pageGeneral, Label: "General"},
+		{ID: "diagnostics", Label: "Diagnostics"},
+		{ID: groupProfiling, Label: "Profiling"},
+		{ID: groupMarketplace, Label: "Marketplace"},
+		{ID: groupToolchain, Label: "Toolchain Paths"},
+	})
+}
+
+func developerRows() []row {
+	return []row{
+		newRow(settingShowFeatureChannels, pageGeneral),
+		newRow(settingUIInspectionEnabled, "diagnostics"),
+		newRow(settingPprofEnabled, groupProfiling),
+		newRow(settingPluginPprofEnabled, groupProfiling),
+		newRow(settingPprofPort, groupProfiling).enabledIf(anyOf(*truthy(settingPprofEnabled), *truthy(settingPluginPprofEnabled))).disabledBecause("Turn on host or plugin profiling to set a port."),
+		newRow(settingRegistryURL, groupMarketplace),
+		newRow(settingRegistryPublicKey, groupMarketplace).asDisplay(settings.DisplayMono).asAdvanced(),
+		newRow(settingGopath, groupToolchain),
+		newRow(settingPnpmpath, groupToolchain),
+		newRow(settingNodepath, groupToolchain),
+	}
 }
 
 // declared reports whether every setting a condition reads is in fields.
