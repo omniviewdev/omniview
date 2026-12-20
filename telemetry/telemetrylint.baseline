@@ -1,17 +1,10 @@
 # telemetrylint baseline: accepted findings, one per line: category<TAB>file<TAB>message.
 # Findings not listed here fail the check. Regenerate after fixing findings (never to accept new
 # ones without review): telemetrylint -write-baseline <this file> ./...
-lost-correlation	internal/mcprelay/server.go	log call uses context.Background() although "parent" is in scope: the record loses trace_id/span_id; pass parent
 name-unit	internal/telemetry/measurements.go	metric "omniview.metric.pipeline.response_bytes" repeats its unit in the name; OTel names carry the unit only in WithUnit and the Prometheus translation adds the _bytes suffix itself
 name-unit	internal/telemetry/measurements.go	metric "omniview.metric.pipeline.state_bytes" repeats its unit in the name; OTel names carry the unit only in WithUnit and the Prometheus translation adds the _bytes suffix itself
 name-unit	internal/telemetry/measurements.go	metric "omniview.process.go_heap_bytes" repeats its unit in the name; OTel names carry the unit only in WithUnit and the Prometheus translation adds the _bytes suffix itself
 name-unit	internal/telemetry/source_views.go	metric "omniview.source.window.bytes" repeats its unit in the name; OTel names carry the unit only in WithUnit and the Prometheus translation adds the _bytes suffix itself
-raw-error	backend/pkg/plugin/loader.go	raw error value logged by Warnw (warn level, shipped upstream): error text carries namespaces, names, URLs and paths; log error.type=Classify(err) here and the raw error at Debug
-raw-error	backend/pkg/plugin/release_channel.go	raw error value logged by Warnw (warn level, shipped upstream): error text carries namespaces, names, URLs and paths; log error.type=Classify(err) here and the raw error at Debug
-raw-error	backend/pkg/plugin/resource/graph_query_host.go	err.Error() text logged by Warnw (warn level, shipped upstream): error text carries namespaces, names, URLs and paths; log error.type=Classify(err) here and the raw error at Debug
-raw-error	main.go	raw error value logged by Errorw (error level, shipped upstream): error text carries namespaces, names, URLs and paths; log error.type=Classify(err) here and the raw error at Debug
-raw-error	main.go	raw error value logged by Fatalw (error level, shipped upstream): error text carries namespaces, names, URLs and paths; log error.type=Classify(err) here and the raw error at Debug
-raw-error	main.go	raw error value logged by Warnw (warn level, shipped upstream): error text carries namespaces, names, URLs and paths; log error.type=Classify(err) here and the raw error at Debug
 registry-mismatch	internal/telemetry/measurements.go	registry declares buckets [1 2 5 10 25 50 100 250 500 1000 2500 5000 10000 30000] for "omniview.metric.pipeline.provider_duration" but the creation site passes no metric.WithExplicitBucketBoundaries
 registry-mismatch	internal/telemetry/measurements.go	registry declares buckets [1 2 5 10 25 50 100 250 500 1000 2500 5000 10000 30000] for "omniview.metric.pipeline.queue_duration" but the creation site passes no metric.WithExplicitBucketBoundaries
 registry-mismatch	internal/telemetry/metrics.go	registry declares buckets [1 2 5 10 25 50 100 250 500 1000 2500 5000 10000 30000] for "omniview.plugin.load_duration" but the creation site passes no metric.WithExplicitBucketBoundaries

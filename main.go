@@ -1497,10 +1497,10 @@ func main() {
 		},
 		CheckForUpdates: func() {
 			if _, openErr := windowService.OpenSettings("/settings?section=core&category=updates"); openErr != nil {
-				log.Errorw(context.Background(), "failed to open update settings", "error", openErr)
+				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open update settings", openErr)
 			}
 			if checkErr := updateService.Check(); checkErr != nil {
-				log.Warnw(context.Background(), "update check from menu failed", "error", checkErr)
+				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
 			}
 		},
 	}, keymap.ParseBound(keyboardBindings))
@@ -1512,7 +1512,9 @@ func main() {
 		if closeInventory != nil {
 			closeInventory()
 		}
-		log.Fatalw(context.Background(), "wails app exited with error", "error", runErr)
+		// The logger ships the error type only; its text stays at Debug in the local log. A user at a terminal sees the text here.
+		telemetryutil.LogError(context.Background(), log, logging.LevelError, "wails app exited with error", runErr)
+		fmt.Fprintf(os.Stderr, "fatal: wails app exited with error: %v\n", runErr)
 	}
 	perf.Mark("host.wails.run.return")
 	// A clean quit: the session's marker goes, so the next start finds no unclean exit.
