@@ -43,30 +43,50 @@ func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request
 // ErrFollowNotCovered means an action's answer cannot be kept current by this watch.
 var ErrFollowNotCovered = errors.New("changes to a followed resource type are not being recorded")
 
-// WatchFollow holds a native change watch only if the history covers every followed type.
+// WatchFollow holds a native change watch only if history or an active stream covers every selection.
 // Unlike a page watching the recording state, an action cannot treat an empty watch as live.
 func (h *Hub) WatchFollow(ctx context.Context, principal invocation.Principal, changes WatchChanges) (Watch, error) {
 	request := WatchRequest{Changes: &changes, State: nil, Notify: false, Load: "", Replaces: "", Cursor: ""}
 	return h.watch(ctx, principal, request, DetailTrimmed, true)
 }
 
-func (h *Hub) coversFollow(changes *WatchChanges, reach access.Reach) bool {
-	if !h.gate.Active() || len(reach.Allow()) == 0 {
+// A connection with no type needs its own recorded population. A named type
+// must be recorded in the requested scope or have an active interest there.
+func (h *Hub) coversFollow(ctx context.Context, w *watch, reach access.Reach, want []liveWant) bool {
+	changes := &w.entry.changes
+	if !h.gate.Active() {
 		return false
+	}
+	if len(changes.Connections) == 0 && changes.Root == nil {
+		return len(reach.Allow()) > 0
+	}
+	covered := func(key access.Key, typ string, scope resourcev2.QueryScope) bool {
+		if h.gate.Enabled(key.Plugin, key.Connection) && recordedScope(reach, key, typ, scope) {
+			return true
+		}
+		pop := LivePopulation{Plugin: key.Plugin, Connection: key.Connection, Type: typ, Scope: scope}
+		return typ != "" && wantsLive(want, pop.text())
 	}
 	for i := range changes.Connections {
 		connection := &changes.Connections[i]
-		if !h.gate.Enabled(connection.PluginID, connection.Connection) {
+		key := access.Key{Plugin: connection.PluginID, Connection: connection.Connection}
+		if len(connection.Types) == 0 && !covered(key, "", connection.Scope) {
 			return false
 		}
-		key := access.Key{Plugin: connection.PluginID, Connection: connection.Connection}
 		for _, typ := range connection.Types {
-			if !reach.Observes(key, typ) {
+			if !covered(key, typ, connection.Scope) {
 				return false
 			}
 		}
 	}
-	return true
+	if root := changes.Root; root != nil {
+		address := root.Target.Reference.Address
+		if !covered(rootKey(root), address.Type, queryScopeOf(address.Scope)) {
+			return false
+		}
+	}
+	// Wait only for populations not already covered by this read's history.
+	return h.watches.followsLive(ctx, w, want)
 }
 
 func (h *Hub) watch(ctx context.Context, principal invocation.Principal, request WatchRequest, detail Detail, follow bool) (Watch, error) {
@@ -94,13 +114,30 @@ func (h *Hub) watch(ctx context.Context, principal invocation.Principal, request
 	}
 	if changes := request.Changes; changes != nil && err == nil {
 		c, err = h.beginWatch(ctx, principal, changes, &n)
-		if err == nil && follow && !h.coversFollow(changes, n.reach) {
-			err = ErrFollowNotCovered
+		if err == nil && follow {
+			var unavailable bool
+			unavailable, err = h.unavailable(ctx, c)
+			if unavailable {
+				err = ErrFollowNotCovered
+			}
 		}
 	}
 	w, err := h.watches.finishAdmission(&n, err)
 	if err != nil {
 		return Watch{}, err
+	}
+	var want []liveWant
+	live := w.entry != nil && w.entry.ticks != nil
+	if live {
+		want = h.watches.establish(ctx, w, n.reach, h.watches.signatureOf(n.reach.Allow()), follow)
+	}
+	if follow && !h.coversFollow(ctx, w, n.reach, want) {
+		h.watches.abandon(w)
+		return Watch{}, ErrFollowNotCovered
+	}
+	if live && ctx.Err() != nil {
+		h.watches.abandon(w)
+		return Watch{}, ctx.Err()
 	}
 	cursor, err := h.startOf(ctx, c, w, &n)
 	if err != nil {
@@ -364,7 +401,7 @@ func (h *Hub) next(ctx context.Context, principal invocation.Principal, token, c
 	if err != nil {
 		return Delta{}, err
 	}
-	if w.entry != nil && w.entry.changes.Root != nil && w.entry.linking && !h.linkCaller(ctx, principal) {
+	if e := w.entry; e != nil && (e.ticks != nil || e.changes.Root != nil && e.linking) && !h.linkCaller(ctx, principal) {
 		return Delta{}, unknownWatch()
 	}
 	reads.detail = h.actionDetail(ctx, principal, min(w.detail, reads.detail))
@@ -539,6 +576,8 @@ type watchRead struct {
 	events    resets
 	overflow  *overflowBatch
 	links     *linkBatch
+	ticks     []string
+	tickSeq   uint64
 	cleared   graphhistory.Instant
 	health    health
 	detail    Detail
@@ -556,11 +595,14 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 	}
 	narrowed := w.narrowed
 	held := watchRead{
-		follow: reads.follow, state: w.unread, events: w.resets, overflow: w.overflow, links: w.links, cleared: w.cleared,
+		follow: reads.follow, state: w.unread, events: w.resets, overflow: w.overflow, links: w.links, ticks: nil, tickSeq: w.tickSeq, cleared: w.cleared,
 		health: w.health, detail: reads.detail, signature: w.lastReach, applied: 0,
 	}
 	if w.entry != nil {
 		held.applied = w.entry.applied
+		if !w.entry.suspended() {
+			held.ticks = slices.Clone(w.ticks)
+		}
 	}
 	r.mu.Unlock()
 	delta := emptyDelta(cursor)
@@ -600,6 +642,10 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 	}
 	w.unread &^= held.state
 	w.resets &^= held.events
+	if len(held.ticks) != 0 && w.tickSeq == held.tickSeq {
+		w.ticks = nil
+		w.nudge &^= flagLive
+	}
 	if w.links == held.links {
 		w.links, w.telling = nil, nil
 		w.nudge &^= flagLinks
@@ -647,19 +693,29 @@ func (h *Hub) deltaOf(ctx context.Context, c *call, w *watch, cursor string, hel
 	if err != nil {
 		return held, err
 	}
-	if held.follow && !h.coversFollow(&entry.changes, c.reach) {
-		return held, ErrFollowNotCovered
-	}
 	allow := c.reach.Allow()
 	environments := environmentsWhere(allow, everyPopulation)
 	next := held
+	next.signature = h.watches.signatureOf(allow)
 	causes := held.events
+	var want []liveWant
+	if entry.ticks != nil {
+		want = h.watches.establish(ctx, w, c.reach, next.signature, held.follow)
+		if slices.ContainsFunc(held.ticks, func(id string) bool { return wantsLive(want, id) }) {
+			causes |= resetLive
+		}
+	}
+	if held.follow && !h.coversFollow(ctx, w, c.reach, want) {
+		return held, ErrFollowNotCovered
+	}
+	if entry.ticks != nil && ctx.Err() != nil {
+		return held, ctx.Err()
+	}
 	if held.links != nil && held.links.readable(c.reach, entry.changes.Root) && permitsRoot(ctx, entry.admission, entry.changes.Root) {
 		next.events |= resetLinks
 	}
 	// What the cursor stands for was read under the reach it was made under: a reach that is another says that the watcher must read again. From here the position is that of the
 	// reach of this moment, so that every cursor made from it says so.
-	next.signature = h.watches.signatureOf(allow)
 	if next.signature != position.reach {
 		causes |= ResetReach.bit()
 		position.reach = next.signature
@@ -808,7 +864,8 @@ func (h *Hub) unavailable(ctx context.Context, c *call) (bool, error) {
 // reach that holds nothing, leaves the window where it began, under the reach of this moment: the reset is told once, and the watcher reads again when it can.
 func (h *Hub) resetOf(ctx context.Context, c *call, causes resets, position *watchPosition, cursor string, readable bool, out *Delta) error {
 	*out = emptyDelta(cursor)
-	out.Reset = &Reset{Cause: causes.causeOf(), Connections: c.readingConnections()}
+	cause := causes.causeOf()
+	out.Reset = &Reset{Cause: cause, Connections: c.readingConnections(cause)}
 	out.Coverage = emptyCoverageOf(c)
 	allow := c.reach.Allow()
 	if !readable || len(allow) == 0 {
@@ -836,12 +893,13 @@ func (c *call) cursorAt(settled graphhistory.Instant, from *watchPosition) strin
 	return c.cursorAfter(cmp.Or(settled, from.after), from.reach)
 }
 
-// readingConnections lists the connections of the reach that read, in the caller's terms.
-func (c *call) readingConnections() []WatchedConnection {
+// readingConnections lists the connections of the reach that read, in the caller's terms: for a reset that tells of a change in a source, the ones that the host's sources read as well,
+// which the history does not.
+func (c *call) readingConnections(cause ResetCause) []WatchedConnection {
 	connections := c.reach.Connections()
 	reading := make([]WatchedConnection, 0, len(connections))
 	for i := range connections {
-		if connections[i].Reason == access.Reads {
+		if connections[i].Reason == access.Reads || cause == ResetLive && readsReason(connections[i].Reason) {
 			reading = append(reading, WatchedConnection{Plugin: connections[i].Plugin, Connection: connections[i].Connection})
 		}
 	}
@@ -921,7 +979,7 @@ func (h *Hub) takeNodes(ctx context.Context, win *windowRead) (bool, error) {
 // resetAt tells the watcher to read again, with the cause, and goes on from the instant a read that was made says its answer is complete up to.
 func (win *windowRead) resetAt(cause ResetCause, settled graphhistory.Instant) {
 	*win.out = emptyDelta(win.cursor)
-	win.out.Reset = &Reset{Cause: cause, Connections: win.c.readingConnections()}
+	win.out.Reset = &Reset{Cause: cause, Connections: win.c.readingConnections(cause)}
 	win.out.Coverage = emptyCoverageOf(win.c)
 	win.out.Cursor, win.out.Settled = win.c.cursorAt(graphhistory.Instant(settledOf(settled)), win.position), settledOf(settled)
 }

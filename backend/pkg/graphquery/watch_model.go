@@ -120,6 +120,9 @@ const (
 	// ResetLinks means the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far
 	// the index knows a list: links that no history holds opened or closed, and no delta can hold them. The watcher reads again what it follows.
 	ResetLinks ResetCause = "links"
+	// ResetLive means a population that the history does not record, and that the watch follows in the source the host keeps open for it, changed there: no history holds what, so the
+	// watcher reads again what it follows. It is told for a change of the source and for nothing else: a source that sends no updates gives none.
+	ResetLive ResetCause = "live"
 	// ResetUnavailable means the history became unavailable, or became available again: off, closed, or failed.
 	ResetUnavailable ResetCause = "unavailable"
 )
@@ -281,6 +284,7 @@ const (
 	flagRecording
 	flagRecord
 	flagLinks
+	flagLive
 	flagsState = flagRecording | flagRecord
 )
 
@@ -310,6 +314,7 @@ const (
 	resetOverflow
 	resetUnavailable
 	resetLinks
+	resetLive
 )
 
 func (c ResetCause) bit() resets {
@@ -328,6 +333,8 @@ func (c ResetCause) bit() resets {
 		return resetUnavailable
 	case ResetLinks:
 		return resetLinks
+	case ResetLive:
+		return resetLive
 	}
 	return 0
 }
@@ -336,7 +343,7 @@ func (c ResetCause) bit() resets {
 // everything it follows, so the others are told with it.
 //
 //nolint:gochecknoglobals // A fixed order that nothing writes.
-var resetOrder = [...]ResetCause{ResetCleared, ResetUnavailable, ResetReach, ResetRules, ResetExpired, ResetOverflow, ResetLinks}
+var resetOrder = [...]ResetCause{ResetCleared, ResetUnavailable, ResetReach, ResetRules, ResetExpired, ResetOverflow, ResetLinks, ResetLive}
 
 // causeOf is the cause a read reports for the causes it holds: the first of resetOrder.
 func (s resets) causeOf() ResetCause {

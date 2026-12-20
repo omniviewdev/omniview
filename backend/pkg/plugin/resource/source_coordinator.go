@@ -404,6 +404,7 @@ const (
 	joinSameKey sourceJoinPolicy = iota
 	joinExactCover
 	joinNoSession
+	joinTick
 )
 
 func (sc *sourceCoordinator) acquireBinding(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding) (*sourceInterest, error) {
@@ -475,6 +476,13 @@ retry:
 		sc.mu.Unlock()
 		cancel()
 		return err
+	}
+	// At the route limit even joining an existing list must fail. Decide before
+	// looking up the target so a follow cannot reveal which sessions exist.
+	if interest.joinPolicy == joinTick && !sc.tickRoomLocked(pluginID, target.Route.Connection) {
+		sc.mu.Unlock()
+		cancel()
+		return resourcev2.NewError("RESOURCE_LIMIT", "Source session limit reached.")
 	}
 	if existing := sc.sessions[key]; existing != nil {
 		// A snapshot-only list may have the same native key. Do not

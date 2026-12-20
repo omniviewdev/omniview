@@ -1077,9 +1077,10 @@ export type GraphWatchRunChange = {
 /**
  * Why a watcher must read again what it follows and not apply a delta: `reach`, what the window may read of the connections changed; `expired`, history it may hold was deleted, redacted or compacted, or the cursor is from before the history
  * starts; `cleared`, a person cleared the history of an environment the watch reads; `rules`, the rules that join keys changed; `overflow`, more was committed at once than the host can name; `unavailable`, the history became unavailable or came back;
- * `links`, the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far it knows a list, so that links that no history holds opened or closed.
+ * `links`, the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far it knows a list, so that links that no history holds opened or closed;
+ * `live`, a population that the history does not record, and that the watch names, changed in the source the host keeps open for it.
  */
-export type GraphWatchResetCause = 'reach' | 'expired' | 'cleared' | 'rules' | 'overflow' | 'unavailable' | 'links';
+export type GraphWatchResetCause = 'reach' | 'expired' | 'cleared' | 'rules' | 'overflow' | 'unavailable' | 'links' | 'live';
 
 /** A reset says that the watcher's picture of what it follows may be stale. The delta holds no changes, and its cursor is where the watch goes on. */
 export type GraphWatchReset = {

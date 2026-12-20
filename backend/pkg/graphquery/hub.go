@@ -159,6 +159,9 @@ type Config struct {
 	Links LinkSource
 	// Keys supplies the kinds declared by plugins and the host's policy for storing values. Without it only the SDK's core kinds are known and no sensitive value can be hashed.
 	Keys KeyPolicy
+	// Ticks follows the sources of the populations that the history does not record, so that the watches that name them are told when they change (see [Ticks]). A hub with none follows
+	// only what the history records, and a follow of a type that it does not record is refused as one that is not covered.
+	Ticks Ticks
 }
 
 // Hub is the one reader of the recorded graph. A call names the principal it is made for, which must be the caller that admitted the call, and the hub computes what
@@ -183,6 +186,7 @@ type Hub struct {
 	holders Holders
 	links   LinkSource
 	keys    KeyPolicy
+	ticks   Ticks
 	// handles seals the handles that the plugins and the UIs of plugins are told, and opens the ones they give back.
 	handles *handles
 	// wholePopulation is the host's proof that no object-level rule narrows a population.
@@ -194,7 +198,7 @@ type Hub struct {
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, wholePopulation: config.WholePopulation, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, handles: newHandles(),
+		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, ticks: config.Ticks, handles: newHandles(),
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	upkeep := &Upkeep{registry: h.watches}
