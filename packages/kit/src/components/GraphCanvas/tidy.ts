@@ -1,8 +1,7 @@
 import { NODE_GAP, type Span } from './contours';
 import type { GraphPoint, GraphRect, GraphSceneGroup } from './engine';
 import type { FlowArrangement } from './flow';
-import { FRAME_PAD, LABEL_ROW, RANK_GAP, packSiblings, sceneGroup } from './flowFrames';
-import { flowBox } from './geometry';
+import { FRAME_PAD, LABEL_ROW, RANK_GAP, packSiblings, reservedBox, sceneGroup } from './flowFrames';
 import type { FlowOptions } from './layout';
 import type { GraphModel } from './model';
 import { flowAxes, type Axes, type Frame as SteadyFrame } from './steadyFrames';
@@ -272,7 +271,7 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
 
   for (const [index, id] of live.order.entries()) {
     const node = model.byId.get(id)!;
-    add(id, live.flow.rank.get(id)!, node.groupId, flowBox(node), live.positions.get(id), index);
+    add(id, live.flow.rank.get(id)!, node.groupId, reservedBox(node, options.docked?.get(id)?.length ?? 0), live.positions.get(id), index);
   }
 
   for (const hole of holes) {
@@ -281,7 +280,7 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
 
   for (const node of model.nodes) {
     if (!live.positions.has(node.id)) {
-      add(node.id, live.flow.rank.get(node.id)!, node.groupId, flowBox(node), undefined, live.order.length);
+      add(node.id, live.flow.rank.get(node.id)!, node.groupId, reservedBox(node, options.docked?.get(node.id)?.length ?? 0), undefined, live.order.length);
     }
   }
 

@@ -463,9 +463,9 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const placed = overloaded ? undefined : place(seed, graph, flow, layout, steps);
   const iconSource = overloaded ? basis : visibleIcons(laid, basis, docked, originals);
   const { icons, onImageError } = useNodeIcons(iconSource, kinds);
-  const draw = (next: GraphLayout): Drawing => {
+  const draw = (next: GraphLayout, arranged: FlowOptions = flow): Drawing => {
     const same = laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.docked === docked && laid.ringLabels === ringLabels && laid.slots === slots;
-    if (same && laid.graph === graph && laid.projection === projection && laid.flow === flow) {
+    if (same && laid.graph === graph && laid.projection === projection && laid.flow === arranged) {
       return laid;
     }
 
@@ -483,10 +483,24 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
       hitEdges = scene.edges;
     }
 
-    return { graph, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow, kinds, icons, ringLabels, slots, scene, hitEdges };
+    return { graph, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow: arranged, kinds, icons, ringLabels, slots, scene, hitEdges };
   };
 
-  const arrange = (command: 'tidy' | 'rearrange') => placed === undefined ? undefined : draw(command === 'tidy' ? tidyGraph(model, placed, flow) : layoutGraph(model, layout, steps, undefined, flow));
+  const arrange = (command: 'tidy' | 'rearrange') => {
+    if (placed === undefined) {
+      return undefined;
+    }
+
+    if (command === 'tidy') {
+      return draw(tidyGraph(model, placed, flow));
+    }
+
+    // A new arrangement packs for the pane as it is now, as a new drawing would. The drawing keeps that aspect for the updates after it.
+    const current = size.width / size.height;
+    const arranged: FlowOptions = rings || !measured || flow.aspect === current ? flow : { ...flow, aspect: current };
+    return draw(layoutGraph(model, layout, steps, undefined, arranged), arranged);
+  };
+
   const drawing = placed === undefined ? undefined : draw(placed);
   return { drawing, graph, shaped: reduction, overloaded, fitKey, arrange, onImageError };
 }

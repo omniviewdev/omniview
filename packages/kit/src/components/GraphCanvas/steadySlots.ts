@@ -1,7 +1,7 @@
 import { NODE_GAP } from './contours';
 import type { GraphPoint, GraphRect } from './engine';
-import { FRAME_GAP, FRAME_PAD, LABEL_ROW, RANK_GAP } from './flowFrames';
-import { flowBox } from './geometry';
+import { FRAME_GAP, FRAME_PAD, LABEL_ROW, RANK_GAP, reservedBox } from './flowFrames';
+import type { FlowOptions } from './layout';
 import type { SteadyHole } from './steady';
 import { enclose, obstruction, occupy, outside, type Axes, type Frame } from './steadyFrames';
 import type { CanvasNode } from './types';
@@ -49,7 +49,7 @@ function room(frame: Frame, axis: Axes, size: GraphRect) {
 
 /** Physical rows, sibling tails and holes are local to a frame and a logical rank. The
  * global envelope is for routing and for extending the axis, never a collision test. */
-export function steadySlots(axis: Axes) {
+export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
   const slots = new Map<string, Slot>();
   const tables = new Map<Frame, Map<number, Band>>();
   const furthest = new Map<Frame, Band>();
@@ -147,7 +147,7 @@ export function steadySlots(axis: Axes) {
 
   function place(frame: Frame, node: CanvasNode, rank: number, parent: string | undefined, home: SteadyHole | undefined, closing: GraphRect | undefined): Slot | undefined {
     const { id } = node;
-    const size = flowBox(node);
+    const size = reservedBox(node, docked?.get(id)?.length ?? 0);
     const { host, outer, gap, start, end, low, high } = room(frame, axis, size);
     const point = (main: number, cross: number) => axis.main === 'y' ? { x: cross, y: main } : { x: main, y: cross };
     const occupied = (at: GraphPoint) => obstruction(host, axis, footprint(at, outer), gap);

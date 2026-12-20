@@ -5,7 +5,7 @@ import { flowBox, flowDockBoxes, lengthOf, truncateMiddle } from './geometry';
 import type { FlowOptions } from './layout';
 import type { GraphModel } from './model';
 import { orderedGroups } from './shape';
-import type { GraphGroup } from './types';
+import type { CanvasNode, GraphGroup } from './types';
 
 export const RANK_GAP = 72;
 export const ROW_GAP = 20;
@@ -111,6 +111,25 @@ function makeFrame(group: GraphGroup | undefined): Frame {
   };
 }
 
+/** The dock row and the count pill beside it hang past the body vertically. Neighbours stand ROW_GAP apart, so give
+ * each side half of that gap and pad the rest. This is how much taller than its body a card with `leaves` docked is
+ * reserved. The body box itself stays what routing and drawing use. */
+export function dockPad(box: GraphRect, leaves: number): number {
+  const reach = leaves === 0 ? 0 : flowDockBoxes(box, leaves).at(0)!.y1 - box.y1;
+  return 2 * Math.max(0, reach - ROW_GAP / 2);
+}
+
+/** `box` taller by `pad`, half of it above and half below. */
+export function padded(box: GraphRect, pad: number): GraphRect {
+  return pad === 0 ? box : { x0: box.x0, y0: box.y0 - pad / 2, x1: box.x1, y1: box.y1 + pad / 2 };
+}
+
+/** What a card reserves in a drawing that is placed without a full layout, as the full layout reserves it in `populate`. */
+export function reservedBox(node: CanvasNode, leaves: number): GraphRect {
+  const box = flowBox(node);
+  return padded(box, dockPad(box, leaves));
+}
+
 /** Cut only at frame boundaries, retaining the ranker's subtree order on both sides of each cut. */
 function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphModel, ranks: FlowRanks, down: boolean, docked: FlowOptions['docked']): Map<string, Member> {
   const members = new Map<string, Member>();
@@ -122,11 +141,7 @@ function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphM
     const rank = ranks.rank.get(id)!;
     // Use the same fractional footprint as the ports so a label change cannot add padding to the rank gap.
     const box = flowBox(node);
-    const leaves = docked?.get(id)?.length ?? 0;
-    // The dock row and the count pill beside it hang past the body vertically. Neighbours stand ROW_GAP apart, so give
-    // each side half of that gap and pad the rest. The body box itself stays what routing and drawing use.
-    const reach = leaves === 0 ? 0 : flowDockBoxes(box, leaves).at(0)!.y1 - box.y1;
-    const pad = 2 * Math.max(0, reach - ROW_GAP / 2);
+    const pad = dockPad(box, docked?.get(id)?.length ?? 0);
     const width = box.x1 - box.x0;
     const height = box.y1 - box.y0 + pad;
     const member: Member = { node, frame, rank, width: down ? width : height, length: down ? height : width, trailing: 0, children: [], cross: 0, row: 0, main: 0 };

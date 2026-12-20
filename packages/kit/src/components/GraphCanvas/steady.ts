@@ -1,6 +1,7 @@
 import type { GraphLabelSide, GraphRect, GraphSceneGroup } from './engine';
 import { reserveCorridors, type FlowArrangement } from './flow';
 import { rankFlow } from './flowRank';
+import { dockPad, padded, reservedBox } from './flowFrames';
 import { flowBox } from './geometry';
 import type { FlowOptions, GraphLayout } from './layout';
 import { compare, type GraphModel } from './model';
@@ -63,7 +64,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   const axis = flowAxes(down);
   const forest = previous.flow!;
   const { root, frames, prior, ordered } = steadyFrames(options, previous);
-  const { slots, record, remember, place, order, extents } = steadySlots(axis);
+  const { slots, record, remember, place, order, extents } = steadySlots(axis, options.docked);
   const sides = new Map<string, GraphLabelSide>();
   const paths = new Map<string, readonly string[]>();
   const changed = new Set<string>();
@@ -154,12 +155,14 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
 
     const frame = frameOf(node.groupId);
     const size = flowBox(node);
-    let slot: Slot = old;
-    if (x + size.x0 !== box.x0 || x + size.x1 !== box.x1 || y + size.y0 !== box.y0 || y + size.y1 !== box.y1) {
-      slot = { id, x, y, box: footprint(old, size) };
+    // A docked card keeps the room for its row that a full layout gave it, in the bands and frames as well as among its neighbours.
+    const pad = dockPad(size, options.docked?.get(id)?.length ?? 0);
+    const reshaped = x + size.x0 !== box.x0 || x + size.x1 !== box.x1 || y + size.y0 !== box.y0 || y + size.y1 !== box.y1;
+    if (reshaped) {
       changed.add(id);
     }
 
+    const slot: Slot = reshaped || pad > 0 ? { id, x, y, box: footprint(old, padded(size, pad)) } : old;
     record(frame, rank.get(id)!, parent.get(id), slot);
     if (slot !== old || frame.group?.id !== old.groupId) {
       resized.push({ frame, box: slot.box });
@@ -250,7 +253,8 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
       }
     }
 
-    drawing = { ...packed, steady: { holes: [], waiting: new Map(), changed: moved, score: 0 } };
+    // What a closed frame folded is still waiting to open, wherever Tidy put the rest.
+    drawing = { ...packed, steady: { holes: [], waiting: new Map(), changed: moved, score: 0, folded } };
   }
 
   // A new line can run backwards across several frozen bands without being a DFS
@@ -275,7 +279,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   }
 
   for (const [id, at] of drawing.positions) {
-    const box = tidy ? footprint(at, flowBox(model.byId.get(id)!)) : slots.get(id)!.box;
+    const box = tidy ? footprint(at, reservedBox(model.byId.get(id)!, options.docked?.get(id)?.length ?? 0)) : slots.get(id)!.box;
     low = Math.min(low, box[axis.low]);
     width = Math.max(width, box[axis.high]);
   }

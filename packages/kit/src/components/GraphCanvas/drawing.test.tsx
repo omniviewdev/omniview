@@ -24,9 +24,12 @@ const canvas: GraphCanvasReady = {
 
 const places = (layout: GraphLayout) => layout.nodes.map(({ id, x, y }) => [id, x, y]);
 
+type Shown = { readonly size: GraphSize; readonly laid: Drawing | undefined };
+
 /** What the canvas does: it hands the drawing it showed last back to the next observation. */
 function mount(size: GraphSize) {
-  const hook = renderHook((input: { readonly size: GraphSize; readonly laid: Drawing | undefined }) => useDrawing(canvas, input.size, undefined, input.laid, undefined), { initialProps: { size, laid: undefined } });
+  const start: Shown = { size, laid: undefined };
+  const hook = renderHook((input: Shown) => useDrawing(canvas, input.size, undefined, input.laid, undefined), { initialProps: start });
   hook.rerender({ size, laid: hook.result.current.drawing });
   return {
     current: () => hook.result.current,
