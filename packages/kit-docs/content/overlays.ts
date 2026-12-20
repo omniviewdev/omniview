@@ -107,10 +107,10 @@ export const entries = {
     summary: 'RailItem is one cell of a vertical rail of places: an icon-only button that fills the rail’s width and keeps its accent while its place is open.',
     guidance: [
       'Provide a label that names the place. The glyph is decorative; the label is the accessible name and the tip, which opens at once.',
-      'Pass current for the open place. It keeps the accent fill and the active glyph whether or not the focus is in the rail. Hover is a different, neutral fill, so the two are never mistaken for each other.',
+      'Pass current for the open place. A 2 px accent bar marks its leading edge without recolouring the artwork. Other items have a neutral hover fill.',
       'Use problem for a place that cannot be opened: the reason follows the label in the tip. For a cell that opens a menu, such as an overflow cell, pass aria-haspopup="menu" and menuTrigger(...).',
       'Put the cells in a RovingGroup so the rail is one Tab stop, and make them reorderable with useSortable.',
-      'The cell is 40 px square and the glyph 24 px, centred, so the whole width of the rail is the target. The focus ring is drawn inside the cell.',
+      'The 40 px cell centres 28 px artwork or a 24 px fallback glyph. The whole cell is the target. The focus ring is drawn inside the cell.',
     ],
   },
   Sortable: {

@@ -117,7 +117,7 @@
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
 //   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
-//   rail.current      with the page on screen the entry is aria-current and has the accent fill, and no plugin entry is current
+//   rail.current      with the page on screen the entry is aria-current and has the accent bar, and no plugin entry is current
 //   rail.tip          the entry is named by a tip that opens at once
 //   rail.keys         Tab from the plugins' tab stop reaches the entry (it is a Tab stop of its own, one), and Shift+Tab goes back to the plugins
 //   rail.open         from another page the entry opens the Credentials page in the tab, and pressed again it opens no second tab; the pointer over the entry fills it with the hover fill, and the keyboard focus draws the ring
@@ -2749,6 +2749,7 @@ const RAIL_READ = () => {
       tip: button.getAttribute('data-ov-tip'),
       delay: button.getAttribute('data-ov-tip-delay'),
       fill: style.backgroundColor,
+      bar: getComputedStyle(button, '::before').backgroundColor,
       ring: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`,
     };
   };
@@ -2800,8 +2801,8 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
         fail('rail.pinned', `the cell ends at ${box.bottom}, the track at ${track.bottom}; the last plugin entry ends at ${last.bottom} and the cell starts at ${box.y} (wanted the cell at the end of the track, with room for at least an entry between)`);
       }
 
-      if (one.current !== 'true' || one.fill !== at.accent || at.plugins.some((entry) => entry.current !== null)) {
-        fail('rail.current', `with the page on screen the entry is aria-current "${one.current}" with the fill ${one.fill} (the accent is ${at.accent}), and ${at.plugins.filter((entry) => entry.current !== null).length} plugin entries are current (wanted: it is current with the accent fill, no plugin entry is)`);
+      if (one.current !== 'true' || one.bar !== at.accent || at.plugins.some((entry) => entry.current !== null)) {
+        fail('rail.current', `with the page on screen the entry is aria-current "${one.current}" with the bar ${one.bar} (the accent is ${at.accent}), and ${at.plugins.filter((entry) => entry.current !== null).length} plugin entries are current (wanted: it is current with the accent bar, no plugin entry is)`);
       }
 
       if (!ENTRY_NAME.test(one.tip) || one.delay !== '0') fail('rail.tip', `the tip is "${one.tip}" after "${one.delay}" (wanted "Credentials", at once)`);
