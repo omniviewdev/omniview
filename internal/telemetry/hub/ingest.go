@@ -54,6 +54,9 @@ func (h *Hub) IngestSpans(spans []sdktrace.ReadOnlySpan) {
 		sc := s.SpanContext()
 		in := ingested{ReadOnlySpan: s, sc: sc.WithTraceFlags(sc.TraceFlags().WithSampled(roots[sc.TraceID()]))}
 		h.agg.OnEnd(in)
+		if h.observer != nil {
+			h.observer.OnEnd(in)
+		}
 		h.keep.OnEnd(in)
 	}
 }

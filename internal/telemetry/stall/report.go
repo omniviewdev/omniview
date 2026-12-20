@@ -115,6 +115,9 @@ func (r *report) end(d *detected, st flight.Stall) {
 		telemetrykeys.AttrStallDurationClass.String(DurationClass(length)),
 	}
 	r.m.stalls.Add(context.Background(), 1, metric.WithAttributes(attrs...))
+	if r.m.onStall != nil {
+		r.m.onStall(r.source, length)
+	}
 	if d.snapped == nil {
 		r.span(start, stop, attrs)
 		return

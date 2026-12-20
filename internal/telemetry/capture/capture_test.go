@@ -267,3 +267,64 @@ func TestProfileHostAndPlugin(t *testing.T) {
 	_, err = noPlugins.Profile(context.Background(), "acme", 1)
 	require.ErrorIs(t, err, ErrNoPluginProfiler)
 }
+
+// HostWindow turns mutex and block sampling on for the window only, and ends early with its context.
+func TestHostWindowSamplesMutexAndBlockOnlyInsideTheWindow(t *testing.T) {
+	prev := runtime.SetMutexProfileFraction(-1)
+	s := New(Options{})
+	ctx, cancel := context.WithCancel(context.Background())
+	inside := make(chan int, 1)
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		inside <- runtime.SetMutexProfileFraction(-1)
+		cancel() // the window is 1 hour long; the context ends it
+	}()
+	files, notes := s.HostWindow(ctx, time.Hour)
+
+	require.Empty(t, notes)
+	require.Equal(t, MutexFraction, <-inside)
+	require.Equal(t, prev, runtime.SetMutexProfileFraction(-1))
+	var names []string
+	for _, f := range files {
+		names = append(names, f.Name)
+		require.NotEmpty(t, f.Data, f.Name)
+	}
+	require.ElementsMatch(t, []string{"host-cpu", "host-allocs", "host-goroutine", "host-mutex", "host-block"}, names)
+}
+
+// A recording wins over an automatic window: that window ends at once and keeps nothing, and a window never waits
+// for a recording that holds the profiler.
+func TestRecordingPreemptsAnAutomaticWindow(t *testing.T) {
+	s := New(Options{Window: 300 * time.Millisecond})
+	t.Cleanup(s.Close)
+	type out struct {
+		files []bundle.CaptureFile
+		err   error
+	}
+	got := make(chan out, 1)
+	go func() {
+		f, _, err := s.AutoHostWindow(context.Background(), time.Hour)
+		got <- out{f, err}
+	}()
+	require.Eventually(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.autoCancel != nil }, 5*time.Second, time.Millisecond)
+
+	start := time.Now()
+	_, err := s.StartRecord(context.Background(), "")
+	require.NoError(t, err)
+	select {
+	case o := <-got:
+		require.ErrorIs(t, o.err, ErrPreempted)
+		require.Empty(t, o.files)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the automatic window kept running")
+	}
+	require.Less(t, time.Since(start), 2*time.Second)
+
+	_, _, err = s.AutoHostWindow(context.Background(), time.Second)
+	require.ErrorIs(t, err, ErrBusy, "no window while a recording runs")
+	_, err = s.StopRecord(context.Background())
+	require.NoError(t, err)
+	files, _, err := s.AutoHostWindow(context.Background(), 20*time.Millisecond)
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+}

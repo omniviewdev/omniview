@@ -43,6 +43,9 @@ func (s *Service) SetHubDir(dir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hubs.dir = dir
+	s.cohort.identMu.Lock()
+	s.cohort.dir = dir
+	s.cohort.identMu.Unlock()
 }
 
 // HubDir is the directory SetHubDir gave (<state>/telemetry), or "" when the service has none.
@@ -96,6 +99,7 @@ func (s *Service) startHub(ctx context.Context) error {
 		Upload:      upload,
 		UploadLogs:  uploadLogs,
 		OnError:     s.hubError,
+		Observer:    s.windows,
 	})
 	if err != nil {
 		return err

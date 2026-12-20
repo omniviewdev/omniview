@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -80,4 +81,35 @@ func TestIngestAtLevelOffCountsDrops(t *testing.T) {
 	logs, err := f.h.Store().Logs(context.Background(), store.LogQuery{})
 	require.NoError(t, err)
 	require.Empty(t, logs)
+}
+
+// recorder counts the spans it sees, by name.
+type recorder struct {
+	mu    sync.Mutex
+	names []string
+}
+
+func (*recorder) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
+func (r *recorder) OnEnd(s sdktrace.ReadOnlySpan) {
+	r.mu.Lock()
+	r.names = append(r.names, s.Name())
+	r.mu.Unlock()
+}
+func (*recorder) Shutdown(context.Context) error   { return nil }
+func (*recorder) ForceFlush(context.Context) error { return nil }
+
+// The observer sees the host's own spans and the ones that come from outside, whatever the store's rate decided.
+func TestObserverSeesHostAndIngestedSpans(t *testing.T) {
+	rec := &recorder{}
+	f := newFixture(t, privacy.LevelLocal, func(o *Options) { o.StoreRate = 1; o.Observer = rec })
+	_, span := f.h.TracerProvider().Tracer("t").Start(context.Background(), "host.op")
+	span.End()
+	for i := range 3 { // over the root rate: unsampled, still seen
+		f.h.IngestSpans([]sdktrace.ReadOnlySpan{
+			pageSpan(f, "page.op", trace.TraceID{byte(i + 1)}, trace.SpanID{byte(i + 1)}, trace.SpanID{}, time.Millisecond, false),
+		})
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	require.ElementsMatch(t, []string{"host.op", "page.op", "page.op", "page.op"}, rec.names)
 }

@@ -22,6 +22,15 @@ export type SpanRecord = {
   readonly local?: LocalFields;
 };
 
+/** The slowest observation of a series in a window that has a trace the host keeps: it links the point to that trace. */
+export type Exemplar = {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly value: number;
+  /** When the observation was made, epoch ms. */
+  readonly atMs: number;
+};
+
 export type MetricPoint = {
   readonly kind: 'metric';
   readonly name: string;
@@ -37,6 +46,8 @@ export type MetricPoint = {
   /** Histogram only: explicit upper bounds (contract buckets) and per-bucket counts (bounds.length + 1, last is +Inf). */
   readonly bounds?: readonly number[];
   readonly buckets?: readonly number[];
+  /** Histogram only: one exemplar per series per flush, present only when an observation named a kept trace. */
+  readonly exemplar?: Exemplar;
 };
 
 export type EventRecord = {
@@ -65,7 +76,8 @@ export type QueuedRecord = TelemetryRecord | StartupRecord;
 /** What collectors write into. The host owns the one implementation (index.ts); plugins only ever get a scoped facade (pluginAttribution.ts). */
 export type Recorder = {
   span(span: Omit<SpanRecord, 'kind'>): void;
-  histogram(name: string, value: number, attrs: Attrs): void;
+  /** `exemplar` names the span of a trace the host keeps; the page keeps the slowest one per series per flush. */
+  histogram(name: string, value: number, attrs: Attrs, exemplar?: { traceId: string; spanId: string }): void;
   count(name: string, inc: number, attrs: Attrs): void;
   event(name: string, attrs: Attrs, local?: LocalFields, ctx?: { traceId: string; spanId: string }): void;
 };

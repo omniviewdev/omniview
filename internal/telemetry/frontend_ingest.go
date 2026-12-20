@@ -160,26 +160,37 @@ func (e *frontendRawEnvelope) decode() frontendEnvelope {
 // its timeOriginMs. attrs values are strings, numbers or booleans; local values are
 // strings.
 type frontendRecord struct {
-	Kind         string             `json:"kind"`
-	Name         string             `json:"name"`
-	TraceID      string             `json:"traceId"`
-	SpanID       string             `json:"spanId"`
-	ParentSpanID string             `json:"parentSpanId"`
-	StartMs      float64            `json:"startMs"`
-	EndMs        float64            `json:"endMs"`
-	AtMs         float64            `json:"atMs"`
-	Status       string             `json:"status"`
-	Attrs        map[string]any     `json:"attrs"`
-	Local        map[string]any     `json:"local"`
-	Instrument   string             `json:"instrument"`
-	Count        float64            `json:"count"`
-	Sum          float64            `json:"sum"`
-	Min          *float64           `json:"min"`
-	Max          *float64           `json:"max"`
-	Bounds       []float64          `json:"bounds"`
-	Buckets      []float64          `json:"buckets"`
+	Kind         string         `json:"kind"`
+	Name         string         `json:"name"`
+	TraceID      string         `json:"traceId"`
+	SpanID       string         `json:"spanId"`
+	ParentSpanID string         `json:"parentSpanId"`
+	StartMs      float64        `json:"startMs"`
+	EndMs        float64        `json:"endMs"`
+	AtMs         float64        `json:"atMs"`
+	Status       string         `json:"status"`
+	Attrs        map[string]any `json:"attrs"`
+	Local        map[string]any `json:"local"`
+	Instrument   string         `json:"instrument"`
+	Count        float64        `json:"count"`
+	Sum          float64        `json:"sum"`
+	Min          *float64       `json:"min"`
+	Max          *float64       `json:"max"`
+	Bounds       []float64      `json:"bounds"`
+	Buckets      []float64      `json:"buckets"`
+	// Exemplar is decoded apart (see exemplars): a malformed one must not cost the point.
+	Exemplar     json.RawMessage    `json:"exemplar"`
 	TimeOriginMs float64            `json:"timeOriginMs"`
 	Marks        map[string]float64 `json:"marks"`
+}
+
+// frontendExemplar is the slowest observation of a histogram point that came with a trace the host keeps (plan 06 section 2.6): one
+// per series per flush.
+type frontendExemplar struct {
+	TraceID string  `json:"traceId"`
+	SpanID  string  `json:"spanId"`
+	Value   float64 `json:"value"`
+	AtMs    float64 `json:"atMs"`
 }
 
 // IngestFrontend is the page's one telemetry entry point: one call per batch from the page's
@@ -533,6 +544,7 @@ func (in *frontendBatch) metric(r *frontendRecord) string {
 			return rejectMetricShape
 		}
 		dp.Attributes, dp.StartTimeUnixNano, dp.TimeUnixNano = pointAttrs, startNs, endNs
+		dp.Exemplars = exemplars(r.Exemplar, start, end)
 		m.Data = &metricspb.Metric_Histogram{Histogram: &metricspb.Histogram{
 			DataPoints:             []*metricspb.HistogramDataPoint{dp},
 			AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA,
@@ -589,6 +601,32 @@ func histogramPoint(r *frontendRecord, declared []float64, count uint64) (*metri
 		dp.Max = &v
 	}
 	return dp, true
+}
+
+// exemplars turns the page's exemplar into an OTel exemplar of the point. An exemplar that is not well formed (ids that are not
+// hex, a value that is not a number, a time outside the point's window) is dropped and the point is kept: it is a link, not data.
+func exemplars(raw json.RawMessage, start, end time.Time) []*metricspb.Exemplar {
+	var e frontendExemplar
+	if len(raw) == 0 || json.Unmarshal(raw, &e) != nil || !finite(e.Value) || !finite(e.AtMs) {
+		return nil
+	}
+	tid, terr := trace.TraceIDFromHex(e.TraceID)
+	sid, serr := trace.SpanIDFromHex(e.SpanID)
+	if terr != nil || serr != nil || !tid.IsValid() || !sid.IsValid() {
+		return nil
+	}
+	at := time.UnixMicro(int64(e.AtMs * microsPerMilli))
+	if at.Before(start) || at.After(end) {
+		return nil
+	}
+	return []*metricspb.Exemplar{{
+		TimeUnixNano: uint64(at.UnixNano()),
+		Value:        &metricspb.Exemplar_AsDouble{AsDouble: e.Value},
+		SpanId:       sid[:],
+		TraceId:      tid[:],
+
+		FilteredAttributes: nil,
+	}}
 }
 
 // window checks a [start, end] pair of epoch milliseconds: not before 2000, end not before

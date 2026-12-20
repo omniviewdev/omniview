@@ -81,6 +81,8 @@ var (
 	ErrBusy = errors.New("capture: a CPU profile of the host is already running")
 	// ErrNoPluginProfiler is returned by [Service.Profile] when the host has no plugin profiler client.
 	ErrNoPluginProfiler = errors.New("capture: this host has no plugin profiler client")
+	// ErrPreempted is returned by [Service.AutoHostWindow] when a recording or a CPU profile took the place of the window.
+	ErrPreempted = errors.New("capture: an automatic window gave way to a recording")
 )
 
 // Flight takes the flight-recorder snapshot of a capture. *stall.Monitor does.
@@ -158,6 +160,10 @@ type Service struct {
 	pluginID string
 	rec      *recording
 	closed   bool
+	// autoCancel ends the automatic host window in progress (see [Service.AutoHostWindow]); nil when none runs.
+	autoCancel context.CancelFunc
+	// preempted is set when a recording took the place of that window.
+	preempted bool
 }
 
 // recording is a window in progress.
@@ -226,6 +232,12 @@ func (s *Service) StartRecord(ctx context.Context, pluginID string) (Status, err
 	}
 	if s.rec != nil {
 		return Status{}, ErrRecording
+	}
+	// The user's recording wins over an automatic window: that one ends now, and its profiles are not kept,
+	// so the recording's host window starts at once and covers the window it advertises.
+	if s.autoCancel != nil {
+		s.preempted = true
+		s.autoCancel()
 	}
 	base := s.cur
 	if base == nil || s.opts.Now().Sub(base.TakenAt) > retroMaxAge {
@@ -382,7 +394,8 @@ func (s *Service) record(ctx context.Context, r *recording, c *bundle.Capture, p
 		}()
 	}
 
-	host := s.recordHost(ctx)
+	files, notes := s.HostWindow(ctx, s.opts.Window)
+	host := hostRecord{profiles: files, notes: notes}
 	plugin.Wait()
 	// The flight snapshot at the end of the window, taken before the capture is changed: the
 	// capture is read by Status until then.
@@ -449,11 +462,49 @@ func (s *Service) Profile(ctx context.Context, pluginID string, seconds int) ([]
 	return cpu.Bytes(), nil
 }
 
-// recordHost profiles the host for the window: CPU for the whole window, mutex and block
-// profiling on for it only. It returns when the window ends or ctx does.
-func (s *Service) recordHost(ctx context.Context) hostRecord {
+// HostWindow profiles the host for window: CPU for the whole window, mutex (one event in ten) and
+// block (one sample per 100 µs) profiling on for it only and restored after it. At the end it
+// returns the CPU, allocation, goroutine, mutex and block profiles as host-cpu, host-allocs,
+// host-goroutine, host-mutex and host-block, with a note for each that could not be taken. It
+// returns early when ctx ends, and it waits while another window or host CPU profile holds the
+// process-wide profiler settings. It does not touch the latest capture.
+func (s *Service) HostWindow(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string) {
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	return s.hostWindowLocked(ctx, window)
+}
+
+// AutoHostWindow is [Service.HostWindow] for the automatic windows of package profwindow. It never waits for the
+// profiler settings and never delays a recording: it fails with [ErrBusy] when a recording, a CPU profile or another
+// window holds them, and with [ErrPreempted] when a recording starts while it runs; it then returns no profiles.
+func (s *Service) AutoHostWindow(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, nil, ErrClosed
+	}
+	if s.rec != nil || !s.runtimeMu.TryLock() {
+		s.mu.Unlock()
+		return nil, nil, ErrBusy
+	}
+	wctx, cancel := context.WithCancel(ctx)
+	s.autoCancel, s.preempted = cancel, false
+	s.mu.Unlock()
+	files, notes := s.hostWindowLocked(wctx, window)
+	s.mu.Lock()
+	preempted := s.preempted
+	s.autoCancel, s.preempted = nil, false
+	s.mu.Unlock()
+	cancel()
+	s.runtimeMu.Unlock()
+	if preempted {
+		return nil, nil, ErrPreempted
+	}
+	return files, notes, nil
+}
+
+// hostWindowLocked is the body of [Service.HostWindow]; the caller holds runtimeMu.
+func (s *Service) hostWindowLocked(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string) {
 	var out hostRecord
 	prevMutex := runtime.SetMutexProfileFraction(MutexFraction)
 	runtime.SetBlockProfileRate(BlockRate)
@@ -464,7 +515,7 @@ func (s *Service) recordHost(ctx context.Context) hostRecord {
 
 	var cpu bytes.Buffer
 	cpuErr := pprof.StartCPUProfile(&cpu)
-	timer := time.NewTimer(s.opts.Window)
+	timer := time.NewTimer(window)
 	select {
 	case <-timer.C:
 	case <-ctx.Done():
@@ -486,7 +537,7 @@ func (s *Service) recordHost(ctx context.Context) hostRecord {
 		}
 		out.profiles = append(out.profiles, bundle.CaptureFile{Name: p.file, Data: buf.Bytes()})
 	}
-	return out
+	return out.profiles, out.notes
 }
 
 // pluginProfiles takes the CPU profile of the window and the allocation and goroutine profiles

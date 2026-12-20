@@ -76,6 +76,10 @@ type Options struct {
 	// Visible is whether a window is on screen when the monitor starts; SetVisible follows it
 	// after.
 	Visible bool
+	// OnStall is called once for each stall that is counted, when it ends, with the detector's
+	// source and the stall's length. It runs on the detector's goroutine and must not block.
+	// Nil means none.
+	OnStall func(source string, length time.Duration)
 }
 
 // Monitor runs the stall detectors and owns the flight recorder.
@@ -85,6 +89,8 @@ type Monitor struct {
 	flight *recorder
 	// clock reads the clocks a stall is checked against; tests replace it.
 	clock func() reading
+	// onStall is Options.OnStall.
+	onStall func(string, time.Duration)
 
 	mu      sync.Mutex
 	done    chan struct{} // closed to stop the running detectors; nil while they are stopped
@@ -112,7 +118,7 @@ func New(opts Options) (*Monitor, error) {
 	}
 	m := &Monitor{
 		stalls: nil, tracer: tracer.Tracer("github.com/omniviewdev/omniview/internal/telemetry/stall"), flight: nil,
-		clock: readClocks, mu: sync.Mutex{}, done: nil, wg: sync.WaitGroup{}, invoke: nil,
+		clock: readClocks, onStall: opts.OnStall, mu: sync.Mutex{}, done: nil, wg: sync.WaitGroup{}, invoke: nil,
 		allowed: false, visible: opts.Visible, closed: false, power: suspension{asleep: false, slept: time.Time{}, woke: time.Time{}},
 	}
 	var err error

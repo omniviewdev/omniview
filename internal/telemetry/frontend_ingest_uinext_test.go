@@ -82,3 +82,52 @@ func TestIngestFrontendAcceptsTheUINextPageRecords(t *testing.T) {
 		assert.Len(t, points, 1, name)
 	}
 }
+
+// A histogram point's exemplar (the page keeps the slowest observation that has a kept trace, one per series per flush)
+// reaches the store as an OTel exemplar of the point. One that is not well formed is dropped and the point stays.
+func TestIngestFrontendKeepsTheHistogramExemplar(t *testing.T) {
+	svc, _ := startHubService(t, Config{UserLevel: privacy.LevelLocal})
+	binding := NewTelemetryBinding(svc)
+	end := nowMs()
+	bounds := telemetrykeys.MetricBindingDurationBuckets
+	buckets := make([]float64, len(bounds)+1)
+	buckets[2] = 1
+	point := func(domain string, exemplar any) map[string]any {
+		return map[string]any{
+			"kind": "metric", "name": telemetrykeys.MetricBindingDuration, "instrument": "histogram",
+			"attrs":   map[string]any{string(telemetrykeys.AttrOpDomain): domain, string(telemetrykeys.AttrOutcome): "success"},
+			"startMs": end - 5000, "endMs": end, "count": 1, "sum": 4, "min": 4, "max": 4, "bounds": bounds, "buckets": buckets,
+			"exemplar": exemplar,
+		}
+	}
+	good := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "value": 4, "atMs": end - 1000}
+	badID := map[string]any{"traceId": "not hex", "spanId": testSpanID, "value": 4, "atMs": end - 1000}
+	outside := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "value": 4, "atMs": end + 3600_000}
+	wrongTypes := map[string]any{"traceId": 7, "spanId": testSpanID, "value": "bad", "atMs": "x"}
+	require.NoError(t, binding.IngestFrontend(envelope(t, 0,
+		point("resource", good), point("plugin", badID), point("exec", outside), point("settings", wrongTypes))))
+	h := svc.Hub()
+	require.NoError(t, h.Flush(context.Background()))
+	assert.Empty(t, h.Status().Rejected, "a bad exemplar does not refuse its point")
+
+	results, err := h.Store().Metrics(context.Background(), store.MetricQuery{Name: telemetrykeys.MetricBindingDuration})
+	require.NoError(t, err)
+	exemplars := map[string]int{}
+	for _, res := range results {
+		for _, dp := range res.Metric.GetHistogram().GetDataPoints() {
+			domain := ""
+			for _, kv := range dp.GetAttributes() {
+				if kv.GetKey() == string(telemetrykeys.AttrOpDomain) {
+					domain = kv.GetValue().GetStringValue()
+				}
+			}
+			exemplars[domain] = len(dp.GetExemplars())
+			for _, ex := range dp.GetExemplars() {
+				assert.Len(t, ex.GetTraceId(), 16)
+				assert.Len(t, ex.GetSpanId(), 8)
+				assert.InDelta(t, 4, ex.GetAsDouble(), 0)
+			}
+		}
+	}
+	assert.Equal(t, map[string]int{"resource": 1, "plugin": 0, "exec": 0, "settings": 0}, exemplars)
+}

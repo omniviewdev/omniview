@@ -19,7 +19,7 @@ func newCrashFlow(svc *telemetry.Service, telemetryDir, crashDir string) *crashs
 		gateway = crashsend.DefaultGatewayURL
 	}
 	var store crashsend.Identity
-	if s, err := telemetryidentity.Open(telemetryDir, telemetryidentity.Options{Now: nil}); err == nil {
+	if s, err := svc.Identity(); err == nil {
 		store = s
 	} else {
 		// No identity, no upload: the flow keeps announcing, and never sends.

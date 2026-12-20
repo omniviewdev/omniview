@@ -34,7 +34,8 @@ func (s *Service) StartStalls(visible bool) *stall.Monitor {
 	if dir != "" {
 		flight = filepath.Join(dir, flightDir)
 	}
-	mon, err := stall.New(stall.Options{Meter: meter, Tracer: tracer, FlightDir: flight, Getenv: os.Getenv, Visible: visible})
+	mon, err := stall.New(stall.Options{Meter: meter, Tracer: tracer, FlightDir: flight, Getenv: os.Getenv, Visible: visible,
+		OnStall: s.windows.Stall})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "telemetry: stall detection: %v\n", err)
 		return nil
