@@ -23,11 +23,13 @@
 // no link that keys make is followed. Agents get no output schema: the validator of the SDK refuses a value of more than a few hundred members for any schema, and an
 // answer of 32 KiB holds thousands.
 //
-// The facts that plugins recorded of resources are the ones a call names, and what a fact says is text from a cluster: every string in it is made plain and redacted as a name is. A count is the hub's,
-// exact or at_least, and a call that cannot be shown to read every resource that would be counted is told that it is not counted, never a number made of what it saw. The linked tool lists, for up
-// to fifty resources of one connection, the resources of the kinds named that each is related to by the relationships that resources declare. It answers a resource that is not found, never recorded
-// or out of reach alike, and a call that names the resources of two connections is refused before anything is asked of the host. The hub's read of it has no link mode, so the tool follows no link
-// that keys make and tells no stub, and it tells no fact of an edge, as no tool of the family does: an edge is its relationship, its sense and its origin.
+// A call names the recorded facts it wants. Sensitive keys withhold their values even inside a fact, and cannot be used to group a count. Counts are exact or marked at_least.
+// Without proof of whole-population access, recorded find and neighbourhood counts say notCounted. Linked gives a lower bound for each found start: the members admitted
+// among the first hundred candidates, before the requested list limit.
+//
+// Linked lists one hop of declared relationships for up to fifty starts in one connection. Two connections or a connection the session may not read refuse the call.
+// A missing start has found false. An unobserved start also has a lower bound and a coverage entry. The tool follows no link that keys make and tells no stub.
+// No tool of the family returns the facts of an edge.
 //
 // # Following changes
 //

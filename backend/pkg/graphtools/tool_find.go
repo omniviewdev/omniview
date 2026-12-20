@@ -38,7 +38,7 @@ func findSpec() spec {
 			argCursor:         cursorSchema(),
 			argAttributes:     attributesSchema("each resource"),
 			"count": object("Count the resources of these types instead of listing them: one row for each connection and type, in the scope and at the instant named. "+
-				"Name no type, prefix, name, label, key, attribute, limit or cursor with it. A type that a connection cannot list is told with its reason, and never counted as zero.",
+				"Name no type, prefix, name, label, key, attribute, include_removed, limit or cursor with it. A type that a connection cannot list is told with its reason, and never counted as zero.",
 				map[string]sdkaction.SchemaProperty{
 					"types": list("The resource types to count, from one to "+strconv.Itoa(graphquery.MaxCountTypes)+". A type named twice is counted once.", name("A resource type.")),
 				}, "types"),

@@ -383,6 +383,8 @@ func TestALaterHiddenConnectionIsLeftOutAndNamed(t *testing.T) {
 // What the session may not read changes nothing in what it reads: with a secret that the pods hold a relationship to, and without it, every answer is the same.
 func TestWhatTheSessionMayNotReadChangesNothing(t *testing.T) {
 	without, with := newWorld(t, false), newWorld(t, true)
+	at := rfc3339(graphquery.Instant(with.ref.Clock()))
+	relationships := []string{"owns", "runs_on", "protects"}
 	calls := []probe{
 		{"neighbourhood", map[string]any{"target": podArg("web-1"), "up": 2, "down": 2}},
 		{"history", map[string]any{"target": podArg("web-1")}},
@@ -403,6 +405,13 @@ func TestWhatTheSessionMayNotReadChangesNothing(t *testing.T) {
 		// are asked of a resource that has a hidden holder.
 		{"neighbourhood", map[string]any{"target": podArg("web-0"), "up": 2, "down": 2, "counts": true, "count_by": "phase", "attributes": []string{"phase"}}},
 		{"linked", map[string]any{"targets": []targetArg{podArg("web-0")}, "kinds": []string{"secrets"}}},
+		{"linked", map[string]any{
+			"targets": []targetArg{podArg("web-0")}, "kinds": []string{"secrets", "nodes", "replicasets"}, "per_root": 1, "relationships": relationships, "at": at,
+		}},
+		{"neighbourhood", map[string]any{"target": podArg("web-0"), "counts": true, "count_by": "phase", "max_nodes": 1, "relationships": relationships, "at": at}},
+		{"find", map[string]any{
+			"connections": connectionsArg(readable, hidden), "count": map[string]any{"types": []string{"pods", "secrets"}}, "scope": podArg("web-0").Reference.Address.Scope, "at": at,
+		}},
 		{"find", map[string]any{"connections": connectionsArg(readable), "count": map[string]any{"types": []string{"pods", "nodes", "secrets"}}}},
 		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods", "attributes": []string{"phase"}}},
 		{"history", map[string]any{"target": podArg("web-1"), "count": true}},
@@ -410,7 +419,12 @@ func TestWhatTheSessionMayNotReadChangesNothing(t *testing.T) {
 	}
 	for _, c := range calls {
 		t.Run(c.verb, func(t *testing.T) {
-			require.Equal(t, masked(quoted(without.call(c.verb, c.arguments))), masked(quoted(with.call(c.verb, c.arguments))))
+			left, right := without.call(c.verb, c.arguments), with.call(c.verb, c.arguments)
+			if _, fixed := c.arguments["at"]; fixed {
+				require.False(t, left.IsError, quoted(left))
+				require.False(t, right.IsError, quoted(right))
+			}
+			require.Equal(t, masked(quoted(left)), masked(quoted(right)))
 		})
 	}
 }

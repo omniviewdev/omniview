@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/internal/devdiag"
 )
 
 // The shapes of what an agent reads. Each is copied from the hub's, field by field, so that nothing the hub gains reaches an agent until it is named here.
@@ -176,18 +178,71 @@ type mapper struct {
 
 func newMapper() *mapper { return &mapper{plain: make(map[string]bool), withheld: false} }
 
-// text removes controls and defuses envelope tags before redacting: removing
-// invisible characters can join two fragments into a credential.
-func (m *mapper) text(s string) string {
-	if s == "" {
-		return ""
+// A literal percentage is not a URL escape. If an escape appears alongside
+// a malformed one, QueryUnescape will reject the entire string.
+func hasEscape(s string) bool {
+	const hex = "0123456789abcdefABCDEF"
+	const escapeDigits = 2
+	if strings.Contains(s, "+") {
+		return true
+	}
+	for {
+		_, tail, found := strings.Cut(s, "%")
+		if !found || len(tail) < escapeDigits {
+			return false
+		}
+		if strings.IndexByte(hex, tail[0]) >= 0 && strings.IndexByte(hex, tail[1]) >= 0 {
+			return true
+		}
+		s = tail
+	}
+}
+
+// Check both the original and what removing invisible characters reassembles.
+// A fact key protects its whole value, whatever shape the value has.
+func redactSpelling(s string, factKey bool) (string, bool) {
+	reserved := func(text string) bool {
+		return graphquery.ReservedHandle(text) || factKey && devdiag.SensitiveKey(text)
 	}
 	plain := agentout.Plain(s)
+	if reserved(plain) || plain != s && (reserved(s) || agentout.Redact(s) != s) {
+		return devdiag.Placeholder, false
+	}
 	text := agentout.Redact(plain)
-	if text != plain {
+	return text, text == plain
+}
+
+// Decode only for inspection: harmless escaped text stays escaped, but an
+// unsafe spelling, malformed escape or unfinished decoding hides the field.
+func filteredText(s string, factKey bool) (string, bool) {
+	if s == "" {
+		return "", true
+	}
+	shown, safe := redactSpelling(s, factKey)
+	if !hasEscape(shown) {
+		return shown, safe
+	}
+	const maxDecodes = 3
+	spelling := shown
+	for depth := 0; safe && depth < maxDecodes; depth++ {
+		decoded, err := url.QueryUnescape(spelling)
+		if err != nil {
+			break
+		}
+		spelling, safe = redactSpelling(decoded, factKey)
+		if safe && !hasEscape(spelling) {
+			return shown, true
+		}
+	}
+	return devdiag.Placeholder, false
+}
+
+func (m *mapper) text(s string) string {
+	shown, safe := filteredText(s, false)
+	if !safe {
 		m.withheld = true
 	}
-	return text
+	return shown
 }
 
 // reads says whether a string is one that is shown as it is: nothing in it would be removed or defused. What names a resource is shown so or not at all, since an altered one names another.
@@ -198,7 +253,7 @@ func (m *mapper) reads(s string) bool {
 	if known, checked := m.plain[s]; checked {
 		return known
 	}
-	known := agentout.Plain(s) == s && agentout.Redact(s) == s
+	known := m.text(s) == s
 	m.plain[s] = known
 	if !known {
 		m.withheld = true

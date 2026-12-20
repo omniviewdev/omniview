@@ -469,7 +469,7 @@ func (r *changesResult) cut(budget int) {
 	nodes, edges, runs, note := r.Nodes, r.Edges, r.Runs, r.note()
 	r.Nodes, r.Edges, r.Runs, r.Cursor, r.Follow, r.More = []nodeChange{}, []edgeChange{}, nil, "", "", false
 	r.Omitted = omission(note, map[string]int{listNodes: len(nodes), listEdges: len(edges), listRuns: len(runs)})
-	kept := roundRobin(room(budget, r), sizesOf(nodes), sizesOf(edges), sizesOf(runs))
+	kept := roundRobin(room(budget, r), sizesOf(nodes), sizesOf(edges), optionalSizes(listRuns, runs))
 	r.Nodes, r.Edges = nodes[:kept[0]], edges[:kept[1]]
 	if kept[2] > 0 {
 		r.Runs = runs[:kept[2]]

@@ -205,6 +205,153 @@ func TestFactsAreTheOnesNamedAndAreMadeSafe(t *testing.T) {
 	}
 }
 
+func TestAgentFactsAndCountsCheckEncodedText(t *testing.T) {
+	for _, hidden := range []string{
+		"Bearer+opaque", "Bearer%2520opaque", "Be%E2%80%AEarer%20opaque", "password%253Dopaque",
+		"env-ref-12", "env%252Dref%252D12", "env-\u202eref-12", "01951986-a66c-%25669b7-982a-42540a93b542",
+		"%2525252541KIAIOSFODNN7EXAMPLE",
+	} {
+		t.Run(hidden, func(t *testing.T) {
+			m := newMapper()
+			raw := structuredOf(t, map[string]any{"details": []any{hidden, map[string]string{hidden: "private"}}})
+			facts := string(m.facts(json.RawMessage(raw)))
+			require.NotContains(t, facts, hidden)
+			require.NotContains(t, facts, "opaque")
+			require.NotContains(t, facts, "private")
+			require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
+
+			m = newMapper()
+			groups := m.counts(&graphquery.Counts{
+				ByRelationship: []graphquery.RelationshipCount{{Relationship: hidden, Type: hidden}},
+				ByAttribute:    []graphquery.AttributeCount{{Value: json.RawMessage(structuredOf(t, hidden))}},
+			})
+			require.NotContains(t, structuredOf(t, groups), hidden)
+			require.NotContains(t, structuredOf(t, groups), "opaque")
+			require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
+		})
+	}
+	safe := `{"note":"two%20words","id":"01951986-a66c-79b7-982a-42540a93b542","restarts":9007199254740993}`
+	got := string(newMapper().facts(json.RawMessage(safe)))
+	require.JSONEq(t, safe, got)
+	require.Contains(t, got, `"restarts":9007199254740993`, "JSONEq rounds both numbers to float64")
+}
+
+func TestFactPercentagesAreNotEscapes(t *testing.T) {
+	m := newMapper()
+	const data = `{"complete":"100%","rate":"50% of total","request":"10%25"}`
+	require.JSONEq(t, data, string(m.value(json.RawMessage(data))))
+	require.Empty(t, m.page(graphquery.Page{}).Coverage.Note)
+}
+
+func TestSensitiveFactNamesWithholdTheirWholeValue(t *testing.T) {
+	m := newMapper()
+	facts := m.facts(json.RawMessage(`{"password":"opaque","detail":[{"apiKey":{"nested":"private"},"coo\u202ekie":34,"to%256ben":["hidden"],"tokenizer":true}]}`))
+	require.JSONEq(t, `{"detail":[{"tokenizer":true}]}`, string(facts))
+	require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
+}
+
+func TestSensitiveCountByIsRefusedBeforeReading(t *testing.T) {
+	w := newWorld(t, false)
+	for _, key := range []string{"password", "clientSecret", "privateKey", "to\u202eken", "coo%256bie"} {
+		reply := w.call("neighbourhood", map[string]any{"target": podArg("web-0"), "count_by": key})
+		require.Equal(t, "INVALID_REQUEST: The arguments are not the ones this tool takes.", quoted(reply))
+		require.Equal(t, sdkaction.OutcomeFailed, reply.Outcome)
+	}
+	require.Zero(t, w.reader.reached())
+}
+
+func TestFactNameCollisionsWithholdEveryMember(t *testing.T) {
+	m := newMapper()
+	facts := m.facts(json.RawMessage(`{"detail":{"phase":1,"pha\u202ese":2,"phas\u0001e":3,"ready":true}}`))
+	require.JSONEq(t, `{"detail":{"ready":true}}`, string(facts))
+	require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
+}
+
+func TestCountGroupsMergeAfterRedactionWithoutLosingMissingValues(t *testing.T) {
+	m := newMapper()
+	groups := m.counts(&graphquery.Counts{ByAttribute: []graphquery.AttributeCount{
+		{Value: json.RawMessage(`"AKIAIOSFODNN7EXAMPLE"`), Count: graphquery.Count{N: 2}},
+		{Value: json.RawMessage(`"Running"`), Count: graphquery.Count{N: 1}},
+		{Value: json.RawMessage(`"AKIAIOSFODNN7EXAMPL1"`), Count: graphquery.Count{N: 3, AtLeast: true}},
+		{Count: graphquery.Count{N: 4}},
+	}})
+	require.JSONEq(t, `[
+		{"value":"[REDACTED]","count":{"n":5,"at_least":true}},
+		{"value":"Running","count":{"n":1,"at_least":false}},
+		{"count":{"n":4,"at_least":false}}
+	]`, structuredOf(t, groups.ByAttribute))
+	require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
+}
+
+func TestCountGroupsWithTheSameCleanLabelJoinTheWithheldGroup(t *testing.T) {
+	m := newMapper()
+	groups := m.counts(&graphquery.Counts{ByAttribute: []graphquery.AttributeCount{
+		{Value: json.RawMessage(`"Runn\u202eing"`), Count: graphquery.Count{N: 2}},
+		{Value: json.RawMessage(`"env-ref-1"`), Count: graphquery.Count{N: 4}},
+		{Value: json.RawMessage(`"Running"`), Count: graphquery.Count{N: 3}},
+		{Value: json.RawMessage(`"Running\u0001"`), Count: graphquery.Count{N: 1}},
+	}})
+	require.JSONEq(t, `[{"value":"[REDACTED]","count":{"n":10,"at_least":false}}]`, structuredOf(t, groups.ByAttribute))
+	require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
+}
+
+func TestCountGroupsDoNotDistinguishWithheldMembers(t *testing.T) {
+	m := newMapper()
+	groups := m.counts(&graphquery.Counts{
+		ByRelationship: []graphquery.RelationshipCount{
+			{Relationship: "owns", Type: "env-ref-1", Direction: graphquery.CountDown, Count: graphquery.Count{N: 2}},
+			{Relationship: "owns", Type: "env-ref-2", Direction: graphquery.CountDown, Count: graphquery.Count{N: 1, AtLeast: true}},
+			{Relationship: "owns", Type: "env-ref-2", Direction: graphquery.CountUp, Count: graphquery.Count{N: 1}},
+		},
+		ByAttribute: []graphquery.AttributeCount{
+			{Value: json.RawMessage(`{"password":"one"}`), Count: graphquery.Count{N: 2}},
+			{Value: json.RawMessage(`{"password":"two"}`), Count: graphquery.Count{N: 2}},
+		},
+	})
+	require.Len(t, groups.ByRelationship, 2)
+	require.Equal(t, count{N: 3, AtLeast: true}, groups.ByRelationship[0].Count)
+	require.Equal(t, "up", groups.ByRelationship[1].Direction)
+	require.JSONEq(t, `[{"value":"[REDACTED]","count":{"n":4,"at_least":false}}]`, structuredOf(t, groups.ByAttribute))
+	require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
+}
+
+// One byte short of a reply with two listed entries and an omission. The first
+// entry of an optional list must pay for the field as well as its own contents.
+func TestOptionalListsFitTheCutReply(t *testing.T) {
+	t.Run("by_attribute", func(t *testing.T) {
+		first := attributeCount{Value: json.RawMessage(`"Running"`), Count: count{N: 1}}
+		nodes := []node{{Depth: 0}, {Depth: 1}, {Depth: 2}}
+		two := &neighbourhoodResult{
+			Nodes: nodes[:2], Edges: []edge{}, Counts: &counts{ByRelationship: []relationshipCount{}, ByAttribute: []attributeCount{first}},
+			Omitted: omitted{listNodes: 1, listValues: 1},
+		}
+		budget := len(structuredOf(t, two)) - 1
+		two.Nodes = nodes
+		two.Counts.ByAttribute = append(two.Counts.ByAttribute, attributeCount{Value: json.RawMessage(`"` + strings.Repeat("x", budget/2) + `"`)})
+		two.cut(budget)
+		require.LessOrEqual(t, len(structuredOf(t, two)), budget)
+		require.Equal(t, nodes[:1], two.Nodes)
+		require.Equal(t, []attributeCount{first}, two.Counts.ByAttribute)
+		require.Equal(t, omitted{listNodes: 2, listValues: 1}, two.Omitted)
+	})
+	t.Run("runs", func(t *testing.T) {
+		runs := []changeRun{{RunID: "first"}, {RunID: "second"}, {RunID: "third"}}
+		diff := &diffResult{Nodes: []nodeChange{}, Edges: []edgeChange{}, Runs: runs[:2], Omitted: omitted{listRuns: 1}}
+		budget := len(structuredOf(t, diff)) - 1
+		diff.Runs = runs
+		diff.cut(budget)
+		require.LessOrEqual(t, len(structuredOf(t, diff)), budget)
+		require.Equal(t, runs[:1], diff.Runs)
+		require.Equal(t, omitted{listRuns: 2}, diff.Omitted)
+
+		window := &changesResult{Nodes: []nodeChange{}, Edges: []edgeChange{}, Runs: runs}
+		window.cut(budget)
+		require.LessOrEqual(t, len(structuredOf(t, window)), budget)
+		require.Equal(t, runs[:1], window.Runs)
+		require.Equal(t, omitted{listRuns: 2}, window.Omitted)
+	})
+}
+
 // The first hop of a resource is counted and never listed, whatever the walk reached, and counted by the value of a fact when one is named. A count by a fact alone is a count.
 func TestTheFirstHopIsCountedAndNotCutByTheWalk(t *testing.T) {
 	w := newWorld(t, false)
@@ -262,6 +409,7 @@ func TestCountModesAnswerNumbers(t *testing.T) {
 		"a count of types with a type":    {"find", map[string]any{"connections": connectionsArg(readable), "type": "pods", "count": map[string]any{"types": []string{"pods"}}}},
 		"a count of types with facts":     {"find", map[string]any{"connections": connectionsArg(readable), "attributes": []string{"phase"}, "count": map[string]any{"types": []string{"pods"}}}},
 		"a count of types with no types":  {"find", map[string]any{"connections": connectionsArg(readable), "count": map[string]any{"types": []string{}}}},
+		"a count with removed resources":  {"find", map[string]any{"connections": connectionsArg(readable), "include_removed": true, "count": map[string]any{"types": []string{"pods"}}}},
 		"a count of versions with a page": {"history", map[string]any{"target": podArg("web-0"), "count": true, "limit": 2}},
 		"a count of versions with facts":  {"history", map[string]any{"target": podArg("web-0"), "count": true, "attributes": []string{"phase"}}},
 	} {
@@ -360,6 +508,37 @@ func TestAReaderOfAPopulationInPartIsToldNoExactCount(t *testing.T) {
 	}
 	for _, c := range calls {
 		require.Equal(t, masked(quoted(without.call(c.verb, c.arguments))), masked(quoted(with.call(c.verb, c.arguments))), c.verb)
+	}
+}
+
+func TestLinkedCountsAdmittedMembersOfTheFirstHundredBeforeTheRequestedCut(t *testing.T) {
+	agents := accesstest.NewAgents(session, access.Key{Plugin: "kubernetes", Connection: readable})
+	admit := func(_ context.Context, _ string, location access.Location) error {
+		a := location.Reference.Address
+		if a.Type == "pods" && a.ID != "big-001" && a.ID != "big-003" && a.ID != "big-100" {
+			return resourcev2.NewError("FORBIDDEN", "not a visible member")
+		}
+		return nil
+	}
+	w := newWorldWith(t, false, admit, agents, func(config *graphquery.Config) {
+		config.WholePopulation = func(context.Context, string, access.Location) bool { return false }
+	})
+	w.addCrowd(graphquery.MaxLinkedPerRoot+1, 4)
+	// big-100 is readable but beyond the history's list cap. Neither it nor
+	// the rejected members contribute to the lower bound or the nodes mark.
+	for _, limit := range []int{1, 2} {
+		read := answer(t, w.call("linked", map[string]any{
+			"targets": []targetArg{resourceArg("replicasets", "rs-big", "")}, "kinds": []string{"pods"}, "per_root": limit,
+		}))
+		root := asObject(t, asList(t, read["roots"])[0])
+		require.Equal(t, []string{"big-001", "big-003"}[:limit], namesOf(t, root))
+		require.Equal(t, map[string]any{"n": float64(2), "at_least": true}, root["count"])
+		require.NotContains(t, read, "settled")
+		causes := []any{}
+		if limit == 1 {
+			causes = append(causes, "nodes")
+		}
+		require.Equal(t, map[string]any{"truncated": limit == 1, "causes": causes}, read["truncation"])
 	}
 }
 

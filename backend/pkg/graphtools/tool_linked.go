@@ -17,8 +17,10 @@ func linkedSpec() spec {
 		label: "List the resources linked to some resources",
 		description: "List the resources of named kinds that each of up to " + roots + " resources of one connection is related to, one hop away in either direction. " +
 			"Each start answers with found, the resources it is related to, each with its relationship and the reference that the resource tools take, and how many there are in all. " +
-			"A resource with depth 1 is one that the start reads to, and one with depth -1 reads to the start. " +
-			"A start that is not found, and one that you may not read, are answered alike: found is false. " +
+			"A depth of 1 follows the relationship from the start and -1 follows it back. " +
+			"The sense is relative to the resource declaring the relationship: forward from it, inverse toward it or symmetric both ways. " +
+			"A connection the session may not read refuses the whole call. A missing start has found false. " +
+			"For a start of an unobserved type, the count is a lower bound and coverage names the gap. " +
 			"It follows only the relationships that resources declare. It never joins the resources of two plugins by a value they share.",
 		operation: graphquery.OperationLinked,
 		params: closed(map[string]sdkaction.SchemaProperty{
@@ -95,12 +97,12 @@ type linkedEnd struct {
 	node
 	Relationship string `json:"relationship"`
 	Label        string `json:"label,omitempty"`
-	// Sense says which way the relationship reads between the start and the resource: with depth 1 it reads from the start, and with depth -1 from the resource.
+	// Sense is relative to the resource that declared the relationship, not necessarily the start.
 	Sense  string `json:"sense"`
 	Origin string `json:"origin"`
 }
 
-// linkedRoot is the answer for one start. A start that is not found has no resources and an exact count of zero.
+// linkedRoot is the answer for one start. An unobserved start has no list and a lower bound, not an exact zero.
 type linkedRoot struct {
 	Found  bool        `json:"found"`
 	Linked []linkedEnd `json:"linked"`

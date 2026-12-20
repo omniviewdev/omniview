@@ -111,13 +111,15 @@ func relationshipsSchema() sdkaction.SchemaProperty {
 	return list("Follow only these relationships, by name, at most "+strconv.Itoa(graphquery.MaxRelationshipFilters)+" of them. Omit to follow every one.", text("A relationship."))
 }
 
+const invalidArguments = "The arguments are not the ones this tool takes."
+
 // decode reads the arguments of a call into a request, and refuses a member the request does not have. The schema refused it already: this is what holds when a family is called without
 // the relay in front of it.
 func decode(arguments json.RawMessage, into any) error {
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(into) != nil {
-		return invalid("The arguments are not the ones this tool takes.")
+		return invalid(invalidArguments)
 	}
 	return nil
 }

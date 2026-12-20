@@ -84,7 +84,6 @@ func uniteCoverage(a, b graphhistory.Coverage) graphhistory.Coverage {
 		merged = merged[:MaxUnobserved]
 	}
 	united.Unobserved = merged
-	united.Dangling = nil
 	return united
 }
 
@@ -165,20 +164,32 @@ func tallyCounts(out *graphhistory.TallyResult) Counts {
 	return counts
 }
 
-// firstHop counts the resources one relationship away from the root of a neighbourhood, whatever depth the walk of its answer reached and however many nodes it held: the history counts them
-// in a read of its own, after the nodes, and the answer is the history's as it is then. What the root of the count is is the root of the answer, which has been read; the history says
-// that it has no state at the instant when the neighbourhood named it only because a relationship does, or when it was removed before the instant, and then there are no counts to give.
-// A count that a bound stopped is named in the truncation of the answer.
+// firstHop counts one hop independently of the walk's limits, but at the walk's
+// snapshot. A missing or unresolved root cannot acquire counts from a later object.
 func (c *call) firstHop(ctx context.Context, request *NeighbourhoodRequest, out *graphhistory.NeighbourhoodResult, narrow bool) (Counts, bool, error) {
 	if narrow {
 		return Counts{Total: nil, ByRelationship: []RelationshipCount{}, ByAttribute: nil, Reason: CountNotCounted}, true, nil
 	}
+	var none Counts
+	if len(out.Nodes) == 0 || out.Nodes[0].Unresolved {
+		return none, false, nil
+	}
+	snapshot := graphhistory.Instant(settledOf(out.Settled))
 	asked := graphhistory.TallyQuery{
-		Root: c.root, At: graphhistory.Instant(request.At), Up: 1, Down: 1, Relationships: request.Relationships, Kinds: nil, Attribute: request.CountBy, Allow: c.reach.Allow(),
+		Root: c.root, At: earlierSnapshot(graphhistory.Instant(request.At), snapshot), Up: 1, Down: 1,
+		Relationships: request.Relationships, Kinds: nil, Attribute: request.CountBy, Allow: c.reach.Allow(),
 	}
 	tallied, err := c.hub.reader.Tally(ctx, asked)
+	if err == nil && snapshot == "" {
+		// As for an unpinned linked root, check at the second read's snapshot.
+		// An address-only request can still have read a named incarnation.
+		root := *request.Target.Reference
+		if out.Nodes[0].Incarnation != "" {
+			root.Incarnation = &out.Nodes[0].Incarnation
+		}
+		err = c.hub.checkRoot(ctx, c.root, &root, asked.Allow, asked.At, tallied.Settled)
+	}
 	if errors.Is(err, graphhistory.ErrNotFound) {
-		var none Counts
 		return none, false, nil
 	}
 	if err != nil {
@@ -188,5 +199,7 @@ func (c *call) firstHop(ctx context.Context, request *NeighbourhoodRequest, out 
 		return Counts{}, false, err
 	}
 	out.Truncation = joinTruncation(out.Truncation, tallied.Truncation)
+	out.Coverage = uniteCoverage(out.Coverage, tallied.Coverage)
+	out.Settled = earliest(out.Settled, tallied.Settled)
 	return tallyCounts(&tallied), true, nil
 }

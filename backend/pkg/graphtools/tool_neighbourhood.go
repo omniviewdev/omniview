@@ -35,7 +35,7 @@ func neighbourhoodSpec() spec {
 			argAttributes:    attributesSchema("each node"),
 			"counts": flag("Also count the resources one relationship away, by relationship, direction and type. The count is not cut by the depth of the walk or by max_nodes. " +
 				"It is exact up to a bound and says at_least past it. No total means the answer says why in reason."),
-			"count_by": name("A recorded fact to count those resources by, by its value. Implies counts."),
+			"count_by": name("Group the count by the value of this recorded fact. Sensitive fact names are refused. Implies counts."),
 		}, "target"),
 		follows: false,
 		prepare: prepareNeighbourhood,
@@ -62,6 +62,9 @@ func prepareNeighbourhood(arguments json.RawMessage) (prepared, error) {
 	}
 	if err := args.Target.check(); err != nil {
 		return prepared{}, err
+	}
+	if _, safe := filteredText(args.CountBy, true); !safe {
+		return prepared{}, invalid(invalidArguments)
 	}
 	at, err := instantOf(args.At)
 	if err != nil {
@@ -115,7 +118,7 @@ func (r *neighbourhoodResult) cut(budget int) {
 	r.Nodes, r.Edges = []node{}, []edge{}
 	r.Omitted = omission("", map[string]int{listNodes: len(nodes), listEdges: len(edges), listGroups: len(groups), listValues: len(values)})
 	avail := room(budget, r)
-	groupSizes, valueSizes := sizesOf(groups), sizesOf(values)
+	groupSizes, valueSizes := sizesOf(groups), optionalSizes(listValues, values)
 	kept := roundRobin(avail/countsShare, groupSizes, valueSizes)
 	if r.Counts != nil {
 		r.Counts.ByRelationship = groups[:kept[0]]

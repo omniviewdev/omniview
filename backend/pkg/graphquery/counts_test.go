@@ -57,6 +57,62 @@ func TestNeighbourhoodCountsTheFirstHopWhateverTheWalkReachedAndNamesTheFactsAsk
 	assert.JSONEq(t, `{"ready":true}`, facts["node-1"])
 }
 
+func TestFirstHopCannotCountAReplacementBetweenReads(t *testing.T) {
+	for _, scenario := range []string{"pinned", "no watermark", "no watermark or named incarnation", "absent"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newFixture(t, false)
+			target := f.pod("web-0")
+			if scenario == "no watermark or named incarnation" {
+				target = withoutIncarnation(target)
+			}
+			if scenario == "absent" {
+				target = f.pod("ghost")
+			}
+			f.hub.reader = &liar{
+				Reader: f.reader,
+				neighbourhood: func(q graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
+					walk, err := f.reader.Neighbourhood(f.ctx, q)
+					if scenario != "pinned" {
+						walk.Settled = ""
+					}
+					return walk, err
+				},
+				tally: func(q graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+					replacement := upsertOf(namespaceDefault, q.Root.Name, "6", "replacement")
+					require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods"}, []graphhistory.Upsert{replacement}, nil))
+					return f.reader.Tally(f.ctx, q)
+				},
+			}
+			got, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: target, Counts: true})
+			require.NoError(t, err)
+			if scenario == "pinned" {
+				require.NotNil(t, got.Counts)
+				require.Equal(t, &Count{N: 2}, got.Counts.Total, "the original pod has two links and its replacement has none")
+			} else {
+				require.Nil(t, got.Counts, "no tally of a different incarnation may fill the slot")
+			}
+		})
+	}
+}
+
+func TestFirstHopIncludesCoverageAndSettlementOutsideTheWalk(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = &liar{Reader: f.reader, tally: func(q graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+		out, err := f.reader.Tally(f.ctx, q)
+		out.Coverage = unobserved(graphhistory.Population{Environment: f.env, Type: "nodes"})
+		out.Settled = f.began
+		return out, err
+	}}
+	got, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.pod("web-0"), MaxNodes: 1, Counts: true})
+	require.NoError(t, err)
+	require.Len(t, got.Nodes, 1)
+	require.Equal(t, &Count{N: 2}, got.Counts.Total)
+	assert.True(t, got.Coverage.Partial)
+	assert.Equal(t, []Population{{Connection: "c1", Type: "nodes"}}, got.Coverage.Unobserved)
+	assert.Equal(t, 1, got.Coverage.UnobservedTotal)
+	assert.Equal(t, Instant(f.began), got.Settled)
+}
+
 func TestNeighbourhoodHasNoCountsForAResourceThatHasNoStateAtTheInstant(t *testing.T) {
 	f := newFixture(t, false)
 

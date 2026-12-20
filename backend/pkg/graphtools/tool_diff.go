@@ -19,7 +19,8 @@ func diffSpec() spec {
 		label: "Compare a resource's surroundings at two instants",
 		description: "Compare what was related to one resource at two instants: what appeared, went away or changed. " +
 			"It reports the net difference. A resource or a relationship that came and went between the two is not in it. " +
-			"It also lists the action runs recorded between the two that touched the resource or one around it, without who ran them or with what.",
+			"It also lists action runs meant for the resource or one around it and recorded between the two, without who ran them or with what. " +
+			"Runs not shown can also cause the scan truncation mark.",
 		operation: graphquery.OperationDiff,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argTarget:        targetSchema("The resource to compare around."),
@@ -141,7 +142,7 @@ func (r *diffResult) cut(budget int) {
 	nodes, edges, runs := r.Nodes, r.Edges, r.Runs
 	r.Nodes, r.Edges, r.Runs = []nodeChange{}, []edgeChange{}, []changeRun{}
 	r.Omitted = omission("", map[string]int{listNodes: len(nodes), listEdges: len(edges), listRuns: len(runs)})
-	kept := roundRobin(room(budget, r), sizesOf(nodes), sizesOf(edges), sizesOf(runs))
+	kept := roundRobin(room(budget, r), sizesOf(nodes), sizesOf(edges), optionalSizes(listRuns, runs))
 	r.Nodes, r.Edges, r.Runs = nodes[:kept[0]], edges[:kept[1]], runs[:kept[2]]
 	r.Omitted = omission("", map[string]int{listNodes: len(nodes) - kept[0], listEdges: len(edges) - kept[1], listRuns: len(runs) - kept[2]})
 }

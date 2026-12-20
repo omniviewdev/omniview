@@ -56,6 +56,16 @@ func sizesOf[T any](entries []T) []int {
 	return sizes
 }
 
+// An omitted empty list is not part of the base reply. Charge its name,
+// quotes, colon and brackets with its first entry, which already pays a comma.
+func optionalSizes[T any](name string, entries []T) []int {
+	sizes := sizesOf(entries)
+	if len(sizes) > 0 {
+		sizes[0] += len(name) + len(`"":[]`)
+	}
+	return sizes
+}
+
 // total is the sum of sizes.
 func total(sizes []int) int {
 	sum := 0

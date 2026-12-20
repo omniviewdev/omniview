@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/internal/devdiag"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -46,16 +47,30 @@ func (m *mapper) fact(value any) any {
 		return m.text(v)
 	case map[string]any:
 		clean := make(map[string]any, len(v))
+		var collisions []string
 		for key, member := range v {
-			clean[m.text(key)] = m.fact(member)
+			name, safe := filteredText(key, true)
+			if !safe {
+				m.withheld = true
+				continue
+			}
+			if _, duplicate := clean[name]; duplicate {
+				m.withheld = true
+				collisions = append(collisions, name)
+				continue
+			}
+			clean[name] = m.fact(member)
+		}
+		// Delete only after visiting every key, so a third spelling cannot win.
+		for _, name := range collisions {
+			delete(clean, name)
 		}
 		return clean
 	case []any:
-		clean := make([]any, len(v))
 		for i := range v {
-			clean[i] = m.fact(v[i])
+			v[i] = m.fact(v[i])
 		}
-		return clean
+		return v
 	}
 	return value
 }
@@ -82,6 +97,11 @@ type count struct {
 }
 
 func countOf(c graphquery.Count) count { return count{N: c.N, AtLeast: c.AtLeast} }
+
+func (c *count) add(other count) {
+	c.N += other.N
+	c.AtLeast = c.AtLeast || other.AtLeast
+}
 
 // relationshipCount is the resources of one type that a walk reached by one relationship, in one direction. A resource is counted once, by the last step of the shortest walk to it.
 type relationshipCount struct {
@@ -114,21 +134,74 @@ func (m *mapper) counts(c *graphquery.Counts) *counts {
 	if c == nil {
 		return nil
 	}
-	shown := &counts{Total: nil, ByRelationship: make([]relationshipCount, len(c.ByRelationship)), ByAttribute: nil, Reason: string(c.Reason)}
+	shown := &counts{Total: nil, ByRelationship: make([]relationshipCount, 0, len(c.ByRelationship)), ByAttribute: nil, Reason: string(c.Reason)}
 	if c.Total != nil {
 		total := countOf(*c.Total)
 		shown.Total = &total
 	}
+	// Group by what the agent can distinguish, in order of first appearance.
+	byName := make(map[relationshipCount]int, len(c.ByRelationship))
 	for i := range c.ByRelationship {
 		g := &c.ByRelationship[i]
-		shown.ByRelationship[i] = relationshipCount{
-			Relationship: m.text(g.Relationship), Sense: string(g.Sense), Direction: string(g.Direction), Type: m.text(g.Type), Count: countOf(g.Count),
+		var key relationshipCount
+		key.Relationship, key.Type = m.text(g.Relationship), m.text(g.Type)
+		key.Sense, key.Direction = string(g.Sense), string(g.Direction)
+		if at, seen := byName[key]; seen {
+			m.withheld = true
+			shown.ByRelationship[at].Count.add(countOf(g.Count))
+			continue
 		}
+		byName[key] = len(shown.ByRelationship)
+		key.Count = countOf(g.Count)
+		shown.ByRelationship = append(shown.ByRelationship, key)
 	}
-	for i := range c.ByAttribute {
-		shown.ByAttribute = append(shown.ByAttribute, attributeCount{Value: m.value(c.ByAttribute[i].Value), Count: countOf(c.ByAttribute[i].Count)})
+	if len(c.ByAttribute) > 0 {
+		shown.ByAttribute = m.countValues(c.ByAttribute)
 	}
 	return shown
+}
+
+// A group with a withheld value is distinct from the group with no fact.
+// Do not expose separate counts for values hidden behind the same label.
+func (m *mapper) countValues(groups []graphquery.AttributeCount) []attributeCount {
+	const hidden = `"` + devdiag.Placeholder + `"`
+	shown := make([]attributeCount, 0, len(groups))
+	byValue := make(map[string]int, len(groups))
+	firstHidden := len(groups)
+	for _, group := range groups {
+		var projection mapper
+		value := projection.value(group.Value)
+		if projection.withheld {
+			m.withheld = true
+			value = json.RawMessage(hidden)
+		}
+		if at, seen := byValue[string(value)]; seen {
+			// Two different values can also become equal just by losing controls.
+			m.withheld = true
+			shown[at].Value = json.RawMessage(hidden)
+			shown[at].Count.add(countOf(group.Count))
+			firstHidden = min(firstHidden, at)
+			continue
+		}
+		if string(value) == hidden {
+			firstHidden = min(firstHidden, len(shown))
+		}
+		byValue[string(value)] = len(shown)
+		shown = append(shown, attributeCount{Value: value, Count: countOf(group.Count)})
+	}
+	if len(shown) == len(groups) {
+		return shown
+	}
+	// Fold every collision into the first withheld slot, preserving list order.
+	kept := shown[:firstHidden+1]
+	for _, group := range shown[firstHidden+1:] {
+		if string(group.Value) == hidden {
+			kept[firstHidden].Count.add(group.Count)
+		} else {
+			kept = append(kept, group)
+		}
+	}
+	return kept
 }
 
 // countRow is how many resources of one type one connection reads, or why it says no number: a type that the connection cannot list is not counted as zero.

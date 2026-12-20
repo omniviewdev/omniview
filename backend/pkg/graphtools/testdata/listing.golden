@@ -22,7 +22,7 @@
         },
         "count_by": {
           "type": "string",
-          "description": "A recorded fact to count those resources by, by its value. Implies counts.",
+          "description": "Group the count by the value of this recorded fact. Sensitive fact names are refused. Implies counts.",
           "minLength": 1
         },
         "counts": {
@@ -154,7 +154,7 @@
     "id": "omniview/graph.linked.v1",
     "mcp_name": "omniview_graph_linked",
     "label": "List the resources linked to some resources",
-    "description": "List the resources of named kinds that each of up to 50 resources of one connection is related to, one hop away in either direction. Each start answers with found, the resources it is related to, each with its relationship and the reference that the resource tools take, and how many there are in all. A resource with depth 1 is one that the start reads to, and one with depth -1 reads to the start. A start that is not found, and one that you may not read, are answered alike: found is false. It follows only the relationships that resources declare. It never joins the resources of two plugins by a value they share.",
+    "description": "List the resources of named kinds that each of up to 50 resources of one connection is related to, one hop away in either direction. Each start answers with found, the resources it is related to, each with its relationship and the reference that the resource tools take, and how many there are in all. A depth of 1 follows the relationship from the start and -1 follows it back. The sense is relative to the resource declaring the relationship: forward from it, inverse toward it or symmetric both ways. A connection the session may not read refuses the whole call. A missing start has found false. For a start of an unobserved type, the count is a lower bound and coverage names the gap. It follows only the relationships that resources declare. It never joins the resources of two plugins by a value they share.",
     "params": {
       "type": "object",
       "properties": {
@@ -742,7 +742,7 @@
     "id": "omniview/graph.diff.v1",
     "mcp_name": "omniview_graph_diff",
     "label": "Compare a resource's surroundings at two instants",
-    "description": "Compare what was related to one resource at two instants: what appeared, went away or changed. It reports the net difference. A resource or a relationship that came and went between the two is not in it. It also lists the action runs recorded between the two that touched the resource or one around it, without who ran them or with what.",
+    "description": "Compare what was related to one resource at two instants: what appeared, went away or changed. It reports the net difference. A resource or a relationship that came and went between the two is not in it. It also lists action runs meant for the resource or one around it and recorded between the two, without who ran them or with what. Runs not shown can also cause the scan truncation mark.",
     "params": {
       "type": "object",
       "properties": {
@@ -1225,7 +1225,7 @@
         },
         "count": {
           "type": "object",
-          "description": "Count the resources of these types instead of listing them: one row for each connection and type, in the scope and at the instant named. Name no type, prefix, name, label, key, attribute, limit or cursor with it. A type that a connection cannot list is told with its reason, and never counted as zero.",
+          "description": "Count the resources of these types instead of listing them: one row for each connection and type, in the scope and at the instant named. Name no type, prefix, name, label, key, attribute, include_removed, limit or cursor with it. A type that a connection cannot list is told with its reason, and never counted as zero.",
           "properties": {
             "types": {
               "type": "array",
