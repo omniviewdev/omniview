@@ -794,6 +794,33 @@ describe('delegated MenuHost', () => {
     });
     fireEvent.pointerMove(item('Edit'), { pointerType: 'mouse' });
     expect(document.activeElement).toBe(item('Edit'));
+    fireEvent.pointerMove(item('Copy'), { pointerType: 'mouse' });
+    expect(document.activeElement).toBe(item('Copy'));
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+  });
+
+  it.each(['left', 'right'])('protects diagonal travel %s but releases on reversal within the same row', (side) => {
+    vi.useFakeTimers();
+    const entries: readonly MenuItem[] = [
+      { kind: 'submenu', id: 'open', label: 'Open with', items: [action('edit', 'Edit')] },
+      action('copy', 'Copy'),
+    ];
+    render(<MenuHost menus={{ root: entries }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    fireEvent.click(screen.getByRole('button'), { detail: 1 });
+    const move = (name: string, x: number, y: number) =>
+      fireEvent.pointerMove(item(name), { pointerType: 'mouse', clientX: x, clientY: y });
+    move('Open with', 300, 60);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    const child = panel('Open with');
+    vi.spyOn(child, 'getBoundingClientRect').mockReturnValue(new DOMRect(side === 'left' ? 0 : 400, 40, 200, 140));
+    const direction = side === 'left' ? -1 : 1;
+    move('Copy', 300 + direction * 40, 84);
+    expect(document.activeElement).toBe(item('Open with'));
+    move('Copy', 300 + direction * 30, 85);
+    expect(document.activeElement).toBe(item('Copy'));
+    expect(child.isConnected).toBe(false);
   });
 
   it('dismisses on Tab, outside press and external focus without swallowing the next interaction', () => {

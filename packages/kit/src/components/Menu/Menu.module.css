@@ -248,7 +248,8 @@
     justify-self: end;
   }
 
-  .root[dir='rtl'] .arrow {
+  .root[dir='rtl'] .item:not([aria-expanded='true']) .arrow,
+  .root:has(+ .root[data-ov-side='left']) .item[aria-expanded='true'] .arrow {
     transform: scaleX(-1);
   }
 
