@@ -17,6 +17,7 @@ import (
 	"context"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -82,11 +83,13 @@ func (k *keyedBuckets) take(name string, now time.Time, rate, burst float64) boo
 // (token bucket with a burst of one second's worth, at least 1). Roots over the limit are
 // RecordOnly, so [Keep] can still promote them when they end in error or run slow.
 type RateLimit struct {
-	mu    sync.RWMutex
+	mu    sync.Mutex // guards rate and scale; ShouldSample reads effective instead
 	rate  float64
 	scale float64
-	now   func() time.Time
-	names keyedBuckets
+	// effective is rate*scale as float64 bits, so a span start reads it without a lock.
+	effective atomic.Uint64
+	now       func() time.Time
+	names     keyedBuckets
 }
 
 // NewRateLimit returns a root sampler keeping rate traces per second per root name. now may be
@@ -95,13 +98,16 @@ func NewRateLimit(rate float64, now func() time.Time) *RateLimit {
 	if now == nil {
 		now = time.Now
 	}
-	return &RateLimit{rate: rate, scale: 1, now: now} //nolint:exhaustruct // The other fields start at their zero values.
+	r := &RateLimit{rate: rate, scale: 1, now: now} //nolint:exhaustruct // The other fields start at their zero values.
+	r.effective.Store(math.Float64bits(rate))
+	return r
 }
 
 // SetRate changes the per-name rate (for example from SetTelemetryConfig).
 func (r *RateLimit) SetRate(rate float64) {
 	r.mu.Lock()
 	r.rate = rate
+	r.effective.Store(math.Float64bits(r.rate * r.scale))
 	r.mu.Unlock()
 }
 
@@ -109,20 +115,20 @@ func (r *RateLimit) SetRate(rate float64) {
 func (r *RateLimit) SetScale(scale float64) {
 	r.mu.Lock()
 	r.scale = clampScale(scale)
+	r.effective.Store(math.Float64bits(r.rate * r.scale))
 	r.mu.Unlock()
 }
 
-func (r *RateLimit) effectiveRate() float64 {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.rate * r.scale
-}
+func (r *RateLimit) effectiveRate() float64 { return math.Float64frombits(r.effective.Load()) }
 
 // ShouldSample implements sdktrace.Sampler.
 func (r *RateLimit) ShouldSample(p sdktrace.SamplingParameters) sdktrace.SamplingResult {
-	ts := trace.SpanContextFromContext(p.ParentContext).TraceState()
+	return r.sampleRoot(p.Name, trace.SpanContextFromContext(p.ParentContext).TraceState())
+}
+
+func (r *RateLimit) sampleRoot(name string, ts trace.TraceState) sdktrace.SamplingResult {
 	rate := r.effectiveRate()
-	if rate > 0 && r.names.take(p.Name, r.now(), rate, math.Max(1, rate)) {
+	if rate > 0 && r.names.take(name, r.now(), rate, math.Max(1, rate)) {
 		return sdktrace.SamplingResult{Decision: sdktrace.RecordAndSample, Tracestate: ts, Attributes: nil}
 	}
 	return sdktrace.SamplingResult{Decision: sdktrace.RecordOnly, Tracestate: ts, Attributes: nil}
@@ -131,26 +137,38 @@ func (r *RateLimit) ShouldSample(p sdktrace.SamplingParameters) sdktrace.Samplin
 // Description implements sdktrace.Sampler.
 func (*RateLimit) Description() string { return "RateLimitPerRootName" }
 
-// recordOnly records, without sampling, the children of unsampled parents, so that an error deep
-// in an unsampled trace still reaches [Keep].
-type recordOnly struct{}
+// NewSampler returns the sampler the hub uses: a span with a parent is sampled when its parent
+// is, and recorded only when it is not (so an error deep in an unsampled trace still reaches
+// [Keep]); a root goes to root. It decides what sdktrace.ParentBased(root, ...) with those
+// two rules decides, with one look at the parent instead of one per level.
+func NewSampler(root sdktrace.Sampler) sdktrace.Sampler {
+	limit, _ := root.(*RateLimit)
+	return &parentBased{root: root, limit: limit}
+}
 
-func (recordOnly) ShouldSample(p sdktrace.SamplingParameters) sdktrace.SamplingResult {
-	return sdktrace.SamplingResult{
-		Decision:   sdktrace.RecordOnly,
-		Tracestate: trace.SpanContextFromContext(p.ParentContext).TraceState(),
-		Attributes: nil,
+type parentBased struct {
+	root sdktrace.Sampler
+	// limit is root when it is a *RateLimit, which can take the parent's trace state as given.
+	limit *RateLimit
+}
+
+func (s *parentBased) ShouldSample(p sdktrace.SamplingParameters) sdktrace.SamplingResult {
+	psc := trace.SpanContextFromContext(p.ParentContext)
+	switch {
+	case !psc.IsValid():
+		if s.limit != nil {
+			return s.limit.sampleRoot(p.Name, psc.TraceState())
+		}
+		return s.root.ShouldSample(p)
+	case psc.IsSampled():
+		return sdktrace.SamplingResult{Decision: sdktrace.RecordAndSample, Tracestate: psc.TraceState(), Attributes: nil}
+	default:
+		return sdktrace.SamplingResult{Decision: sdktrace.RecordOnly, Tracestate: psc.TraceState(), Attributes: nil}
 	}
 }
 
-func (recordOnly) Description() string { return "RecordOnly" }
-
-// NewSampler returns ParentBased(root) where the children of unsampled parents are still
-// recorded.
-func NewSampler(root sdktrace.Sampler) sdktrace.Sampler {
-	return sdktrace.ParentBased(root,
-		sdktrace.WithLocalParentNotSampled(recordOnly{}),
-		sdktrace.WithRemoteParentNotSampled(recordOnly{}))
+func (s *parentBased) Description() string {
+	return "ParentBased{root:" + s.root.Description() + ",remoteParentSampled:AlwaysOnSampler,remoteParentNotSampled:RecordOnly,localParentSampled:AlwaysOnSampler,localParentNotSampled:RecordOnly}"
 }
 
 func clampScale(scale float64) float64 {

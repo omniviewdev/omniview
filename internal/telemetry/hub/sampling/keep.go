@@ -3,6 +3,7 @@ package sampling
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/codes"
@@ -49,20 +50,35 @@ type Keep struct {
 	maxSpans int
 	now      func() time.Time
 
-	mu     sync.Mutex
-	held   map[trace.TraceID][]sdktrace.ReadOnlySpan
-	order  []heldRef // oldest first, from head
-	head   int
-	nheld  int
+	sampled atomic.Int64 // KeepStats.Sampled, counted outside the lock
+
+	mu sync.Mutex
+	// ring holds the held spans in the order they arrived. Arrival n lives in
+	// ring[n&(len(ring)-1)]; the live range is [head, tail). A span a promotion takes leaves a
+	// hole (a nil span), which head skips when it gets there.
+	ring       []heldSlot
+	head, tail uint64
+	nheld      int
+	// traces indexes the held spans of each trace, oldest first.
+	traces map[trace.TraceID]*heldTrace
+	spare  []*heldTrace
 	kept   map[trace.TraceID]time.Time // promoted traces and when they stop promoting
 	stats  KeepStats
 	lastGC time.Time
 }
 
-type heldRef struct {
-	trace trace.TraceID
-	at    time.Time
+// heldSlot is a held span. next is the arrival number of the next span of the same trace, or 0.
+type heldSlot struct {
+	span sdktrace.ReadOnlySpan
+	at   time.Time
+	tid  trace.TraceID
+	next uint64
 }
+
+// heldTrace is the arrival numbers of the oldest and newest held span of a trace.
+type heldTrace struct{ oldest, newest uint64 }
+
+const initialRing = 64
 
 // NewKeep returns a Keep that forwards to next.
 func NewKeep(next sdktrace.SpanProcessor, o KeepOptions) *Keep {
@@ -72,7 +88,9 @@ func NewKeep(next sdktrace.SpanProcessor, o KeepOptions) *Keep {
 		window:   o.Window,
 		maxSpans: o.MaxSpans,
 		now:      o.Now,
-		held:     map[trace.TraceID][]sdktrace.ReadOnlySpan{},
+		head:     1,
+		tail:     1,
+		traces:   map[trace.TraceID]*heldTrace{},
 		kept:     map[trace.TraceID]time.Time{},
 	}
 	if k.slow == 0 {
@@ -114,20 +132,19 @@ func (k *Keep) OnStart(ctx context.Context, s sdktrace.ReadWriteSpan) { k.next.O
 func (k *Keep) OnEnd(s sdktrace.ReadOnlySpan) {
 	sc := s.SpanContext()
 	if sc.IsSampled() {
-		k.mu.Lock()
-		k.stats.Sampled++
-		k.mu.Unlock()
+		k.sampled.Add(1)
 		k.next.OnEnd(s)
 		return
 	}
 	now := k.now()
 	tid := sc.TraceID()
+	promote := IsErrorOrSlow(s, k.slow)
 	var forward []sdktrace.ReadOnlySpan
 
 	k.mu.Lock()
 	k.expire(now)
 	switch {
-	case IsErrorOrSlow(s, k.slow):
+	case promote:
 		k.kept[tid] = now.Add(k.window)
 		forward = append(k.take(tid), s)
 		k.stats.Rescued += int64(len(forward) - 1)
@@ -146,6 +163,9 @@ func (k *Keep) OnEnd(s sdktrace.ReadOnlySpan) {
 }
 
 func (k *Keep) isKept(tid trace.TraceID, now time.Time) bool {
+	if len(k.kept) == 0 {
+		return false
+	}
 	until, ok := k.kept[tid]
 	return ok && now.Before(until)
 }
@@ -155,56 +175,108 @@ func (k *Keep) hold(tid trace.TraceID, s sdktrace.ReadOnlySpan, now time.Time) {
 	for k.nheld >= k.maxSpans {
 		k.evictOldest()
 	}
-	k.held[tid] = append(k.held[tid], s)
-	k.order = append(k.order, heldRef{trace: tid, at: now})
+	if k.tail-k.head >= uint64(len(k.ring)) {
+		k.makeRoom()
+	}
+	seq := k.tail
+	k.tail++
+	k.ring[seq&k.mask()] = heldSlot{span: s, at: now, tid: tid, next: 0}
+	if e := k.traces[tid]; e != nil {
+		k.ring[e.newest&k.mask()].next = seq
+		e.newest = seq
+	} else {
+		k.traces[tid] = k.newTrace(seq)
+	}
 	k.nheld++
 }
 
-// take removes and returns the held spans of tid. Their entries in k.order become stale and are
-// skipped when they reach the head. Callers hold k.mu.
+func (k *Keep) mask() uint64 { return uint64(len(k.ring)) - 1 }
+
+func (k *Keep) newTrace(seq uint64) *heldTrace {
+	if n := len(k.spare); n > 0 {
+		e := k.spare[n-1]
+		k.spare = k.spare[:n-1]
+		e.oldest, e.newest = seq, seq
+		return e
+	}
+	return &heldTrace{oldest: seq, newest: seq}
+}
+
+// makeRoom frees a slot of a full ring: it moves head past holes, and grows the ring if the
+// held spans (and the holes between them) fill it. Callers hold k.mu.
+func (k *Keep) makeRoom() {
+	for k.head < k.tail && k.ring[k.head&k.mask()].span == nil {
+		k.head++
+	}
+	if k.tail-k.head < uint64(len(k.ring)) {
+		return
+	}
+	size := max(initialRing, len(k.ring)<<1)
+	ring := make([]heldSlot, size)
+	for seq := k.head; seq < k.tail; seq++ {
+		ring[seq&uint64(size-1)] = k.ring[seq&k.mask()]
+	}
+	k.ring = ring
+}
+
+// take removes and returns the held spans of tid, oldest first. Their slots become holes.
+// Callers hold k.mu.
 func (k *Keep) take(tid trace.TraceID) []sdktrace.ReadOnlySpan {
-	spans := k.held[tid]
-	delete(k.held, tid)
+	e := k.traces[tid]
+	if e == nil {
+		return nil
+	}
+	delete(k.traces, tid)
+	var spans []sdktrace.ReadOnlySpan
+	for seq := e.oldest; seq != 0; {
+		slot := &k.ring[seq&k.mask()]
+		spans = append(spans, slot.span)
+		seq, slot.span, slot.next = slot.next, nil, 0
+	}
 	k.nheld -= len(spans)
+	k.spare = append(k.spare, e)
 	return spans
 }
 
 // evictOldest drops the oldest held span. Callers hold k.mu.
 func (k *Keep) evictOldest() {
-	for k.head < len(k.order) {
-		ref := k.order[k.head]
+	for k.head < k.tail {
+		slot := &k.ring[k.head&k.mask()]
 		k.head++
-		if k.dropFirst(ref.trace) {
-			break
+		if slot.span != nil {
+			k.drop(slot)
+			return
 		}
 	}
-	k.compact()
 }
 
-// dropFirst drops the oldest held span of tid and reports whether there was one; a trace whose
-// spans a promotion took leaves stale entries in k.order. Callers hold k.mu.
-func (k *Keep) dropFirst(tid trace.TraceID) bool {
-	spans := k.held[tid]
-	if len(spans) == 0 {
-		return false
-	}
-	if len(spans) == 1 {
-		delete(k.held, tid)
+// drop removes the span in slot, which is the oldest held span of its trace, and counts it
+// evicted. Callers hold k.mu.
+func (k *Keep) drop(slot *heldSlot) {
+	e := k.traces[slot.tid]
+	if slot.next == 0 {
+		delete(k.traces, slot.tid)
+		k.spare = append(k.spare, e)
 	} else {
-		spans[0] = nil
-		k.held[tid] = spans[1:]
+		e.oldest = slot.next
 	}
+	slot.span, slot.next = nil, 0
 	k.nheld--
 	k.stats.Evicted++
-	return true
 }
 
 // expire drops held spans older than the window and forgets expired promotions. Callers hold
 // k.mu.
 func (k *Keep) expire(now time.Time) {
 	cutoff := now.Add(-k.window)
-	for k.head < len(k.order) && k.order[k.head].at.Before(cutoff) {
-		k.dropFirst(k.order[k.head].trace)
+	for k.head < k.tail {
+		slot := &k.ring[k.head&k.mask()]
+		if slot.span != nil {
+			if !slot.at.Before(cutoff) {
+				break
+			}
+			k.drop(slot)
+		}
 		k.head++
 	}
 	if now.Sub(k.lastGC) >= k.window {
@@ -215,19 +287,6 @@ func (k *Keep) expire(now time.Time) {
 			}
 		}
 	}
-	k.compact()
-}
-
-// compact reclaims the consumed front of k.order. Callers hold k.mu.
-func (k *Keep) compact() {
-	if k.head == len(k.order) {
-		k.order, k.head = k.order[:0], 0
-		return
-	}
-	if k.head > 1024 && k.head*2 > len(k.order) {
-		n := copy(k.order, k.order[k.head:])
-		k.order, k.head = k.order[:n], 0
-	}
 }
 
 // Stats returns counters and the number of spans held now.
@@ -235,6 +294,7 @@ func (k *Keep) Stats() KeepStats {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	st := k.stats
+	st.Sampled = k.sampled.Load()
 	st.Held = k.nheld
 	return st
 }
@@ -242,8 +302,9 @@ func (k *Keep) Stats() KeepStats {
 // Shutdown drops held spans and shuts down next.
 func (k *Keep) Shutdown(ctx context.Context) error {
 	k.mu.Lock()
-	k.held = map[trace.TraceID][]sdktrace.ReadOnlySpan{}
-	k.order, k.head, k.nheld = nil, 0, 0
+	k.ring, k.head, k.tail, k.nheld = nil, 1, 1, 0
+	k.traces = map[trace.TraceID]*heldTrace{}
+	k.spare = nil
 	k.mu.Unlock()
 	return k.next.Shutdown(ctx)
 }
