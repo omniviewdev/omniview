@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { FLOW_KINDS } from './exampleGraphs';
-import { graphRows, type GraphRowsInput } from './rows';
-import { NODE_LIMIT } from './shape';
+import { buildRows, describeRow } from './describe';
+import { FLOW_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
+import { layoutGraph } from './layout';
+import { buildModel } from './model';
+import { flowRows, graphRows, type GraphRowsInput } from './rows';
+import { NODE_LIMIT, shapeGraph } from './shape';
 import type { CanvasEdge, CanvasNode } from './types';
+import { wordsFor } from './words';
 
 const member = (id: string, groupId?: string): CanvasNode => ({ id, groupId, kind: 'host', label: id, step: 1, state: 'present' });
 
@@ -95,11 +99,78 @@ it('keeps all originals, both ends of loops and explicit lanes when raw input ex
   const nodes = [...input.nodes, ...Array.from({ length: NODE_LIMIT - 1 }, (_, i) => member(`extra-${i}`))];
   const rows = graphRows({ ...input, lanes, nodes });
   expect(rows.map(({ node }) => node.id)).toEqual(nodes.map(({ id }) => id).sort());
+  expect(rows.some(({ waiting }) => waiting)).toBe(false);
   expect(rows.slice(0, 2).map(({ context }) => context)).toEqual(['Lane: Second', 'Parent: A · Lane: First']);
   expect(rows.slice(0, 2).map(({ connections }) => connections.map(({ edge, direction }) => [edge.id, direction]))).toEqual([
     [['parent', 'out'], ['retry', 'in'], ['send', 'in']],
     [['retry', 'out'], ['send', 'out'], ['parent', 'in'], ['loop', 'out'], ['loop', 'in']],
   ]);
+});
+
+// A live placement contains only the occupied cards. The list still gets the entire observation.
+function onlyAPlaced() {
+  return layoutGraph(buildModel([input.nodes.at(0)!], [], undefined, false), 'flow', 2);
+}
+
+it('keeps the waiting original, its failure and both ends of every line until it has a place', () => {
+  const child = { ...input.nodes.at(1)!, activity: 'error', stateLabel: 'Failed to start' } as const;
+  const observed = { ...input, nodes: [child, input.nodes.at(0)!], lanes };
+  const placed = onlyAPlaced();
+  const rows = flowRows(observed, shapeGraph(observed), placed);
+  expect(rows.map(({ node, waiting }) => [node.id, waiting])).toEqual([['a', false], ['b', true]]);
+  const waiting = rows.at(1)!;
+  expect(waiting.node).toBe(child);
+  expect(waiting.state).toBe('Failed to start');
+  expect(waiting.context).toBe('Parent: A · Lane: First');
+  expect(describeRow(waiting, wordsFor(SAMPLE_NOUNS), false)).toContain('Waiting for space.');
+  expect(rows.map(({ connections }) => connections.map(({ edge, direction }) => [edge.id, direction]))).toEqual([
+    [['parent', 'out'], ['retry', 'in'], ['send', 'in']],
+    [['retry', 'out'], ['send', 'out'], ['parent', 'in'], ['loop', 'out'], ['loop', 'in']],
+  ]);
+  expect(rows.at(0)!.connections.at(0)!.other).toBe(child);
+  const keyboard = buildRows(buildModel(observed.nodes, observed.edges, undefined, false), placed, observed.kinds);
+  expect(keyboard.map(({ node, connections }) => [node.id, connections])).toEqual([['a', []]]);
+
+  const settled = graphRows(observed).find(({ node }) => node.id === child.id)!;
+  expect(settled.node).toBe(child);
+  expect(settled.waiting).toBe(false);
+});
+
+it.each([false, true])('expands a waiting stack and its private links, including inside a summary: %s', (collapsed) => {
+  const parent = input.nodes.at(0)!;
+  const children = ['one', 'two', 'three', 'four'].map((id) => ({ ...parent, id, label: id, groupId: 'family' }));
+  const note = { ...parent, id: 'note', label: 'Note', groupId: 'family' };
+  const observed: GraphRowsInput = {
+    ...input,
+    nodes: [note, ...children, parent],
+    groups: [{ id: 'family', label: 'Family', collapsed }],
+    edges: [
+      ...children.map(({ id }) => ({ id: `to-${id}`, from: parent.id, to: id, role: 'hierarchy', state: 'present' } as const)),
+      { id: 'read', from: 'one', to: note.id, role: 'reference', state: 'present' },
+    ],
+  };
+  const shaped = shapeGraph(observed);
+  const rows = flowRows(observed, shaped, onlyAPlaced());
+  expect(rows.map(({ node }) => node.id)).toEqual(['a', 'four', 'one', 'note', 'three', 'two']);
+  expect(rows.filter(({ waiting }) => waiting).map(({ node }) => node.id)).toEqual(['four', 'one', 'note', 'three', 'two']);
+  const reduction = collapsed ? 'Stack of 4 · Collapsed group: Family (5 members)' : 'Stack of 4';
+  expect(rows.at(2)!.reduction).toBe(reduction);
+  const docked = rows.at(3)!;
+  expect(docked.node).toBe(note);
+  expect(docked.reduction).toBe(`Docked to one · ${reduction}`);
+  expect(docked.connections).toMatchObject([{ edge: { id: 'read' }, direction: 'in', other: { id: 'one' } }]);
+  expect(rows.at(0)!.connections.map(({ other }) => other.id)).toEqual(['four', 'one', 'three', 'two']);
+
+  // Falling back to the list bypasses placement, but still expands the same families.
+  const listOnly = flowRows(observed, shaped, undefined);
+  expect(listOnly.map(({ node }) => node.id).sort()).toEqual(observed.nodes.map(({ id }) => id).sort());
+  expect(listOnly.some(({ waiting }) => waiting)).toBe(false);
+});
+
+it('distinguishes the drawing limit from waiting for a place', () => {
+  const shaped = shapeGraph({ ...input, selectedId: 'a', budget: 1 });
+  const rows = flowRows(input, shaped, onlyAPlaced());
+  expect(rows.at(1)).toMatchObject({ node: { id: 'b' }, waiting: false, reduction: 'Not drawn: graph limit' });
 });
 
 it('reads the chosen spine when tiers only break ties', () => {

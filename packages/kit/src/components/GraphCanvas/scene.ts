@@ -1,10 +1,10 @@
 import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon, GraphSceneNode, GraphScenePath, GraphSceneRing, GraphSceneSlot } from './engine';
-import { CHAR_WIDTH, DOCKED_LIMIT, flowDockBoxes, flowPillBox, nodeSublabel, onEllipse, overlaps, unite } from './geometry';
+import { CHAR_WIDTH, DOCKED_LIMIT, EDGE_LABEL_MAX_CHARS, flowDockBoxes, flowLabel, flowPillBox, nodeSublabel, onEllipse, overlaps, truncateMiddle, unite } from './geometry';
 import type { GraphLayout, PlacedRing } from './layout';
 import type { GraphModel } from './model';
 import { pathPoint } from './path';
 import type { ShapedGraph } from './shape';
-import type { CanvasNode, GraphKind, GraphSlot } from './types';
+import type { CanvasEdge, CanvasNode, GraphKind, GraphSlot } from './types';
 
 // The scene: the laid-out graph with every decision about how a node and a connection look already made, as plain data. The baseline draws it and an engine is given it, so both draw the same thing. It does not hold what
 // changes often (the selection, the focus, the hover, the viewport): those come beside it, so that moving the pointer never builds a scene.
@@ -129,9 +129,9 @@ export function progressLimit<T>(items: readonly T[], nodeOf: (item: T) => Pick<
   return items.length;
 }
 
-// The layout decides whether the line fits, not its current words. Its text can predate the observation.
+// Rings may have had to drop a second line. A flow always reserves room, even when it began empty.
 function secondLine(drawn: string | undefined, node: CanvasNode, form: GraphSceneNode['form']): string | undefined {
-  if (drawn === undefined || drawn === node.sublabel) {
+  if ((form === undefined && drawn === undefined) || drawn === node.sublabel) {
     return drawn;
   }
 
@@ -196,17 +196,46 @@ export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: Shap
     const members = form === 'stack' || form === 'summary' ? originalsOf(shaped?.members.get(node.id), originals, drawn.members, form === 'stack' ? leaves : undefined) : undefined;
     const docked = form === 'card' ? originalsOf(shaped?.docked.get(node.id), originals, drawn.docked) : undefined;
     const sublabel = form !== undefined && drawn.fullSublabel === node.sublabel ? drawn.sublabel : secondLine(drawn.sublabel, node, form);
-    const changed = form !== undefined && (drawn.stateLabel !== node.stateLabel || drawn.fullSublabel !== node.sublabel || drawn.members !== members || drawn.docked !== docked);
+    const changed = form !== undefined && (drawn.fullLabel !== node.label || drawn.stateLabel !== node.stateLabel || drawn.fullSublabel !== node.sublabel || drawn.members !== members || drawn.docked !== docked);
     if (changed || drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed || drawn.sublabel !== sublabel) {
       nodes ??= scene.nodes.slice();
       nodes[i] = {
         ...drawn, sublabel, state: node.state, activity: node.activity, mark: node.mark, dimmed,
-        ...(changed ? { stateLabel: node.stateLabel, fullSublabel: node.sublabel, members, docked } : undefined),
+        ...(changed ? { label: flowLabel(node.label, form), fullLabel: node.label, stateLabel: node.stateLabel, fullSublabel: node.sublabel, members, docked } : undefined),
       };
     }
   }
 
   return nodes === undefined ? scene : { ...scene, nodes };
+}
+
+function showsArrow(edge: CanvasEdge): boolean {
+  const role = edge.role ?? 'reference';
+  return edge.directed !== false && edge.state !== 'unavailable' && (role === 'flow' || role === 'reference');
+}
+
+/** Both sequences are in edge-id order. Waiting endpoints can leave gaps in the scene. A change
+ * of availability can restore an arrow, so read its original points from the retained route. */
+export function repaintEdges(scene: GraphScene, model: GraphModel, layout: GraphLayout): GraphScene {
+  let edges: GraphSceneEdge[] | undefined;
+  let cursor = 0;
+  for (let i = 0; i < scene.edges.length; i += 1) {
+    const drawn = scene.edges.at(i)!;
+    while (model.edges.at(cursor)!.id !== drawn.id) {
+      cursor += 1;
+    }
+
+    const edge = model.edges.at(cursor++)!;
+    const arrow = showsArrow(edge) ? layout.edges.at(i)!.route.arrow : undefined;
+    const dimmed = edge.dimmed === true;
+    const weak = edge.strength === 'weak';
+    if (drawn.state !== edge.state || drawn.mark !== edge.mark || drawn.dimmed !== dimmed || drawn.weak !== weak || drawn.arrow !== arrow) {
+      edges ??= scene.edges.slice();
+      edges[i] = { ...drawn, state: edge.state, mark: edge.mark, dimmed, weak, arrow };
+    }
+  }
+
+  return edges === undefined ? scene : { ...scene, edges };
 }
 
 /**
@@ -267,7 +296,7 @@ export function buildScene(
       y: placed.y,
       radius: placed.radius,
       centre: placed.centre,
-      label: placed.label,
+      label: form === undefined || placed.label === node.label ? placed.label : flowLabel(node.label, form),
       sublabel: secondLine(placed.sublabel, node, form),
       ...(form === undefined ? undefined : {
         form, box, fullLabel: node.label, fullSublabel: node.sublabel, stateLabel: node.stateLabel,
@@ -310,9 +339,8 @@ export function buildScene(
       continue;
     }
 
-    const { route, label } = placed;
-    const role = edge.role ?? 'reference';
-    const directed = edge.directed !== false && edge.state !== 'unavailable' && (role === 'flow' || role === 'reference');
+    const { route } = placed;
+    const label = layout.flow === undefined || placed.label === edge.label ? placed.label : edge.label ? truncateMiddle(edge.label, EDGE_LABEL_MAX_CHARS) : undefined;
     const count = bundleLabel(route.path);
     const word = label ?? count;
     const at = word === undefined ? undefined : placeEdgeWord(route.path, route.labelAt, word, taken);
@@ -330,7 +358,7 @@ export function buildScene(
       // Spine connections route as elbows, except self-loops, which the ranker marks reversed.
       ...(layout.flow === undefined ? undefined : { spine: route.path.kind === 'elbow' || layout.flow.reversed.has(edge.id) }),
       path: route.path,
-      arrow: directed ? route.arrow : undefined,
+      arrow: showsArrow(edge) ? route.arrow : undefined,
       label,
       labelAt,
       labelled,

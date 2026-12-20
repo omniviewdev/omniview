@@ -34,6 +34,8 @@ export type GraphRow = {
   readonly context?: string | undefined;
   /** `flow` only: how the drawing represents this node, separate from the node's own state. */
   readonly reduction?: string | undefined;
+  /** `flow` only: this original or the card that holds it is waiting for space in the drawing. */
+  readonly waiting?: boolean | undefined;
   readonly connections: readonly GraphConnectionRow[];
 };
 
@@ -66,7 +68,7 @@ function stateSuffix(node: CanvasNode, words: Words): string | undefined {
   return node.state === 'present' || node.state === 'group' ? undefined : lowerFirst(words.state[node.state]);
 }
 
-export type RowPosition = Pick<GraphRow, 'centre' | 'group' | 'context' | 'reduction'> & { readonly id: string };
+export type RowPosition = Pick<GraphRow, 'centre' | 'group' | 'context' | 'reduction' | 'waiting'> & { readonly id: string };
 
 type FlowText = {
   readonly order: readonly RowPosition[];
@@ -83,8 +85,9 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
     position.set(node.id, index);
   }
 
-  // The keyboard reads the drawing's rows directly, without the expanded order of the flow list.
   const isFlow = flow !== undefined || layout?.groups !== undefined;
+  // Keyboard connections need a placed destination. The expanded list includes waiting originals at both ends.
+  const placedOnly = flow === undefined && order.length < model.nodes.length;
   const notes = new Map<string, string[]>();
   for (const slot of slots) {
     const labels = notes.get(slot.nodeId);
@@ -106,7 +109,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
     for (const [edges, direction] of [[model.outgoing.get(node.id) ?? [], 'out'], [model.incoming.get(node.id) ?? [], 'in']] as const) {
       for (const edge of edges) {
         const other = model.byId.get(direction === 'out' ? edge.to : edge.from);
-        if (other !== undefined) {
+        if (other !== undefined && (!placedOnly || position.has(other.id))) {
           const weak = edge.strength === 'weak';
           let text = WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false, weak);
           if (isFlow) {
@@ -143,7 +146,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
       hidden: hiddenOf(node),
       slots: notes.get(node.id) ?? [],
       group: placed.group ?? layout?.groupPaths?.get(node.id)?.join(' / '),
-      ...(flow === undefined ? undefined : { context: placed.context, reduction: placed.reduction }),
+      ...(flow === undefined ? undefined : { context: placed.context, reduction: placed.reduction, waiting: placed.waiting }),
       connections,
     });
   }
@@ -176,6 +179,10 @@ export function describeRow(row: GraphRow, words: Words, selected: boolean): str
   }
 
   const sentences = [head.join(', ')];
+  if (row.waiting) {
+    sentences.push(words.listWaiting);
+  }
+
   if (row.reduction !== undefined) {
     sentences.push(row.reduction);
   }

@@ -1,7 +1,7 @@
 import type { CanvasNode } from './types';
 
 /** All dimensions here are on the cross axis. A subtree occupies only the ranks in its outline. */
-const NODE_GAP = 20;
+export const NODE_GAP = 20;
 
 type Extent = { low: number; high: number };
 type Outline = Extent & {
@@ -16,8 +16,13 @@ export type Branch = {
   readonly node: CanvasNode;
   readonly rank: number;
   readonly width: number;
-  readonly length: number;
+  /** Extra cross-axis room after the body, kept on its row even when siblings wrap. */
+  trailing: number;
+  /** Row depth, including any taller sibling that could fill the reserved space. */
+  length: number;
   readonly children: Branch[];
+  /** Natural span of this parent's child run before wrapping. */
+  childSpan?: number;
   outline?: Outline | undefined;
   cross: number;
   row: number;
@@ -112,7 +117,10 @@ function siblingsOf(siblings: readonly Branch[], limit: number): Outline {
     const shape = next.outline!;
     next.outline = undefined;
     let at = Math.max(previous.cross, separation(row, shape));
-    if (next.rank === previous.rank && Math.max(row.high, at + shape.high) - Math.min(row.low, at + shape.low) > limit) {
+    // Descendants already wrapped within their own shares. Use their contours for separation,
+    // but only this rank's width to break its row: a spare place below mustn't fold two parents
+    // onto the same cross coordinate and interleave both families.
+    if (limit !== Infinity && next.rank === previous.rank && at + next.width / 2 + next.trailing - (row.levels.get(next.rank)!.low + row.shift) > limit) {
       above = stackRow(siblings, start, i, row, above);
       start = i;
       at = 0;
@@ -129,8 +137,9 @@ function siblingsOf(siblings: readonly Branch[], limit: number): Outline {
   return stackRow(siblings, start, siblings.length, row, above);
 }
 
-/** Input is a preorder of the local forest. Use it in both directions, without a recursive walk or a scan over missing tiers. */
-export function packForest(members: readonly Branch[], roots: readonly Branch[], limit: number): number {
+/** Input is a preorder of the local forest. The flat pass records each run's share of the
+ * frame so a second, narrower pass can wrap children before packing their parents. */
+export function packForest(members: readonly Branch[], roots: readonly Branch[], flatWidth: number, scale: number): number {
   if (members.length === 0) {
     return 0;
   }
@@ -138,16 +147,25 @@ export function packForest(members: readonly Branch[], roots: readonly Branch[],
   for (let i = members.length - 1; i >= 0; i -= 1) {
     const branch = members.at(i)!;
     const half = branch.width / 2;
-    const shape: Outline = branch.children.length === 0
-      ? { levels: new Map(), low: -half, high: half, rows: 1, shift: 0 }
-      : siblingsOf(branch.children, limit);
-    shape.levels.set(branch.rank, { low: -half - shape.shift, high: half - shape.shift });
+    const high = half + branch.trailing;
+    let shape: Outline;
+    if (branch.children.length === 0) {
+      shape = { levels: new Map(), low: -half, high, rows: 1, shift: 0 };
+    } else {
+      const limit = scale === 1 ? Infinity : Math.max(branch.width, branch.childSpan! * scale);
+      shape = siblingsOf(branch.children, limit);
+      if (scale === 1) {
+        branch.childSpan = shape.high - shape.low;
+      }
+    }
+
+    shape.levels.set(branch.rank, { low: -half - shape.shift, high: high - shape.shift });
     shape.low = Math.min(shape.low, -half);
-    shape.high = Math.max(shape.high, half);
+    shape.high = Math.max(shape.high, high);
     branch.outline = shape;
   }
 
-  const forest = siblingsOf(roots, limit);
+  const forest = siblingsOf(roots, scale === 1 ? Infinity : flatWidth * scale);
   for (const root of roots) {
     root.cross -= forest.low;
   }

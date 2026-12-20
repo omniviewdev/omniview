@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import * as examples from './GraphCanvas.examples';
@@ -11,6 +11,8 @@ const LARGE = [
   ['ThreeHundred', 300],
   ['Thousand', 1000],
 ] as const;
+
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 describe('the examples of the graph canvas', () => {
   it.each(LARGE)('%s draws nothing until its button is pressed, and then draws every node', (name, count) => {
@@ -115,7 +117,7 @@ describe('the examples of the graph canvas', () => {
       fireEvent.click(screen.getByRole('radio', { name: 'Down' }));
       fireEvent.change(scenario, { target: { value: 'release' } });
       expect(screen.getByRole('radio', { name: 'Down', checked: true })).toBeDefined();
-      fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
       fireEvent.click(screen.getByRole('radio', { name: 'List' }));
       expect(screen.getByRole('table').textContent).toContain('api-7d9f-x2kq');
       fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
@@ -125,6 +127,108 @@ describe('the examples of the graph canvas', () => {
       width.mockRestore();
       height.mockRestore();
     }
+  });
+
+  it('replaces one instance in its own place and reports its recovery on the selected account', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<examples.LiveChanges />);
+      const camera = () => container.querySelector<HTMLElement>('[data-ov-camera]');
+      const card = (id: string) => camera()?.querySelector<HTMLElement>(`[data-ov-form="card"][data-ov-id="${id}"]`);
+      const place = (id: string) => {
+        const { style } = card(id)!;
+        return [style.getPropertyValue('--_x'), style.getPropertyValue('--_y')];
+      };
+
+      expect(camera()).toBeNull();
+      press('Activate');
+      fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+      fireEvent.click(within(screen.getByRole('table')).getByText('Live account'));
+      fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+      const inspector = screen.getByRole('group', { name: 'Graph inspector' });
+      expect(inspector.textContent).toContain('3 of 3 ready');
+      const departing = 'api-7d9f-m8tz';
+      const survivor = 'api-7d9f-x2kq';
+      const replacement = 'api-7d9f-b001';
+      const slot = place(departing);
+      const neighbour = place(survivor);
+      expect(slot).not.toEqual(neighbour);
+      const pose = camera()!.style.transform;
+
+      press('Instance turns unready');
+      expect(card(departing)?.getAttribute('data-ov-activity')).toBe('error');
+      expect(inspector.textContent).toContain('2 of 3 ready');
+      press('Replace instance');
+      expect(card(departing)).toBeNull();
+      expect(place(replacement)).toEqual(slot);
+      expect(card(replacement)?.getAttribute('data-ov-activity')).toBe('progress');
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      expect(card(replacement)?.getAttribute('data-ov-activity')).toBe('healthy');
+      expect(place(survivor)).toEqual(neighbour);
+      expect(camera()!.style.transform).toBe(pose);
+      expect(card('live')?.getAttribute('data-ov-selected')).toBe('true');
+      expect(inspector.textContent).toContain('3 of 3 ready');
+
+      press('Reset');
+      expect(card(replacement)).toBeNull();
+      expect(place(departing)).toEqual(slot);
+      expect(card('live')?.hasAttribute('data-ov-selected')).toBe(false);
+      press('Replace instance');
+      expect(place(replacement)).toEqual(slot);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lists every blocked arrival, keeps Fit separate from Tidy and preserves the selection on Re-arrange', () => {
+    const { container } = render(<examples.LiveChanges />);
+    const waiting = () => screen.queryByRole('button', { name: /^\+2 waiting/ });
+    const ids = () => Array.from(container.querySelectorAll('[data-ov-camera] [data-ov-form="card"]'), (card) => card.getAttribute('data-ov-id')).sort();
+    press('Activate');
+    const initial = ids();
+    press('Scale up');
+    expect(ids()).toEqual([...initial, 'api-7d9f-b001'].sort());
+    expect(waiting()).not.toBeNull();
+    press('Fit');
+    expect(waiting()).not.toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    const table = screen.getByRole('table');
+    const all = [...initial, 'api-7d9f-b001', 'api-7d9f-b002', 'api-7d9f-b003'].sort();
+    expect(Array.from(table.querySelectorAll('tbody tr'), (row) => row.getAttribute('data-ov-id')).sort()).toEqual(all);
+    for (const name of ['api-7d9f-b002', 'api-7d9f-b003']) {
+      expect(within(table).getByText(name).closest('tr')?.textContent).toContain('Waiting for space');
+    }
+
+    fireEvent.click(within(table).getByText('api-7d9f-b003'));
+    const inspector = screen.getByRole('group', { name: 'Graph inspector' });
+    expect(inspector.textContent).toContain('api-7d9f-b003');
+    fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+    press('Tidy');
+    expect(waiting()).toBeNull();
+    expect(ids()).toEqual(all);
+    press('Re-arrange');
+    expect(ids()).toEqual(all);
+    expect(container.querySelector('[data-ov-form="card"][data-ov-selected]')?.getAttribute('data-ov-id')).toBe('api-7d9f-b003');
+    press('Reset');
+    expect(ids()).toEqual(initial);
+  });
+
+  it('reschedules across hosts without reusing an identity or losing the other account', () => {
+    render(<examples.LiveChanges />);
+    press('Activate');
+    press('Reschedule');
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    const table = screen.getByRole('table');
+    expect(within(table).queryByText('api-7d9f-x2kq')).toBeNull();
+    expect(within(table).getByText('api-7d9f-b001').closest('tr')?.textContent).toContain('host-c');
+    fireEvent.click(within(table).getByText('Live account'));
+    press('Remove instance');
+    expect(screen.getByRole('group', { name: 'Graph inspector' }).textContent).toContain('1 of 1 ready');
+    press('Reschedule');
+    expect(within(table).getByText('api-7d9f-b002').closest('tr')?.textContent).toContain('host-b');
+    expect(within(table).getByText('Standby account').closest('tr')?.textContent).toContain('1 of 1 ready');
   });
 
   it('the host engine draws rounded branches, a curve and straight lines from the same connections', () => {

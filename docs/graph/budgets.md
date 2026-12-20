@@ -2,14 +2,14 @@
 
 The budgets that the graph queries work holds each read to, with what today's code measures beside each target. A row that today's code cannot measure says so and names the reason; it holds no number that was not measured.
 
-The targets are p95 on graph-store's Large dataset (30 days, about 267,000 live nodes and 10.5 million versions), measured through the hub with a warm live key index. The baselines below are not that: they time the seam's reads against the in-memory reference of `graphhistorytest`, on a dataset of about 10,000 resources, so they show what the seam costs when nothing but the answer is done. A baseline far under its target does not show that the target is met. The store and the hub add to it, and the phases that add them measure that.
+The read targets are p95 on graph-store's Large dataset (30 days, about 267,000 live nodes and 10.5 million versions), measured through the hub with a warm live key index. The reference baselines below are not that: they time the seam's reads against the in-memory reference of `graphhistorytest`, on a dataset of about 10,000 resources, so they show what the seam costs when nothing but the answer is done. A baseline far under its target does not show that the target is met. The store and the hub add to it, and the phases that add them measure that. The [page and canvas measurements](#live-changes) time updates after delivery, not reads.
 
 ## Where the numbers come from
 
 | | |
 | --- | --- |
 | Status | Local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner class. |
-| Reference machine | The GitHub-hosted `ubuntu-24.04` runner of the nightly `action-performance` job in `.github/workflows/pr.yml`, with `GOMAXPROCS=2` and 5 samples (`scripts/ci/action-benchmarks.sh`). The baselines in this file are local approximations from a 2-CPU arm64 container, to be recorded again there. |
+| Reference machine | The GitHub-hosted `ubuntu-24.04` runner of the nightly `action-performance` job in `.github/workflows/pr.yml`, with `GOMAXPROCS=2` and 5 samples (`scripts/ci/action-benchmarks.sh`). The reference read baselines are local approximations from a 2-CPU arm64 container, to be recorded again there. |
 | Machine used for the baselines | A Docker container limited to 2 CPUs (`--cpus 2`, `GOMAXPROCS=2`) on an Apple M5 Max host, image `ci2-linux-arm64` (Go 1.27.4, linux/arm64, kernel 7.0.14-linuxkit). The host ran other work while the benchmarks ran: its load average was 19.0 when the first of the four runs that were compared began, and 4.0 when the last, which the tables below record, ended. |
 | Backend | The in-memory reference of `backend/pkg/graphhistory/graphhistorytest` (`NewReference`). Not graph-store. Store-backed baselines on the Large fixture come from graph-store's hand-run script and are not in this table. |
 | Commit | omniview `main` at `cc4ef4617`, with the working tree of the change that adds this file. Re-record after it merges. |
@@ -78,7 +78,7 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 | Agent tool overhead | Report the difference from the hub | 0.0068–0.1587 ms added at p95 on the small fixture; 0.5749–7.2413 ms for the three large answers. | `BenchmarkGraphTools`, paired hub and tool reads below. |
 | Agent follow, commit to delivery | 750 ms | 0.0238 median and 0.0528 p95, from the history's announcement of a commit to the reply of a follow that was waiting. | `BenchmarkAgentFollow` in `backend/pkg/graphtools/follow_bench_test.go`: a follow that waits for 30 s, a commit that is the first of its interval, the reference history of the tool examples. The hub's clock is stepped, so the figure holds the registry, the read after the wake, the mapping, `Redact`, `Fit`, `Quote` and the encoding, and not the 250 ms interval, the relay's transport or the client. Local approximation, 2-CPU container on Apple arm64, median of 5 runs of 1 s, `main` at `4ef4809a3` with this change. |
 | Agent follows, 16 parked | No wakeups between commits | 16.9 KB held by each parked follow (heap and goroutine stack, median of 5). No turn of the registry and no timer but the ends of the waits over 29 s of the hub's clock. | `BenchmarkParkedFollows` (two follows for each of eight sessions) and `TestParkedFollowsRunNothingBetweenCommits`. Same machine, run and commit as the row above. |
-| Graph page, applying a delta of 20 changes | 16 ms to re-render, 0 nodes moved | Not measured here | The benchmarks of this change are Go benchmarks. The page's vitest bench joins the existing nightly `render-bench` run when the delta is applied by the page. |
+| Graph page, applying 20 changes to 250 resources | 16 ms to re-render, 0 nodes moved | Mean 3.0724 ms, p99 4.836 ms, maximum 8.3 ms (489 samples; p95 not reported). No surviving node moved. No extra neighbourhood read. | Styled Graph page in Chromium, Rings, applying a delta through the host binding. `pnpm bench:render bench/render/graph-delta.bench.tsx`, load 13.35. Separate from the [Flow canvas and placement measurements](#live-changes). |
 
 One read that the table has no row for is timed as well: a page of 50 action runs of a resource that has 100 takes 0.088 (0.051) ms in `ActionRuns/page=50/seam`.
 
@@ -99,7 +99,7 @@ Local desktop, 2026-12-16: Apple M5 Max, macOS 27.0.1, Node 26.12.0, load averag
 | Dependency cycle | 1.235 | 0.080 | 1.360 | 0.076 |
 | Network path | 1.635 | 0.116 | 1.666 | 0.104 |
 
-The [renderer comparison](DECISIONS.md#graph-canvas-renderer-f0) is separate. The 20-change page budget requires measuring the page itself with the new placement engine.
+The [renderer comparison](DECISIONS.md#graph-canvas-renderer-f0) is separate. The 20-change page row measures Rings, not Flow.
 
 ### Flow and camera follow-up
 
@@ -115,6 +115,50 @@ On the same Mac, `af12eb6720` compared with `508c19aaf5` on 2026-12-16. The pair
 All six graphs in both directions matched the previous layout. The large release still lays out all members. These numbers do not measure a folded scene or certify the page budget.
 
 The [camera comparison](DECISIONS.md#graph-camera-during-input) uses the built Kit with the React profiling runtime in native WKWebView. Active movements and settlement are separate. `GraphCanvas.test.tsx` counts React commits, graph layout calls and transform writes, and checks the final hit target.
+
+### Live changes
+
+The Graph page row above includes the host page around the graph. The two Flow measurements below (`17fdbe5919`) do not. The one-minute load at the start of the Flow run was 7.26. Neither browser benchmark measures native WKWebView or cold application startup.
+
+**Flow canvas in Chromium.** `pnpm bench:render bench/render/graph-canvas.bench.tsx` draws 250 cards and 500 links. Updates include the React commit and browser layout, not a wait for paint. The browser report gives p99, not p95.
+
+| Work | Mean ms | p99 ms | Samples |
+| --- | ---: | ---: | ---: |
+| Fresh mount through first paint and teardown | 46.9 | 54.7 | 32 |
+| 10 removed, 10 added | 3.5 | 5.7 | 424 |
+| 20 activity changes only | 0.4 | 0.7 | 3,491 |
+| 50 activity changes only | 0.8 | 1.2 | 1,936 |
+
+**Placement and partial routing only.** `pnpm bench packages/kit/src/components/GraphCanvas/steady.bench.ts --run` times a 20-change batch on an already drawn graph. Each direction has 20 first updates in separate Node workers and 200 warm updates (20 sequences of ten batches). No survivor moved and no node waited in these sequences. Both sizes were under their proposed p95 budgets when warm and **over on the first update** in both directions.
+
+| Nodes drawn at start | Budget ms | Right first p95 ms | Right warm p95 ms | Down first p95 ms | Down warm p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 250 | 4 | 5.502 | 1.898 | 4.787 | 1.881 |
+| 1,000 | 12 | 14.147 | 7.495 | 14.201 | 7.352 |
+
+**First update, before and after the cold-loop commit.** The 20-change batch is the one above; each cell is the first update in a fresh Worker (the bench's own protocol: 60 workers a cell in a focused script that loads its module from a `data:` URL as the bench does, a `file:` URL made the same code about 25% slower). The base is the F5 work merged onto `main` (`88d7fb3be`). p95 / mean in ms.
+
+| Nodes drawn | Budget | Base (load 1.8 to 2.1, two runs) | Loops only (load 2.5 to 2.8) | Loops and rail refinement (load 15 to 22, interleaved with the base) | Final (`b09391317`) |
+| --- | ---: | --- | --- | --- | --- |
+| 250 right | 4 | 5.39 / 5.22, 5.61 / 5.28 | 5.66 / 5.25 | base 5.29, 5.46, 5.37 mean against 5.06, 5.10, 4.96 | not measured quiet |
+| 250 down | 4 | 5.05 / 4.75, 5.29 / 4.90 | 5.10 / 4.83 | | not measured quiet |
+| 1,000 right | 12 | 14.10 / 13.48, 14.57 / 13.80 | 13.70 / 12.42 | base 13.85, 13.70, 14.32 mean against 11.38, 11.02, 12.31 (p95 15.07, 15.03, 15.79 against 12.18, 11.49, 14.42) | not measured quiet |
+| 1,000 down | 12 | 14.99 / 13.71, 14.85 / 13.82 | 14.02 / 12.61 | | not measured quiet |
+
+The final commit adds the layout, placer and fan loops to the loops measured in the two columns before it. The load average stayed between 35 and 60 from 10:01 on, while other agents ran their suites, so it has no quiet figure and **neither budget is shown met at the first update**. Interleaved with the base at load 37 to 51 it was faster in 16 of 20 pairs; those absolute times are 2 to 5 times the quiet ones and prove nothing against a budget. `steady.bench.ts` itself ran once on the final commit at load 41 to 51 and printed first p95 15.4 and 9.4 ms at 250 nodes, 26.1 and 34.5 at 1,000, warm 10.5, 8.3, 38.1 and 16.4: it is not usable either. The warm figures above were not measured again. Zero survivors moved in every sequence, and 582 layouts of the benchmark and of fuzzed delta sequences (every example graph, both directions, Tidy included) hash the same before and after.
+
+Where a first update at 250 nodes goes (ms, quiet load): 5.0 in all. A 60-node graph with the same 40 changed connections takes 2.5, which is the cold cost of the code itself, so the share that grows with the graph is about 2.5 at 250 nodes and 12 at 1,000 (12 µs for each card and its two connections). At 250 nodes: placement 1.4, ports 0.6, rails 0.3, the routing loop 2.3 (200 routes made again: 20 new curves, 11 obstructed, 35 with a moved port, 134 elbows of which 20 are new), bounds 0.2. At 1,000 nodes 429 elbows are made again for the same 20 new connections: a card's ports are spread evenly on its face, so one connection added to a hub moves all of them, and the rails of a gap are coloured again when any joins it. Letting every unchanged rail keep its track would have given 4.6 and 10.3 (an experiment, not shipped). Pinning those tracks for real was written and dropped: it makes a partial route differ from a full one, which `route.partial.test.ts` (`expectMatchesFull`) holds to be equal. The first update at 250 nodes needs ports and rails that keep their place between updates, which is a change of the router and not of its loops.
+
+**Space for new siblings.** The same command compares each example after folding, with one spare place per eligible leaf family against none. The cost is the increase in drawing area (width × height, including frames and routes), not a change in node count.
+
+| Example | Drawn | Right | Down |
+| --- | ---: | ---: | ---: |
+| Release | 17 | +43.24% | +85.71% |
+| Cluster, 60 nodes | 54 | +43.90% | +32.00% |
+| Cluster, 250 nodes | 225 | +14.50% | +37.15% |
+| Release, 4,096 members | 235 | +4.11% | +5.06% |
+| Dependency cycle | 14 | +39.02% | +2.59% |
+| Network path | 12 | +27.04% | +38.64% |
 
 ## Agent graph tool overhead
 
@@ -338,10 +382,10 @@ A watch that names a connection is told of a change of its live keys as a reset 
 (`TestWatchLinksAgreementAndThrottle`), so a watch is told of them at most once a second, and a page reads again at most once a second for them. The commits of the connections a watch names, which a page that names a far connection is told of as it is of its own, share the watch's 250 ms
 interval: a watch is nudged at most four times a second for all its causes together, however many connections it names.
 
-What reads again is what the page keeps current, not only its links: each part of the page reads once a signal has come since its last read began (`startable` in `ui-next/graph/core/model.ts`). On the Graph page that is the neighbourhood, and while they are shown the changes and the coverage of the
+These re-read costs are for signals that invalidate a read, not for applying a delivered delta on the Graph page. What reads again is what the page keeps current, not only its links: each part of the page reads once a signal has come since its last read began (`startable` in `ui-next/graph/core/model.ts`). On the Graph page that is the neighbourhood, and while they are shown the changes and the coverage of the
 axis, the versions and the details of the selected resource, and the finder's list. The neighbourhood is the hub's join of the links over the history, and where the connection records nothing it is the walk of the connection as it is now (the row "Live fallback" above: 55 ms for 10,000 resources).
 A page names its own connection and the connections that the links of its graph reach (32 together at most, `GRAPH_WATCH_MAX_TARGETS`), so **a connection whose keys keep changing costs every visible page whose graph reaches it about one such re-read a second, for as long as it changes**
-(and up to four a second when the connection records and commits that often, as its own commits always cost). The Relationships section of a detail page reads the neighbourhood and nothing else, at the same rates.
+(and up to four a second when the connection's own commits invalidate the read that often). The Relationships section of a detail page reads the neighbourhood and nothing else, at the same rates.
 
 What bounds it: a lane has one read in flight, and signals that come while it runs are one more read after it, never a pile; a page that is hidden reads nothing and reads once when it is shown; and the reads are calls of the person's window, which holds at most 8 of the 16 shared
 slots at once (`access.CallLimit`). Not measured as a whole: no benchmark drives a page against a churning index. What one re-read costs is the rows above, and the rate is the floor's.

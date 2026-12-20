@@ -251,7 +251,7 @@ describe('GraphCanvas', () => {
     const props = { ...ready(), ...small(), onViewChange: vi.fn(), onDirectionChange: vi.fn(), layout: 'flow' as const, viewToggle: 'external' as const };
     const { container, rerender } = render(<GraphCanvas {...props} view="graph" />);
     expect(screen.queryByRole('radio', { name: 'List' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Fit and tidy' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: 'Down' }));
     expect(props.onDirectionChange).toHaveBeenCalledExactlyOnceWith('down');
 
@@ -1298,7 +1298,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     expect(scaleOf(container)).toBeCloseTo(first, 5);
   });
 
-  it('keeps the last stage in frame when a flow grows wider without adding nodes, until the user zooms', () => {
+  it('keeps the flow camera through live label changes, with or without a wheel preview', () => {
     fakeViewportTime();
     const ids = ['A', 'B', 'C', 'D', 'E', 'F'];
     const edges = ids.slice(1).map((id, i): CanvasEdge => ({ id, from: ids.at(i)!, to: id, role: 'flow', state: 'present' }));
@@ -1309,36 +1309,36 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     };
 
     const { container, rerender } = render(show('Queued'));
-    const initial = scaleOf(container);
+    const initial = cameraOf(container);
+    const tail = screenOf(container, 'F');
     rerender(show('Passed · 0:01'));
-    expect(screenOf(container, 'F').clientX).toBeLessThan(BOX.width);
-    expect(scaleOf(container)).toBeLessThan(initial);
-    const zoomed = scaleOf(container) * 2 ** 0.2;
-    fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
+    expect(cameraOf(container)).toEqual(initial);
+    expect(screenOf(container, 'F')).toEqual(tail);
+    const anchor = { clientX: 400, clientY: 250 };
+    fireEvent.wheel(canvasOf(container), { ...anchor, deltaY: -100 });
     advanceFrame();
-    const preview = scaleOf(container);
-    expect(preview).toBeCloseTo(zoomed, 5);
+    const preview = cameraOf(container);
+    expect(preview).toEqual(nearPose(zoomedAbout(initial, 2 ** 0.2, anchor)));
     rerender(show('Queued'));
-    expect(scaleOf(container)).toBe(preview);
+    expect(cameraOf(container)).toEqual(preview);
   });
 
-  it('reports a Fit interrupted by List once and still auto-fits when the flow grows wider', () => {
+  it('reports a flow Fit interrupted by List once and keeps that pose through a live change', () => {
     fakeViewportTime();
-    const props = { ...ready(), ...small('flow'), layout: 'flow' as const, animate: true, onViewportChange: vi.fn() };
-    const wider = props.nodes.map((node) => ({ ...node, form: 'dot' as const, sublabel: 'Checking the incoming delivery' }));
-    const { container, rerender } = render(<GraphCanvas {...props} nodes={wider} />);
-    const wideFit = cameraOf(container);
-    rerender(<GraphCanvas {...props} />);
+    const smallFlow = small('flow');
+    const nodes = smallFlow.nodes.map((node) => ({ ...node, form: 'dot' as const }));
+    const props = { ...ready(), nodes, edges: smallFlow.edges, layout: 'flow' as const, animate: true, onViewportChange: vi.fn() };
+    const wider = nodes.map((node) => ({ ...node, sublabel: 'Checking the incoming delivery' }));
+    const { container, rerender } = render(<GraphCanvas {...props} />);
     const fitted = cameraOf(container);
-    expect(fitted).not.toEqual(wideFit);
 
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
     advanceTime(250);
     const zoomed = cameraOf(container);
-    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(zoomed);
+    expect(props.onViewportChange).toHaveBeenCalledExactlyOnceWith(nearPose(zoomed));
     props.onViewportChange.mockClear();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
     advanceFrame();
     advanceFrame();
     const midway = cameraOf(container);
@@ -1353,7 +1353,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     expect(cameraOf(container)).toEqual(midway);
     rerender(<GraphCanvas {...props} nodes={wider} />);
     advanceTime(250);
-    expect(cameraOf(container)).toEqual(wideFit);
+    expect(cameraOf(container)).toEqual(midway);
     expect(props.onViewportChange).toHaveBeenCalledTimes(1);
   });
 
@@ -1417,7 +1417,7 @@ describe('GraphCanvas: activity', () => {
     expect(screen.getByRole('button', { name: 'Open settings' })).toBeDefined();
   });
 
-  it('replaces a short second line without losing its new text on repaint, and reflows when it grows', () => {
+  it('repaints a second line without moving its neighbour, even when the line grows', () => {
     const input = { ...props(), layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
     const show = (sublabel: string, kinds = input.kinds) => <GraphCanvas {...input} kinds={kinds} nodes={[{ ...app, form: 'dot', sublabel }, cfg]} />;
     const { container, rerender } = render(show(''));
@@ -1435,31 +1435,35 @@ describe('GraphCanvas: activity', () => {
     rerender(show('Waiting', { ...input.kinds }));
     expect(drawing.contains(screen.getByText('Waiting'))).toBe(true);
     rerender(show('Transferring a larger package'));
-    expect(screenOf(container, 'cfg').clientX).toBeGreaterThan(before.clientX);
+    expect(drawing.contains(screen.getByText('Transferring a larger package'))).toBe(true);
+    expect(screenOf(container, 'cfg')).toEqual(before);
     rerender(show(''));
     expect(screen.queryByText('Transferring a larger package')).toBeNull();
     expect(screenOf(container, 'cfg')).toEqual(singleLine);
   });
 
-  it('lays out a wider second line again and picks the node where it moved', () => {
+  it('makes room for a wider second line on Re-arrange and picks the node where it moved', () => {
     const dot: CanvasNode = { ...app, form: 'dot' };
     const input = { ...props(), nodes: [dot, cfg], layout: 'flow' as const, viewport: { x: 0, y: 0, k: 1 } };
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const before = screenOf(container, 'cfg');
-    const initialGap = before.clientX + flowBox(cfg).x0 - (screenOf(container, 'app').clientX + flowBox(dot).x1);
     const wider: CanvasNode = { ...dot, sublabel: 'Checking the incoming delivery' };
     rerender(<GraphCanvas {...input} nodes={[wider, cfg]} />);
     expect(sceneOf(container).contains(screen.getByText(wider.sublabel!))).toBe(true);
+    expect(screenOf(container, 'cfg')).toEqual(before);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-arrange' }));
     const after = screenOf(container, 'cfg');
     expect(after.clientX).toBeGreaterThan(before.clientX);
     const gap = after.clientX + flowBox(cfg).x0 - (screenOf(container, 'app').clientX + flowBox(wider).x1);
     expect(gap).toBeGreaterThan(0);
-    expect(gap).toBeCloseTo(initialGap, 8);
     press(canvasOf(container), after);
     expect(input.onSelect).toHaveBeenCalledExactlyOnceWith('cfg');
 
     rerender(<GraphCanvas {...input} />);
     expect(screen.queryByText(wider.sublabel!)).toBeNull();
+    expect(screenOf(container, 'cfg')).toEqual(after);
+    fireEvent.click(screen.getByRole('button', { name: 'Re-arrange' }));
     expect(screenOf(container, 'cfg')).toEqual(before);
   });
 

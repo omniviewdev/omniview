@@ -84,7 +84,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
   const ranks = lanes.size === 0 ? undefined : layout?.flow?.rank;
   const boundaries = boundaryNames(input.boundaries ?? []);
   const order: RowPosition[] = [];
-  const place = (node: CanvasNode, reduction: string | undefined) => {
+  const place = (node: CanvasNode, reduction: string | undefined, waiting: boolean) => {
     // Keep requested tiers even on a conflict. Otherwise read the rank of the card representing this original.
     const tier = node.tier ?? ranks?.get(shaped?.holder.get(node.id) ?? node.id);
     order.push({
@@ -93,6 +93,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
       group: node.groupId === undefined ? undefined : frameName(node.groupId),
       context: contextOf(model, node, tier === undefined ? undefined : lanes.get(tier), boundaries.get(node.id)),
       reduction,
+      waiting,
     });
   };
 
@@ -100,7 +101,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
   if (shaped === undefined) {
     // Raw input limits bypass shape as well as layout. Keep the original model's stable order.
     for (const node of model.nodes) {
-      place(node, undefined);
+      place(node, undefined, false);
     }
 
     return buildRows(model, layout, input.kinds, input.slots, { order, bundleSizes });
@@ -126,27 +127,27 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
     });
   };
 
-  const placeFamily = (id: string, reduction?: string) => {
+  const placeFamily = (id: string, waiting: boolean, reduction?: string) => {
     const owner = model.byId.get(id)!;
-    place(owner, reduction);
+    place(owner, reduction, waiting);
     const docked = shaped.docked.get(id);
     if (docked !== undefined) {
       const note = `Docked to ${owner.label}${reduction === undefined ? '' : ` · ${reduction}`}`;
       for (const child of docked) {
-        place(model.byId.get(child)!, note);
+        place(model.byId.get(child)!, note, waiting);
       }
     }
   };
 
-  for (const placed of layout?.nodes ?? shaped.nodes) {
-    if (model.byId.has(placed.id)) {
-      placeFamily(placed.id);
-      continue;
+  const placeCard = (card: string, waiting: boolean) => {
+    if (model.byId.has(card)) {
+      placeFamily(card, waiting);
+      return;
     }
 
-    const members = shaped.members.get(placed.id)!;
+    const members = shaped.members.get(card)!;
     const heads = families(members);
-    const group = shaped.groupForSummary.get(placed.id);
+    const group = shaped.groupForSummary.get(card);
     const note = group === undefined
       ? `Stack of ${String(heads.length)}`
       : `Collapsed group: ${frameName(group)!} (${String(members.length)} ${members.length === 1 ? 'member' : 'members'})`;
@@ -159,12 +160,26 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
         familyNote = stack === undefined ? note : `Stack of ${String(stack.size)} · ${note}`;
       }
 
-      placeFamily(id, familyNote);
+      placeFamily(id, waiting, familyNote);
+    }
+  };
+
+  // A list-only graph has no layout and no waiting cards.
+  for (const { id } of layout?.nodes ?? shaped.nodes) {
+    placeCard(id, false);
+  }
+
+  // Only occupied cards are in the live layout. Append the others in stable card order before budget overflow.
+  if (layout !== undefined && layout.nodes.length < shaped.nodes.length) {
+    for (const { id } of shaped.nodes) {
+      if (!layout.byId.has(id)) {
+        placeCard(id, true);
+      }
     }
   }
 
   for (const id of families(shaped.overflow)) {
-    placeFamily(id, 'Not drawn: graph limit');
+    placeFamily(id, false, 'Not drawn: graph limit');
   }
 
   for (const ids of shaped.bundles.values()) {

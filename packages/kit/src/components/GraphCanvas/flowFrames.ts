@@ -1,17 +1,17 @@
-import { packForest, type Branch, type Span } from './contours';
-import type { GraphSceneGroup } from './engine';
+import { NODE_GAP, packForest, type Branch, type Span } from './contours';
+import type { GraphRect, GraphSceneGroup } from './engine';
 import type { FlowRanks } from './flowRank';
 import { flowBox, flowDockBoxes, lengthOf, truncateMiddle } from './geometry';
 import type { FlowOptions } from './layout';
 import type { GraphModel } from './model';
 import { orderedGroups } from './shape';
-import type { GraphGroup } from './types';
+import type { CanvasNode, GraphGroup } from './types';
 
-const RANK_GAP = 72;
-const ROW_GAP = 20;
-const FRAME_GAP = 16;
-const FRAME_PAD = 14;
-const LABEL_ROW = 22;
+export const RANK_GAP = 72;
+export const ROW_GAP = 20;
+export const FRAME_GAP = 16;
+export const FRAME_PAD = 14;
+export const LABEL_ROW = 22;
 const LABEL_BASELINE = 18;
 const CHAR = 7;
 
@@ -24,6 +24,7 @@ type Frame = Span & {
   children: Frame[];
   readonly members: Branch[];
   readonly roots: Branch[];
+  tails?: Map<number, Branch>;
   shared: boolean;
   ownWidth: number;
   ownOffset: number;
@@ -110,6 +111,25 @@ function makeFrame(group: GraphGroup | undefined): Frame {
   };
 }
 
+/** The dock row and the count pill beside it hang past the body vertically. Neighbours stand ROW_GAP apart, so give
+ * each side half of that gap and pad the rest. This is how much taller than its body a card with `leaves` docked is
+ * reserved. The body box itself stays what routing and drawing use. */
+export function dockPad(box: GraphRect, leaves: number): number {
+  const reach = leaves === 0 ? 0 : flowDockBoxes(box, leaves).at(0)!.y1 - box.y1;
+  return 2 * Math.max(0, reach - ROW_GAP / 2);
+}
+
+/** `box` taller by `pad`, half of it above and half below. */
+export function padded(box: GraphRect, pad: number): GraphRect {
+  return pad === 0 ? box : { x0: box.x0, y0: box.y0 - pad / 2, x1: box.x1, y1: box.y1 + pad / 2 };
+}
+
+/** What a card reserves in a drawing that is placed without a full layout, as the full layout reserves it in `populate`. */
+export function reservedBox(node: CanvasNode, leaves: number): GraphRect {
+  const box = flowBox(node);
+  return padded(box, dockPad(box, leaves));
+}
+
 /** Cut only at frame boundaries, retaining the ranker's subtree order on both sides of each cut. */
 function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphModel, ranks: FlowRanks, down: boolean, docked: FlowOptions['docked']): Map<string, Member> {
   const members = new Map<string, Member>();
@@ -121,14 +141,10 @@ function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphM
     const rank = ranks.rank.get(id)!;
     // Use the same fractional footprint as the ports so a label change cannot add padding to the rank gap.
     const box = flowBox(node);
-    const leaves = docked?.get(id)?.length ?? 0;
-    // The dock row and the count pill beside it hang past the body vertically. Neighbours stand ROW_GAP apart, so give
-    // each side half of that gap and pad the rest. The body box itself stays what routing and drawing use.
-    const reach = leaves === 0 ? 0 : flowDockBoxes(box, leaves).at(0)!.y1 - box.y1;
-    const pad = 2 * Math.max(0, reach - ROW_GAP / 2);
+    const pad = dockPad(box, docked?.get(id)?.length ?? 0);
     const width = box.x1 - box.x0;
     const height = box.y1 - box.y0 + pad;
-    const member: Member = { node, frame, rank, width: down ? width : height, length: down ? height : width, children: [], cross: 0, row: 0, main: 0 };
+    const member: Member = { node, frame, rank, width: down ? width : height, length: down ? height : width, trailing: 0, children: [], cross: 0, row: 0, main: 0 };
     members.set(id, member);
     frame.members.push(member);
     frame.first = Math.min(frame.first, rank);
@@ -146,6 +162,36 @@ function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphM
   }
 
   return members;
+}
+
+/** Walk each parent's children backwards, so the first leaf in each frame and rank is its tail.
+ * Enlarge only that leaf's outline, not its body or the span of actual child centres. Use the
+ * global forest: a branch that continues across a frame cut is not a leaf. */
+function reserveLeaves(members: ReadonlyMap<string, Member>, ranks: FlowRanks, count: 1 | 2): void {
+  for (const [parent, children] of ranks.children) {
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      const id = children.at(i)!;
+      if (ranks.children.has(id)) {
+        continue;
+      }
+
+      const member = members.get(id)!;
+      const { node, frame, rank } = member;
+      if (node.form === 'stack' || node.form === 'summary') {
+        continue;
+      }
+
+      const tails = frame.tails ??= new Map<number, Branch>();
+      let tail = tails.get(rank);
+      if (tail === undefined || ranks.parent.get(tail.node.id) !== parent) {
+        tail = member;
+        tails.set(rank, tail);
+      }
+
+      tail.trailing = Math.max(tail.trailing, count * (member.width + NODE_GAP));
+      tail.length = Math.max(tail.length, member.length);
+    }
+  }
 }
 
 /** Work inside out. Only neighbouring frames opening or closing on the same rank need cumulative padding. */
@@ -195,17 +241,21 @@ function packedByDefault(frames: readonly Frame[], members: ReadonlyMap<string, 
   return ranks.spineEdges.length === 0 || crossing * 10 < ranks.spineEdges.length;
 }
 
-/** Place siblings in id order, immediately past every earlier frame sharing any rank.
+/** Place siblings in order, past every earlier frame sharing any rank. Anchored packing
+ * preserves the supplied offsets unless an overlap forces a shift to the far side.
  * Two overlapping intervals always include the later start, so only start ranks need storage. */
-function packSiblings(frames: readonly Frame[]): number {
+export function packSiblings(frames: readonly Span[], anchored = false): number {
   if (frames.length === 0) {
     return 0;
   }
 
   if (frames.length === 1) {
     const only = frames.at(0)!;
-    only.offset = 0;
-    return only.width;
+    if (!anchored) {
+      only.offset = 0;
+    }
+
+    return only.offset + only.width;
   }
 
   const starts = frames.map((frame) => frame.first).sort((a, b) => a - b);
@@ -213,7 +263,7 @@ function packSiblings(frames: readonly Frame[]): number {
   // covering the entire range. A partial query inherits only the latter.
   const peak = new Float64Array(4 * starts.length);
   const cover = new Float64Array(peak.length);
-  function extent(frame: Frame, edge?: number, index = 1, lo = 0, hi = starts.length - 1): number {
+  function extent(frame: Span, edge?: number, index = 1, lo = 0, hi = starts.length - 1): number {
     const full = frame.first <= starts.at(lo)! && starts.at(hi)! <= frame.last;
     if (edge !== undefined) {
       peak[index] = Math.max(peak.at(index)!, edge);
@@ -240,7 +290,8 @@ function packSiblings(frames: readonly Frame[]): number {
   }
 
   for (const frame of frames) {
-    frame.offset = extent(frame);
+    const firstFree = extent(frame);
+    frame.offset = anchored ? Math.max(frame.offset, firstFree) : firstFree;
     extent(frame, frame.offset + frame.width + FRAME_GAP);
   }
 
@@ -252,7 +303,7 @@ function measure(frames: readonly Frame[], down: boolean, scale: number): Island
   const bands = new Map<number, LocalBand>();
   for (let i = frames.length - 1; i >= 0; i -= 1) {
     const frame = frames.at(i)!;
-    const own = packForest(frame.members, frame.roots, scale === 1 ? Infinity : frame.ownWidth * scale);
+    const own = packForest(frame.members, frame.roots, frame.ownWidth, scale);
     frame.ownWidth = own;
     const inner = packSiblings(frame.children);
     const width = frame.shared ? inner + FRAME_GAP + own : Math.max(inner, own);
@@ -315,16 +366,12 @@ function heading(label: string, room: number): string {
   return characters.length <= room ? label : `${characters.slice(0, room - 1).join('')}…`;
 }
 
-function drawFrame(frame: Frame, start: number, end: number, down: boolean): GraphSceneGroup {
-  const group = frame.group!;
-  const low = frame.offset;
-  const high = low + frame.width;
-  const box = down ? { x0: low, y0: start, x1: high, y1: end } : { x0: start, y0: low, x1: end, y1: high };
+export function sceneGroup(group: GraphGroup, depth: number, box: GraphRect): GraphSceneGroup {
   const room = Math.max(4, Math.floor((box.x1 - box.x0 - 2 * FRAME_PAD) / CHAR));
   const { label, sublabel } = group;
   const whole = sublabel !== undefined && sublabel !== '' && lengthOf(label) + 2 + lengthOf(sublabel) <= room;
   return {
-    id: group.id, depth: frame.depth, hue: group.hue, box, label: heading(label, room), sublabel: whole ? sublabel : undefined,
+    id: group.id, depth, hue: group.hue, box, label: heading(label, room), sublabel: whole ? sublabel : undefined,
     labelAt: { x: box.x0 + FRAME_PAD, y: box.y0 + LABEL_BASELINE },
   };
 }
@@ -378,7 +425,10 @@ function place(islands: readonly Island[], members: ReadonlyMap<string, Member>,
       if (frame.group !== undefined) {
         const start = main + island.bands.get(frame.first)!.start - frame.opening;
         const end = main + island.bands.get(frame.last)!.end + frame.closing;
-        groups.push(drawFrame(frame, start, end, down));
+        const low = frame.offset;
+        const high = low + frame.width;
+        const box = down ? { x0: low, y0: start, x1: high, y1: end } : { x0: start, y0: low, x1: end, y1: high };
+        groups.push(sceneGroup(frame.group, frame.depth, box));
       }
 
       const path = frame.group === undefined || frame.members.length === 0 ? undefined : pathOf(frame);
@@ -438,6 +488,11 @@ export function layoutFrames(model: GraphModel, ranks: FlowRanks, options: FlowO
   }
 
   const members = populate(root, frames, model, ranks, down, options.docked);
+  const slots = options.spareSlots ?? 1;
+  if (slots !== 0) {
+    reserveLeaves(members, ranks, slots);
+  }
+
   for (let i = all.length - 1; i > 0; i -= 1) {
     measureSpan(all.at(i)!, down);
   }

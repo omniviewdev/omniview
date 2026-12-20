@@ -66,6 +66,29 @@ describe.each(['right', 'down'] as const)('partial flow routing, direction %s', 
     expect(routeOf(before, 'moving')).toBe(oldMoving);
   });
 
+  it('keeps the routes of a gap whose rails stay where they were when another connection joins it', () => {
+    const input = fixture(direction);
+    const before = routeFlow(input);
+    // Nothing overlaps the new connection's interval across the gap, so it shares the one track of the others.
+    const far = [placed('d0', 0, 640, direction), placed('d1', 1, 700, direction)];
+    const next = {
+      ...input,
+      edges: [...input.edges, edge('far', 'd0', 'd1')],
+      byId: new Map([...input.byId, ...far.map((site) => [site.id, site] as const)]),
+      flow: {
+        ...input.flow,
+        rank: new Map([...input.flow.rank, ['d0', 0], ['d1', 1]]),
+        parent: new Map([...input.flow.parent, ['d1', 'd0']]),
+      },
+    };
+    const after = routeFlow(next, before, new Set(['d0', 'd1']));
+    expectMatchesFull(after, next);
+    expect(after.routes.has('far')).toBe(true);
+    for (const id of ['moving', 'rail-peer', 'untouched']) {
+      expect(routeOf(after, id), id).toBe(routeOf(before, id));
+    }
+  });
+
   it('updates a curve whose stationary port group changes order', () => {
     const input = fixture(direction);
     const { flow } = input;

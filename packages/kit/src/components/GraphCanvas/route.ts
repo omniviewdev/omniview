@@ -117,7 +117,8 @@ export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed
   const probes = new Map<string, Probes>();
   const slots = new Map<string, number>();
   let obstacles: RouteIndex | undefined;
-  for (const edge of drawing.edges) {
+  for (let i = 0; i < drawing.edges.length; i += 1) {
+    const edge = drawing.edges.at(i)!;
     const { id, from, to } = edge;
     const self = from === to;
     let slot = 0;

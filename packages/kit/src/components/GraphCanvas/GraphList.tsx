@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataColor } from '../../theme/dataColor';
 import { Button } from '../Button';
@@ -158,6 +158,7 @@ function connectionCount(rows: readonly GraphRow[]): number {
  */
 export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReason, focusedId, focusedEdgeId, revealId, revealEdgeId, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
   const words = wordsFor(nouns);
+  const listId = useId();
   const connections = useMemo(() => connectionCount(rows), [rows]);
   const grouped = useMemo(() => rows.some((row) => row.group !== undefined), [rows]);
   const paged = pagedReason !== undefined;
@@ -295,6 +296,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
               const split = page !== undefined && row.connections.length > PAGE_CONNECTIONS;
               const offset = page?.offset ?? 0;
               const links = split ? row.connections.slice(offset, offset + PAGE_CONNECTIONS) : row.connections;
+              const waitingId = row.waiting === true ? `${listId}-waiting-${String(index)}` : undefined;
               const kind = kindOf(kinds, node.kind);
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
               const canExpand = row.hidden !== 0 && onExpand !== undefined;
@@ -303,13 +305,14 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
               const here = tracked && targetEdgeId === undefined && node.id === targetId;
               const nameTarget = here && (targetAction === undefined || (targetAction === 'open' ? !canOpen : !canExpand));
               return (
-                <tr key={node.id} data-ov-id={node.id} data-ov-centre={row.centre ? 'true' : undefined}>
+                <tr key={node.id} data-ov-id={node.id} data-ov-centre={row.centre ? 'true' : undefined} data-ov-waiting={waitingId === undefined ? undefined : 'true'}>
                   <th scope="row" className={styles.name} data-ov-reduced={row.reduction === undefined ? undefined : 'true'}>
                     <button
                       type="button"
                       className={styles.select}
                       data-ov-target={nameTarget ? 'true' : undefined}
                       aria-pressed={node.id === selectedId}
+                      aria-describedby={waitingId}
                       onClick={() => {
                         onSelect(node.id);
                       }}
@@ -318,6 +321,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                       <span>{node.label}</span>
                     </button>
                     {row.centre ? <span className={styles.note}>{words.centre}</span> : null}
+                    {waitingId === undefined ? null : <span id={waitingId} className={styles.note}>{words.listWaiting}</span>}
                     {row.reduction === undefined ? null : <span className={styles.detail}>{row.reduction}</span>}
                     {row.context === undefined ? null : <span className={styles.detail}>{row.context}</span>}
                   </th>

@@ -6,6 +6,8 @@ import { buildHitIndex } from './hit';
 import { layoutGraph, type GraphLayout, type PlacedNode } from './layout';
 import { buildModel } from './model';
 import { neighboursOf, nodeInDirection, stepThrough } from './navigation';
+import { shapeGraph } from './shape';
+import type { CanvasNode } from './types';
 import { MAX_SCALE, fitViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
 
 const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node.step === 0)?.id ?? '';
@@ -95,6 +97,109 @@ describe('layout', () => {
     expect(after.nodes).toEqual(before.nodes);
     expect(after.content).toEqual(before.content);
     expect(after.groupPaths).toEqual(before.groupPaths);
+  });
+
+  describe.each(['right', 'down'] as const)('steady flow to the %s', (direction) => {
+    const options = { direction, groups: [], aspect: direction === 'right' ? 0.05 : 20 };
+    const main = direction === 'right' ? 'x' : 'y';
+    const start = direction === 'right' ? 'x0' : 'y0';
+    const end = direction === 'right' ? 'x1' : 'y1';
+    const item = (id: string, fields: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind: 'item', label: id, step: 1, state: 'present', ...fields });
+
+    it('turns a new spine line beyond the last occupied band without moving either end', () => {
+      const nodes = ['a', 'middle', 'z'].map((id) => item(id));
+      const before = layoutGraph(buildModel(nodes, [], undefined, false), 'flow', 0, undefined, options);
+      const model = buildModel(nodes, [edge('a', 'z')], undefined, false);
+      const after = layoutGraph(model, 'flow', 0, before, options);
+      for (const { id, x, y } of before.nodes) {
+        expect(after.byId.get(id)).toMatchObject({ x, y });
+      }
+
+      expect(after.flow!.bands).toHaveLength(1);
+      const { route } = first(after.edges);
+      expect(route.path.kind).toBe('elbow');
+      const outside = Math.max(...route.path.points.map((point) => point[main]));
+      expect(outside).toBeGreaterThan(before.byId.get('middle')!.box[end]);
+      expect(after.bounds[end]).toBeGreaterThanOrEqual(outside);
+      expect(Number.isFinite(after.bounds[end])).toBe(true);
+      const removed = layoutGraph(buildModel(nodes, [], undefined, false), 'flow', 0, after, options);
+      expect(removed.content).toEqual(before.content);
+      expect(removed.edges).toEqual([]);
+    });
+
+    it('fits a burst of crossing rails inside the existing gap instead of translating a rank', () => {
+      const lanes = [{ tier: 0, label: 'First' }, { tier: 1, label: 'Second' }];
+      const flow = { ...options, lanes };
+      const names = Array.from({ length: 14 }, (_, i) => String(i).padStart(2, '0'));
+      const nodes = names.flatMap((id) => [item(`a${id}`, { tier: 0 }), item(`b${id}`, { tier: 1 })]);
+      // Align the two ranks in pairs first. Reversing an even run then forces every line
+      // across the same cut; disconnected roots can instead leave a straight connection.
+      const pairs = names.map((id) => edge(`a${id}`, `b${id}`));
+      const before = layoutGraph(buildModel(nodes, pairs, undefined, false), 'flow', 0, undefined, flow);
+      const cross = direction === 'right' ? 'y' : 'x';
+      const centres = before.nodes.map((node) => node[cross]);
+      const across = (Math.min(...centres) + Math.max(...centres)) / 2;
+      const edges = names.map((id, i) => edge(`a${id}`, `b${names.at(-1 - i)!}`));
+      const after = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 0, before, flow);
+      const tracks = new Set<number>();
+      for (const node of before.nodes) {
+        expect(after.byId.get(node.id)!.box).toEqual(node.box);
+      }
+
+      for (const { route, from, to } of after.edges) {
+        const rail = route.path.points.find((b, index, points) => {
+          const a = points[index - 1];
+          return a?.[main] === b[main] && Math.min(a[cross], b[cross]) < across && Math.max(a[cross], b[cross]) > across;
+        });
+        if (rail === undefined) {
+          throw new Error(`${from} to ${to} has no rail across the gap`);
+        }
+
+        expect(rail[main]).toBeGreaterThan(before.byId.get(from)!.box[end]);
+        expect(rail[main]).toBeLessThan(before.byId.get(to)!.box[start]);
+        tracks.add(rail[main]);
+      }
+
+      expect(tracks.size).toBe(edges.length);
+    });
+
+    it('keeps current names on reused lines and refreshes changed bundle counts', () => {
+      const nodes = [item('a'), item('b', { form: 'stack' }), item('c')];
+      const edges = [edge('a', 'b'), edge('b', 'c')];
+      const before = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 0, undefined, options);
+      const named = [item('a'), item('b', { form: 'stack', label: 'Current', sublabel: 'Second line' }), item('c')];
+      const model = buildModel(named, [{ ...edge('a', 'b'), label: 'New word' }, edge('b', 'c')], undefined, false);
+      const after = layoutGraph(model, 'flow', 0, before, { ...options, bundles: new Map([['b>c', ['b>c', 'parallel']]]) });
+      expect(first(after.edges).route).toBe(first(before.edges).route);
+      expect(first(after.edges).label).toBe('New word');
+      expect(after.byId.get('b')).toMatchObject({ label: 'Current', sublabel: 'Second line', box: before.byId.get('b')!.box });
+      expect(after.edges.at(-1)!.route.path.count).toBe(2);
+      expect(before.edges.at(-1)!.route.path.count).toBeUndefined();
+    });
+
+    it('keeps a nested frame anchored when its lines move to a summary and back', () => {
+      const nodes = [item('anchor', { groupId: 'outer' }), item('a', { groupId: 'inner' }), item('b', { groupId: 'inner' })];
+      const edges = [edge('anchor', 'a'), edge('anchor', 'b')];
+      const draw = (collapsed: boolean, previous?: GraphLayout) => {
+        const groups = [{ id: 'outer', label: 'Outer' }, { id: 'inner', label: 'Inner', parentId: 'outer', collapsed }];
+        const shaped = shapeGraph({ nodes, edges, groups });
+        return layoutGraph(buildModel(shaped.nodes, shaped.edges, undefined, false), 'flow', 0, previous, {
+          ...options, groups: shaped.groups, bundles: shaped.bundles, groupForSummary: shaped.groupForSummary,
+        });
+      };
+
+      const open = draw(false);
+      const { x0, y0 } = open.groups!.find((group) => group.id === 'inner')!.box;
+      const closed = draw(true, open);
+      const link = first(closed.edges);
+      expect(link.route.path.count).toBe(2);
+      expect(closed.byId.get(link.to)).toMatchObject({ groupId: 'outer', summaryOf: 'inner', box: { x0, y0 } });
+      expect(closed.byId.get('anchor')!.box).toEqual(open.byId.get('anchor')!.box);
+      const reopened = draw(false, closed);
+      expect(reopened.groups!.find((group) => group.id === 'inner')!.box).toMatchObject({ x0, y0 });
+      expect(reopened.byId.get('anchor')!.box).toEqual(open.byId.get('anchor')!.box);
+      expect(reopened.edges.map((line) => line.to)).toEqual(['a', 'b']);
+    });
   });
 
   it('puts the centre first in reading order and then each ring in turn', () => {

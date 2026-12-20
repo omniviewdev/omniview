@@ -7,7 +7,7 @@ import type { RoutingInput } from './route';
 const TRACK = 8;
 const CLEARANCE = 12;
 
-type Opening = { readonly next: number; readonly low: number; readonly high: number };
+type Opening = { readonly next: number | undefined; readonly low: number; readonly high: number };
 type Link = {
   readonly from: string;
   readonly to: string;
@@ -67,23 +67,27 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
   const openings = new Map<number, Opening>();
   const before = new Map<number, number>();
   const touched = new Set<number>();
+  function open(after: number, next: number | undefined, low: number, high: number) {
+    const old = previous?.openings.get(after);
+    if (old !== undefined && old.next === next && old.low === low && old.high === high) {
+      openings.set(after, old);
+    } else {
+      openings.set(after, { next, low, high });
+      touched.add(after);
+    }
+  }
+
   for (let i = 1; i < bands.length; i += 1) {
     const a = bands.at(i - 1)!;
     const b = bands.at(i)!;
-    const old = previous?.openings.get(a.rank);
-    if (old?.next === b.rank && old.low === a.end && old.high === b.start) {
-      openings.set(a.rank, old);
-    } else {
-      openings.set(a.rank, { next: b.rank, low: a.end, high: b.start });
-      touched.add(a.rank);
-    }
-
+    open(a.rank, b.rank, a.end, b.start);
     before.set(b.rank, a.rank);
   }
 
   const links = new Map<string, Link>();
   const dirty = new Set<string>();
-  for (const { id, from, to } of input.edges) {
+  for (let i = 0; i < input.edges.length; i += 1) {
+    const { id, from, to } = input.edges.at(i)!;
     const ends = ports.get(id);
     if (ends === undefined) {
       continue;
@@ -91,6 +95,12 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
 
     const fromRank = rank.get(from)!;
     const toRank = rank.get(to)!;
+    // A live spine link can join two survivors in the final band. Their trailing
+    // faces open onto free space until another band arrives, not onto a new rank.
+    if (ends.spine && fromRank === toRank && !openings.has(fromRank)) {
+      open(fromRank, undefined, bands.at(-1)!.end, Infinity);
+    }
+
     const fromGap = ends.spine && fromRank > toRank ? before.get(fromRank)! : fromRank;
     const toGap = ends.spine && toRank > fromRank ? before.get(toRank)! : toRank;
     const corridor = corridors.get(id);
@@ -113,11 +123,11 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
   }
 
   if (previous !== undefined) {
-    for (const [id, old] of previous.links) {
+    previous.links.forEach((old, id) => {
       if (!links.has(id)) {
         invalidate(touched, old);
       }
-    }
+    });
   }
 
   return { openings, links, dirty, touched };
@@ -184,10 +194,14 @@ function reserve(batch: Batch, opening: Opening, input: RoutingInput, id: string
 }
 
 function spread(spans: readonly Rail[], low: number, high: number): number {
-  const width = packSpans(spans, TRACK);
+  const required = packSpans(spans, TRACK);
+  // Live updates cannot move the bands. Keep the rails in the actual opening,
+  // but report their full width so an explicit layout can restore track spacing.
+  const width = Math.min(required, Math.max(0, high - low - 2 * CLEARANCE));
+  const scale = width === required ? 1 : width / required;
   const origin = high === Infinity ? low + CLEARANCE : low === -Infinity ? high - CLEARANCE - width : (low + high - width) / 2;
   for (const span of spans) {
-    const main = origin + span.offset;
+    const main = origin + span.offset * scale;
     span.output[span.part] = main;
     if (span.branches !== undefined) {
       for (const branch of span.branches) {
@@ -196,7 +210,7 @@ function spread(spans: readonly Rail[], low: number, high: number): number {
     }
   }
 
-  return width + 2 * CLEARANCE;
+  return required + 2 * CLEARANCE;
 }
 
 const windowStart = (rail: Rail): number => rail.low === -Infinity ? rail.high - 2 * CLEARANCE : rail.low;
@@ -235,6 +249,20 @@ function colour(spans: Rail[], { low, high }: Opening): number {
   return needed;
 }
 
+function sameTracks(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+
+  for (let i = 0; i < a.length; i += 1) {
+    if (a.at(i) !== b.at(i)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /** Recolour only touched gaps. A long edge may take a new turn in one gap
  * without invalidating the unrelated rails at its other end. */
 export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous?: Rails, changed?: ReadonlySet<string>): Rails {
@@ -243,19 +271,25 @@ export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, pr
   const { openings, links, dirty, touched } = index(input, ports, prior, changed);
   const byEdge = new Map<string, readonly number[]>();
   const batches = new Map<number, Batch>();
-  for (const [id, link] of links) {
+  // A link that is new or has other ports is dirty already. One that only shares a recoloured gap is
+  // dirty if its tracks come out different, and keeps its drawn route if they do not.
+  const recoloured: string[] = [];
+  links.forEach((link, id) => {
     if (!link.ends.spine) {
-      continue;
+      return;
     }
 
     const from = touched.has(link.fromGap);
     const to = link.corridor !== undefined && touched.has(link.toGap);
     if (!from && !to) {
       byEdge.set(id, prior!.byEdge.get(id)!);
-      continue;
+      return;
     }
 
-    dirty.add(id);
+    if (!dirty.has(id)) {
+      recoloured.push(id);
+    }
+
     const output = link.corridor === undefined || (from && to) ? [] : [...prior!.byEdge.get(id)!];
     byEdge.set(id, output);
     for (let part = 0; part < (to ? 2 : 1); part += 1) {
@@ -272,14 +306,23 @@ export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, pr
 
       reserve(batch, openings.get(rank)!, input, id, link, part, output);
     }
-  }
+  });
 
   const gaps = new Map<number, number>();
   for (const [rank, opening] of openings) {
     const batch = batches.get(rank);
     const width = batch === undefined ? (touched.has(rank) ? undefined : prior?.gaps.get(rank)) : colour(batch.spans, opening);
-    if (width !== undefined) {
+    if (width !== undefined && opening.next !== undefined) {
       gaps.set(rank, width);
+    }
+  }
+
+  for (const id of recoloured) {
+    const before = prior!.byEdge.get(id)!;
+    if (sameTracks(before, byEdge.get(id)!)) {
+      byEdge.set(id, before);
+    } else {
+      dirty.add(id);
     }
   }
 

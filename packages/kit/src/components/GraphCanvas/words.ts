@@ -16,6 +16,15 @@ export type Words = {
   readonly zoomIn: string;
   readonly zoomOut: string;
   readonly fit: string;
+  readonly fitFlow: string;
+  readonly tidy: string;
+  readonly rearrange: string;
+  /** The total in the status line, the count on a parent and the action that makes room. */
+  readonly waiting: (count: number) => string;
+  readonly waitingPill: (count: number) => string;
+  readonly showWaiting: (count: number, parentLabel?: string) => string;
+  /** The command on the edge of the view that brings a selection back into view. */
+  readonly offscreen: (label: string) => string;
   /** Said of the node the graph is about, after its name. */
   readonly centre: string;
   readonly selected: string;
@@ -37,6 +46,7 @@ export type Words = {
   readonly listKind: string;
   readonly listGroup: string;
   readonly listState: string;
+  readonly listWaiting: string;
   readonly listConnections: string;
   /** The list's connections cell for a node that has none. */
   readonly noConnections: string;
@@ -85,6 +95,9 @@ function sentence(label: string | undefined, direction: 'out' | 'in', other: str
   return direction === 'out' ? `${named.charAt(0).toUpperCase()}${named.slice(1)} ${other}` : `${other} ${named}`;
 }
 
+const waiting = (count: number): string => `${String(count)} waiting`;
+const waitingPill = (count: number): string => `+${waiting(count)}`;
+
 /** The words that do not depend on what the things are called. */
 export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'listSummary'> = {
   tools: 'Graph tools',
@@ -97,6 +110,13 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   fit: 'Fit and tidy',
+  fitFlow: 'Fit',
+  tidy: 'Tidy',
+  rearrange: 'Re-arrange',
+  waiting,
+  waitingPill,
+  showWaiting: (count, parentLabel) => `${waitingPill(count)}${parentLabel === undefined ? '' : ` for ${parentLabel}`}. Tidy to make room`,
+  offscreen: (label) => `Show selection: ${label}`,
   centre: 'centre',
   selected: 'Selected',
   ring: (step) => `${String(step)} ${plural(step, 'step', 'steps')}`,
@@ -109,6 +129,7 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   listKind: 'Kind',
   listGroup: 'Group',
   listState: 'State',
+  listWaiting: 'Waiting for space',
   firstPage: 'First page',
   previousPage: 'Previous page',
   nextPage: 'Next page',
