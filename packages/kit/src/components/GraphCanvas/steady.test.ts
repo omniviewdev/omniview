@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { NODE_GAP } from './contours';
 import type { GraphPoint, GraphRect } from './engine';
 import { graphScenarios, type FlowGraph } from './exampleGraphs';
-import { flowDockBoxes, flowLabel, flowPillBox } from './geometry';
+import { dockPad } from './flowFrames';
+import { flowDockBoxes, flowLabel, flowPillBox, overlaps } from './geometry';
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { buildModel } from './model';
 import { pathPolyline } from './path';
@@ -358,6 +360,8 @@ describe('docked cards in a live flow', () => {
       const above = stacked.at(i - 1)!;
       const below = stacked.at(i)!;
       expect(rowOf(layout, above.id).y1, `${above.id} above ${below.id}`).toBeLessThanOrEqual(flowPillBox(below.box, 99, true).y0 + EPS);
+      // What a full layout reserves between two docked cards: the gap between neighbours and the padding of each.
+      expect(below.box.y0 - above.box.y1, `${above.id} above ${below.id}`).toBeGreaterThanOrEqual(NODE_GAP + dockPad(above.box, 1) - EPS);
     }
   }
 
@@ -365,9 +369,10 @@ describe('docked cards in a live flow', () => {
     const options: FlowOptions = { direction: 'right', groups: [], docked: dockedBy('a', 'b', 'c') };
     expectRowsClearOfPills(layoutGraph(modelOf(family(['a', 'b', 'c'])), 'flow', 0, undefined, options), ['a', 'b', 'c']);
 
-    const initial = layoutGraph(modelOf(family(['a', 'b'])), 'flow', 0, undefined, options);
+    // One new card takes the spare place after the last, the next one extends the family: each is placed against what the one before reserved.
+    const initial = layoutGraph(modelOf(family(['a'])), 'flow', 0, undefined, options);
     const next = layoutGraph(modelOf(family(['a', 'b', 'c'])), 'flow', 0, initial, options);
-    expect(next.byId.has('c')).toBe(true);
+    expect(['b', 'c'].map((id) => next.byId.has(id))).toEqual([true, true]);
     expectRowsClearOfPills(next, ['a', 'b', 'c']);
   });
 
@@ -427,5 +432,60 @@ describe('docked cards in a live flow', () => {
       const before = first.layout.byId.get(id)!;
       expect(reopened.byId.get(id), id).toMatchObject({ x: before.x, y: before.y });
     }
+  });
+});
+
+describe('survivors that change in a live flow', () => {
+  const modelOf = (graph: Pick<FlowGraph, 'nodes' | 'edges'>) => buildModel(graph.nodes, graph.edges, undefined, false);
+  const accounted = (layout: GraphLayout) => [...layout.nodes.map(({ id }) => id), ...[...(layout.steady?.waiting.values() ?? [])].flat()].sort();
+
+  function expectNoOverlap(layout: GraphLayout): void {
+    for (const [index, a] of layout.nodes.entries()) {
+      for (const b of layout.nodes.slice(index + 1)) {
+        expect(overlaps(a.box, b.box), `${a.id} over ${b.id}`).toBe(false);
+      }
+    }
+  }
+
+  // Two pills side by side in a flow down, 20 apart: a longer name makes the first one wider about the same centre.
+  const pills = (label: string): FlowGraph => ({ nodes: [card('a', { form: 'pill', label }), card('b', { form: 'pill' })], edges: [], groups: [] });
+  const down: FlowOptions = { direction: 'down', groups: [] };
+
+  it('keeps a card that grew where it was while it still fits', () => {
+    const initial = layoutGraph(modelOf(pills('a')), 'flow', 0, undefined, down);
+    const next = layoutGraph(modelOf(pills('abcd')), 'flow', 0, initial, down);
+    const before = initial.byId.get('a')!;
+    const now = next.byId.get('a')!;
+    expect(now).toMatchObject({ x: before.x, y: before.y });
+    expect(now.box.x1 - now.box.x0).toBeGreaterThan(before.box.x1 - before.box.x0);
+    expectNoOverlap(next);
+  });
+
+  it('places a card that grew into its neighbour again, instead of drawing it over the neighbour', () => {
+    const initial = layoutGraph(modelOf(pills('a')), 'flow', 0, undefined, down);
+    const next = layoutGraph(modelOf(pills('abcdefghijklmnop')), 'flow', 0, initial, down);
+    expectNoOverlap(next);
+    expect(next.byId.get('b')).toMatchObject({ x: initial.byId.get('b')!.x, y: initial.byId.get('b')!.y });
+    expect(accounted(next)).toEqual(['a', 'b']);
+  });
+
+  it('places a card that moved to another frame again when that frame cannot hold the place it had', () => {
+    const groups = [{ id: 'A', label: 'A' }, { id: 'B', label: 'B' }];
+    const options: FlowOptions = { direction: 'right', groups, spareSlots: 0 };
+    const frames = (second: 'A' | 'B'): FlowGraph => ({
+      nodes: [card('a1', { groupId: 'A' }), card('a2', { groupId: second }), card('b1', { groupId: 'B' })],
+      edges: [],
+      groups,
+    });
+    const initial = layoutGraph(modelOf(frames('A')), 'flow', 0, undefined, options);
+    const next = layoutGraph(modelOf(frames('B')), 'flow', 0, initial, options);
+    const frame = (id: string) => next.groups!.find((group) => group.id === id)!.box;
+    expect(accounted(next)).toEqual(['a1', 'a2', 'b1']);
+    for (const placed of next.nodes) {
+      expect(contains(frame(placed.groupId!), placed.box), `${placed.id} in ${placed.groupId}`).toBe(true);
+    }
+
+    expect(overlaps(frame('A'), frame('B'))).toBe(false);
+    expectNoOverlap(next);
   });
 });

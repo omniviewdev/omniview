@@ -4,7 +4,7 @@ import { useDrawing, type Drawing } from './drawing';
 import type { GraphSize } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import type { GraphLayout } from './layout';
-import type { CanvasNode, GraphCanvasReady } from './types';
+import type { CanvasEdge, CanvasNode, GraphCanvasReady } from './types';
 
 const WIDE: GraphSize = { width: 800, height: 500 };
 const TALL: GraphSize = { width: 400, height: 800 };
@@ -41,6 +41,34 @@ function mount(size: GraphSize) {
     },
   };
 }
+
+describe('Bundled lines in a live flow', () => {
+  const ends = ['hub', 'relay'].map((id): CanvasNode => ({ id, label: id, kind: 'application', step: 1, state: 'present' }));
+  const parallel = (id: string, look: Partial<CanvasEdge> = {}): CanvasEdge => ({ id, from: 'hub', to: 'relay', role: 'flow', state: 'present', ...look });
+  const shown = (edges: readonly CanvasEdge[]): GraphCanvasReady => ({ state: 'ready', layout: 'flow', kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, nodes: ends, edges, onSelect: vi.fn() });
+  type Seen = { readonly canvas: GraphCanvasReady; readonly laid: Drawing | undefined };
+
+  it.each<[string, Partial<CanvasEdge>]>([
+    ['state', { state: 'removed' }],
+    ['mark', { mark: 'added' }],
+    ['strength', { strength: 'weak' }],
+    ['dimming', { dimmed: true }],
+  ])('draws a line apart from its bundle when its %s changes, and in it again when it changes back', (_look, change) => {
+    const start: Seen = { canvas: shown([parallel('a'), parallel('b')]), laid: undefined };
+    const hook = renderHook((seen: Seen) => useDrawing(seen.canvas, WIDE, undefined, seen.laid, undefined), { initialProps: start });
+    const show = (edges: readonly CanvasEdge[]) => {
+      hook.rerender({ canvas: shown(edges), laid: hook.result.current.drawing });
+    };
+    const lines = () => hook.result.current.drawing!.layout.edges.map(({ id, route }) => `${id} x${String(route.path.count ?? 1)}`);
+
+    show([parallel('a'), parallel('b')]);
+    expect(lines()).toEqual(['a x2']);
+    show([parallel('a'), parallel('b', change)]);
+    expect(lines()).toEqual(['a x1', 'b x1']);
+    show([parallel('a'), parallel('b')]);
+    expect(lines()).toEqual(['a x2']);
+  });
+});
 
 describe('Re-arrange of a flow', () => {
   it('packs for the pane as it is now, as a new drawing would, and keeps that aspect for the updates after it', () => {
