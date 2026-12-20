@@ -178,24 +178,46 @@ type mapper struct {
 
 func newMapper() *mapper { return &mapper{plain: make(map[string]bool), withheld: false} }
 
-// A literal percentage is not a URL escape. If an escape appears alongside
-// a malformed one, QueryUnescape will reject the entire string.
-func hasEscape(s string) bool {
+func percentEscape(tail string) bool {
 	const hex = "0123456789abcdefABCDEF"
-	const escapeDigits = 2
+	const digits = 2
+	return len(tail) >= digits && strings.IndexByte(hex, tail[0]) >= 0 && strings.IndexByte(hex, tail[1]) >= 0
+}
+
+func hasEscape(s string) bool {
 	if strings.Contains(s, "+") {
 		return true
 	}
 	for {
 		_, tail, found := strings.Cut(s, "%")
-		if !found || len(tail) < escapeDigits {
-			return false
-		}
-		if strings.IndexByte(hex, tail[0]) >= 0 && strings.IndexByte(hex, tail[1]) >= 0 {
-			return true
+		if !found || percentEscape(tail) {
+			return found
 		}
 		s = tail
 	}
+}
+
+// QueryUnescape rejects a whole string on one bare percent. Quote only
+// those literal percents so real escapes in the same text are still checked.
+func quoteLiteralPercents(s string) string {
+	var quoted strings.Builder
+	start := 0
+	for i := range len(s) {
+		if s[i] != '%' || percentEscape(s[i+1:]) {
+			continue
+		}
+		if start == 0 {
+			quoted.Grow(len(s) + len("%25"))
+		}
+		quoted.WriteString(s[start:i])
+		quoted.WriteString("%25")
+		start = i + 1
+	}
+	if start == 0 {
+		return s
+	}
+	quoted.WriteString(s[start:])
+	return quoted.String()
 }
 
 // Check both the original and what removing invisible characters reassembles.
@@ -213,7 +235,7 @@ func redactSpelling(s string, factKey bool) (string, bool) {
 }
 
 // Decode only for inspection: harmless escaped text stays escaped, but an
-// unsafe spelling, malformed escape or unfinished decoding hides the field.
+// unsafe spelling or unfinished decoding hides the field.
 func filteredText(s string, factKey bool) (string, bool) {
 	if s == "" {
 		return "", true
@@ -225,7 +247,7 @@ func filteredText(s string, factKey bool) (string, bool) {
 	const maxDecodes = 3
 	spelling := shown
 	for depth := 0; safe && depth < maxDecodes; depth++ {
-		decoded, err := url.QueryUnescape(spelling)
+		decoded, err := url.QueryUnescape(quoteLiteralPercents(spelling))
 		if err != nil {
 			break
 		}

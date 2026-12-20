@@ -180,9 +180,9 @@ func (c *call) firstHop(ctx context.Context, request *NeighbourhoodRequest, out 
 		Relationships: request.Relationships, Kinds: nil, Attribute: request.CountBy, Allow: c.reach.Allow(),
 	}
 	tallied, err := c.hub.reader.Tally(ctx, asked)
-	if err == nil && snapshot == "" {
-		// As for an unpinned linked root, check at the second read's snapshot.
-		// An address-only request can still have read a named incarnation.
+	if err == nil {
+		// A current walk can see a replacement committed after it took its
+		// watermark. Even a pinned tally must match the root the walk saw.
 		root := *request.Target.Reference
 		if out.Nodes[0].Incarnation != "" {
 			root.Incarnation = &out.Nodes[0].Incarnation

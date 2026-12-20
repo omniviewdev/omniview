@@ -207,7 +207,7 @@ func TestFactsAreTheOnesNamedAndAreMadeSafe(t *testing.T) {
 
 func TestAgentFactsAndCountsCheckEncodedText(t *testing.T) {
 	for _, hidden := range []string{
-		"Bearer+opaque", "Bearer%2520opaque", "Be%E2%80%AEarer%20opaque", "password%253Dopaque",
+		"Bearer+opaque", "Bearer%20secret", "100% Bearer%20secret", "Bearer%2520opaque", "Be%E2%80%AEarer%20opaque", "password%253Dopaque",
 		"env-ref-12", "env%252Dref%252D12", "env-\u202eref-12", "01951986-a66c-%25669b7-982a-42540a93b542",
 		"%2525252541KIAIOSFODNN7EXAMPLE",
 	} {
@@ -217,6 +217,7 @@ func TestAgentFactsAndCountsCheckEncodedText(t *testing.T) {
 			facts := string(m.facts(json.RawMessage(raw)))
 			require.NotContains(t, facts, hidden)
 			require.NotContains(t, facts, "opaque")
+			require.NotContains(t, facts, "secret")
 			require.NotContains(t, facts, "private")
 			require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
 
@@ -225,8 +226,10 @@ func TestAgentFactsAndCountsCheckEncodedText(t *testing.T) {
 				ByRelationship: []graphquery.RelationshipCount{{Relationship: hidden, Type: hidden}},
 				ByAttribute:    []graphquery.AttributeCount{{Value: json.RawMessage(structuredOf(t, hidden))}},
 			})
-			require.NotContains(t, structuredOf(t, groups), hidden)
-			require.NotContains(t, structuredOf(t, groups), "opaque")
+			counts := structuredOf(t, groups)
+			require.NotContains(t, counts, hidden)
+			require.NotContains(t, counts, "opaque")
+			require.NotContains(t, counts, "secret")
 			require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
 		})
 	}
@@ -240,6 +243,10 @@ func TestFactPercentagesAreNotEscapes(t *testing.T) {
 	m := newMapper()
 	const data = `{"complete":"100%","rate":"50% of total","request":"10%25"}`
 	require.JSONEq(t, data, string(m.value(json.RawMessage(data))))
+	for _, value := range []string{"a+b 100%", "x%2Fy 10%", "10% x%252Fy", "50% %badges+%!"} {
+		require.Equal(t, value, m.text(value))
+		require.True(t, m.reads(value), "an unchanged name must not hide its resource")
+	}
 	require.Empty(t, m.page(graphquery.Page{}).Coverage.Note)
 }
 

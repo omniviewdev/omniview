@@ -95,6 +95,28 @@ func TestFirstHopCannotCountAReplacementBetweenReads(t *testing.T) {
 	}
 }
 
+func TestFirstHopCannotCountThePreviousRootWhenTheWalkIsNewerThanSettlement(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = &liar{
+		Reader: f.reader,
+		neighbourhood: func(q graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
+			// A current read can see a commit made after it took its watermark.
+			settled := f.ref.Clock()
+			replacement := upsertOf(namespaceDefault, q.Root.Name, "6", "replacement")
+			require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods"}, []graphhistory.Upsert{replacement}, nil))
+			walk, err := f.reader.Neighbourhood(f.ctx, q)
+			walk.Settled = settled
+			return walk, err
+		},
+	}
+
+	got, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: withoutIncarnation(f.pod("web-0")), Counts: true})
+	require.NoError(t, err)
+	require.Len(t, got.Nodes, 1)
+	require.Equal(t, "replacement", *got.Nodes[0].Resource.Reference.Incarnation)
+	require.Nil(t, got.Counts, "a tally pinned to the previous pod must not fill the new pod's count slot")
+}
+
 func TestFirstHopIncludesCoverageAndSettlementOutsideTheWalk(t *testing.T) {
 	f := newFixture(t, false)
 	f.hub.reader = &liar{Reader: f.reader, tally: func(q graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
