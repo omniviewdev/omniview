@@ -138,11 +138,8 @@ type sourceSession struct {
 	tapsMu sync.Mutex
 	taps   map[*sourceTap]struct{}
 
-	// page is the early first page that the views which asked for one are told while the session reads its first snapshot (source_first_page.go). It is read once, and let go with the snapshot.
-	// The session's lock guards the fields.
-	page        *sourcePage
-	pageStarted bool
-	pageCancel  context.CancelFunc
+	// Arrival order of the first staged members, for readers that request an early page.
+	stagingOrder []string
 }
 
 func (s *sourceSession) updateCount() {
@@ -165,6 +162,7 @@ func releaseSourceMembers(members map[string]sourceMember) {
 }
 
 func (s *sourceSession) discardStagingLocked() {
+	s.dropStagingOrderLocked()
 	releaseSourceMembers(s.staging)
 	s.staging = nil
 	s.stagingBytes = 0
@@ -184,7 +182,6 @@ func (s *sourceSession) retireMembersLocked() {
 	s.hasSnapshot = false
 	s.warm.Store(false)
 	s.confirmed.Store(0)
-	s.dropPageLocked()
 	s.admission = nil
 	s.admissionContext = nil
 	s.status.Coverage = nil
@@ -1185,8 +1182,7 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	s.stagingBytes = 0
 	s.hasSnapshot = true
 	s.warm.Store(true)
-	// The snapshot replaces the early page whole: a page that was not told is never told after it, and a read that is still on its way is ended.
-	s.dropPageLocked()
+	s.dropStagingOrderLocked()
 	s.confirmed.Store(s.coordinator.now().UnixNano())
 	s.autoReopening = false
 }
@@ -1331,6 +1327,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		defer func() { s.memberLedger.releaseMembers(unassigned, unassignedItems) }()
 		stagingLimit := s.memberLedger.populationItemLimit()
+		first := len(s.staging) == 0
 		for i, o := range frame.Snapshot.Observations {
 			if err = s.validateFrameObservation(frameContext, o); err != nil {
 				return true, err
@@ -1356,8 +1353,16 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			unassigned -= member.size
 			unassignedItems--
 			old.release()
+			if !exists {
+				s.rememberStagedKeyLocked(key)
+			}
 			s.staging[key] = member
 			s.stagingBytes += member.size - old.size
+		}
+		if first && len(s.stagingOrder) != 0 {
+			for _, v := range s.views {
+				v.offerPageLocked()
+			}
 		}
 	case frame.SnapshotEnd != nil:
 		if err := s.commitSnapshotLocked(frameContext, frame.SnapshotEnd); err != nil {

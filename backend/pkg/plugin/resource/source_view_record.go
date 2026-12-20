@@ -16,8 +16,7 @@ func projectRecordHeader(row *viewdata.ViewRecord, header *sourceMemberHeader, p
 		}
 		row.Record.Coverage.Kind = readCoveragePartial
 	}
-	// A record that no member of a session stands for (the early first page's) has no header, and no display name.
-	if header != nil && header.displayName != nil && !sensitive && projection.TakesDisplayName() {
+	if header.displayName != nil && !sensitive && projection.TakesDisplayName() {
 		row.DisplayName = *header.displayName
 	}
 }

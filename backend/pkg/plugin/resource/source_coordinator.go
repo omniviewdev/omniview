@@ -969,7 +969,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	sc := c.sources
 	// A window that joins a session another reads is fed the rows it holds only if the host admits the window for the session as it is when the view is published: the
 	// answer that the lock is taken with is for the session at that moment, and is asked again if the session moved while the host answered.
-	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest})
+	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest, page: nil})
 	if !ok {
 		sc.releaseInterest(interest)
 		return viewdata.Opened{}, resourcev2.NewError("NOT_FOUND", "Source retired.")
@@ -1006,14 +1006,6 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	// Each window that reads the session keeps a search store of its own: a window that joins a session another reads is given the rows the session holds.
 	attached := sc.attachSearchActorLocked(ctx, s, owner, searchAllowed)
 	sc.mu.Unlock()
-	// A reader that asked for the early first page is told the page the session holds, or the session reads one: only while the session has no snapshot to tell it at once.
-	if v.firstPage && !s.hasSnapshot {
-		if s.page != nil {
-			v.pageLocked(s.page)
-		} else {
-			s.startPageLocked()
-		}
-	}
 	if attached != nil && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
 		c.pluginsMu.RLock()
 		s.publishSearchSnapshotLocked(s.ctx, readerSet{owner: {}}, false, attached)
@@ -1139,6 +1131,10 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 	if s.views[v.id] != v {
 		// The reader left while the host answered, or was retired: its view is no longer the session's.
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+	}
+	if v.firstPage && !s.hasSnapshot {
+		v.firstPage, v.waitingPage = false, true
+		v.offerPageLocked()
 	}
 	v.syncLocked("resync")
 	return ctx.Err()

@@ -50,7 +50,7 @@ type First string
 const (
 	// FirstNone gives no early page: the rows come with the snapshot.
 	FirstNone First = "none"
-	// FirstPage gives one page read once for every reader of the upstream, told while the snapshot is read and replaced by the snapshot when it ends (see [KindPage]).
+	// FirstPage asks for the first staged rows of the snapshot, replaced by the snapshot when it ends (see [KindPage]).
 	FirstPage First = "page"
 )
 

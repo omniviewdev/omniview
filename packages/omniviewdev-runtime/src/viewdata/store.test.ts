@@ -1686,6 +1686,52 @@ describe('the early first page of a source view', () => {
     view.close();
   });
 
+  it.each([false, true])('retires page membership immediately on a closed reset, including during resync: %s', async resync => {
+    const view = await openSourceView('plugin', request);
+    try {
+      event('page', '1', 'page', { records: [{ ...record('a'), addressKey: 'address' }], status: reading, state: early });
+      if (resync) event('page', '2', 'reset', { reset: { reason: 'resync', message: 'Resync.' } });
+      event('one', '1', 'snapshot', { records: [{ ...record('b'), addressKey: 'replacement' }] });
+      expect(view.recordCount()).toBe(1);
+      const listener = vi.fn();
+      view.subscribe(listener);
+      event('one', '2', 'reset', { reset: { reason: 'closed', message: 'Source view closed.' } });
+      expect(listener).toHaveBeenCalledOnce();
+      expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', coverage: 'unknown', error: { code: 'FORBIDDEN' } });
+      expect(view.getSnapshot().status).toMatchObject({ state: 'closed', count: { kind: 'unknown' } });
+      expect(view.recordCount()).toBe(0);
+      expect(mocks.release.mock.calls).toEqual([['address'], ['replacement']]);
+      page(['again'], 'after');
+      event('late', '1', 'snapshot', { records: [record('late')] });
+      event('late', '2', 'snapshotEnd', { status, state: live });
+      expect(view.getSnapshot().state.phase).toBe('denied');
+      expect(view.recordCount()).toBe(0);
+    } finally {
+      await view.close();
+    }
+  });
+
+  it('holds a page address without clearing another view’s visuals for the same object', async () => {
+    mocks.open.mockResolvedValueOnce({ viewId: 'detail', mode: 'snapshotAndUpdates', pullCursor: 'detail-cursor', target: request.target, targetId: request.targetId });
+    const detail = await openSourceView('plugin', request);
+    const list = await openSourceView('plugin', request);
+    try {
+      const visuals = { self: { id: 7, icon: 'layers' } };
+      const shared = { ...record('detail-key'), addressKey: 'same-address', visuals };
+      event('detail', '1', 'snapshot', { viewId: 'detail', records: [shared] });
+      event('detail', '2', 'snapshotEnd', { viewId: 'detail', status, state: live });
+      event('page', '1', 'page', { records: [{ ...record('list-key'), addressKey: shared.addressKey }], status: reading, state: early });
+      expect(mocks.hold.mock.calls).toEqual([['same-address'], ['same-address']]);
+      await list.close();
+      expect(mocks.release.mock.calls).toEqual([['same-address']]);
+      expect(mocks.admit.mock.calls).toEqual([['same-address', visuals]]);
+      expect(detail.getSnapshot().records.get('detail-key')?.visuals).toEqual(visuals);
+    } finally {
+      await list.close();
+      await detail.close();
+    }
+  });
+
   it('keeps the rows of a page while the host asks for the snapshot again, as loading and with nothing said of the page\'s own bound', async () => {
     const view = await openSourceView('plugin', request);
     page(['a']);

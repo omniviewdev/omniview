@@ -81,10 +81,9 @@
 // A window holds at most [MaxWindowViews] views, in every arm together: an arm takes a place with [Delivery.TakeView] before it makes a view, and gives it back with
 // [Delivery.ReleaseView].
 //
-// A reader of a resources binding that names first as page is told the first rows of its source while the source's snapshot is still being read ([KindPage], [StateOfPage]): one page, read once
-// for every reader of the upstream under the upstream's own principal, and replaced whole by the snapshot when it ends. It is told only to a reader that the host admits for the rows, as
-// the rows of a snapshot are, through the same queue and budget, and it is never told after the snapshot or to a reader of another audience. A page that cannot be read is no failure of the
-// binding: the reader is told what it would be told without one.
+// A resources binding with first set to page can show the first staged rows of its own snapshot ([KindPage], [StateOfPage]). The host never starts another read. After Sync, the reader
+// can receive one page in arrival order, cut to its projection and the window's batch limit. Publication and delivery require admission for the collection and every returned reference.
+// The snapshot replaces the page whole. If the snapshot is ready first, the reader receives only the snapshot.
 //
 // A window has one queue and one byte budget, whatever the number of its views and the arms they read. It is told at most one batch in an interval, and never two at once.
 // A native window is told the batch through its own. A page of a browser cannot be addressed: it is sent the topic with no data, and pulls the events of its own views with

@@ -683,12 +683,15 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   /** The addresses of the records the view lists: it holds their visuals in the window's store until it no longer lists them. */
   const holding = new Set<string>();
 
+  function holdAddress(addressKey: string): void {
+    if (holding.has(addressKey)) return;
+    holding.add(addressKey);
+    visualStore.hold(addressKey);
+  }
+
   /** A record the view lists: held in the window's store, and its visuals handed to it when they are new or changed. */
   function shareVisuals(shared: HostRecord, held: HostRecord | undefined): void {
-    if (!holding.has(shared.addressKey)) {
-      holding.add(shared.addressKey);
-      visualStore.hold(shared.addressKey);
-    }
+    holdAddress(shared.addressKey);
     if (held === undefined || shared.visuals !== held.visuals) visualStore.admit(shared.addressKey, shared.visuals);
   }
 
@@ -750,7 +753,8 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       const held = snapshot.records.get(record.key);
       const shared = shareRecord(record, held, undefined);
       rows.set(record.key, shared);
-      shareVisuals(shared, held);
+      // A page says nothing about visuals. Admitting defaults would clear another view's entry.
+      holdAddress(shared.addressKey);
     }
     releaseAbsent(rows);
     writable = rows;
@@ -770,6 +774,17 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       staging = undefined;
       paged = false;
       awaitingGeneration = true;
+      // A revoked reader can receive only a closed reset, even during a resync. Until the
+      // first complete snapshot, any published rows are a page, not confirmed membership.
+      if (event.reset?.reason === 'closed' && !snapshot.complete && snapshot.records.size > 0) {
+        failed = true;
+        roots?.publish();
+        roots = undefined;
+        const error = { code: 'FORBIDDEN', title: 'Access denied', message: 'Access to this data was refused.' };
+        endSync(error);
+        update({ status: { state: 'closed', mode: opened.mode, count: unknownSourceCount, error } }, 'reset');
+        return;
+      }
       if (event.reset?.reason !== 'closed' && !pending) {
         beginSync('reset', event.reset?.reason === 'overflow' || event.reset?.reason === 'sourceReset' ? 'reset_required' : 'other');
       }

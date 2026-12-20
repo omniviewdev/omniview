@@ -20,58 +20,44 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// pageRig is a host whose plugin answers the enumeration of its list with the records it is told to, and counts the reads. The enumeration is the early first page's only source.
+// The stream is the only source of rows. An independent enumeration would see a different revision.
 type pageRig struct {
 	*audienceRig
 	reads atomic.Int32
 }
 
-// newPageRig answers the first page of the list with the records of the ids, and says that the source holds no more.
-func newPageRig(t *testing.T, ids ...string) *pageRig {
+func newPageRig(t *testing.T) *pageRig {
 	t.Helper()
 	rig := &pageRig{audienceRig: newAudienceRig(t, nil)}
-	rig.answer(false, ids...)
+	rig.provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		rig.reads.Add(1)
+		return resourcev2.SourcePage{Records: []resourcev2.Record{sourceTestRecord(request.Target, "newer", "")}, Count: resourcev2.Count{Kind: "unknown"}, Coverage: resourcev2.Coverage{Kind: "complete"}, Consistency: "bestEffort"}, nil
+	}
 	return rig
 }
 
-func (r *pageRig) answer(more bool, ids ...string) {
-	r.answerWith(more, func(*resourcev2.Record) {}, ids...)
-}
-
-func (r *pageRig) answerWith(more bool, shape func(*resourcev2.Record), ids ...string) {
-	r.provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-		r.reads.Add(1)
-		records := make([]resourcev2.Record, len(ids))
-		for i, id := range ids {
-			records[i] = sourceTestRecord(request.Target, id, "")
-			shape(&records[i])
-		}
-		// A source that offered more says how many there are in all, which the host never repeats; one that did not says how many it answered.
-		exact := strconv.Itoa(len(ids))
-		page := resourcev2.SourcePage{Records: records, Count: resourcev2.Count{Kind: "exact", Value: &exact}, Coverage: resourcev2.Coverage{Kind: "complete"}, Consistency: "bestEffort"}
-		if more {
-			next, all := "next", "5025"
-			page.NextCursor, page.Count.Value = &next, &all
-		}
-		return page, nil
-	}
-}
-
-// open opens a view of the list through the arm for a window, as a page does, and syncs it.
 func (r *pageRig) open(ctx context.Context, t *testing.T, first viewdata.First, projection viewdata.Projection) viewdata.Opened {
 	t.Helper()
-	return r.openOf(ctx, t, r.target, first, projection)
-}
-
-func (r *pageRig) openOf(ctx context.Context, t *testing.T, target ResolvedTarget, first viewdata.First, projection viewdata.Projection) viewdata.Opened {
-	t.Helper()
-	binding := resourcesBindingOf(target)
+	binding := resourcesBindingOf(r.target)
 	binding.First = first
 	arm := r.ctrl.ViewArm()
 	view, err := arm.Open(ctx, binding, viewdata.Reader{Projection: projection})
 	require.NoError(t, err)
 	require.NoError(t, arm.Sync(ctx, view.ViewID))
 	return view
+}
+
+func (r *pageRig) upstream(t *testing.T) scriptedSourceOpen {
+	t.Helper()
+	synctest.Wait()
+	opens, _ := r.provider.drain()
+	require.Len(t, opens, 1)
+	return opens[0]
+}
+
+func stagePage(open scriptedSourceOpen, ids ...string) {
+	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observationsOf(open.request.Target, ids...)}})
+	synctest.Wait()
 }
 
 func (r *pageRig) eventsOf(t *testing.T, view viewdata.Opened) []viewdata.Event {
@@ -91,276 +77,257 @@ func idsOf(records []viewdata.ViewRecord) []string {
 	return ids
 }
 
-func keysByID(records []viewdata.ViewRecord) map[string]string {
-	keys := make(map[string]string, len(records))
-	for _, record := range records {
-		keys[record.Record.Reference.Address.ID] = record.Key
-	}
-	return keys
-}
-
-func pagesOf(events []viewdata.Event) []viewdata.Event {
-	var pages []viewdata.Event
-	for _, event := range events {
-		if event.Kind == viewdata.KindPage {
-			pages = append(pages, event)
-		}
-	}
-	return pages
-}
-
-// The early first page, as a reader that asks for it is told it: the first rows of the source before the snapshot, a state that says they are some of the rows, and no reset between the page and
-// the snapshot that replaces it, whose rows are those it holds (a row both hold has the same key, so nothing is told twice) and no others.
-func TestAReaderThatAsksForTheEarlyPageIsToldItBeforeTheSnapshotAndTheSnapshotReplacesItWhole(t *testing.T) {
+func TestFirstPageComesOnlyFromTheStagedSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newPageRig(t, "r1", "r2", "r3")
-		rig.answer(true, "r1", "r2", "r3")
+		rig := newPageRig(t)
 		read := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
 		rig.ctrl.sources.now = func() time.Time { return read }
 		scope, ctx := rig.window(t)
 		view := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
-		synctest.Wait()
-		opens, _ := rig.provider.drain()
-		require.Len(t, opens, 1)
-		require.EqualValues(t, 1, rig.reads.Load())
-
+		upstream := rig.upstream(t)
+		require.Zero(t, rig.reads.Load(), "the page must not start a second provider read")
+		require.Empty(t, rig.eventsOf(t, view))
+		stagePage(upstream, "r3", "r1", "r2")
 		events := rig.eventsOf(t, view)
-		require.Equal(t, []string{viewdata.KindPage}, kindsOf(events), "the view is told its page and nothing else while the snapshot is read")
+		require.Equal(t, []string{viewdata.KindPage}, kindsOf(events))
 		page := events[0]
 		require.Equal(t, "1", page.Sequence)
-		require.Equal(t, []string{"r1", "r2", "r3"}, idsOf(page.Records), "the rows are told in the order the source answered them")
+		require.Equal(t, []string{"r3", "r1", "r2"}, idsOf(page.Records))
 		require.Equal(t, "snapshotting", page.Status.State)
-		require.Equal(t, resourcev2.Count{Kind: "unknown"}, page.Status.Count, "a page never says an exact count, whatever the source said of the whole")
+		require.Equal(t, resourcev2.Count{Kind: "unknown"}, page.Status.Count)
 		key, err := viewdata.KeyOf(access.AudienceOf(scope.Principal()), resourcesBindingOf(rig.target), graphquery.DetailTrimmed)
 		require.NoError(t, err)
 		require.Equal(t, viewdata.DataState{
-			Phase: viewdata.PhaseLoading, Freshness: viewdata.FreshnessStale, Coverage: viewdata.CoveragePartial, Truncated: viewdata.TruncationLimit, AsOf: read,
+			Phase: viewdata.PhaseLoading, Freshness: viewdata.FreshnessStale, Coverage: viewdata.CoveragePartial, AsOf: read,
 			Source: viewdata.StateSource{Owner: viewdata.OwnerSessions, Key: key.String()},
 		}, *page.State)
-		for _, record := range page.Records {
-			require.Empty(t, record.DisplayName)
-			require.Empty(t, record.Facts)
-			require.Nil(t, record.Visuals)
-		}
-
-		snapshot(opens[0], "r1", "r2", "r4")
+		stagePage(upstream, "r4")
+		require.NoError(t, rig.ctrl.ViewArm().Sync(ctx, view.ViewID))
+		synctest.Wait()
+		require.Len(t, rig.eventsOf(t, view), 1, "neither another frame nor a second Sync repeats a page")
+		sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		synctest.Wait()
 		after := rig.eventsOf(t, view)
-		require.Equal(t, []string{viewdata.KindPage, "snapshot", "snapshotEnd"}, kindsOf(after), "the snapshot follows the page and no reset: it replaces the page whole")
-		require.NotEqual(t, after[0].ViewGeneration, after[1].ViewGeneration, "the snapshot is a generation of its own")
+		require.Equal(t, []string{viewdata.KindPage, "snapshot", "snapshotEnd"}, kindsOf(after))
+		require.NotEqual(t, page.ViewGeneration, after[1].ViewGeneration)
 		require.Equal(t, "1", after[1].Sequence)
-		held := slices.Sorted(slices.Values(idsOf(after[1].Records)))
-		require.Equal(t, []string{"r1", "r2", "r4"}, held, "the rows the snapshot holds are the rows the reader is left with: r3 is gone and r4 is new")
-		pageKeys, snapshotKeys := keysByID(page.Records), keysByID(after[1].Records)
-		for _, id := range []string{"r1", "r2"} {
-			require.Equal(t, pageKeys[id], snapshotKeys[id], "a row that both hold has one key, so nothing is told twice")
+		require.Equal(t, []string{"r1", "r2", "r3", "r4"}, slices.Sorted(slices.Values(idsOf(after[1].Records))))
+		for _, row := range page.Records {
+			i := slices.IndexFunc(after[1].Records, func(r viewdata.ViewRecord) bool { return r.Key == row.Key })
+			require.GreaterOrEqual(t, i, 0)
+			require.Equal(t, row.Record, after[1].Records[i].Record)
 		}
 		require.Equal(t, viewdata.PhaseReady, after[2].State.Phase)
 		require.Equal(t, viewdata.CoverageComplete, after[2].State.Coverage)
+		require.Zero(t, rig.reads.Load())
 	})
 }
 
-// One read for the readers of a session: two windows that ask for the page and one that does not are one enumeration, each of the two is told its own page with the keys of its own rows, and the one
-// that did not ask is told none. A page that the source did not cut is not truncated.
-func TestThePageIsReadOnceForEveryReaderAndEachOwnerIsToldItsOwnCopy(t *testing.T) {
+func TestFirstPageWaitsForSyncEvenWhenJoiningMidSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newPageRig(t, "r1", "r2")
+		rig := newPageRig(t)
 		_, actx := rig.window(t)
 		_, bctx := rig.window(t)
 		_, cctx := rig.window(t)
-		viewA := rig.open(actx, t, viewdata.FirstPage, viewdata.Projection{})
-		viewB := rig.open(bctx, t, viewdata.FirstPage, viewdata.Projection{})
-		viewC := rig.open(cctx, t, viewdata.FirstNone, viewdata.Projection{})
+		plain := rig.open(actx, t, viewdata.FirstNone, viewdata.Projection{})
+		upstream := rig.upstream(t)
+		arm := rig.ctrl.ViewArm()
+		binding := resourcesBindingOf(rig.target)
+		binding.First = viewdata.FirstPage
+		before, err := arm.Open(bctx, binding, viewdata.Reader{})
+		require.NoError(t, err)
+		stagePage(upstream, "r2", "r1")
+		after, err := arm.Open(cctx, binding, viewdata.Reader{})
+		require.NoError(t, err)
 		synctest.Wait()
-		opens, _ := rig.provider.drain()
-		require.Len(t, opens, 1, "one list in three windows is one plugin watch")
-		require.EqualValues(t, 1, rig.reads.Load(), "and one page read for the two readers that asked for it")
-
-		pagesA, pagesB := pagesOf(rig.eventsOf(t, viewA)), pagesOf(rig.eventsOf(t, viewB))
-		require.Len(t, pagesA, 1)
-		require.Len(t, pagesB, 1)
-		require.Empty(t, rig.eventsOf(t, viewC), "a reader that did not ask for the page is told none, and nothing else before the snapshot")
-		require.NotEqual(t, pagesA[0].ViewID, pagesB[0].ViewID)
-		require.Equal(t, []string{"r1", "r2"}, idsOf(pagesA[0].Records))
-		require.Equal(t, []string{"r1", "r2"}, idsOf(pagesB[0].Records))
-		require.NotEqual(t, pagesA[0].Records[0].Key, pagesB[0].Records[0].Key, "each owner is told the keys of its own rows")
-		require.Empty(t, pagesA[0].State.Truncated, "a page that the source did not cut is not truncated")
-	})
-}
-
-// A page that is read after the snapshot is committed is let go, however the plugin behaves: the reader holds the rows of the snapshot, and the rows of a page never replace them.
-func TestAPageThatIsReadAfterTheSnapshotIsNeverTold(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newPageRig(t)
-		reached, release := make(chan struct{}), make(chan struct{})
-		rig.provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-			rig.reads.Add(1)
-			close(reached)
-			// A plugin that does not honour its context answers when it is ready.
-			<-release
-			return resourcev2.SourcePage{Records: []resourcev2.Record{sourceTestRecord(request.Target, "late", "")}, Count: resourcev2.Count{Kind: "unknown"}, Coverage: resourcev2.Coverage{Kind: "complete"}, Consistency: "bestEffort"}, nil
+		for _, v := range []viewdata.Opened{before, after, plain} {
+			require.Empty(t, rig.eventsOf(t, v))
 		}
-		_, ctx := rig.window(t)
-		view := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
-		<-reached
+		require.NoError(t, arm.Sync(bctx, before.ViewID))
 		synctest.Wait()
-		opens, _ := rig.provider.drain()
-		require.Len(t, opens, 1)
-		snapshot(opens[0], "r1")
+		require.Empty(t, rig.eventsOf(t, after), "another window's Sync does not release this window's page")
+		require.NoError(t, arm.Sync(cctx, after.ViewID))
 		synctest.Wait()
-		session := rig.sessionOf(view)
-		require.True(t, rig.hasView(view))
-		close(release)
+		a, b := rig.eventsOf(t, before), rig.eventsOf(t, after)
+		require.Equal(t, []string{viewdata.KindPage}, kindsOf(a))
+		require.Equal(t, []string{viewdata.KindPage}, kindsOf(b))
+		require.Equal(t, []string{"r2", "r1"}, idsOf(a[0].Records))
+		require.Equal(t, idsOf(a[0].Records), idsOf(b[0].Records))
+		require.NotEqual(t, a[0].Records[0].Key, b[0].Records[0].Key)
+		require.Empty(t, rig.eventsOf(t, plain))
+		sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		synctest.Wait()
-
-		require.Equal(t, []string{"snapshot", "snapshotEnd"}, kindsOf(rig.eventsOf(t, view)), "no page is told after the snapshot")
-		require.Equal(t, []string{"r1"}, rig.rows(t, view))
-		session.mu.Lock()
-		defer session.mu.Unlock()
-		require.Nil(t, session.page, "and the session holds none")
+		warm := rig.open(bctx, t, viewdata.FirstPage, viewdata.Projection{})
+		synctest.Wait()
+		for _, v := range []viewdata.Opened{plain, warm} {
+			require.Equal(t, []string{"snapshot", "snapshotEnd"}, kindsOf(rig.eventsOf(t, v)))
+			require.Equal(t, []string{"r1", "r2"}, rig.rows(t, v))
+		}
+		require.Zero(t, rig.reads.Load())
 	})
 }
 
-// A reader that joins a session that holds its snapshot is told the snapshot at once and no page, and the plugin is asked nothing: the rows exist.
-func TestAReaderThatJoinsASessionThatHoldsASnapshotIsToldNoPageAndTheSourceIsNotReadAgain(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newPageRig(t, "p1")
-		_, actx := rig.window(t)
-		_, bctx := rig.window(t)
-		first := rig.open(actx, t, viewdata.FirstNone, viewdata.Projection{})
-		synctest.Wait()
-		opens, _ := rig.provider.drain()
-		require.Len(t, opens, 1)
-		snapshot(opens[0], "r1", "r2")
-		synctest.Wait()
-
-		second := rig.open(bctx, t, viewdata.FirstPage, viewdata.Projection{})
-		synctest.Wait()
-		require.Zero(t, rig.reads.Load(), "the session has its rows: the plugin is not asked for a page")
-		require.Equal(t, []string{"snapshot", "snapshotEnd"}, kindsOf(rig.eventsOf(t, second)))
-		require.Equal(t, []string{"r1", "r2"}, rig.rows(t, second))
-		require.Equal(t, []string{"r1", "r2"}, rig.rows(t, first))
-	})
-}
-
-// What a reader is told when the page cannot be read is what it is told without one: the events it is told are those of a reader that asked for none, whatever the refusal was.
-func TestAPageThatCannotBeReadTellsTheReaderNothingOfIt(t *testing.T) {
-	for name, refusal := range map[string]error{
-		"a refusal":      resourcev2.NewError("FORBIDDEN", "The plugin refuses the enumeration."),
-		"a failure":      resourcev2.NewError("PROVIDER_ERROR", "The plugin failed."),
-		"an unavailable": resourcev2.NewError("UNAVAILABLE", "The plugin cannot be reached."),
-	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				rig := newPageRig(t)
-				rig.provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-					rig.reads.Add(1)
-					return resourcev2.SourcePage{}, refusal
-				}
-				_, actx := rig.window(t)
-				_, bctx := rig.window(t)
-				asked := rig.open(actx, t, viewdata.FirstPage, viewdata.Projection{})
-				plain := rig.open(bctx, t, viewdata.FirstNone, viewdata.Projection{})
-				synctest.Wait()
-				opens, _ := rig.provider.drain()
-				require.Len(t, opens, 1)
-				require.EqualValues(t, 1, rig.reads.Load(), "the page was asked for")
-				require.Empty(t, rig.eventsOf(t, asked), "and a reader that asked for it is told nothing of the refusal")
-				snapshot(opens[0], "r1")
-				synctest.Wait()
-
-				require.Equal(t, kindsOf(rig.eventsOf(t, plain)), kindsOf(rig.eventsOf(t, asked)))
-				endOf := func(view viewdata.Opened) viewdata.Event {
-					events := rig.eventsOf(t, view)
-					return events[len(events)-1]
-				}
-				require.Equal(t, endOf(plain).State, endOf(asked).State, "its state at the end of the snapshot is the state of the reader that asked for none")
-			})
-		})
-	}
-}
-
-// A reader that names fields is told the page cut to them, as it is told the rows of the snapshot, and the cut is never made on the rows that another reader is told: the records of the page are
-// the session's, shared, and a reader that cuts copies first. The page tells no display name and no fact to a reader that asks for them: only the snapshot's rows were checked against the type.
-func TestAProjectedReaderIsToldAPageCutToItsFieldsAndNoNameNoFacts(t *testing.T) {
+func TestFirstPageSizesTheProjectedEnvelopeAndKeepsStagingOwned(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newPageRig(t)
-		rig.answerWith(false, func(record *resourcev2.Record) {
-			record.Body.Map["extra"] = resourcev2.Value{Kind: "string", String: "kept by the whole reader"}
-		}, "r1", "r2")
 		_, actx := rig.window(t)
 		_, bctx := rig.window(t)
-		projected := rig.open(actx, t, viewdata.FirstPage, viewdata.Projection{Fields: []string{"/name"}, Facts: []string{"tier"}, DisplayName: true})
+		cut := rig.open(actx, t, viewdata.FirstPage, viewdata.Projection{Fields: []string{"/name"}, Facts: []string{"tier"}, DisplayName: true})
 		whole := rig.open(bctx, t, viewdata.FirstPage, viewdata.Projection{})
-		synctest.Wait()
-
-		cut, full := pagesOf(rig.eventsOf(t, projected)), pagesOf(rig.eventsOf(t, whole))
-		require.Len(t, cut, 1)
-		require.Len(t, full, 1)
-		for i, record := range cut[0].Records {
-			require.Equal(t, map[string]resourcev2.Value{"name": {Kind: "string", String: record.Record.Reference.Address.ID}}, record.Record.Body.Map, "the page is cut to the fields the reader names")
-			require.Equal(t, "partial", record.Record.Coverage.Kind, "and says so")
-			require.Equal(t, "complete", record.ProjectedFrom)
-			require.Empty(t, record.DisplayName)
-			require.Empty(t, record.Facts)
-			require.Contains(t, full[0].Records[i].Record.Body.Map, "extra", "the whole reader's page is not cut by another reader's")
-			require.Equal(t, "complete", full[0].Records[i].Record.Coverage.Kind)
+		upstream := rig.upstream(t)
+		ids := []string{"r3", "r1", "r2"}
+		observations := observationsOf(upstream.request.Target, ids...)
+		// Just over one batch in the host's conservative JSON estimate, but only if the reader takes the extra field.
+		blob := resourcev2.Value{Kind: "string", String: strings.Repeat("x", viewdata.BatchBytes/(len(ids)*jsonByteExpansion))}
+		name := "not on a page"
+		for i := range observations {
+			observations[i].Record.Body.Map["extra"] = blob
+			observations[i].DisplayName = &name
 		}
+		sourceSend(upstream.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
+		synctest.Wait()
+		projected, full := rig.eventsOf(t, cut), rig.eventsOf(t, whole)
+		require.Equal(t, []string{viewdata.KindPage}, kindsOf(projected))
+		require.Equal(t, []string{viewdata.KindPage}, kindsOf(full))
+		require.Equal(t, ids, idsOf(projected[0].Records))
+		require.Empty(t, projected[0].State.Truncated)
+		require.Equal(t, ids[:2], idsOf(full[0].Records))
+		require.Equal(t, viewdata.TruncationLimit, full[0].State.Truncated)
+		for i, row := range projected[0].Records {
+			require.Equal(t, map[string]resourcev2.Value{"name": {Kind: "string", String: ids[i]}}, row.Record.Body.Map)
+			require.Equal(t, "partial", row.Record.Coverage.Kind)
+			require.Equal(t, "complete", row.ProjectedFrom)
+			require.Empty(t, row.DisplayName)
+			require.Empty(t, row.Facts)
+			require.Nil(t, row.Visuals)
+		}
+		for _, row := range full[0].Records {
+			require.Contains(t, row.Record.Body.Map, "extra")
+			require.Equal(t, "complete", row.Record.Coverage.Kind)
+			require.Empty(t, row.DisplayName)
+		}
+		delete(observations[0].Record.Body.Map, "extra")
+		sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		for _, event := range rig.eventsOf(t, whole) {
+			if event.Kind == "snapshot" {
+				for _, row := range event.Records {
+					require.Contains(t, row.Record.Body.Map, "extra")
+				}
+			}
+		}
+		require.Equal(t, []string{"r1", "r2", "r3"}, rig.rows(t, whole))
 	})
 }
 
-// The page is cut at one batch of bytes, in the order of the rows, and says that it was cut even when the source offered no more.
-func TestAPageIsCutAtOneBatchOfBytesAndSaysItWasCut(t *testing.T) {
+func TestFirstPageKeepsAnIndivisibleRowThatFitsOnTheWire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newPageRig(t)
-		// The host bounds what a record weighs when it is told, never by less than it weighs: a record of this size is counted for several times its bytes, so a batch holds two.
-		big := resourcev2.Value{Kind: "string", String: strings.Repeat("x", 300<<10)}
-		rig.answerWith(false, func(record *resourcev2.Record) { record.Body.Map["blob"] = big }, "r1", "r2", "r3", "r4", "r5", "r6")
 		_, ctx := rig.window(t)
 		view := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
+		upstream := rig.upstream(t)
+		rows := observationsOf(upstream.request.Target, "wide", "next")
+		// The sixfold escape bound exceeds a batch; the actual JSON fits.
+		rows[0].Record.Body.Map["blob"] = resourcev2.Value{Kind: "string", String: strings.Repeat("x", viewdata.BatchBytes/jsonByteExpansion)}
+		sourceSend(upstream.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: rows}})
 		synctest.Wait()
-
-		pages := pagesOf(rig.eventsOf(t, view))
-		require.Len(t, pages, 1)
-		held := idsOf(pages[0].Records)
-		require.NotEmpty(t, held)
-		require.Less(t, len(held), 6, "the page holds what fits one batch")
-		require.Equal(t, []string{"r1", "r2", "r3", "r4", "r5", "r6"}[:len(held)], held, "it is the first rows, in order")
-		require.Equal(t, viewdata.TruncationLimit, pages[0].State.Truncated)
+		events := rig.eventsOf(t, view)
+		require.Equal(t, []string{viewdata.KindPage}, kindsOf(events))
+		require.Equal(t, []string{"wide"}, idsOf(events[0].Records))
+		require.Equal(t, viewdata.TruncationLimit, events[0].State.Truncated)
 	})
 }
 
-// A reader is told the page only the way it is told rows. The host is asked about every owner of the session before the page is copied into a view, and an owner that it refuses is retired alone, with
-// its view: it is told no row, and the owner that is admitted is told its page.
-func TestAPageIsToldOnlyToTheOwnersTheHostAdmitsAndARefusedOwnerIsRetiredAlone(t *testing.T) {
+func TestFirstPageCutsOnlyReturnedRowsBeforeAdmittingReferences(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newPageRig(t)
-		gate := rig.gate()
-		reached, release := make(chan struct{}), make(chan struct{})
-		rig.provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-			rig.reads.Add(1)
-			close(reached)
-			<-release
-			return resourcev2.SourcePage{Records: []resourcev2.Record{sourceTestRecord(request.Target, "r1", "")}, Count: resourcev2.Count{Kind: "unknown"}, Coverage: resourcev2.Coverage{Kind: "complete"}, Consistency: "bestEffort"}, nil
+		owner, ctx := rig.window(t)
+		rig.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, op string, target invocation.Target) error {
+			if p.Owner() == owner.Principal().Owner() && op == viewdata.OperationOpen && target.Object == "beyond-limit" {
+				return errReaderRefused
+			}
+			return nil
+		}))
+		arm := rig.ctrl.ViewArm()
+		binding := resourcesBindingOf(rig.target)
+		binding.First = viewdata.FirstPage
+		view, err := arm.Open(ctx, binding, viewdata.Reader{})
+		require.NoError(t, err)
+		upstream := rig.upstream(t)
+		ids := make([]string, sourceViewChunkRecords)
+		for i := range ids {
+			ids[i] = "row-" + strconv.Itoa(len(ids)-i)
 		}
+		for batch := range slices.Chunk(ids, defaultSourceMaxBatchItems) {
+			stagePage(upstream, batch...)
+		}
+		stagePage(upstream, "beyond-limit")
+		require.NoError(t, arm.Sync(ctx, view.ViewID))
+		synctest.Wait()
+		events := rig.eventsOf(t, view)
+		require.Equal(t, []string{viewdata.KindPage}, kindsOf(events))
+		require.Equal(t, ids, idsOf(events[0].Records))
+		require.Equal(t, viewdata.TruncationLimit, events[0].State.Truncated)
+	})
+}
+
+func TestFirstPageCannotAdvanceAViewWhenEnqueueFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newPageRig(t)
+		_, ctx := rig.window(t)
+		binding := resourcesBindingOf(rig.target)
+		binding.First = viewdata.FirstPage
+		arm := rig.ctrl.ViewArm()
+		opened, err := arm.Open(ctx, binding, viewdata.Reader{})
+		require.NoError(t, err)
+		upstream := rig.upstream(t)
+		s := rig.sessionOf(opened)
+		v := s.views[opened.ViewID]
+		stagePage(upstream, "only")
+		// The reader cannot reserve even the first record. The next successful delivery must start a fresh sequence.
+		limit := v.transientLedger.limit()
+		require.True(t, v.transientLedger.reserve(limit))
+		require.NoError(t, arm.Sync(ctx, opened.ViewID))
+		synctest.Wait()
+		v.transientLedger.release(limit)
+		require.Empty(t, v.generation)
+		require.Zero(t, v.sequence)
+		require.Empty(t, rig.eventsOf(t, opened))
+		sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		events := rig.eventsOf(t, opened)
+		require.Equal(t, []string{"snapshot", "snapshotEnd"}, kindsOf(events))
+		require.Equal(t, "1", events[0].Sequence)
+	})
+}
+
+func TestFirstPageAdmitsEachReferenceAtPublicationAndRetiresOnlyTheRefusedOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newPageRig(t)
 		_, actx := rig.window(t)
 		b, bctx := rig.window(t)
-		viewA := rig.open(actx, t, viewdata.FirstPage, viewdata.Projection{})
-		viewB := rig.open(bctx, t, viewdata.FirstPage, viewdata.Projection{})
-		<-reached
-		gate.refuse(b)
-		close(release)
+		rig.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, op string, target invocation.Target) error {
+			if p.Owner() == b.Principal().Owner() && op == viewdata.OperationOpen && target.Object == "protected" {
+				return errReaderRefused
+			}
+			return nil
+		}))
+		allowed := rig.open(actx, t, viewdata.FirstPage, viewdata.Projection{})
+		refused := rig.open(bctx, t, viewdata.FirstPage, viewdata.Projection{})
+		upstream := rig.upstream(t)
+		stagePage(upstream, "first", "protected")
+		require.False(t, rig.hasView(refused))
+		require.Empty(t, rig.delivered(t, refused))
+		require.Equal(t, []string{"first", "protected"}, rig.delivered(t, allowed))
+		require.True(t, rig.hasView(allowed))
+		sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		synctest.Wait()
-
-		require.Len(t, pagesOf(rig.eventsOf(t, viewA)), 1, "the owner that the host admits is told its page")
-		require.Empty(t, rig.delivered(t, viewB), "the owner that the host refuses is told no row of it")
-		require.False(t, rig.hasView(viewB), "and its view is retired")
-		require.True(t, rig.hasView(viewA))
-		require.Equal(t, 1, rig.sessions(), "the session stays for the owner that is admitted")
+		require.Empty(t, rig.delivered(t, refused))
+		require.Equal(t, []string{"first", "protected"}, rig.rows(t, allowed))
 	})
 }
 
-// heldWindows holds the delivery at the lookup of the window that it tells, which is the last thing it does before it asks the host about the recipient of a batch.
+// Hold the native queue between publication and its recipient check.
 type heldWindows struct {
 	inner   viewdata.Windows
 	entered chan struct{}
@@ -373,97 +340,176 @@ func (w *heldWindows) WindowOf(owner string) (application.Window, error) {
 	return w.inner.WindowOf(owner)
 }
 
-// A page that waits in the window's queue is asked about again when the window is told: the host refuses the owner after the page was made, and the page is not told.
-func TestAPageThatWaitsInTheQueueIsAskedAboutAgainAtHandOffAndNotToldToAnOwnerTheHostRefuses(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newPageRig(t, "r1")
-		gate := rig.gate()
-		a, ctx := rig.window(t)
-		held := &heldWindows{inner: testViewWindows{emitter: rig.events}, entered: make(chan struct{}, 4), release: make(chan struct{})}
-		rig.ctrl.sources.delivery.SetWindows(held)
-		view := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
-		<-held.entered
-		gate.refuse(a)
-		close(held.release)
-		synctest.Wait()
-
-		require.Empty(t, rig.delivered(t, view), "the page is not told to an owner that the host refuses by the time the window is told")
-		require.False(t, rig.hasView(view), "and the owner is retired with its view")
-	})
-}
-
-// A denial is terminal: the owner that the host refuses after it was told the page is told no row after it, and its view is gone, while the owner that stays is told the snapshot.
-func TestAnOwnerRefusedAfterItsPageIsToldNoSnapshotAndTheOtherIsToldItsOwn(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newPageRig(t, "r1", "r2")
-		gate := rig.gate()
-		_, actx := rig.window(t)
-		b, bctx := rig.window(t)
-		viewA := rig.open(actx, t, viewdata.FirstPage, viewdata.Projection{})
-		viewB := rig.open(bctx, t, viewdata.FirstPage, viewdata.Projection{})
-		synctest.Wait()
-		opens, _ := rig.provider.drain()
-		require.Len(t, opens, 1)
-		require.Len(t, pagesOf(rig.eventsOf(t, viewB)), 1)
-
-		gate.refuse(b)
-		snapshot(opens[0], "r1", "r3")
-		synctest.Wait()
-		require.Equal(t, []string{"r1", "r2"}, slices.Sorted(slices.Values(rig.delivered(t, viewB))), "the owner that was refused is told the page it was told, and no row after it")
-		require.False(t, rig.hasView(viewB))
-		require.Equal(t, []string{"r1", "r3"}, rig.rows(t, viewA))
-	})
-}
-
-// A browser page is told no row: it is sent the topic with no data, and pulls its own views' events. The page is among them for the window that owns the view and for no other, and the host is asked about
-// the owner again at the pull: an owner that it refuses by then is given nothing.
-func TestAPageIsPulledByTheWindowThatOwnsItAndAskedAboutAgainAtThePull(t *testing.T) {
-	for _, refused := range []bool{false, true} {
-		name := "an owner that the host admits"
-		if refused {
-			name = "an owner that the host refuses by the pull"
+// Return a switch that withdraws either the collection or only the second row.
+func (r *pageRig) revocation(owner *invocation.Scope, deny string) func() {
+	var refused atomic.Bool
+	r.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, op string, target invocation.Target) error {
+		if p.Owner() == owner.Principal().Owner() && op == viewdata.OperationOpen && refused.Load() &&
+			(deny == "collection" && target.Object == "" || deny == "object" && target.Object == "r2") {
+			return errReaderRefused
 		}
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				rig := newPageRig(t, "r1", "r2")
-				gate := rig.gate()
-				owner, ctx := rig.window(t)
-				_, other := rig.window(t)
-				d := newDeliveryUnderTest()
-				rig.ctrl.sources.delivery = d.Delivery
-				page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
-				d.windows.reach(owner.Principal().Owner(), page)
-				view := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
-				synctest.Wait()
-				require.Equal(t, [][]any{{viewdata.Batch{}}}, page.global, "the page of the browser is told that events are held, and none of them")
-				ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
-				foreign, err := rig.ctrl.pullViewEvents(other, ids, since)
-				require.NoError(t, err)
-				require.Empty(t, foreign, "another window pulls nothing of this view")
+		return nil
+	}))
+	return func() { refused.Store(true) }
+}
 
-				if refused {
-					// The pull is the owner's own and is admitted; what the host refuses is the rows of the type.
-					gate.refuseType(owner, rig.target.Target.Type)
+func TestFirstPageRechecksTheReaderAndLiveBindingAtHandOff(t *testing.T) {
+	for _, lose := range []string{"collection", "object", "generation", "epoch", "authority", "commit"} {
+		t.Run(lose, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newPageRig(t)
+				owner, ctx := rig.window(t)
+				revoke := rig.revocation(owner, lose)
+				held := &heldWindows{inner: testViewWindows{emitter: rig.events}, entered: make(chan struct{}, 4), release: make(chan struct{})}
+				rig.ctrl.sources.delivery.SetWindows(held)
+				view := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
+				upstream := rig.upstream(t)
+				stagePage(upstream, "r1", "r2")
+				s := rig.sessionOf(view)
+				reached := len(held.entered)
+				switch lose {
+				case "collection", "object":
+					revoke()
+				case "commit":
+					sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+					synctest.Wait()
+				default:
+					rig.retireBinding(lose)
 				}
-				own, err := rig.ctrl.pullViewEvents(ctx, ids, since)
-				require.NoError(t, err)
-				if refused {
-					for _, event := range own.Events {
-						require.Empty(t, event.Records, "the owner that the host refuses is told no row of the page")
-					}
-					return
+				close(held.release)
+				synctest.Wait()
+				require.Positive(t, reached, "the page reached the queue before the change")
+				if lose == "commit" {
+					require.Equal(t, []string{"snapshot", "snapshotEnd"}, kindsOf(rig.eventsOf(t, view)))
+				} else {
+					require.Empty(t, rig.delivered(t, view))
 				}
-				require.Equal(t, []string{view.ViewID + "/page/1"}, eventsOf(own.Events))
-				require.Equal(t, []string{"r1", "r2"}, idsOf(own.Events[0].Records))
+				if lose == "collection" || lose == "object" {
+					require.False(t, rig.hasView(view))
+				}
+				require.Zero(t, s.viewTransientLedger.used)
 			})
 		})
 	}
 }
 
-// A window gives one slot of its views for a view that asks for the page, and gives it back once: the page is no view of its own.
-func TestAViewThatAsksForThePageTakesOneSlotOfTheWindowAndGivesItBackOnce(t *testing.T) {
+// Retire just the live controller binding. The session's own stamp has not moved yet.
+func (r *pageRig) retireBinding(change string) {
+	c := r.ctrl
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	plugin := c.plugins["p1"]
+	connection := r.target.Target.Route.Connection
+	switch change {
+	case "generation":
+		delete(c.plugins, "p1")
+	case "epoch":
+		if plugin.sourceEpoch == nil {
+			plugin.sourceEpoch = make(map[string]uint64)
+		}
+		plugin.sourceEpoch[connection]++
+	case "authority":
+		delete(plugin.catalogBindings, connection)
+	}
+}
+
+func TestFirstPageRechecksTheLiveBindingBeforePublication(t *testing.T) {
+	for _, change := range []string{"generation", "epoch", "authority"} {
+		t.Run(change, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newPageRig(t)
+				_, ctx := rig.window(t)
+				opened := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
+				upstream := rig.upstream(t)
+				s := rig.sessionOf(opened)
+				v := s.views[opened.ViewID]
+				rig.retireBinding(change)
+				stagePage(upstream, "stale")
+				require.Empty(t, rig.delivered(t, opened))
+				require.Zero(t, v.sequence, "no page was published, even to the view's own queue")
+				require.Zero(t, s.viewTransientLedger.used)
+			})
+		})
+	}
+}
+
+func TestFirstPageIsReadmittedOnEveryPullAndReleasesItsCharges(t *testing.T) {
+	for _, deny := range []string{"collection", "object", "epoch", "close"} {
+		t.Run(deny, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newPageRig(t)
+				owner, ctx := rig.window(t)
+				_, other := rig.window(t)
+				revoke := rig.revocation(owner, deny)
+				d := newDeliveryUnderTest()
+				rig.ctrl.sources.delivery = d.Delivery
+				page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+				d.windows.reach(owner.Principal().Owner(), page)
+				view := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
+				stagePage(rig.upstream(t), "r1", "r2")
+				s := rig.sessionOf(view)
+				require.Greater(t, s.memberLedger.used, s.stagingBytes, "the staging order is charged alongside its owned members")
+				require.Positive(t, s.viewTransientLedger.used, "the page is charged until dispatch or discard")
+				require.Equal(t, [][]any{{viewdata.Batch{}}}, page.global)
+				ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
+				foreign, err := rig.ctrl.pullViewEvents(other, ids, since)
+				require.NoError(t, err)
+				require.Empty(t, foreign)
+				own, err := rig.ctrl.pullViewEvents(ctx, ids, since)
+				require.NoError(t, err)
+				require.Equal(t, []string{view.ViewID + "/page/1"}, eventsOf(own.Events))
+				require.Equal(t, []string{"r1", "r2"}, idsOf(own.Events[0].Records))
+				switch deny {
+				case "close":
+					require.NoError(t, rig.ctrl.ViewArm().Close(ctx, view.ViewID))
+				case "epoch":
+					rig.retireBinding(deny)
+				default:
+					revoke()
+				}
+				replay, err := rig.ctrl.pullViewEvents(ctx, ids, since)
+				require.NoError(t, err)
+				for _, event := range replay.Events {
+					require.Empty(t, event.Records)
+				}
+				synctest.Wait()
+				require.Zero(t, s.viewTransientLedger.used)
+				if deny != "epoch" {
+					require.False(t, rig.hasView(view))
+					require.Zero(t, s.memberLedger.used)
+					require.Zero(t, s.memberLedger.items)
+				}
+			})
+		})
+	}
+}
+
+func TestFirstPageOwnerRevokedBeforeCommitGetsNoSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newPageRig(t, "r1")
+		rig := newPageRig(t)
+		gate := rig.gate()
+		_, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		viewA := rig.open(actx, t, viewdata.FirstPage, viewdata.Projection{})
+		viewB := rig.open(bctx, t, viewdata.FirstPage, viewdata.Projection{})
+		upstream := rig.upstream(t)
+		stagePage(upstream, "r1", "r2")
+		require.Equal(t, []string{"r1", "r2"}, rig.delivered(t, viewB))
+		gate.refuse(b)
+		sourceSend(upstream.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		require.Equal(t, []string{"r1", "r2"}, rig.delivered(t, viewB))
+		require.False(t, rig.hasView(viewB))
+		events := rig.eventsOf(t, viewB)
+		require.Equal(t, []string{viewdata.KindPage, viewdata.KindReset}, kindsOf(events))
+		require.Equal(t, sourceResetClosed, events[1].Reset.Reason)
+		require.Equal(t, []string{"r1", "r2"}, rig.rows(t, viewA))
+	})
+}
+
+func TestFirstPageTakesAndReturnsOneWindowSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newPageRig(t)
 		_, ctx := rig.window(t)
 		schemas := rig.ctrl.SchemaArm()
 		schema := schemaViewBinding(rig.target.Target.Type, "")
@@ -472,35 +518,35 @@ func TestAViewThatAsksForThePageTakesOneSlotOfTheWindowAndGivesItBackOnce(t *tes
 			return err
 		}
 		view := rig.open(ctx, t, viewdata.FirstPage, viewdata.Projection{})
-		synctest.Wait()
-		require.Len(t, pagesOf(rig.eventsOf(t, view)), 1)
+		stagePage(rig.upstream(t), "r1")
+		require.Equal(t, []string{"r1"}, rig.delivered(t, view))
 		for range viewdata.MaxWindowViews - 1 {
 			require.NoError(t, open())
 		}
-		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(open()), "the view and its page are one of the window's 256")
-
+		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(open()))
 		require.NoError(t, rig.ctrl.ViewArm().Close(ctx, view.ViewID))
 		synctest.Wait()
-		require.NoError(t, open(), "the view gave one slot back")
-		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(open()), "and no more")
+		require.NoError(t, open())
+		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(open()))
 	})
 }
 
-// Two audiences never share a page: an agent that reads the list that a window reads has an upstream of its own, and reads its own page.
-func TestAnotherAudienceReadsAPageOfItsOwn(t *testing.T) {
+func TestFirstPageNeverCrossesAudiences(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newPageRig(t, "r1")
+		rig := newPageRig(t)
 		rig.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
 		_, wctx := rig.window(t)
 		agent := invocation.ForAgent("agent-session")
 		t.Cleanup(func() { rig.ctrl.RetireSourceOwner(agent.Principal().Owner()) })
 		windowView := rig.open(wctx, t, viewdata.FirstPage, viewdata.Projection{})
+		window := rig.upstream(t)
 		agentView := rig.open(agent.Context(t.Context()), t, viewdata.FirstPage, viewdata.Projection{})
-		synctest.Wait()
-
-		require.EqualValues(t, 2, rig.reads.Load(), "a window and an agent never read one page")
+		other := rig.upstream(t)
+		stagePage(window, "window")
+		stagePage(other, "agent")
 		require.Equal(t, 2, rig.sessions())
-		require.Len(t, pagesOf(rig.eventsOf(t, windowView)), 1)
-		require.Len(t, pagesOf(rig.eventsOf(t, agentView)), 1)
+		require.Equal(t, []string{"window"}, rig.delivered(t, windowView))
+		require.Equal(t, []string{"agent"}, rig.delivered(t, agentView))
+		require.Zero(t, rig.reads.Load())
 	})
 }
