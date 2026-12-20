@@ -49,7 +49,7 @@ export function Overview({ samples, updating, health }: { samples: Snapshot[]; u
   const endMs = last ? new Date(last.timestamp).getTime() : NaN;
   const domain = Number.isFinite(startMs) && Number.isFinite(endMs) && startMs < endMs ? { startMs, endMs } : null;
   const cpu = seriesOf(samples, 'omniview.process.cpu_time', 'cpu', 'CPU');
-  const heap = seriesOf(samples, 'omniview.process.go_heap_bytes', 'heap', 'Heap');
+  const heap = seriesOf(samples, 'omniview.process.go_heap_size', 'heap', 'Heap');
   const peak = seriesOf(samples, 'omniview.process.memory_peak_rss', 'peak', 'Peak memory');
   const goroutines = seriesOf(samples, 'omniview.process.goroutines', 'goroutines', 'Goroutines');
   const plugins = seriesOf(samples, 'omniview.plugin.active', 'plugins', 'Plugins');
@@ -64,7 +64,7 @@ export function Overview({ samples, updating, health }: { samples: Snapshot[]; u
   return <div className={styles.Dashboard}>
     <div className={styles.Tiles}>
       <Tile title={metricTitle('omniview.process.cpu_time')} series={cpu} unit={cores} domain={domain} updating={updating} health={health} />
-      <Tile title={metricTitle('omniview.process.go_heap_bytes')} series={heap} unit={bytes} domain={domain} updating={updating} health={health} />
+      <Tile title={metricTitle('omniview.process.go_heap_size')} series={heap} unit={bytes} domain={domain} updating={updating} health={health} />
       <Tile title={metricTitle('omniview.process.goroutines')} series={goroutines} unit={count} domain={domain} updating={updating} health={health} />
       <Tile title={metricTitle('omniview.process.memory_peak_rss')} series={peak} unit={bytes} domain={domain} updating={updating} health={health} />
       <Tile title={metricTitle('omniview.plugin.active')} series={plugins} unit={count} domain={domain} updating={updating} health={health} />

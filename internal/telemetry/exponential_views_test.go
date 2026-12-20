@@ -18,7 +18,7 @@ func TestExponentialViewsCoverOnlyDeclaredHistograms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	explicit, err := meter.Float64Histogram(telemetrykeys.MetricMetricPipelineResponseBytes)
+	explicit, err := meter.Float64Histogram(telemetrykeys.MetricMetricPipelineResponseSize)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,8 @@ func TestExponentialViewsCoverOnlyDeclaredHistograms(t *testing.T) {
 	if kinds[telemetrykeys.MetricStartupPhaseDuration] != "exponential" {
 		t.Fatalf("startup phase histogram is %q", kinds[telemetrykeys.MetricStartupPhaseDuration])
 	}
-	if kinds[telemetrykeys.MetricMetricPipelineResponseBytes] != "explicit" {
-		t.Fatalf("response bytes histogram is %q", kinds[telemetrykeys.MetricMetricPipelineResponseBytes])
+	if kinds[telemetrykeys.MetricMetricPipelineResponseSize] != "explicit" {
+		t.Fatalf("response bytes histogram is %q", kinds[telemetrykeys.MetricMetricPipelineResponseSize])
 	}
 	if len(ExponentialViews()) != len(telemetrykeys.ExponentialMetrics) {
 		t.Fatal("one view per exponential metric")

@@ -1772,12 +1772,12 @@ const (
 	MetricMetricPipelineProviderDurationUnit  = "ms"
 	MetricMetricPipelineQueueDuration         = "omniview.metric.pipeline.queue_duration"
 	MetricMetricPipelineQueueDurationUnit     = "ms"
-	MetricMetricPipelineResponseBytes         = "omniview.metric.pipeline.response_bytes"
-	MetricMetricPipelineResponseBytesUnit     = "By"
+	MetricMetricPipelineResponseSize          = "omniview.metric.pipeline.response_size"
+	MetricMetricPipelineResponseSizeUnit      = "By"
 	MetricMetricPipelineState                 = "omniview.metric.pipeline.state"
 	MetricMetricPipelineStateUnit             = "{item}"
-	MetricMetricPipelineStateBytes            = "omniview.metric.pipeline.state_bytes"
-	MetricMetricPipelineStateBytesUnit        = "By"
+	MetricMetricPipelineStateSize             = "omniview.metric.pipeline.state_size"
+	MetricMetricPipelineStateSizeUnit         = "By"
 	MetricMetricPipelineWork                  = "omniview.metric.pipeline.work"
 	MetricMetricPipelineWorkUnit              = "{item}"
 	MetricOperationActive                     = "omniview.operation.active"
@@ -1816,8 +1816,8 @@ const (
 	MetricProcessCPUUtilizationUnit           = "%"
 	MetricProcessCPUTime                      = "omniview.process.cpu_time"
 	MetricProcessCPUTimeUnit                  = "s"
-	MetricProcessGoHeapBytes                  = "omniview.process.go_heap_bytes"
-	MetricProcessGoHeapBytesUnit              = "By"
+	MetricProcessGoHeapSize                   = "omniview.process.go_heap_size"
+	MetricProcessGoHeapSizeUnit               = "By"
 	MetricProcessGoroutines                   = "omniview.process.goroutines"
 	MetricProcessGoroutinesUnit               = "{goroutine}"
 	MetricProcessMemoryRss                    = "omniview.process.memory.rss"
@@ -1840,8 +1840,8 @@ const (
 	MetricSourceShareRatioUnit                = "{ratio}"
 	MetricSourceUpstreams                     = "omniview.source.upstreams"
 	MetricSourceUpstreamsUnit                 = "{item}"
-	MetricSourceWindowBytes                   = "omniview.source.window.bytes"
-	MetricSourceWindowBytesUnit               = "By"
+	MetricSourceWindowSize                    = "omniview.source.window.size"
+	MetricSourceWindowSizeUnit                = "By"
 	MetricSourceWindows                       = "omniview.source.windows"
 	MetricSourceWindowsUnit                   = "{item}"
 	MetricSpanDuration                        = "omniview.span.duration"
@@ -1883,8 +1883,8 @@ var MetricMetricPipelineProviderDurationBuckets = []float64{1, 2, 5, 10, 25, 50,
 // MetricMetricPipelineQueueDurationBuckets are the explicit histogram bucket boundaries of omniview.metric.pipeline.queue_duration.
 var MetricMetricPipelineQueueDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
 
-// MetricMetricPipelineResponseBytesBuckets are the explicit histogram bucket boundaries of omniview.metric.pipeline.response_bytes.
-var MetricMetricPipelineResponseBytesBuckets = []float64{0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000}
+// MetricMetricPipelineResponseSizeBuckets are the explicit histogram bucket boundaries of omniview.metric.pipeline.response_size.
+var MetricMetricPipelineResponseSizeBuckets = []float64{0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000}
 
 // MetricPluginHealthProbeDurationBuckets are the explicit histogram bucket boundaries of omniview.plugin.health.probe.duration.
 var MetricPluginHealthProbeDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000}
@@ -1921,9 +1921,9 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricMetricPipelineEvents:            {},
 	MetricMetricPipelineProviderDuration:  {},
 	MetricMetricPipelineQueueDuration:     {},
-	MetricMetricPipelineResponseBytes:     {},
+	MetricMetricPipelineResponseSize:      {},
 	MetricMetricPipelineState:             {},
-	MetricMetricPipelineStateBytes:        {},
+	MetricMetricPipelineStateSize:         {},
 	MetricMetricPipelineWork:              {},
 	MetricOperationActive:                 {},
 	MetricOperationCalls:                  {},
@@ -1943,7 +1943,7 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricPluginStreamEvents:              {},
 	MetricProcessCPUUtilization:           {AttrProcessType, AttrAppState},
 	MetricProcessCPUTime:                  {},
-	MetricProcessGoHeapBytes:              {},
+	MetricProcessGoHeapSize:               {},
 	MetricProcessGoroutines:               {},
 	MetricProcessMemoryRss:                {AttrProcessType},
 	MetricProcessMemoryPeakRss:            {},
@@ -1955,7 +1955,7 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricSourceReaders:                   {},
 	MetricSourceShareRatio:                {},
 	MetricSourceUpstreams:                 {},
-	MetricSourceWindowBytes:               {},
+	MetricSourceWindowSize:                {},
 	MetricSourceWindows:                   {},
 	MetricSpanDuration:                    {AttrSpanOperation, AttrOutcome, AttrErrorType},
 	MetricStallCount:                      {AttrStallSource, AttrStallDurationClass},

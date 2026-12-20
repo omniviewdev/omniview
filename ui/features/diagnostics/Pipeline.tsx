@@ -30,7 +30,7 @@ export function Pipeline({ samples, updating, health }: { samples: Snapshot[]; u
   const metrics = samples.at(-1)?.metrics ?? [];
   const named = (name: string): Metric | undefined => metrics.find(metric => metric.name === name);
   const state = named('omniview.metric.pipeline.state');
-  const stateBytes = named('omniview.metric.pipeline.state_bytes');
+  const stateBytes = named('omniview.metric.pipeline.state_size');
   const events = named('omniview.metric.pipeline.events');
   const latency = metrics.filter(metric => metric.kind === 'histogram' && metric.name.startsWith('omniview.metric.pipeline.'));
   const work = named('omniview.metric.pipeline.work');
