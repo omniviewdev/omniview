@@ -16,6 +16,8 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join8` · `wip/smart-graph-
 
 - 2026-12-21 — Gates of the review: Kit `verify` (336 files, 7,888 tests, build, api:check), runtime (116 files, 2,768 tests, typecheck, api:check, `contract:update`: revision 4, no drift), ui-next graph and plugins (245 files, 5,713 tests, 3 skipped), both `tsc` projects, eslint on the touched files, `lint:ui-policy`. Screenshots recaptured in a browser preview (Chromium, 1280 x 800, light and void): the explorer's toolbar, the result's Structure and Traffic (the pane is 590 px wide and 640 high now, not clipped), the Relationships section while paused.
 
+- 2026-12-21 — Review comments on #1412: the row of a relationship from a resource to itself selects the relationship, not its resource, in the shared selection (`inCell` of `resultSelection.ts`); Rings count a loop on its resource, and `drawnTarget` alone says so there (`resultGraph.test.ts`). The README says what the explorer's list and a result's list hold: the relationships the lens keeps.
+
 ## Not verified
 
 - The real host (Go, plugins, Wails): the preview ran the page over the tests' doubles. The app suite and the Pods cluster check were not run.

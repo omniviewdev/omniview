@@ -55,7 +55,12 @@ describe('the statement graph', () => {
     expect(graph.edges).toHaveLength(2);
     expect(rowFor(data, { kind: 'edge', id: graph.edges[1].id })).toBe('0');
     expect(rowFor(data, { kind: 'edge', id: graph.edges[0].id })).toBe('1');
-    expect(targetOf(data, data.rows[2])).toEqual({ kind: 'node', id: id(second) });
+    // The row of a loop is the relationship. Rings draw a loop as a count on its resource, and only `drawnTarget` says so there.
+    const loop = targetOf(data, data.rows[2]);
+    expect(loop).toMatchObject({ kind: 'edge' });
+    expect(rowFor(data, loop!)).toBe('2');
+    expect(drawnTarget(graph, loop, 'flow')).toEqual(loop);
+    expect(drawnTarget(graph, loop, 'rings')).toEqual({ kind: 'node', id: id(second) });
 
     const extra = neighbourhood([around(first), around(second, 1)], [edge(0, 1, 'uses'), edge(0, 1, 'uses')]);
     const merged = mergeResult(graph, extra);
