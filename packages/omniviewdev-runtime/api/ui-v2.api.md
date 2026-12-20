@@ -12,6 +12,7 @@ import type { DiffEnd } from '@omniviewdev/kit';
 import type { DiffGroup } from '@omniviewdev/kit';
 import type { diffRecords } from '@omniviewdev/kit';
 import { FetchStatus } from '@tanstack/react-query';
+import type { formatUnit } from '@omniviewdev/kit';
 import type { GraphBoundary } from '@omniviewdev/kit';
 import type { GraphEdgeRole } from '@omniviewdev/kit';
 import type { GraphFlowDirection } from '@omniviewdev/kit';
@@ -723,6 +724,16 @@ export type GraphActionRunsResult = {
 export function graphAttributes(lens: GraphLens | undefined, status: boolean): readonly string[];
 
 // @public
+export type GraphChipFormat = 'none' | 'cores' | 'bytes' | 'seconds' | 'count' | 'ratio' | 'percent' | 'bytes_per_second' | 'count_per_second' | 'duration';
+
+// @public (undocumented)
+export type GraphChipHint = {
+    readonly fact: string;
+    readonly format?: GraphChipFormat;
+    readonly attentionAbove?: number;
+};
+
+// @public
 export type GraphGroupBy = {
     readonly by: 'scope';
     readonly dimension: string;
@@ -738,6 +749,16 @@ export type GraphGroupBy = {
     readonly by: 'plugin';
 } | {
     readonly by: 'kind';
+};
+
+// @public
+export function graphHintAttributes(lens: GraphLens | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[];
+
+// @public
+export type GraphHints = {
+    readonly relations?: readonly GraphRelationHint[];
+    readonly types?: readonly GraphTypeHint[];
+    readonly lenses?: readonly GraphLens[];
 };
 
 // @public
@@ -1047,7 +1068,44 @@ export type GraphLens = {
 };
 
 // @public
+export function graphLensChoices(read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly GraphLens[];
+
+// @public
 export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' | 'dependencies', GraphLens>>;
+
+// @public
+export type GraphRelationHint = {
+    readonly type: string;
+    readonly role: GraphEdgeRole;
+    readonly first: 'source' | 'target';
+};
+
+// @public
+export type GraphSelector = {
+    readonly field: string;
+    readonly key?: string;
+    readonly op: 'eq' | 'in' | 'present';
+    readonly value?: string | number | boolean;
+    readonly values?: readonly (string | number | boolean)[];
+};
+
+// @public (undocumented)
+export type GraphTypeHint = {
+    readonly target: {
+        readonly provider: string;
+        readonly type: string;
+    };
+    readonly when?: readonly GraphSelector[];
+    readonly tier?: number;
+    readonly fold?: {
+        readonly atLeast: number;
+    };
+    readonly form?: 'card' | 'dot';
+    readonly groupBy?: {
+        readonly fact: string;
+    };
+    readonly chips?: readonly GraphChipHint[];
+};
 
 // @public
 export type HistoryChangesRequestV1 = {
@@ -2322,7 +2380,12 @@ export type SceneOptions = {
     readonly showRemoved: boolean;
     readonly kindName: (type: string) => string;
     readonly words: SceneWords;
+    readonly layout?: 'rings' | 'flow' | undefined;
     readonly lens?: GraphLens | undefined;
+    readonly groupBy?: GraphLens['groupBy'] | undefined;
+    readonly fold?: GraphLens['fold'] | undefined;
+    readonly graphVisuals?: Pick<VisualReader, 'get'> | undefined;
+    readonly formatUnit?: typeof formatUnit | undefined;
     readonly marks?: {
         readonly nodes: ReadonlyMap<string, GraphMark>;
         readonly edges: ReadonlyMap<string, GraphMark>;
@@ -3016,6 +3079,7 @@ export type VisualStyle = {
     readonly mode?: VisualMode | undefined;
     readonly tone?: VisualTone | undefined;
     readonly identity?: string | undefined;
+    readonly graph?: GraphHints | undefined;
 };
 
 // @public

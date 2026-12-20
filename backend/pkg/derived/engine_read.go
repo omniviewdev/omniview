@@ -453,7 +453,7 @@ func styleOf(value resolved) *VisualStyle {
 	if value.asset != nil {
 		src, mode = value.asset.url, value.asset.mode
 	}
-	return &VisualStyle{ID: 0, Icon: value.glyph, Src: src, Mode: mode, Tone: value.tone, Identity: value.identity}
+	return &VisualStyle{ID: 0, Icon: value.glyph, Src: src, Mode: mode, Tone: value.tone, Identity: value.identity, Graph: nil}
 }
 
 // entityLabel is the entity's scope values and name: "default/nginx".

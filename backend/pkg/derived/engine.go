@@ -111,6 +111,7 @@ type Engine struct {
 	packs      map[string][]*loadedPack
 	disabled   []string
 	entries    []typeEntry
+	graphHints graphIndex
 	defaults   map[typeKey]*typeDefault
 	known      map[typeKey]*typeInfo
 	typeKeys   map[string]*typeInfo
@@ -147,7 +148,7 @@ func NewEngine(opts Options) *Engine {
 		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, pins: map[string]int{},
 		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
 		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil}, userIssues: nil,
-		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil,
+		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
 		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, catalogs: map[catalogRoute]string{},
 		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,

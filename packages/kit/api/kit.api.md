@@ -261,6 +261,11 @@ export type CanvasNode = {
     readonly groupId?: string | undefined;
     readonly tier?: number | undefined;
     readonly form?: GraphNodeForm | undefined;
+    readonly fold?: {
+        readonly dock?: boolean;
+        readonly stackAt?: number;
+    } | undefined;
+    readonly chips?: readonly GraphChip[] | undefined;
 };
 
 // @public
@@ -1557,6 +1562,15 @@ export type GraphCanvasReady = {
     readonly onViewChange?: ((view: GraphView) => void) | undefined;
     readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
     readonly onEngineFailure?: ((reason: string) => void) | undefined;
+};
+
+// @public
+export type GraphChip = {
+    readonly id: string;
+    readonly text: string;
+    readonly tone?: ChipTone;
+    readonly icon?: IconName;
+    readonly tip?: string;
 };
 
 // @public (undocumented)

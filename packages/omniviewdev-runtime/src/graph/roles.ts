@@ -15,6 +15,15 @@ export const isEquivalence = (type: string): boolean => type === equivalence;
  * An unrecognised relationship, including a plugin's own, stays a reference in read order.
  */
 export function roleOf(type: string): { readonly role: GraphEdgeRole; readonly reverse: boolean } {
+  return coreRole(type) ?? reference;
+}
+
+/** The core table always wins for its own names, including relationships whose default role is reference. */
+export function isCoreRelation(type: string): boolean {
+  return coreRole(type) !== undefined;
+}
+
+function coreRole(type: string) {
   switch (type) {
     case 'owns':
     case 'manages':
@@ -30,7 +39,8 @@ export function roleOf(type: string): { readonly role: GraphEdgeRole; readonly r
     case 'authenticates_with':
     case 'issued_by':
     case equivalence:
-    default:
       return reference;
+    default:
+      return undefined;
   }
 }

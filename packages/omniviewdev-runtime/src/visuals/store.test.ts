@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resourceVisualKey } from './keys';
+import { resourceVisualKey, typeVisualKey } from './keys';
 import { VisualStore, type VisualHost } from './store';
 import type { VisualDelta, VisualSnapshot, VisualStyle } from './types';
 
@@ -135,6 +135,89 @@ describe('the visual store', () => {
     expect(store.get('type:k/pods')).toBeUndefined();
     expect(store.get('folder:k/prod')?.id).toBe(14);
     expect(store.get('res:x')?.id).toBe(13);
+  });
+
+  it('interns equivalent type advice but replaces changed or removed hints even when the style id is reused', async () => {
+    const key = typeVisualKey('alpha', 'item');
+    const target = { provider: 'alpha', type: 'item' };
+    const graph = { types: [{ target, tier: 0, fold: { atLeast: 3 } }] };
+    const fake = fakeHost({ epoch: 'e1', types: { [key]: style(9, { icon: 'box', graph }) } });
+    const store = new VisualStore(fake.host);
+    const read = vi.fn();
+    store.subscribe(key, read);
+    await settle();
+    fake.paint();
+    const original = store.get(key);
+    expect(original?.graph).toEqual(graph);
+    expect(Object.isFrozen(original?.graph?.types?.[0]?.target)).toBe(true);
+
+    const same = { types: [{ fold: { atLeast: 3 }, tier: 0, target }] };
+    fake.tell({ epoch: 'e1', set: [[key, style(9, { icon: 'box', graph: same })]] });
+    expect(store.get(key)).toBe(original);
+    expect(fake.frames).toHaveLength(0);
+
+    const changed = { types: [{ target, tier: 4 }] };
+    fake.tell({ epoch: 'e1', set: [[key, style(9, { icon: 'box', graph: changed })]] });
+    expect(store.get(key)?.graph).toStrictEqual(changed);
+    expect(original?.graph).toStrictEqual(graph);
+    fake.paint();
+    expect(read).toHaveBeenCalledTimes(2);
+
+    fake.tell({ epoch: 'e1', set: [[key, style(9, { icon: 'box' })]] });
+    expect(store.get(key)).toEqual({ id: 9, icon: 'box' });
+    fake.tell({ epoch: 'e1', set: [[key, style(9, { graph })]] });
+    fake.tell({ epoch: 'e1', clear: [key] });
+    expect(store.get(key)).toBeUndefined();
+  });
+
+  it('drops malformed or misplaced hints without losing glyphs or leaking advice through shared ids', async () => {
+    const key = typeVisualKey('alpha', 'item');
+    const graph = { types: [{ target: { provider: 'alpha', type: 'item' }, tier: 1 }] };
+    const visual = style(3, { graph, icon: 'box' });
+    const fake = fakeHost({ epoch: 'e1', types: { [key]: visual, 'conn:alpha/dev': visual } });
+    const store = new VisualStore(fake.host);
+    store.subscribe(key, vi.fn());
+    await settle();
+    store.admit('row', { self: visual });
+    expect(store.get(key)?.graph).toStrictEqual(graph);
+    expect(store.get('conn:alpha/dev')).toStrictEqual({ id: 3, icon: 'box' });
+    expect(store.get(resourceVisualKey('row'))).toStrictEqual({ id: 3, icon: 'box' });
+
+    const invalid = { types: [{ target: { provider: 'alpha', type: 'item' }, tier: 99 }] };
+    fake.tell({ epoch: 'e1', set: [[key, style(3, { icon: 'box', graph: invalid })]] });
+    expect(store.get(key)).toStrictEqual({ id: 3, icon: 'box' });
+  });
+
+  it('keeps newer sets and clears while accepting untouched defaults from an in-flight snapshot', async () => {
+    const key = typeVisualKey('alpha', 'item');
+    const removed = typeVisualKey('alpha', 'disabled');
+    const previous = style(1, { graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 1 }] } });
+    const current = style(2, { graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 4 }] } });
+    const fake = fakeHost({ epoch: 'e1', types: { [key]: previous, [removed]: previous, 'conn:alpha/dev': style(3) } });
+    const store = new VisualStore(fake.host);
+    store.subscribe(key, vi.fn());
+    fake.tell({ epoch: 'e1', set: [[key, current]], clear: [removed] });
+    await settle();
+    expect(store.get(key)).toStrictEqual(current);
+    expect(store.get(removed)).toBeUndefined();
+    expect(store.get('conn:alpha/dev')?.id).toBe(3);
+
+    fake.setSnapshot({ epoch: 'e1', types: {} });
+    fake.reconnect();
+    await settle();
+    expect(store.get(key)).toBeUndefined();
+  });
+
+  it('does not restore a stale graph when the first delta is from a restarted host', async () => {
+    const key = typeVisualKey('alpha', 'item');
+    const old = style(1, { graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 1 }] } });
+    const fake = fakeHost({ epoch: 'e1', types: { [key]: old } });
+    const store = new VisualStore(fake.host);
+    store.subscribe(key, vi.fn());
+    fake.setSnapshot({ epoch: 'e2', types: { [key]: style(1, { icon: 'box' }) } });
+    fake.tell({ epoch: 'e2', clear: [key] });
+    await settle();
+    expect(store.get(key)).toStrictEqual({ id: 1, icon: 'box' });
   });
 
   it('drops what the host told of an old epoch and reads the defaults again, but sets again what the window\'s records said', async () => {

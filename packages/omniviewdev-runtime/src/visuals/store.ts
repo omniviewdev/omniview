@@ -1,3 +1,4 @@
+import { graphHints } from './graph';
 import { resourceVisualKey, type VisualKey } from './keys';
 import type { HostRecordVisuals, VisualSnapshot, VisualStyle } from './types';
 
@@ -119,6 +120,8 @@ export class VisualStore {
   #started = false;
   #loading = false;
   #reload = false;
+  /** Defaults changed on the topic after the current snapshot was requested, including clears of absent keys. */
+  #changedDuringLoad: Set<VisualKey> | undefined;
 
   constructor(host: VisualHost) {
     this.#host = host;
@@ -368,7 +371,7 @@ export class VisualStore {
   #set(key: VisualKey, wire: VisualStyle): void {
     const values = key.startsWith('res:') ? this.#resources : this.#types;
     const held = values.get(key);
-    const style = this.#intern(wire);
+    const style = this.#intern(key, wire);
     if (held === style) {
       return;
     }
@@ -392,12 +395,23 @@ export class VisualStore {
     }
   }
 
-  #intern(style: VisualStyle): VisualStyle {
-    const held = this.#byId.get(style.id);
-    if (held !== undefined && sameStyle(held, style)) {
+  #intern(key: VisualKey, wire: VisualStyle): VisualStyle {
+    const held = this.#byId.get(wire.id);
+    const graph = wire.graph !== undefined && key.startsWith('type:') ? graphHints(wire.graph, held?.graph) : undefined;
+    if (held !== undefined && held.graph === graph && sameStyle(held, wire)) {
       return held;
     }
 
+    let style = wire;
+    if (wire.graph !== undefined) {
+      const resolved = { ...wire };
+      if (graph === undefined) {
+        delete resolved.graph;
+      } else {
+        resolved.graph = graph;
+      }
+      style = resolved;
+    }
     Object.freeze(style);
     this.#byId.set(style.id, style);
     return style;
@@ -495,9 +509,18 @@ export class VisualStore {
       do {
         this.#reload = false;
         try {
-          this.#accept(await this.#host.types());
+          const snapshot = await this.#host.types();
+          // The first delta can establish an epoch while the very first Types call is still in flight.
+          if (this.#changedDuringLoad && snapshot.epoch !== this.#epoch) {
+            this.#reload = true;
+          }
+          if (!this.#reload) {
+            this.#accept(snapshot);
+          }
         } catch {
           // The defaults stay as they are; the next reconnect reads them again.
+        } finally {
+          this.#changedDuringLoad = undefined;
         }
       } while (this.#reload);
     } finally {
@@ -513,14 +536,14 @@ export class VisualStore {
     this.#epoch = epoch;
     // A default the snapshot no longer holds, or holds as no style, is gone.
     for (const key of this.#types.keys()) {
-      if (!isStyle(types[key])) {
+      if (!this.#changedDuringLoad?.has(key) && !isStyle(types[key])) {
         this.#clear(key);
       }
     }
 
     for (const key in types) {
       const style = types[key];
-      if (isStyle(style)) {
+      if (!this.#changedDuringLoad?.has(key) && isStyle(style)) {
         this.#set(key, style);
       }
     }
@@ -545,10 +568,14 @@ export class VisualStore {
       void this.#load();
     }
 
+    const changed = this.#loading ? (this.#changedDuringLoad ??= new Set()) : undefined;
     if ('set' in delta && Array.isArray(delta.set)) {
       for (const entry of delta.set) {
         const pair = pairOf(entry);
         if (pair !== undefined) {
+          if (changed && !pair[0].startsWith('res:')) {
+            changed.add(pair[0]);
+          }
           this.#told(pair[0], pair[1]);
         }
       }
@@ -557,6 +584,9 @@ export class VisualStore {
     if ('clear' in delta && Array.isArray(delta.clear)) {
       for (const key of delta.clear) {
         if (typeof key === 'string') {
+          if (changed && !key.startsWith('res:')) {
+            changed.add(key);
+          }
           this.#clear(key);
         }
       }

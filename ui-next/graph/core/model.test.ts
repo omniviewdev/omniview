@@ -89,7 +89,10 @@ describe('the access to a connection’s history', () => {
     const upstream = keyOf(address('sprockets', 's1'));
     const step = () => made.model.getSnapshot().scene?.nodes.find(({ id }) => id === upstream)?.step;
     expect(step()).toBe(1);
+    expect(made.model.getSnapshot().graphLensChoices).toContain(graphLenses.ownership);
 
+    made.model.setProjection(undefined, false, 'flow');
+    expect(step(), 'a flow can use type defaults without choosing a preset').toBe(-1);
     made.model.setProjection(graphLenses.ownership, false);
     expect(step()).toBe(-1);
     expect(made.model.getSnapshot().scene?.spine).toEqual(['hierarchy']);

@@ -115,6 +115,49 @@ func openDataPackParent(root *os.Root, name, part string) (*os.Root, error) {
 // and their canonical relative SVG or PNG sidecars. The caller must bound and
 // confine each read; reading a file also proves it belongs to the archive.
 func ValidateDataPacks(meta config.PluginMeta, read func(string, int) ([]byte, error)) error {
+	return validateDataPacks(meta, read, nil)
+}
+
+// DataPackReport counts accepted packs and their graph hints in manifest order.
+// WarningCount includes warnings beyond the bounded sample in Warnings.
+type DataPackReport struct {
+	Packs        int      `json:"packs"`
+	Relations    int      `json:"relations"`
+	Types        int      `json:"types"`
+	Lenses       int      `json:"lenses"`
+	WarningCount int      `json:"warningCount"`
+	Warnings     []string `json:"warnings"`
+}
+
+// ValidateDataPacksWithReport runs the archive validator with diagnostics.
+// On failure the report covers only packs accepted before the failure.
+func ValidateDataPacksWithReport(meta config.PluginMeta, read func(string, int) ([]byte, error)) (DataPackReport, error) {
+	report := DataPackReport{
+		Packs: 0, Relations: 0, Types: 0, Lenses: 0,
+		WarningCount: 0, Warnings: []string{},
+	}
+	err := validateDataPacks(meta, read, &report)
+	return report, err
+}
+
+func (r *DataPackReport) record(pack *Pack) {
+	const maxWarnings = 64
+	if graph := pack.Graph; graph != nil {
+		r.Relations += len(graph.Relations)
+		r.Types += len(graph.Types)
+		r.Lenses += len(graph.Lenses)
+	}
+	r.WarningCount += len(pack.GraphWarnings)
+	for _, warning := range pack.GraphWarnings {
+		if len(r.Warnings) == maxWarnings {
+			break
+		}
+		r.Warnings = append(r.Warnings, fmt.Sprintf("visuals.packs[%d]: %s", r.Packs, warning))
+	}
+	r.Packs++
+}
+
+func validateDataPacks(meta config.PluginMeta, read func(string, int) ([]byte, error), report *DataPackReport) error {
 	declared := slices.Contains(meta.Capabilities, "visuals")
 	if !declared && meta.Visuals == nil {
 		return nil
@@ -125,6 +168,7 @@ func ValidateDataPacks(meta config.PluginMeta, read func(string, int) ([]byte, e
 	files := meta.Visuals.Packs
 	paths := make(map[string]bool, len(files))
 	ids := make(map[string]bool, len(files))
+	var budget GraphBudget
 	for _, file := range files {
 		if DataPackMemberLimit(file) != maxPackBytes {
 			return fmt.Errorf("invalid visual pack path %q", file)
@@ -138,10 +182,16 @@ func ValidateDataPacks(meta config.PluginMeta, read func(string, int) ([]byte, e
 		if err != nil {
 			return err
 		}
+		if err = budget.Add(pack.Graph); err != nil {
+			return fmt.Errorf("pack %s: %w", file, err)
+		}
 		if ids[pack.ID] {
 			return fmt.Errorf("%s: duplicate visual pack ID %q", file, pack.ID)
 		}
 		ids[pack.ID] = true
+		if report != nil {
+			report.record(&pack)
+		}
 	}
 	return nil
 }

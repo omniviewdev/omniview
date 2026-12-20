@@ -12,6 +12,15 @@ export {
     CatalogResult,
     CatalogRule,
     CatalogTarget,
+    GraphChipHint,
+    GraphFactHint,
+    GraphFoldHint,
+    GraphGroupBy,
+    GraphHints,
+    GraphLensFold,
+    GraphLensHint,
+    GraphRelationHint,
+    GraphTypeHint,
     Issue,
     Mode,
     Op,
@@ -33,6 +42,7 @@ export {
 
 export type {
     Binding,
+    GraphLensRelations,
     Scalar,
     Value
 } from "./models.js";

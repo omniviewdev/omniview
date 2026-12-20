@@ -26,8 +26,8 @@ export type RuntimeScope = {
 type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'detailStateOf' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'listSourceStateOf' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
   | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** Pure graph helpers read only their inputs. The runtime deeply freezes the shared graphLenses presets. Neither grants graph access. */
-const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'roleOf',
-  'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
+const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
+  'membersOf', 'notedGroups', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
 type PassedGraph = (typeof GRAPH)[number];
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';

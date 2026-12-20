@@ -1,5 +1,6 @@
-import type { DataColor, GraphBoundary, GraphBoundaryKind, GraphGroup, GraphLane } from '@omniviewdev/kit';
-import type { GraphGroupBy, GraphLens } from './lenses';
+import type { CanvasEdge, DataColor, GraphBoundary, GraphBoundaryKind, GraphGroup, GraphLane } from '@omniviewdev/kit';
+import type { NodeHint } from './hints';
+import type { FlowPolicy, GraphGroupBy } from './lenses';
 import type { SceneEdge, SceneNode } from './scene';
 
 type Grouping = {
@@ -25,9 +26,9 @@ type RelationIndex = ReadonlyMap<string, ReadonlyMap<string, readonly Target[]>>
 const byId = (a: { readonly id: string }, b: { readonly id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // Work from the read orientation, not the arrows on the canvas. A source can be in several sets. For an exclusive frame it takes the first target by id.
-function relationIndex(lens: GraphLens, nodes: readonly SceneNode[], edges: readonly SceneEdge[]): RelationIndex {
+function relationIndex(lens: FlowPolicy, nodes: readonly SceneNode[], edges: readonly SceneEdge[]): RelationIndex {
   const types = new Map<string, Map<string, Target[]>>();
-  for (const descriptor of [...lens.groupBy, ...(lens.boundaries ?? [])]) {
+  for (const descriptor of [...(lens.groupBy ?? []), ...(lens.boundaries ?? [])]) {
     if (descriptor.by === 'relation' && !types.has(descriptor.type)) {
       types.set(descriptor.type, new Map());
     }
@@ -99,11 +100,49 @@ function partsOf(descriptor: GraphGroupBy, node: SceneNode, relations: RelationI
   }
 }
 
+// A hint is a lower bound, not a rank. Visit the highest bounds first so each descendant is reached once, even across
+// unhinted intermediates or cycles. Equal tiers are legal: the layout still owns rank spacing and cycle orientation.
+function clampTiers(tiers: Map<string, number>, spine: FlowPolicy['spine'], edges: readonly CanvasEdge[]): void {
+  if (tiers.size < 2 || spine.length === 0) {
+    return;
+  }
+  const children = new Map<string, string[]>();
+  for (const { from, to, role, equivalent } of edges) {
+    if (from === to || equivalent || !spine.includes(role ?? 'reference')) {
+      continue;
+    }
+    const targets = children.get(from) ?? [];
+    targets.push(to);
+    children.set(from, targets);
+  }
+  const seen = new Set<string>();
+  const pending: string[] = [];
+  for (const [id, tier] of [...tiers].sort((a, b) => b[1] - a[1])) {
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    pending.push(id);
+    for (const parent of pending) {
+      for (const child of children.get(parent) ?? []) {
+        if (!seen.has(child)) {
+          seen.add(child);
+          pending.push(child);
+          if (tiers.has(child)) {
+            tiers.set(child, tier);
+          }
+        }
+      }
+    }
+    pending.length = 0;
+  }
+}
+
 const ungrouped: Grouping = { groups: [], boundaries: [], lanes: [], groupIds: new Map(), tiers: new Map() };
 
 /** Project only the visible scene. Stubs have no SceneNode; an unresolved endpoint must not lend even its name to another node's frame. */
-export function groupingOf(lens: GraphLens, nodes: readonly SceneNode[], edges: readonly SceneEdge[], kindName: (type: string) => string, hueOf: (key: string) => DataColor): Grouping {
-  if (lens.groupBy.length === 0 && !lens.boundaries?.length && !lens.lanes) {
+export function groupingOf(lens: FlowPolicy, nodes: readonly SceneNode[], edges: readonly SceneEdge[], kindName: (type: string) => string, hueOf: (key: string) => DataColor, hints?: ReadonlyMap<string, NodeHint>, drawing?: readonly CanvasEdge[]): Grouping {
+  if (!lens.groupBy?.length && !lens.boundaries?.length && !lens.lanes && hints === undefined) {
     return ungrouped;
   }
 
@@ -112,19 +151,20 @@ export function groupingOf(lens: GraphLens, nodes: readonly SceneNode[], edges: 
   const groupIds = new Map<string, string>();
   const tiers = new Map<string, number>();
   const lanes: GraphLane[] = [];
-  const depths = new Map<number, Set<string>>();
+  const depths = lens.lanes ? new Set<number>() : undefined;
   const visible = nodes.filter((node) => !node.unresolved).sort(byId);
   const relations = relationIndex(lens, visible, edges);
 
   for (const node of visible) {
-    if (lens.lanes) {
-      const labels = depths.get(node.depth) ?? new Set<string>();
-      labels.add(kindName(node.resource.reference.address.type));
-      depths.set(node.depth, labels);
+    depths?.add(node.depth);
+    const hint = hints?.get(node.id);
+    if (hint?.tier !== undefined) {
+      tiers.set(node.id, hint.tier);
     }
 
     const path: Part[] = [];
-    for (const descriptor of lens.groupBy) {
+    const groupBy: readonly GraphGroupBy[] = lens.groupBy ?? (hint?.groupBy === undefined ? [] : [{ by: 'fact', name: hint.groupBy.fact }]);
+    for (const descriptor of groupBy) {
       const part = partsOf(descriptor, node, relations, kindName)[0];
       if (part !== undefined) {
         path.push(part);
@@ -167,19 +207,34 @@ export function groupingOf(lens: GraphLens, nodes: readonly SceneNode[], edges: 
     }
   }
 
-  if (lens.lanes) {
+  if (depths !== undefined) {
     const tierByDepth = new Map<number, number>();
-    for (const [depth, labels] of [...depths].sort(([a], [b]) => a - b)) {
-      const tier = lanes.length;
-      tierByDepth.set(depth, tier);
-      lanes.push({ tier, label: [...labels].sort().join(', ') });
+    for (const depth of [...depths].sort((a, b) => a - b)) {
+      tierByDepth.set(depth, tierByDepth.size);
     }
-
     for (const node of visible) {
       const tier = tierByDepth.get(node.depth);
-      if (tier !== undefined) {
+      if (tier !== undefined && !tiers.has(node.id)) {
         tiers.set(node.id, tier);
       }
+    }
+  }
+
+  if (drawing !== undefined) {
+    clampTiers(tiers, lens.spine, drawing);
+  }
+  if (lens.lanes) {
+    const labelsByTier = new Map<number, Set<string>>();
+    for (const node of visible) {
+      const tier = tiers.get(node.id);
+      if (tier !== undefined) {
+        const labels = labelsByTier.get(tier) ?? new Set<string>();
+        labels.add(kindName(node.resource.reference.address.type));
+        labelsByTier.set(tier, labels);
+      }
+    }
+    for (const [tier, labels] of [...labelsByTier].sort(([a], [b]) => a - b)) {
+      lanes.push({ tier, label: [...labels].sort().join(', ') });
     }
   }
 

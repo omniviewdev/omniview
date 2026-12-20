@@ -167,6 +167,8 @@ export {
   gapSpansOf,
   ghostOf,
   graphAttributes,
+  graphHintAttributes,
+  graphLensChoices,
   graphLenses,
   hueOf,
   idOfEdge,
@@ -236,7 +238,19 @@ export { connectionVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey 
 export type { VisualKey } from '../visuals/keys';
 export { useVisual, useWatchedVisual } from '../visuals/useVisual';
 export { visualSource } from '../visuals/host';
-export type { HostRecordVisuals, VisualMode, VisualReader, VisualStyle, VisualTone } from '../visuals/types';
+export type {
+  GraphChipFormat,
+  GraphChipHint,
+  GraphHints,
+  GraphRelationHint,
+  GraphSelector,
+  GraphTypeHint,
+  HostRecordVisuals,
+  VisualMode,
+  VisualReader,
+  VisualStyle,
+  VisualTone,
+} from '../visuals/types';
 
 // A record's body is an exact `Value` tree: `valueToJSON` is its presentation projection, `jsonToValue` its inverse (a test builds a record with it).
 export { jsonToValue, valueToJSON } from '../resource/v2/value';

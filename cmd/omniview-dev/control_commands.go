@@ -143,7 +143,7 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 	groups[credentialsGroup] = &cobra.Command{Use: credentialsGroup, Short: "Manage credentials in a development instance"}
 	root.AddCommand(groups[credentialsGroup])
 	dev := &cobra.Command{Use: "dev", Short: "Manage plugin development"}
-	groups["plugin"].AddCommand(dev)
+	groups["plugin"].AddCommand(dev, newPluginVerifyCommand())
 	for _, operation := range []string{
 		"instance.inspect", "plugin.list", "plugin.get", "plugin.uninstall", "plugin.install-archive", "plugin.install-version",
 		"plugin.dev.link", "plugin.dev.unlink", "plugin.dev.start", "plugin.dev.stop", "plugin.dev.restart", "plugin.dev.status", "plugin.dev.rebuild", "plugin.dev.logs",

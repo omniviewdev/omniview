@@ -1,4 +1,5 @@
 import type { GraphEdgeRole, GraphFlowDirection } from '@omniviewdev/kit';
+import type { SceneOptions } from './scene';
 
 /**
  * A key read from the neighbourhood, never inferred from a resource name. An empty scope dimension selects the complete scope.
@@ -30,6 +31,28 @@ export type GraphLens = {
   /** Relationship types to draw, independently of which roles rank the nodes. */
   readonly relations: readonly string[] | 'all';
 };
+
+/** A flow with no chosen lens leaves its frames and fold thresholds to the types it draws. */
+export type FlowPolicy = Pick<GraphLens, 'spine' | 'boundaries' | 'lanes' | 'direction' | 'relations'> & Partial<Pick<GraphLens, 'groupBy' | 'fold'>>;
+
+const defaultFlow: FlowPolicy = {
+  spine: Object.freeze(['hierarchy', 'flow'] as const),
+  lanes: false,
+  direction: 'right',
+  relations: 'all',
+};
+
+/** An explicit empty grouping is a choice too. Neither a lens nor a pack can put frames back after the person turned them off. */
+export function flowPolicy({ layout, lens, groupBy, fold }: SceneOptions): FlowPolicy | undefined {
+  if (layout === 'rings') {
+    return undefined;
+  }
+  const base = lens ?? (layout === 'flow' ? defaultFlow : undefined);
+  if (base === undefined || (groupBy === undefined && fold === undefined)) {
+    return base;
+  }
+  return { ...base, ...(groupBy === undefined ? {} : { groupBy }), ...(fold === undefined ? {} : { fold }) };
+}
 
 // The window and every plugin share the same presets. A page changes one by deriving a new lens, not by editing the shared arrays or descriptors.
 function preset(lens: GraphLens): GraphLens {
@@ -89,7 +112,7 @@ export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' 
   }),
 });
 
-const ATTRIBUTE_LIMIT = 16;
+export const ATTRIBUTE_LIMIT = 16;
 
 function addFacts(names: string[], groups: readonly GraphGroupBy[]): void {
   for (const group of groups) {

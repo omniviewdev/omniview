@@ -1,10 +1,12 @@
-import type { CanvasEdge, CanvasNode, DataColor, GraphBoundary, GraphEdgeRole, GraphEdgeState, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphMark, GraphNodeState, VisualRef } from '@omniviewdev/kit';
+import type { CanvasEdge, CanvasNode, DataColor, GraphBoundary, GraphEdgeRole, GraphEdgeState, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphMark, GraphNodeState, VisualRef, formatUnit } from '@omniviewdev/kit';
 import { unobservedSet } from '../ui/historyScope';
 import { resourceVisualKey, typeVisualKey } from '../visuals/keys';
+import type { GraphHints, GraphRelationHint, VisualReader } from '../visuals/types';
 import { groupingOf } from './grouping';
-import type { GraphLens } from './lenses';
+import { nodeHint, type NodeHint } from './hints';
+import { flowPolicy, type GraphLens } from './lenses';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadReference, ReadResource } from './read';
-import { isEquivalence, roleOf } from './roles';
+import { isCoreRelation, isEquivalence, roleOf } from './roles';
 
 // The filters apply to the read. A lens then changes how the remaining resources are drawn, not their identities or what the inspector holds.
 // Pure: the same read, options and words give the same scene. The words are the caller's: this module says none.
@@ -24,8 +26,16 @@ export type SceneOptions = {
   /** The name of a type in the person's words: the plugin's catalog says it, and the type's own token stands in until it has. */
   readonly kindName: (type: string) => string;
   readonly words: SceneWords;
-  /** A structured flow over this read. Without a lens the scene draws rings, with the original line directions and absolute distances. */
+  /** Without an explicit layout, a lens draws a flow and no lens draws rings. Select flow without a lens for the types' own defaults. */
+  readonly layout?: 'rings' | 'flow' | undefined;
   readonly lens?: GraphLens | undefined;
+  /** Personal choices take priority over the selected lens. An empty list explicitly turns grouping off. */
+  readonly groupBy?: GraphLens['groupBy'] | undefined;
+  readonly fold?: GraphLens['fold'] | undefined;
+  /** The window's resolved type visuals. Only reachable, recorded nodes of a flow contribute hints. */
+  readonly graphVisuals?: Pick<VisualReader, 'get'> | undefined;
+  /** The host's Kit formatter for declared fact units. */
+  readonly formatUnit?: typeof formatUnit | undefined;
   /** The marks of a comparison, by the id of the node or of the relationship: what is drawn as added, removed or changed. Without them nothing is marked. */
   readonly marks?: { readonly nodes: ReadonlyMap<string, GraphMark>; readonly edges: ReadonlyMap<string, GraphMark> } | undefined;
 };
@@ -65,7 +75,7 @@ export type Scene<Resource extends ReadResource = ReadResource> = {
   readonly nodes: readonly CanvasNode[];
   readonly edges: readonly CanvasEdge[];
   readonly kinds: Readonly<Record<string, GraphKind>>;
-  /** Structure for a flow. A scene without a lens has no frames, boundaries, lanes or spine. */
+  /** Structure for a flow. Rings have no frames, boundaries, lanes or spine. */
   readonly groups: readonly GraphGroup[];
   readonly boundaries: readonly GraphBoundary[];
   readonly lanes: readonly GraphLane[];
@@ -124,9 +134,47 @@ const isDrawn = <Resource extends ReadResource>(node: ReadNode<Resource>): node 
 const byIdentity = (a: { readonly id: string }, b: { readonly id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const NONE: readonly never[] = [];
 
+// A plugin's relation can join two other types. Collect declarations from the visible types only, once per type in stable node order.
+// A conditional type hint, in contrast, must be matched against each resource's own recorded facts.
+function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>, formatUnit: SceneOptions['formatUnit']) {
+  const types = new Map<string, GraphHints | null>();
+  let hints: Map<string, NodeHint> | undefined;
+  let roles: Map<string, GraphRelationHint> | undefined;
+  let hasTiers = false;
+  for (const node of nodes) {
+    if (node.unresolved) {
+      continue;
+    }
+    const { provider, type } = node.resource.reference.address;
+    const key = typeVisualKey(provider, type);
+    let graph = types.get(key);
+    if (graph === undefined) {
+      graph = visuals.get(key)?.graph ?? null;
+      types.set(key, graph);
+      if (graph?.relations?.length) {
+        roles ??= new Map();
+        for (const relation of graph.relations) {
+          if (!roles.has(relation.type) && !isCoreRelation(relation.type)) {
+            roles.set(relation.type, relation);
+          }
+        }
+      }
+    }
+    if (graph?.types?.length) {
+      const hint = nodeHint(graph, node.attributes, formatUnit);
+      if (hint !== undefined) {
+        hints ??= new Map();
+        hints.set(node.id, hint);
+        hasTiers ||= hint.tier !== undefined;
+      }
+    }
+  }
+  return { hints, roles, hasTiers };
+}
+
 /** The scene of a read. A node that is a stub is not in it, and neither is a relationship that reaches one. */
 export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<Resource>, options: SceneOptions): Scene<Resource> {
-  const { lens } = options;
+  const lens = flowPolicy(options);
   const missing = unobservedSet(read.coverage.unobserved);
   const all: SceneNode<Resource>[] = [];
   const byId = new Map<string, SceneNode<Resource>>();
@@ -218,20 +266,57 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     connections.sort(byIdentity);
   }
 
-  // A lens can group by a relationship it does not draw. Give it the reachable ends in the host's original sense.
-  const grouping = lens === undefined ? undefined : groupingOf(lens, nodes, connections, options.kindName, hueOf);
+  const advice = lens !== undefined && options.graphVisuals !== undefined ? hintsOf(nodes, options.graphVisuals, options.formatUnit) : undefined;
   const kinds: Record<string, GraphKind> = {};
   for (const node of nodes) {
     const type = node.resource.reference.address.type;
     kinds[type] ??= { label: options.kindName(type), hue: hueOf(type), glyph: 'box' };
   }
 
+  const relations = lens === undefined || lens.relations === 'all' ? undefined : new Set(lens.relations);
+  const canvasEdges: CanvasEdge[] = [];
+  let constrainTiers = advice?.hasTiers ?? false;
+  for (const line of connections) {
+    const { id, source, target, edge } = line;
+    if (relations !== undefined && !relations.has(edge.type)) {
+      continue;
+    }
+
+    // The host already oriented source and target by sense. Only the role may turn the drawing around; IDs and marks stay on the original relationship.
+    const declared = advice?.roles?.get(edge.type);
+    const drawing = lens !== undefined && declared === undefined ? roleOf(edge.type) : undefined;
+    const reverse = declared === undefined ? drawing?.reverse : declared.first === 'target';
+    const role = declared?.role ?? drawing?.role;
+    if (declared !== undefined && lens?.spine.includes(declared.role)) {
+      constrainTiers = true;
+    }
+    const equivalent = lens !== undefined && isEquivalence(edge.type);
+    const strength = lens === undefined ? undefined : edge.via?.strength;
+    const mark = options.marks?.edges.get(id);
+    canvasEdges.push({
+      id,
+      from: reverse ? target : source,
+      to: reverse ? source : target,
+      label: options.words.relationship(edge.type),
+      state: edgeStateOf(line, byId),
+      ...(role === undefined ? {} : { role }),
+      ...(equivalent ? { equivalent: true } : {}),
+      ...(equivalent || (lens !== undefined && edge.sense === 'symmetric') ? { directed: false } : {}),
+      ...(strength === 'weak' || strength === 'strong' ? { strength } : {}),
+      ...(mark === undefined ? {} : { mark }),
+    });
+  }
+
+  // Frames use the read's orientation, including relationships the lens doesn't draw. Tier constraints use only the drawn spine.
+  const grouping = lens === undefined ? undefined : groupingOf(lens, nodes, connections, options.kindName, hueOf, advice?.hints, constrainTiers ? canvasEdges : undefined);
   const canvasNodes = nodes.map((node): CanvasNode => {
     const state = stateOf(node);
     const place = placeOf(node.resource);
     const mark = options.marks?.nodes.get(node.id);
     const groupId = grouping?.groupIds.get(node.id);
     const tier = grouping?.tiers.get(node.id);
+    const hint = advice?.hints?.get(node.id);
+    const fold = lens?.fold ?? (hint?.fold === undefined ? undefined : { stackAt: hint.fold.atLeast });
     return {
       id: node.id,
       kind: node.resource.reference.address.type,
@@ -240,6 +325,9 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
       step: lens === undefined ? Math.abs(node.depth) : node.depth,
       ...(groupId === undefined ? {} : { groupId }),
       ...(tier === undefined ? {} : { tier }),
+      ...(fold === undefined ? {} : { fold }),
+      ...(hint?.form === undefined ? {} : { form: hint.form }),
+      ...(hint?.chips === undefined ? {} : { chips: hint.chips }),
       state,
       stateLabel: state === 'present' ? undefined : options.words.stateLabel(node.state, node.unobserved, node.unresolved),
       live: node.state === 'live',
@@ -247,32 +335,6 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
       ...(mark === undefined ? {} : { mark }),
     };
   });
-  const relations = lens === undefined || lens.relations === 'all' ? undefined : new Set(lens.relations);
-  const canvasEdges: CanvasEdge[] = [];
-  for (const line of connections) {
-    const { id, source, target, edge } = line;
-    if (relations !== undefined && !relations.has(edge.type)) {
-      continue;
-    }
-
-    // The host already oriented source and target by sense. Only the role may turn the drawing around; IDs and marks stay on the original relationship.
-    const drawing = lens === undefined ? undefined : roleOf(edge.type);
-    const equivalent = lens !== undefined && isEquivalence(edge.type);
-    const strength = lens === undefined ? undefined : edge.via?.strength;
-    const mark = options.marks?.edges.get(id);
-    canvasEdges.push({
-      id,
-      from: drawing?.reverse ? target : source,
-      to: drawing?.reverse ? source : target,
-      label: options.words.relationship(edge.type),
-      state: edgeStateOf(line, byId),
-      ...(drawing === undefined ? {} : { role: drawing.role }),
-      ...(equivalent ? { equivalent: true } : {}),
-      ...(equivalent || (lens !== undefined && edge.sense === 'symmetric') ? { directed: false } : {}),
-      ...(strength === 'weak' || strength === 'strong' ? { strength } : {}),
-      ...(mark === undefined ? {} : { mark }),
-    });
-  }
   const rings = nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1);
   return {
     nodes: canvasNodes,

@@ -1,9 +1,12 @@
+import { formatUnit } from '@omniviewdev/kit';
 import type { GraphWatchDelta } from '@omniviewdev/runtime/models';
-import { graphLenses } from '@omniviewdev/runtime/ui/v2';
-import { describe, expect, it } from 'vitest';
-import { deltaOf, LIVE_STATE, NO_CHANGES } from '../../testing/graphDouble';
-import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
-import { CHANGES_PAGE, CHANGES_PAGES, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
+import { graphLenses, typeVisualKey, type VisualReader, type VisualStyle } from '@omniviewdev/runtime/ui/v2';
+import { describe, expect, it, vi } from 'vitest';
+import { createGraphDouble, deltaOf, LIVE_STATE, NO_CHANGES } from '../../testing/graphDouble';
+import { paramsOf } from '../route';
+import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, version, versions, world, type World } from '../testing';
+import { CHANGES_PAGE, CHANGES_PAGES, createGraphModel, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
+import { createWindowMemory } from './windowMemory';
 
 // A page that follows the history reads it when the host says that it changed and on no other cause. The host here is a client that counts every call and answers when the test says; the clock is the test's, and ten minutes of it pass with the host saying
 // nothing. What is counted is what the page asks of the history: at most one read of a part at a time, and one more when signals came while it ran, however many.
@@ -49,6 +52,161 @@ const refreshed = async (made: World, after: number, read = READ): Promise<void>
   made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(read, after));
   await settle();
 };
+
+describe('the resolved visuals of a neighbourhood', () => {
+  const centreKey = typeVisualKey(PLUGIN, 'widgets');
+  const nextKey = typeVisualKey(PLUGIN, 'sprockets');
+  const preset = { ...graphLenses.dependencies, id: 'acme.downstream', label: 'Downstream' };
+  const target = { provider: PLUGIN, type: 'sprockets' };
+
+  function page(params = paramsOf(REQUEST)) {
+    const host = createGraphDouble();
+    const styles = new Map<string, VisualStyle>();
+    const listeners = new Map<string, () => void>();
+    const subscribed: string[] = [];
+    const graphVisuals: VisualReader = {
+      get: (key) => styles.get(key),
+      subscribe: (key, listener) => {
+        subscribed.push(key);
+        listeners.set(key, listener);
+        return () => {
+          listeners.delete(key);
+        };
+      },
+    };
+    const model = createGraphModel({
+      history: host.reads, graphVisuals,
+      kinds: fakeKinds().port, connections: fakeConnections().source, recorded: fakeRecorded().source,
+      writeRoute: vi.fn(), memory: fakeMemory(), window: createWindowMemory(),
+      clock: { now: () => START, tick: () => 0 }, timers: fakeTimers().timers,
+    }, params);
+    host.bindings.drive(model);
+    return { model, host, styles, listeners, subscribed, calls: host.calls.neighbourhood };
+  }
+
+  it('uses only known types on the next read and draws the recorded facts without a read loop', async () => {
+    const { model, host, styles, listeners, subscribed, calls } = page();
+    styles.set(centreKey, { id: 1, graph: { lenses: [preset] } });
+    styles.set(nextKey, { id: 2, graph: {
+      lenses: [{ ...preset, id: 'acme.neighbour' }],
+      types: [{ target, when: [{ field: 'owner', op: 'present' }], chips: [{ fact: 'elapsed', format: 'duration', attentionAbove: 1000 }] }],
+    } });
+    model.setProjection(undefined, true, 'flow');
+    const detach = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
+    expect(listeners.size).toBe(0);
+    expect(calls[0]?.request.attributes).toEqual(['status', 'statusRole']);
+    calls[0]?.resolve(READ);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(model.getSnapshot().graphLensChoices.map(({ id }) => id)).toContain(preset.id);
+    expect(model.getSnapshot().graphLensChoices.map(({ id }) => id)).not.toContain('acme.neighbour');
+    const id = keyOf(address('sprockets', 's1'));
+    model.select({ kind: 'node', id });
+    expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.chips).toBeUndefined();
+    expect(calls).toHaveLength(1);
+
+    host.bindings.signal({ data: true });
+    expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole', 'owner', 'elapsed']);
+    calls[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), { ...node('sprockets', 's1', 1), attributes: { owner: true, elapsed: 1250 } }], [edge(0, 1)]));
+    await settle();
+    const drawn = model.getSnapshot();
+    expect(drawn.scene?.nodes.find((item) => item.id === id)?.chips).toEqual([{ id: 'elapsed', text: formatUnit(1.25, 'seconds'), tone: 'warning' }]);
+    expect(drawn.inspector).toMatchObject({ kind: 'node', node: { id, attributes: { owner: true, elapsed: 1250 } } });
+    expect(subscribed).toEqual([centreKey, nextKey]);
+    expect(calls).toHaveLength(2);
+
+    // Removing the pack while the next read runs clears the scene immediately and cancels its obsolete projection.
+    host.bindings.signal({ data: true });
+    styles.delete(nextKey);
+    listeners.get(nextKey)?.();
+    expect(calls[2]?.cancelled()).toBe(true);
+    expect(calls[3]?.request.attributes).toEqual(['status', 'statusRole']);
+    expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.chips).toBeUndefined();
+    expect(model.getSnapshot().selection).toEqual({ kind: 'node', id });
+    calls[3]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]));
+    calls[2]?.resolve(READ);
+    await settle();
+    expect([...listeners.keys()]).toEqual([centreKey]);
+    expect(calls).toHaveLength(4);
+    detach();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('follows only the centre in rings, replaces a chosen preset on reload and releases keys while hidden', async () => {
+    const { model, host, styles, listeners, subscribed, calls } = page({ ...paramsOf(REQUEST), at: instant(-1000) });
+    styles.set(centreKey, { id: 1, graph: { lenses: [preset] } });
+    styles.set(nextKey, { id: 2, graph: { types: [{ target, form: 'dot' }] } });
+    const detach = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
+    calls[0]?.resolve(neighbourhood([...READ.nodes, node('unknown', 'unread', 1, 'live', [], true)], READ.edges));
+    await settle();
+    expect([...listeners.keys()]).toEqual([centreKey]);
+    const id = keyOf(address('sprockets', 's1'));
+    expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.form).toBeUndefined();
+    model.setProjection(model.getSnapshot().graphLensChoices.find((choice) => choice.id === preset.id), false);
+    expect(subscribed).toEqual([centreKey, nextKey]);
+    expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.form).toBe('dot');
+    expect(model.getSnapshot().scene?.direction).toBe('down');
+
+    styles.set(centreKey, { id: 3, graph: { lenses: [{ ...preset, direction: 'right' }] } });
+    listeners.get(centreKey)?.();
+    expect(model.getSnapshot().scene?.direction).toBe('right');
+    expect(calls).toHaveLength(1);
+    detach();
+    expect(listeners.size).toBe(0);
+    styles.clear();
+    const stop = model.attach();
+    expect(model.getSnapshot().graphLensChoices).not.toContainEqual(expect.objectContaining({ id: preset.id }));
+    expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.form).toBeUndefined();
+    expect(calls).toHaveLength(1);
+
+    // Enabling a pack at a fixed instant asks once for the new facts. A hidden tab cancels that read and resumes it when shown.
+    styles.set(nextKey, { id: 4, graph: { types: [{ target, chips: [{ fact: 'owner' }] }] } });
+    listeners.get(nextKey)?.();
+    expect(calls[1]?.request.attributes).toEqual(['owner']);
+    stop();
+    expect(calls[1]?.cancelled()).toBe(true);
+    const close = model.attach();
+    expect(calls[2]?.request.attributes).toEqual(['owner']);
+    calls[2]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), { ...node('sprockets', 's1', 1), attributes: { owner: 'East' } }], [edge(0, 1)]));
+    await settle();
+    expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.chips).toEqual([{ id: 'owner', text: 'East' }]);
+    expect(calls).toHaveLength(3);
+    model.setView('query');
+    expect(listeners.size).toBe(0);
+    close();
+  });
+
+  it('uses the union of known types at both ends of a comparison and forgets them when the centre changes', async () => {
+    const { model, host, styles, listeners, calls } = page({ ...paramsOf(REQUEST), at: instant(-1000), compare: 'live' });
+    const facts = Array.from({ length: 16 }, (_, index) => `field${index}`);
+    styles.set(nextKey, { id: 1, graph: { types: facts.map((fact) => ({ target, chips: [{ fact }] })) } });
+    model.setProjection(undefined, true, 'flow');
+    const detach = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
+    calls[0]?.resolve(READ);
+    calls[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]));
+    host.calls.changes.find(({ request }) => request.limit === 0)?.resolve(changePage());
+    await settle();
+    expect(calls).toHaveLength(2);
+    host.bindings.signal({ data: true });
+    const bounded = ['status', 'statusRole', ...facts.slice(0, 14)];
+    expect(calls[2]?.request.attributes).toEqual(bounded);
+    expect(calls[3]?.request.attributes).toEqual(bounded);
+    expect(host.calls.changes.at(-1)?.request).not.toHaveProperty('attributes');
+
+    model.setRoute(paramsOf({ ...REQUEST, resource: address('gadgets', 'g1') }));
+    expect(calls[2]?.cancelled()).toBe(true);
+    expect(calls[3]?.cancelled()).toBe(true);
+    expect(calls[4]?.request.attributes).toEqual(['status', 'statusRole']);
+    expect(listeners.size).toBe(0);
+    detach();
+  });
+});
 
 describe('a page that the host tells nothing', () => {
   it('reads nothing in ten minutes of Explore: not the graph, the axis, the details of what is selected, nor what the host records', async () => {

@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 1,
+  "revision": 2,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -240,8 +240,20 @@
       "since": 0
     },
     {
+      "key": "export:GraphChipFormat",
+      "since": 2
+    },
+    {
+      "key": "export:GraphChipHint",
+      "since": 2
+    },
+    {
       "key": "export:GraphGroupBy",
       "since": 1
+    },
+    {
+      "key": "export:GraphHints",
+      "since": 2
     },
     {
       "key": "export:GraphHistoryBuildReason",
@@ -402,6 +414,18 @@
     {
       "key": "export:GraphLens",
       "since": 1
+    },
+    {
+      "key": "export:GraphRelationHint",
+      "since": 2
+    },
+    {
+      "key": "export:GraphSelector",
+      "since": 2
+    },
+    {
+      "key": "export:GraphTypeHint",
+      "since": 2
     },
     {
       "key": "export:HistoryChangeV1",
@@ -1110,6 +1134,14 @@
     {
       "key": "export:graphAttributes",
       "since": 1
+    },
+    {
+      "key": "export:graphHintAttributes",
+      "since": 2
+    },
+    {
+      "key": "export:graphLensChoices",
+      "since": 2
     },
     {
       "key": "export:graphLenses",
@@ -2300,6 +2332,18 @@
       "since": 0
     },
     {
+      "key": "member:GraphChipHint.attentionAbove",
+      "since": 2
+    },
+    {
+      "key": "member:GraphChipHint.fact",
+      "since": 2
+    },
+    {
+      "key": "member:GraphChipHint.format",
+      "since": 2
+    },
+    {
       "key": "member:GraphGroupBy.by",
       "since": 1
     },
@@ -2314,6 +2358,18 @@
     {
       "key": "member:GraphGroupBy.type",
       "since": 1
+    },
+    {
+      "key": "member:GraphHints.lenses",
+      "since": 2
+    },
+    {
+      "key": "member:GraphHints.relations",
+      "since": 2
+    },
+    {
+      "key": "member:GraphHints.types",
+      "since": 2
     },
     {
       "key": "member:GraphHistoryChanges.coverage",
@@ -2942,6 +2998,66 @@
     {
       "key": "member:GraphLens.spine",
       "since": 1
+    },
+    {
+      "key": "member:GraphRelationHint.first",
+      "since": 2
+    },
+    {
+      "key": "member:GraphRelationHint.role",
+      "since": 2
+    },
+    {
+      "key": "member:GraphRelationHint.type",
+      "since": 2
+    },
+    {
+      "key": "member:GraphSelector.field",
+      "since": 2
+    },
+    {
+      "key": "member:GraphSelector.key",
+      "since": 2
+    },
+    {
+      "key": "member:GraphSelector.op",
+      "since": 2
+    },
+    {
+      "key": "member:GraphSelector.value",
+      "since": 2
+    },
+    {
+      "key": "member:GraphSelector.values",
+      "since": 2
+    },
+    {
+      "key": "member:GraphTypeHint.chips",
+      "since": 2
+    },
+    {
+      "key": "member:GraphTypeHint.fold",
+      "since": 2
+    },
+    {
+      "key": "member:GraphTypeHint.form",
+      "since": 2
+    },
+    {
+      "key": "member:GraphTypeHint.groupBy",
+      "since": 2
+    },
+    {
+      "key": "member:GraphTypeHint.target",
+      "since": 2
+    },
+    {
+      "key": "member:GraphTypeHint.tier",
+      "since": 2
+    },
+    {
+      "key": "member:GraphTypeHint.when",
+      "since": 2
     },
     {
       "key": "member:HistoryChangeV1.data",
@@ -4880,6 +4996,22 @@
       "since": 0
     },
     {
+      "key": "member:SceneOptions.fold",
+      "since": 2
+    },
+    {
+      "key": "member:SceneOptions.formatUnit",
+      "since": 2
+    },
+    {
+      "key": "member:SceneOptions.graphVisuals",
+      "since": 2
+    },
+    {
+      "key": "member:SceneOptions.groupBy",
+      "since": 2
+    },
+    {
       "key": "member:SceneOptions.hiddenKinds",
       "since": 0
     },
@@ -4890,6 +5022,10 @@
     {
       "key": "member:SceneOptions.kindName",
       "since": 0
+    },
+    {
+      "key": "member:SceneOptions.layout",
+      "since": 2
     },
     {
       "key": "member:SceneOptions.lens",
@@ -5582,6 +5718,10 @@
     {
       "key": "member:VisualReader.subscribe",
       "since": 0
+    },
+    {
+      "key": "member:VisualStyle.graph",
+      "since": 2
     },
     {
       "key": "member:VisualStyle.icon",

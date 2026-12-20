@@ -149,6 +149,7 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []Pack
 		pack.Assets = nil // the bytes are stored; keep no copy
 		loaded = append(loaded, held)
 	}
+	applyGraphBudget(loaded)
 	for _, failure := range failures {
 		loaded = append(loaded, &loadedPack{pack: nil, assets: nil, issues: nil, failure: failure.Message, file: failure.File})
 	}
@@ -178,9 +179,11 @@ func (e *Engine) enabledPacks() []*loadedPack {
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b *loadedPack) int { return strings.Compare(a.pack.ID, b.pack.ID) })
+	slices.SortFunc(out, comparePackID)
 	return out
 }
+
+func comparePackID(a, b *loadedPack) int { return strings.Compare(a.pack.ID, b.pack.ID) }
 
 func (e *Engine) recompilePacks() {
 	enabled := e.enabledPacks()
@@ -213,7 +216,7 @@ func (e *Engine) recompilePacks() {
 		}
 	}
 	e.swapRules(tierPack, next)
-	e.setTypeEntries(entries)
+	e.setTypeEntries(entries, compileGraphHints(enabled))
 }
 
 func (p *Pack) ruleIndex(id string) int {
@@ -338,16 +341,26 @@ func changedRules(prev, next *ruleset) []*crule {
 	return out
 }
 
-func (e *Engine) setTypeEntries(entries []typeEntry) {
-	if slices.EqualFunc(e.entries, entries, func(a, b typeEntry) bool {
+func (e *Engine) setTypeEntries(entries []typeEntry, graphs graphIndex) {
+	sameDefaults := slices.EqualFunc(e.entries, entries, func(a, b typeEntry) bool {
 		return a.provider == b.provider && a.pattern == b.pattern && a.pack == b.pack && a.index == b.index && a.style == b.style && a.asset == b.asset
-	}) {
+	})
+	previous := e.graphHints
+	if graphs.reuse(previous) && sameDefaults {
 		return
 	}
-	e.entries = entries
-	clear(e.defaults)
-	for _, info := range e.known {
-		e.refreshTypeStyle(info)
+	e.graphHints = graphs
+	if !sameDefaults {
+		e.entries = entries
+		clear(e.defaults)
+	}
+	for _, info := range e.sortedKnown() {
+		if !sameDefaults || graphs[info.provider] != previous[info.provider] {
+			e.refreshTypeStyle(info, previous)
+		}
+	}
+	if sameDefaults {
+		return // Graph-only changes never invalidate entity bindings.
 	}
 	for _, members := range e.byType {
 		for n := range members {
@@ -425,7 +438,7 @@ func (e *Engine) knowType(provider, typ string) *typeInfo {
 	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ, label: "", facts: nil, dims: nil, parts: nil, style: nil}
 	e.known[key] = info
 	e.typeKeys[info.visualKey] = info
-	e.refreshTypeStyle(info)
+	e.refreshTypeStyle(info, nil)
 	return info
 }
 
@@ -437,13 +450,14 @@ func (e *Engine) knowPart(provider, typ, category string) {
 	}
 }
 
-func (e *Engine) refreshTypeStyle(info *typeInfo) {
+func (e *Engine) refreshTypeStyle(info *typeInfo, previous graphIndex) {
 	defaults := e.defaultFor(info.provider, info.typ)
 	var value resolved
+	value.graph = e.graphHints.project(info.provider, info.typ, previous)
 	if defaults != nil {
 		value.glyph, value.asset, value.tone, value.identity = defaults.glyph, defaults.asset, defaults.tone, defaults.identity
 	}
-	if e.styles.swap(&info.style, value, !defaults.empty()) && e.sink != nil {
+	if e.styles.swap(&info.style, value, !defaults.empty() || value.graph != nil) && e.sink != nil {
 		e.sink.Changed(sharedChange(info.visualKey, info.style))
 	}
 }
