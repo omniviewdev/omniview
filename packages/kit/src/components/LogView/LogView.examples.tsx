@@ -139,6 +139,44 @@ export const FailedBeforeAnyLine = () => (
   </Stage>
 );
 
+// One line for each of the six levels, quietest to loudest, as a producer says them; then the lines that say none, whose level the view reads from the text (a word at the start, a JSON field, a bracket). The lines carry their own times,
+// so the example is the same on every visit.
+const LEVELS_AT = (second: number, millis: number): string => `2024-01-15T10:30:${String(second).padStart(2, '0')}.${String(millis).padStart(3, '0')}Z`;
+const LEVEL_LINES: readonly LogFeedLine[] = [
+  { seq: 1, source: '', timestamp: LEVELS_AT(0, 120), level: 'trace', text: 'enter checkout.Reserve cart=91c2 items=3' },
+  { seq: 2, source: '', timestamp: LEVELS_AT(0, 124), level: 'debug', text: 'cache lookup key=cart-91c2 hit=false' },
+  { seq: 3, source: '', timestamp: LEVELS_AT(0, 310), level: 'info', text: 'reserved 3 items for order 4412' },
+  { seq: 4, source: '', timestamp: LEVELS_AT(1, 940), level: 'warn', text: 'payment gateway took 1850ms (budget 1000ms)' },
+  { seq: 5, source: '', timestamp: LEVELS_AT(2, 60), level: 'error', text: 'upstream error: code = Unavailable desc = connection reset by peer' },
+  { seq: 6, source: '', timestamp: LEVELS_AT(2, 75), level: 'fatal', text: 'cannot open the ledger: disk full, shutting down' },
+  { seq: 7, source: '', timestamp: LEVELS_AT(3, 10), level: undefined, text: 'TRACE leave checkout.Reserve in 4ms' },
+  { seq: 8, source: '', timestamp: LEVELS_AT(3, 12), level: undefined, text: '{"level":"debug","msg":"retry budget left","left":2}' },
+  { seq: 9, source: '', timestamp: LEVELS_AT(3, 15), level: undefined, text: '2024-01-15T10:30:03Z [WARN] retrying payment in 2s' },
+  { seq: 10, source: '', timestamp: LEVELS_AT(4, 200), level: undefined, text: 'FATAL: out of memory' },
+  { seq: 11, source: '', timestamp: LEVELS_AT(4, 201), level: undefined, text: 'panic: runtime error: index out of range [3] with length 3' },
+  { seq: 12, source: '', timestamp: LEVELS_AT(4, 450), level: undefined, text: 'a plain line that says no level' },
+];
+
+function LevelsSession() {
+  const [feed] = useState(() => {
+    const pushed = createPushLogFeed();
+    pushed.push(LEVEL_LINES);
+    return pushed;
+  });
+  return <LogView label="orders-api · every level" feed={feed} />;
+}
+
+/**
+ * Every level of the log, quietest to loudest: trace, debug, info, warn, error and fatal each have a glyph, a word and a colour of their own, and fatal stands over an error (a bolder word, a stronger edge and the error tint across the
+ * row). The last six lines say no level: the view reads it from the text of the first five (a word at the start, a JSON field, a bracket, `FATAL` and `panic` as fatal), and the sixth has none and counts as info. The level choice keeps
+ * the lines at or above it: Debug+ drops trace, Info+ drops debug as well, Warn+ keeps the three that ask for attention and Error+ the error and the fatal.
+ */
+export const AllLevels = () => (
+  <Stage>
+    <LevelsSession />
+  </Stage>
+);
+
 const makeSearch = () => made(400);
 
 /** A search with matches: the count is inside the field, the matches are marked, the current line has the accent. Enter and Shift+Enter step through them. */

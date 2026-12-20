@@ -3,7 +3,7 @@ import type { ContrastPair } from './contrast.ts';
 import { COLOR_ROLE_GROUPS, type ColorRole } from './manifest.ts';
 
 type ContrastPairGroup = 'body-text' | 'secondary-text' | 'disabled-text' | 'fill-text' | 'non-text' |
-  'selection' | 'status' | 'terminal' | 'syntax' | 'data-separation' | 'status-separation';
+  'selection' | 'status' | 'terminal' | 'syntax' | 'data-separation' | 'status-separation' | 'level-separation';
 type Policy = Pick<ContrastPair, 'normal' | 'high'>;
 type PaintContext = Pick<ContrastPair, 'backdrop' | 'foregroundBackdrop' | 'excludeScheme'>;
 
@@ -35,6 +35,8 @@ const secondaryText = pair('secondary-text', advisoryText);
 const disabledText = pair('disabled-text', exempt);
 const fillText = pair('fill-text', text);
 const nonText = pair('non-text', mark);
+// A mark that is new to the inventory: advisory, so that a theme that was admitted before the pair existed is told about it and not refused.
+const advisoryMark = pair('non-text', { normal: warning(3), high: warning(4.5) });
 const selectionText = pair('selection', advisoryText);
 const selectionEdge = pair('selection', { normal: warning(1.5), high: error(3) });
 const status = pair('status', mark);
@@ -43,6 +45,7 @@ const terminalAnsi = pair('terminal', { normal: warning(3), high: error(4.5) });
 const syntax = pair('syntax', advisoryText);
 const dataDistance = distance('data-separation', { normal: warning(15), high: warning(20) });
 const statusDistance = distance('status-separation', { normal: warning(10), high: warning(10) });
+const levelDistance = distance('level-separation', { normal: warning(10), high: warning(10) });
 
 // The opaque audit starts at the window plane. Layers are listed nearest-first, not averaged or compared against white.
 const overWindow = { backdrop: ['bg-window'] } as const;
@@ -77,6 +80,9 @@ for (const ink of dataInks) {
 
   priorInk = ink;
 }
+
+const quietLevelInks = ['fg-secondary', 'data-cyan'] as const;
+const levelStatusInks = ['status-info', 'status-attention', 'status-error'] as const;
 
 const allStatusDistances = (inks: readonly ColorRole[]) => inks.flatMap((foreground, i) =>
   inks.slice(i + 1).map((background) => statusDistance(foreground, background, overIsland)));
@@ -138,6 +144,9 @@ const groups = {
     }),
     ...diffFills.flatMap(([ink, fill]) => [nonText(ink, fill, overIsland), nonText(ink, 'bg-island', overWindow)]),
     ...DATA_COLORS.map((hue) => nonText(`data-${hue}`, `tint-${hue}`, overIsland)),
+    // The severity scale (`SEVERITY_PRESENTATION`): debug's glyph on a plain surface, and the solid fill of a fatal badge.
+    advisoryMark('data-cyan', 'bg-island', overWindow),
+    advisoryMark('error-control', 'bg-island', overWindow),
   ],
   selection: [
     ...COLOR_ROLE_GROUPS.selection.flatMap((fill) => [
@@ -173,6 +182,9 @@ const groups = {
   'data-separation': dataSeparations,
   // Status meaning still comes from the glyph or label. Compare hues within each status vocabulary, not across aliases.
   'status-separation': [...allStatusDistances(statusInks), ...allStatusDistances(severityFills.map(([ink]) => ink))],
+  // The two quiet steps of the severity scale against the three status inks the scale shares (info, warning, error). Trace and debug are not compared with each other: they are told apart by their glyph and their container, and their inks are
+  // too near for a reader who sees no red or green.
+  'level-separation': quietLevelInks.flatMap((quiet) => levelStatusInks.map((loud) => levelDistance(quiet, loud, overIsland))),
 } satisfies Record<ContrastPairGroup, readonly ContrastPair[]>;
 
 /** Reviewed pair inventory for kit components and host terminal paint on opaque surfaces. */

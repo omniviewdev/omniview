@@ -480,7 +480,7 @@ describe('Copy', () => {
   it('writes the lines the level filter lets through and no others: what is hidden is not drawn and is not copied', async () => {
     const { feed } = mount();
     feedLines(feed, 5);
-    fireEvent.click(screen.getByRole('radio', { name: 'Error' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Error+' }));
     frames(2);
     expect(button('Copy').getAttribute('aria-disabled')).toBe('true');
     expect(document.getElementById(button('Copy').getAttribute('aria-describedby') ?? '')?.textContent).toBe('No lines match the filters');
@@ -796,7 +796,7 @@ describe('a column that does not fit', () => {
     column.height = 79;
     const { feed } = mount();
     feedLines(feed, 6);
-    fireEvent.click(screen.getByRole('radio', { name: 'Error' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Error+' }));
     frames(2);
     fireEvent.click(button('More actions'));
     const menu = screen.getByRole('menu', { name: 'Logs actions' });

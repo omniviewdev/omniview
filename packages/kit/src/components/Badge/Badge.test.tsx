@@ -100,6 +100,58 @@ describe('Badge', () => {
     expect(() => render(<UntypedBadge label="Failed" status="error" {...conflict} />)).toThrow(/one glyph/u);
   });
 
+  it.each([
+    ['trace', 'Trace findings', 'activity'],
+    ['debug', 'Debug findings', 'bug'],
+    ['info', 'Info findings', 'status-info'],
+    ['warning', 'Warning findings', 'status-warning'],
+    ['error', 'Error findings', 'status-error'],
+    ['fatal', 'Fatal findings', 'octagon-x'],
+  ] as const)('draws the %s step as the scale draws it, and says its word before what it is of: "%s"', (severity, name, glyph) => {
+    render(<Badge severity={severity} label="findings" />);
+    const badge = screen.getByRole('img', { name });
+    expect(badge.getAttribute('data-ov-severity')).toBe(severity);
+    expect(badge.getAttribute('data-ov-tip')).toBe(name);
+    expect(badge.textContent).toBe('');
+    const mark = badge.querySelector('svg');
+    expect(mark?.getAttribute('data-ov-glyph')).toBe(glyph);
+    expect(mark?.getAttribute('aria-hidden')).toBe('true');
+    expect(mark?.getAttribute('data-ov-size')).toBe('12');
+  });
+
+  it('draws no two steps with one glyph, and names each by its word and its count, so that its colour is never the only cue', () => {
+    const steps = ['trace', 'debug', 'info', 'warning', 'error', 'fatal'] as const;
+    const { container } = render(
+      <>
+        {steps.map((severity, index) => (
+          <Badge key={severity} severity={severity} label="entries" count={index + 1} />
+        ))}
+      </>,
+    );
+    const badges = [...container.querySelectorAll('[data-ov-part="badge"]')];
+    expect(badges.map((badge) => badge.getAttribute('aria-label'))).toEqual(['Trace entries: 1', 'Debug entries: 2', 'Info entries: 3', 'Warning entries: 4', 'Error entries: 5', 'Fatal entries: 6']);
+    expect(badges.map((badge) => badge.textContent)).toEqual(['1', '2', '3', '4', '5', '6']);
+    const glyphs = badges.map((badge) => badge.querySelector('svg')?.getAttribute('data-ov-glyph'));
+    expect(new Set(glyphs).size).toBe(steps.length);
+  });
+
+  it('keeps a detail for the tip and a lower bound for the count, as every badge does', () => {
+    render(<Badge severity="warning" label="findings" count={250} atLeast detail="The list was cut." />);
+    const badge = screen.getByRole('img', { name: 'Warning findings: 250 or more' });
+    expect(badge.getAttribute('data-ov-tip')).toBe('Warning findings: 250 or more\nThe list was cut.');
+    expect(badge.textContent).toBe('250+');
+  });
+
+  it.each([{ icon: 'lock' }, { status: 'error' }, { range: true }])('refuses a second glyph alongside a severity: %j', (conflict) => {
+    const UntypedBadge = Badge as unknown as ComponentType<Record<string, unknown>>;
+    expect(() => render(<UntypedBadge label="findings" severity="fatal" {...conflict} />)).toThrow(/one glyph/u);
+  });
+
+  it('refuses a tone alongside a severity: the step draws its own', () => {
+    const UntypedBadge = Badge as unknown as ComponentType<Record<string, unknown>>;
+    expect(() => render(<UntypedBadge label="findings" severity="fatal" tone="error" />)).toThrow(/one tone/u);
+  });
+
   it('refuses a badge with no name, or with nothing to draw', () => {
     expect(() => render(<Badge icon="lock" label="  " />)).toThrow(/needs a label/u);
     expect(() => render(<Badge label="Nothing" />)).toThrow(/glyph or a count/u);

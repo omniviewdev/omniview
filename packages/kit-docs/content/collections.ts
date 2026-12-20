@@ -31,6 +31,7 @@ export const entries = {
       'Use arrows, Page Up, Page Down, Home, and End to move through the focused list. In find, Enter and Shift+Enter move between matches.',
       'Use createLogViewControls for external follow, pause, clear, and copy commands. Use DataTable for structured records that need sorting instead of tailing.',
       'Use createPushLogFeed when the stream already exists elsewhere: the producer pushes lines with their own numbers and times, calls drop for the lines it lost and setState when the stream ended or failed, and the view reads at its own pace.',
+      'Every level has a glyph, a word and a colour of its own, trace quietest to fatal loudest; a fatal is never folded into an error. A feed gives a line its level, or the view reads one from the text (FATAL, panic and critical are fatal). The level choice (All, Debug+, Info+, Warn+, Error+) keeps the lines at or above it, and a line that says no level counts as info.',
     ],
   },
   CollectionFooter: {
@@ -58,6 +59,7 @@ export const entries = {
       'Pass message as plain text in the tool’s own words: it wraps and is never cut. Pass location as a path with its line and column: it gives way at its start when it does not fit, so the file and the place stay.',
       'A row is text: the list has no tab stop and no command. Keep what to do about a problem (open it, copy it) in the caller, and say what no problems means there: with none the list draws nothing.',
       'The severity is said in words to assistive technology, and the glyph never carries it alone. Use DataView for conditions that need columns, filters and a page of their own.',
+      'Severity is error, warning or info: the steps of the severity scale of the same names, drawn with the glyph and the word the scale gives them. A problem has no trace, debug or fatal level, so pass a fatal failure as error.',
     ],
   },
   KindTile: {

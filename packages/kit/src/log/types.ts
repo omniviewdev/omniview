@@ -11,7 +11,10 @@
 
 import type { VisualRef } from '../shared/visualRef';
 
-/** How serious a line is, as a feed says it. A feed may give none (the backend sets none today): the view then detects one from the text. */
+/**
+ * How serious a line is, as a feed says it: the six steps of the severity scale (`SEVERITIES`), in logs' own words, so a feed's `warn` is the scale's `warning`. A feed may give none (the backend sets none today): the
+ * view then detects one from the text.
+ */
 export type LogFeedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 /**
@@ -184,8 +187,8 @@ export type LogFeed = {
   readonly resume: () => void;
 };
 
-/** The levels the view tells apart. A feed's `fatal` is an `error` here. */
-export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
+/** The levels the view tells apart: the six a feed says, each with a glyph, a word and a tone of its own (`log/level.ts`). A line that says none is read from its text, and counts as `info` for the level filter. */
+export type LogLevel = LogFeedLevel;
 
 /**
  * Which clock a log shows its lines' times in: `local`, the viewer's own, or `utc`. The mock shows local time and offers UTC as a display option (shell-panel.js 1572 `ts: 'local'`, 2666 the Timestamps option);

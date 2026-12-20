@@ -217,7 +217,7 @@ describe('what it is', () => {
     }
 
     const level = view.getByRole('radiogroup', { name: 'Minimum level' });
-    expect(within(level).getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['All', 'Info+', 'Warn+', 'Error']);
+    expect(within(level).getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['All', 'Debug+', 'Info+', 'Warn+', 'Error+']);
     const grid = view.getByRole('grid', { name: 'Log lines, worker-0 · app' });
     expect(grid.getAttribute('tabindex')).toBe('0');
     expect(within(grid).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Time', 'Level', 'Message']);
@@ -1103,7 +1103,7 @@ describe('the states (design 16 S116, S120)', () => {
     run(() => {
       feed.setState('failed', { stage: 'source', source: 'source/app', message: 'connection reset by peer' });
     });
-    run(() => fireEvent.click(view.getByRole('radio', { name: 'Error' })), 2);
+    run(() => fireEvent.click(view.getByRole('radio', { name: 'Error+' })), 2);
 
     // The filter hides all three lines, which the model still holds: the empty message and its button are there, and so is the cause, once.
     expect(rowsOf(view).length).toBe(0);
@@ -1123,7 +1123,7 @@ describe('the states (design 16 S116, S120)', () => {
     const feed = new SyntheticFeed({ rate: 0 });
     feed.push([feed.line('one', 'info'), feed.line('two', 'warn')]);
     const { view } = mount({ feed });
-    run(() => fireEvent.click(view.getByRole('radio', { name: 'Error' })), 2);
+    run(() => fireEvent.click(view.getByRole('radio', { name: 'Error+' })), 2);
     const clear = view.getByRole('button', { name: 'Clear filters' });
     clear.focus();
     expect(document.activeElement).toBe(clear);

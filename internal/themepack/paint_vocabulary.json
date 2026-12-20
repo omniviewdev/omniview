@@ -3019,6 +3019,40 @@
       ]
     },
     {
+      "id": "non-text:data-cyan/bg-island@bg-window",
+      "foreground": "data-cyan",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:error-control/bg-island@bg-window",
+      "foreground": "error-control",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
       "id": "selection:fg/selection-active@bg-island>bg-window",
       "foreground": "fg",
       "background": "selection-active",
@@ -4729,6 +4763,114 @@
       "id": "status-separation:warning-fg/error-fg@bg-island>bg-window",
       "foreground": "warning-fg",
       "background": "error-fg",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:fg-secondary/status-info@bg-island>bg-window",
+      "foreground": "fg-secondary",
+      "background": "status-info",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:fg-secondary/status-attention@bg-island>bg-window",
+      "foreground": "fg-secondary",
+      "background": "status-attention",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:fg-secondary/status-error@bg-island>bg-window",
+      "foreground": "fg-secondary",
+      "background": "status-error",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:data-cyan/status-info@bg-island>bg-window",
+      "foreground": "data-cyan",
+      "background": "status-info",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:data-cyan/status-attention@bg-island>bg-window",
+      "foreground": "data-cyan",
+      "background": "status-attention",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:data-cyan/status-error@bg-island>bg-window",
+      "foreground": "data-cyan",
+      "background": "status-error",
       "normal": {
         "level": "warning",
         "min": 10

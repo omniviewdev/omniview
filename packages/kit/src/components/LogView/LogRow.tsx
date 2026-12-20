@@ -1,20 +1,26 @@
 import { memo } from 'react';
+import { LEVEL_SEVERITY } from '../../log/level';
 import { formatStamp } from '../../log/time';
 import { matchRanges, rowRuns, type RowRun } from '../../log/runs';
 import type { SourceTag } from '../../log/sources';
 import type { LogEntry, LogLevel, LogTimestamps, PaintedRun } from '../../log/types';
+import { SEVERITY_PRESENTATION } from '../../signals/severity';
 import { Icon, type IconName } from '../Icon';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { MissingValue } from '../MissingValue';
 import styles from './LogView.module.css';
 
-/** The glyph and the word of each level (the mock's `H.status` of a log level: an outcome with a tone, DEBUG a plain circle). */
+/** The glyph is the severity scale's own for the level's step (`SEVERITY_PRESENTATION`: six glyphs, none shared), the word the level in the capitals a log's level column and a copied line say it in (`TRACE` to `FATAL`, five letters at most). */
+const levelOf = (level: LogLevel): { readonly glyph: IconName; readonly word: string } => ({ glyph: SEVERITY_PRESENTATION[LEVEL_SEVERITY[level]].glyph, word: level.toUpperCase() });
+
+/** The glyph and the word of each level. The tone is the stylesheet's: a row says its level in `data-ov-level`, and `LogView.module.css` paints the glyph, the word and the edge of the row from it. */
 export const LEVELS: Readonly<Record<LogLevel, { readonly glyph: IconName; readonly word: string }>> = {
-  trace: { glyph: 'circle', word: 'TRACE' },
-  debug: { glyph: 'circle', word: 'DEBUG' },
-  info: { glyph: 'status-info', word: 'INFO' },
-  warn: { glyph: 'status-warning', word: 'WARN' },
-  error: { glyph: 'status-error', word: 'ERROR' },
+  trace: levelOf('trace'),
+  debug: levelOf('debug'),
+  info: levelOf('info'),
+  warn: levelOf('warn'),
+  error: levelOf('error'),
+  fatal: levelOf('fatal'),
 };
 
 const NUMBER = new Intl.NumberFormat('en-US');

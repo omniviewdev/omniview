@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
 import { LineBuffer } from './lineBuffer';
+import { LEVEL_RANK } from './level';
 import { LogViewModel, STATS_INTERVAL_MS, type ViewModelOptions } from './logViewModel';
 import type { LogFeedSource } from './types';
 
@@ -488,7 +489,7 @@ describe('a wrapped list that was scrolled back', () => {
     clock.advance(100);
     const before = place(texts, 80);
     model.onScroll((before.tops[150] ?? 0) + 7);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     const errors = texts.filter((_, index) => index % 3 === 0);
     const after = place(errors, 80);
     // 150 is an error line (150 % 3 === 0).
@@ -1267,7 +1268,7 @@ describe('a wrapped list that is built again for a change of what shows or of wh
     feed.push(texts.map((text, index) => feed.line(text, index % 3 === 0 ? 'error' : 'info')));
     clock.advance(100);
     const reads = vi.spyOn(LineBuffer.prototype, 'at');
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     // The 400 entries, once, and the few rows of the window the snapshot is made of.
     expect(reads.mock.calls.length).toBeGreaterThanOrEqual(400);
     expect(reads.mock.calls.length).toBeLessThanOrEqual(400 + 100);

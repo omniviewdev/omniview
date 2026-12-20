@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SEARCH_CHUNK_LINES } from './lineSearch';
 import { LogViewModel, READ_SLICE_LINES, SEARCH_SLICE_MS, type ViewModelOptions } from './logViewModel';
 import { HOLD_MS } from './orderStage';
+import { LEVEL_RANK } from './level';
 import { MAX_MATCH_COUNT, SEARCH_TIME_BUDGET_MS } from './regexSafety';
 import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedDimension, LogFeedLevel, LogFeedLine, LogFeedSnapshot, LogFeedSource, LogFeedState } from './types';
 import { countText } from './words';
@@ -546,7 +547,7 @@ describe('a cap that changes while lines are held', () => {
     feed.push(numbered(100, 1, 'warn'), 'warn');
     feed.push(numbered(100, 101, 'info'), 'info');
     frames.settle();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     expect(model.getSnapshot().count).toBe(100);
     // 150 lines go: the 100 warnings and 50 of the infos are in them.
     model.setMaxLines(50);
@@ -734,7 +735,7 @@ describe('follow (HLT-9)', () => {
     feed.push(['quiet'], 'info');
     feed.push(numbered(99, 2, 'warn'), 'warn');
     frames.settle();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     model.onScroll(24 * 10);
     expect(model.getSnapshot().following).toBe(false);
     const asked = model.getSnapshot().scroll?.id;
@@ -757,7 +758,7 @@ describe('the level filter', () => {
     feed.push(['e', 'f'], 'error');
     frames.settle();
     expect(model.getSnapshot().count).toBe(6);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     expect(model.getSnapshot().count).toBe(3);
     expect(model.entryAt(0)).toMatchObject({ text: 'd', level: 'warn' });
     expect(strip()).toMatchObject({ shown: 3, total: 6 });
@@ -872,7 +873,7 @@ describe('search (HLT-10, MNR-L4)', () => {
     model.setSearch(literal('needle'));
     frames.settle();
     expect(model.getSnapshot().search.count).toBe(2);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     frames.settle();
     expect(model.getSnapshot().search.count).toBe(1);
   });
@@ -1065,7 +1066,7 @@ describe('selection and copy (HLT-18)', () => {
     feed.push(['warn b', 'warn c'], 'warn');
     frames.settle();
     model.select(1, false);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     model.moveActive(1, false);
     expect(model.getSnapshot().selection).toEqual({ anchor: 2, focus: 2 });
   });
@@ -1080,7 +1081,7 @@ describe('selection and copy (HLT-18)', () => {
       made.frames.settle();
       made.model.setViewport(ROW * 4);
       made.model.select(11, false);
-      made.model.setMinRank(2);
+      made.model.setMinRank(LEVEL_RANK.warn);
       return made.model;
     };
 
@@ -1105,7 +1106,7 @@ describe('selection and copy (HLT-18)', () => {
     feed.push(['info b'], 'info');
     frames.settle();
     model.select(2, false);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     model.moveActive(-1, false);
     expect(model.getSnapshot().selection?.focus).toBe(1);
     model.select(2, false);
@@ -1147,7 +1148,7 @@ describe('selection and copy (HLT-18)', () => {
     feed.push(['warn a', 'warn b'], 'warn');
     frames.settle();
     model.select(1, false);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     expect(model.getSnapshot().count).toBe(2);
     feed.push(['info again'], 'info');
     frames.settle();
@@ -1167,7 +1168,7 @@ describe('selection and copy (HLT-18)', () => {
     frames.settle();
     model.select(1, false);
     model.select(3, true);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     feed.push(['info again'], 'info');
     frames.settle();
     expect(model.getSnapshot().selection).toEqual({ anchor: 2, focus: 3 });
@@ -2342,7 +2343,7 @@ describe('clear (the toolbar\'s Clear)', () => {
 
   it('keeps the level the reader chose', () => {
     const { frames, feed, model } = setup();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     feed.push(['one', 'two'], 'info');
     feed.push(['three'], 'error');
     frames.settle();
@@ -2351,7 +2352,7 @@ describe('clear (the toolbar\'s Clear)', () => {
     feed.push(['four'], 'info');
     feed.push(['five'], 'warn');
     frames.settle();
-    expect(model.getSnapshot()).toMatchObject({ count: 1, buffered: 2, minRank: 2 });
+    expect(model.getSnapshot()).toMatchObject({ count: 1, buffered: 2, minRank: LEVEL_RANK.warn });
   });
 
   it('asks the list to go to the end of the log while it follows: it is empty, and the next lines are at its foot', () => {
@@ -2485,7 +2486,7 @@ describe('what a control beside the view reads (getControls)', () => {
     const { frames, feed, model } = setup();
     feed.push(['quiet'], 'info');
     frames.settle();
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     frames.settle();
     expect(model.getControls()).toMatchObject({ drawn: false, held: true });
     model.setMinRank(0);
@@ -2657,7 +2658,7 @@ describe('the lines a Copy control copies (copyLines)', () => {
     feed.pushFrom('', ['warn one'], 'warn');
     feed.pushFrom('', ['error one'], 'error');
     frames.settle();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     expect(model.copyLines()?.text.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm WARN warn one', 'HH:MM:SS.mmm ERROR error one']);
     expect(model.copyLines()?.lines).toBe(2);
   });
@@ -2666,7 +2667,7 @@ describe('the lines a Copy control copies (copyLines)', () => {
     const { frames, feed, model } = setup();
     feed.push(['quiet'], 'info');
     frames.settle();
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     expect(model.copyLines()).toBeUndefined();
   });
 

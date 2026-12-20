@@ -60,12 +60,13 @@ describe('makeLineEntry', () => {
       expect(makeLineEntry(line({ text: 'ERROR looks bad', level: 'info' }), 1).level).toBe('info');
     });
 
-    it('takes a feed fatal as error: the view tells five levels apart', () => {
-      expect(makeLineEntry(line({ level: 'fatal' }), 1).level).toBe('error');
+    it.each(['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const)('keeps a feed %s as it is: the view tells all six levels apart, and a fatal is no error', (level) => {
+      expect(makeLineEntry(line({ level }), 1).level).toBe(level);
     });
 
-    it.each(['trace', 'debug', 'info', 'warn', 'error'] as const)('keeps a feed %s as it is', (level) => {
-      expect(makeLineEntry(line({ level }), 1).level).toBe(level);
+    it('is a fatal when the text says so and the feed said nothing, and an error when the feed said error of text that says fatal', () => {
+      expect(makeLineEntry(line({ text: 'FATAL: out of memory' }), 1).level).toBe('fatal');
+      expect(makeLineEntry(line({ text: 'FATAL: out of memory', level: 'error' }), 1).level).toBe('error');
     });
 
     it('is detected from the text when the feed gave none, through the escapes', () => {

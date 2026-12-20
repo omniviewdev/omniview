@@ -1,4 +1,5 @@
-import { Badge, Stack } from '@omniviewdev/kit';
+import { Badge, Icon, SEVERITIES, SEVERITY_PRESENTATION, Stack, Text, formatSeverity } from '@omniviewdev/kit';
+import styles from './Badge.examples.module.css';
 
 /** A glyph with a name and no text: the name is what a screen reader says and the whole of the tip (a tip is a name). Hover it, or Tab to it, to read it. A sentence goes in `description`: assistive technology reads it after the name, and it is never drawn or shown in the tip. */
 export const Glyph = () => <Badge icon="lock" label="Value not kept" description="The value of this label is not kept." />;
@@ -45,4 +46,48 @@ export const InRow = () => (
     <Badge icon="lock" label="Recorded by name only" focusable={false} />
     <Badge icon="shield" label="Sensitive" focusable={false} />
   </Stack>
+);
+
+/** The token a reference names, for the page to say: `var(--ov-fg-muted)` is `--ov-fg-muted`. */
+const tokenName = (reference: string): string => reference.slice(4, -1);
+
+/** One theme's panel of the scale: the six steps, quietest to loudest, each as its glyph in its ink, its word, the colour it is drawn in, and its badge alone and with a count. */
+function SeverityPanel({ theme, title }: { readonly theme: 'void' | 'light'; readonly title: string }) {
+  return (
+    <section className={styles.panel} data-ov-theme={theme} aria-label={title}>
+      <Text variant="title">{title}</Text>
+      <ul className={styles.rows}>
+        {SEVERITIES.map((severity) => {
+          const look = SEVERITY_PRESENTATION[severity];
+          return (
+            <li key={severity} className={styles.row}>
+              <span className={styles.glyph} data-ov-severity={severity}>
+                <Icon name={look.glyph} />
+              </span>
+              <Text>{formatSeverity(severity)}</Text>
+              <span className={styles.ink}>
+                <span className={styles.swatch} data-ov-severity={severity} aria-hidden="true" />
+                <span className={styles.token}>{tokenName(look.ink)}</span>
+              </span>
+              <span className={styles.badges}>
+                <Badge severity={severity} label="entries" />
+                <Badge severity={severity} label="entries" count={3} />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The severity scale, trace to fatal, as every surface draws it: a glyph of its own, a word, an ink and a badge, in a dark theme and in a light one. The first three recede (trace the faintest, with no container; debug a cool tint)
+ * and the three that ask for attention are the status glyphs and tints, with fatal the one solid fill, so that it stands over an error. A badge says the step's word first in its name and its tip: hover one, or Tab to it, to read it.
+ */
+export const SeverityScale = () => (
+  <div className={styles.gallery}>
+    <SeverityPanel theme="void" title="Dark" />
+    <SeverityPanel theme="light" title="Light" />
+  </div>
 );

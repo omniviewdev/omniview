@@ -115,14 +115,14 @@ describe('LogView: another feed (the host read the log again)', () => {
   it('starts with the level the reader chose: the level filter reads as it did and the lines of the new feed are filtered by it', () => {
     const first = new SyntheticFeed({ rate: 0 });
     const view = render(ui(first));
-    fireEvent.click(view.getByRole('radio', { name: 'Error' }));
-    expect(view.getByRole('radio', { name: 'Error' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(view.getByRole('radio', { name: 'Error+' }));
+    expect(view.getByRole('radio', { name: 'Error+' }).getAttribute('aria-checked')).toBe('true');
 
     const second = new SyntheticFeed({ rate: 0 });
     second.push([lineOf(second, 'a fine line', 'info'), lineOf(second, 'a bad line', 'error')]);
     view.rerender(ui(second));
     frame();
-    expect(view.getByRole('radio', { name: 'Error' }).getAttribute('aria-checked')).toBe('true');
+    expect(view.getByRole('radio', { name: 'Error+' }).getAttribute('aria-checked')).toBe('true');
     expect(view.getByRole('radio', { name: 'All' }).getAttribute('aria-checked')).toBe('false');
     expect(texts(view)).toEqual(['a bad line']);
   });
@@ -130,7 +130,7 @@ describe('LogView: another feed (the host read the log again)', () => {
   it('lets the reader change the level of the new feed, and starts the next feed from that', () => {
     const first = new SyntheticFeed({ rate: 0 });
     const view = render(ui(first));
-    fireEvent.click(view.getByRole('radio', { name: 'Error' }));
+    fireEvent.click(view.getByRole('radio', { name: 'Error+' }));
     const second = new SyntheticFeed({ rate: 0 });
     view.rerender(ui(second));
     fireEvent.click(view.getByRole('radio', { name: 'Warn+' }));
@@ -144,7 +144,7 @@ describe('LogView: another feed (the host read the log again)', () => {
     first.push([lineOf(first, 'a fine line', 'info')]);
     const view = render(ui(first));
     frame();
-    fireEvent.click(view.getByRole('radio', { name: 'Error' }));
+    fireEvent.click(view.getByRole('radio', { name: 'Error+' }));
     frame();
     fireEvent.click(view.getByRole('button', { name: 'Clear filters' }));
     const second = new SyntheticFeed({ rate: 0 });

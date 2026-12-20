@@ -1,11 +1,16 @@
 import { memo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import hidden from '../../shared/visuallyHidden.module.css';
-import { Icon, type IconName } from '../Icon';
+import { SEVERITY_PRESENTATION } from '../../signals/severity';
+import { Icon } from '../Icon';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import styles from './ProblemList.module.css';
 
-/** How serious a problem is: an `error` keeps the thing from working, a `warning` needs a look and nothing is broken, an `info` is said and asks for nothing. */
+/**
+ * How serious a problem is: an `error` keeps the thing from working, a `warning` needs a look and nothing is broken, an `info` is said and asks for nothing. They are the steps of the severity scale (`SEVERITIES`) of the same
+ * names, drawn with the glyph and the word the scale gives them. A list of problems has no trace and no debug (a problem is not a log line), and a fatal failure is a problem of severity `error`: the caller maps it, as the SDK's
+ * severity package sets out.
+ */
 export type ProblemSeverity = 'error' | 'warning' | 'info';
 
 /** One problem: what is wrong, where, and who said so. */
@@ -28,11 +33,6 @@ export type ProblemListProps = {
   readonly problems: readonly ProblemListItem[];
 } & DataAttributes;
 
-const GLYPHS: Readonly<Record<ProblemSeverity, IconName>> = { error: 'status-error', warning: 'status-warning', info: 'status-info' };
-
-/** The severity in words, for assistive technology: the glyph is never what says it (design 13 S1). */
-const WORDS: Readonly<Record<ProblemSeverity, string>> = { error: 'Error', warning: 'Warning', info: 'Information' };
-
 /** A list of more problems than this lets the browser skip the layout and paint of the rows that are far off screen. */
 const LONG = 50;
 
@@ -42,11 +42,13 @@ type RowProps = Omit<ProblemListItem, 'id'>;
 const Row = memo(function Row({ severity, message, location, source }: RowProps) {
   const where = location === undefined || location === '' ? undefined : location;
   const by = source === undefined || source === '' ? undefined : source;
+  // The severity in words, for assistive technology: the glyph is never what says it (design 13 S1).
+  const look = SEVERITY_PRESENTATION[severity];
   return (
     <li className={styles.row} data-ov-part="problem" data-ov-severity={severity}>
       <span className={styles.glyph} data-ov-part="severity">
-        <Icon name={GLYPHS[severity]} />
-        <span className={hidden.root}>{`${WORDS[severity]}: `}</span>
+        <Icon name={look.glyph} />
+        <span className={hidden.root}>{`${look.word}: `}</span>
       </span>
       <div className={styles.text} data-ov-part="text">
         <span className={styles.message} data-ov-part="message" data-ov-selectable="">

@@ -1,5 +1,5 @@
-// The lines the viewer shows: the whole buffer, or the entries at or above a minimum level. The level quick filter of the mock (All, Info+, Warn+, Error)
-// is a rank; a marker (a gap) always shows, and a line that says no level counts as info (the mock's `LEVEL_RANK[level] ?? 1`).
+// The lines the viewer shows: the whole buffer, or the entries at or above a minimum level. The level quick filter (All, Debug+, Info+, Warn+, Error+: the mock's four choices, with Debug+ added and its Error widened
+// to take fatal in) is a rank (`LEVEL_RANK`, the scale's own); a marker (a gap) always shows, and a line that says no level counts as info (the mock's `LEVEL_RANK[level] ?? 1`).
 //
 // A view of everything is the buffer: no array, no copy. A filtered view keeps the ordinals that pass in an array that grows at the end and loses its head
 // as the buffer evicts, compacted once most of it is dead, so a filtered view of a 100,000-line buffer costs one number per line shown (HLT-16: no
@@ -11,10 +11,8 @@
 // view holds any line. That row is the one entry beyond the buffer's own bound. It is not in the buffer: it is numbered one before the buffer's first ordinal (an ordinal no entry holds
 // any more), so the ordinals of the view stay in a row, and it is told in the four places a list reads the view by index.
 import type { LineBuffer } from './lineBuffer';
-import type { GapEntry, LogEntry, LogLevel } from './types';
-
-/** The mock's ranks: a minimum rank keeps the levels at or above it. */
-export const LEVEL_RANK: Readonly<Record<LogLevel, number>> = { trace: 0, debug: 0, info: 1, warn: 2, error: 3 };
+import { LEVEL_RANK } from './level';
+import type { GapEntry, LogEntry } from './types';
 
 /** Past this many dead slots, and once they are half of the index, the index is rebuilt without them. */
 const COMPACT_AFTER = 4096;

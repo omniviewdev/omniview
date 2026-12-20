@@ -121,7 +121,7 @@ export type BoolCell = {
   readonly falseLabel?: string;
 };
 
-/** What a check found: the most severe finding and how many there are. No finding is the `none` cell. */
+/** What a check found: the most severe finding and how many there are. No finding is the `none` cell. The severities are the steps of the severity scale of the same names; a finding has no trace or debug, and a fatal one is an `error` here (the SDK's severity package sets out the mapping). */
 export type FindingCell = {
   readonly kind: 'finding';
   readonly worst: 'error' | 'warning' | 'info';
