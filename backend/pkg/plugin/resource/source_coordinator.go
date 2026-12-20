@@ -969,7 +969,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	sc := c.sources
 	// A window that joins a session another reads is fed the rows it holds only if the host admits the window for the session as it is when the view is published: the
 	// answer that the lock is taken with is for the session at that moment, and is asked again if the session moved while the host answered.
-	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest})
+	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest, page: nil})
 	if !ok {
 		sc.releaseInterest(interest)
 		return viewdata.Opened{}, resourcev2.NewError("NOT_FOUND", "Source retired.")
@@ -1023,6 +1023,9 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	id := uuid.NewString()
 	v := newSourceView(s, id, interest.owner, request.TargetID)
 	v.projection, v.fields = request.projection, sourceFields(request.projection.Fields)
+	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
+		v.firstPage = resources.First == viewdata.FirstPage
+	}
 	cursor := rand.Text()
 	v.cursors.Current = cursor
 	sc.views[id] = v
@@ -1128,6 +1131,10 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 	if s.views[v.id] != v {
 		// The reader left while the host answered, or was retired: its view is no longer the session's.
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+	}
+	if v.firstPage && !s.hasSnapshot {
+		v.firstPage, v.waitingPage = false, true
+		v.offerPageLocked()
 	}
 	v.syncLocked("resync")
 	return ctx.Err()

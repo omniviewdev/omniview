@@ -1652,6 +1652,10 @@
       "since": 0
     },
     {
+      "key": "member:Binding.first",
+      "since": 3
+    },
+    {
       "key": "member:Binding.params",
       "since": 0
     },
@@ -4822,6 +4826,10 @@
     {
       "key": "member:ResourcesBinding.connection",
       "since": 0
+    },
+    {
+      "key": "member:ResourcesBinding.first",
+      "since": 3
     },
     {
       "key": "member:ResourcesBinding.plugin",
