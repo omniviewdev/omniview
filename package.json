@@ -11,7 +11,7 @@
     "bundle:yaml-worker": "node scripts/bundle-yaml-worker.mjs",
     "postinstall": "pnpm run bundle:yaml-worker",
     "lint": "pnpm lint:native && node scripts/lint-compat.mjs && pnpm lint:ui-policy && pnpm lint:css",
-    "lint:native": "oxlint ui ui-next consent-ui bench packages e2e/tests e2e/playwright.config.ts",
+    "lint:native": "oxlint --max-warnings 2 ui ui-next consent-ui bench packages e2e/tests e2e/playwright.config.ts",
     "lint:css": "pnpm --filter @omniviewdev/kit run lint:css",
     "lint:ui-policy": "node scripts/ui-audit/check.mjs",
     "lint:views": "eslint --no-inline-config --config eslint.views.config.cjs",

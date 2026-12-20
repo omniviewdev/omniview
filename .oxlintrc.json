@@ -354,6 +354,60 @@
       "plugins": [
         "typescript"
       ]
+    },
+    {
+      "files": [
+        "ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "ui-next/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "consent-ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "bench/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "packages/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "rules": {
+        "react/static-components": "error",
+        "react/use-memo": "error",
+        "react/void-use-memo": "error",
+        "react/preserve-manual-memoization": "error",
+        "react/incompatible-library": "warn",
+        "react/immutability": "error",
+        "react/globals": "error",
+        "react/refs": "error",
+        "react/set-state-in-effect": "error",
+        "react/error-boundaries": "error",
+        "react/purity": "error",
+        "react/set-state-in-render": "error",
+        "react/unsupported-syntax": "warn"
+      },
+      "plugins": [
+        "react"
+      ]
+    },
+    {
+      "files": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/*.stories.*",
+        "**/test-setup.*",
+        "**/__tests__/**"
+      ],
+      "plugins": [
+        "react"
+      ],
+      "rules": {
+        "react/static-components": "off",
+        "react/use-memo": "off",
+        "react/void-use-memo": "off",
+        "react/preserve-manual-memoization": "off",
+        "react/incompatible-library": "off",
+        "react/immutability": "off",
+        "react/globals": "off",
+        "react/refs": "off",
+        "react/set-state-in-effect": "off",
+        "react/error-boundaries": "off",
+        "react/purity": "off",
+        "react/set-state-in-render": "off",
+        "react/unsupported-syntax": "off"
+      }
     }
   ],
   "extends": [

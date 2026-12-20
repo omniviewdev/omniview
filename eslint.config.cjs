@@ -90,7 +90,10 @@ const syntax = [
     },
     plugins: { 'react-hooks': require('eslint-plugin-react-hooks') },
     rules: {
-      ...require('eslint-plugin-react-hooks').configs.flat['recommended-latest'].rules,
+      // Keep the upstream hook analysis. Oxlint runs the compiler diagnostics
+      // with fixed defaults; this project supplies no compiler or gating options.
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
     },
   },
   {

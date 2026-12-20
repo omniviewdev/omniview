@@ -2,7 +2,8 @@
 // as an ES module over React's own `useSyncExternalStore`. TanStack Table 9 reaches it through @tanstack/react-store. The package ships it as
 // CommonJS, and bundled into the kit that becomes a `require("react")` call that a browser does not have; React 19 has the hook built in, so
 // the kit's build points the specifier here (vite.config.ts, `resolve.alias`) and the bundle holds only ES modules.
-/* eslint-disable react-hooks/exhaustive-deps, react-hooks/refs, react-hooks/immutability -- carried from React as it is: the hook keeps its own instance object in a ref and mutates it in an effect, and opts out of the compiler */
+/* eslint-disable react-hooks/exhaustive-deps -- preserve the dependencies of React's selector shim */
+/* oxlint-disable react/refs, react/immutability -- carried from React as it is: the hook keeps its own instance object in a ref and mutates it in an effect, and opts out of the compiler */
 import { useDebugValue, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 type Instance<Selection> = { hasValue: boolean; value: Selection | null };

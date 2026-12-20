@@ -15,7 +15,7 @@ for (const file of globSync(['pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json',
 const cache = `node_modules/.cache/ui-lint/eslint-${hash.digest('hex')}`;
 
 // A warm cache costs less to read than to distribute among worker processes.
-const result = spawnSync(process.execPath, [eslint, '--max-warnings', '8',
+const result = spawnSync(process.execPath, [eslint, '--max-warnings', '6',
   '--cache', '--cache-strategy', 'content', '--cache-location', cache,
   '--concurrency', existsSync(cache) ? 'off' : String(Math.min(3, availableParallelism())),
   ...targets,
