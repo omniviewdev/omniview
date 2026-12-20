@@ -1,6 +1,6 @@
 import { isStatusRole } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
-import { graphAttributes, graphLenses, sceneOf, type GraphLens, type ReadNeighbourhood, type ReadNode, type Scene, type SceneOptions } from './index';
+import { graphAttributes, graphLenses, offeredGraphLenses, projectGraph, sceneOf, type GraphLens, type ReadNeighbourhood, type ReadNode, type Scene, type SceneOptions } from './index';
 
 const options: SceneOptions = {
   hiddenKinds: new Set(),
@@ -106,6 +106,8 @@ const examples = [
     signedSteps: { 'checkout-chart': 0, 'release-controller': -1, 'shop-public': 1, 'checkout-http': 1, 'checkout-app': 1, 'checkout-r31': 2, 'replica-a': 2, 'replica-b': 2, 'worker-08': 3, 'worker-03': 3 },
     tiers: { 'release-controller': 0, 'checkout-chart': 1, 'shop-public': 2, 'checkout-http': 2, 'checkout-app': 2, 'checkout-r31': 3, 'replica-a': 3, 'replica-b': 3, 'worker-08': 4, 'worker-03': 4 },
     lanes: [{ tier: 0, label: 'operator' }, { tier: 1, label: 'release' }, { tier: 2, label: 'deployment, ingress, service' }, { tier: 3, label: 'pod, replica set' }, { tier: 4, label: 'host' }],
+    networks: { checkout: 'network' },
+    selections: { 'checkout-http': ['replica-a', 'replica-b'] },
     scope: {
       frames: { checkout: 'scope' },
       members: { 'checkout-chart': 'checkout', 'shop-public': 'checkout', 'checkout-http': 'checkout', 'checkout-app': 'checkout', 'checkout-r31': 'checkout', 'replica-a': 'checkout', 'replica-b': 'checkout' },
@@ -128,6 +130,8 @@ const examples = [
     signedSteps: { orders: 0, 'api-gateway': -1, 'web-public': -2, 'orders-controller': -1, inventory: 1, 'orders-db': 1, 'order-events': 2, 'compute-7': 2 },
     tiers: { 'web-public': 0, 'api-gateway': 1, 'orders-controller': 1, orders: 2, inventory: 3, 'orders-db': 3, 'order-events': 4, 'compute-7': 4 },
     lanes: [{ tier: 0, label: 'route' }, { tier: 1, label: 'gateway, operator' }, { tier: 2, label: 'service' }, { tier: 3, label: 'service, store' }, { tier: 4, label: 'host, stream' }],
+    networks: { perimeter: 'network', shop: 'network', data: 'network' },
+    selections: {},
     scope: {
       frames: { perimeter: 'scope', shop: 'scope', data: 'scope' },
       members: { 'api-gateway': 'perimeter', 'web-public': 'perimeter', orders: 'shop', inventory: 'shop', 'orders-controller': 'shop', 'orders-db': 'data', 'order-events': 'data' },
@@ -183,13 +187,13 @@ for (const example of examples) {
       expect(Object.fromEntries(scene.nodes.map((node) => [node.label, node.step]))).toEqual(example.signedSteps);
       expect(Object.fromEntries(scene.nodes.flatMap((node) => node.tier === undefined ? [] : [[node.label, node.tier]]))).toEqual(name === 'traffic' ? example.tiers : {});
       expect(scene.lanes).toEqual(name === 'traffic' ? example.lanes : []);
-      expect(scene.boundaries).toEqual([]);
+      expect(boundaryMembers(scene)).toEqual(name === 'traffic' ? example.selections : {});
 
       const labels = frameLabels(scene);
       const frames = Object.fromEntries(scene.groups.map((group) => [labels.get(group.id), group.kind]));
       const members = Object.fromEntries(scene.nodes.flatMap((node) => node.groupId === undefined ? [] : [[node.label, labels.get(node.groupId)]]));
       const expected = grouping === 'none' ? { frames: {}, members: {} } : example[grouping];
-      expect(frames).toEqual(expected.frames);
+      expect(frames).toEqual(name === 'traffic' ? example.networks : expected.frames);
       expect(members).toEqual(expected.members);
       if (grouping === 'placement') {
         expect(scene.groups.every((group) => group.arrange === 'packed')).toBe(true);
@@ -210,6 +214,93 @@ for (const example of examples) {
   });
 }
 
+it('requests distinct grouping facts without a lens and no facts for a recorded selection', () => {
+  expect(graphAttributes({
+    groupBy: [{ by: 'fact', name: 'zone' }],
+    boundaries: [{ by: 'fact', name: 'zone' }, { by: 'fact', name: 'team' }],
+  }, true)).toEqual(['status', 'statusRole', 'zone', 'team']);
+  expect(graphAttributes(graphLenses.traffic, false)).toEqual([]);
+});
+
+it('carries real network crossings and signed tiers without creating a frame for an unscoped end', () => {
+  const scene = sceneOf(serviceDependencies, { ...options, lens: graphLenses.traffic });
+  const frames = new Map(scene.nodes.map(({ id, groupId }) => [id, groupId]));
+  const labels = frameLabels(scene);
+  const paths = scene.edges.map(({ from, to }) => [labels.get(frames.get(from) ?? ''), labels.get(frames.get(to) ?? '')]);
+  expect(paths).toEqual([['shop', 'data'], ['perimeter', 'shop'], ['perimeter', 'perimeter']]);
+  expect(scene.nodes.find(({ label }) => label === 'compute-7')?.groupId).toBeUndefined();
+  expect(scene.nodes.filter(({ step }) => step < 0).every(({ tier }) => tier !== undefined && tier < 2)).toBe(true);
+  expect(scene.nodes.filter(({ step }) => step > 0).every(({ tier }) => tier !== undefined && tier > 2)).toBe(true);
+});
+
+it('uses declared flow roles before filtering the lens, without interpreting labels or treating all flow as selection', () => {
+  const fixture = read(
+    [resource('item', 'a', 0, ''), resource('item', 'b', -1, ''), resource('item', 'c', 1, '')],
+    [['a', 'b', 'acme.routes'], ['a', 'c', 'uses']],
+  );
+  const readWithLabels = { ...fixture, edges: fixture.edges.map((line) => ({ ...line, label: 'selects' })) };
+  const graphVisuals = {
+    get: () => ({ id: 1, graph: { relations: [{ type: 'acme.routes', role: 'flow', first: 'target' }] } } as const),
+  };
+  const traffic = sceneOf(readWithLabels, { ...options, graphVisuals, lens: graphLenses.traffic });
+  const placement = sceneOf(readWithLabels, { ...options, graphVisuals, lens: graphLenses.placement });
+  expect(traffic.centreRoles).toEqual(['flow', 'reference']);
+  expect(placement.centreRoles).toEqual(traffic.centreRoles);
+  expect(placement.edges).toEqual([]);
+  expect(traffic.edges).toMatchObject([{ from: fixture.nodes[1]?.resource.addressKey, to: traffic.centreId, role: 'flow' }]);
+  expect(traffic.boundaries).toEqual([]);
+  expect(traffic.groups).toEqual([]);
+  expect(sceneOf(readWithLabels, { ...options, graphVisuals, lens: graphLenses.traffic, hiddenRelationships: new Set(['acme.routes']) }).centreRoles).toEqual(['reference']);
+});
+
+it('does not promote an unavailable selector, its scope or an equivalence to a network or dependency choice', () => {
+  const fixture = read(
+    [
+      resource('item', 'a', 0, ''),
+      { ...resource('item', 'b', -1, 'unresolved'), unresolved: true },
+      { ...resource('item', 'c', -1, 'hidden'), stub: { plugin: 'acme', type: 'item' } },
+      resource('item', 'd', 1, ''),
+    ],
+    [['b', 'a', 'selects'], ['c', 'a', 'selects'], ['a', 'd', 'same_resource']],
+  );
+  const scene = sceneOf(fixture, { ...options, lens: graphLenses.traffic });
+  expect(scene.centreRoles).toEqual([]);
+  expect(scene.boundaries).toEqual([]);
+  expect(scene.groups).toEqual([]);
+  expect(scene.nodes.find(({ label }) => label === 'b')?.sublabel).toBeUndefined();
+  expect(scene.lanes).toEqual([{ tier: 0, label: 'item' }, { tier: 1, label: 'item' }]);
+});
+
+it('keeps both directed references of a dependency cycle in the downward spine for the layout to mark', () => {
+  const scene = sceneOf(serviceDependencies, { ...options, lens: graphLenses.dependencies });
+  const labels = new Map(scene.nodes.map(({ id, label }) => [id, label]));
+  const links = scene.edges.filter(({ role }) => role !== undefined && scene.spine.includes(role));
+  expect(scene.direction).toBe('down');
+  expect(links.filter(({ role }) => role === 'reference').map(({ from, to }) => [labels.get(from), labels.get(to)])).toEqual([
+    ['inventory', 'orders'], ['inventory', 'order-events'], ['orders', 'inventory'],
+  ]);
+  expect(links.every(({ directed }) => directed !== false)).toBe(true);
+  expect(scene.nodes.find(({ label }) => label === 'api-gateway')?.step).toBe(-1);
+  expect(scene.nodes.find(({ label }) => label === 'inventory')?.step).toBe(1);
+});
+
+it('projects a graph without a centre using the same lens and keeps disconnected resources without inventing connections', () => {
+  const scene = sceneOf(helmRelease, { ...options, lens: graphLenses.traffic });
+  const nodes = [...scene.byId.values()].reverse();
+  const edges = [...scene.edgeById.values()].reverse();
+  const original = nodes.map(({ id }) => id);
+  const drawing = projectGraph(nodes, [...edges, { id: 'missing', source: 'absent', target: scene.centreId, edge: { type: 'selects', to: '' } }], { ...options, lens: graphLenses.traffic });
+  expect(drawing.nodes).toEqual(scene.nodes);
+  expect(drawing.edges).toEqual(scene.edges);
+  expect(drawing.groups).toEqual(scene.groups);
+  expect(drawing.boundaries).toEqual(scene.boundaries);
+  expect(drawing.lanes).toEqual(scene.lanes);
+  expect(nodes.map(({ id }) => id)).toEqual(original);
+  const disconnected = projectGraph(nodes, [], { ...options, lens: graphLenses.dependencies });
+  expect(disconnected.nodes.map(({ id }) => id)).toEqual(scene.nodes.map(({ id }) => id));
+  expect(disconnected.edges).toEqual([]);
+});
+
 it('keeps the ring positions and semantic arrows when no lens is selected', () => {
   const scene = sceneOf(serviceDependencies, options);
   expect(Object.fromEntries(scene.nodes.map((node) => [node.label, node.step]))).toEqual({ orders: 0, 'api-gateway': 1, 'web-public': 2, 'orders-controller': 1, inventory: 1, 'orders-db': 1, 'order-events': 2, 'compute-7': 2 });
@@ -226,6 +317,34 @@ it('keeps user filters independent of the lens and leaves pruned resources out o
   expect(scene.relationshipFacets.find(({ id }) => id === 'exposes')).toMatchObject({ count: 2, checked: false });
   expect(scene.read).toEqual({ resources: 8, relationships: 8 });
   expect(scene.shown).toEqual({ resources: 5, relationships: 1 });
+});
+
+describe('the lenses a centre offers', () => {
+  const pack: GraphLens = { ...graphLenses.ownership, id: 'acme.team', label: 'Team' };
+  const choices = [...Object.values(graphLenses), pack];
+  const idsOf = (roles: Scene['centreRoles'], active?: GraphLens) => offeredGraphLenses(choices, roles, active).map(({ id }) => id);
+  const rolesOf = (fixture: ReadNeighbourhood, over: Partial<SceneOptions> = {}) => sceneOf(fixture, { ...options, layout: 'flow', ...over }).centreRoles;
+
+  it('offers Traffic and Dependencies only to a centre whose lines can draw them, in the Helm release and the service dependencies', () => {
+    // The release is reached by ownership alone: its Ingress, Service and Pods are further than a step away.
+    expect(rolesOf(helmRelease)).toEqual(['hierarchy']);
+    expect(idsOf(rolesOf(helmRelease))).toEqual(['ownership', 'placement', 'acme.team']);
+    // The service takes traffic from a gateway and depends on another service, which depends on it.
+    expect(rolesOf(serviceDependencies)).toEqual(expect.arrayContaining(['flow', 'reference', 'hierarchy']));
+    expect(offeredGraphLenses(choices, rolesOf(serviceDependencies))).toBe(choices);
+  });
+
+  it('offers Dependencies for a reference alone, keeps the lens in use whatever a filter hides, and offers neither before a read', () => {
+    expect(idsOf(['hierarchy', 'reference'])).toEqual(['ownership', 'placement', 'dependencies', 'acme.team']);
+    expect(idsOf(['placement'], graphLenses.traffic)).toEqual(['ownership', 'traffic', 'placement', 'acme.team']);
+    expect(idsOf(['placement'], graphLenses.dependencies)).toEqual(['ownership', 'placement', 'dependencies', 'acme.team']);
+    expect(idsOf(undefined)).toEqual(['ownership', 'placement', 'acme.team']);
+    // A relationship the person hid is not a line to the centre, but the lens in use stays.
+    const hidden = { hiddenRelationships: new Set(['uses', 'exposes', 'backed_by']) };
+    expect(rolesOf(serviceDependencies, hidden)).toEqual(['hierarchy']);
+    expect(idsOf(rolesOf(serviceDependencies, hidden))).toEqual(['ownership', 'placement', 'acme.team']);
+    expect(idsOf(rolesOf(serviceDependencies, hidden), graphLenses.dependencies)).toEqual(['ownership', 'placement', 'dependencies', 'acme.team']);
+  });
 });
 
 it('does not expose unavailable identities or status facts through frames or boundaries', () => {

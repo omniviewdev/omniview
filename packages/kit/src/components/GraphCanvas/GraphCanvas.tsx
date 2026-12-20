@@ -728,13 +728,15 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const stays = layout === 'rings';
   const crowded = stays && model.nodes.length > LABELLED_NODE_LIMIT;
   const readable = stays && !crowded;
-  // A flow gets one fit for a new drawing, never for a resize, a new bound, a fold or a live delta. It includes the strip of lane headers.
+  // A flow gets one fit for a new drawing, never for a new bound, a fold or a live delta. It includes the strip of lane headers. The box can still be settling when the drawing is first fitted (a toolbar above it wraps as the choice that drew the flow
+  // appears), so a view the person has not moved is fitted again when the box changes size, and one that they moved is never touched.
   const content = stays ? drawing?.scene.content : drawing?.scene.bounds;
-  const [held, setHeld] = useState<{ readonly key: number; readonly steps: number; readonly moved: boolean; readonly viewport: GraphViewport }>();
-  const refit = measured && content !== undefined && (stays || (view === 'graph' && placed !== undefined && placed.nodes.length > 0)) && (held?.key !== fitKey || (stays && !held.moved && !Object.is(held.steps, steps)));
+  const [held, setHeld] = useState<{ readonly key: number; readonly steps: number; readonly moved: boolean; readonly viewport: GraphViewport; readonly size: GraphSize }>();
+  const resized = !stays && held !== undefined && !held.moved && (held.size.width !== size.width || held.size.height !== size.height);
+  const refit = measured && content !== undefined && (stays || (view === 'graph' && placed !== undefined && placed.nodes.length > 0)) && (held?.key !== fitKey || resized || (stays && !held.moved && !Object.is(held.steps, steps)));
   const viewport = viewportProp ?? (refit ? fitContent(content, size, readable) : held?.viewport ?? IDENTITY);
   if (viewportProp === undefined ? refit : held?.key !== fitKey || !sameViewport(held.viewport, viewportProp)) {
-    setHeld({ key: fitKey, steps, moved: viewportProp !== undefined, viewport });
+    setHeld({ key: fitKey, steps, moved: viewportProp !== undefined, viewport, size });
   }
 
   const compact = measured && size.width < COMPACT_WIDTH;
@@ -1299,7 +1301,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     stopMotion();
     if (!controlled) {
       rendering.current = next;
-      setHeld({ key: fitKey, steps, moved, viewport: next });
+      setHeld({ key: fitKey, steps, moved, viewport: next, size });
     }
 
     if (done || controlled) {

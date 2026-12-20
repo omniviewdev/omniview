@@ -1,8 +1,8 @@
-import { readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
+import { graphLenses, readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
 import { describe, expect, it, vi } from 'vitest';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { answerRows, edge, neighbourhood, settle, wireEdge, wireNode, WIRE_INSTANT } from '../testing';
-import { drawnTarget, expansionLane, mergeResult, resultGraph } from './resultGraph';
+import { drawnTarget, expansionLane, mergeResult, projectResult, resultGraph } from './resultGraph';
 import { defaultToGraph, graphAvailable, rowFor, targetOf } from './resultSelection';
 
 const first = wireNode('widgets', 'one');
@@ -18,6 +18,7 @@ const answer = (nodes: readonly unknown[], edges: readonly unknown[], rows: Read
 };
 
 const around = ({ resource, unresolved }: typeof first, depth = 0) => ({ resource, unresolved, state: 'live' as const, depth });
+const kindName = (type: string) => type;
 
 describe('the statement graph', () => {
   it('offers every graph, preferring the drawing only for a relationship and up to 300 distinct resources', () => {
@@ -62,6 +63,37 @@ describe('the statement graph', () => {
     expect(mergeResult(merged, extra).edges).toEqual(merged.edges);
   });
 
+  it('keeps disconnected resources, cycles, parallel facts and the exact row of a loop in Structure', () => {
+    const data = answer([first, root, distant, unresolved], [
+      wireEdge(0, 1, { type: 'uses' }), wireEdge(0, 1, { type: 'uses' }), wireEdge(1, 0, { type: 'uses' }), wireEdge(1, 1), wireEdge(1, 3),
+    ], [[{ edge: 1 }], [{ edge: 0 }], [{ edge: 3 }]]);
+    const graph = resultGraph(data);
+    const flow = projectResult(graph, { kindName, lens: graphLenses.dependencies });
+    expect(flow.nodes.map((node) => node.id)).toEqual([first, root, distant, unresolved].map(id).sort());
+    expect(flow.nodes.every((node) => node.step === 0)).toBe(true);
+    expect(flow.nodes.find((node) => node.id === id(unresolved))?.stateLabel).toBe('Only referenced');
+    const references = flow.edges.filter((line) => line.role === 'reference');
+    expect(references).toHaveLength(3);
+    expect(references).toContainEqual(expect.objectContaining({ from: id(root), to: id(first) }));
+    expect(references.filter((line) => line.from === id(first)).map((line) => rowFor(data, { kind: 'edge', id: line.id })).sort()).toEqual(['0', '1']);
+    const loop = { kind: 'edge', id: flow.edges.find((line) => line.from === line.to)!.id } as const;
+    expect(rowFor(data, loop)).toBe('2');
+    expect(drawnTarget(graph, loop, 'flow')).toEqual(loop);
+    expect(drawnTarget(graph, loop, 'rings')).toEqual({ kind: 'node', id: id(root) });
+  });
+
+  it('groups by the recorded placement end even when the lens draws the line in reverse', () => {
+    const data = answer([first, root, distant], [wireEdge(0, 1, { type: 'runs_on', sense: 'inverse' }), wireEdge(2, 1)], [[{ edge: 0 }]]);
+    const graph = resultGraph(data);
+    const placed = projectResult(graph, { kindName, lens: graphLenses.placement });
+    expect(placed.edges).toMatchObject([{ from: id(root), to: id(first), role: 'placement' }]);
+    expect(rowFor(data, { kind: 'edge', id: placed.edges.at(0)!.id })).toBe('0');
+    const group = placed.nodes.find((node) => node.id === id(first))?.groupId;
+    expect(placed.groups.find((frame) => frame.id === group)?.label).toBe('hub');
+    expect(projectResult(graph, { kindName, lens: graphLenses.placement, groupBy: [] }).groups).toEqual([]);
+    expect(graph.edges[0]).toMatchObject({ from: id(first), to: id(root) });
+  });
+
   it('keeps the busiest resource even beyond the cutoff and gives the omitted resources one group, not dangling lines', () => {
     const nodes = widgets(512);
     const graph = resultGraph(answer(nodes, Array.from({ length: 511 }, (_, index) => wireEdge(511, index))));
@@ -89,6 +121,10 @@ describe('the statement graph', () => {
     expect(next.totalEdges).toBe(613);
     expect(next.nodes.filter((node) => node.state === 'group')).toMatchObject([{ label: '+1' }]);
     expect(next.edges).toHaveLength(600);
+    const flow = projectResult(next, { kindName, groupBy: [{ by: 'kind' }] });
+    expect(flow.nodes.filter((node) => node.state === 'group')).toMatchObject([{ label: '+1', id: drawnTarget(next, targetOf(data, data.rows.at(0)!), 'flow')?.id }]);
+    expect(flow.nodes.some((node) => node.id === id(first))).toBe(false);
+    expect(flow.edges).toHaveLength(600);
   });
 
   it('merges only visible ends, upgrades an unresolved node and never moves the centre to a newly busier one', () => {
@@ -105,6 +141,9 @@ describe('the statement graph', () => {
     expect(next.byId.has(id(distant))).toBe(false);
     expect(next.partial).toBe(true);
     expect(next.cut).toBe(true);
+    const flow = projectResult(next, { kindName, lens: graphLenses.dependencies });
+    expect(flow.nodes.map((node) => node.id)).toEqual([first, root, unresolved, second].map(id).sort());
+    expect(flow.edges).toHaveLength(4);
     expect(mergeResult(next, extra).nodes).toEqual(next.nodes);
     expect(graph.nodes.find((node) => node.id === id(unresolved))?.dimmed).toBe(true);
   });

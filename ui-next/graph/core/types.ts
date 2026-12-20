@@ -28,7 +28,7 @@ import type {
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
 import type { GraphBinding, RecordedWhen, VersionDetail, VersionRows } from '@omniviewdev/runtime/api';
-import type { DataState } from '@omniviewdev/runtime/ui/v2';
+import type { DataState, GraphLens } from '@omniviewdev/runtime/ui/v2';
 import type { Carrier } from './carriers';
 import type { ChangeRows, CompareData } from './compare';
 import type { Details, Gone } from './inspector';
@@ -300,6 +300,20 @@ export type CompareState = {
   readonly selectedRowId: string | undefined;
   readonly detail: CompareDetail;
 };
+
+/**
+ * The person's choices of one drawing. Rings keep the structure choices, so that returning to Structure finds them, but use none of them. Without a `lens` a flow uses the types' own defaults. `groupBy`: an empty list means no frames and `undefined` leaves the frames to the lens or the types.
+ * `direction` overrides the lens's; `undefined` leaves it to the lens.
+ */
+export type StructureProjection = {
+  readonly layout: 'rings' | 'flow';
+  readonly lens: GraphLens | undefined;
+  readonly groupBy: GraphLens['groupBy'] | undefined;
+  readonly direction: GraphLens['direction'] | undefined;
+};
+
+/** The graph of a statement has its own drawing and list, independent of the explorer's. */
+export type QueryProjection = StructureProjection & { readonly display?: UiState['display'] };
 
 /** What the person chose that is the page's and not the route's: it lives in the tab's memory. */
 export type UiState = {

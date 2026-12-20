@@ -10,7 +10,10 @@ export type Words = {
   readonly tools: string;
   readonly layout: string;
   readonly layoutRings: string;
-  readonly layoutFlow: string;
+  /** The structured layout (`flow`): ranks, lanes and frames from a lens. */
+  readonly layoutStructure: string;
+  readonly lens: string;
+  readonly groupBy: string;
   readonly direction: string;
   readonly directionRight: string;
   readonly directionDown: string;
@@ -122,7 +125,9 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   tools: 'Graph tools',
   layout: 'Layout',
   layoutRings: 'Rings',
-  layoutFlow: 'Flow',
+  layoutStructure: 'Structure',
+  lens: 'Lens',
+  groupBy: 'Group by',
   direction: 'Direction',
   directionRight: 'Right',
   directionDown: 'Down',

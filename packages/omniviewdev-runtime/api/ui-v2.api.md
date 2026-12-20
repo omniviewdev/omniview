@@ -14,6 +14,7 @@ import type { diffRecords } from '@omniviewdev/kit';
 import { FetchStatus } from '@tanstack/react-query';
 import type { formatUnit } from '@omniviewdev/kit';
 import type { GraphBoundary } from '@omniviewdev/kit';
+import type { GraphBoundaryKind } from '@omniviewdev/kit';
 import type { GraphEdgeRole } from '@omniviewdev/kit';
 import type { GraphFlowDirection } from '@omniviewdev/kit';
 import type { GraphGroup } from '@omniviewdev/kit';
@@ -722,7 +723,7 @@ export type GraphActionRunsResult = {
 };
 
 // @public
-export function graphAttributes(lens: GraphLens | undefined, status: boolean): readonly string[];
+export function graphAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean): readonly string[];
 
 // @public
 export type GraphChipFormat = 'none' | 'cores' | 'bytes' | 'seconds' | 'count' | 'ratio' | 'percent' | 'bytes_per_second' | 'count_per_second' | 'duration';
@@ -738,12 +739,15 @@ export type GraphChipHint = {
 export type GraphGroupBy = {
     readonly by: 'scope';
     readonly dimension: string;
+    readonly kind?: GraphBoundaryKind;
 } | {
     readonly by: 'fact';
     readonly name: string;
 } | {
     readonly by: 'relation';
     readonly type: string;
+    readonly group?: 'source' | 'target';
+    readonly kind?: GraphBoundaryKind;
 } | {
     readonly by: 'connection';
 } | {
@@ -753,7 +757,7 @@ export type GraphGroupBy = {
 };
 
 // @public
-export function graphHintAttributes(lens: GraphLens | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[];
+export function graphHintAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[];
 
 // @public
 export type GraphHints = {
@@ -1066,7 +1070,7 @@ export type GraphLens = {
         readonly dock: boolean;
         readonly stackAt: number;
     };
-    readonly relations: readonly string[] | 'all';
+    readonly relations: readonly string[] | 'all' | 'spine';
 };
 
 // @public
@@ -1074,6 +1078,26 @@ export function graphLensChoices(read?: ReadNeighbourhood, visuals?: Pick<Visual
 
 // @public
 export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' | 'dependencies', GraphLens>>;
+
+// @public
+export type GraphProjection = {
+    readonly nodes: readonly CanvasNode[];
+    readonly edges: readonly CanvasEdge[];
+    readonly kinds: Readonly<Record<string, GraphKind>>;
+    readonly groups: readonly GraphGroup[];
+    readonly boundaries: readonly GraphBoundary[];
+    readonly lanes: readonly GraphLane[];
+    readonly direction: GraphFlowDirection;
+    readonly spine: readonly GraphEdgeRole[];
+};
+
+// @public
+export type GraphProjectionEdge = Pick<SceneEdge, 'id' | 'source' | 'target'> & {
+    readonly edge: Pick<ReadEdge, 'type' | 'sense' | 'to' | 'via'>;
+};
+
+// @public
+export type GraphProjectionOptions = Pick<SceneOptions, 'kindName' | 'words' | 'layout' | 'lens' | 'groupBy' | 'fold' | 'graphVisuals' | 'formatUnit' | 'marks'>;
 
 // @public
 export type GraphRelationHint = {
@@ -1787,6 +1811,9 @@ export interface ObjectBinding {
 }
 
 // @public
+export function offeredGraphLenses(choices: readonly GraphLens[], roles: readonly GraphEdgeRole[] | undefined, active?: GraphLens): readonly GraphLens[];
+
+// @public
 export type OpenedResource = 'opened' | 'unavailable';
 
 // @public
@@ -1955,6 +1982,9 @@ export type PreparedMetricUnit = {
     readonly kind: 'rate';
     readonly numerator: 'count' | 'bytes';
 };
+
+// @public
+export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], options: GraphProjectionOptions): GraphProjection;
 
 // @public (undocumented)
 export type QueryScope = readonly ScopeConstraint[];
@@ -2309,16 +2339,9 @@ export function roleOf(type: string): {
 export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => boolean;
 
 // @public (undocumented)
-export type Scene<Resource extends ReadResource = ReadResource> = {
-    readonly nodes: readonly CanvasNode[];
-    readonly edges: readonly CanvasEdge[];
-    readonly kinds: Readonly<Record<string, GraphKind>>;
-    readonly groups: readonly GraphGroup[];
-    readonly boundaries: readonly GraphBoundary[];
-    readonly lanes: readonly GraphLane[];
-    readonly direction: GraphFlowDirection;
-    readonly spine: readonly GraphEdgeRole[];
+export type Scene<Resource extends ReadResource = ReadResource> = GraphProjection & {
     readonly centreId: string;
+    readonly centreRoles?: readonly GraphEdgeRole[];
     readonly steps: number;
     readonly kindFacets: readonly SceneKindFacet[];
     readonly relationshipFacets: readonly SceneRelationshipFacet[];

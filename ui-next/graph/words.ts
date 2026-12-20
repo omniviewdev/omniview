@@ -347,6 +347,8 @@ export const TOOLBAR = {
   steps: 'Steps',
   stepsLabel: 'Steps from the centre',
   view: 'Show as',
+  automatic: 'Automatic',
+  group: { auto: 'Default', none: 'None', scope: 'Scope', kind: 'Kind', connection: 'Connection', plugin: 'Plugin' },
   stepOption: (count: number): string => plural(count, 'step', 'steps'),
 } as const;
 
@@ -840,7 +842,7 @@ export const STATEMENT = {
     unsafe: (name: string): string => `Unsafe integer: $${name}`,
     tooLong: 'Parameters over 16 KiB',
   },
-  view: { label: 'Result view', table: 'Table', graph: 'Graph', plan: 'Plan', raw: 'Raw', notRun: 'Not run', noResources: 'No resources' },
+  view: { label: 'Result view', table: 'Table', graph: 'Result graph', plan: 'Plan', raw: 'Raw', notRun: 'Not run', noResources: 'No resources' },
   cost: { label: LEGEND.rows.planCost.name, rounds: 'rounds', operations: 'operations', anchors: 'anchors', rows: 'rows' },
   raw: 'Raw JSON',
   previewCut: LEGEND.rows.previewCut.name,

@@ -1,9 +1,10 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGraphDouble } from '../../testing/graphDouble';
 import type { ResultGraph } from '../core/resultGraph';
+import { targetOf } from '../core/resultSelection';
 import type { HistoryPort, Selection } from '../core/types';
 import { answerRows, edge, neighbourhood, settle, wireEdge, wireNode, WIRE_INSTANT } from '../testing';
 import { pictureOf, ringNodeAt } from '../testing/camera';
@@ -49,6 +50,66 @@ afterEach(() => {
 });
 
 describe('the result in the kit canvas', () => {
+  it('ranks dependencies down then right without centring the answer, losing keyboard focus or reading neighbours', () => {
+    const host = createGraphDouble();
+    const sink = wireNode('gadgets', 'sink');
+    const envelope = readEnvelope(answerRows([], [], { graph: { nodes: [hub, sink], edges: [wireEdge(0, 1, { type: 'uses' })] } }).envelope)!;
+    const onSelect = vi.fn();
+    render(<GraphResult envelope={envelope} at="" read={host.reads.neighbourhood} kindName={name} selection={{ kind: 'node', id: hub.resource.addressKey }} onSelect={onSelect} expanded={undefined} onExpand={vi.fn()} />);
+    const canvas = () => screen.getByRole('group', { name: /^Graph of resources,/ });
+    expect(screen.getByRole('radio', { name: 'Rings', checked: true })).toBeInTheDocument();
+    expect(canvas().querySelector('[data-ov-centre="true"]')).toHaveAttribute('data-ov-id', hub.resource.addressKey);
+    fireEvent.click(screen.getByRole('radio', { name: 'Structure' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Lens' }), { target: { value: 'dependencies' } });
+    expect(canvas().querySelector('[data-ov-centre="true"]')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Down', checked: true })).toBeInTheDocument();
+
+    fireEvent.keyDown(canvas(), { key: 'ArrowDown' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Right' }));
+    fireEvent.keyDown(canvas(), { key: 'l' });
+    expect(document.activeElement?.closest('tr')).toHaveAttribute('data-ov-id', sink.resource.addressKey);
+    fireEvent.keyDown(screen.getByRole('table'), { key: 'l' });
+    expect(canvas()).toHaveFocus();
+    fireEvent.keyDown(canvas(), { key: 'ArrowLeft' });
+    fireEvent.keyDown(canvas(), { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledWith('node', hub.resource.addressKey);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Group by' }), { target: { value: 'connection' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    const list = within(screen.getByRole('table'));
+    expect(list.getByRole('columnheader', { name: 'Group' })).toBeInTheDocument();
+    expect(list.getAllByRole('cell', { name: hub.resource.route.connection })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Rings' }));
+    expect(canvas().querySelector('[data-ov-centre="true"]')).toHaveAttribute('data-ov-id', hub.resource.addressKey);
+    expect(host.calls.neighbourhood).toHaveLength(0);
+  });
+
+  it('keeps every component in the list and selects the original parallel relationship, not its bundle', () => {
+    const host = createGraphDouble();
+    const alone = wireNode('widgets', 'isolated');
+    const envelope = readEnvelope(answerRows([['line', 'any']], [[{ edge: 1 }], [{ edge: 0 }]], {
+      graph: { nodes: [hub, leaf, alone], edges: [wireEdge(0, 1, { type: 'uses' }), wireEdge(0, 1, { type: 'uses' })] },
+      meta: { partial: true },
+    }).envelope)!;
+    const onSelect = vi.fn();
+    const selection = targetOf(envelope, envelope.rows.at(0)!);
+    render(<GraphResult envelope={envelope} at="" read={host.reads.neighbourhood} kindName={name} selection={selection} onSelect={onSelect} expanded={undefined} onExpand={vi.fn()} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Structure' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Lens' }), { target: { value: 'dependencies' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    const table = screen.getByRole('table');
+    expect([...table.querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-ov-id')).sort()).toEqual([hub, leaf, alone].map((node) => node.resource.addressKey).sort());
+    expect(table).toHaveTextContent('Only referenced');
+    expect(table.querySelector('[data-ov-centre]')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Partly observed' })).toBeInTheDocument();
+    const picked = within(table).getByRole('button', { name: /^Uses gadgets leaf/, pressed: true });
+    expect(picked.closest('li')).toHaveAttribute('data-ov-edge', selection?.id);
+    fireEvent.click(within(table).getByRole('button', { name: /^Uses gadgets leaf/, pressed: false }));
+    expect(onSelect).toHaveBeenCalledWith('edge', targetOf(envelope, envelope.rows.at(1)!)?.id);
+    expect(host.calls.neighbourhood).toHaveLength(0);
+  });
+
   it('merges twenty arrivals by the next frame without moving any node or the viewport, and Reset removes exactly those arrivals', async () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     const host = createGraphDouble();

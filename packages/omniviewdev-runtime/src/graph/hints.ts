@@ -146,7 +146,7 @@ export function graphLensChoices(read?: ReadNeighbourhood, visuals?: Pick<Visual
  * The next neighbourhood's projection. Start with status and the lens. Then reserve space for predicates before groups and chips,
  * including declarations that cannot match until their facts arrive. Omit the visual reader for rings.
  */
-export function graphHintAttributes(lens: GraphLens | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[] {
+export function graphHintAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[] {
   const base = graphAttributes(lens, status);
   if (!read || !visuals || base.length === ATTRIBUTE_LIMIT) {
     return base;

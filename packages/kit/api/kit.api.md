@@ -1580,6 +1580,16 @@ export type GraphChip = {
     readonly tip?: string;
 };
 
+// @public
+export type GraphChoice = {
+    readonly value: string;
+    readonly options: ReadonlyArray<{
+        readonly value: string;
+        readonly label: string;
+    }>;
+    readonly onValueChange: (value: string) => void;
+};
+
 // @public (undocumented)
 export type GraphConnectionRow = {
     readonly edge: CanvasEdge;
@@ -2071,6 +2081,14 @@ export type GraphSlotShapeProps = {
 export type GraphSlotSide = 'above' | 'below' | 'left' | 'right';
 
 // @public
+export type GraphStructureControls = {
+    readonly layout: GraphLayoutKind | 'flow';
+    readonly onLayoutChange: (layout: GraphStructureControls['layout']) => void;
+    readonly lens?: GraphChoice | undefined;
+    readonly groupBy?: GraphChoice | undefined;
+};
+
+// @public
 export type GraphTime = 'live' | 'past' | 'gap';
 
 // @public
@@ -2092,6 +2110,7 @@ export type GraphViewToggleProps = {
     readonly onViewChange: (view: GraphView) => void;
     readonly label: string;
     readonly compact?: boolean | undefined;
+    readonly structure?: GraphStructureControls | undefined;
 } & DataAttributes;
 
 // @public
