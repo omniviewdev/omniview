@@ -1,0 +1,236 @@
+@layer ov.components {
+  /* The tree is its own scroll region: the rows are fixed-height and placed by their index, so the canvas is as tall as every row and only the ones in view are in it. It draws no fill and no edge of its own in a pane: the pane owns them. */
+  .root {
+    /* The row height at the density in force: the part reads it back from here, so that what it windows by is what the rows are drawn at. */
+    --_row-height: var(--ov-row-height);
+
+    position: relative;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    min-block-size: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-height='fill'] {
+    block-size: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .root[data-ov-height='content'] {
+    block-size: auto;
+    overflow: hidden;
+  }
+
+  /* A box of its own: an edge and the control radius, with the rows inside it. */
+  .root[data-ov-surface='bordered'] {
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-island);
+  }
+
+  .canvas {
+    --_total: 0;
+
+    position: relative;
+    block-size: calc(var(--_total) * var(--_row-height));
+    min-inline-size: 0;
+  }
+
+  /* A row starts at the row inset plus its depth times the indent step, then holds the chevron slot, the gap, the glyph slot (when the tree has glyphs), the gap and the label. The slots are on every row, so a child's chevron stands under its parent's glyph and a leaf's label under its siblings'. Selection runs edge to edge. */
+  .row {
+    --_depth: 0;
+    --_row: 0;
+
+    position: absolute;
+    inset-block-start: calc(var(--_row) * var(--_row-height));
+    inset-inline: 0;
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-indent-gap);
+    block-size: var(--_row-height);
+    padding-inline-start: calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step));
+    padding-inline-end: var(--ov-row-inset);
+    color: var(--ov-fg);
+    cursor: default;
+  }
+
+  .row:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .row[aria-selected='true'],
+  .row[data-ov-selected='true'] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .root:focus-within .row[aria-selected='true'],
+  .root:focus-within .row[data-ov-selected='true'] {
+    background-color: var(--ov-selection-active);
+  }
+
+  .row:focus {
+    outline: 0;
+  }
+
+  /* A selected row is the filled bar (accent while the tree has focus, muted otherwise); only a row that is not selected shows the keyboard ring. */
+  .row:focus-visible:not([aria-selected='true'], [data-ov-selected='true']) {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .row[aria-disabled='true'] {
+    color: var(--ov-fg-disabled);
+  }
+
+  .row[data-ov-emphasis='strong'] {
+    font-weight: 600;
+  }
+
+  /* The chevron slot: the width of the disclosure token on every row, empty on a leaf, the chevron turned down when its group is open. */
+  .disclosure {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--ov-disclosure-size);
+    block-size: var(--ov-disclosure-size);
+    color: var(--ov-icon);
+    cursor: pointer;
+  }
+
+  .row[aria-expanded='true'] .disclosure > svg {
+    transform: rotate(90deg);
+  }
+
+  .glyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--ov-glyph-size);
+    block-size: var(--ov-glyph-size);
+    color: var(--ov-icon);
+  }
+
+  /* A glyph the visual store draws is a tile that paints itself; one that names no tone takes the colour the row gives its glyph. */
+  .glyph > [data-ov-tone='neutral'] {
+    color: inherit;
+  }
+
+  .root[data-ov-accent='orange'] .glyph {
+    color: var(--ov-brand-orange);
+  }
+
+  .root[data-ov-accent='green'] .glyph {
+    color: var(--ov-brand-green);
+  }
+
+  .root[data-ov-accent='blue'] .glyph {
+    color: var(--ov-brand-blue);
+  }
+
+  .root[data-ov-accent='purple'] .glyph {
+    color: var(--ov-brand-purple);
+  }
+
+  .root[data-ov-accent='pink'] .glyph {
+    color: var(--ov-brand-pink);
+  }
+
+  .root[data-ov-accent='red'] .glyph {
+    color: var(--ov-brand-red);
+  }
+
+  .root[data-ov-accent='teal'] .glyph {
+    color: var(--ov-brand-teal);
+  }
+
+  /* A row's own data hue overrides the tree's accent: same specificity, later. */
+  .row[data-ov-tone='blue'] .glyph {
+    color: var(--ov-data-blue);
+  }
+
+  .row[data-ov-tone='green'] .glyph {
+    color: var(--ov-data-green);
+  }
+
+  .row[data-ov-tone='amber'] .glyph {
+    color: var(--ov-data-amber);
+  }
+
+  .row[data-ov-tone='red'] .glyph {
+    color: var(--ov-data-red);
+  }
+
+  .row[data-ov-tone='purple'] .glyph {
+    color: var(--ov-data-purple);
+  }
+
+  .row[data-ov-tone='cyan'] .glyph {
+    color: var(--ov-data-cyan);
+  }
+
+  .row[data-ov-tone='gray'] .glyph {
+    color: var(--ov-data-gray);
+  }
+
+  .label {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The detail fills what the label leaves and is cut before the label is. */
+  .detail {
+    flex: 1 100 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .label:not(:has(+ .detail)) {
+    flex: 1 1 auto;
+  }
+
+  /* Held at three characters of its own type (two digits and a tilde), empty or not, so a number that arrives moves no label. */
+  .count {
+    flex: none;
+    min-inline-size: 3.2ch;
+    text-align: end;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .modified {
+    flex: none;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background-color: var(--ov-accent);
+  }
+
+  /* What the caller puts at the end of a row stands at its end. */
+  .end {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+}

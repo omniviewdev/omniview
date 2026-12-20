@@ -25,6 +25,7 @@ import * as dataViewModule from '../components/DataView/DataView.examples';
 import * as diffEditorModule from '../components/DiffEditor/DiffEditor.examples';
 import * as diffViewModule from '../components/DiffView/DiffView.examples';
 import * as disclosureModule from '../components/Disclosure/Disclosure.examples';
+import * as dividerModule from '../components/Divider/Divider.examples';
 import * as donutModule from '../components/Donut/Donut.examples';
 import * as editorWorkspaceModule from '../components/EditorWorkspace/EditorWorkspace.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
@@ -35,8 +36,10 @@ import * as filterListModule from '../components/FilterList/FilterList.examples'
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
 import * as gaugeModule from '../components/Gauge/Gauge.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
+import * as groupHeaderModule from '../components/GroupHeader/GroupHeader.examples';
 import * as guideModule from '../components/Guide/Guide.examples';
 import * as heatmapModule from '../components/Heatmap/Heatmap.examples';
+import * as highlightModule from '../components/Highlight/Highlight.examples';
 import * as historyListModule from '../components/HistoryList/HistoryList.examples';
 import * as hoverCardModule from '../components/HoverCard/HoverCard.examples';
 import * as iconModule from '../components/Icon/Icon.examples';
@@ -94,7 +97,9 @@ import * as sectionGridModule from '../components/SectionGrid/SectionGrid.exampl
 import * as segmentedControlModule from '../components/SegmentedControl/SegmentedControl.examples';
 import * as selectModule from '../components/Select/Select.examples';
 import * as sensitiveValueModule from '../components/SensitiveValue/SensitiveValue.examples';
+import * as settingsRowModule from '../components/SettingsRow/SettingsRow.examples';
 import * as sheetModule from '../components/Sheet/Sheet.examples';
+import * as shortcutRecorderModule from '../components/ShortcutRecorder/ShortcutRecorder.examples';
 import * as sliderModule from '../components/Slider/Slider.examples';
 import * as sortableModule from '../components/Sortable/Sortable.examples';
 import * as sourceChipsModule from '../components/SourceChips/SourceChips.examples';
@@ -116,7 +121,9 @@ import * as timeAxisModule from '../components/TimeAxis/TimeAxis.examples';
 import * as timelineModule from '../components/Timeline/Timeline.examples';
 import * as toggleModule from '../components/Toggle/Toggle.examples';
 import * as toolHeaderModule from '../components/ToolHeader/ToolHeader.examples';
+import * as toolbarModule from '../components/Toolbar/Toolbar.examples';
 import * as tooltipHostModule from '../components/TooltipHost/TooltipHost.examples';
+import * as treeModule from '../components/Tree/Tree.examples';
 import * as valuePickerModule from '../components/ValuePicker/ValuePicker.examples';
 import * as viewFrameModule from '../components/ViewFrame/ViewFrame.examples';
 import * as wizardStepsModule from '../components/WizardSteps/WizardSteps.examples';
@@ -148,6 +155,7 @@ export const partExamples = {
   DiffEditor: diffEditorModule,
   DiffView: diffViewModule,
   Disclosure: disclosureModule,
+  Divider: dividerModule,
   Donut: donutModule,
   EditorWorkspace: editorWorkspaceModule,
   EmptyState: emptyStateModule,
@@ -158,8 +166,10 @@ export const partExamples = {
   FormActions: formActionsModule,
   Gauge: gaugeModule,
   GraphCanvas: graphCanvasModule,
+  GroupHeader: groupHeaderModule,
   Guide: guideModule,
   Heatmap: heatmapModule,
+  Highlight: highlightModule,
   HistoryList: historyListModule,
   HoverCard: hoverCardModule,
   Icon: iconModule,
@@ -217,7 +227,9 @@ export const partExamples = {
   SegmentedControl: segmentedControlModule,
   Select: selectModule,
   SensitiveValue: sensitiveValueModule,
+  SettingsRow: settingsRowModule,
   Sheet: sheetModule,
+  ShortcutRecorder: shortcutRecorderModule,
   Slider: sliderModule,
   Sortable: sortableModule,
   SourceChips: sourceChipsModule,
@@ -239,7 +251,9 @@ export const partExamples = {
   Timeline: timelineModule,
   Toggle: toggleModule,
   ToolHeader: toolHeaderModule,
+  Toolbar: toolbarModule,
   TooltipHost: tooltipHostModule,
+  Tree: treeModule,
   ValuePicker: valuePickerModule,
   ViewFrame: viewFrameModule,
   WizardSteps: wizardStepsModule,

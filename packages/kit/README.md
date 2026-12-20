@@ -12,7 +12,7 @@ pnpm add @omniviewdev/kit@feature-ui-next
 
 Pin the same version as the plugin's `@omniviewdev/runtime`. React and React DOM (`^19.3.1`) are peer dependencies. Import the parts from `@omniviewdev/kit` and the stylesheet from `@omniviewdev/kit/styles.css`.
 
-The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
+The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools and `@omniviewdev/kit/tree`, the framework-free tree model (rows, keys, open state, filter, type-ahead). `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
 
 ## Extending the editor from a plugin
 
@@ -113,6 +113,37 @@ const menu = useMenu(key => {
 Use `menuTrigger(menu, record.id, 'context')` on a keyboard-reachable element for secondary click, Shift+F10 and the Menu key. The same definition serves both invocations. Keep commands in the owning view; use `Select` for a form value and a palette for searchable commands.
 
 The **Menu** section of `/?screen=parts` demonstrates toolbar overflow, grouped launch targets, nested commands, tab context actions, checked settings, and a virtualized 20,000-record table.
+
+## Indentation
+
+One scale for every hierarchical row (trees, settings nav, keymap tree, `PathTree`, `PipelineTree`, nested groups and menus). Tokens: `--ov-row-inset` (8), `--ov-indent-step` (20), `--ov-disclosure-size` (16), `--ov-indent-gap` (4), `--ov-glyph-size` (16).
+
+A row starts at `--ov-row-inset + depth × --ov-indent-step`, then lays out `[disclosure 16][gap 4][glyph 16][gap 4][label]`. The disclosure slot is reserved on every row and empty on leaves, so a leaf's label aligns with its siblings' labels and a child's chevron sits under its parent's glyph. `--ov-indent-step` is the disclosure slot plus `--ov-indent-gap`.
+
+Write the depth as a private custom property (`--_depth`, from `aria-level - 1`) and multiply it by the token: `calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step))`. A literal such as `calc(var(--_depth) * 16px)` fails `pnpm run lint:css` in every `*.module.css` outside the `Tree` internals. A part that is not hierarchical (the inspector's identity tile) keeps its own measure and says why.
+
+The settings page measures are tokens too: `--ov-settings-label-col` (200), `--ov-settings-control-max` (420), `--ov-page-pad` (24).
+
+## Tree, settings and keymap parts
+
+Parts that a settings or keymap screen is built from. All have closed props (no `className`, `style`); each has examples on the parts page.
+
+| Part | Use |
+| --- | --- |
+| `Tree` | Selectable `role="tree"`: roving focus, arrows, Home/End, `*`, type-ahead, Enter, Shift+F10 menu, a fixed-height windower (about 60 DOM rows at 10,000 nodes). Nodes: `id`, `label`, `children`, `visual`, `emphasis`, `detail`, `count`, `status`, `modified`, `disabled`, `spoken`. Props: controlled `open`/`onOpenChange`, `selected`, `onSelect`, `onActivate`, `matcher`, `trailing`, `contextMenu`, `surface`, `handle`. The chevron slot is held on every row, so depth follows the indentation scale. |
+| `GroupHeader` | Titled separator: title (Title Case, at most four words), a line to the pane's right edge, optional fold with the chevron in the disclosure slot, `depth` 0 to 2, `count` while folded, `aside`. |
+| `Divider` | `hr` or vertical separator. `bleed` (`none`, `end`, `both`) cancels `--ov-page-pad`, so the container must pad by it; `inset` 0 to 2 steps. |
+| `SettingsRow` | One setting: `aligned` (label column `--ov-settings-label-col`, control up to `--ov-settings-control-max`; switches stand in the control column) or `stacked`; `depth`, `modified` start bar, `onReset` slot, one message lane, `restart`, `disabledReason`, `matcher`, `flash`, `divider`. Help and message are not reserved: a bare row is 32 px. |
+| `Toolbar`, `ToolbarToggle`, `ToolbarSeparator` | `role="toolbar"`; every button stays a Tab stop and arrows, Home and End also move; toggles are `aria-pressed` with a count or dot badge. |
+| `SearchField` modes | `modes`, `onModesChange`, `modeOptions` add three toggles (match case, whole word, regex) inside the field. An invalid regex marks the field `invalid` on its own. |
+| `Highlight`, `createMatcher` | `createMatcher(query, mode)` compiles once and returns a `Matcher` or `{ error }`; never throws. `Highlight` marks its ranges and allocates nothing when there is no match. |
+| `KeyHint` | `variant="caps"` draws one outlined keycap per key; `keys` takes a chord or a list of chords. |
+| `ShortcutRecorder` | Captures a chord. `record` mode applies the modifier rule and the caller's `validate`; `find` mode commits every chord with no rule. Tab leaves, bare Escape cancels. |
+| `Select` | `SelectOption.group` draws runs of one group as an `optgroup`. |
+
+### The tree model
+
+`@omniviewdev/kit/tree` is the DOM-free model under `Tree` and the shell sidebar: `flatten`, `visibleRows`, `allGroupIds`, `filterTree` (keeps the ancestors of a hit and opens them), `typeahead`, `press` (keys to a result), `toggled`, `revealed`, `startingOpen`, `stopOf` and `createTreeMemory`. It imports nothing from React; the `check-dist` script fails the build if it does.
 
 ## Large views: one scroll region
 

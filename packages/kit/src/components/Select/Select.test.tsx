@@ -214,11 +214,37 @@ describe('Select', () => {
   });
 });
 
+describe('Select groups', () => {
+  const GROUPED: readonly SelectOption[] = [
+    { value: 'auto', label: 'Automatic' },
+    { value: 'light', label: 'Light', group: 'Built in' },
+    { value: 'dark', label: 'Dark', group: 'Built in' },
+    { value: 'mine', label: 'Mine', group: 'Custom', disabled: true },
+  ];
+
+  it('draws each run of options that share a group in an optgroup named by it, and leaves the others at the top level', () => {
+    render(select({ options: GROUPED, value: 'dark' }));
+    const groups = [...box().querySelectorAll('optgroup')];
+    expect(groups.map((group) => group.label)).toEqual(['Built in', 'Custom']);
+    expect([...groups[0]?.querySelectorAll('option') ?? []].map((option) => option.value)).toEqual(['light', 'dark']);
+    expect(groups[1]?.querySelector('option')?.disabled).toBe(true);
+    expect([...box().children].filter((child) => child.tagName === 'OPTION').map((child) => (child as HTMLOptionElement).value)).toEqual(['auto']);
+    expect(box().value).toBe('dark');
+  });
+
+  it('chooses an option inside a group', () => {
+    const onValueChange = vi.fn();
+    render(select({ options: GROUPED, value: 'auto', onValueChange }));
+    fireEvent.change(box(), { target: { value: 'light' } });
+    expect(onValueChange).toHaveBeenCalledWith('light');
+  });
+});
+
 describe('the examples of Select', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for every state of a field, and one that says nothing is chosen yet', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Idle', 'Validating', 'Invalid', 'CouldNotCheck', 'DisabledWithReason', 'ReadOnlyNotSupported', 'NothingChosen', 'Mono'].sort());
+    expect(entries.map(([name]) => name).sort()).toEqual(['Idle', 'Validating', 'Invalid', 'CouldNotCheck', 'DisabledWithReason', 'ReadOnlyNotSupported', 'NothingChosen', 'Mono', 'Grouped'].sort());
   });
 
   for (const [name, Example] of entries) {

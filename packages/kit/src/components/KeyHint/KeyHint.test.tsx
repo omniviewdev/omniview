@@ -63,4 +63,27 @@ describe('KeyHint', () => {
     expect(chord?.nextElementSibling?.closest('[dir]')?.getAttribute('dir')).toBe('rtl');
     expect(screen.getByRole('button', { name: 'Open', description: 'Command Enter فتح' })).toBeDefined();
   });
+
+  it('marks the caps variant and keeps the inline variant as the default', () => {
+    render(<div><KeyHint keys="Mod+K" platform="other" variant="caps" data-testid="caps" /><KeyHint keys="Mod+K" platform="other" data-testid="inline" /></div>);
+    expect(screen.getByTestId('caps').getAttribute('data-ov-variant')).toBe('caps');
+    expect(screen.getByTestId('inline').getAttribute('data-ov-variant')).toBe('inline');
+  });
+
+  it('draws several chords as one group of chords, each its own kbd, and says each in words', () => {
+    render(<KeyHint keys={['Mod+K', 'Mod+Shift+P']} platform="other" variant="caps" data-testid="hint" />);
+    const group = screen.getByTestId('hint');
+    const chords = [...group.querySelectorAll('kbd')];
+    expect(chords.map((chord) => chord.querySelector('[aria-hidden="true"]')?.textContent)).toEqual(['Ctrl+K', 'Ctrl+Shift+P']);
+    expect(chords.map((chord) => chord.getAttribute('data-ov-variant'))).toEqual(['caps', 'caps']);
+    expect(group.textContent).toContain('Control K');
+    expect(group.textContent).toContain('Control Shift P');
+  });
+
+  it('draws one chord given as a list like the same chord given as text, and nothing for an empty list', () => {
+    const { container } = render(<div><KeyHint keys={['Mod+K']} platform="other" data-testid="one" /><KeyHint keys={[]} platform="other" data-testid="none" /></div>);
+    expect(screen.getByTestId('one').tagName).toBe('KBD');
+    expect(screen.queryByTestId('none')).toBeNull();
+    expect(container.querySelectorAll('kbd')).toHaveLength(1);
+  });
 });

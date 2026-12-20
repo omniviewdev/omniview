@@ -43,3 +43,9 @@ export const RightToLeft = () => (
     </Text>
   </div>
 );
+
+/** A row's trailing slot: outlined caps, 20 px high, centred on the row. */
+export const Caps = () => <KeyHint keys="Mod+Shift+T" variant="caps" platform="mac" />;
+
+/** An action with several shortcuts: each chord is its own group of caps, 8 px apart. */
+export const SeveralChords = () => <KeyHint keys={['Mod+K', 'Mod+Shift+P']} variant="caps" />;

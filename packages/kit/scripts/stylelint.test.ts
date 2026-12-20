@@ -62,6 +62,9 @@ describe('the stylelint config rejects', () => {
     ['a backdrop filter', '.a { backdrop-filter: blur(4px); }', 'property-disallowed-list'],
     ['a field width of the scale written as a literal', '.a { width: 280px; }', 'declaration-property-value-disallowed-list'],
     ['the other two steps of the field scale', '.a { width: 112px; }', 'declaration-property-value-disallowed-list'],
+    ['depth math with a literal step', '.a { inline-size: calc(var(--_depth, 0) * 16px); }', 'declaration-property-value-disallowed-list'],
+    ['depth math with a literal inset and step', '.a { padding-inline-start: calc(7px + var(--_level) * 26px); }', 'declaration-property-value-disallowed-list'],
+    ['depth math with the literal first', '.a { margin-inline-start: calc(20px * var(--_depth)); }', 'declaration-property-value-disallowed-list'],
   ];
   for (const [name, css, rule] of cases) {
     it(name, async () => {
@@ -77,6 +80,21 @@ describe('the stylelint config makes its exceptions, each in one file only', () 
     expect(await lint('.a { max-width: 280px; min-width: 280px; }', 'src/components/Probe/Probe.module.css')).toEqual([]);
     // The host is held to the same scale: a view that names a field width names the token.
     expect(await lint('.a { width: 280px; }', '../../ui-next/shell/settings/view/Fake.module.css')).toContain('declaration-property-value-disallowed-list');
+  });
+
+  it('enforces the indent token for depth math, and leaves unit casts and the tree internals alone', async () => {
+    expect(await lint('.a { --_depth: 0; inline-size: calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step)); }')).toEqual([]);
+    expect(await lint('.a { height: calc(var(--_total, 0) * 1px); }')).toEqual([]);
+    expect(await lint('.a { inline-size: calc(var(--_depth, 0) * 16px); }', 'src/components/PathTree/PathTree.module.css')).toContain('declaration-property-value-disallowed-list');
+    expect(await lint('.a { inline-size: calc(var(--_depth, 0) * 16px); }', 'src/components/PipelineTree/PipelineTree.module.css')).toContain('declaration-property-value-disallowed-list');
+    expect(await lint('.a { inline-size: calc(var(--_depth, 0) * 16px); }', 'src/components/Tree/Tree.module.css')).toEqual([]);
+    expect(await lint('.a { inline-size: calc(var(--_depth, 0) * 16px); }', 'src/components/Probe/Probe.examples.module.css')).toContain('declaration-property-value-disallowed-list');
+  });
+
+  it('lets a row be spaced by the indentation scale and refuses a literal for the same spacing', async () => {
+    expect(await lint('.a { --_depth: 0; gap: var(--ov-indent-gap); padding-inline-end: var(--ov-row-inset); padding-inline-start: calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step)); }')).toEqual([]);
+    expect(await lint('.a { gap: 4px; }')).toContain('declaration-property-value-allowed-list');
+    expect(await lint('.a { padding-inline-start: calc(var(--ov-row-inset) + 3px); }')).toContain('declaration-property-value-allowed-list');
   });
 
   it('lets the font stylesheet name its families, and only the kit\'s two, only there', async () => {

@@ -117,6 +117,10 @@
     "probe": true,
     "controls": []
   },
+  "packages/kit/probes/tree-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
   "ui-next/page/probes/detail-probe.mjs": {
     "probe": true,
     "controls": []

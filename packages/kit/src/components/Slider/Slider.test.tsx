@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Slider, type SliderProps } from './Slider';
 import * as examples from './Slider.examples';
@@ -216,6 +219,22 @@ describe('Slider', () => {
     move(85);
     fireEvent.pointerUp(range(), pointer);
     expect(onCommit.mock.calls).toEqual([[85]]);
+  });
+
+  it('draws a disabled slider in the same disabled roles as the Toggle: track, thumb, edge and readout', () => {
+    const css = readFileSync(path.join(import.meta.dirname, 'Slider.module.css'), 'utf8');
+    const root = declarationsOf(css, '.root[data-ov-disabled=\'true\']');
+    expect([root['--_track'], root['--_thumb'], root['--_edge'], root['--_fill']]).toEqual(['var(--ov-border-disabled)', 'var(--ov-icon-disabled)', 'var(--ov-border-disabled)', 'var(--ov-fg-disabled)']);
+    expect(declarationsOf(css, '.root[data-ov-disabled=\'true\'] > .value').color).toBe('var(--ov-fg-disabled)');
+  });
+
+  it('marks a locked slider disabled for the kit treatment, and an editable one not', () => {
+    const { container, rerender } = render(slider());
+    const root = () => container.querySelector('[data-ov-part="slider"]');
+    expect(root()?.hasAttribute('data-ov-disabled')).toBe(false);
+    rerender(slider({ disabledReason: 'Requires a translucent material.' }));
+    expect(root()?.getAttribute('data-ov-disabled')).toBe('true');
+    expect(range().getAttribute('aria-disabled')).toBe('true');
   });
 
   it.each([{ readOnly: true }, { disabledReason: 'Unavailable.' }])('keeps a locked slider focusable and ignores every change path', lock => {

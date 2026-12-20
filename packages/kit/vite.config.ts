@@ -59,12 +59,13 @@ export default defineConfig({
     emptyOutDir: true,
     license: { fileName: 'licenses.md' },
     lib: {
-      // `index` is shared with plugins, `examples` is development-only, and `theme` is the DOM-free authoring API.
+      // `index` is shared with plugins, `examples` is development-only, `theme` is the DOM-free authoring API, and `tree` is the DOM-free tree model.
       // Markdown implementation chunks are lazy; the separately built editor runtime has its own stylesheet.
       entry: {
         index: path.join(root, 'src/entry.ts'),
         examples: path.join(root, 'src/examples.ts'),
         theme: path.join(root, 'src/themeCompiler.ts'),
+        tree: path.join(root, 'src/tree/index.ts'),
       },
       formats: ['es'],
       fileName: (_format, name) => `${name}.js`,

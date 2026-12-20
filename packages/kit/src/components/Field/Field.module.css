@@ -258,7 +258,7 @@
 
   .root[data-ov-unavailable='true'] .text > .label,
   .root[data-ov-unavailable='true'] .text > .title > .label {
-    color: var(--ov-fg-muted);
+    color: var(--ov-fg-disabled);
   }
 
   /* The description is at most two lines; the tooltip host shows all of it while it is cut (it measures a box clipped in height as it does one clipped in width). */

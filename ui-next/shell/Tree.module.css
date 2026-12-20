@@ -20,6 +20,7 @@
   /* Columns: the indent (7 px and a step per level), the glyph, the label, then what trails, each in a column of its own so that none lies on another (a group may have a count, a badge and its disclosure): the count, the state badge, the
      disclosure of a group, and 7 px. A column no row of the tree fills is 0 px wide, and the items carry their own margins, so a row that has none of them is the row it was. */
   .row {
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the sidebar tree still lays its own rows out; the next PR moves it onto the kit Tree and its indent step */
     --_indent: calc(7px + var(--_level, 0) * 26px);
     grid-column: 2;
     display: grid;

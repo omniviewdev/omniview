@@ -31,6 +31,14 @@
     --ov-field-width-short: 112px;
     --ov-field-width-normal: 280px;
     --ov-field-width-wide: 320px;
+    --ov-indent-step: 20px;
+    --ov-disclosure-size: 16px;
+    --ov-indent-gap: 4px;
+    --ov-row-inset: 8px;
+    --ov-glyph-size: 16px;
+    --ov-settings-label-col: 200px;
+    --ov-settings-control-max: 420px;
+    --ov-page-pad: 24px;
     --ov-duration-short: 150ms;
     --ov-easing-standard: cubic-bezier(0.2, 0, 0, 1);
   }

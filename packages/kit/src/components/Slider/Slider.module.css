@@ -77,10 +77,10 @@
   }
 
   .root[data-ov-disabled='true'] {
-    --_fill: var(--ov-icon-disabled);
+    --_fill: var(--ov-fg-disabled);
     --_track: var(--ov-border-disabled);
     --_thumb: var(--ov-icon-disabled);
-    --_edge: var(--ov-border-control);
+    --_edge: var(--ov-border-disabled);
   }
 
   .value {
@@ -100,7 +100,8 @@
   }
 
   .root[data-ov-disabled='true'] > .value {
-    color: var(--ov-fg-muted);
+    background-color: transparent;
+    color: var(--ov-fg-disabled);
   }
 
   /* In forced colors leave the entire range, not just its thumb, to the system. The native input always owns hit testing, stepping and direction. */

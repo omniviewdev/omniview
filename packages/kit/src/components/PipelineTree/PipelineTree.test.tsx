@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { PipelineTree, type PipelineTreeRow } from './PipelineTree';
 
 const rows: readonly PipelineTreeRow[] = [
@@ -177,5 +180,15 @@ describe('PipelineTree', () => {
     expect(within(tree).getByRole('treeitem', { selected: true }).textContent).toContain('Test');
     expect(document.activeElement).toBe(outside);
     expect(tree.querySelector('[data-ov-icon-motion]')).toBeNull();
+  });
+});
+
+describe('the PipelineTree stylesheet', () => {
+  it('indents on the one scale: a slot for the chevron, the gap, then the glyph, from the row inset', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'PipelineTree.module.css'), 'utf8');
+    expect(declarationsOf(css, '.indent')['inline-size']).toBe('calc(var(--_depth) * var(--ov-indent-step))');
+    expect(declarationsOf(css, '.arrow')).toMatchObject({ 'inline-size': 'var(--ov-disclosure-size)', 'margin-inline-end': 'var(--ov-indent-gap)' });
+    expect(declarationsOf(css, '.row')['padding-inline']).toBe('var(--ov-row-inset) var(--ov-spacing-12)');
+    expect(css).not.toMatch(/\d+px\s*\*|\*\s*\d+px/u);
   });
 });

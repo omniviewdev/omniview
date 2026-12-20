@@ -121,7 +121,7 @@ const Item = memo(function Item({ row, level, index, siblings, open, selected, l
       <span className={styles.indent} style={{ '--_depth': level - 1 }} />
       <span className={styles.arrow}>{open === undefined ? null : <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />}</span>
       <ResourceGlyph visual={row.visual?.visual} type={row.visual?.type} fallback={row.visual ? fallbackOf(row.visual) : 'workflow'}
-        size={20} tone={level === 1 ? 'blue' : 'neutral'} label={row.label} />
+        size={16} tone={level === 1 ? 'blue' : 'neutral'} label={row.label} />
       <span className={styles.name} data-ov-clip="">{row.label}</span>
       {hidden ? <span className={styles.issues}>{hidden} {hidden === 1 ? 'issue' : 'issues'}</span> : null}
       <span className={statusPaintClass(styles.status, row.role)} data-ov-role={row.role}>

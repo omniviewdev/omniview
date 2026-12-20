@@ -9,7 +9,7 @@ import ts from 'typescript';
 import { contrastRatio, inspectContrastPair } from '../../kit/tokens/contrast.ts';
 import { contrastPairs } from '../../kit/tokens/contrastPairs.ts';
 import {
-  COLOR_ROLE_GROUPS, CONTROL_HEIGHT, DENSITIES, DENSITY_TOKENS, DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DURATIONS, EASINGS, FIELD_WIDTHS, FONT_SIZES, FONTS,
+  COLOR_ROLE_GROUPS, CONTROL_HEIGHT, DENSITIES, DENSITY_TOKENS, DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DURATIONS, EASINGS, FIELD_WIDTHS, LAYOUT_TOKENS, FONT_SIZES, FONTS,
   LINE_HEIGHTS, RADII, SHADOWS, SPACING, SURFACE_FILLS, TEXT_SIZES, TOKEN_PREFIX,
 } from '../../kit/tokens/manifest.ts';
 import { THEME_DEFINITIONS } from '../../kit/tokens/themes.ts';
@@ -59,6 +59,7 @@ export const SCALE_GROUPS: readonly { id: string; label: string; pattern: RegExp
   { id: 'field-widths', label: 'Field widths', pattern: /^--ov-field-width-/, description: 'The widths of a field of a settings row. A part declares one for its whole box, the buttons that belong to it inside, so two fields of one width are one width and a column lines up on both edges.' },
   { id: 'shadows', label: 'Shadows', pattern: /^--ov-shadow-/, description: 'Elevation shadows of tooltips and popups.' },
   { id: 'motion', label: 'Motion', pattern: /^--ov-(?:duration|easing)-/, description: 'How long a part takes to move and how it eases.' },
+  { id: 'layout', label: 'Layout', pattern: /^--ov-(?:indent-|disclosure-size|row-inset|glyph-size|settings-|page-pad)/, description: 'The one indentation scale and the measures of a settings page: a row of a hierarchical list starts at the row inset plus its depth times the indent step.' },
   { id: 'density', label: 'Density', pattern: /^--ov-(?:row|table|control)-/, description: 'Row, table and control heights, which the density setting changes.' },
   { id: 'surfaces', label: 'Surface fills', pattern: /^--ov-surface-/, description: 'Window, content, menu and sheet fills, which the material setting changes.' },
 ];
@@ -114,6 +115,7 @@ function scaleValues(): Map<string, TokenValues> {
   constant('control-height', px(CONTROL_HEIGHT));
   // The width a field names is the width of its box, so the scale is what a column of fields is made of (docs/ui-next/status/field-column-align.md).
   for (const [role, size] of Object.entries(FIELD_WIDTHS)) constant(`field-width-${role}`, px(size));
+  for (const [role, size] of Object.entries(LAYOUT_TOKENS)) constant(role, px(size));
   for (const [role, ms] of Object.entries(DURATIONS)) constant(`duration-${role}`, `${ms}ms`);
   for (const [role, curve] of Object.entries(EASINGS)) constant(`easing-${role}`, curve);
   for (const [role, shadow] of Object.entries(SHADOWS)) constant(`shadow-${role}`, shadow);

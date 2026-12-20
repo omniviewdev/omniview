@@ -11,6 +11,7 @@ import { MouseEvent as MouseEvent_2 } from 'react';
 import type { PointerEvent as PointerEvent_2 } from 'react';
 import { ReactElement } from 'react';
 import { ReactNode } from 'react';
+import { Ref } from 'react';
 import { RefCallback } from 'react';
 import { RefObject } from 'react';
 
@@ -737,6 +738,9 @@ export type CoverageTrackProps = {
 export function createLogViewControls(): LogViewControls;
 
 // @public
+export function createMatcher(query: string, mode?: Partial<MatchMode>): Matcher | MatcherError;
+
+// @public
 export function createPushLogFeed(input?: PushLogFeedOptions): PushLogFeed;
 
 // @public
@@ -1078,6 +1082,16 @@ export type DisclosureProps = {
 } & ExpandState & DataAttributes;
 
 // @public
+export function Divider(input: DividerProps): JSX.Element;
+
+// @public (undocumented)
+export type DividerProps = {
+    readonly bleed?: 'none' | 'end' | 'both' | undefined;
+    readonly inset?: 0 | 1 | 2 | undefined;
+    readonly orientation?: 'horizontal' | 'vertical' | undefined;
+} & DataAttributes;
+
+// @public
 export function Donut(input: DonutProps): JSX.Element;
 
 // @public (undocumented)
@@ -1343,6 +1357,7 @@ export type FieldProps = {
     readonly onRetry?: (() => void) | undefined;
     readonly disabledReason?: string | undefined;
     readonly readOnly?: boolean | undefined;
+    readonly matcher?: Matcher | undefined;
 } & DataAttributes & ({
     readonly layout?: Exclude<FieldLayout, 'row' | 'line'> | undefined;
     readonly trailing?: undefined;
@@ -2117,6 +2132,20 @@ export type GraphViewToggleProps = {
 } & DataAttributes;
 
 // @public
+export function GroupHeader(input: GroupHeaderProps): JSX.Element;
+
+// @public (undocumented)
+export type GroupHeaderProps = {
+    readonly title: string;
+    readonly level?: 3 | 4 | undefined;
+    readonly collapsible?: boolean | undefined;
+    readonly count?: number | undefined;
+    readonly aside?: ReactNode;
+    readonly bleed?: 'none' | 'end' | undefined;
+    readonly children: ReactNode;
+} & ExpandState & DataAttributes;
+
+// @public
 export function Guide(input: GuideProps): JSX.Element;
 
 // @public
@@ -2204,6 +2233,16 @@ export type HeatmapSize = 'micro' | 'standard' | 'tall';
 export type HeatmapTick = {
     readonly at: number;
     readonly label: string;
+};
+
+// @public
+function Highlight_2(input: HighlightProps): ReactNode;
+export { Highlight_2 as Highlight }
+
+// @public (undocumented)
+export type HighlightProps = {
+    readonly text: string;
+    readonly matcher: Matcher | undefined;
 };
 
 // @public
@@ -2517,13 +2556,14 @@ export type KeyboardPlatform = 'mac' | 'other';
 export function keyboardPlatform(): KeyboardPlatform;
 
 // @public
-export function KeyHint(input: KeyHintProps): JSX.Element;
+export function KeyHint(input: KeyHintProps): JSX.Element | null;
 
 // @public (undocumented)
 export type KeyHintProps = {
-    readonly keys: string;
+    readonly keys: string | readonly string[];
     readonly label?: string | undefined;
     readonly platform?: KeyboardPlatform | undefined;
+    readonly variant?: 'inline' | 'caps' | undefined;
 } & DataAttributes;
 
 // @public
@@ -3009,6 +3049,27 @@ export type MarkdownProps = {
     readonly label?: string | undefined;
     readonly onOpenLink?: ((url: string) => void) | undefined;
 } & DataAttributes;
+
+// @public
+export type Matcher = {
+    test(text: string): boolean;
+    ranges(text: string): readonly MatchRange[];
+};
+
+// @public (undocumented)
+export type MatcherError = {
+    readonly error: string;
+};
+
+// @public
+export type MatchMode = {
+    readonly caseSensitive: boolean;
+    readonly wholeWord: boolean;
+    readonly regex: boolean;
+};
+
+// @public
+export type MatchRange = readonly [start: number, end: number];
 
 // @public
 export const Matrix: {
@@ -4267,6 +4328,9 @@ export type SearchFieldProps = {
     readonly invalid?: boolean | undefined;
     readonly pending?: boolean | undefined;
     readonly size?: 'standard' | 'row' | undefined;
+    readonly modes?: Partial<MatchMode> | undefined;
+    readonly onModesChange?: ((modes: MatchMode) => void) | undefined;
+    readonly modeOptions?: readonly SearchFieldMode[] | undefined;
 } & DataAttributes;
 
 // @public
@@ -4343,6 +4407,7 @@ export type SelectOption = {
     readonly value: string;
     readonly label: string;
     readonly disabled?: boolean | undefined;
+    readonly group?: string | undefined;
 };
 
 // @public (undocumented)
@@ -4377,6 +4442,34 @@ export type SensitiveValueProps = {
     readonly unavailable?: string | undefined;
     readonly resetKey: string;
     readonly mono?: boolean | undefined;
+} & DataAttributes;
+
+// @public
+export function SettingsRow(input: SettingsRowProps): JSX.Element;
+
+// @public
+export type SettingsRowLayout = 'aligned' | 'stacked';
+
+// @public (undocumented)
+export type SettingsRowProps = {
+    readonly label: string;
+    readonly children: ReactNode;
+    readonly help?: string | undefined;
+    readonly info?: string | undefined;
+    readonly readOnly?: boolean | undefined;
+    readonly lane?: boolean | undefined;
+    readonly layout?: SettingsRowLayout | undefined;
+    readonly depth?: 0 | 1 | 2 | undefined;
+    readonly modified?: boolean | undefined;
+    readonly onReset?: (() => void) | undefined;
+    readonly resetLabel?: string | undefined;
+    readonly message?: FieldMessage | undefined;
+    readonly onRetry?: (() => void) | undefined;
+    readonly disabledReason?: string | undefined;
+    readonly restart?: 'app' | 'plugin' | undefined;
+    readonly flash?: boolean | undefined;
+    readonly matcher?: Matcher | undefined;
+    readonly divider?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -4503,6 +4596,20 @@ export type SheetProps = {
 
 // @public
 export type SheetSize = 'narrow' | 'standard' | 'wide' | 'settings';
+
+// @public
+export function ShortcutRecorder(input: ShortcutRecorderProps): JSX.Element;
+
+// @public (undocumented)
+export type ShortcutRecorderProps = {
+    readonly label: string;
+    readonly value: string | undefined;
+    readonly onCommit: (chord: string) => void;
+    readonly onCancel?: (() => void) | undefined;
+    readonly validate?: ((chord: string) => string | undefined) | undefined;
+    readonly platform?: KeyboardPlatform | undefined;
+    readonly mode?: 'record' | 'find' | undefined;
+} & DataAttributes;
 
 // @public
 export const SIGNAL_STATUSES: readonly ['ok', 'missing', 'unsupported', 'denied', 'invalid_context', 'invalid_mapping', 'ambiguous', 'failed'];
@@ -5488,10 +5595,39 @@ export type ToggleProps = {
 } & DataAttributes;
 
 // @public (undocumented)
-export type TokenName = '--ov-font-ui' | '--ov-font-code' | '--ov-font-features' | '--ov-text-scale' | '--ov-fs-12' | '--ov-fs-13' | '--ov-fs-16' | '--ov-fs-18' | '--ov-lh-16' | '--ov-lh-18' | '--ov-lh-20' | '--ov-lh-24' | '--ov-spacing-2' | '--ov-spacing-4' | '--ov-spacing-6' | '--ov-spacing-8' | '--ov-spacing-12' | '--ov-spacing-16' | '--ov-spacing-20' | '--ov-spacing-24' | '--ov-radius-mark' | '--ov-radius-control' | '--ov-radius-tab' | '--ov-radius-popup' | '--ov-radius-island' | '--ov-control-height' | '--ov-field-width-short' | '--ov-field-width-normal' | '--ov-field-width-wide' | '--ov-duration-short' | '--ov-easing-standard' | '--ov-shadow-tooltip' | '--ov-shadow-popup' | '--ov-row-height' | '--ov-row-pad' | '--ov-row-target' | '--ov-table-metadata-height' | '--ov-table-header-height' | '--ov-bg-window' | '--ov-bg-island' | '--ov-bg-editor' | '--ov-bg-dialog' | '--ov-bg-inline' | '--ov-bg-popup' | '--ov-bg-feedback' | '--ov-fg' | '--ov-fg-muted' | '--ov-fg-secondary' | '--ov-fg-disabled' | '--ov-fg-editor' | '--ov-fg-over-accent' | '--ov-fg-on-data' | '--ov-icon' | '--ov-icon-disabled' | '--ov-icon-active' | '--ov-border-subtle' | '--ov-border-popup' | '--ov-border-control' | '--ov-border-disabled' | '--ov-border-raised' | '--ov-accent' | '--ov-link' | '--ov-selection-active' | '--ov-selection-inactive' | '--ov-tab-bg' | '--ov-tab-border' | '--ov-tab-inactive-bg' | '--ov-tab-inactive-border' | '--ov-segment-bg' | '--ov-segment-border' | '--ov-segment-focused-bg' | '--ov-hover-row' | '--ov-hover-toolbar' | '--ov-pressed' | '--ov-success-fg' | '--ov-warning-fg' | '--ov-error-fg' | '--ov-info-bg' | '--ov-info-border' | '--ov-warning-bg' | '--ov-warning-border' | '--ov-error-bg' | '--ov-error-border' | '--ov-success-bg' | '--ov-success-border' | '--ov-error-control' | '--ov-error-control-inactive' | '--ov-warning-control' | '--ov-warning-control-inactive' | '--ov-progress-track' | '--ov-syntax-keyword' | '--ov-syntax-string' | '--ov-syntax-number' | '--ov-syntax-comment' | '--ov-syntax-function' | '--ov-syntax-key' | '--ov-syntax-type' | '--ov-syntax-variable' | '--ov-syntax-annotation' | '--ov-syntax-operator' | '--ov-icon-info' | '--ov-icon-success' | '--ov-icon-warning' | '--ov-icon-warning-mark' | '--ov-icon-error' | '--ov-icon-chevron' | '--ov-icon-help' | '--ov-brand-orange' | '--ov-brand-green' | '--ov-brand-blue' | '--ov-brand-purple' | '--ov-brand-pink' | '--ov-brand-red' | '--ov-brand-teal' | '--ov-tint-blue' | '--ov-tint-green' | '--ov-tint-amber' | '--ov-tint-red' | '--ov-tint-purple' | '--ov-tint-cyan' | '--ov-tint-gray' | '--ov-focus-ring' | '--ov-focus-ring-inner' | '--ov-terminal-bg' | '--ov-terminal-fg' | '--ov-terminal-cursor' | '--ov-terminal-cursor-accent' | '--ov-terminal-selection' | '--ov-terminal-selection-inactive' | '--ov-ansi-black' | '--ov-ansi-red' | '--ov-ansi-green' | '--ov-ansi-yellow' | '--ov-ansi-blue' | '--ov-ansi-magenta' | '--ov-ansi-cyan' | '--ov-ansi-white' | '--ov-ansi-bright-black' | '--ov-ansi-bright-red' | '--ov-ansi-bright-green' | '--ov-ansi-bright-yellow' | '--ov-ansi-bright-blue' | '--ov-ansi-bright-magenta' | '--ov-ansi-bright-cyan' | '--ov-ansi-bright-white' | '--ov-status-healthy' | '--ov-status-healthy-tint' | '--ov-status-running' | '--ov-status-running-tint' | '--ov-status-progress' | '--ov-status-progress-tint' | '--ov-status-attention' | '--ov-status-attention-tint' | '--ov-status-error' | '--ov-status-error-tint' | '--ov-status-stopped' | '--ov-status-stopped-tint' | '--ov-status-info' | '--ov-status-info-tint' | '--ov-data-blue' | '--ov-data-green' | '--ov-data-amber' | '--ov-data-red' | '--ov-data-purple' | '--ov-data-cyan' | '--ov-data-gray' | '--ov-chart-grid' | '--ov-chart-axis' | '--ov-graph-canvas' | '--ov-graph-canvas-past' | '--ov-graph-edge' | '--ov-graph-edge-weak' | '--ov-graph-ring' | '--ov-graph-selected' | '--ov-diff-added-bg' | '--ov-diff-removed-bg' | '--ov-diff-added-fg' | '--ov-diff-removed-fg' | '--ov-shadow-color' | '--ov-surface-backdrop' | '--ov-surface-chrome' | '--ov-surface-content' | '--ov-surface-menu' | '--ov-surface-sheet' | '--ov-surface-sheet-raised';
+export type TokenName = '--ov-font-ui' | '--ov-font-code' | '--ov-font-features' | '--ov-text-scale' | '--ov-fs-12' | '--ov-fs-13' | '--ov-fs-16' | '--ov-fs-18' | '--ov-lh-16' | '--ov-lh-18' | '--ov-lh-20' | '--ov-lh-24' | '--ov-spacing-2' | '--ov-spacing-4' | '--ov-spacing-6' | '--ov-spacing-8' | '--ov-spacing-12' | '--ov-spacing-16' | '--ov-spacing-20' | '--ov-spacing-24' | '--ov-radius-mark' | '--ov-radius-control' | '--ov-radius-tab' | '--ov-radius-popup' | '--ov-radius-island' | '--ov-control-height' | '--ov-field-width-short' | '--ov-field-width-normal' | '--ov-field-width-wide' | '--ov-indent-step' | '--ov-disclosure-size' | '--ov-indent-gap' | '--ov-row-inset' | '--ov-glyph-size' | '--ov-settings-label-col' | '--ov-settings-control-max' | '--ov-page-pad' | '--ov-duration-short' | '--ov-easing-standard' | '--ov-shadow-tooltip' | '--ov-shadow-popup' | '--ov-row-height' | '--ov-row-pad' | '--ov-row-target' | '--ov-table-metadata-height' | '--ov-table-header-height' | '--ov-bg-window' | '--ov-bg-island' | '--ov-bg-editor' | '--ov-bg-dialog' | '--ov-bg-inline' | '--ov-bg-popup' | '--ov-bg-feedback' | '--ov-fg' | '--ov-fg-muted' | '--ov-fg-secondary' | '--ov-fg-disabled' | '--ov-fg-editor' | '--ov-fg-over-accent' | '--ov-fg-on-data' | '--ov-icon' | '--ov-icon-disabled' | '--ov-icon-active' | '--ov-border-subtle' | '--ov-border-popup' | '--ov-border-control' | '--ov-border-disabled' | '--ov-border-raised' | '--ov-accent' | '--ov-link' | '--ov-selection-active' | '--ov-selection-inactive' | '--ov-tab-bg' | '--ov-tab-border' | '--ov-tab-inactive-bg' | '--ov-tab-inactive-border' | '--ov-segment-bg' | '--ov-segment-border' | '--ov-segment-focused-bg' | '--ov-hover-row' | '--ov-hover-toolbar' | '--ov-pressed' | '--ov-success-fg' | '--ov-warning-fg' | '--ov-error-fg' | '--ov-info-bg' | '--ov-info-border' | '--ov-warning-bg' | '--ov-warning-border' | '--ov-error-bg' | '--ov-error-border' | '--ov-success-bg' | '--ov-success-border' | '--ov-error-control' | '--ov-error-control-inactive' | '--ov-warning-control' | '--ov-warning-control-inactive' | '--ov-progress-track' | '--ov-syntax-keyword' | '--ov-syntax-string' | '--ov-syntax-number' | '--ov-syntax-comment' | '--ov-syntax-function' | '--ov-syntax-key' | '--ov-syntax-type' | '--ov-syntax-variable' | '--ov-syntax-annotation' | '--ov-syntax-operator' | '--ov-icon-info' | '--ov-icon-success' | '--ov-icon-warning' | '--ov-icon-warning-mark' | '--ov-icon-error' | '--ov-icon-chevron' | '--ov-icon-help' | '--ov-brand-orange' | '--ov-brand-green' | '--ov-brand-blue' | '--ov-brand-purple' | '--ov-brand-pink' | '--ov-brand-red' | '--ov-brand-teal' | '--ov-tint-blue' | '--ov-tint-green' | '--ov-tint-amber' | '--ov-tint-red' | '--ov-tint-purple' | '--ov-tint-cyan' | '--ov-tint-gray' | '--ov-focus-ring' | '--ov-focus-ring-inner' | '--ov-terminal-bg' | '--ov-terminal-fg' | '--ov-terminal-cursor' | '--ov-terminal-cursor-accent' | '--ov-terminal-selection' | '--ov-terminal-selection-inactive' | '--ov-ansi-black' | '--ov-ansi-red' | '--ov-ansi-green' | '--ov-ansi-yellow' | '--ov-ansi-blue' | '--ov-ansi-magenta' | '--ov-ansi-cyan' | '--ov-ansi-white' | '--ov-ansi-bright-black' | '--ov-ansi-bright-red' | '--ov-ansi-bright-green' | '--ov-ansi-bright-yellow' | '--ov-ansi-bright-blue' | '--ov-ansi-bright-magenta' | '--ov-ansi-bright-cyan' | '--ov-ansi-bright-white' | '--ov-status-healthy' | '--ov-status-healthy-tint' | '--ov-status-running' | '--ov-status-running-tint' | '--ov-status-progress' | '--ov-status-progress-tint' | '--ov-status-attention' | '--ov-status-attention-tint' | '--ov-status-error' | '--ov-status-error-tint' | '--ov-status-stopped' | '--ov-status-stopped-tint' | '--ov-status-info' | '--ov-status-info-tint' | '--ov-data-blue' | '--ov-data-green' | '--ov-data-amber' | '--ov-data-red' | '--ov-data-purple' | '--ov-data-cyan' | '--ov-data-gray' | '--ov-chart-grid' | '--ov-chart-axis' | '--ov-graph-canvas' | '--ov-graph-canvas-past' | '--ov-graph-edge' | '--ov-graph-edge-weak' | '--ov-graph-ring' | '--ov-graph-selected' | '--ov-diff-added-bg' | '--ov-diff-removed-bg' | '--ov-diff-added-fg' | '--ov-diff-removed-fg' | '--ov-shadow-color' | '--ov-surface-backdrop' | '--ov-surface-chrome' | '--ov-surface-content' | '--ov-surface-menu' | '--ov-surface-sheet' | '--ov-surface-sheet-raised';
 
 // @public
 export function tokenVar<Name extends TokenName>(name: Name): `var(${Name})`;
+
+// @public
+export function Toolbar(input: ToolbarProps): JSX.Element;
+
+// @public (undocumented)
+export type ToolbarProps = {
+    readonly label: string;
+    readonly start?: ReactNode;
+    readonly end?: ReactNode;
+    readonly size?: ToolbarSize | undefined;
+} & DataAttributes;
+
+// @public
+export function ToolbarSeparator(): JSX.Element;
+
+// @public
+export type ToolbarSize = 'compact' | 'standard';
+
+// @public
+export function ToolbarToggle(input: ToolbarToggleProps): JSX.Element;
+
+// @public (undocumented)
+export type ToolbarToggleProps = {
+    readonly label: string;
+    readonly icon: IconName;
+    readonly pressed: boolean;
+    readonly onPressedChange: (pressed: boolean) => void;
+    readonly badge?: number | 'dot' | undefined;
+} & DataAttributes;
 
 // @public
 export function ToolHeader(input: ToolHeaderProps): JSX.Element;
@@ -5524,6 +5660,64 @@ export type ToolHeaderProps = {
 
 // @public
 export function TooltipHost(): JSX.Element;
+
+// @public
+export function Tree<Node extends TreeNode = TreeNode>(input: TreeProps<Node>): ReactElement;
+
+// @public (undocumented)
+export type TreeHandle = {
+    readonly focus: (id?: string) => void;
+    readonly reveal: (id: string) => void;
+    readonly expandAll: () => void;
+    readonly collapseAll: () => void;
+};
+
+// @public (undocumented)
+export type TreeNode = {
+    readonly id: string;
+    readonly label: string;
+    readonly children?: readonly TreeNode[];
+    readonly expanded?: boolean | undefined;
+    readonly visual?: VisualRef | undefined;
+    readonly emphasis?: 'strong' | undefined;
+    readonly detail?: string | undefined;
+    readonly count?: number | null | undefined;
+    readonly countApproximate?: boolean | undefined;
+    readonly tone?: 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'cyan' | 'gray' | undefined;
+    readonly status?: {
+        readonly role: StatusRole;
+        readonly label: string;
+        readonly queued?: boolean | undefined;
+    } | undefined;
+    readonly modified?: boolean | undefined;
+    readonly disabled?: boolean | undefined;
+    readonly spoken?: string | undefined;
+};
+
+// @public (undocumented)
+export type TreeProps<Node extends TreeNode = TreeNode> = {
+    readonly label: string;
+    readonly nodes: readonly Node[];
+    readonly open: ReadonlySet<string>;
+    readonly onOpenChange: (open: ReadonlySet<string>) => void;
+    readonly selected?: string | undefined;
+    readonly onSelect?: ((id: string, node: Node, click?: MouseEvent_2) => void) | undefined;
+    readonly typeahead?: boolean | undefined;
+    readonly selectAgain?: boolean | undefined;
+    readonly expandOnClick?: boolean | undefined;
+    readonly onAuxSelect?: ((id: string, node: Node, event: MouseEvent_2) => void) | undefined;
+    readonly holdFocus?: ((node: Node, event: MouseEvent_2) => boolean) | undefined;
+    readonly onIntent?: ((id: string, node: Node, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
+    readonly accent?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal' | undefined;
+    readonly onActivate?: ((id: string, node: Node) => void) | undefined;
+    readonly matcher?: Matcher | undefined;
+    readonly trailing?: ((node: Node) => ReactNode) | undefined;
+    readonly contextMenu?: ((node: Node) => readonly MenuItem[]) | undefined;
+    readonly virtual?: boolean | undefined;
+    readonly height?: 'fill' | 'content' | undefined;
+    readonly surface?: 'pane' | 'bordered' | undefined;
+    readonly handle?: Ref<TreeHandle> | undefined;
+} & DataAttributes;
 
 // @public
 export const TRUNCATION_CAUSES: readonly ['rows', 'bytes', 'budget', 'utf8', 'clockSkew'];
@@ -5720,6 +5914,7 @@ export type ZoneToggleProps = {
 
 // Warnings were encountered during analysis:
 //
+// dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/TableFit/sample.d.ts:14:5 - (ae-forgotten-export) The symbol "FitFont" needs to be exported by the entry point index.d.ts
 // dist/types/src/theme/ThemeCatalog.d.ts:25:5 - (ae-forgotten-export) The symbol "ThemeCompileError" needs to be exported by the entry point index.d.ts
 

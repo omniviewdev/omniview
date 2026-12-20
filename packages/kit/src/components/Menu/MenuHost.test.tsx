@@ -1181,6 +1181,22 @@ describe('an item that names a visual', () => {
   });
 });
 
+describe('the Menu stylesheet', () => {
+  it('lays out on the scale: an inset pill, slots of the glyph size, and nested groups one indent step in', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const path = await import('node:path');
+    const { declarationsOf } = await import('../../../scripts/cssRules.ts');
+    const css = await readFile(path.join(import.meta.dirname, 'Menu.module.css'), 'utf8');
+    expect(declarationsOf(css, '.body').padding).toBe('var(--ov-spacing-4)');
+    expect(declarationsOf(css, '.body')['grid-template-columns']).toMatch(/^var\(--ov-row-inset\) .* var\(--ov-row-inset\)$/u);
+    expect(declarationsOf(css, '.body[data-ov-mark]')['--_mark']).toBe('calc(var(--ov-glyph-size) + var(--ov-indent-gap))');
+    expect(declarationsOf(css, '.body[data-ov-icon]')['--_icon']).toBe('calc(var(--ov-glyph-size) + var(--ov-indent-gap))');
+    expect(declarationsOf(css, '.item')['border-radius']).toBe('var(--ov-radius-control)');
+    expect(declarationsOf(css, '.group .group')['margin-inline-start']).toBe('var(--ov-indent-step)');
+    expect(declarationsOf(css, '.separator')['margin-inline']).toBe('var(--ov-spacing-4)');
+  });
+});
+
 describe('an item that names a brand', () => {
   it('draws the brand\'s mark in place of its icon, and its icon for a brand the kit has no mark for', () => {
     const items: MenuItem[] = [

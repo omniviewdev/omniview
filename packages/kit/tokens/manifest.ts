@@ -275,6 +275,23 @@ export const CONTROL_HEIGHT = 28;
 export const FIELD_WIDTHS = { short: 112, normal: 280, wide: 320 } as const;
 
 /**
+ * The one indentation scale and the settings page measures, in pixels (`--ov-<name>`). A row of a hierarchical list starts at
+ * `row-inset + depth * indent-step`; `indent-step` is the disclosure slot plus `indent-gap`, so a child's chevron sits under its parent's
+ * glyph and a leaf's label aligns with its siblings' (kit README, "Indentation"). Nothing writes depth math with a literal: the
+ * stylelint config refuses it.
+ */
+export const LAYOUT_TOKENS = {
+  'indent-step': 20,
+  'disclosure-size': 16,
+  'indent-gap': 4,
+  'row-inset': 8,
+  'glyph-size': 16,
+  'settings-label-col': 200,
+  'settings-control-max': 420,
+  'page-pad': 24,
+} as const;
+
+/**
  * Motion: how long a part takes to move (`--ov-duration-<role>`, milliseconds) and how it eases (`--ov-easing-<role>`). `short` is a
  * part following the pointer inside itself (a tab strip's thumb). Under `prefers-reduced-motion: reduce` every duration is 0 ms, so a
  * transition written with these tokens does not run at all: no part needs a reduced-motion rule of its own.

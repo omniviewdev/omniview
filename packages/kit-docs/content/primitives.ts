@@ -189,6 +189,56 @@ export const entries = {
       'lead and aside are controls beside the trigger, such as a select-all checkbox or a Remove button. They are siblings of the heading and their own Tab stops.',
     ],
   },
+  Divider: {
+    summary: 'A one-pixel line in the subtle border colour that can run to the edge of a padded pane.',
+    guidance: [
+      'Use bleed end between the rows of a settings page: the line stops at the row start and reaches the pane edge, past the container padding (--ov-page-pad). The container that pads owns that padding.',
+      'Use inset 1 or 2 for the rows of a nested group; the start moves by that many steps of the indentation scale. Use orientation vertical only between items of one line.',
+    ],
+  },
+  GroupHeader: {
+    summary: 'A titled separator over the rows of a group: a title, a line to the pane edge, and optionally a fold.',
+    guidance: [
+      'Give it a Title Case title of four words at most. Set collapsible for a group that folds: the title is the trigger, the chevron sits in the disclosure slot, and the body is mounted only while open. Pass count to show how many rows changed while it is folded.',
+      'Nest a group inside its parent and say its depth (1 or 2): its header and rows start that many indentation steps in. The line runs to the pane edge unless bleed is none.',
+    ],
+  },
+  Highlight: {
+    summary: 'Text with the matches of a search marked, drawn as plain text when there is nothing to mark.',
+    guidance: [
+      'Build a matcher with createMatcher from the query and its modes (case, whole word, regex), and pass it with the text. Each match becomes a mark; the rest stays plain text.',
+      'Without a matcher, with an empty query or with no match, it returns the text itself, so a list that mostly does not match draws no extra element.',
+    ],
+  },
+  ShortcutRecorder: {
+    summary: 'A field that records a keyboard shortcut from the keys pressed, shows it as keycaps, and says why it cannot be used.',
+    guidance: [
+      'Focus it and press the keys. A chord needs a modifier unless it is a function key; Escape cancels and Tab leaves the field. The value is written in the SDK grammar for the platform.',
+      'Pass validate to refuse a chord, such as one another command holds: the message is shown and Save is blocked. Use mode find to commit each chord as it is pressed, with no modifier rule and no validation, to search by shortcut.',
+    ],
+  },
+  Toolbar: {
+    summary: 'One command lane of a pane: controls at the start, free space, and controls at the end.',
+    guidance: [
+      'Put ToolbarToggle, IconButton, Button and ToolbarSeparator in it. It paints nothing and has no margin; the pane owns both.',
+      'Every control stays a Tab stop, and the arrow keys, Home and End move between its buttons as well. A field inside it keeps its own arrows.',
+    ],
+  },
+  Tree: {
+    summary: 'A tree you choose from: nested rows, one selected, one Tab stop, and the keys of the WAI-ARIA tree view.',
+    guidance: [
+      'Give it the rows, the open groups, the selection and the filter; it draws them and reports what the person did. Rows are fixed-height and only the ones in view are in the document, so ten thousand rows cost what sixty do.',
+      'A row can carry muted detail, a count, a status glyph, a modified dot and a trailing slot of yours after its label. A leaf label lines up with its siblings through the reserved chevron slot.',
+      'Down and Up, Home and End, Right and Left, a typed word, Enter and Space, and Shift+F10 for the row menu all work without wiring.',
+    ],
+  },
+  SettingsRow: {
+    summary: 'One row of a settings page: label, control, help, message, modified marker and reset, with an optional divider to the pane edge.',
+    guidance: [
+      'Use aligned (the default) for a text, select, number or path control: the label has its own column and the control is capped, with the help and the message under it, and only while there are any. A switch stands in the same column. Use stacked for a list or a wide editor.',
+      'Pass modified and onReset when the value differs from its default: a bar marks the row start and the reset button fills a 24 px slot that is held either way. Say depth for a setting that depends on another, and divider on every row of a group but the last.',
+    ],
+  },
   ToolHeader: {
     summary: 'The compact header of a side tool: a title and a cluster of icon buttons.',
     guidance: [

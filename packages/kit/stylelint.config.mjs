@@ -2,8 +2,16 @@
 // manifest, so a step added to a scale is allowed here by the same commit that generates its token. Built-in rules only.
 import { FONT_SIZES, LINE_HEIGHTS, RADII, SPACING } from './tokens/manifest.ts';
 
+// Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
+const DEPTH_MATH = '/calc\\((?![^;]*--ov-text-scale)[^;]*(?:\\*\\s*(?!1px\\b)\\d*\\.?\\d+px|(?<![\\w.])(?!1px\\b)\\d*\\.?\\d+px\\s*\\*)/i';
+const FIELD_LITERALS = { width: ['/^(?:112|280|320)px$/'] };
+
 const alternatives = (values) => values.join('|');
 const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
+// The layout tokens (the indentation scale and the page padding) and calc() of them and of a part's private depth, with unitless numbers only: no literal length gets in.
+const layoutName = 'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|disclosure-size|glyph-size)\\)';
+const layoutCalc = `calc\\((?:${layoutName}|var\\(--_depth\\)|[\\d.\\s*+/-])+\\)`;
+const layout = `(?:${layoutName}|${layoutCalc})`;
 const radius = `var\\(--ov-radius-(?:${alternatives(Object.keys(RADII))})\\)`;
 // One to four values of a shorthand, each a step of the scale (or one of the extras).
 const sides = (value) => `/^${value}(?: ${value}){0,3}$/`;
@@ -34,7 +42,7 @@ export default {
     // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
     // counting the buttons a field carries (docs/ui-next/status/field-column-align.md). A literal of the scale is how a part came to size its inner field
     // instead of its box. `min-` and `max-` sizes and a size in a function are a place's own, not the scale's.
-    'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/'], width: ['/^(?:112|280|320)px$/'] },
+    'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH], ...FIELD_LITERALS },
     'declaration-no-important': true,
     'at-rule-disallowed-list': ['import'],
     // The kit and the host define no token of their own: a custom property declared here is private to its file and starts
@@ -53,9 +61,9 @@ export default {
       'line-height': [`/^var\\(--ov-lh-(?:${alternatives(LINE_HEIGHTS)})\\)$/`, 'inherit'],
       'letter-spacing': ['normal'],
       'font-family': ['/^var\\(--ov-font-(?:ui|code)\\)$/', 'inherit'],
-      '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|0)`)],
-      [spacingProperties('padding')]: [sides(`(?:${spacing}|0)`)],
-      [spacingProperties('margin')]: [sides(`(?:${spacing}|0|auto)`)],
+      '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|${layout}|0)`)],
+      [spacingProperties('padding')]: [sides(`(?:${spacing}|${layout}|0)`)],
+      [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|0|auto)`)],
       '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [sides(`(?:${radius}|50%|0)`)],
       '/^(?:color|background-color|border-color|outline-color|fill|stroke|caret-color|accent-color)$/': [`/^${colour}$/`],
     },
@@ -70,7 +78,13 @@ export default {
     {
       // An example stage is a box a part is shown in, not a field: it may be any width.
       files: ['src/**/*.examples.module.css'],
-      rules: { 'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/'] } },
+      rules: { 'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH] } },
+    },
+
+    {
+      // The tree internals own the depth math that derives from the tokens.
+      files: ['src/components/Tree/**/*.css'],
+      rules: { 'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/'], ...FIELD_LITERALS } },
     },
 
     {

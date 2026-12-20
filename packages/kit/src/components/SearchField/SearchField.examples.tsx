@@ -1,4 +1,4 @@
-import { SearchField } from '@omniviewdev/kit';
+import { createMatcher, SearchField, type MatchMode } from '@omniviewdev/kit';
 import { useState } from 'react';
 
 // A field written the way a consumer writes it: the caller owns the draft. A page that searches a long list waits 500 ms after the last
@@ -28,3 +28,23 @@ export const Pending = () => {
   const [draft, setDraft] = useState('orders');
   return <SearchField label="Search items" value={draft} onValueChange={setDraft} pending />;
 };
+
+const NAMES = ['Open Keyboard Shortcuts', 'Key Map', 'Keyboard', 'Appearance', 'Telemetry', 'key'];
+const NO_MODES: MatchMode = { caseSensitive: false, wholeWord: false, regex: false };
+
+// A field with modes written the way a consumer writes it: the caller owns the text and the modes, compiles them once, and says what it found in the count lane.
+function Modal({ initial, initialModes }: { readonly initial: string; readonly initialModes: MatchMode }) {
+  const [draft, setDraft] = useState(initial);
+  const [modes, setModes] = useState(initialModes);
+  const matcher = createMatcher(draft, modes);
+  const count = 'error' in matcher ? 'Invalid pattern' : draft === '' ? undefined : `${NAMES.filter((name) => matcher.test(name)).length} of ${NAMES.length}`;
+  return (
+    <SearchField label="Search settings" value={draft} onValueChange={setDraft} modes={modes} onModesChange={setModes} count={count} />
+  );
+}
+
+/** Match modes: three toggles inside the end of the field: Aa (match case), ab (whole words) and .* (regex). The field narrows its search by them, and its count lane says how many of the names match. A toggle takes the accent while its mode is on. */
+export const MatchModes = () => <Modal initial="key" initialModes={{ ...NO_MODES, wholeWord: true }} />;
+
+/** Regex on and a pattern that does not compile: the field works this out itself, takes the error colour, and the caller's count lane says so. */
+export const InvalidRegex = () => <Modal initial="(key" initialModes={{ ...NO_MODES, regex: true }} />;

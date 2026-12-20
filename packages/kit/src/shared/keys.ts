@@ -157,3 +157,83 @@ export const capsText = (caps: readonly KeyCap[], platform: KeyboardPlatform): s
 /** The words `keyCaps` of a chord name, for a screen reader. */
 export const capsName = (caps: readonly KeyCap[]): string => caps.map((cap) => cap.name).join(' ');
 
+
+/** What a recorder reads of a key event: the physical `code`, the character it made, and the modifiers held. */
+export type KeyPress = {
+  readonly code: string;
+  readonly key?: string | undefined;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly shiftKey: boolean;
+  readonly isComposing?: boolean | undefined;
+  readonly keyCode?: number | undefined;
+  readonly getModifierState?: ((key: string) => boolean) | undefined;
+};
+
+const CODE_KEYS: Readonly<Record<string, string>> = {
+  Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: '\'', Comma: ',', Period: '.', Slash: '/', NumpadAdd: 'Plus',
+};
+const NAMED_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Backspace', 'Delete', 'End', 'Enter', 'Escape', 'Home', 'Insert', 'PageDown', 'PageUp', 'Plus', 'Space', 'Tab']);
+const SIMPLE_KEY = /^[A-Z0-9`=[\]\\;',./-]$/;
+/** A function key is a chord on its own: F1 to F24. */
+const FUNCTION_KEY = /^F(?:[1-9]|1[0-9]|2[0-4])$/;
+
+function keyNameOf(code: string, key: string | undefined): string | undefined {
+  let name: string;
+  if (/^Key[A-Z]$/.test(code) || /^Digit[0-9]$/.test(code)) {
+    name = code.slice(-1);
+  } else {
+    name = CODE_KEYS[code] ?? code;
+    // A remote desktop or an input method sends no usable `code`: what the key made is all there is to read.
+    if ((code === '' || code === 'Unidentified' || code === 'Unknown') && key !== undefined) {
+      name = key === ' ' ? 'Space' : key === '+' ? 'Plus' : /^[a-z]$/.test(key) ? key.toUpperCase() : key;
+    }
+  }
+
+  return SIMPLE_KEY.test(name) || FUNCTION_KEY.test(name) || NAMED_KEYS.has(name) ? name : undefined;
+}
+
+/**
+ * A key press as the SDK's chord grammar writes it (`Mod+Shift+T`), or `undefined` for a press that is no chord's: a modifier alone, a dead key, a composition, AltGr. The physical key is read, not the
+ * character, since Option turns a letter into another character on a Mac. The platform's primary modifier is `Mod`.
+ */
+export function chordFromKeyPress(press: KeyPress, platform: KeyboardPlatform): string | undefined {
+  if (press.isComposing === true || press.keyCode === 229 || press.getModifierState?.('AltGraph') === true || press.key === 'Dead' || press.key === 'Process' || press.key === 'Unidentified') {
+    return undefined;
+  }
+
+  const key = keyNameOf(press.code, press.key);
+  if (key === undefined) {
+    return undefined;
+  }
+
+  const primaryHeld = platform === 'mac' ? press.metaKey && !press.ctrlKey : press.ctrlKey && !press.metaKey;
+  const parts: string[] = [];
+  if (primaryHeld) {
+    parts.push('Mod');
+  } else if (press.ctrlKey) {
+    parts.push('Control');
+  }
+
+  if (press.altKey) {
+    parts.push('Alt');
+  }
+
+  if (press.shiftKey) {
+    parts.push('Shift');
+  }
+
+  if (press.metaKey && !primaryHeld) {
+    parts.push('Meta');
+  }
+
+  parts.push(key);
+  return parts.join('+');
+}
+
+/** Whether a chord of the grammar may stand alone as a shortcut: it carries a modifier, or it is a function key. */
+export function chordHasModifier(chord: string): boolean {
+  const parts = splitChord(chord);
+  return parts.length > 1 || FUNCTION_KEY.test(chord);
+}
