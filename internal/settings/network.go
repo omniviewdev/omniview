@@ -22,7 +22,7 @@ const (
 // Network holds how the host reaches the network: the proxy its own requests go through (marketplace, updates, telemetry export) and the extra certificate authorities it trusts. Plugins are separate programs and make their own
 // connections; these settings do not reach them.
 //
-//nolint:gochecknoglobals,exhaustruct // host setting declaration
+//nolint:gochecknoglobals // host setting declaration
 var Network = settings.Category{
 	ID:          "network",
 	Label:       "Network & Proxy",
@@ -30,7 +30,7 @@ var Network = settings.Category{
 	Icon:        "LuNetwork",
 	Parent:      pageGeneral,
 	Order:       orderNetwork,
-	Groups:      networkGroups,
+	Groups:      networkGroups(),
 	Settings: arrange(map[string]settings.Setting{
 		settingProxyMode: {
 			ID:    settingProxyMode,
@@ -78,7 +78,7 @@ var Network = settings.Category{
 				Enabled: true, AllowFolders: false, Multiple: true, Extensions: []string{"pem", "crt", "cer"}, Relative: false, DefaultPath: "",
 			},
 		},
-	}, networkRows...),
+	}, networkRows()...),
 }
 
 func validateProxyMode(value any) settings.ValidationResult {

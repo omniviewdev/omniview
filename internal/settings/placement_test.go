@@ -14,36 +14,42 @@ import (
 
 // pageTop lists the settings that sit at the top of their page with no group on purpose: documents that a dedicated
 // page edits, and values the window keeps for itself. Every other core setting names a group.
-var pageTop = map[string]bool{ //nolint:gochecknoglobals // test table
-	"graphHistory.record": true, "graphHistory.excluded": true, "graphHistory.noticed": true,
-	"layout.document": true, "keymap.bindings": true,
+func pageTop() map[string]bool {
+	return map[string]bool{
+		"graphHistory.record": true, "graphHistory.excluded": true, "graphHistory.noticed": true,
+		"layout.document": true, "keymap.bindings": true,
+	}
 }
 
-// pages is the settings navigation of the host: each page's parent, order and title.
-var pages = map[string]struct { //nolint:gochecknoglobals // test table
+// navPage is a page of the settings navigation: its parent, order and title.
+type navPage struct {
 	parent string
 	order  int32
 	label  string
-}{
-	"appearance":      {"", 10, "Appearance"},
-	"layout":          {"appearance", 10, "Layout"},
-	"resourceVisuals": {"appearance", 20, "Resource Visuals"},
-	"keymap":          {"", 20, "Keymap"},
-	"general":         {"", 30, "General"},
-	"notifications":   {"general", 10, "Notifications"},
-	"network":         {"general", 20, "Network & Proxy"},
-	"editor":          {"", 40, "Editor"},
-	"terminal":        {"", 50, "Terminal"},
-	"graphHistory":    {"", 60, "Resource History"},
-	"extensions":      {"", 70, "Extensions"},
-	"telemetry":       {"", 80, "Privacy & Diagnostics"},
-	"developer":       {"", 90, "Advanced"},
 }
 
-var (
-	capitalWord = regexp.MustCompile(`\s[A-Z][a-z]`)
-	properNouns = []string{" Omniview", " Option", " Meta"} //nolint:gochecknoglobals // a test table
-)
+// pages is the settings navigation of the host.
+func pages() map[string]navPage {
+	return map[string]navPage{
+		"appearance":      {"", 10, "Appearance"},
+		"layout":          {"appearance", 10, "Layout"},
+		"resourceVisuals": {"appearance", 20, "Resource Visuals"},
+		"keymap":          {"", 20, "Keymap"},
+		"general":         {"", 30, "General"},
+		"notifications":   {"general", 10, "Notifications"},
+		"network":         {"general", 20, "Network & Proxy"},
+		"editor":          {"", 40, "Editor"},
+		"terminal":        {"", 50, "Terminal"},
+		"graphHistory":    {"", 60, "Resource History"},
+		"extensions":      {"", 70, "Extensions"},
+		"telemetry":       {"", 80, "Privacy & Diagnostics"},
+		"developer":       {"", 90, "Advanced"},
+	}
+}
+
+var capitalWord = regexp.MustCompile(`\s[A-Z][a-z]`)
+
+func properNouns() []string { return []string{" Omniview", " Option", " Meta"} }
 
 func TestCorePagesCarryTheNavigationOfThePlan(t *testing.T) {
 	for _, dev := range []bool{false, true} {
@@ -51,7 +57,7 @@ func TestCorePagesCarryTheNavigationOfThePlan(t *testing.T) {
 		for i := range cats {
 			c := &cats[i]
 			require.NoError(t, settings.ValidateCategory(c), "dev=%v page=%s", dev, c.ID)
-			want, ok := pages[c.ID]
+			want, ok := pages()[c.ID]
 			require.True(t, ok, "page %q has a place in the navigation table", c.ID)
 			assert.Equal(t, want.parent, c.Parent, c.ID)
 			assert.Equal(t, want.order, c.Order, c.ID)
@@ -63,7 +69,7 @@ func TestCorePagesCarryTheNavigationOfThePlan(t *testing.T) {
 func TestEveryCoreSettingNamesAGroupOrIsDeliberatelyOnThePageTop(t *testing.T) {
 	for _, c := range Definitions(true) {
 		for id, setting := range c.Settings {
-			if pageTop[c.ID+"."+id] {
+			if pageTop()[c.ID+"."+id] {
 				assert.Empty(t, setting.Group, "%s.%s sits at the page top", c.ID, id)
 				continue
 			}
@@ -80,7 +86,7 @@ func TestCoreCopyIsSentenceCaseAndFreeOfBoilerplate(t *testing.T) {
 			assert.NotContains(t, setting.Description, "Defaults ", where)
 			assert.NotContains(t, setting.Description, "Advanced:", where)
 			label := setting.Label
-			for _, noun := range properNouns {
+			for _, noun := range properNouns() {
 				label = strings.ReplaceAll(label, noun, "")
 			}
 			assert.False(t, capitalWord.MatchString(label), "%s label %q is sentence case", where, setting.Label)

@@ -47,7 +47,30 @@ type Document struct {
 }
 
 // ParseDocument reads the structure of a version 2 document: the revision, the schemes and what they derive from, and the active one. It does not read the entries of a scheme.
-func ParseDocument(text string) (Document, error) { //nolint:gocognit // one pass that reports the first fault of an input
+func ParseDocument(text string) (Document, error) {
+	document, err := parseEnvelope(text)
+	if err != nil {
+		return Document{}, err
+	}
+	byID, err := document.indexSchemes()
+	if err != nil {
+		return Document{}, err
+	}
+	for _, scheme := range document.Schemes {
+		if _, err = document.chain(scheme.ID); err != nil {
+			return Document{}, err
+		}
+	}
+	if !IsBuiltin(document.Active) {
+		if _, ok := byID[document.Active]; !ok {
+			return Document{}, fmt.Errorf("the active scheme %s does not exist", document.Active)
+		}
+	}
+	return document, nil
+}
+
+// parseEnvelope reads the version, the revision, the active id and the list of schemes.
+func parseEnvelope(text string) (Document, error) {
 	var document Document
 	var envelope map[string]json.RawMessage
 	if json.Unmarshal([]byte(text), &envelope) != nil {
@@ -65,34 +88,29 @@ func ParseDocument(text string) (Document, error) { //nolint:gocognit // one pas
 	if json.Unmarshal(envelope["schemes"], &document.Schemes) != nil || document.Schemes == nil {
 		return Document{}, errors.New("no list of schemes")
 	}
-	byID := make(map[string]UserScheme, len(document.Schemes))
-	for _, scheme := range document.Schemes {
+	return document, nil
+}
+
+// indexSchemes checks each scheme on its own and returns them by id.
+func (d Document) indexSchemes() (map[string]UserScheme, error) {
+	byID := make(map[string]UserScheme, len(d.Schemes))
+	for _, scheme := range d.Schemes {
 		switch {
 		case scheme.ID == "" || len(scheme.ID) > maxSchemeID:
-			return Document{}, errors.New("a scheme has no id or one that is too long")
+			return nil, errors.New("a scheme has no id or one that is too long")
 		case IsBuiltin(scheme.ID):
-			return Document{}, fmt.Errorf("scheme %s is the id of a built-in scheme", scheme.ID)
+			return nil, fmt.Errorf("scheme %s is the id of a built-in scheme", scheme.ID)
 		case strings.TrimSpace(scheme.Title) == "":
-			return Document{}, fmt.Errorf("scheme %s has no title", scheme.ID)
+			return nil, fmt.Errorf("scheme %s has no title", scheme.ID)
 		case scheme.Bindings == nil:
-			return Document{}, fmt.Errorf("scheme %s has no list of bindings", scheme.ID)
+			return nil, fmt.Errorf("scheme %s has no list of bindings", scheme.ID)
 		}
 		if _, dup := byID[scheme.ID]; dup {
-			return Document{}, fmt.Errorf("scheme %s is held twice", scheme.ID)
+			return nil, fmt.Errorf("scheme %s is held twice", scheme.ID)
 		}
 		byID[scheme.ID] = scheme
 	}
-	for _, scheme := range document.Schemes {
-		if _, err := document.chain(scheme.ID); err != nil {
-			return Document{}, err
-		}
-	}
-	if !IsBuiltin(document.Active) {
-		if _, ok := byID[document.Active]; !ok {
-			return Document{}, fmt.Errorf("the active scheme %s does not exist", document.Active)
-		}
-	}
-	return document, nil
+	return byID, nil
 }
 
 // chain is the user schemes from id upward, nearest first, and the built-in scheme that the last of them derives from (the last element is "" for id being built in).
@@ -120,6 +138,14 @@ type Selection struct {
 	Contexts map[string][]string
 }
 
+// newSelection sets every field of a Selection.
+func newSelection(scheme string, bound Bound, contexts map[string][]string) Selection {
+	return Selection{Scheme: scheme, Bound: bound, Contexts: contexts}
+}
+
+// rootSelection is the root scheme with no choices.
+func rootSelection() Selection { return newSelection(RootScheme, nil, nil) }
+
 type commandEntry struct {
 	Kind    string  `json:"kind"`
 	Command string  `json:"command"`
@@ -140,7 +166,7 @@ func ParseSelection(text string) Selection {
 		Version int `json:"version"`
 	}
 	if json.Unmarshal([]byte(text), &head) != nil {
-		return Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
+		return rootSelection()
 	}
 	switch head.Version {
 	case LegacyDocumentVersion:
@@ -148,18 +174,18 @@ func ParseSelection(text string) Selection {
 	case DocumentVersion:
 		document, err := ParseDocument(text)
 		if err != nil {
-			return Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
+			return rootSelection()
 		}
 		return document.selection()
 	}
-	return Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
+	return rootSelection()
 }
 
 func parseLegacy(text string) Selection {
 	var parsed struct {
 		Bindings []json.RawMessage `json:"bindings"`
 	}
-	selection := Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
+	selection := rootSelection()
 	if json.Unmarshal([]byte(text), &parsed) != nil {
 		return selection
 	}
@@ -177,13 +203,13 @@ func parseLegacy(text string) Selection {
 func (d Document) selection() Selection {
 	chain, err := d.chain(d.Active)
 	if err != nil {
-		return Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
+		return rootSelection()
 	}
 	base := d.Active
 	if len(chain) > 0 {
 		base = chain[len(chain)-1].Parent
 	}
-	selection := Selection{Scheme: base, Bound: make(Bound), Contexts: make(map[string][]string)}
+	selection := newSelection(base, make(Bound), make(map[string][]string))
 	// The root of the chain first, so that the scheme nearest the active one has the last word.
 	for i := len(chain) - 1; i >= 0; i-- {
 		for _, raw := range chain[i].Bindings {
@@ -211,6 +237,6 @@ func ChordParses(chord string) bool {
 	if chord == "" {
 		return false
 	}
-	err := action.Validate(action.Descriptor{ID: "chord", Label: "Chord", Scope: action.ScopeInstance, Effect: action.EffectWrite, Streaming: true, Keybinding: chord}) //nolint:exhaustruct // optional fields stay at their zero value
+	err := action.Validate(action.Descriptor{ID: "chord", Label: "Chord", Scope: action.ScopeInstance, Effect: action.EffectWrite, Streaming: true, Keybinding: chord})
 	return err == nil || strings.Contains(err.Error(), "reserved by the host")
 }
