@@ -63,6 +63,13 @@
     white-space: nowrap;
   }
 
+  /* A nested block (Privacy's Advanced, a theme group) keeps the page's column. Its body is inset 8 px on both sides, which would end the rows it holds
+     8 px before every other row of the page while their labels stay indented: the indent belongs to the block's heading and labels, not to the column,
+     so a body that holds a list of rows keeps its trailing edge where the page's rows end. */
+  [data-settings-part='page'] [data-ov-part='body']:has(> [data-settings-part='rows']) {
+    padding-inline-end: 0;
+  }
+
   .action {
     display: flex;
     align-items: center;

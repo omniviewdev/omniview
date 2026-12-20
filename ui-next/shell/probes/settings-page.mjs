@@ -265,6 +265,23 @@ async function listPart(env) {
       });
       const ends = new Set(rows.map((row) => round(row.control[0] + row.control[2])));
       check(ends.size === 1, here_, 'page.rows.column', `the controls' columns end at ${[...ends].join(', ')}: one column was wanted`);
+      // A folded block holds its rows back: opened, they must join the column above them and not stand 8 px in from it, which is the body's own inset.
+      // The block is folded when its trigger says so (`data-ov-open` is absent until it is opened), and one page may hold more than one.
+      const triggers = page.locator(`[data-settings-part="page"][data-settings-page-id="${entry.id}"] [data-ov-part="disclosure"] button[aria-expanded]`);
+      for (let block = 0; block < (await triggers.count()); block += 1) {
+        const trigger = triggers.nth(block);
+        const folded = (await trigger.getAttribute('aria-expanded')) === 'false';
+        if (folded) {
+          await trigger.click();
+          await sleep(80);
+        }
+        const openedEnds = new Set(((await page.evaluate(READ_ROWS)).filter(row => row.control !== null).map((row) => round(row.control[0] + row.control[2]))));
+        check(openedEnds.size === 1, here_, 'page.rows.column', `with the blocks opened the controls' columns end at ${[...openedEnds].join(', ')}: one column was wanted`);
+        if (folded) {
+          await trigger.click();
+          await sleep(80);
+        }
+      }
     }
   } finally {
     await context.close();

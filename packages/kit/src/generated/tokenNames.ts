@@ -387,6 +387,9 @@ export type TokenName =
   | '--ov-radius-popup'
   | '--ov-radius-island'
   | '--ov-control-height'
+  | '--ov-field-width-short'
+  | '--ov-field-width-normal'
+  | '--ov-field-width-wide'
   | '--ov-duration-short'
   | '--ov-easing-standard'
   | '--ov-shadow-tooltip'
@@ -570,6 +573,9 @@ export const TOKEN_NAMES = [
   '--ov-radius-popup',
   '--ov-radius-island',
   '--ov-control-height',
+  '--ov-field-width-short',
+  '--ov-field-width-normal',
+  '--ov-field-width-wide',
   '--ov-duration-short',
   '--ov-easing-standard',
   '--ov-shadow-tooltip',

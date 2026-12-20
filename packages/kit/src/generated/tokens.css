@@ -28,6 +28,9 @@
     --ov-radius-popup: 8px;
     --ov-radius-island: 10px;
     --ov-control-height: 28px;
+    --ov-field-width-short: 112px;
+    --ov-field-width-normal: 280px;
+    --ov-field-width-wide: 320px;
     --ov-duration-short: 150ms;
     --ov-easing-standard: cubic-bezier(0.2, 0, 0, 1);
   }

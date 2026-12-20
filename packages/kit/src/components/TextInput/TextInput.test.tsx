@@ -417,9 +417,9 @@ describe('the TextInput stylesheet', () => {
   });
 
   it('gives the input the mock\'s three widths and the width of its place, never wider than that place', () => {
-    expect(rule('.input[data-ov-width=\'short\']').width).toBe('112px');
-    expect(rule('.input[data-ov-width=\'normal\']').width).toBe('280px');
-    expect(rule('.input[data-ov-width=\'wide\']').width).toBe('320px');
+    expect(rule('.input[data-ov-width=\'short\']').width).toBe('var(--ov-field-width-short)');
+    expect(rule('.input[data-ov-width=\'normal\']').width).toBe('var(--ov-field-width-normal)');
+    expect(rule('.input[data-ov-width=\'wide\']').width).toBe('var(--ov-field-width-wide)');
     expect(rule('.input[data-ov-width=\'fill\']').width).toBe('100%');
     expect(rule('.input')['max-width']).toBe('100%');
   });
