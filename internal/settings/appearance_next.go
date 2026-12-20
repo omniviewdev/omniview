@@ -23,9 +23,9 @@ func withNextAppearance(fields map[string]settings.Setting) map[string]settings.
 		Description: "Use one theme, or switch between a dark and a light theme with the system appearance.",
 		Options: []settings.SettingOption{
 			{Value: "fixed", Label: "Fixed", Description: ""},
-			{Value: "system", Label: "Follow system", Description: ""},
+			{Value: choiceSystem, Label: "Follow system", Description: ""},
 		},
-		Validator: validateAppearanceChoice("fixed", "system"),
+		Validator: validateAppearanceChoice("fixed", choiceSystem),
 	}
 	fields[themeDark] = settings.Setting{
 		ID: themeDark, Type: settings.Text, Label: "Dark theme", Default: "void",

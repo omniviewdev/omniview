@@ -39,7 +39,7 @@ var Keymap = settings.Category{
 			Default:   keymapDefaultDocument,
 			Validator: validateKeymapDocument,
 		},
-	}, keymapRows...),
+	}, keymapRows()...),
 }
 
 // keymapRevision reads the envelope of a document: version 2, a revision that is a whole number a window can hold, the active scheme, and the schemes a person made with

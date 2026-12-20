@@ -23,14 +23,14 @@ const (
 	MaxCheckIntervalHours     = 168
 )
 
-//nolint:gochecknoglobals,exhaustruct // we're providing this as a package level variable
+//nolint:gochecknoglobals // we're providing this as a package level variable
 var General = settings.Category{
 	ID:          "general",
 	Label:       "General",
 	Description: "General settings for the application",
 	Icon:        "LuSettings2",
 	Order:       orderGeneral,
-	Groups:      generalGroups,
+	Groups:      generalGroups(),
 	Settings: arrange(map[string]settings.Setting{
 		settingUpdateMode: {
 			ID:      settingUpdateMode,
@@ -73,5 +73,5 @@ var General = settings.Category{
 				{Value: "es", Label: "Spanish", Description: ""},
 			},
 		},
-	}, generalRows...),
+	}, generalRows()...),
 }
