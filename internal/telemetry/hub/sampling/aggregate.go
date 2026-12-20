@@ -60,7 +60,10 @@ type aggBuilder struct {
 	sum       float64
 	min, max  float64
 	zeroCount uint64
-	buckets   map[int32]uint64
+	// buckets counts from index offset on, as Aggregate.Buckets does; it covers the lowest to
+	// the highest bucket seen, so it needs no conversion when the aggregate is built.
+	offset  int32
+	buckets []uint64
 }
 
 // AggregatorOptions configures [NewAggregator]. Zero fields take the defaults.
@@ -79,6 +82,10 @@ type Aggregator struct {
 	mu      sync.Mutex
 	minutes map[time.Time]map[AggregateKey]*aggBuilder
 	dropped int64
+	// cur is the series of the minute that took the last span, curMinute the minute's number
+	// since the Unix epoch. Spans end in time order, so it saves a map lookup on nearly every span.
+	cur       map[AggregateKey]*aggBuilder
+	curMinute int64
 }
 
 // NewAggregator returns an empty aggregator.
@@ -99,20 +106,26 @@ func (*Aggregator) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
 // OnEnd implements sdktrace.SpanProcessor.
 func (a *Aggregator) OnEnd(s sdktrace.ReadOnlySpan) {
 	key := keyOf(s)
-	minute := s.EndTime().UTC().Truncate(time.Minute)
-	ms := float64(s.EndTime().Sub(s.StartTime())) / float64(time.Millisecond)
+	end := s.EndTime()
+	minute := floorDiv(end.Unix(), secondsPerMinute)
+	ms := float64(end.Sub(s.StartTime())) / float64(time.Millisecond)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	series := a.minutes[minute]
-	if series == nil {
-		if len(a.minutes) >= maxPendingMins {
-			a.dropped++
-			return
+	if a.cur == nil || a.curMinute != minute {
+		start := time.Unix(minute*secondsPerMinute, 0).UTC()
+		series := a.minutes[start]
+		if series == nil {
+			if len(a.minutes) >= maxPendingMins {
+				a.dropped++
+				return
+			}
+			series = map[AggregateKey]*aggBuilder{}
+			a.minutes[start] = series
 		}
-		series = map[AggregateKey]*aggBuilder{}
-		a.minutes[minute] = series
+		a.cur, a.curMinute = series, minute
 	}
+	series := a.cur
 	b := series[key]
 	if b == nil {
 		if len(series) >= a.maxKeys {
@@ -120,11 +133,20 @@ func (a *Aggregator) OnEnd(s sdktrace.ReadOnlySpan) {
 			b = series[key]
 		}
 		if b == nil {
-			b = &aggBuilder{min: ms, max: ms, buckets: map[int32]uint64{}, count: 0, sum: 0, zeroCount: 0}
+			b = &aggBuilder{min: ms, max: ms, offset: 0, buckets: nil, count: 0, sum: 0, zeroCount: 0}
 			series[key] = b
 		}
 	}
 	b.add(ms)
+}
+
+// floorDiv is x/y rounded toward negative infinity, for y > 0.
+func floorDiv(x, y int64) int64 {
+	q := x / y
+	if x%y < 0 {
+		q--
+	}
+	return q
 }
 
 func keyOf(s sdktrace.ReadOnlySpan) AggregateKey {
@@ -150,13 +172,30 @@ func keyOf(s sdktrace.ReadOnlySpan) AggregateKey {
 func (b *aggBuilder) add(ms float64) {
 	b.count++
 	b.sum += ms
-	b.min = math.Min(b.min, ms)
-	b.max = math.Max(b.max, ms)
+	b.min = min(b.min, ms)
+	b.max = max(b.max, ms)
 	if ms <= 0 {
 		b.zeroCount++
 		return
 	}
-	b.buckets[bucketIndex(ms)]++
+	b.bump(bucketIndex(ms))
+}
+
+// bump counts one value in bucket idx, widening the bucket range to include it.
+func (b *aggBuilder) bump(idx int32) {
+	switch {
+	case len(b.buckets) == 0:
+		b.offset = idx
+		b.buckets = append(b.buckets, 1)
+		return
+	case idx < b.offset:
+		grown := make([]uint64, int(b.offset-idx)+len(b.buckets))
+		copy(grown[b.offset-idx:], b.buckets)
+		b.offset, b.buckets = idx, grown
+	case int(idx-b.offset) >= len(b.buckets):
+		b.buckets = append(b.buckets, make([]uint64, int(idx-b.offset)-len(b.buckets)+1)...)
+	}
+	b.buckets[idx-b.offset]++
 }
 
 // bucketIndex returns the exponential histogram index of v > 0 at HistogramScale: the i with
@@ -196,6 +235,7 @@ func (a *Aggregator) drain(before time.Time) []Aggregate {
 		}
 		delete(a.minutes, m)
 	}
+	a.cur = nil
 	a.mu.Unlock()
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].Start.Equal(out[j].Start) {
@@ -217,20 +257,7 @@ func lessKey(a, b AggregateKey) bool {
 }
 
 func (b *aggBuilder) build(k AggregateKey, minute time.Time) Aggregate {
-	agg := Aggregate{Key: k, Start: minute, Count: b.count, Sum: b.sum, Min: b.min, Max: b.max, ZeroCount: b.zeroCount, Offset: 0, Buckets: nil}
-	if len(b.buckets) == 0 {
-		return agg
-	}
-	lo, hi := int32(math.MaxInt32), int32(math.MinInt32)
-	for i := range b.buckets {
-		lo, hi = min(lo, i), max(hi, i)
-	}
-	agg.Offset = lo
-	agg.Buckets = make([]uint64, hi-lo+1)
-	for i, n := range b.buckets {
-		agg.Buckets[i-lo] = n
-	}
-	return agg
+	return Aggregate{Key: k, Start: minute, Count: b.count, Sum: b.sum, Min: b.min, Max: b.max, ZeroCount: b.zeroCount, Offset: b.offset, Buckets: b.buckets}
 }
 
 // Dropped counts spans not aggregated because too many minutes were pending (Drain not called).
