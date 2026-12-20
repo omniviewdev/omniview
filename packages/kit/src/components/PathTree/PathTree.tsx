@@ -1,6 +1,6 @@
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { Icon } from '../Icon';
+import { Icon, type IconName } from '../Icon';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { tip } from '../TooltipHost';
 import styles from './PathTree.module.css';
@@ -18,6 +18,8 @@ export type PathTreeColumn = {
 export type PathTreeRow = {
   /** The absolute path the row stands at ("/etc/app"); "/" is the root. Doubled and trailing slashes change nothing, and rows with the same path stand one after another on the line of that path. */
   readonly path: string;
+  /** Decorative glyph before the name. Defaults to a folder for branches and a document for leaves. */
+  readonly icon?: IconName | undefined;
   /** After the name: what is there, a glyph and a word or a chip. Drawn only for a row, never for a directory that only leads to rows. */
   readonly type?: ReactNode;
   /** The facts of the row, by the id of the column each is in. Every column is one track for the whole tree, so the cells of a column line up whatever the depth of their lines. A cell the row has no value for leaves its place empty. */
@@ -68,12 +70,13 @@ function Lines({ node, depth, shared }: LinesProps) {
     const words = row?.tip === undefined || row.tip.trim() === '' ? (node.name === node.path ? undefined : node.path) : `${node.path}\n${row.tip}`;
     const name = (
       <span className={styles.label} data-ov-part="label">
+        <Icon name={row?.icon ?? (hasChildren ? 'folder' : 'file-text')} size={12} />
         <MiddleEllipsis {...dataAttributes(tip(words))}>{node.name}</MiddleEllipsis>
       </span>
     );
     return (
-      <li key={index} className={styles.item} data-ov-part="item">
-        <div className={styles.row} data-ov-part="row" data-ov-structural={row === undefined ? 'true' : undefined} style={{ '--_depth': depth }}>
+      <li key={index} className={styles.item} data-ov-part="item" style={{ '--_depth': depth }}>
+        <div className={styles.row} data-ov-part="row" data-ov-structural={row === undefined ? 'true' : undefined}>
           <div className={styles.name} data-ov-part="name">
             <span className={styles.indent} data-ov-part="indent" aria-hidden="true" />
             {hasChildren || hasDetails ? (
@@ -113,7 +116,7 @@ function Lines({ node, depth, shared }: LinesProps) {
           })}
         </div>
         {open && hasDetails ? (
-          <div id={`${id}-details`} className={styles.details} role="group" aria-labelledby={`${id}-toggle`} data-ov-part="details" style={{ '--_depth': depth }}>
+          <div id={`${id}-details`} className={styles.details} role="group" aria-labelledby={`${id}-toggle`} data-ov-part="details">
             {row.details}
           </div>
         ) : null}

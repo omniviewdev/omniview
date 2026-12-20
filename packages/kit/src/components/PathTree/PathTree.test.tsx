@@ -18,9 +18,8 @@ const root = () => screen.getByRole('list', { name: 'Locations' });
 const items = () => [...root().querySelectorAll<HTMLElement>('[data-ov-part="item"]')];
 const rowOf = (item: HTMLElement | undefined) => item?.querySelector<HTMLElement>(':scope > [data-ov-part="row"]');
 const labelOf = (item: HTMLElement) => rowOf(item)?.querySelector('[data-ov-part="label"]')?.textContent;
-const depthOf = (item: HTMLElement) => rowOf(item)?.style.getPropertyValue('--_depth');
 /** The drawn lines, in reading order, as `depth name`. */
-const outline = () => items().map((item) => `${depthOf(item)} ${labelOf(item)}`);
+const outline = () => items().map((item) => `${item.style.getPropertyValue('--_depth')} ${labelOf(item)}`);
 
 describe('PathTree structure', () => {
   it('is one list named by its label, with a nested list for what is under a path', () => {
@@ -215,7 +214,7 @@ describe('PathTree opening and closing', () => {
     fireEvent.click(toggleOf('app'));
     const app = items()[1];
     expect([...(app?.children ?? [])].map((child) => child.getAttribute('data-ov-part'))).toEqual(['row', 'details', 'group']);
-    expect(app?.querySelector<HTMLElement>('[data-ov-part="details"]')?.style.getPropertyValue('--_depth')).toBe('1');
+    expect(app?.querySelector<HTMLElement>('[data-ov-part="details"]')?.closest<HTMLElement>('[data-ov-part="item"]')?.style.getPropertyValue('--_depth')).toBe('1');
   });
 
   it('gives a row that has both its lines and its details one toggle for them together', () => {
@@ -291,16 +290,14 @@ describe('the PathTree stylesheet', () => {
     expect(declarationsOf(css, '.cell[data-ov-align=\'end\']')['justify-self']).toBe('end');
   });
 
-  it('indents each level by 16 px and draws a guide in each level of the indent, in the subtle edge colour, on both sides of writing', () => {
+  it('indents each level by 16 px and draws matching guides and branches in both writing directions', () => {
     expect(declarationsOf(css, '.root')['--_step']).toBe('16px');
     expect(declarationsOf(css, '.indent')['inline-size']).toBe('calc(var(--_depth, 0) * var(--_step))');
-    const guides = declarationsOf(css, '.row::before');
-    expect(guides['inline-size']).toBe('calc(var(--_depth, 0) * var(--_step))');
+    const guides = declarationsOf(css, '.group > .item::after');
+    expect(guides['inset-inline-start']).toContain('var(--_depth, 0)');
     expect(guides['inset-block']).toBe('0');
-    expect(guides['background-image']).toMatch(/^repeating-linear-gradient\(/u);
-    expect(guides['background-image']).toContain('var(--ov-border-subtle)');
-    expect(guides['background-image']).toContain('var(--_direction)');
-    expect(declarationsOf(css, '.root:dir(rtl)')['--_direction']).toBe('to left');
+    expect(guides['background-color']).toBe(declarationsOf(css, '.group .indent::after')['background-color']);
+    expect(declarationsOf(css, '.group > .item:last-child::after')['block-size']).toBe('calc(var(--ov-row-height) / 2 + 1px)');
   });
 
   it('gives a row the height of a row of a list at the density in force, sets its words on one baseline, and hovers it as a list does', () => {
