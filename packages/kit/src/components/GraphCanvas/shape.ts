@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- the kit compiles with noUncheckedIndexedAccess and the lint project (tsconfig.app.json) does not, so the assertions on indexed access are needed by tsc and look unneeded to the rule. The loops here read a keyed element, not `.at()`: in a first call the builtin costs about twice as much, in a pass over 14,000 connections. */
 import { compactFrames } from './frameDepth';
 import { compare } from './model';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphGroup, GraphReductions } from './types';
@@ -315,9 +316,9 @@ function indexEdges(input: ShapeInput, items: readonly Item[], originals: Readon
   const links = new Uint32Array(length);
   const styles = new Uint8Array(edges.length);
   for (let i = 0; i < edges.length; i += 1) {
-    const edge = edges.at(i)!;
-    const from = ends.at(2 * i)!;
-    const to = ends.at(2 * i + 1)!;
+    const edge = edges[i]!;
+    const from = ends[2 * i]!;
+    const to = ends[2 * i + 1]!;
     const style = connectionCode(edge);
     styles[i] = style;
     const role = roleOrder[edge.role ?? 'reference'];
@@ -365,22 +366,22 @@ function protectPaths(centre: Item, items: readonly Item[], links: Uint32Array, 
   // lower a child's first arrival id without changing its parent or distance.
   const arrival: string[] = [];
   const children: Item[] = [];
-  const byArrival = (a: Item, b: Item) => compare(arrival.at(a.slot)!, arrival.at(b.slot)!);
+  const byArrival = (a: Item, b: Item) => compare(arrival[a.slot]!, arrival[b.slot]!);
   for (const at of queue) {
     for (let i = at.start; i < at.end; i += 1) {
-      const next = items.at(otherSlot(links.at(i)!))!;
+      const next = items[otherSlot(links[i]!)]!;
       if (next.distance === Infinity) {
         next.distance = at.distance + 1;
         previous[next.slot] = at;
         if (pathIds === undefined) {
           queue.push(next);
         } else {
-          arrival[next.slot] = pathIds.at(i)!;
+          arrival[next.slot] = pathIds[i]!;
           children.push(next);
         }
       } else if (pathIds !== undefined && previous[next.slot] === at) {
-        const id = pathIds.at(i)!;
-        if (id < arrival.at(next.slot)!) {
+        const id = pathIds[i]!;
+        if (id < arrival[next.slot]!) {
           arrival[next.slot] = id;
         }
       }
@@ -401,9 +402,9 @@ function protectPaths(centre: Item, items: readonly Item[], links: Uint32Array, 
 
   // Parents precede children. Shared portions of paths are protected only once.
   for (let i = queue.length - 1; i > 0; i -= 1) {
-    const child = queue.at(i)!;
+    const child = queue[i]!;
     if (child.pinned) {
-      previous.at(child.slot)!.pinned = true;
+      previous[child.slot]!.pinned = true;
     }
   }
 }
@@ -415,10 +416,10 @@ function dock(items: readonly Item[], links: Uint32Array): void {
       continue;
     }
 
-    const from = otherSlot(links.at(leaf.start)!);
+    const from = otherSlot(links[leaf.start]!);
     let i = leaf.start;
     while (i < leaf.end) {
-      const link = links.at(i)!;
+      const link = links[i]!;
       if ((link & (OUTGOING | UNDIRECTED | 3)) !== roleOrder.reference || otherSlot(link) !== from) {
         break;
       }
@@ -426,7 +427,7 @@ function dock(items: readonly Item[], links: Uint32Array): void {
       i += 1;
     }
 
-    const owner = items.at(from)!;
+    const owner = items[from]!;
     // Only a card has a row to show its docked leaves.
     if (i !== leaf.end || owner.frame !== leaf.frame || (owner.sample.form !== undefined && owner.sample.form !== 'card')) {
       continue;
@@ -446,7 +447,7 @@ function dock(items: readonly Item[], links: Uint32Array): void {
 // The parent token is twice its slot plus the spine role. Preserve the original
 // JSON ordering (including escaped ids) when several parents have the same role.
 function parentId(items: readonly Item[], parent: number): string {
-  const entry = items.at(Math.floor(parent / 2))!;
+  const entry = items[Math.floor(parent / 2)]!;
   entry.quotedId ??= JSON.stringify(entry.id);
   return entry.quotedId;
 }
@@ -485,7 +486,7 @@ function byLinks(a: Item, b: Item, links: Uint32Array): number {
 
   for (let i = a.start, j = b.start; i < a.end; i += 1, j += 1) {
     if (links[i] !== links[j]) {
-      return links.at(i)! - links.at(j)!;
+      return links[i]! - links[j]!;
     }
   }
 
@@ -496,8 +497,8 @@ function byLinks(a: Item, b: Item, links: Uint32Array): number {
 // Bound its quadratic case; long spans use the native numeric sort.
 function sortLinks(links: Uint32Array, start: number, end: number): void {
   for (let i = start + 1; i < end; i += 1) {
-    const link = links.at(i)!;
-    let previous = links.at(i - 1)!;
+    const link = links[i]!;
+    let previous = links[i - 1]!;
     if (previous <= link) {
       continue;
     }
@@ -515,7 +516,7 @@ function sortLinks(links: Uint32Array, start: number, end: number): void {
         break;
       }
 
-      previous = links.at(j - 1)!;
+      previous = links[j - 1]!;
     } while (previous > link);
 
     links[j] = link;
@@ -534,8 +535,8 @@ function siblings(items: readonly Item[], links: Uint32Array): Item[] {
     if (leaf.pills !== undefined) {
       let end = leaf.start;
       for (let i = leaf.start; i < leaf.end; i += 1) {
-        const link = links.at(i)!;
-        if ((link & OUTGOING) === 0 || items.at(otherSlot(link))!.into !== leaf) {
+        const link = links[i]!;
+        if ((link & OUTGOING) === 0 || items[otherSlot(link)]!.into !== leaf) {
           links[end++] = link;
         }
       }
@@ -555,13 +556,13 @@ function siblings(items: readonly Item[], links: Uint32Array): Item[] {
 function signature(items: readonly Item[], leaf: Item, links: Uint32Array): string {
   const parts: Array<{ id: string; count: number }> = [];
   for (let i = leaf.start; i < leaf.end;) {
-    const link = links.at(i)!;
+    const link = links[i]!;
     const start = i++;
-    while (i < leaf.end && links.at(i) === link) {
+    while (i < leaf.end && links[i] === link) {
       i += 1;
     }
 
-    parts.push({ id: `${link % LINK_CODES}:${items.at(otherSlot(link))!.id}`, count: i - start });
+    parts.push({ id: `${link % LINK_CODES}:${items[otherSlot(link)]!.id}`, count: i - start });
   }
 
   let key = '';
@@ -591,7 +592,7 @@ function canStack(leaves: readonly Item[], start: number, end: number): boolean 
   if (end - start >= STACK_MIN) {
     let healthy = 0;
     for (let i = start; i < end; i += 1) {
-      const leaf = leaves.at(i)!;
+      const leaf = leaves[i]!;
       if (!leaf.pinned && !leaf.opened && ++healthy === 2) {
         return true;
       }
@@ -603,7 +604,7 @@ function canStack(leaves: readonly Item[], start: number, end: number): boolean 
 
 function open(leaves: readonly Item[], span: Span): void {
   for (let i = span.start; i < span.end; i += 1) {
-    leaves.at(i)!.opened = true;
+    leaves[i]!.opened = true;
   }
 }
 
@@ -629,9 +630,9 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
   }
 
   for (let start = 0, end = 0; start < leaves.length; start = end) {
-    const first = leaves.at(start)!;
+    const first = leaves[start]!;
     end = start + 1;
-    while (end < leaves.length && byFamily(first, leaves.at(end)!) === 0) {
+    while (end < leaves.length && byFamily(first, leaves[end]!) === 0) {
       end += 1;
     }
 
@@ -651,9 +652,9 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
     const checkStack = name !== undefined && openStacks.has(name);
     let cohorts: Cohort[] | undefined;
     for (let i = family.start; i < end && (checkStack || end - i >= STACK_MIN);) {
-      const leaf = leaves.at(i)!;
+      const leaf = leaves[i]!;
       let next = i + 1;
-      while (next < end && byLinks(leaf, leaves.at(next)!, links) === 0) {
+      while (next < end && byLinks(leaf, leaves[next]!, links) === 0) {
         next += 1;
       }
 
@@ -675,7 +676,7 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
   const healthy: Item[] = [];
   for (const { family, name, cohorts } of named.sort((a, b) => compare(a.key, b.key))) {
     family.id = cardId(`siblings:${name}`, reserved);
-    if (leaves.at(family.start)!.frame?.outer === undefined && expanded?.has(family.id)) {
+    if (leaves[family.start]!.frame?.outer === undefined && expanded?.has(family.id)) {
       open(leaves, family);
       continue;
     }
@@ -686,17 +687,17 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
 
     for (const cohort of cohorts.sort(byId)) {
       const id = cardId(`stack:${name}:${fingerprint(cohort.id)}`, reserved);
-      if (leaves.at(cohort.start)!.frame?.outer === undefined && expanded?.has(id)) {
+      if (leaves[cohort.start]!.frame?.outer === undefined && expanded?.has(id)) {
         open(leaves, cohort);
       } else if (cohort.stackable) {
         for (let i = cohort.start; i < cohort.end; i += 1) {
-          const leaf = leaves.at(i)!;
+          const leaf = leaves[i]!;
           if (!leaf.pinned && !leaf.opened) {
             healthy.push(leaf);
           }
         }
 
-        stack(items, id, healthy, healthy.at(0)!);
+        stack(items, id, healthy, healthy[0]!);
         healthy.length = 0;
       }
     }
@@ -754,7 +755,7 @@ function budgetFrames(items: Item[], frames: ReadonlyMap<string, Frame>, reserve
 
   const order = [...frames.values()];
   for (let i = order.length - 1; i >= 0; i -= 1) {
-    const frame = order.at(i)!;
+    const frame = order[i]!;
     if (frame.parent !== undefined) {
       frame.parent.blocked ||= frame.blocked;
       frame.parent.count += frame.count;
@@ -788,14 +789,14 @@ function budgetFrames(items: Item[], frames: ReadonlyMap<string, Frame>, reserve
 // Only the sample's step and tier can differ within a family. Break such ties
 // in the original structural order, without serializing uniform neighbours.
 function budgetSample(items: readonly Item[], leaves: readonly Item[], links: Uint32Array): Item {
-  let first = leaves.at(0)!;
+  let first = leaves[0]!;
   if (leaves.every(({ sample }) => Object.is(sample.step, first.sample.step) && Object.is(sample.tier, first.sample.tier))) {
     return first;
   }
 
   let key = signature(items, first, links);
   for (let i = 1; i < leaves.length; i += 1) {
-    const leaf = leaves.at(i)!;
+    const leaf = leaves[i]!;
     const next = signature(items, leaf, links);
     if (next < key) {
       first = leaf;
@@ -813,7 +814,7 @@ function budgetStacks(items: Item[], grouped: Siblings, reserved: Set<string>, e
     const leaves: Item[] = [];
     let largest = 0;
     for (let i = family.start; i < family.end; i += 1) {
-      const leaf = grouped.leaves.at(i)!;
+      const leaf = grouped.leaves[i]!;
       const owner = leaf.into ?? leaf;
       if (leaf.pinned || leaf.opened || owner.summary !== undefined || owner.into !== undefined || owner.sample !== leaf.sample) {
         continue;
@@ -824,7 +825,7 @@ function budgetStacks(items: Item[], grouped: Siblings, reserved: Set<string>, e
     }
 
     if (leaves.length > 1) {
-      const id = family.id ?? cardId(`siblings:${fingerprint(familyKey(items, leaves.at(0)!))}`, reserved);
+      const id = family.id ?? cardId(`siblings:${fingerprint(familyKey(items, leaves[0]!))}`, reserved);
       candidates.push({ id, leaves, largest });
     }
   }
@@ -870,7 +871,7 @@ function budget(items: Item[], frames: ReadonlyMap<string, Frame>, grouped: Sibl
     const available = items.filter((child) => child.into === undefined && !child.pinned);
     available.sort((a, b) => Number(b.opened) - Number(a.opened) || a.distance - b.distance || b.size - a.size || b.degree - a.degree || byId(a, b));
     for (let i = Math.max(0, available.length - excess); i < available.length; i += 1) {
-      available.at(i)!.outside = true;
+      available[i]!.outside = true;
     }
   }
 }
@@ -961,9 +962,9 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
   const { edges, ends, styles, sorted } = index;
   const lines = new Map<number, Bundle>();
   for (let i = 0; i < edges.length; i += 1) {
-    const from = ends.at(2 * i)!;
-    const to = ends.at(2 * i + 1)!;
-    merge(lines, items.length, edges.at(i)!, styles.at(i)!, from.into ?? from, to.into ?? to);
+    const from = ends[2 * i]!;
+    const to = ends[2 * i + 1]!;
+    merge(lines, items.length, edges[i]!, styles[i]!, from.into ?? from, to.into ?? to);
   }
 
   const bundles = new Map<string, string[]>();
