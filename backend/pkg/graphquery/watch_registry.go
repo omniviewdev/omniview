@@ -1124,6 +1124,7 @@ type newWatchFor struct {
 	detail    Detail
 	reach     access.Reach
 	admission *invocation.Request
+	linking   bool
 	// base is the signature of the reach that the watch is held against: the one the call computed, or the one of the cursor that it continues. gen is what the registry counted of the
 	// changes of what connections observe (see reachGen) when the call began to compute the reach, which the registry compares when it holds the watch: if the host said that a
 	// connection changed meanwhile, the reach may be from before the change, and no input of the host reaches an entry that was not held then.
@@ -1326,6 +1327,9 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 	if n.admission != nil {
 		// A window's boundary can distinguish owners even when their access rules are identical.
 		key += n.principal.Owner()
+		if n.linking {
+			key += ":links"
+		}
 	}
 	e := r.entries[key]
 	wake := false
@@ -1333,7 +1337,7 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 		changes := cloneChanges(n.request.Changes)
 		e = &entry{
 			key: key, changes: changes, targets: changes.targets(), admission: n.admission,
-			linking: linksFor(n.principal.Kind()) && (changes.Root == nil || changes.Root.Links),
+			linking: n.linking && (changes.Root == nil || changes.Root.Links),
 			live:    true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
 			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, computing: false, committed: false, last: time.Time{},
 			deferred: nil, linkMarks: nil, lastLinks: time.Time{}, generation: 0, resolved: 0, applied: 0, retryAt: time.Time{}, backoff: 0, peeked: n.start, peekedAt: 0, failing: false,

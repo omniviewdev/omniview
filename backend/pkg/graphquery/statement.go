@@ -25,7 +25,7 @@ import (
 // each of the four numbers is against its budget before it runs. A kind of caller that runs no statement is refused before the reach is computed.
 //
 // A statement that follows links (see [StatementRequest.Links]) is planned and run with them, and its plan is the plan of that mode: the history joins the links that keys make of the recorded resources of
-// the reach, which a window or the host widens to the connections that bear keys that it may read whole; the relationships of the answer that keys made say what joined their ends, in the host's terms, and
+// the reach. A named connection selects its own environments even with links on. The relationships of the answer that keys made say what joined their ends, in the host's terms, and
 // never the value of a key of a kind that the host stores as a hash.
 func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, request StatementRequest, opts ...Option) (StatementResult, error) {
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
@@ -34,17 +34,11 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 	if err := validateStatement(request); err != nil {
 		return StatementResult{}, err
 	}
-	c, budget, err := h.openStatement(ctx, principal, request.Target, opts)
+	c, budget, err := h.openStatement(ctx, principal, request.Target, request.Links, opts)
 	if err != nil {
 		return StatementResult{}, err
 	}
 	c.maxRows = request.MaxRows
-	if c.beginLinks(request.Links, nil); c.link != nil {
-		if err = c.reachLinked(ctx); err != nil {
-			return StatementResult{}, err
-		}
-		c.reachWhole(ctx)
-	}
 	out, diagnostic, err := c.explainedThenRun(ctx, &request, budget)
 	if err != nil {
 		return StatementResult{}, err

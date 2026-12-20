@@ -45,8 +45,11 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 		return Matches{}, connectionChanged()
 	}
 	if live {
-		if request.IncludeRemoved || request.Key != nil || request.Identifier != "" {
+		if request.IncludeRemoved || request.Key != nil {
 			return Matches{}, notRecorded(request.Target.Route.Connection)
+		}
+		if request.Identifier != "" {
+			return c.findLiveIdentifier(ctx, &request, unit)
 		}
 		request.Cursor = cursor
 		return c.liveFind(ctx, request, unit)

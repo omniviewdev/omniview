@@ -519,35 +519,41 @@ func (t *translation) secondKey(facts *viaFacts) error {
 	})
 }
 
+// Key values are checked by Key.Validate; the shorter text limit applies to names and tokens only.
+func (t *translation) viaText(q quoted, limit int) (string, error) {
+	decoded, err := t.boundedText(q, limit)
+	if err != nil || len(decoded) == 0 || rejectsHandle(t.handles, decoded) {
+		return "", envelopeBroken()
+	}
+	text := string(decoded)
+	if limit != graphhistory.MaxKeyValueBytes && !graphhistory.ValidText(text) {
+		return "", envelopeBroken()
+	}
+	return text, nil
+}
+
 // keyedVia holds what joined the two ends of an edge to the rules that the statement follows, and writes it as the host tells it: the rule must be one in force that the statement follows, and the edge must
 // be what the rule says of the links it makes. A kind that the host stores as a hash is never told by its value.
 func (t *translation) keyedVia(facts *edgeFacts, kind []byte, sense Sense) ([]byte, error) {
 	l, v := t.call.link, &facts.via
-	text := func(q quoted, limit int) (string, error) {
-		decoded, err := t.boundedText(q, limit)
-		if err != nil || len(decoded) == 0 || !graphhistory.ValidText(string(decoded)) || rejectsHandle(t.handles, decoded) {
-			return "", envelopeBroken()
-		}
-		return string(decoded), nil
-	}
-	viaKind, err := text(v.kind, graphhistory.MaxNameBytes)
+	viaKind, err := t.viaText(v.kind, graphhistory.MaxNameBytes)
 	if err != nil {
 		return nil, err
 	}
-	value, err := text(v.value, graphhistory.MaxKeyValueBytes)
+	value, err := t.viaText(v.value, graphhistory.MaxKeyValueBytes)
 	if err != nil {
 		return nil, err
 	}
-	ruleName, err := text(v.rule, graphhistory.MaxNameBytes)
+	ruleName, err := t.viaText(v.rule, graphhistory.MaxNameBytes)
 	if err != nil {
 		return nil, err
 	}
-	strength, err := text(v.strength, maxToken)
+	strength, err := t.viaText(v.strength, maxToken)
 	if err != nil {
 		return nil, err
 	}
 	rule := l.rules.byName[ruleName]
-	if rule == nil {
+	if rule == nil || (graphhistory.Key{Kind: viaKind, Value: value, Relationship: ""}).Validate() != nil {
 		return nil, envelopeBroken()
 	}
 	if ruleSense, _ := edgeSense(rule.Sense); rule.Kind != viaKind || string(rule.Strength) != strength || rule.Relationship != string(kind) || ruleSense != sense || (rule.Join == graphhistory.JoinPair) != v.with {
@@ -555,15 +561,15 @@ func (t *translation) keyedVia(facts *edgeFacts, kind []byte, sense Sense) ([]by
 	}
 	var with *graphhistory.LinkKey
 	if v.with {
-		withKind, withErr := text(v.withKind, graphhistory.MaxNameBytes)
+		withKind, withErr := t.viaText(v.withKind, graphhistory.MaxNameBytes)
 		if withErr != nil {
 			return nil, withErr
 		}
-		withValue, withErr := text(v.withValue, graphhistory.MaxKeyValueBytes)
+		withValue, withErr := t.viaText(v.withValue, graphhistory.MaxKeyValueBytes)
 		if withErr != nil {
 			return nil, withErr
 		}
-		if withKind != rule.With {
+		if withKind != rule.With || (graphhistory.Key{Kind: withKind, Value: withValue, Relationship: ""}).Validate() != nil {
 			return nil, envelopeBroken()
 		}
 		with = &graphhistory.LinkKey{Kind: withKind, Value: withValue}

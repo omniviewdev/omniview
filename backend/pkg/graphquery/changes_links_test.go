@@ -45,7 +45,7 @@ func (r *ingressRig) changesOfIngress(mode LinkMode) (Changes, error) {
 	r.t.Helper()
 	scope := invocation.NewScope(invocation.KindWindow)
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), OperationChanges, invocation.Target{
+	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(r.t.Context(), scope), OperationChanges, invocation.Target{
 		Provider: "kubernetes", Connection: "k1", ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	require.NoError(r.t, err)
@@ -191,7 +191,7 @@ func TestChangesLinksHiddenConnectionDoesNotChangePages(t *testing.T) {
 		}
 		return nil
 	}))
-	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationChanges, invocation.Target{})
+	ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationChanges, invocation.Target{})
 	require.NoError(t, err)
 	read := func(resources ...linktest.Resource) []Changes {
 		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, resources, 1)

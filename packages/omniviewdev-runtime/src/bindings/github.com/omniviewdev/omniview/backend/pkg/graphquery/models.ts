@@ -2196,11 +2196,8 @@ export class FindRequest {
     "key"?: FindKey | null;
 
     /**
-     * Identifier matches the resources that hold the value a person typed, in every kind that accepts it: an ARN, a DNS name, an address. The host parses the text with the normalizer of each
-     * kind it knows (the core kinds, and the kinds that the catalogs the caller may read declare), asks for the holders of each candidate in one read across the environments of the reach, and merges
-     * them, each once. It holds, and refers to, nothing: a text that no kind accepts finds nothing, and a person then finds by name. A window or the host that follows links finds across the connections
-     * that bear keys that it may read whole, and a resource of one that the caller may not read is absent, as one that does not exist is. The answer is one page, at most Limit matches (a find by identifier has no
-     * cursor), and it says when more were cut. It is not combined with a key.
+     * Identifier finds holders of a value in every non-sensitive kind that recognizes it. It takes a prefix, type or scope but no name, labels, key, count or cursor.
+     * A host or authenticated host window can also find holders across admitted connections, including current live holders. The answer is one page.
      */
     "identifier"?: string;
 
@@ -4652,10 +4649,9 @@ export class StatementRequest {
     "maxRows": number;
 
     /**
-     * Links says which of the links that keys make the relationships of the statement may be, besides the ones that resources declare: strong ones when it is empty, none for [LinksOff], and the weak
-     * ones as well for [LinksAll]. A link is a relationship of the graph of the envelope of the origin [OriginKeys], with its [Via]. Only a window or the host follows links, and the populations of the
-     * connections that it adds to reach the far ends of links are read only where the caller may read every resource of them, as a statement requires of every population it reads. The plan of the
-     * statement is asked for with the same mode, so that what a plan costs is what the run costs.
+     * Links opts into strong key links with [LinksStrong] and weak ones as well with [LinksAll]. Empty and [LinksOff] follow declared relationships alone.
+     * A named connection still selects its own environments. Omit it to cross connections. Only the host and its authenticated windows may follow links,
+     * and only over populations they may read whole. The plan and the run use the same mode and reach.
      */
     "links"?: LinkMode;
 

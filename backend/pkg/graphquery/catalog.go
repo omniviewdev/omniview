@@ -32,14 +32,14 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return CatalogResult{}, err
 	}
-	return CatalogResult{Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys), KeyKinds: c.keyKinds()}, nil
+	return CatalogResult{Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys), KeyKinds: c.keyKinds(ctx)}, nil
 }
 
 // keyKinds lists the kinds of key that the catalogs of the connections the call may read declare. Reach decides before anything is listed: a kind that no connection of the reach names is
 // not in the answer, whatever the host holds, and nothing is counted. Only a window or the host is told of keys, as only they follow links.
-func (c *call) keyKinds() []KeyKind {
+func (c *call) keyKinds(ctx context.Context) []KeyKind {
 	src := c.hub.links
-	if src == nil || !linksFor(c.principal.Kind()) || !c.hub.gate.Active() {
+	if src == nil || !c.hub.linkCaller(ctx, c.principal) || !c.hub.gate.Active() {
 		return nil
 	}
 	return src.Kinds(c.readableCatalogs())

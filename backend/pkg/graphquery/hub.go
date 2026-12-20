@@ -324,7 +324,7 @@ func optionsOf(opts []Option) options {
 
 func (h *Hub) begin(operation string, principal invocation.Principal, target Target, chosen options) *call {
 	// A grant or agent policy can authorize the original read, never a cross-connection key join.
-	if !linksFor(principal.Kind()) {
+	if !windowOrHost(principal.Kind()) {
 		chosen.person, chosen.stubs = false, false
 	}
 	var grants uint64
@@ -614,6 +614,9 @@ func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 	case c.operation == OperationChanges && c.principal.Kind() == invocation.KindAgent && len(targets) > 0:
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.boundedReach(ctx, c.principal, targets, &request)
+	case len(targets) == 0 && c.operation == OperationStatement && c.link != nil:
+		request, _ := invocation.FromContext(ctx)
+		reach, err = c.hub.policy.ExpandedWhere(ctx, &request, c.wholeReader(ctx))
 	case len(targets) == 0 && (c.operation == OperationStatement || windowUnion):
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)

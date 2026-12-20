@@ -658,16 +658,15 @@ Every detail page has a Relationships section in its Overview, from the hub: `ui
 
 ## G5b PRs 7 and 8: a path, an explanation, a diff and a statement follow links, and a find reads an identifier (additive)
 
-Nothing is removed. Every member is optional and absent when it is not asked for or has nothing to say, so an answer to a request that names none is as it was, and no plugin declares a key yet.
-
-- **Request.** `PathRequest.links`, `ExplainRequest.links`, `DiffRequest.links` and `StatementRequest.links` (`LinkMode`: `strong` when left out, `off`, `all`; anything else is `INVALID_REQUEST`), and `FindRequest.identifier`. The runtime's `GraphPathRequest`, `GraphExplainRequest`,
-  `GraphDiffRequest`, `GraphStatementRequest` and `GraphFindRequest` (and `GraphHistoryFindRequest` of `ctx.history`) gain the same optional members. **`Linked` has no link mode**: the seam's `LinkedQuery` cannot join the links of recorded resources (see `DECISIONS.md`).
-- **Answer.** `Explanation.keys` (`KeyReason`: `reason` as `KeyReasonKind` `matched`, `noKey`, `noMatch`, `noRule` or `cold`; `end` as `KeyEnd` `from` or `to`; `kind`, `rule`, `strength`, `value`), told only to a call that follows links. The runtime's `GraphExplanation.keys`, `GraphKeyReason`,
-  `GraphKeyReasonKind` and `GraphKeyEnd`. A path, an explanation and a diff that follow links carry edges of the origin `keys` with their `via`, and `coverage.left`; a statement's envelope carries the same edges.
-- **Who follows.** A window of the host and the host. A plugin, the page of a plugin, an agent and an automation are answered the plain read, and name the two resources of a path or an explanation in one connection, as before (`INVALID_REQUEST`, before the reach is computed). A window that follows links
-  may name the second resource of a path or an explanation in another connection that it may read and that bears keys; the populations it adds are read only where the host proves the caller may read every resource of them.
-- **Host.** `GraphQueryService.Path` and `.Explain` leave the one-connection rule of their two resources to the hub (each names a resource, and the boundary admits each by its own connection). `Hub.followsLinks` is the one decision of whether a call follows links; `call.keyedEdge`, `linkCall.viaOf`, `call.reachWhole`
-  and `translation.via` are the shared pieces. No bound method or event is added, so the method names and the audit rows are as they were.
+- `PathRequest.links`, `ExplainRequest.links` and `DiffRequest.links` default to `strong`; `off` follows declared edges only and `all` includes weak links. `StatementRequest.links` defaults to `off`. Other modes are `INVALID_REQUEST`.
+- Only the host and authenticated windows created by it can follow links. Browser and audit callers get the plain read. Path and explain can name two connections only when following links. Hidden and missing destinations look the same.
+  The view arm keeps path, explain, diff and identifier find local. `Linked` takes no mode.
+- Omit the statement target and opt in with `links: "strong"` or `"all"` to cross connections. A named statement stays on its connection. Only populations admitted whole enter the linked plan; `skipped` reports stalled connections.
+- `Explanation.keys` gives `matched`, `noKey`, `noMatch`, `noRule` or `cold` for linked reads. Incomplete coverage does not prove two resources unrelated. `origin: "keys"` edges carry `via`; a non-sensitive key value may be up to 2048 bytes.
+  `coverage.left` reports live-only types. A diff over partly admitted populations is partial and does not promise a complete watermark.
+- `FindRequest.identifier` searches non-sensitive kinds only. It can include type, scope and prefix, but not name, labels, key, count or cursor. The single page orders recorded matches before live matches.
+  Current live holders are eligible even with a type or `includeRemoved`. A past instant never returns a live holder.
+- Runtime request and answer fields are optional. No bound method or event is added. Implementations of the host's `links.Reader` must supply bounded, cancellable `Holders` pages for one connection.
 - **For a test.** The goldens `pathLinks.json`, `explainLinks.json`, `explainKeys.json` and `findIdentifier.json` are what a window gets; `graph-query-client.test.ts` reads them as the hand-written types, and `src/graph/model.test.ts` holds `Explanation` and `KeyReason` to the generated classes.
 
 ## G5b PR 7: the hub follows links (additive)

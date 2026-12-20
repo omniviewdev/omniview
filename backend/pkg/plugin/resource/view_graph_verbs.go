@@ -78,6 +78,7 @@ type graphAnswer struct {
 }
 
 // graphVerbOf is the row of the verb, and false for a verb that the arm does not serve.
+// Find, path, explain and diff must record far resources and coverage for readmission and watch the linked connections before they can follow links.
 func graphVerbOf(read string) (graphVerb, bool) {
 	switch read {
 	case "neighbourhood":
@@ -86,7 +87,10 @@ func graphVerbOf(read string) (graphVerb, bool) {
 		}}, true
 	case "find":
 		return graphVerb{operation: graphquery.OperationFind, decode: func(b viewdata.GraphBinding) (graphRead, error) {
-			return decodeGraphRead(b, func(r graphquery.FindRequest) (graphRead, error) { return findRead{request: r}, nil })
+			return decodeGraphRead(b, func(r graphquery.FindRequest) (graphRead, error) {
+				r.Links = graphquery.LinksOff
+				return findRead{request: r}, nil
+			})
 		}}, true
 	case "coverage":
 		return graphVerb{operation: graphquery.OperationCoverage, decode: func(b viewdata.GraphBinding) (graphRead, error) {
@@ -102,6 +106,7 @@ func graphVerbOf(read string) (graphVerb, bool) {
 				if err := cmp.Or(refuseIncarnation("request.from", r.From), refuseIncarnation("request.to", r.To)); err != nil {
 					return nil, err
 				}
+				r.Links = graphquery.LinksOff
 				return pathRead{request: r}, nil
 			})
 		}}, true
@@ -111,6 +116,7 @@ func graphVerbOf(read string) (graphVerb, bool) {
 				if err := cmp.Or(refuseIncarnation("request.from", r.From), refuseIncarnation("request.to", r.To)); err != nil {
 					return nil, err
 				}
+				r.Links = graphquery.LinksOff
 				return explainRead{request: r}, nil
 			})
 		}}, true
@@ -120,6 +126,7 @@ func graphVerbOf(read string) (graphVerb, bool) {
 				if err := refuseIncarnation("request.target", r.Target); err != nil {
 					return nil, err
 				}
+				r.Links = graphquery.LinksOff
 				return diffRead{request: r}, nil
 			})
 		}}, true

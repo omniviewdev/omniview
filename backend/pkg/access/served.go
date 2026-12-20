@@ -16,13 +16,15 @@ func (p *Policy) LinkWalk() *LinkWalk { return &LinkWalk{w: newWalk(p, 0)} }
 
 // Extend widens the admitted reach to the indexed connections, then the host. A connection without recording can contribute only its explicitly live populations.
 // Neither a refusal nor an unavailable connection spends a slot. The original reach and its first reader are unchanged.
-func (l *LinkWalk) Extend(ctx context.Context, request invocation.Request, base Reach, indexed []Key, recording func(string, string) bool, live func(Key) bool) (Reach, error) {
+// A non-nil keep checks every added reader before charging connection and population limits.
+func (l *LinkWalk) Extend(ctx context.Context, request invocation.Request, base Reach, indexed []Key, recording func(string, string) bool, live func(Key) bool, keep func(Location) bool) (Reach, error) {
 	w := &l.w
 	permit, err := w.policy.ruleOf(request.Principal())
 	if err != nil {
 		return Reach{}, err
 	}
 	*w = newWalk(w.policy, len(base.connections)+len(indexed)+1)
+	w.keep = keep
 	w.resume(base, live)
 	for _, key := range indexed {
 		if key == HostKey() || !permit.permits(key) || !request.PermitsConnection(ctx, key.Plugin, key.Connection) {
@@ -77,7 +79,8 @@ func (l *LinkWalk) read(ctx context.Context, c *Connection, recording func(strin
 	} else if err := w.read(ctx, c, ""); err != nil {
 		return err
 	}
-	if c.Reason == NeverRecorded && live(c.Key) {
+	if (c.Reason == NeverRecorded || c.Reason == NotPermitted) && live(c.Key) {
+		c.Reason = NeverRecorded
 		if w.capped || w.connected >= MaxConnections {
 			w.capped, c.Reason = true, Capped
 		} else {

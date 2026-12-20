@@ -60,7 +60,7 @@ func (w *hubWorld) callerWithout(operation string, scope *invocation.Scope, r *l
 		}
 		return nil
 	}))
-	ctx, err := boundary.Admit(scope.Context(context.Background()), operation, invocation.Target{Provider: r.Plugin, Connection: w.connectionOf(r)})
+	ctx, err := boundary.Admit(linkContext(w.t.Context(), scope), operation, invocation.Target{Provider: r.Plugin, Connection: w.connectionOf(r)})
 	require.NoError(w.t, err)
 	return scope.Principal(), ctx
 }
@@ -316,7 +316,7 @@ func TestAStatementFollowsLinksOverWholePopulations(t *testing.T) {
 		}
 		first := w.byID("gadget")
 		principal, ctx := w.callerFor(OperationStatement, invocation.NewScope(invocation.KindHost), first)
-		request.Target, request.Text = w.connectionTarget(first), text
+		request.Text = text
 		return w.hub.Statement(ctx, principal, request)
 	}
 	read := func(request StatementRequest, wholeOf func(connection string) bool) StatementResult {
@@ -326,7 +326,7 @@ func TestAStatementFollowsLinksOverWholePopulations(t *testing.T) {
 	}
 	everything := func(string) bool { return true }
 
-	linked := read(StatementRequest{}, everything)
+	linked := read(StatementRequest{Links: LinksStrong}, everything)
 	require.Nil(t, linked.Diagnostic)
 	envelope, err := ReadEnvelope(linked.Envelope)
 	require.NoError(t, err)
@@ -334,14 +334,20 @@ func TestAStatementFollowsLinksOverWholePopulations(t *testing.T) {
 	assert.Equal(t, OriginKeys, envelope.Graph.Edges[0].Origin)
 	assert.Equal(t, &Via{Kind: serialKind, Value: sharedKey, Rule: usesSerialRule().Name, Strength: string(sdklink.Strong), With: nil}, envelope.Graph.Edges[0].Via)
 
-	planned := read(StatementRequest{Explain: true}, everything)
+	planned := read(StatementRequest{Explain: true, Links: LinksStrong}, everything)
 	assert.Equal(t, linked.Cost, planned.Cost, "the plan of the mode costs what its run does")
 
 	off, err := ReadEnvelope(read(StatementRequest{Links: LinksOff}, everything).Envelope)
 	require.NoError(t, err)
 	assert.Empty(t, off.Graph.Edges, "a statement that follows no link finds none")
 
-	partial, err := ReadEnvelope(read(StatementRequest{}, func(connection string) bool { return connection != "c-"+globexEnv }).Envelope)
+	assert.Equal(t, read(StatementRequest{Links: LinksOff}, everything), read(StatementRequest{}, everything))
+	named := Target{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "c-" + acmeEnv}}
+	local, err := ReadEnvelope(read(StatementRequest{Target: named, Links: LinksStrong}, everything).Envelope)
+	require.NoError(t, err)
+	assert.Empty(t, local.Graph.Edges, "naming a connection selects its environment even when the statement follows links")
+
+	partial, err := ReadEnvelope(read(StatementRequest{Links: LinksStrong}, func(connection string) bool { return connection != "c-"+globexEnv }).Envelope)
 	require.NoError(t, err)
 	assert.Empty(t, partial.Graph.Edges, "a connection that the caller may not read whole is not read by a statement, which cannot leave a resource of it out")
 
@@ -399,13 +405,16 @@ func TestTheReadsThatFollowLinksKeepTheirShape(t *testing.T) {
 // Only the person's windows and the host follow links: the decided rule of every read that follows them.
 func TestOnlyAWindowAndTheHostFollowLinks(t *testing.T) {
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, false, false)}, 1)
-	for kind, want := range map[invocation.Kind]bool{
-		invocation.KindWindow: true, invocation.KindHost: true, invocation.KindPluginUI: false, invocation.KindPlugin: false, invocation.KindAgent: false, invocation.KindAutomation: false,
+	window := invocation.NewScope(invocation.KindWindow)
+	for _, scope := range []*invocation.Scope{
+		window, invocation.NewScope(invocation.KindHost), invocation.NewScope(invocation.KindPluginUI), invocation.ForPlugin("acme"),
+		invocation.ForAgent("session-1"), invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "acme", "c-"+acmeEnv)),
 	} {
-		assert.Equal(t, want, w.hub.followsLinks(kind, "", nil), kind)
-		assert.False(t, w.hub.followsLinks(kind, LinksOff, nil), kind)
+		principal, ctx := w.caller(scope, w.byID("gadget"))
+		assert.Equal(t, scope == window || principal.Kind() == invocation.KindHost, w.hub.FollowsLinks(ctx, principal, "", nil), principal.Kind())
+		assert.False(t, w.hub.FollowsLinks(ctx, principal, LinksOff, nil), principal.Kind())
+		assert.False(t, w.hub.FollowsLinks(ctx, principal, LinksStrong, []string{"owns"}), "no rule of a relationship that the read names is in force")
 	}
-	assert.False(t, w.hub.followsLinks(invocation.KindWindow, LinksStrong, []string{"owns"}), "no rule of a relationship that the read names is in force")
 }
 
 // A find by identifier reads the text as every kind that accepts it, across the connections that bear keys that the caller may read, and finds what holds it, each once.
@@ -451,6 +460,11 @@ func TestAFindByIdentifierReadsAcrossConnectionsAndNoFurtherThanTheCallerMay(t *
 	require.NoError(t, err)
 	assert.Equal(t, answerText(t, plain), answerText(t, agent))
 
+	for _, filters := range []FindRequest{{Identifier: groupID, Name: "other"}, {Identifier: groupID, Labels: map[string]string{"tier": "test"}}} {
+		_, err = find(w, window, filters)
+		require.EqualError(t, err, Invalid("An identifier cannot be combined with a name or labels.").Error())
+		assert.Equal(t, "INVALID_REQUEST", codeOf(err))
+	}
 	_, err = find(w, window, FindRequest{Identifier: groupID, Key: &FindKey{Kind: groupKind, Value: groupID}})
 	assert.Equal(t, "INVALID_REQUEST", codeOf(err))
 	_, err = find(w, window, FindRequest{Identifier: groupID, Cursor: "again"})

@@ -49,7 +49,7 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	if err != nil {
 		return Changes{}, err
 	}
-	if c.beginLinks(request.Links, request.Relationships); c.link != nil {
+	if c.beginLinks(ctx, request.Links, request.Relationships); c.link != nil {
 		if err = c.reachLinked(ctx); err != nil {
 			return Changes{}, err
 		}
@@ -63,6 +63,24 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	query := graphhistory.DiffQuery{
 		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(),
 		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Allow: c.reach.Allow(),
+	}
+	scope := c.changeScope(nil)
+	walk := graphhistory.ChangesQuery{
+		Root: query.Root, Up: query.Up, Down: query.Down, Relationships: query.Relationships, Links: query.Links, Weak: query.Weak,
+		From: query.From, To: query.To, Limit: 0, Cursor: "", Allow: query.Allow,
+	}
+	// DiffQuery can exclude populations before its fan-out and row limits, but not individual
+	// members. Walk the two snapshots independently first and ask only for admitted populations.
+	if query.Links && !c.wholeReach(ctx) {
+		scope.depth = map[graphhistory.Ref]int{query.Root: 0}
+		var bounds graphhistory.ChangesResult
+		if err = scope.prepare(ctx, &walk, &bounds, true); err != nil {
+			return Changes{}, err
+		}
+		query.Allow = scope.runPopulations()
+		if !emptyWindow(query.From, walk.To) {
+			query.To = walk.To
+		}
 	}
 	out, err := h.reader.Diff(ctx, query)
 	if err != nil {
@@ -78,19 +96,18 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	}
 	end := cmp.Or(query.To, graphhistory.Instant(settledOf(out.Settled)))
 	withRuns := request.Runs && !emptyWindow(query.From, end)
-	scope := c.changeScope(nil)
 	changes := graphhistory.ChangesResult{
 		Nodes: out.Nodes, Links: out.Links, Keys: nil, Next: "", Coverage: out.Coverage, Truncation: out.Truncation, LinkCuts: out.LinkCuts, Settled: out.Settled,
 	}
-	walk := graphhistory.ChangesQuery{
-		Root: query.Root, Up: query.Up, Down: query.Down, Relationships: query.Relationships, Links: query.Links, Weak: query.Weak,
-		From: query.From, To: end, Limit: 0, Cursor: "", Allow: query.Allow,
-	}
+	walk.To = end
 	if err = scope.prepare(ctx, &walk, &changes, withRuns); err != nil {
 		return Changes{}, err
 	}
 	if err = scope.admit(ctx, &changes); err != nil {
 		return Changes{}, err
+	}
+	if scope.depth != nil {
+		scope.visibleDiff(&changes)
 	}
 	var answer Changes
 	if answer.Nodes, err = c.nodeChangesOf(ctx, changes.Nodes); err != nil {
@@ -126,6 +143,36 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 		}
 	}
 	return answer, nil
+}
+
+// An unpageable difference may already have lost rows to refused members of a retained
+// population. Do not promise completeness, report a hidden cut or use a refused shortcut.
+func (s *changeScope) visibleDiff(changes *graphhistory.ChangesResult) {
+	changes.Coverage.Partial = true
+	changes.Settled = ""
+	changes.Truncation.Causes = slices.DeleteFunc(changes.Truncation.Causes, func(cause graphhistory.Cause) bool {
+		return cause == graphhistory.CauseRows || cause == graphhistory.CauseDepth
+	})
+	changes.Truncation.Truncated = len(changes.Truncation.Causes) != 0
+	for i := range changes.Nodes {
+		change := &changes.Nodes[i]
+		change.Depth = s.depth[change.Ref]
+	}
+	for i := range changes.Links {
+		change := &changes.Links[i]
+		change.Depth = nearerDepth(s.depth[change.Link.Source], s.depth[change.Link.Target])
+	}
+}
+
+// Distances are signed; a tie goes to the downward walk.
+func nearerDepth(a, b int) int {
+	if max(a, -a) < max(b, -b) {
+		return a
+	}
+	if max(a, -a) == max(b, -b) {
+		return max(a, b)
+	}
+	return b
 }
 
 // validateDiff checks what a diff asks before the host is asked about it: a resource, how far around it, and two instants of which the earlier is named.

@@ -455,7 +455,7 @@ func (r *watchRig) automation(id, plugin, connection string) (invocation.Princip
 func (r *watchRig) admitted(scope *invocation.Scope) (invocation.Principal, context.Context) {
 	r.t.Helper()
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), OperationWatch, invocation.Target{
+	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(r.t.Context(), scope), OperationWatch, invocation.Target{
 		Provider: rigPlugin, Connection: rigConnection, ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	require.NoError(r.t, err)
@@ -724,7 +724,7 @@ func (r *registry) entriesInvariantLocked() error {
 	}
 	following := 0
 	for _, e := range r.entries {
-		if root := e.changes.Root; linksFor(e.principal.Kind()) && (root == nil || root.Links) {
+		if e.linking {
 			following++
 			if !slices.Contains(r.linking, e) {
 				return errors.New("an entry that follows links is not on the list of them")

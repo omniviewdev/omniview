@@ -191,38 +191,15 @@ func withholdFanOut(truncation *graphhistory.Truncation) {
 	truncation.Truncated = len(truncation.Causes) > 0
 }
 
-// reachWhole narrows the reach of a read that follows links and cannot leave a resource out of what it reads, as a path, an explanation and a statement cannot: a population of a connection that
-// the call added for the far ends of links stays in it only when the host proves that the caller may read every resource of it, as a statement requires of every population it reads. A read that looked
-// inside a population and left a resource out would tell what the caller may not read by the answer it gives.
-func (c *call) reachWhole(ctx context.Context) {
-	type population struct {
-		key        access.Key
-		typ, scope string
+// wholeReader checks the population through the connection actually offering it, before the access walk spends a slot on it.
+func (c *call) wholeReader(ctx context.Context) func(access.Location) bool {
+	return func(location access.Location) bool {
+		return c.hub.wholePopulation != nil && c.hub.wholePopulation(ctx, c.operation, location)
 	}
-	refused := make(map[population]struct{})
-	locate := c.reach.Locator()
-	for _, pop := range c.reach.Allow() {
-		location, found := locate(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""})
-		if !found {
-			continue
-		}
-		key := access.Key{Plugin: location.PluginID, Connection: location.Route.Connection}
-		if c.link.linkedOnly(key) && (c.hub.wholePopulation == nil || !c.hub.wholePopulation(ctx, c.operation, location)) {
-			refused[population{key: key, typ: pop.Type, scope: pop.Scope}] = struct{}{}
-		}
-	}
-	if len(refused) == 0 {
-		return
-	}
-	c.reach = c.reach.Narrow(func(key access.Key, typ, scope string) bool {
-		_, no := refused[population{key: key, typ: typ, scope: scope}]
-		return !no
-	})
-	c.isLaid = false
 }
 
-// linksFor gates the join itself, not the underlying neighbourhood read.
-func linksFor(kind invocation.Kind) bool {
+// windowOrHost identifies the kinds that need the window/host boundary, not which individual windows may follow links.
+func windowOrHost(kind invocation.Kind) bool {
 	switch kind {
 	case invocation.KindWindow, invocation.KindHost:
 		return true
@@ -232,36 +209,39 @@ func linksFor(kind invocation.Kind) bool {
 	return false
 }
 
-// followsLinks says whether a call of a kind of caller, in a mode and over the relationships it names, follows links: what beginLinks decides, before the reach of the call is computed. A read that is
-// told of two resources needs it to know whether they may be of two connections.
-func (h *Hub) followsLinks(kind invocation.Kind, mode LinkMode, relationships []string) bool {
-	src := h.links
-	if src == nil || mode == LinksOff || !linksFor(kind) || !h.gate.Active() {
-		return false
+// linkCaller is checked at the call boundary and again when reading. A browser or audit session can also have KindWindow.
+func (h *Hub) linkCaller(ctx context.Context, principal invocation.Principal) bool {
+	return principal.Kind() == invocation.KindHost || h.ownWindow(ctx, principal)
+}
+
+func (h *Hub) eligibleRules(ctx context.Context, principal invocation.Principal, mode LinkMode) []graphhistory.KeyLinkRule {
+	if h.links == nil || mode == LinksOff || !mode.Valid() || !h.linkCaller(ctx, principal) || !h.gate.Active() {
+		return nil
 	}
-	if mode == "" {
-		mode = LinksStrong
-	}
-	rules := src.Rules()
+	return h.links.Rules()
+}
+
+// FollowsLinks reports whether the caller can cross a key link in this mode over the requested relationships.
+// The service checks this before admitting a second connection. The hub checks again at execution.
+func (h *Hub) FollowsLinks(ctx context.Context, principal invocation.Principal, mode LinkMode, relationships []string) bool {
+	rules := h.eligibleRules(ctx, principal, mode)
 	return slices.ContainsFunc(rules, func(rule graphhistory.KeyLinkRule) bool { return followed(&rule, mode, relationships) })
 }
 
-// beginLinks decides whether the call follows links, and keeps what it needs for them when it does: a hub with no source follows none, a request that says off follows none, and with no rule
-// in force there is no link to make, which leaves the read as it always was.
-func (c *call) beginLinks(mode LinkMode, relationships []string) {
-	src := c.hub.links
-	if src == nil || mode == LinksOff || !linksFor(c.principal.Kind()) || !c.hub.gate.Active() {
+func (c *call) beginLinks(ctx context.Context, mode LinkMode, relationships []string) {
+	active := c.hub.eligibleRules(ctx, c.principal, mode)
+	if len(active) == 0 {
 		return
 	}
 	if mode == "" {
 		mode = LinksStrong
 	}
-	rules := newLinkRules(src.Rules(), mode, relationships)
+	rules := newLinkRules(active, mode, relationships)
 	if len(rules.byName) == 0 {
 		return
 	}
 	c.link = &linkCall{
-		rules: rules, src: src, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false,
+		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false,
 		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
 	}
 }
@@ -287,7 +267,11 @@ func (c *call) reachLinked(ctx context.Context) error {
 	}
 	l.only[access.HostKey()] = struct{}{}
 	request, _ := invocation.FromContext(ctx)
-	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive)
+	var keep func(access.Location) bool
+	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind {
+		keep = c.wholeReader(ctx)
+	}
+	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive, keep)
 	if err != nil {
 		return c.words(ctx, err)
 	}
@@ -299,6 +283,26 @@ func (c *call) reachLinked(ctx context.Context) error {
 	l.widened = len(reach.Allow()) > len(c.reach.Allow())
 	c.reach, c.isLaid = reach, false
 	return nil
+}
+
+type endpointKeys [2][]links.Key
+
+// endpoint reads only the admitted endpoints of an explanation. A cold index cannot prove absence.
+func (l *linkCall) endpoint(target *Target) ([]links.Key, KeyReasonKind) {
+	address := &target.Reference.Address
+	connection := access.Key{Plugin: target.PluginID, Connection: target.Route.Connection}
+	if !slices.ContainsFunc(l.indexed[connection], func(state links.TypeState) bool { return state.Type == address.Type }) {
+		return nil, KeyReasonNoKey
+	}
+	if !l.current(connection, address.Type) {
+		return nil, KeyReasonCold
+	}
+	resource := links.Resource{Plugin: target.PluginID, Connection: target.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID}
+	keys, _ := l.src.Keys(resource, nil)
+	if len(keys) == 0 {
+		return nil, KeyReasonNoKey
+	}
+	return keys, ""
 }
 
 // hasLive asks the host once, after connection admission. Absence from recorded reach alone never admits a type.

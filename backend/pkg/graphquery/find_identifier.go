@@ -4,11 +4,9 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
-	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 )
 
@@ -39,115 +37,173 @@ func (c *call) identifierTable() *link.Table {
 	return merged
 }
 
-// findIdentifier answers a find that names an identifier: the text is read as every kind that accepts it, the history is asked for the holders of each candidate in one read across the environments
-// of the reach, and the answers are merged into one, each resource once, in the order the history lists them. A window or the host that follows links reads the connections that bear keys that it
-// may read whole, as well as the one the request names: a resource of one that the caller may not read is not found, as one that does not exist is not. A read of now also takes the holders that are
-// live only from the host's key index, after the recorded ones. The answer is one page: when more match than the page holds it is cut at the limit and says so.
-func (c *call) findIdentifier(ctx context.Context, request FindRequest, unit graphhistory.Unit) (Matches, error) {
-	if c.beginLinks(LinksStrong, nil); c.link != nil {
-		if err := c.reachLinked(ctx); err != nil {
-			return Matches{}, err
-		}
-		c.reachWhole(ctx)
+// findLiveIdentifier is the same single-connection fallback as liveFind. It requires a
+// current keys-only listing and never goes to history, even if another connection records.
+func (c *call) findLiveIdentifier(ctx context.Context, request *FindRequest, unit graphhistory.Unit) (Matches, error) {
+	c.beginLinks(ctx, request.Links, nil)
+	if c.link == nil {
+		return Matches{}, notRecorded(request.Target.Route.Connection)
 	}
-	if request.Type != "" && len(c.environmentsOf(unit)) == 0 {
-		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
+	connection := c.reach.Connections()[0]
+	for _, state := range c.link.src.States(nil) {
+		if state.Plugin == connection.Plugin && state.Connection == connection.Connection {
+			c.link.indexed[connection.Key] = append(c.link.indexed[connection.Key], state)
+		}
+	}
+	if !c.link.liveUnit(connection, unit) {
+		return Matches{}, notRecorded(request.Target.Route.Connection)
 	}
 	limit := cmp.Or(request.Limit, graphhistory.DefaultFindResults)
-	found, keys, said, cut, err := c.identifierMatches(ctx, &request, unit, limit)
+	live, scan, err := c.liveHolders(ctx, request, unit, c.identifierKeys(request.Identifier), limit+1)
+	if err != nil {
+		return Matches{}, c.words(ctx, err)
+	}
+	var cut Truncation
+	if len(live) > limit {
+		live, cut = live[:limit], Truncation{Truncated: true, Causes: []Cause{CauseRows}}
+	}
+	if scan {
+		cut.Truncated, cut.Causes = true, append(cut.Causes, CauseScan)
+	}
+	page, err := c.livePage(nil, cut)
 	if err != nil {
 		return Matches{}, err
 	}
+	c.linkCoverage(&page.Coverage, true, false)
+	return Matches{Page: page, Matches: live, Counts: nil, Live: true}, nil
+}
+
+// Test sensitivity before any read, including a read for metadata or a truncation mark.
+func (c *call) identifierKeys(identifier string) []graphhistory.Key {
+	table := c.identifierTable()
+	var keys []graphhistory.Key
+	for _, candidate := range table.ParseIdentifier(identifier) {
+		kind, _ := table.Lookup(candidate.Kind)
+		if kind.Sensitive || c.hub.keys != nil && c.hub.keys.Sensitive(kind.Name) || c.hub.links != nil && c.hub.links.Sensitive(kind.Name) {
+			continue
+		}
+		keys = append(keys, graphhistory.Key{Kind: kind.Name, Value: candidate.Value, Relationship: ""})
+	}
+	return keys
+}
+
+// findIdentifier returns one page, in history order followed by live index order.
+func (c *call) findIdentifier(ctx context.Context, request FindRequest, unit graphhistory.Unit) (Matches, error) {
+	if c.beginLinks(ctx, request.Links, nil); c.link != nil {
+		if err := c.reachLinked(ctx); err != nil {
+			return Matches{}, err
+		}
+	}
+	now := c.link != nil && request.At == ""
+	recorded := request.Type == "" || len(c.environmentsOf(unit)) != 0
+	if !recorded && !(now && slices.ContainsFunc(c.reach.Connections(), func(connection access.Connection) bool {
+		return c.link.liveUnit(connection, unit)
+	})) {
+		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
+	}
+	keys := c.identifierKeys(request.Identifier)
+	limit := cmp.Or(request.Limit, graphhistory.DefaultFindResults)
+	var found []graphhistory.Match
 	var live []Match
-	if request.At == "" && c.link != nil && !request.IncludeRemoved {
-		live = c.liveHolders(ctx, &request, unit, keys)
+	var said trust
+	var err error
+	if recorded {
+		found, err = c.identifierMatches(ctx, &request, unit, keys, limit+1, &said)
+		if err != nil {
+			return Matches{}, err
+		}
 	}
+	if now && len(found) <= limit {
+		var scan bool
+		live, scan, err = c.liveHolders(ctx, &request, unit, keys, limit+1-len(found))
+		if err != nil {
+			return Matches{}, c.words(ctx, err)
+		}
+		if scan {
+			said.truncation = joinTruncation(said.truncation, graphhistory.Cut(graphhistory.CauseScan))
+		}
+	}
+	return c.identifierAnswer(ctx, found, live, limit, &said, now)
+}
+
+func (c *call) identifierAnswer(ctx context.Context, found []graphhistory.Match, live []Match, limit int, said *trust, now bool) (Matches, error) {
 	if len(found)+len(live) > limit {
-		cut = true
-		found = found[:min(len(found), limit)]
-		live = live[:min(len(live), limit-len(found))]
-	}
-	if cut {
 		said.truncation = joinTruncation(said.truncation, graphhistory.Cut(graphhistory.CauseRows))
+		found = found[:min(len(found), limit)]
+		live = live[:limit-len(found)]
 	}
-	matches, err := c.matchesOf(ctx, found, "", &said)
+	if ctx.Err() != nil {
+		return Matches{}, c.words(ctx, ctx.Err())
+	}
+	matches, err := c.matchesOf(ctx, found, "", said)
 	if err != nil {
 		return Matches{}, err
 	}
 	matches.Matches = append(matches.Matches, live...)
 	if c.link != nil {
-		c.linkCoverage(&matches.Coverage, request.At == "", true)
+		c.linkCoverage(&matches.Coverage, now, true)
 	}
 	return matches, nil
 }
 
-// identifierMatches asks the history for the holders of each key that the text is read as, in one read for each, and merges what it returns: the keys it asked for as the history holds them, the
-// matches in the order of the history with a resource that holds more than one of them once, what the reads said of how far to trust them, and whether more matched than a page holds.
-func (c *call) identifierMatches(ctx context.Context, request *FindRequest, unit graphhistory.Unit, limit int) ([]graphhistory.Match, []graphhistory.Key, trust, bool, error) {
-	table := c.identifierTable()
+// identifierMatches merges ordered runs. A cursor is not evidence of another visible
+// row: continue past refused members until one admitted successor or the scan bound.
+func (c *call) identifierMatches(ctx context.Context, request *FindRequest, unit graphhistory.Unit, keys []graphhistory.Key, limit int, said *trust) ([]graphhistory.Match, error) {
 	var found []graphhistory.Match
-	var keys []graphhistory.Key
-	var said trust
-	cut := false
-	for _, candidate := range table.ParseIdentifier(request.Identifier) {
-		kind, _ := table.Lookup(candidate.Kind)
-		key, err := c.storedKey(ctx, kind, candidate.Value, "")
-		if err != nil {
-			return nil, nil, said, false, err
-		}
+	for _, key := range keys {
 		asked := graphhistory.FindQuery{
 			Environment: "", Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: "", Labels: nil, Key: key, At: graphhistory.Instant(request.At),
-			Attributes: request.Attributes, Limit: limit, Cursor: "", Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
+			Attributes: request.Attributes, Limit: min(max(limit, graphhistory.DefaultFindResults), MaxFindResults), Cursor: "", Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
 		}
-		out, err := c.hub.reader.Find(ctx, asked)
+		var err error
+		found, err = c.identifierRun(ctx, &asked, found, limit, said)
 		if err != nil {
-			return nil, nil, said, false, c.words(ctx, err)
+			return nil, err
 		}
-		if err = checkBounds(len(out.Matches), limit, out.Coverage, c.reach.Allow()); err != nil {
-			return nil, nil, said, false, err
+		if len(keys) > 1 {
+			slices.SortStableFunc(found, func(a, b graphhistory.Match) int { return compareRefs(a.Ref, b.Ref) })
+			found = slices.CompactFunc(found, func(a, b graphhistory.Match) bool { return a.Ref == b.Ref })
+			found = found[:min(limit, len(found))]
 		}
-		if err = checkFound(out.Matches, &asked); err != nil {
-			return nil, nil, said, false, err
-		}
-		found = append(found, out.Matches...)
-		keys = append(keys, key)
-		said.add(out.Coverage, out.Truncation, out.Settled)
-		cut = cut || out.Next != ""
 	}
-	// Each candidate lists in the order of the history: the union is ordered by environment, type, scope and name, and a resource that holds more than one candidate is one match.
-	slices.SortStableFunc(found, func(a, b graphhistory.Match) int { return compareRefs(a.Ref, b.Ref) })
-	return slices.CompactFunc(found, func(a, b graphhistory.Match) bool { return a.Ref == b.Ref }), keys, said, cut, nil
+	return found, nil
 }
 
-// liveHolders lists the resources that hold one of the keys and that are live only: the host's key index holds the keys of every open connection, recorded or not, and the history holds what it records.
-// A resource of a type that the history records is the history's, and is never listed twice; one that the caller may not read is not listed. They come in the order of the live index, by connection,
-// type, scope and name, after the recorded ones.
-func (c *call) liveHolders(ctx context.Context, request *FindRequest, unit graphhistory.Unit, keys []graphhistory.Key) []Match {
-	l := c.link
-	var hits []links.Hit
-	var held []links.Resource
-	for _, key := range keys {
-		hits = l.src.Lookup(links.DigestOf(key.Kind, key.Value), hits[:0])
-		for _, hit := range hits {
-			far := hit.Resource
-			if hit.Relationship != "" || (unit.Type != "" && far.Type != unit.Type) || (unit.Scope != "" && far.Scope != unit.Scope) || !strings.HasPrefix(far.Name, request.Prefix) {
+func (c *call) identifierRun(ctx context.Context, asked *graphhistory.FindQuery, found []graphhistory.Match, limit int, said *trust) ([]graphhistory.Match, error) {
+	stop := len(found) + limit
+	for page := range maxFeedReads {
+		if ctx.Err() != nil {
+			return nil, c.words(ctx, ctx.Err())
+		}
+		out, err := c.findPage(ctx, asked)
+		if err != nil {
+			return nil, err
+		}
+		if page == 0 {
+			// Only admitted successors prove a row limit. Keep independent scan limits.
+			cut := out.Truncation
+			cut.Causes = slices.DeleteFunc(cut.Causes, func(cause graphhistory.Cause) bool { return cause == graphhistory.CauseRows })
+			cut.Truncated = len(cut.Causes) > 0
+			said.add(out.Coverage, cut, out.Settled)
+		}
+		for _, match := range out.Matches {
+			ok, admission := c.admitEnd(ctx, match.Ref, true)
+			if admission != nil {
+				return nil, admission
+			}
+			if !ok {
 				continue
 			}
-			held = append(held, far)
+			found = append(found, match)
+			if len(found) == stop {
+				return found, nil
+			}
 		}
+		if out.Next == "" {
+			return found, nil
+		}
+		asked.Cursor = out.Next
 	}
-	slices.SortFunc(held, compareResources)
-	held = slices.Compact(held)
-	var walk NeighbourhoodRequest
-	join := newJoiner(c, &walk, true)
-	var matches []Match
-	for _, far := range held {
-		if !l.current(access.Key{Plugin: far.Plugin, Connection: far.Connection}, far.Type) {
-			continue
-		}
-		if named, _ := join.reads(ctx, far); named.Reference != nil {
-			matches = append(matches, Match{Resource: named, State: NodeLive, Removed: false, RemovedAt: "", RemovedGap: "", Attributes: nil})
-		}
-	}
-	return matches
+	said.truncation = joinTruncation(said.truncation, graphhistory.Cut(graphhistory.CauseScan))
+	return found, nil
 }

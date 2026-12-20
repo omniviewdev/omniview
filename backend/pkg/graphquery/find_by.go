@@ -64,6 +64,9 @@ func (c *call) storedKey(ctx context.Context, kind link.Kind, value, relationshi
 
 // validateFindBy checks the filters of a find before admission. The kind and its value are resolved against the caller's catalogs by findKey.
 func validateFindBy(request *FindRequest) error {
+	if request.Identifier != "" && (request.Name != "" || len(request.Labels) != 0) {
+		return Invalid("An identifier cannot be combined with a name or labels.")
+	}
 	if len(request.Labels) > MaxFindLabels {
 		return Invalid(fmt.Sprintf("A find names at most %d labels.", MaxFindLabels))
 	}
@@ -134,17 +137,8 @@ func (c *call) findBy(ctx context.Context, request FindRequest, unit graphhistor
 		Environment: "", Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: request.Name, Labels: request.Labels, Key: key, At: graphhistory.Instant(request.At),
 		Attributes: request.Attributes, Limit: cmp.Or(request.Limit, graphhistory.DefaultFindResults), Cursor: cursor, Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
 	}
-	out, err := c.hub.reader.Find(ctx, asked)
+	out, err := c.findPage(ctx, &asked)
 	if err != nil {
-		return Matches{}, c.words(ctx, err)
-	}
-	if err = checkBounds(len(out.Matches), asked.Limit, out.Coverage, c.reach.Allow()); err != nil {
-		return Matches{}, err
-	}
-	if out.Next != "" && out.Next == cursor {
-		return Matches{}, answeredWrongly("Graph history returned the cursor it was asked from.")
-	}
-	if err = checkFound(out.Matches, &asked); err != nil {
 		return Matches{}, err
 	}
 	next, err := c.sealed(out.Next)
@@ -152,4 +146,18 @@ func (c *call) findBy(ctx context.Context, request FindRequest, unit graphhistor
 		return Matches{}, err
 	}
 	return c.matchesOf(ctx, out.Matches, next, &trust{coverage: out.Coverage, truncation: out.Truncation, settled: out.Settled, reads: 1})
+}
+
+func (c *call) findPage(ctx context.Context, asked *graphhistory.FindQuery) (graphhistory.FindResult, error) {
+	out, err := c.hub.reader.Find(ctx, *asked)
+	if err != nil {
+		return out, c.words(ctx, err)
+	}
+	if err = checkBounds(len(out.Matches), asked.Limit, out.Coverage, asked.Allow); err != nil {
+		return out, err
+	}
+	if out.Next != "" && out.Next == asked.Cursor {
+		return out, answeredWrongly("Graph history returned the cursor it was asked from.")
+	}
+	return out, checkFound(out.Matches, asked)
 }

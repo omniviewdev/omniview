@@ -46,7 +46,7 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if c.anchored != nil && request.Counts {
 		return Neighbourhood{}, Invalid("A neighbourhood that the page of a plugin reads holds no counts.")
 	}
-	c.beginLinks(request.Links, request.Relationships)
+	c.beginLinks(ctx, request.Links, request.Relationships)
 	if c.link != nil {
 		if err = c.reachLinked(ctx); err != nil {
 			return Neighbourhood{}, err

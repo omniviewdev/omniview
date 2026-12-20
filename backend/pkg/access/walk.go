@@ -42,7 +42,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 	anchor, targets := permit.anchorIn(targets)
 	var reach Reach
 	if len(targets) == 0 {
-		reach, err = p.expanded(ctx, permit, nil)
+		reach, err = p.expanded(ctx, permit, nil, nil)
 	} else {
 		w := newWalk(p, len(targets))
 		for _, target := range targets {
@@ -61,11 +61,16 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 // ExpandedWatch computes the reach of an admitted watch of every connection, repeating the boundary's admission
 // for each connection before asking the host what it observes.
 func (p *Policy) ExpandedWatch(ctx context.Context, request *invocation.Request) (Reach, error) {
+	return p.ExpandedWhere(ctx, request, nil)
+}
+
+// ExpandedWhere checks every reader of each population before charging either bound. A nil filter admits all observed populations.
+func (p *Policy) ExpandedWhere(ctx context.Context, request *invocation.Request, keep func(Location) bool) (Reach, error) {
 	permit, err := p.ruleOf(request.Principal())
 	if err != nil {
 		return Reach{}, err
 	}
-	return p.expanded(ctx, permit, request)
+	return p.expanded(ctx, permit, request, keep)
 }
 
 // ruleOf is the rule of a caller's kind, with what the host records of itself narrowed to the callers that read it: the host's own loops, and a window that the realm saw the host
@@ -88,7 +93,7 @@ func (p *Policy) readsHost(caller invocation.Principal) bool {
 
 // expanded leaves connections the rule refuses out entirely. An admitted watch also lists what its boundary skipped. A caller whose kind reads what the host records of itself
 // reads that last, when the host has a source of it: the boundary admits connections of plugins, and the host's own source is no connection, so the rule of the kind alone decides it.
-func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.Request) (Reach, error) {
+func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.Request, keep func(Location) bool) (Reach, error) {
 	keys := p.sources.Connected()
 	own := permit.host && p.host != nil
 	expected := len(keys)
@@ -96,6 +101,7 @@ func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.
 		expected++
 	}
 	w := newWalk(p, expected)
+	w.keep = keep
 	for _, key := range keys {
 		if !permit.permits(key) {
 			continue
@@ -118,6 +124,7 @@ func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.
 // walk is a call that is being answered.
 type walk struct {
 	policy  *Policy
+	keep    func(Location) bool
 	retryAt time.Time
 	// expected counts only permitted connections, the host's own source not among them. Others must not shorten an observation's deadline.
 	expected    int
@@ -138,7 +145,7 @@ type walk struct {
 
 func newWalk(policy *Policy, expected int) walk {
 	w := walk{
-		policy: policy, retryAt: time.Time{}, expected: 0, connections: make([]Connection, 0, expected), readers: nil, connected: 0, allow: nil,
+		policy: policy, keep: nil, retryAt: time.Time{}, expected: 0, connections: make([]Connection, 0, expected), readers: nil, connected: 0, allow: nil,
 		environments: nil, capped: false, stalled: nil,
 	}
 	if expected > 1 {
@@ -201,7 +208,9 @@ func (w *walk) read(ctx context.Context, c *Connection, only string) error {
 		return nil
 	}
 	// The host's own source is no connection: a call that passed the bound on connections still reads it, if its populations fit the bound of the union.
-	if w.capped && !own {
+	// A filtered walk must distinguish a refused reader from an admitted one
+	// that missed the cut, even after the last slot has been spent.
+	if w.capped && !own && w.keep == nil {
 		c.Reason = Capped
 		return nil
 	}
@@ -211,7 +220,14 @@ func (w *walk) read(ctx context.Context, c *Connection, only string) error {
 	}
 	types, reason := chosen(observation, only)
 	c.Reason, c.Unobserved = reason, observation.Unobserved
-	if reason == Reads && !w.admit(c.Key, observation.Provider, types) {
+	if reason == Reads && w.keep != nil {
+		types = admittedTypes(c.Key, observation.Provider, types, w.keep)
+		if len(types) == 0 {
+			c.Reason = NotPermitted
+			return ctx.Err()
+		}
+	}
+	if reason == Reads && (!own && w.capped || !w.admit(c.Key, observation.Provider, types)) {
 		w.capped = true
 		c.Reason = Capped
 	}

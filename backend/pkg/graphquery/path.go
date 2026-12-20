@@ -72,7 +72,7 @@ type pathEnd struct {
 // caller before it is returned, and the answer is held to what was asked: a chain that does not begin at the first resource and end at the second, that is longer than the hops, that crosses a
 // relationship against its sense when it was asked to go down, that crosses one that was not asked for, or that holds a link that no rule in force makes, fails the whole call.
 func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request PathRequest, opts ...Option) (Path, error) {
-	if err := h.validatePath(principal, &request); err != nil {
+	if err := h.validatePath(ctx, principal, &request); err != nil {
 		return Path{}, err
 	}
 	c, ends, err := h.openEnds(ctx, OperationPath, principal, &request.From, &request.To, request.Links, request.Relationships, opts)
@@ -95,7 +95,7 @@ func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request 
 		From: ends[0].ref, To: ends[1].ref, Direction: graphhistory.PathDirection(request.Direction), At: graphhistory.Instant(request.At), MaxHops: request.Hops,
 		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Allow: c.reach.Allow(),
 	}
-	out, err := h.reader.Path(ctx, query)
+	out, err := c.readPath(ctx, query)
 	if err != nil {
 		return Path{}, c.words(ctx, err)
 	}
@@ -114,11 +114,14 @@ func (h *Hub) openEnds(
 		return c, [2]pathEnd{}, err
 	}
 	var ends [2]pathEnd
-	if c.beginLinks(mode, relationships); c.link != nil {
+	if c.beginLinks(ctx, mode, relationships); c.link != nil {
 		if err = c.reachLinked(ctx); err != nil {
 			return nil, ends, err
 		}
-		c.reachWhole(ctx)
+	} else if c.anchored == nil {
+		if err = ValidateEnds(*from, *to); err != nil {
+			return nil, ends, err
+		}
 	}
 	for i, end := range [...]*Target{from, to} {
 		ends[i].ref, ends[i].why, err = c.resolveRef(c.reach, end)
@@ -127,6 +130,64 @@ func (h *Hub) openEnds(
 		}
 	}
 	return c, ends, nil
+}
+
+// pathCuts never reports unverified holder limits. Both limits can occur together,
+// so confirm a declared-edge limit independently at the same instant.
+func (c *call) pathCuts(ctx context.Context, asked *graphhistory.PathQuery, out *graphhistory.PathResult) error {
+	if err := c.checkLinkCuts(out.LinkCuts); err != nil {
+		return err
+	}
+	if len(out.LinkCuts) == 0 || !slices.Contains(out.Truncation.Causes, graphhistory.CauseFanOut) {
+		return nil
+	}
+	declared := *asked
+	declared.Links, declared.Weak = false, false
+	declared.At = cmp.Or(declared.At, graphhistory.Instant(settledOf(out.Settled)))
+	plain, err := c.hub.reader.Path(ctx, declared)
+	if err != nil {
+		return c.words(ctx, err)
+	}
+	if err = checkPath(&declared, &plain); err != nil {
+		return err
+	}
+	if !slices.Contains(plain.Truncation.Causes, graphhistory.CauseFanOut) {
+		withholdFanOut(&out.Truncation)
+	}
+	return nil
+}
+
+// CheckLinkedEnds checks a cross-connection request before either end goes to a catalog.
+// The admitted invocation, not the transport stamp alone, must be able to reach both ends.
+// Execution derives its own current reach; this check grants no access.
+func (h *Hub) CheckLinkedEnds(ctx context.Context, principal invocation.Principal, operation string, from, to Target, mode LinkMode, relationships []string) error {
+	if err := h.admits(ctx, principal, operation); err != nil {
+		return err
+	}
+	request, _ := invocation.FromContext(ctx)
+	c := h.begin(operation, principal, Target{PluginID: from.PluginID, Route: from.Route, Reference: nil, page: nil}, optionsOf(nil))
+	c.beginLinks(ctx, mode, relationships)
+	if c.link == nil {
+		return ValidateEnds(from, to)
+	}
+	for _, end := range [...]Target{from, to} {
+		key := access.Key{Plugin: end.PluginID, Connection: end.Route.Connection}
+		if !permitsConnection(ctx, &request, key) || !request.PermitsTarget(ctx, invocation.ResourceTarget(key.Plugin, key.Connection, end.Reference.Address)) {
+			return notFound()
+		}
+	}
+	if _, err := c.admitReach(ctx); err != nil {
+		return err
+	}
+	if err := c.reachLinked(ctx); err != nil {
+		return err
+	}
+	for _, end := range [...]Target{from, to} {
+		if _, why := c.reach.Ref(end.PluginID, end.Route, *end.Reference); why != access.Reads {
+			return notFound()
+		}
+	}
+	return ctx.Err()
 }
 
 // ValidateEnds checks the two targets of a read about how two resources are related before the host is asked about either: each names a resource, and both name one connection.
@@ -145,8 +206,8 @@ func ValidateEnds(from, to Target) error {
 
 // validateEndsOf checks the two targets of a read about how two resources are related for the caller that makes it: a call that follows links (a window or the host, in a mode that is not off, once
 // the host has rules that join keys) names two resources, which may be of two connections; every other call names them in one (see [ValidateEnds]).
-func (h *Hub) validateEndsOf(principal invocation.Principal, from, to Target, mode LinkMode, relationships []string) error {
-	if !h.followsLinks(principal.Kind(), mode, relationships) {
+func (h *Hub) validateEndsOf(ctx context.Context, principal invocation.Principal, from, to Target, mode LinkMode, relationships []string) error {
+	if !h.FollowsLinks(ctx, principal, mode, relationships) {
 		return ValidateEnds(from, to)
 	}
 	if err := ValidateTarget(from, TargetResource); err != nil {
@@ -156,11 +217,11 @@ func (h *Hub) validateEndsOf(principal invocation.Principal, from, to Target, mo
 }
 
 // validatePath checks what a path asks before the host is asked about it.
-func (h *Hub) validatePath(principal invocation.Principal, request *PathRequest) error {
+func (h *Hub) validatePath(ctx context.Context, principal invocation.Principal, request *PathRequest) error {
 	if !request.Links.Valid() {
 		return Invalid("A path follows links in the mode off, strong or all.")
 	}
-	if err := h.validateEndsOf(principal, request.From, request.To, request.Links, request.Relationships); err != nil {
+	if err := h.validateEndsOf(ctx, principal, request.From, request.To, request.Links, request.Relationships); err != nil {
 		return err
 	}
 	if request.Direction != PathDown && request.Direction != PathAny {
@@ -184,11 +245,9 @@ func (c *call) pathOf(ctx context.Context, asked *graphhistory.PathQuery, out gr
 		return Path{}, err
 	}
 	if asked.Links {
-		// The history counts holders that the hub cannot check: no count is told, and the bound on holders is not either, as its presence would change with a resource the caller may not read.
-		if err := c.checkLinkCuts(out.LinkCuts); err != nil {
+		if err := c.pathCuts(ctx, asked, &out); err != nil {
 			return Path{}, err
 		}
-		withholdFanOut(&out.Truncation)
 	}
 	if out.Found {
 		if staleIncarnation(from.Reference, out.Nodes[0].Incarnation) || staleIncarnation(to.Reference, out.Nodes[len(out.Nodes)-1].Incarnation) {

@@ -448,9 +448,9 @@ export type GraphFindRequest = {
   /** Matches resources that hold this key or refer to it under the given relationship. The host normalizes the value and hashes it for sensitive kinds. */
   readonly key?: GraphFindKey;
   /**
-   * Matches the resources that hold the value a person typed (an ARN, a DNS name, an address), read as every kind of key that accepts it: the host asks for the holders of each candidate across the connections that bear keys that the caller may read,
-   * and merges them, each once. A resource of a connection that the caller may not read is absent, as one that does not exist is. A text that no kind accepts finds nothing. It is one page, at most `limit` matches, that says when more were cut
-   * (`truncation`), and it has no `cursor`. It is not combined with `key`, and it follows no links for a caller that is not a window of the host.
+   * Finds holders of a value (an ARN, a DNS name, an address) in every non-sensitive kind that recognizes it.
+   * Returns one page of admitted matches. An authenticated host window may also find current live holders on other connections.
+   * Accepts a type, scope or prefix, but no name, labels, key, count or cursor.
    */
   readonly identifier?: string;
   /** The recorded facts to return on each match, at most 16 names. Empty asks for none. */
@@ -681,7 +681,7 @@ export type GraphStatementRequest = {
   readonly explain?: boolean;
   /** At most 10000. 1000 when zero. It is part of what the plan costs: a caller whose budget allows fewer rows asks for no more than that. */
   readonly maxRows?: number;
-  /** Which of the links that keys make the relationships of the statement may be: the strong ones when it is left out, none for `off`, and the weak ones as well for `all`. Only a window of the host follows them, over the populations it may read whole, and the plan is the plan of that mode. */
+  /** Opt in to strong key links (`strong`) or weak ones too (`all`). Defaults to `off`. A named connection limits the plan and run to that connection. Omit it to cross connections. Only authenticated host windows can opt in, over populations they may read whole. */
   readonly links?: GraphLinkMode;
 };
 
