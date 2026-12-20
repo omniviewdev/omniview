@@ -112,13 +112,16 @@ type graphArmRig struct {
 	windows  *viewWindows
 
 	mu sync.Mutex
-	// refused are the owners that the host refuses, and refusedOperations the operations that it refuses every owner. holds are the operations whose admission waits for the test to open the
-	// gate, and calls counts the admissions that were not refused, by operation: each read of the hub is one. invalid is what the host says of the catalog and the authority of a route.
+	// refused are the owners that the host refuses, and refusedOperations the operations that it refuses every owner. refusedTo are the connections that it refuses one window only, by owner and
+	// connection. holds are the operations whose admission waits for the test to open the gate, and calls counts the admissions that were not refused, by operation: each read of the hub is one, and
+	// connectionCalls the same by operation and connection. invalid is what the host says of the catalog and the authority of a route.
 	refused           map[string]bool
 	refusedOperations map[string]bool
 	refusedConnection string
+	refusedTo         map[[2]string]bool
 	holds             map[string]chan struct{}
 	calls             map[string]int
+	connectionCalls   map[[2]string]int
 	invalid           error
 	readers           map[string]bool
 }
@@ -134,7 +137,8 @@ func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 	t.Helper()
 	rig := &graphArmRig{
 		watchHostRig: newWatchHostRig(t), t: t, windows: &viewWindows{windows: make(map[string]*viewWindow)},
-		refused: make(map[string]bool), refusedOperations: make(map[string]bool), holds: make(map[string]chan struct{}), calls: make(map[string]int), readers: make(map[string]bool),
+		refused: make(map[string]bool), refusedOperations: make(map[string]bool), refusedTo: make(map[[2]string]bool), holds: make(map[string]chan struct{}), calls: make(map[string]int),
+		connectionCalls: make(map[[2]string]int), readers: make(map[string]bool),
 	}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(rig.authorize))
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error {
@@ -171,10 +175,12 @@ func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 // authorize is the host's boundary for the arm: the readers that the test refuses are refused, and what a read of the hub does waits at its gate.
 func (r *graphArmRig) authorize(principal invocation.Principal, operation string, target invocation.Target) error {
 	r.mu.Lock()
-	refused := r.refused[principal.Owner()] || r.refusedOperations[operation] || target.Connection != "" && target.Connection == r.refusedConnection
+	refused := r.refused[principal.Owner()] || r.refusedOperations[operation] || target.Connection != "" && target.Connection == r.refusedConnection ||
+		r.refusedTo[[2]string{principal.Owner(), target.Connection}]
 	gate := r.holds[operation]
 	if !refused {
 		r.calls[operation]++
+		r.connectionCalls[[2]string{operation, target.Connection}]++
 	}
 	r.mu.Unlock()
 	if refused {
@@ -193,10 +199,24 @@ func (r *graphArmRig) reads(operation string) int {
 	return r.calls[operation]
 }
 
+// readsOf is how many reads of the hub of an operation the host admitted for a connection.
+func (r *graphArmRig) readsOf(operation, connection string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.connectionCalls[[2]string{operation, connection}]
+}
+
 // refuse makes the host refuse the owner, and allow it again.
 func (r *graphArmRig) refuse(owner string, refused bool) {
 	r.mu.Lock()
 	r.refused[owner] = refused
+	r.mu.Unlock()
+}
+
+// refuseConnectionTo makes the host refuse one window a connection and no other, as a policy that gives one window less than another does.
+func (r *graphArmRig) refuseConnectionTo(owner, connection string) {
+	r.mu.Lock()
+	r.refusedTo[[2]string{owner, connection}] = true
 	r.mu.Unlock()
 }
 

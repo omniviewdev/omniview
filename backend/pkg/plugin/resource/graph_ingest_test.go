@@ -335,18 +335,31 @@ func (s *ingestSink) promptnesses() []graphhistory.Promptness {
 	return slices.Clone(s.levels)
 }
 
-// ingestSettings turns recording on and off for every connection.
+// ingestSettings turns recording on and off for every connection, and for one connection when the test says so (see silence).
 type ingestSettings struct {
 	enabled  atomic.Bool
 	inactive atomic.Bool
 	level    atomic.Value
 	maxSize  atomic.Int64
+	silenced sync.Map
 }
 
-func (s *ingestSettings) Active() bool                { return !s.inactive.Load() }
-func (s *ingestSettings) Enabled(string, string) bool { return s.Active() && s.enabled.Load() }
-func (s *ingestSettings) NeighbourhoodDepth() int     { return 2 }
-func (s *ingestSettings) RetentionDays() int          { return 30 }
+func (s *ingestSettings) Active() bool { return !s.inactive.Load() }
+func (s *ingestSettings) Enabled(plugin, connection string) bool {
+	_, silenced := s.silenced.Load(plugin + "/" + connection)
+	return s.Active() && s.enabled.Load() && !silenced
+}
+func (s *ingestSettings) NeighbourhoodDepth() int { return 2 }
+func (s *ingestSettings) RetentionDays() int      { return 30 }
+
+// silence turns recording off for one connection, and on again, as the person's own choice for a connection does. The ingest decides again when it is told that the settings changed.
+func (s *ingestSettings) silence(plugin, connection string, off bool) {
+	if off {
+		s.silenced.Store(plugin+"/"+connection, struct{}{})
+		return
+	}
+	s.silenced.Delete(plugin + "/" + connection)
+}
 
 // MaxSizeBytes is the limit the test chose, a gibibyte until it chooses.
 func (s *ingestSettings) MaxSizeBytes() int64 {
