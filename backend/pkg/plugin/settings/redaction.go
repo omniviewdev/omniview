@@ -55,7 +55,7 @@ func RedactSettingsSchema(schema map[string]pkgsettings.Setting) map[string]pkgs
 // dropped from every setting; a secret setting also loses its placeholder, which may hold the value itself.
 // Metadata owned by the provider is deep-copied, never aliased.
 func redactSettings(schema map[string]pkgsettings.Setting, secret func(id string) bool) map[string]pkgsettings.Setting {
-	result := pkgsettings.Category{Settings: schema}.Clone().Settings //nolint:exhaustruct // optional fields stay at their zero value
+	result := pkgsettings.Category{Settings: schema}.Clone().Settings
 	if result == nil {
 		result = make(map[string]pkgsettings.Setting)
 	}
@@ -80,7 +80,7 @@ func redactGroups(groups []pkgsettings.Group, secret func(id string) bool) []pkg
 	if groups == nil {
 		return nil
 	}
-	out := pkgsettings.Category{Groups: groups}.Clone().Groups //nolint:exhaustruct // optional fields stay at their zero value
+	out := pkgsettings.Category{Groups: groups}.Clone().Groups
 	for i := range out {
 		out[i].VisibleWhen = settingsservice.WithoutSecretConditions(out[i].VisibleWhen, secret)
 	}

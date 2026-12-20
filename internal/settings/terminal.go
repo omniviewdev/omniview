@@ -169,7 +169,7 @@ var Terminal = settings.Category{
 	Description: "Customize the behavior of the terminal",
 	Icon:        "LuSquareTerminal",
 	Order:       orderTerminal,
-	Groups:      terminalGroups,
+	Groups:      terminalGroups(),
 	Settings: arrange(map[string]settings.Setting{
 		"nativeApplication": {
 			ID:          "nativeApplication",
@@ -406,7 +406,7 @@ var Terminal = settings.Category{
 			Description: "The characters that end a word when you double-click in the terminal to select it.",
 			Validator:   validateWordSeparators,
 		},
-	}, terminalRows...),
+	}, terminalRows()...),
 }
 
 // validateWordSeparators accepts a short run of printable characters: they reach the emulator as the set a double click stops at.

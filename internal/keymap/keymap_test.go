@@ -120,7 +120,7 @@ func TestEveryBuiltInSchemeResolvesToCanonicalChords(t *testing.T) {
 		require.NoError(t, err, id)
 		for _, row := range rows {
 			require.NotEmpty(t, titles[row.Command], "%s: %s has no title", id, row.Command)
-			if err := action.Validate(minimal(row.Chord)); err != nil { //nolint:govet // the test reuses err for each step
+			if err = action.Validate(minimal(row.Chord)); err != nil {
 				require.NotContains(t, err.Error(), "canonical", "%s: %s %s", id, row.Command, row.Chord)
 			}
 		}
@@ -277,7 +277,7 @@ func TestParseDocumentRefusesAStructureThatIsNotUsable(t *testing.T) {
 		"no revision":            `{"version":2,"active":"omniview","schemes":[]}`,
 		"version 1":              `{"version":1,"revision":1,"bindings":[]}`,
 	} {
-		_, err := ParseDocument(text) //nolint:govet // the test reuses err for each step
+		_, err = ParseDocument(text)
 		require.Error(t, err, name)
 	}
 }
@@ -316,9 +316,9 @@ func TestACheckRefusesAMenuAcceleratorThatAnotherCommandHas(t *testing.T) {
 
 // pendingSDKReservation lists the chords of the schemes that the SDK's reserved list (plugin-sdk/pkg/action/chord.go, reservedHostChord) does not hold yet: a plugin could suggest
 // them and take a scheme's key. They are for the SDK to add; the test makes a new unreserved chord a decision, not an accident.
-//
-//nolint:gochecknoglobals // a closed list that nothing writes
-var pendingSDKReservation = []string{"Alt+ArrowLeft", "Alt+ArrowRight", "Control+Alt+S", "Control+ArrowLeft", "Control+ArrowRight", "Control+PageDown", "Control+PageUp", "Mod+Shift+A", "Mod+Shift+F12", "Mod+Shift+P", "Mod+T"}
+func pendingSDKReservation() []string {
+	return []string{"Alt+ArrowLeft", "Alt+ArrowRight", "Control+Alt+S", "Control+ArrowLeft", "Control+ArrowRight", "Control+PageDown", "Control+PageUp", "Mod+Shift+A", "Mod+Shift+F12", "Mod+Shift+P", "Mod+T"}
+}
 
 func TestEverySchemeChordIsReservedBySDK(t *testing.T) {
 	var unreserved []string
@@ -331,11 +331,11 @@ func TestEverySchemeChordIsReservedBySDK(t *testing.T) {
 				continue
 			}
 			seen[row.Chord] = true
-			if err := action.Validate(minimal(row.Chord)); err == nil || !strings.Contains(err.Error(), "reserved by the host") { //nolint:govet // the test reuses err for each step
+			if err = action.Validate(minimal(row.Chord)); err == nil || !strings.Contains(err.Error(), "reserved by the host") {
 				unreserved = append(unreserved, row.Chord)
 			}
 		}
 	}
 	slices.Sort(unreserved)
-	require.Equal(t, pendingSDKReservation, append([]string{}, unreserved...), "unreserved chords of the schemes")
+	require.Equal(t, pendingSDKReservation(), append([]string{}, unreserved...), "unreserved chords of the schemes")
 }

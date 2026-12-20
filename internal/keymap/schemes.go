@@ -45,17 +45,18 @@ type builtins struct {
 	byID  map[string]Scheme
 }
 
+// loaded checks and holds the built-in schemes for the life of the process.
+//
 //nolint:gochecknoglobals // the embedded files are parsed once
 var loaded = sync.OnceValues(loadSchemes)
 
-// the order the Keyboard page lists them in.
-//
-//nolint:gochecknoglobals // a closed list that nothing writes
-var schemeOrder = []string{RootScheme, "macos", "vscode", "jetbrains"}
+// schemeOrder is the order the Keyboard page lists the built-in schemes in.
+func schemeOrder() []string { return []string{RootScheme, "macos", "vscode", "jetbrains"} }
 
 func loadSchemes() (builtins, error) {
-	set := builtins{order: schemeOrder, byID: make(map[string]Scheme, len(schemeOrder))}
-	for _, id := range schemeOrder {
+	order := schemeOrder()
+	set := builtins{order: order, byID: make(map[string]Scheme, len(order))}
+	for _, id := range order {
 		data, err := schemeFiles.ReadFile("schemes/" + id + ".json")
 		if err != nil {
 			return builtins{}, err
@@ -76,34 +77,42 @@ func loadSchemes() (builtins, error) {
 }
 
 // check reads the schemes against each other: one root, parents that exist and no cycle, titles for every command a child binds, and unbinds of commands that exist.
-func (b builtins) check() error { //nolint:gocognit // one pass that reports the first fault of an input
+func (b builtins) check() error {
 	for _, id := range b.order {
-		if err := b.checkAccelerators(id); err != nil {
+		if err := b.checkScheme(id); err != nil {
 			return err
 		}
-		scheme := b.byID[id]
-		if (scheme.Parent == "") != (id == RootScheme) {
-			return fmt.Errorf("scheme %s: only %s has no parent", id, RootScheme)
+	}
+	return nil
+}
+
+// checkScheme reads one scheme against the others: its accelerators, its parent, and the titles of the commands it binds or unbinds.
+func (b builtins) checkScheme(id string) error {
+	if err := b.checkAccelerators(id); err != nil {
+		return err
+	}
+	scheme := b.byID[id]
+	if (scheme.Parent == "") != (id == RootScheme) {
+		return fmt.Errorf("scheme %s: only %s has no parent", id, RootScheme)
+	}
+	chain, err := b.chain(id)
+	if err != nil {
+		return err
+	}
+	titles := map[string]bool{}
+	for _, link := range chain {
+		for command := range link.Commands {
+			titles[command] = true
 		}
-		chain, err := b.chain(id)
-		if err != nil {
-			return err
+	}
+	for _, row := range scheme.Bindings {
+		if !titles[row.Command] {
+			return fmt.Errorf("scheme %s: %s has no title", id, row.Command)
 		}
-		titles := map[string]bool{}
-		for _, link := range chain {
-			for command := range link.Commands {
-				titles[command] = true
-			}
-		}
-		for _, row := range scheme.Bindings {
-			if !titles[row.Command] {
-				return fmt.Errorf("scheme %s: %s has no title", id, row.Command)
-			}
-		}
-		for _, command := range scheme.Unbound {
-			if !titles[command] {
-				return fmt.Errorf("scheme %s: unbinds %s, which no scheme names", id, command)
-			}
+	}
+	for _, command := range scheme.Unbound {
+		if !titles[command] {
+			return fmt.Errorf("scheme %s: unbinds %s, which no scheme names", id, command)
 		}
 	}
 	return nil
@@ -174,7 +183,7 @@ func IsBuiltin(id string) bool {
 }
 
 // ParseScheme reads and checks one scheme file by itself: what its rows hold, not how it stands to the other schemes.
-func ParseScheme(data []byte) (Scheme, error) { //nolint:gocognit // one pass that reports the first fault of an input
+func ParseScheme(data []byte) (Scheme, error) {
 	var scheme Scheme
 	if err := json.Unmarshal(data, &scheme); err != nil {
 		return Scheme{}, err
@@ -185,45 +194,60 @@ func ParseScheme(data []byte) (Scheme, error) { //nolint:gocognit // one pass th
 	if scheme.ID == "" || strings.TrimSpace(scheme.Title) == "" {
 		return Scheme{}, errors.New("a scheme has an id and a title")
 	}
+	bound, err := checkRows(scheme)
+	if err != nil {
+		return Scheme{}, err
+	}
+	if err = checkCommands(scheme, bound); err != nil {
+		return Scheme{}, err
+	}
+	return scheme, nil
+}
+
+// checkRows reads the rows of a scheme, each by itself and against the earlier ones, and returns the commands they bind.
+func checkRows(scheme Scheme) (map[string]bool, error) {
 	seen := make(map[string]bool, len(scheme.Bindings))
 	bound := make(map[string]bool, len(scheme.Bindings))
-	titled := make(map[string]bool, len(scheme.Commands))
 	for i, row := range scheme.Bindings {
 		if err := row.validate(); err != nil {
-			return Scheme{}, fmt.Errorf("row %d (%s %s): %w", i, row.Command, row.Chord, err)
+			return nil, fmt.Errorf("row %d (%s %s): %w", i, row.Command, row.Chord, err)
 		}
 		key := strings.Join([]string{row.Command, row.Context, row.Chord, row.Platform, row.Window}, "\x00")
 		if seen[key] {
-			return Scheme{}, fmt.Errorf("row %d (%s %s) repeats an earlier row", i, row.Command, row.Chord)
+			return nil, fmt.Errorf("row %d (%s %s) repeats an earlier row", i, row.Command, row.Chord)
 		}
 		seen[key] = true
 		bound[row.Command] = true
-		titled[row.Command] = true
 	}
+	return bound, nil
+}
+
+// checkCommands reads the unbound commands, the titles and the folders of a scheme against the commands its rows bind.
+func checkCommands(scheme Scheme, bound map[string]bool) error {
 	for _, command := range scheme.Unbound {
 		if bound[command] {
-			return Scheme{}, fmt.Errorf("%s is both bound and unbound", command)
+			return fmt.Errorf("%s is both bound and unbound", command)
 		}
 	}
 	for command, title := range scheme.Commands {
 		if strings.TrimSpace(title) == "" || !bound[command] {
-			return Scheme{}, fmt.Errorf("command %s has no title or no row", command)
+			return fmt.Errorf("command %s has no title or no row", command)
 		}
 	}
 	// A command a row binds needs a title, here or in an ancestor: the root has them all, so the root's own rows must all be titled.
 	if scheme.Parent == "" {
 		for command := range bound {
 			if strings.TrimSpace(scheme.Commands[command]) == "" {
-				return Scheme{}, fmt.Errorf("command %s has a row and no title", command)
+				return fmt.Errorf("command %s has a row and no title", command)
 			}
 		}
 	}
 	for prefix, title := range scheme.Folders {
 		if prefix == "" || strings.TrimSpace(title) == "" {
-			return Scheme{}, errors.New("a folder has a command prefix and a title")
+			return errors.New("a folder has a command prefix and a title")
 		}
 	}
-	return scheme, nil
+	return nil
 }
 
 // Rows returns the effective rows of a built-in scheme: for each command, the rows of the nearest scheme of the chain (the scheme, its parent, and so on) that binds or

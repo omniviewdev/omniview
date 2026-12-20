@@ -28,7 +28,7 @@ var Extensions = settings.Category{
 	Label:       "Extensions",
 	Description: "What plugins add to other plugins' pages",
 	Icon:        "LuPuzzle",
-	Groups:      extensionsGroups,
+	Groups:      extensionsGroups(),
 	Order:       orderExtensions,
 	Settings: arrange(map[string]settings.Setting{
 		settingExtensionsEnabled: {
@@ -46,7 +46,7 @@ var Extensions = settings.Category{
 			Default:     "[]",
 			Validator:   validateDisabledExtensions,
 		},
-	}, extensionsRows...),
+	}, extensionsRows()...),
 }
 
 // extensionSegment reports whether text is one segment of an extension ID: the rule of the manifest decoder
