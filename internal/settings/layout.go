@@ -29,8 +29,8 @@ var Layout = settings.Category{
 	Label:       "Layout",
 	Description: "",
 	Icon:        "LuLayoutTemplate",
-	Parent:      "appearance", //nolint:goconst // ids of the declaration
-	Order:       10,           //nolint:mnd // the bound of a percent setting
+	Parent:      pageAppearance,
+	Order:       orderLayout,
 	Settings: arrange(map[string]settings.Setting{
 		"document": {
 			ID:        "document",
@@ -39,7 +39,7 @@ var Layout = settings.Category{
 			Default:   layoutDefaultDocument,
 			Validator: validateLayoutDocument,
 		},
-	}, layoutRows...),
+	}, layoutRows()...),
 }
 
 // layoutEnvelope is the part of the document Go reads.

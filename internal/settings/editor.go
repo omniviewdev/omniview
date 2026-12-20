@@ -16,7 +16,7 @@ var Editor = settings.Category{
 	Description: "Change settings within the code editor",
 	Icon:        "LuCode",
 	Order:       orderEditor,
-	Groups:      editorGroups,
+	Groups:      editorGroups(),
 	Settings: arrange(map[string]settings.Setting{
 		settingTheme: {
 			ID:          settingTheme,
@@ -148,5 +148,5 @@ var Editor = settings.Category{
 			},
 			Description: "How the minimap is sized against the file.",
 		},
-	}, editorRows...),
+	}, editorRows()...),
 }
