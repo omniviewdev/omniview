@@ -1,0 +1,179 @@
+@layer ov.components {
+  .lane,
+  .region {
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lane {
+    --_band-tint: var(--ov-tint-gray);
+  }
+
+  .lane:nth-child(even) {
+    --_band-tint: var(--ov-tint-blue);
+  }
+
+  .band {
+    fill: var(--_band-tint);
+    fill-opacity: 0.32;
+  }
+
+  .heading {
+    fill: var(--_band-tint);
+  }
+
+  .laneName {
+    fill: var(--ov-fg);
+    text-anchor: middle;
+    dominant-baseline: central;
+    font-weight: 600;
+  }
+
+  .region,
+  .crossing {
+    --_ground: var(--_graph-ground, var(--ov-graph-canvas));
+  }
+
+  .region {
+    --_frame-ink: var(--ov-border-control);
+    --_frame-tint: var(--ov-tint-gray);
+    /* The loader takes currentColor. The verdict glyphs pin their own semantic inks. */
+    --_hue: var(--ov-status-progress);
+  }
+
+  .region[data-ov-hue='blue'] {
+    --_frame-ink: var(--ov-data-blue);
+    --_frame-tint: var(--ov-tint-blue);
+  }
+
+  .region[data-ov-hue='green'] {
+    --_frame-ink: var(--ov-data-green);
+    --_frame-tint: var(--ov-tint-green);
+  }
+
+  .region[data-ov-hue='amber'] {
+    --_frame-ink: var(--ov-data-amber);
+    --_frame-tint: var(--ov-tint-amber);
+  }
+
+  .region[data-ov-hue='red'] {
+    --_frame-ink: var(--ov-data-red);
+    --_frame-tint: var(--ov-tint-red);
+  }
+
+  .region[data-ov-hue='purple'] {
+    --_frame-ink: var(--ov-data-purple);
+    --_frame-tint: var(--ov-tint-purple);
+  }
+
+  .region[data-ov-hue='cyan'] {
+    --_frame-ink: var(--ov-data-cyan);
+    --_frame-tint: var(--ov-tint-cyan);
+  }
+
+  .region[data-ov-hue='gray'] {
+    --_frame-ink: var(--ov-data-gray);
+  }
+
+  .outline {
+    fill: none;
+    stroke: var(--_frame-ink);
+    stroke-width: 1;
+  }
+
+  .region[data-ov-nested][data-ov-kind='custom'] .outline {
+    stroke-dasharray: 4 3;
+  }
+
+  .region[data-ov-kind='scope'] .outline {
+    stroke-width: 1.75;
+  }
+
+  .region[data-ov-kind='network'] .outline {
+    stroke-width: 1.5;
+    stroke-dasharray: 8 4;
+  }
+
+  .region[data-ov-kind='placement'] .outline {
+    stroke-width: 1.5;
+    stroke-dasharray: 1 4;
+    stroke-linecap: round;
+  }
+
+  .region[data-ov-kind='ownership'] .outline {
+    stroke-dasharray: 8 3 2 3;
+  }
+
+  .name,
+  .note {
+    stroke: var(--_ground);
+    stroke-width: 4;
+    stroke-linejoin: round;
+    paint-order: stroke;
+  }
+
+  .name {
+    fill: var(--ov-fg);
+    font-weight: 600;
+  }
+
+  .region[data-ov-hue] .name {
+    fill: var(--_frame-ink);
+  }
+
+  .note {
+    fill: var(--ov-fg-muted);
+  }
+
+  .badge {
+    fill: var(--_frame-tint);
+  }
+
+  .count {
+    fill: var(--ov-fg);
+    font-weight: 600;
+    text-anchor: middle;
+  }
+
+  [data-ov-zoom='overview'] .outline {
+    fill: var(--_frame-tint);
+    fill-opacity: 0.4;
+  }
+
+  [data-ov-zoom='overview'] .name {
+    font-size: var(--ov-fs-18);
+  }
+
+  .boundary {
+    fill: var(--_frame-tint);
+    fill-opacity: 0.24;
+    stroke: var(--_frame-ink);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+  }
+
+  .tag {
+    fill: var(--_frame-tint);
+    stroke: var(--_frame-ink);
+    stroke-width: 1;
+  }
+
+  .tagName {
+    fill: var(--ov-fg);
+    font-weight: 600;
+  }
+
+  .crossing {
+    fill: var(--_ground);
+    stroke: var(--ov-fg);
+    stroke-width: 1.5;
+  }
+
+  .toggle {
+    position: absolute;
+    left: var(--_x, 0);
+    top: calc(var(--_y, 0px) + var(--ov-spacing-2));
+    pointer-events: auto;
+  }
+}

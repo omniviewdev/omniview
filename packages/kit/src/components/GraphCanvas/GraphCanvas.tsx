@@ -8,20 +8,22 @@ import { EmptyState } from '../EmptyState';
 import { Notice } from '../Notice';
 import { ProgressBar } from '../ProgressBar';
 import { RovingGroup } from '../RovingGroup';
-import { buildRows, describeConnection, describeRow, kindLabel, type GraphRow } from './describe';
+import { BoundaryPicker } from './BoundaryPicker';
+import { buildRows, describeConnection, describeRow, kindLabel, type GraphRow, type RowDecoration } from './describe';
 import { useDrawing, type Drawing } from './drawing';
 import type { GraphEngineFrame, GraphPoint, GraphRect, GraphSize } from './engine';
 import { EngineSurface } from './EngineSurface';
+import { useDecoratedScene, useFrameDecoration } from './frameDecoration';
 import { LABELLED_NODE_LIMIT, overlaps } from './geometry';
 import styles from './GraphCanvas.module.css';
-import { GraphControls } from './GraphControls';
+import { GraphToolbar } from './GraphControls';
 import { GraphKey } from './GraphKey';
 import { GraphList } from './GraphList';
 import { GraphSceneView } from './GraphSceneView';
 import { buildHitIndex, type GraphTarget } from './hit';
 import type { FlowOptions, GraphLayout, PlacedEdge, PlacedNode } from './layout';
 import { graphZoom, type GraphZoom } from './levels';
-import type { GraphModel } from './model';
+import { buildModel, type GraphModel } from './model';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { flowRows, graphRows } from './rows';
 import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph } from './shape';
@@ -42,6 +44,7 @@ const REVEAL_MARGIN = 48;
 /** An inspector's width, and the room for both layout and direction tools with their words. */
 const COMPACT_WIDTH = 420;
 const FULL_TOOLS_WIDTH = 580;
+const BOUNDARY_TOOL_WIDTH = 112;
 /** Under this scale a label is smaller than 6 px: only the emphasised ones are drawn. */
 const LABEL_MIN_SCALE = 0.5;
 /** Under these scales the words on the lines, and the second lines of the nodes, thin out: they are the first detail to go, and no node ever does. */
@@ -208,7 +211,7 @@ function LoadingBody({ label }: { readonly label: string }) {
 }
 
 /** Only keyboard travel and focus need the spoken rows in graph view. Build the index on the first such event for this observation, not on each live update. */
-function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps['kinds'], slots: ReadyProps['slots']) {
+function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps['kinds'], slots: ReadyProps['slots'], decoration: RowDecoration | undefined) {
   let index: ReadonlyMap<string, GraphRow> | undefined;
   return (id: string) => {
     if (index === undefined) {
@@ -222,7 +225,7 @@ function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps[
       }
 
       const spoken = outgoing === undefined ? model : { ...model, outgoing };
-      index = new Map(buildRows(spoken, layout, kinds, slots).map((row) => [row.node.id, row] as const));
+      index = new Map(buildRows(spoken, layout, kinds, slots, undefined, decoration).map((row) => [row.node.id, row] as const));
     }
 
     return index.get(id);
@@ -506,7 +509,7 @@ function GroupActions({ groups, onCollapse }: {
     <Button key={group.id} size="compact" onClick={() => {
       onCollapse(group.id, !group.collapsed);
     }}>
-      {`${group.collapsed ? 'Expand' : 'Collapse'} ${group.label}`}
+      {WORDS.frameToggle(group.label, group.collapsed === true)}
     </Button>
   );
   if (last === 0) {
@@ -657,7 +660,6 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const { drawing, graph, shaped, overloaded, fitKey, arrange, onImageError } = useDrawing(canvas, size, expanded, laid, expandedGroups);
   const { model, basis } = graph;
   const placed = drawing?.layout;
-  const scene = drawing?.scene;
   const originals = drawing?.projection?.originals;
   const docked = drawing?.docked;
   const flowSpine = drawing?.flow.spine;
@@ -691,20 +693,6 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   }
 
   const choosing = choices !== undefined;
-  const rows = useMemo(() => {
-    if (view !== 'list' && !choosing) {
-      return [];
-    }
-
-    const input = { nodes, edges, kinds, slots, centreId, layout, direction, groups, lanes, spine, boundaries };
-    if (layout === 'flow') {
-      return flowRows(input, shaped, placed);
-    }
-
-    return placed === undefined ? graphRows(input) : buildRows(model, placed, kinds, slots);
-  }, [view, choosing, model, placed, kinds, slots, shaped, nodes, edges, centreId, layout, direction, groups, lanes, spine, boundaries]);
-  const choiceLabels = useMemo(() => choices === undefined ? undefined : memberLabels(rows, choices), [rows, choices]);
-  const rowAt = useMemo(() => placed === undefined ? undefined : keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
   const [focusEdge, setFocusEdge] = useState<EdgeFocus>();
   // The person's page stays while the same chooser is open. A chooser opens on the page of the original they already have, selected or reached,
   // each time it opens: the choices of a line are the same array when it is opened again.
@@ -738,8 +726,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const stays = layout === 'rings';
   const crowded = stays && model.nodes.length > LABELLED_NODE_LIMIT;
   const readable = stays && !crowded;
-  // A flow gets one fit for a new drawing, never for a resize, a new bound, a fold or a live delta.
-  const content = scene?.content;
+  // A flow gets one fit for a new drawing, never for a resize, a new bound, a fold or a live delta. It includes the strip of lane headers.
+  const content = stays ? drawing?.scene.content : drawing?.scene.bounds;
   const [held, setHeld] = useState<{ readonly key: number; readonly steps: number; readonly moved: boolean; readonly viewport: GraphViewport }>();
   const refit = measured && content !== undefined && (stays || (view === 'graph' && placed !== undefined && placed.nodes.length > 0)) && (held?.key !== fitKey || (stays && !held.moved && !Object.is(held.steps, steps)));
   const viewport = viewportProp ?? (refit ? fitContent(content, size, readable) : held?.viewport ?? IDENTITY);
@@ -805,6 +793,74 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   // A line picked from the list need not touch the previous keyboard focus. Start
   // connection travel at its source unless we already have one of its ends.
   const focusId = connectionFocus && connectionFocus.to !== nodeFocus ? connectionFocus.from : nodeFocus;
+  const rememberFocus = (id: string) => {
+    const members = foldMembers(shaped, id);
+    setFocusState(members === undefined ? id : focusState !== undefined && shaped?.holder.get(focusState) === id ? focusState : members[0]);
+  };
+
+  const changeGroup = (id: string, collapsed: boolean) => {
+    if (!collapsed) {
+      setOpenedGroups((before) => before?.has(id) === true ? before : new Set(before).add(id));
+    }
+
+    onCollapse?.(id, collapsed);
+  };
+
+  // A press on a frame's own command keeps the keyboard on the drawing, where the focus can follow the card it closed into.
+  const requestGroup = (id: string, collapsed: boolean) => {
+    box.current?.focus({ preventScroll: true });
+    if (focusId !== undefined) {
+      rememberFocus(focusId);
+    }
+
+    changeGroup(id, collapsed);
+  };
+
+  const [failed, setFailed] = useState<typeof engine>(undefined);
+  const engineOn = engine !== undefined && engine !== failed;
+  // The shape may omit a restricted member or flatten its frame. Only a decorated drawing needs those original memberships,
+  // and a drawing with no folds already has them in its model.
+  const decorate = !stays && placed?.flow !== undefined && ((groups?.length ?? 0) > 0 || (lanes?.length ?? 0) > 0 || (boundaries?.length ?? 0) > 0);
+  const source = useMemo(() => decorate && shaped?.nodes !== nodes ? buildModel(nodes, [], undefined, false) : undefined, [decorate, shaped, nodes]);
+  const frameModel = decorate ? source ?? model : undefined;
+  const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>();
+  if (visibleIds !== undefined && (stays || boundaries === undefined || boundaries.length === 0)) {
+    setVisibleIds(undefined);
+  }
+
+  const decoration = useFrameDecoration({
+    layout: frameModel === undefined ? undefined : placed, model: frameModel, groups, lanes, shaped,
+    direction: direction ?? 'right', boundaries, visibleIds, onCollapse: controlledGroups && !engineOn ? requestGroup : undefined,
+  });
+  const scene = useDecoratedScene(drawing?.scene, decoration);
+  // Moving the keyboard changes which focus a frame command restores. It must not invalidate
+  // the spoken index on every key press, or let a previous observation's labels stay on screen.
+  const byId = decoration?.byId;
+  const summaries = decoration?.summaries;
+  const summaryPaths = decoration?.summaryPaths;
+  const boundaryChoices = decoration?.choices;
+  const runs = decoration?.runs;
+  const rowDecoration = useMemo((): RowDecoration | undefined => {
+    if (byId === undefined || summaries === undefined || summaryPaths === undefined || boundaryChoices === undefined) {
+      return undefined;
+    }
+
+    return { byId, summaries, summaryPaths, choices: boundaryChoices, runs };
+  }, [byId, summaries, summaryPaths, boundaryChoices, runs]);
+  const rows = useMemo(() => {
+    if (view !== 'list' && !choosing) {
+      return [];
+    }
+
+    const original = { nodes, edges, kinds, slots, centreId, layout, direction, groups, lanes, spine, boundaries };
+    if (layout === 'flow') {
+      return flowRows(original, shaped, placed, rowDecoration);
+    }
+
+    return placed === undefined ? graphRows(original) : buildRows(model, placed, kinds, slots);
+  }, [view, choosing, model, placed, kinds, slots, shaped, nodes, edges, centreId, layout, direction, groups, lanes, spine, boundaries, rowDecoration]);
+  const choiceLabels = useMemo(() => choices === undefined ? undefined : memberLabels(rows, choices), [rows, choices]);
+  const rowAt = useMemo(() => placed === undefined ? undefined : keyboardRows(model, placed, kinds, slots, rowDecoration), [model, placed, kinds, slots, rowDecoration]);
   // The drawing flattens deep frames. Actions must still follow the original hierarchy.
   // A closed frame offers Expand alongside its ancestors. An automatic fold opens on Enter.
   const groupId = useMemo(() => {
@@ -821,16 +877,23 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     const member = foldMembers(shaped, focusId)?.[0] ?? focusId;
     return nodes.find((node) => node.id === member)?.groupId;
   }, [view, groupIndex, shaped, focusId, nodes]);
+  const names = decoration?.names;
+  const controls = engineOn ? undefined : decoration?.controls;
   const focusedGroups = useMemo(() => {
     const path: GraphGroup[] = [];
     let group = groupId === undefined ? undefined : groupIndex?.get(groupId);
     while (group !== undefined) {
-      path.push(group);
+      // Only deeper, undrawn frames and host engines need a second route to the command.
+      const name = names?.get(group.id);
+      if (name !== undefined && !controls?.has(group.id)) {
+        path.push({ id: group.id, label: name, collapsed: group.collapsed });
+      }
+
       group = group.parentId === undefined ? undefined : groupIndex?.get(group.parentId);
     }
 
     return path;
-  }, [groupIndex, groupId]);
+  }, [groupIndex, groupId, names, controls]);
   const [ring, setRing] = useState(false);
   const [hover, setHover] = useState<GraphTarget | undefined>(undefined);
   const hoveredNode = hover === undefined || hover.kind === 'edge' ? undefined : dockOwner(shaped, hover.id) ?? hover.id;
@@ -840,10 +903,16 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     setHover(undefined);
   }
 
-  const [announcement, setAnnouncement] = useState('');
+  const [announcement, setSpoken] = useState<{ readonly text: string; readonly source: RowDecoration | undefined }>();
+  if (announcement !== undefined && announcement.source !== rowDecoration) {
+    setSpoken(undefined);
+  }
+
+  const setAnnouncement = (text: string) => {
+    setSpoken({ text, source: rowDecoration });
+  };
+
   const [keyChoice, setKeyChoice] = useState<boolean | undefined>(undefined);
-  const [failed, setFailed] = useState<typeof engine>(undefined);
-  const engineOn = engine !== undefined && engine !== failed;
   const partInput = !engineOn || engine.input !== 'engine';
   // Even a read-only flow needs hover to reveal a line's word. Presses still pass through.
   const cameraNodes = view === 'graph' ? placed?.nodes : undefined;
@@ -958,19 +1027,6 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured && placed !== undefined && content !== undefined ? keyCovers(placed.nodes, stays ? fitContent(content, size, readable) : viewport, keyRect(legend.entries, size)) : false), [legend, measured, placed, stays, content, size, readable, viewport]);
   const keyOpen = keyChoice ?? (legend?.defaultOpen === true && !keyCovered);
 
-  const rememberFocus = (id: string) => {
-    const members = foldMembers(shaped, id);
-    setFocusState(members === undefined ? id : focusState !== undefined && shaped?.holder.get(focusState) === id ? focusState : members[0]);
-  };
-
-  const changeGroup = (id: string, collapsed: boolean) => {
-    if (!collapsed) {
-      setOpenedGroups((before) => before?.has(id) === true ? before : new Set(before).add(id));
-    }
-
-    onCollapse?.(id, collapsed);
-  };
-
   // Keep the owner and its originals open even if a later observation changes their connections.
   const expandMembers = (id: string, members: readonly string[]) => {
     setExpanded((before) => {
@@ -990,7 +1046,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     const group = shaped?.groupForSummary.get(id);
-    revealRequest.current = id;
+    revealRequest.current = group === undefined ? id : undefined;
     rememberFocus(id);
     setFocusEdge(undefined);
     if (group !== undefined) {
@@ -1533,6 +1589,25 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
+  // Tabbing to a control inside overflow:hidden can scroll the element itself. Keep the graph's
+  // origin fixed and reveal the control with the camera instead, only when it is out of view.
+  const focusFrame = (element: HTMLDivElement, control: Element) => {
+    focusWithin.current = true;
+    element.scrollLeft = 0;
+    element.scrollTop = 0;
+    if (!measured || interacting() || !focusVisible(control)) {
+      return;
+    }
+
+    const area = element.getBoundingClientRect();
+    const at = control.getBoundingClientRect();
+    if (at.left < area.left || at.right > area.right || at.top < area.top || at.bottom > area.bottom) {
+      const start = toWorld(painted.current, { x: at.left - area.left, y: at.top - area.top });
+      const end = toWorld(painted.current, { x: at.right - area.left, y: at.bottom - area.top });
+      reveal({ x0: start.x, y0: start.y, x1: end.x, y1: end.y });
+    }
+  };
+
   // Only a deliberate return from the list or an opening can reveal a new target.
   // A live observation moving a card must never steal the camera.
   const revealOpened = useEffectEvent(() => {
@@ -1911,35 +1986,40 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     },
   };
 
-  const toolsCompact = compact || (measured && canvas.onLayoutChange !== undefined && canvas.onDirectionChange !== undefined && size.width < FULL_TOOLS_WIDTH);
+  const picker = view === 'graph' && !engineOn && decoration !== undefined && decoration.choices.length > 0 ? decoration : undefined;
+  const toolWidth = canvas.onLayoutChange !== undefined && canvas.onDirectionChange !== undefined ? FULL_TOOLS_WIDTH : COMPACT_WIDTH;
+  const toolsCompact = measured && size.width < toolWidth + (picker === undefined ? 0 : BOUNDARY_TOOL_WIDTH);
   const tools = (
     <div className={styles.tools}>
       {canvas.overlay && canvas.overlayAt !== 'bottom' ? <div className={styles.banner} data-ov-at="top">{canvas.overlay}</div> : null}
       {view === 'graph' || canChangeView || openElsewhere !== undefined ? (
-        <GraphControls
-          label={WORDS.tools}
-          zoomInLabel={WORDS.zoomIn}
-          zoomOutLabel={WORDS.zoomOut}
-          fitLabel={stays ? WORDS.fit : WORDS.fitFlow}
-          onTidy={stays ? undefined : onTidy}
-          onRearrange={stays ? undefined : onRearrange}
-          score={placed?.steady?.score}
-          onZoomIn={() => {
-            zoomBy(ZOOM_STEP);
+        <GraphToolbar
+          controls={{
+            label: WORDS.tools,
+            zoomInLabel: WORDS.zoomIn,
+            zoomOutLabel: WORDS.zoomOut,
+            fitLabel: stays ? WORDS.fit : WORDS.fitFlow,
+            onTidy: stays ? undefined : onTidy,
+            onRearrange: stays ? undefined : onRearrange,
+            score: placed?.steady?.score,
+            onZoomIn: () => {
+              zoomBy(ZOOM_STEP);
+            },
+            onZoomOut: () => {
+              zoomBy(1 / ZOOM_STEP);
+            },
+            onFit: fit,
+            offered,
+            openElsewhere,
+            compact: toolsCompact,
+            view,
+            onViewChange: showViewToggle ? changeView : undefined,
+            layout,
+            onLayoutChange: canvas.onLayoutChange,
+            direction: direction ?? 'right',
+            onDirectionChange: canvas.onDirectionChange,
           }}
-          onZoomOut={() => {
-            zoomBy(1 / ZOOM_STEP);
-          }}
-          onFit={fit}
-          offered={offered}
-          openElsewhere={openElsewhere}
-          compact={toolsCompact}
-          view={view}
-          onViewChange={showViewToggle ? changeView : undefined}
-          layout={layout}
-          onLayoutChange={canvas.onLayoutChange}
-          direction={direction ?? 'right'}
-          onDirectionChange={canvas.onDirectionChange}
+          boundaryPicker={picker === undefined ? undefined : <BoundaryPicker compact={toolsCompact} choices={picker.choices} runs={picker.runs} onChange={setVisibleIds} />}
         />
       ) : null}
     </div>
@@ -2018,10 +2098,12 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             if (visible) {
               announce(focusId, focusedEdge, focusedOriginal);
             }
+          } else if (event.target.getAttribute('data-ov-part') === 'frame-toggle') {
+            focusFrame(event.currentTarget, event.target);
           }
         }}
         onBlur={(event) => {
-          if (event.target === event.currentTarget) {
+          if (event.target === event.currentTarget || event.target.getAttribute('data-ov-part') === 'frame-toggle') {
             focusWithin.current = false;
             if (interacting()) {
               return;
@@ -2081,6 +2163,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
           <div ref={camera} className={styles.camera} data-ov-camera="true" data-ov-zoom={zoom}>
             <GraphSceneView
               scene={frame.scene}
+              decoration={decoration}
               highlight={highlight}
               viewport={viewport}
               size={size}
@@ -2140,14 +2223,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             groups={focusedGroups}
             waitingLabel={waitingLabel}
             activity={waiting?.activity}
-            onCollapse={(id, collapsed) => {
-              box.current?.focus();
-              if (focusId !== undefined) {
-                rememberFocus(focusId);
-              }
-
-              changeGroup(id, collapsed);
-            }}
+            onCollapse={requestGroup}
             openList={(key) => {
               changeView('list', key);
             }}
@@ -2211,7 +2287,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         </div>
       )}
       <div className={styles.live} role="status" aria-live="polite">
-        {announcement}
+        {announcement?.text}
       </div>
       <div className={styles.live} role="status" aria-live="polite" data-ov-part="status">
         {liveStatus}

@@ -1,0 +1,217 @@
+import type { GraphPoint, GraphRect } from './engine';
+import { CHAR_WIDTH, lengthOf, overlaps, truncateMiddle, unite } from './geometry';
+import type { GraphLayout, PlacedNode } from './layout';
+import { compare, type GraphModel } from './model';
+import type { GraphBoundary, GraphFlowDirection } from './types';
+import { WORDS } from './words';
+
+/** Each outline has the boundary's id, a one-based part number and the text to draw at the start of its baseline. */
+export type BoundaryRun = GraphBoundary & {
+  readonly part: number;
+  readonly parts: number;
+  readonly box: GraphRect;
+  readonly labelAt: GraphPoint;
+};
+
+type Options = {
+  /** Original nodes, including any folded out of the drawing. Placement alone does not establish permission to show a name. */
+  readonly model?: Pick<GraphModel, 'byId'> | undefined;
+  readonly direction?: GraphFlowDirection | undefined;
+  /** Absent selects the first three drawable boundaries by id. An empty set hides them all. */
+  readonly visibleIds?: ReadonlySet<string> | undefined;
+};
+
+// Three nested margins keep coincident outlines visible inside the placer's 16-unit clearance.
+const MARGINS = [8, 6, 4] as const;
+// A normal sibling gap is 20. A rank can also contain a wide space left by a subtree.
+const JOIN_GAP = 24;
+const TAG_HEIGHT = 14;
+const TAG_INSET = 6;
+
+/** The list uses all public originals. The toolbar and tags use only drawn ones, but a folded
+ * stub still rules out displaying a name or key derived from the whole set. Never copy a raw
+ * boundary into a scene: its id is for selection, not a replacement for a missing label. */
+export function boundaryChoices(boundaries: readonly GraphBoundary[], source: Pick<GraphModel, 'byId'> | GraphLayout, drawn?: GraphLayout): readonly GraphBoundary[] {
+  const seen = new Set<string>();
+  const choices: GraphBoundary[] = [];
+  for (const boundary of boundaries) {
+    const { id } = boundary;
+    if (seen.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    const members = new Set<string>();
+    let restricted = false;
+    for (const memberId of boundary.memberIds) {
+      const node = source.byId.get(memberId);
+      if (node === undefined) {
+        continue;
+      }
+
+      if (!('state' in node)) {
+        restricted = true;
+      } else if (node.state === 'unknown' || node.state === 'unavailable') {
+        restricted = true;
+        continue;
+      }
+
+      if (drawn === undefined || drawn.byId.has(memberId)) {
+        members.add(memberId);
+      }
+    }
+
+    if (members.size > 0) {
+      const memberIds = [...members].sort(compare);
+      choices.push(restricted
+        ? { id, memberIds, label: WORDS.boundary, kind: 'custom' }
+        : { id, memberIds, label: boundary.label.trim() === '' ? WORDS.boundary : boundary.label, kind: boundary.kind, hue: boundary.hue });
+    }
+  }
+
+  return choices.sort((a, b) => compare(a.id, b.id));
+}
+
+const contains = (outer: GraphRect, inner: GraphRect) => outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1;
+
+/** Test the whole new envelope, including the corners beside narrower members. A card inside the previous,
+ * already clear outline cannot be the one in the way, so it need not be visited again. */
+function blocked(nodes: readonly PlacedNode[], box: GraphRect, joining?: string, previous?: GraphRect): boolean {
+  for (const { id, box: other } of nodes) {
+    if (id !== joining && overlaps(other, box) && (previous === undefined || !contains(previous, other))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+type Part = { readonly box: GraphRect; readonly margin: number; readonly memberIds: readonly string[] };
+
+function split(layout: GraphLayout, ids: readonly string[], down: boolean, margin: number): Part[] {
+  const main = down ? 'y' : 'x';
+  const low = down ? 'x0' : 'y0';
+  const high = down ? 'x1' : 'y1';
+  const rank = layout.flow!.rank;
+  const members = ids.map((id) => layout.byId.get(id)!);
+  members.sort((a, b) => rank.get(a.id)! - rank.get(b.id)! || a[main] - b[main] || a.box[low] - b.box[low] || compare(a.id, b.id));
+
+  const parts: Part[] = [];
+  const groups = layout.groups ?? [];
+  let last: PlacedNode | undefined;
+  let lastFrame: string | undefined;
+  let outline: GraphRect | undefined;
+  let inset = margin;
+  let memberIds: string[] = [];
+  for (const member of members) {
+    const { box, id } = member;
+    // Outer frames precede inner ones. Compare the actual drawn frames, not their possibly
+    // identical labels or a deeper group already folded into the innermost drawn frame.
+    let frame: string | undefined;
+    for (let i = groups.length - 1; i >= 0; i -= 1) {
+      const group = groups.at(i)!;
+      if (contains(group.box, box)) {
+        frame = group.id;
+        break;
+      }
+    }
+
+    const padded = { x0: box.x0 - margin, y0: box.y0 - margin, x1: box.x1 + margin, y1: box.y1 + margin };
+    // Wrapped rows in one logical band have different main coordinates. Packed bands can
+    // share a coordinate, so the physical row alone is not a substitute for the rank.
+    const adjacent = last !== undefined && frame === lastFrame && rank.get(id) === rank.get(last.id)
+      && member[main] === last[main] && box[low] - last.box[high] <= JOIN_GAP;
+    const joined = adjacent ? unite(outline, padded) : undefined;
+    if (joined !== undefined && !blocked(layout.nodes, joined, id, outline)) {
+      outline = joined;
+    } else {
+      if (outline !== undefined) {
+        parts.push({ box: outline, margin: inset, memberIds });
+        memberIds = [];
+      }
+
+      inset = blocked(layout.nodes, padded, id) ? 0 : margin;
+      outline = inset === 0 ? box : padded;
+    }
+
+    memberIds.push(id);
+    last = member;
+    lastFrame = frame;
+  }
+
+  if (outline !== undefined) {
+    parts.push({ box: outline, margin: inset, memberIds });
+  }
+
+  return parts;
+}
+
+/** Try both ends of both horizontal borders. Keep the part count even when the name has
+ * to shorten. In a crowded corner prefer sharing room with a tag to covering a node. */
+function tag(part: Part, name: string, parts: number, nodes: readonly PlacedNode[], taken: GraphRect[]) {
+  const { box, margin } = part;
+  const room = Math.floor((box.x1 - box.x0 - 2 * TAG_INSET) / CHAR_WIDTH) - lengthOf(WORDS.boundaryTag('', parts));
+  const label = WORDS.boundaryTag(truncateMiddle(name, Math.max(6, room)), parts);
+  const width = Math.ceil(lengthOf(label) * CHAR_WIDTH);
+  const start = box.x0 + TAG_INSET;
+  const end = Math.max(start, box.x1 - TAG_INSET - width);
+  let best: GraphRect | undefined;
+  let least = Infinity;
+  for (const y0 of [box.y0 + margin - TAG_HEIGHT, box.y1 - margin]) {
+    for (const x0 of [start, end]) {
+      const candidate = { x0, y0, x1: x0 + width, y1: y0 + TAG_HEIGHT };
+      let cost = blocked(nodes, candidate) ? taken.length + 1 : 0;
+      for (const other of taken) {
+        if (overlaps(candidate, other, 2)) {
+          cost += 1;
+        }
+      }
+
+      if (cost < least) {
+        least = cost;
+        best = candidate;
+        if (cost === 0) {
+          break;
+        }
+      }
+    }
+
+    if (least === 0) {
+      break;
+    }
+  }
+
+  taken.push(best!);
+  return { label, labelAt: { x: best!.x0, y: best!.y1 - 4 } };
+}
+
+/** Build a safe menu independently of the visible set. Only selected choices allocate
+ * outlines, and all of them are tested against the final placed footprints. */
+export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoundary[], options: Options = {}): { readonly choices: readonly GraphBoundary[]; readonly runs: readonly BoundaryRun[] } {
+  if (layout.flow === undefined || boundaries.length === 0) {
+    return { choices: [], runs: [] };
+  }
+
+  const choices = boundaryChoices(boundaries, options.model ?? layout, layout);
+  const down = options.direction === undefined ? layout.routing?.down === true : options.direction === 'down';
+  const runs: BoundaryRun[] = [];
+  const taken: GraphRect[] = [];
+  let shown = 0;
+  for (const choice of choices) {
+    if (options.visibleIds !== undefined && !options.visibleIds.has(choice.id)) {
+      continue;
+    }
+
+    const parts = split(layout, choice.memberIds, down, MARGINS.at(shown)!);
+    for (const [i, part] of parts.entries()) {
+      runs.push({ ...choice, memberIds: part.memberIds, box: part.box, part: i + 1, parts: parts.length, ...tag(part, choice.label, parts.length, layout.nodes, taken) });
+    }
+
+    shown += 1;
+    if (shown === MARGINS.length) {
+      break;
+    }
+  }
+
+  return { choices, runs };
+}

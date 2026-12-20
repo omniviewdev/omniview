@@ -155,7 +155,8 @@ function centredBox(width: number, height: number): GraphRect {
 }
 
 const CARD = centredBox(184, 44);
-const ROLLUP = centredBox(184, 64);
+/** The card of a stack or a closed frame. */
+export const ROLLUP = centredBox(184, 64);
 const PILL_MAX_WIDTH = 120;
 const PILL_HEIGHT = 22;
 export const DOCKED_LIMIT = 3;

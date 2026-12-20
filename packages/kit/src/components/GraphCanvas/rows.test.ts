@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { boundaryRuns } from './boundaryRuns';
 import { buildRows, describeRow } from './describe';
 import { FLOW_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
+import { frameLabels } from './frameLabels';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
 import { flowRows, graphRows, type GraphRowsInput } from './rows';
-import { NODE_LIMIT, shapeGraph } from './shape';
-import type { CanvasEdge, CanvasNode } from './types';
+import { DRAW_LIMIT, NODE_LIMIT, shapeGraph } from './shape';
+import type { CanvasEdge, CanvasNode, GraphBoundary } from './types';
 import { wordsFor } from './words';
 
 const member = (id: string, groupId?: string): CanvasNode => ({ id, groupId, kind: 'host', label: id, step: 1, state: 'present' });
@@ -95,9 +97,123 @@ it.each([false, true])('reads inferred lanes for an unpinned flow, including a f
   ]);
 });
 
+it.each([false, true])('keeps a docked original’s own boundary and infers its lane through the final card, closed: %s', (collapsed) => {
+  const rows = graphRows({
+    layout: 'flow',
+    kinds: FLOW_KINDS,
+    nodes: [member('a'), member('b', 'group'), member('note', 'group')],
+    edges: [
+      { id: 'send', from: 'a', to: 'b', role: 'flow', state: 'present' },
+      { id: 'read', from: 'b', to: 'note', role: 'reference', state: 'present' },
+    ],
+    groups: [{ id: 'group', label: 'Work', collapsed }],
+    lanes,
+    boundaries: [{ id: 'only', kind: 'custom', label: 'Notes', memberIds: ['note'] }],
+  });
+  expect(rows.map(({ node, group, context }) => [node.id, group, context])).toEqual([
+    ['a', undefined, 'Lane: First'],
+    ['b', 'Work', 'Lane: Second'],
+    ['note', 'Work', 'Lane: Second · Boundary: Notes (hidden)'],
+  ]);
+  const note = rows.at(-1)!;
+  expect(note.reduction).toBe(collapsed ? 'Docked to b · Collapsed group: Work (2 members)' : 'Docked to b');
+  expect(describeRow(note, wordsFor(SAMPLE_NOUNS), false)).toContain('Lane: Second · Boundary: Notes (hidden)');
+});
+
+it('reads uncut names once per original, distinguishing a split outline from those hidden by the limit or a choice', () => {
+  const label = 'Complete name for two widely separated members';
+  const boundaries: GraphBoundary[] = [
+    { id: 'z', kind: 'scope', label: 'Last', memberIds: ['a'] },
+    { id: 'a', kind: 'custom', label, memberIds: ['b', 'a', 'a', 'missing'] },
+    { id: 'b', kind: 'network', label: 'Links', memberIds: ['a'] },
+    { id: 'c', kind: 'placement', label: 'Sites', memberIds: ['a'] },
+    { id: 'a', kind: 'scope', label: 'Duplicate', memberIds: ['b'] },
+  ];
+  const graph: GraphRowsInput = {
+    layout: 'flow', kinds: FLOW_KINDS, boundaries,
+    nodes: [member('b'), member('a')],
+    edges: [{ id: 'send', from: 'a', to: 'b', role: 'flow', state: 'present' }],
+  };
+  expect(graphRows(graph).map(({ context }) => context)).toEqual([
+    `Boundaries: ${label} · 2 parts, Links, Sites, Last (hidden)`,
+    `Boundary: ${label} · 2 parts`,
+  ]);
+  const model = buildModel(graph.nodes, graph.edges, undefined, false);
+  const layout = layoutGraph(model, 'flow', 2, undefined, { direction: 'right', groups: [] });
+  const decoration = {
+    ...frameLabels(layout, model, []),
+    ...boundaryRuns(layout, boundaries, { model, visibleIds: new Set(['z']) }),
+  };
+  expect(flowRows(graph, shapeGraph(graph), layout, decoration).map(({ context }) => context)).toEqual([
+    `Boundaries: ${label} (hidden), Links (hidden), Sites (hidden), Last`,
+    `Boundary: ${label} (hidden)`,
+  ]);
+});
+
+it.each(['unknown', 'unavailable'] as const)('never recovers private frame paths or memberships from placement for a %s end', (state) => {
+  for (const collapsed of [false, true]) {
+    const groups = [
+      { id: 'outer', label: 'Private outer' },
+      { id: 'inner', parentId: 'outer', label: 'Private inner', collapsed },
+      { id: 'sibling', parentId: 'outer', label: 'Public' },
+    ];
+    const nodes = [
+      { ...member('end', 'inner'), state, tier: 2 },
+      { ...member('peer', 'inner'), tier: 0 },
+      member('source', 'sibling'),
+    ];
+    const edges: CanvasEdge[] = [{ id: 'link', from: 'source', to: 'peer', state: 'present', role: 'flow' }];
+    const boundaries: GraphBoundary[] = [{ id: 'mixed', kind: 'scope', label: 'Private boundary', memberIds: ['peer', 'end'] }];
+    const tiers = [...lanes, { tier: 2, label: 'Private tier' }];
+    const graph = { nodes, edges, groups, boundaries, lanes: tiers, kinds: FLOW_KINDS, layout: 'flow' } as const;
+    const rows = graphRows(graph);
+    const end = rows.find(({ node }) => node.id === 'end')!;
+    expect([end.group, end.context, end.reduction]).toEqual([undefined, undefined, undefined]);
+    const peer = rows.find(({ node }) => node.id === 'peer')!;
+    expect(peer.group).toBe('Frame / Frame');
+    expect(peer.context).toContain('Lane: First · Boundary: Boundary');
+    expect(rows.find(({ node }) => node.id === 'source')!.group).toBe('Frame / Public');
+    const shaped = shapeGraph(graph);
+    const model = buildModel(shaped.nodes, shaped.edges, undefined, false);
+    const layout = layoutGraph(model, 'flow', 2, undefined, { direction: 'right', groups: shaped.groups, lanes: tiers });
+    const original = buildModel(nodes, edges, undefined, false);
+    const decoration = { ...frameLabels(layout, original, groups, tiers, shaped), ...boundaryRuns(layout, boundaries, { model: original }) };
+    const spoken = buildRows(model, layout, FLOW_KINDS, [], undefined, decoration);
+    for (const row of [...rows, ...spoken]) {
+      expect(describeRow(row, wordsFor(SAMPLE_NOUNS), false)).not.toContain('Private');
+    }
+
+    if (collapsed) {
+      expect(peer.reduction).toContain('Collapsed group: Frame');
+      expect(spoken.find(({ node }) => node.id === 'source')!.connections.at(0)!.other.label).toBe('Frame');
+    }
+  }
+});
+
+it.each([false, true])('keeps membership for originals beyond the drawing limit, protected: %s', (protectedNodes) => {
+  const nodes = Array.from({ length: DRAW_LIMIT }, (_, i) => member(`item-${i}`));
+  nodes.push({ ...member('z', 'last'), tier: 1 });
+  const rows = graphRows({
+    layout: 'flow', kinds: FLOW_KINDS, lanes, edges: [],
+    nodes: protectedNodes ? nodes.map((node) => ({ ...node, activity: 'attention' })) : nodes,
+    groups: [{ id: 'last', label: 'Last' }],
+    boundaries: [{ id: 'tail', label: 'Tail', kind: 'custom', memberIds: ['z'] }],
+  });
+  expect(rows.at(-1)).toMatchObject({
+    node: { id: 'z' }, group: 'Last',
+    context: protectedNodes ? 'Lane: Second · Boundary: Tail' : 'Lane: Second · Boundary: Tail (hidden)',
+    reduction: protectedNodes ? undefined : 'Not drawn: graph limit',
+  });
+});
+
 it('keeps all originals, both ends of loops and explicit lanes when raw input exceeds the drawing limit', () => {
-  const nodes = [...input.nodes, ...Array.from({ length: NODE_LIMIT - 1 }, (_, i) => member(`extra-${i}`))];
-  const rows = graphRows({ ...input, lanes, nodes });
+  const nodes = [...input.nodes, ...Array.from({ length: NODE_LIMIT - 1 }, (_, i) => member(`extra-${i}`, i === 0 ? 'first' : undefined))];
+  const rows = graphRows({
+    ...input, lanes, nodes,
+    groups: [{ id: 'first', label: 'First extra' }],
+    boundaries: [{ id: 'extras', kind: 'custom', label: 'Extras', memberIds: ['extra-0'] }],
+  });
+  expect(rows.at(2)).toMatchObject({ group: 'First extra', context: 'Boundary: Extras' });
   expect(rows.map(({ node }) => node.id)).toEqual(nodes.map(({ id }) => id).sort());
   expect(rows.some(({ waiting }) => waiting)).toBe(false);
   expect(rows.slice(0, 2).map(({ context }) => context)).toEqual(['Lane: Second', 'Parent: A · Lane: First']);

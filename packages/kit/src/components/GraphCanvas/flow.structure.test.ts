@@ -277,11 +277,11 @@ describe('flow frames', () => {
     expect(dock.y1).toBeLessThanOrEqual(pill.y0);
   });
 
-  it('never draws a frame heading past a budget under six characters', () => {
-    const nodes = [node('i', { form: 'pill', groupId: 'g' })];
-    const layout = flow({ nodes, edges: [], groups: [{ id: 'g', label: 'production' }] }, 'down');
-    const label = layout.groups!.at(0)!.label;
-    expect(Array.from(label).length).toBeLessThanOrEqual(5);
-    expect(label.startsWith('prod')).toBe(true);
+  it('never draws a frame narrower than the card it closes into, so that its neighbours stay clear when it closes in place', () => {
+    // Two frames side by side with one pill each, flowing down: they stand 16 apart and neither can grow into the other.
+    const nodes = [node('i', { form: 'pill', groupId: 'g' }), node('j', { form: 'pill', groupId: 'h' })];
+    const layout = flow({ nodes, edges: [], groups: [{ id: 'g', label: 'production' }, { id: 'h', label: 'staging' }] }, 'down');
+    expect(layout.groups!.map(({ box }) => box.x1 - box.x0)).toEqual([184, 184]);
+    expect(layout.groups!.map(({ label }) => label)).toEqual(['production', 'staging']);
   });
 });

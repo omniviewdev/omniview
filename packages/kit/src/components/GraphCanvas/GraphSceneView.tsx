@@ -1,7 +1,8 @@
 import { memo, useId, useMemo, type ReactElement } from 'react';
-import type { GraphEngineFrame, GraphScene, GraphSceneGroup, GraphSize } from './engine';
+import type { GraphEngineFrame, GraphScene, GraphSize } from './engine';
 import { FlowCard } from './FlowCard';
-import { CHAR_WIDTH, truncateMiddle } from './geometry';
+import type { FrameDecoration } from './frameDecoration';
+import { FrameBands, FrameControls, FrameLayer } from './FrameLayer';
 import { GraphDefs } from './GraphDefs';
 import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape';
 import { ForegroundLabel, GraphNodeShape } from './GraphNodeShape';
@@ -13,6 +14,7 @@ import { progressLimit } from './scene';
 /** What the baseline draws from the frame an engine would be given, less what only an engine needs. */
 export type GraphSceneViewProps = {
   readonly scene: GraphScene;
+  readonly decoration?: FrameDecoration | undefined;
   /** Flow only. Highlight is paint state, never part of a scene or a route. */
   readonly highlight: {
     readonly nodes: ReadonlySet<string>;
@@ -42,23 +44,6 @@ export type GraphSceneViewProps = {
 };
 
 type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'size'>;
-
-/** The frame of a group: a rounded outline, dashed inside another, its label at its top-left; both in the group's hue when it has one. */
-const GraphGroupShape = memo(function GraphGroupShape({ group, overview }: { readonly group: GraphSceneGroup; readonly overview: boolean }) {
-  const { box, labelAt } = group;
-  // The overview title uses the 18px face instead of 12px, in the same fixed frame.
-  const room = box.x1 - labelAt.x - (labelAt.x - box.x0);
-  const label = overview ? truncateMiddle(group.label, Math.floor(room / (1.5 * CHAR_WIDTH))) : group.label;
-  return (
-    <g className={styles.group} data-ov-part="group" data-ov-hue={group.hue} data-ov-nested={group.depth > 0 ? 'true' : undefined}>
-      <rect className={styles.frame} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={8} />
-      <text className={styles.groupLabel} x={labelAt.x} y={labelAt.y}>
-        {label}
-        {overview || group.sublabel === undefined ? null : <tspan className={styles.groupNote}>{`  ${group.sublabel}`}</tspan>}
-      </text>
-    </g>
-  );
-});
 
 type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeLabels' | 'detail' | 'zoom'> & { readonly edges: GraphScene['edges'] };
 
@@ -113,7 +98,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
 });
 
 /** Both layers draw in graph units. Neither the settled camera nor a gesture belongs on the SVG. */
-const Content = memo(function Content({ scene, highlight, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, zoom }: ContentProps) {
+const Content = memo(function Content({ scene, decoration, highlight, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, zoom }: ContentProps) {
   const base = useId().replaceAll(':', '');
   const hatchId = `${base}-hatch`;
   const overview = zoom === 'overview';
@@ -190,22 +175,22 @@ const Content = memo(function Content({ scene, highlight, selectedId, selectedEd
 
   return (
     <>
-      <svg className={styles.scene} data-ov-time={time} aria-hidden="true" focusable="false">
+      <svg className={styles.scene} data-ov-time={time} data-ov-summary-control={decoration !== undefined && decoration.controls.size > decoration.groups.length ? 'true' : undefined} aria-hidden="true" focusable="false">
         <GraphDefs hatchId={hatchId} masks={maskList} />
-        {scene.groups === undefined ? null : (
-          <g>
-            {scene.groups.map((group) => (
-              <GraphGroupShape key={group.id} group={group} overview={overview} />
-            ))}
-          </g>
-        )}
+        {decoration !== undefined && decoration.bands.length > 0 ? <FrameBands bands={decoration.bands} direction={decoration.direction} /> : null}
         {scene.rings.length > 0 && <g>{scene.rings.map((ring) => <GraphRingShape key={ring.step} ring={ring} />)}</g>}
         <EdgeLayers edges={scene.edges} highlight={highlight} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeLabels={edgeLabels} detail={detail} zoom={zoom} />
+        {decoration !== undefined && (decoration.groups.length > 0 || decoration.runs.length > 0) ? (
+          <FrameLayer groups={decoration.groups} choices={decoration.choices} runs={decoration.runs} crossings={decoration.crossings} overview={overview} interactive={decoration.onCollapse !== undefined} />
+        ) : null}
         {scene.slots.length > 0 && !overview && <g>{scene.slots.map((slot) => <GraphSlotShape key={slot.id} slot={slot} />)}</g>}
         {dots.length > 0 && <g>{dots}</g>}
         {raised.length > 0 && <g>{raised}</g>}
       </svg>
       {cards}
+      {decoration?.onCollapse !== undefined && decoration.controls.size > 0 ? (
+        <FrameControls controls={decoration.controls} names={decoration.names} onCollapse={decoration.onCollapse} />
+      ) : null}
     </>
   );
 });
@@ -213,9 +198,20 @@ const Content = memo(function Content({ scene, highlight, selectedId, selectedEd
 function View(props: GraphSceneViewProps) {
   const { scene, viewport, size, zoom } = props;
   const visible = useMemo(() => zoom === undefined ? scene : visibleScene(scene, viewport, size, zoom), [scene, viewport, size, zoom]);
+  const full = props.decoration;
+  const decoration = useMemo(() => {
+    if (full === undefined || full.crossings.length === 0 || visible.edges === scene.edges) {
+      return full;
+    }
+
+    // A culled route (including a side connection at overview) has no marker. Never intersect it again on zoom.
+    const mounted = new Set(visible.edges.map((edge) => edge.id));
+    return { ...full, crossings: full.crossings.filter(({ edgeId }) => mounted.has(edgeId)) };
+  }, [full, visible.edges, scene.edges]);
   return (
     <Content
       scene={visible}
+      decoration={decoration}
       zoom={zoom}
       highlight={props.highlight}
       selectedId={props.selectedId}

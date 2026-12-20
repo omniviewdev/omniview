@@ -1,7 +1,7 @@
 import { NODE_GAP, packForest, type Branch, type Span } from './contours';
 import type { GraphRect, GraphSceneGroup } from './engine';
 import type { FlowRanks } from './flowRank';
-import { flowBox, flowDockBoxes, lengthOf, truncateMiddle } from './geometry';
+import { ROLLUP, flowBox, flowDockBoxes, lengthOf, truncateMiddle } from './geometry';
 import type { FlowOptions } from './layout';
 import type { GraphModel } from './model';
 import { orderedGroups } from './shape';
@@ -306,9 +306,11 @@ function measure(frames: readonly Frame[], down: boolean, scale: number): Island
     const own = packForest(frame.members, frame.roots, frame.ownWidth, scale);
     frame.ownWidth = own;
     const inner = packSiblings(frame.children);
-    const width = frame.shared ? inner + FRAME_GAP + own : Math.max(inner, own);
     const padding = frame.group === undefined ? 0 : FRAME_PAD;
     const leading = padding + (padding > 0 && !down ? LABEL_ROW : 0);
+    // A frame closes into one card at its own corner, between neighbours that stand only FRAME_GAP away: it is never narrower than that card across the ranks.
+    const closed = frame.group === undefined ? 0 : (down ? ROLLUP.x1 - ROLLUP.x0 : ROLLUP.y1 - ROLLUP.y0) - leading - padding;
+    const width = Math.max(frame.shared ? inner + FRAME_GAP + own : Math.max(inner, own), closed);
     frame.width = leading + width + padding;
     frame.ownOffset = leading + (frame.shared ? inner + FRAME_GAP : (width - own) / 2);
     for (const child of frame.children) {

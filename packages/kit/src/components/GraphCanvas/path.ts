@@ -8,10 +8,10 @@ function between(a: GraphPoint, b: GraphPoint, share: number): GraphPoint {
   return { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share };
 }
 
-// One description of every turn for SVG and picking. A segment has zero, one or two controls.
 type Segment = (end: GraphPoint, first?: GraphPoint, second?: GraphPoint) => void;
 
-function trace({ kind, points, radius = 8 }: GraphScenePath, emit: Segment): void {
+/** The exact segments shared by SVG, picking and frame crossings, starting at the first point. */
+export function trace({ kind, points, radius = 8 }: GraphScenePath, emit: Segment): void {
   if (kind === 'curve') {
     emit(points.at(3)!, points.at(1), points.at(2));
     return;
