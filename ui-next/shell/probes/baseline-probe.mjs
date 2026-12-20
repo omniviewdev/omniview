@@ -147,6 +147,7 @@ function read({ rows, line }) {
       id,
       words: [ref, said].filter((entry) => entry !== null),
       glyphs: glyph === null ? [] : [{ centre: centre(glyph), caps: (said ?? ref).caps }],
+      badgeOffset: glyph !== null && part.matches('[data-ov-part="badge"]') ? centre(glyph) - centre(part) : undefined,
       height: { got: round(element.getBoundingClientRect().height), want: Math.max(own, Number(element.getAttribute('data-bl-height') ?? own)), larger: said !== null && said.size > ref.size, flowGlyph: element.hasAttribute('data-bl-flow-glyph') },
     });
   }
@@ -271,6 +272,9 @@ try {
           }
           for (const entry of reading.glyphs) {
             if (Math.abs(entry.centre - entry.caps) > TOLERANCE.glyph) failures.push(`glyph ${reading.id} ${where}: the glyph's centre is ${(entry.centre - entry.caps).toFixed(3)} px from the centre of the capitals it sits beside`);
+          }
+          if (reading.badgeOffset !== undefined && Math.abs(reading.badgeOffset) > TOLERANCE.height) {
+            failures.push(`badge ${reading.id} ${where}: glyph is ${reading.badgeOffset.toFixed(3)} px from the badge centre`);
           }
           const { height } = reading;
           const tolerance = height?.flowGlyph === true ? TOLERANCE.glyphLine : TOLERANCE.height;
