@@ -51,7 +51,7 @@ describe('the window', () => {
   it('opens on the page the host\'s request names, and on the first page when the request names none', async () => {
     await mountWindow({ requestId: 1, target: '/settings?category=terminal', visible: true });
     expect(selectedPage()).toBe('Terminal');
-    expect(screen.getByRole('treeitem', { name: 'Terminal' })).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveFocus();
     cleanup();
     await mountWindow({ requestId: 1, target: '/settings', visible: true });
     expect(selectedPage()).toBe('Appearance');

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 /** How long a typed text waits before the list applies it (slice 1a plan 1.2: search over the acquired rows, 500 ms debounce). */
 export const SEARCH_DELAY_MS = 500;
@@ -50,14 +50,7 @@ export function useSearchDraft(delay: number = SEARCH_DELAY_MS, options: SearchD
     callbacks.current = options;
   });
 
-  useLayoutEffect(
-    () => () => {
-      clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  const apply = (value: string) => {
+  const apply = useCallback((value: string) => {
     if (value === applied.current || callbacks.current.accept?.(value) === false) {
       return;
     }
@@ -65,7 +58,24 @@ export function useSearchDraft(delay: number = SEARCH_DELAY_MS, options: SearchD
     applied.current = value;
     setQuery(value);
     callbacks.current.onApply?.(value);
-  };
+  }, []);
+
+  const commitDraft = useCallback(() => {
+    timer.current = undefined;
+    apply(latest.current);
+  }, [apply]);
+
+  // Activity disconnects effects while a tab is hidden. Keep the pending handle
+  // as a marker so only a debounce interrupted by hiding restarts on reveal.
+  useLayoutEffect(() => {
+    if (timer.current !== undefined) {
+      timer.current = setTimeout(commitDraft, delay);
+    }
+
+    return () => {
+      clearTimeout(timer.current);
+    };
+  }, [commitDraft, delay]);
 
   const change = (value: string) => {
     clearTimeout(timer.current);
@@ -77,16 +87,12 @@ export function useSearchDraft(delay: number = SEARCH_DELAY_MS, options: SearchD
       return;
     }
 
-    timer.current = setTimeout(() => {
-      timer.current = undefined;
-      apply(value);
-    }, delay);
+    timer.current = setTimeout(commitDraft, delay);
   };
 
   const flush = () => {
     clearTimeout(timer.current);
-    timer.current = undefined;
-    apply(latest.current);
+    commitDraft();
   };
 
   const clearDraft = () => {

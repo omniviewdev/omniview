@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { focusEntry } from '../../shared/entry';
+import { SearchField } from '../SearchField';
 import type { CardGridContent } from '../CardGrid';
 import type { CollectionFooterProps } from '../CollectionFooter';
 import type { DataTableColumn } from '../DataTable';
@@ -50,6 +52,17 @@ const view = (props: Partial<Extract<DataViewProps<Item>, { readonly table: unkn
 const root = (container: HTMLElement) => container.firstElementChild as HTMLElement;
 
 describe('DataView, the composition (design 12 section 5)', () => {
+  it('waits through a placeholder, prefers toolbar search and otherwise enters the collection', () => {
+    const { container, rerender } = render(view({ state: { kind: 'loading' }, toolbar: null }));
+    expect(focusEntry(container)).toBe(false);
+    rerender(view({ toolbar: <SearchField label="Find items" value="" onValueChange={() => undefined} /> }));
+    focusEntry(container);
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+    rerender(view({ toolbar: <input aria-label="Rename" /> }));
+    focusEntry(container);
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Items' }));
+  });
+
   it('keeps the header, quick filters, toolbar, table and footer in reading and keyboard order', () => {
     const { container } = render(view());
     const order = [

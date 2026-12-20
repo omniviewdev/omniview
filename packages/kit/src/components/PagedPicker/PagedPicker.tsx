@@ -56,6 +56,7 @@ export function PagedPicker(props: PagedPickerProps) {
         {...dataAttributes(props)}
         ref={anchor}
         type="button"
+        tabIndex={0}
         className={`${commandStyles.root} ${styles.trigger}`}
         data-ov-variant="secondary"
         data-ov-tone="neutral"

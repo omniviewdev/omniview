@@ -870,6 +870,25 @@ describe('the lane\'s Take it back', () => {
       field.remove();
     });
 
+    it('leaves a newly chosen panel control alone when reattaching finishes', async () => {
+      const { loader, next } = await freed();
+      await press();
+      const panel = document.createElement('section');
+      panel.dataset.shellRegion = 'panel';
+      const button = panel.appendChild(document.createElement('button'));
+      document.body.append(panel);
+      try {
+        button.focus();
+        act(() => {
+          next.set({ state: 'running' });
+        });
+        await flush();
+        expect(loader.engines[1]?.focuses()).toBe(0);
+      } finally {
+        panel.remove();
+      }
+    });
+
     it('does not take the keyboard for a feed the registry swapped in by itself: nobody pressed anything', async () => {
       (document.activeElement as HTMLElement | null)?.blur();
       const { loader, swap } = mountRegistry();

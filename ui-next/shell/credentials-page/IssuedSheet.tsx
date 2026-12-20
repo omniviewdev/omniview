@@ -165,6 +165,7 @@ export function IssuedSheet({ offering, rows, declared, declaredAll, words, stor
       onClose={onClose}
       closeDisabledReason={pending ? 'Working' : undefined}
       data-cu-part="issued"
+      data-ov-form={issuers?.length ? 'issuer' : undefined}
       footer={<FormActions cancel={{ label: 'Cancel', onSelect: cancel }} primary={{ label: ISSUED.confirm, onSelect: submit, busy: pending, disabledReason: blocked }} />}
     >
       {issuers === null ? <Notice tone="info">{ISSUED.reading}</Notice> : null}

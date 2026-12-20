@@ -165,17 +165,17 @@ type TerminalBodyProps = {
 export function TerminalBody({ sessions, session, visible, load, screenReader, preferences, bells, pastes, name, onNewHere, onSplit, canSplit }: TerminalBodyProps) {
   const feed = useSyncExternalStore(sessions.subscribeFeeds, () => sessions.feedOf(session.id));
   // The person pressed a control in the lane (Take it back) and wants the keyboard in the screen the registry makes for it: the request lives here, which that screen does not replace.
-  const keyboard = useRef(false);
+  const keyboard = useRef<Element | null>(null);
   if (feed === undefined) {
     return <PanelEmpty icon={TERMINAL_ICON} title={TERMINAL_GONE.title} hint={TERMINAL_GONE.hint} />;
   }
 
   const takeBack = () => {
-    keyboard.current = true;
+    keyboard.current = document.activeElement;
     // The registry says whether it gave the session another feed. A press that left the feed as it was leaves no new screen to take the keyboard, and the request must not wait for another feed that comes by itself.
     void sessions.takeBack(session.id).then((swapped) => {
       if (!swapped) {
-        keyboard.current = false;
+        keyboard.current = null;
       }
     });
   };
@@ -183,19 +183,21 @@ export function TerminalBody({ sessions, session, visible, load, screenReader, p
   // The person restarts the session (the lane's Restart, or Enter in its screen) and wants the keyboard in the new shell: the request lives here, which the screen that goes on with the new feed does not replace. A press that starts nothing
   // leaves no request behind.
   const restart = (): boolean => {
-    keyboard.current = true;
+    keyboard.current = document.activeElement;
     const done = sessions.restart(session.id);
     if (!done) {
-      keyboard.current = false;
+      keyboard.current = null;
     }
 
     return done;
   };
 
   const takeKeyboard = () => {
-    const asked = keyboard.current;
-    keyboard.current = false;
-    return asked;
+    const owner = keyboard.current;
+    keyboard.current = null;
+    // Replacing the screen removes its focused control. A different control,
+    // even another panel button, is a new choice and keeps the keyboard.
+    return owner !== null && (document.activeElement === owner || (!owner.isConnected && document.activeElement === document.body));
   };
 
   return (

@@ -70,6 +70,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         ref={input}
         className={styles.input}
         type="search"
+        data-ov-search=""
         aria-label={label}
         aria-invalid={invalid === true ? 'true' : undefined}
         aria-busy={pending ? 'true' : undefined}

@@ -5,6 +5,7 @@ import { useTabs } from './context';
 import { DrawnPageContext } from './drawn';
 import { keyOfPage, type Held, type PageHold, type PageKey, type PageLayout } from './hold';
 import { useActiveId, useLocation, useMountedIds } from './hooks';
+import { usePageEntry } from './pageFocus';
 import styles from './PageHost.module.css';
 import { SettleContext } from './settle';
 import { tabDomId } from './words';
@@ -191,10 +192,11 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
   readonly keyNow: () => string | undefined;
 }) {
   const staged = layer === 'staged';
+  const entry = usePageEntry(layer === 'shown');
   const current = useCallback(() => keyNow() === drawnKey, [keyNow, drawnKey]);
   const drawn = useMemo(() => ({ id, location, current }), [id, location, current]);
   return (
-    <div className={styles.layer} data-page-layer={layer} data-layout={layout} inert={staged} aria-hidden={staged ? true : undefined}>
+    <div ref={entry} className={styles.layer} data-page-layer={layer} data-layout={layout} inert={staged} aria-hidden={staged ? true : undefined}>
       <DrawnPageContext value={drawn}>
         <SettleContext value={layer === 'held' ? null : release}>{renderPage({ id, location })}</SettleContext>
       </DrawnPageContext>
@@ -274,6 +276,7 @@ export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, 
   };
 
   const hosted = active !== null && mounted.length > 0;
+  const emptyEntry = usePageEntry(!hosted);
   return (
     <div
       id={panelId}
@@ -289,7 +292,7 @@ export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, 
       {hosted ? (
         mounted.map((id) => <PageSlot key={id} id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} />)
       ) : (
-        <div className={styles.content} data-layout={box}>
+        <div ref={emptyEntry} className={styles.content} data-layout={box} data-page-empty="">
           {empty}
         </div>
       )}

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { StrictMode, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { SearchField } from '../SearchField';
 import { Sheet, type SheetProps } from './Sheet';
 
 // The sheet is a modal surface that is open while it is mounted. jsdom has no modal dialog: a stand-in opens the element, as the attribute does, exactly as the palette's tests do
@@ -773,6 +774,36 @@ describe('Sheet: the focus when it opens', () => {
     );
     expect(document.activeElement).toBe(close());
     expect(document.activeElement).not.toBe(button);
+  });
+
+  it('enters search on open and leaves later navigation alone', () => {
+    const view = render(<Sheet title="Find" onClose={noop}><SearchField label="Search" value="" onValueChange={noop} /></Sheet>);
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+    close().focus();
+    view.rerender(<Sheet title="Find" onClose={noop}><SearchField label="Search" value="a" onValueChange={noop} /></Sheet>);
+    expect(document.activeElement).toBe(close());
+  });
+
+  it('enters an opted-in form when ready, skips locked fields and never takes focus from a live control', () => {
+    const form = (step: string | undefined) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form={step}>
+        <button type="button">Help</button>
+        <input aria-label="Fixed" readOnly />
+        <input aria-label="Locked" aria-disabled="true" />
+        <input aria-label="Hidden" hidden />
+        {step === undefined ? null : <textarea key={step} aria-label="Draft" />}
+      </Sheet>
+    );
+    const view = render(form(undefined));
+    expect(document.activeElement).toBe(close());
+    view.rerender(form('first'));
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+    view.rerender(form('second'));
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+    const help = screen.getByRole('button', { name: 'Help' });
+    help.focus();
+    view.rerender(form('third'));
+    expect(document.activeElement).toBe(help);
   });
 
   it('moves into the dialog when the body had the focus too: the part needs no opener to take the keyboard', () => {

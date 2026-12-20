@@ -83,6 +83,7 @@ function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { r
   return (
     <DataTable<TRow>
       {...dataAttributes(table)}
+      data-ov-collection-body={pending ? undefined : ''}
       label={label}
       rows={rows}
       getRowKey={table.getRowKey}
@@ -176,7 +177,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           {inForce === undefined ? null : <AppliedFilters items={inForce.items} onClear={inForce.onClear} clearLabel={inForce.clearLabel} leave={leave} />}
         </div>
       ) : null}
-      <div className={styles.body} data-ov-part="body" role={region ? 'region' : undefined} aria-label={region ? label : undefined} tabIndex={region ? 0 : undefined}>
+      <div className={styles.body} data-ov-part="body" data-ov-collection-body={region && state.kind !== 'loading' ? '' : undefined} role={region ? 'region' : undefined} aria-label={region ? label : undefined} tabIndex={region ? 0 : undefined}>
         {/* The loading and the ready table are one element in one place, so the region, its focus and a sort button survive the arrival of the rows. */}
         {table !== undefined && (state.kind === 'ready' || state.kind === 'loading') ? (
           <TableOf label={label} table={table} rows={state.kind === 'loading' ? NO_ROWS : table.rows} pending={state.kind === 'loading' ? true : undefined} />

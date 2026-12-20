@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { SearchField, WorkspaceToolbar } from '@omniviewdev/kit';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -92,6 +93,88 @@ afterEach(() => {
   for (const key of Object.keys(ticks)) {
     Reflect.deleteProperty(ticks, key);
   }
+});
+
+describe('keyboard entry', () => {
+  function open() {
+    const h = boot({ home: false });
+    const ids = h.openAll(['alpha', 'beta']);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) => (
+          <>
+            <input aria-label="Incidental" />
+            <input data-page-entry="" type="search" aria-label={pageName(location.route)} />
+          </>
+        )}
+        empty={null}
+      />,
+    );
+    return { h, ids };
+  }
+
+  it('accepts typing on open and on return, without resetting the kept draft', async () => {
+    const { h, ids } = open();
+    const user = userEvent.setup();
+    const beta = screen.getByRole('searchbox', { name: 'beta' });
+    await user.keyboard('web');
+    expect(beta).toHaveValue('web');
+    await user.click(screen.getByRole('tab', { name: 'Alpha' }));
+    expect(screen.getByRole('searchbox', { name: 'alpha' })).toHaveFocus();
+    act(() => {
+      h.store.activate(ids[1]); 
+    });
+    expect(beta).toHaveFocus();
+    expect(beta).toHaveValue('web');
+  });
+
+  it('waits for a lazy search but cancels the handoff if the user moves on', async () => {
+    const h = boot({ home: false });
+    const ids = h.openAll(['alpha', 'beta']);
+    const show = (ready: boolean) => (
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={() => ready ? (
+          <WorkspaceToolbar label="Tools">
+            <SearchField label="Find" value="" onValueChange={() => undefined} />
+          </WorkspaceToolbar>
+        ) : null}
+        empty={null}
+      />
+    );
+    const view = render(show(false));
+    view.rerender(show(true));
+    await vi.waitFor(() => {
+      expect(screen.getByRole('searchbox')).toHaveFocus(); 
+    });
+    view.rerender(show(false));
+    act(() => {
+      h.store.activate(ids[0]); 
+    });
+    const back = screen.getByRole('button', { name: 'Back' });
+    act(() => {
+      back.focus(); 
+    });
+    view.rerender(show(true));
+    await act(async () => {
+      await Promise.resolve(); 
+    });
+    expect(back).toHaveFocus();
+  });
+
+  it('does not take the keyboard from a running workbench session', () => {
+    const { h, ids } = open();
+    const panel = render(<div data-shell-region="panel"><textarea aria-label="Session" /></div>);
+    const session = panel.getByLabelText('Session');
+    session.focus();
+    act(() => {
+      h.store.activate(ids[0]); 
+    });
+    expect(session).toHaveFocus();
+  });
 });
 
 describe('which pages are drawn', () => {
@@ -513,7 +596,7 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
       };
     }, [settleAfter]);
     useReportSettled(done);
-    return <p data-probe={name}>{`page ${name}`}</p>;
+    return <p data-probe={name}>{`page ${name}`}<input data-page-entry="" aria-label={name} /></p>;
   }
 
   // What a page is told of where it was drawn (`usePageLocation`), and the page host's answer to whether the tab is at it (`useDrawnPage`), as each page's last commit had them, by the page's name.
@@ -611,8 +694,10 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
 
     wait(PAGE_HOLD_MS - 1);
     expect(layer('held')).not.toBeNull();
+    expect(screen.getByLabelText('beta')).not.toHaveFocus();
     wait(1);
 
+    expect(screen.getByLabelText('beta')).toHaveFocus();
     expect(layer('held')).toBeNull();
     expect(layer('staged')).toBeNull();
     expect(probe('alpha')).toBeNull();
