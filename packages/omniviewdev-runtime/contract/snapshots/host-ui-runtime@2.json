@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 3,
+  "revision": 4,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -414,6 +414,18 @@
     {
       "key": "export:GraphLens",
       "since": 1
+    },
+    {
+      "key": "export:GraphProjection",
+      "since": 4
+    },
+    {
+      "key": "export:GraphProjectionEdge",
+      "since": 4
+    },
+    {
+      "key": "export:GraphProjectionOptions",
+      "since": 4
     },
     {
       "key": "export:GraphRelationHint",
@@ -1192,6 +1204,10 @@
       "since": 0
     },
     {
+      "key": "export:offeredGraphLenses",
+      "since": 4
+    },
+    {
       "key": "export:openLogSession",
       "since": 0
     },
@@ -1210,6 +1226,10 @@
     {
       "key": "export:populationOf",
       "since": 0
+    },
+    {
+      "key": "export:projectGraph",
+      "since": 4
     },
     {
       "key": "export:recordedOfVersion",
@@ -2356,6 +2376,14 @@
       "since": 1
     },
     {
+      "key": "member:GraphGroupBy.group",
+      "since": 4
+    },
+    {
+      "key": "member:GraphGroupBy.kind",
+      "since": 4
+    },
+    {
       "key": "member:GraphGroupBy.name",
       "since": 1
     },
@@ -3006,6 +3034,90 @@
     {
       "key": "member:GraphLens.spine",
       "since": 1
+    },
+    {
+      "key": "member:GraphProjection.boundaries",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.direction",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.edges",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.groups",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.kinds",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.lanes",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.nodes",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.spine",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionEdge.edge",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionEdge.id",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionEdge.source",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionEdge.target",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.fold",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.formatUnit",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.graphVisuals",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.groupBy",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.kindName",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.layout",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.lens",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.marks",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.words",
+      "since": 4
     },
     {
       "key": "member:GraphRelationHint.first",
@@ -4866,6 +4978,10 @@
     {
       "key": "member:Scene.centreId",
       "since": 0
+    },
+    {
+      "key": "member:Scene.centreRoles",
+      "since": 4
     },
     {
       "key": "member:Scene.centreUnobserved",

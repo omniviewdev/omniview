@@ -1,6 +1,6 @@
 import type { IconName } from '@omniviewdev/kit';
 import type { GraphSkipReason } from '@omniviewdev/runtime/models';
-import { causeName, causeWord, limitsName, stateWords } from '../../../graph/words';
+import { CANVAS, causeName, causeWord, limitsName, stateWords } from '../../../graph/words';
 
 // The Relationships section's words (docs/ui-next/AGENTS.md: strings live in a words file per area). The section says what it knows by marks: a glyph or a count with a name, and the sentence behind a mark is its accessible description, which nothing
 // draws. What a mark is called is its name and the whole of its tip; no sentence stands in the section. Words about a relationship are the history's own vocabulary (the SDK's), said from the resource the section is about.
@@ -112,6 +112,15 @@ export const ROW_MARKS: Readonly<Record<RowState, MarkWords>> = {
 
 /** What the mark of a row says when the window has no page that shows its resource: the row names it and opens nothing. */
 export const NO_PAGE = 'No page';
+
+export const GRAPH = {
+  view: 'Relationship view',
+  open: 'Open in Graph',
+  selected: 'Selected resource',
+  nouns: { node: CANVAS.nodes, edge: CANVAS.edges },
+  label: (lens: string, centre: string, nodes: number, edges: number): string =>
+    `Relationship graph, ${lens}, centred on ${centre}. One step up and one down. Showing ${String(nodes)} resources and ${String(edges)} ${edges === 1 ? 'relationship' : 'relationships'}.`,
+} as const;
 
 export const MORE = {
   show: (count: number): string => `Show all ${String(count)}`,

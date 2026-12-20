@@ -69,6 +69,36 @@ The extra WebGL2 trial failed fidelity in the guest. Both the X11 framebuffer an
 
 **Status is words and glyphs, never colour alone.** A card says the caller's word, and its role adds the glyph and the plain role word (`Failed to start (Error)`) to the accessible name; a stack or a folded group says the worst role among its members and how many of them have a problem, which are those in `attention` or `error` ("1 of 4 not healthy"; a member that runs, waits, is stopped or only informs is not counted); a fact with no role is drawn as the plain word; a fact that was not read, is stale (`last-seen`), removed, unavailable or only referred to is drawn with no mark and no word, never as healthy or stopped.
 
+## Rings remains the default (F8, Q3)
+
+Keep Rings as the default for Graph Explore and Query result graphs. Structure (`flow`) is opt-in. The first-open schema map keeps its existing Rings drawing and reads; it does not offer Structure. Remembering the last choice across sessions belongs to the placements layout store, not F8.
+
+## Graph panel settings (F8): proposed
+
+For the composable views owner, the Smart Graph plan's `graph` panel settings proposal is the closed JSON shape below. It is not a panel API or a storage change in F8. Settings may be omitted.
+
+```ts
+type GraphPanelSettings = {
+  readonly layout?: 'rings' | 'flow';
+  readonly lens?:
+    | { readonly id: string; readonly inline?: never }
+    | { readonly id?: never; readonly inline: GraphLens };
+  readonly direction?: 'right' | 'down';
+  readonly groupBy?: readonly GraphGroupBy[];
+  readonly boundaries?: readonly GraphGroupBy[];
+  readonly liveStatus?: boolean;
+};
+```
+
+`GraphLens` and `GraphGroupBy` are the runtime's [plain-data descriptors](../../packages/omniviewdev-runtime/src/graph/lenses.ts). No extra members or `null` values are allowed.
+
+- `layout` defaults to `rings`. Structure settings affect only `flow`. If `lens` is present, give exactly one preset `id` or one `inline` lens. A preset ID must be one offered for the panel: `ownership`, `traffic`, `placement`, `dependencies`, or a validated preset offered for its centre. Without a lens choice, use the surface's default.
+- `direction`, `groupBy` and `boundaries` override the lens when supplied. An empty array turns off that grouping or overlay. `groupBy` takes up to two descriptors, outermost first. `boundaries` takes up to three descriptors for overlapping sets. Both limits apply inside an inline lens too. The Graph page offers the layout, the lens, `groupBy` and the direction today: its `groupBy` replaces the frames of the lens and never its `boundaries`, which only a panel setting would replace. The allowed descriptors are `{ by: 'scope', dimension }` (a known dimension, or `''` for the whole scope), `{ by: 'fact', name }` (an available recorded fact or label key), `{ by: 'relation', type }` (an available relationship type), `{ by: 'connection' }`, `{ by: 'plugin' }`, and `{ by: 'kind' }`. A `scope` or `relation` descriptor may add `kind`, one of `scope`, `placement`, `network`, `ownership` or `custom`, which picks the border style and the crossing rule of what it makes; a `relation` descriptor may add `group: 'source' | 'target'` (`target` by default: the sources of a relationship stand under their target; `source` makes a set of each source out of what it reaches, as a network policy selects the Pods it applies to). They do not name individual resources or infer membership from resource names.
+- For an inline lens, `id` is 1–128 ASCII letters, digits, or `. _ : / -`, and `label` is non-blank text of at most 128 Unicode code points without controls. `spine` holds up to four distinct roles from `hierarchy`, `flow`, `reference`, and `placement`; `[]` packs without ranking by edges. `direction` is `right` or `down`. `lanes`, `fold.dock` and optional `keepTogether` are booleans. `fold.stackAt` is an integer from 2 to 50. `relations` is `all`, `spine` (only the relationships whose role ranks the drawing, including roles a visual pack declares) or up to 256 distinct available relationship types.
+- `liveStatus` defaults to `false`. F8 does not enable it. A panel request cannot override the host's `graph.liveStatus` setting (off by default) or make a static answer live. On an eligible live surface, `status` and `statusRole` share the existing 16-name fact projection budget. With the host gate off, the live-status path requests neither fact, draws no live status marks and plays no live feedback motion. The separate status-along-links switch is not a panel setting. If enabled, only strong spine links on the failure path to the nearest root get status ink.
+
+Until the views catalog arrives, the choices a surface offers are in-memory per tab. There are no new route fields or stores. If the views owner accepts the proposal, a saved graph view would store these settings and the centre (V6/V9), never node positions.
+
 ## Size cap of an environment: proposed
 
 **Rule.** An environment may have a cap in bytes (`Maintenance.SetCap`). When a commit leaves the environment holding more than its cap, the oldest

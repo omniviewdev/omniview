@@ -1,0 +1,135 @@
+import { GraphCanvas, ListRows, Notice, type GraphFlowDirection, type GraphView, type ListRow } from '@omniviewdev/kit';
+import { graphLenses, idOfEdge, openResource, projectGraph, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
+import type { GraphNode } from '@omniviewdev/runtime/models';
+import { addressKey, unobservedSet, type HistoryShowResultV1 } from '@omniviewdev/runtime/ui/v2';
+import { useMemo, useState } from 'react';
+import { SCENE_WORDS } from '../../../graph/words';
+import type { Row } from './model';
+import type { RelationshipGraphData } from './read';
+import styles from './RelationshipsSection.module.css';
+import { GRAPH, ROW_MARKS } from './words';
+
+// Membership comes from the rows, not a traversal. In particular, the hub may include an owner for indentation that has no relationship to the centre, or a stub outside this caller's reach.
+function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
+  const missing = unobservedSet(answer.coverage.unobserved);
+  const ids: Array<string | undefined> = [];
+  const nodes: SceneNode[] = [];
+  const rows = new Map<string, Row>();
+  const include = (index: number, node: GraphNode) => {
+    const { resource, depth, state, unresolved } = node;
+    // Keep the route and incarnation distinct even when the address, and therefore its visual, is shared.
+    const id = JSON.stringify([resource.pluginID, resource.route.connection, resource.addressKey, resource.reference.incarnation]);
+    ids[index] = id;
+    nodes.push({ id, resource, depth, state, unresolved, unobserved: missing.holds(resource.reference.address) });
+    return id;
+  };
+
+  const centreId = include(0, centre);
+  for (const group of groups) {
+    for (const row of group.rows) {
+      if (ids[row.nodeIndex] === undefined) {
+        const id = include(row.nodeIndex, answer.nodes[row.nodeIndex]);
+        rows.set(id, row);
+      }
+    }
+  }
+
+  // Source and target already reflect inverse declarations. Preserve the read's sense, strength and age for the shared projection.
+  const edges: SceneEdge[] = [];
+  const seen = new Set<string>();
+  for (const edge of answer.edges) {
+    const source = ids[edge.source];
+    const target = ids[edge.target];
+    if (source === undefined || target === undefined || source === target) {
+      continue;
+    }
+
+    const id = idOfEdge(edge, source, target);
+    if (!seen.has(id)) {
+      seen.add(id);
+      edges.push({ id, edge, source, target });
+    }
+  }
+
+  const projection = projectGraph(nodes, edges, {
+    layout: 'flow',
+    lens: graphLenses.ownership,
+    kindName: (type) => names.get(type) ?? type,
+    words: SCENE_WORDS,
+  });
+  // A live walk can cite a name without checking it. Only the row knows whether that means “Only referenced” or “Not found”, and whether it can be opened.
+  const cards = projection.nodes.map((node) => {
+    const row = rows.get(node.id);
+    const live = row?.resource !== undefined;
+    const stateLabel = row?.states.length ? row.states.map((state) => ROW_MARKS[state].label).join(', ') : node.stateLabel;
+    return live === node.live && stateLabel === node.stateLabel ? node : { ...node, live, stateLabel };
+  });
+  return { drawing: { ...projection, nodes: cards, centreId }, rows };
+}
+
+/** The page can have a saved authority; the binding refreshes it. Nothing else about the granted object may change. */
+function canContinue({ request, centre }: RelationshipGraphData): boolean {
+  const { resource } = centre;
+  const { address, incarnation } = request.reference;
+  return centre.state === 'live' && !centre.unresolved
+    && request.plugin === resource.pluginID && request.connection === resource.route.connection
+    && (!incarnation || incarnation === resource.reference.incarnation)
+    && addressKey({ ...address, authority: resource.reference.address.authority }) === resource.addressKey;
+}
+
+type Props = {
+  readonly data: RelationshipGraphData;
+  readonly direction: GraphFlowDirection | undefined;
+  readonly onDirectionChange: (direction: GraphFlowDirection) => void;
+  readonly onViewChange: (view: GraphView) => void;
+  readonly openInGraph: (() => HistoryShowResultV1) | undefined;
+  readonly rowOf: (row: Row) => ListRow;
+};
+
+export function RelationshipGraph({ data, direction, onDirectionChange, onViewChange, openInGraph, rowOf }: Props) {
+  const { drawing, rows } = useMemo(() => drawingOf(data), [data]);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string>();
+  const [refusal, setRefusal] = useState<string>();
+  const selected = selectedId === undefined ? undefined : rows.get(selectedId);
+  const openElsewhere = openInGraph !== undefined && canContinue(data) ? {
+    label: GRAPH.open,
+    onOpen: () => {
+      const result = openInGraph();
+      setRefusal(result.ok ? undefined : result.reason);
+    },
+  } : undefined;
+
+  return (
+    <>
+      <div className={styles.graph}>
+        <GraphCanvas
+          {...drawing}
+          state="ready"
+          layout="flow"
+          label={GRAPH.label(graphLenses.ownership.label, data.centre.resource.reference.address.id, drawing.nodes.length, drawing.edges.length)}
+          nouns={GRAPH.nouns}
+          direction={direction ?? drawing.direction}
+          onDirectionChange={onDirectionChange}
+          view="graph"
+          viewToggle="external"
+          onViewChange={onViewChange}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          selectedEdgeId={selectedEdgeId}
+          onSelectEdge={setSelectedEdgeId}
+          onActivate={(id) => {
+            const resource = rows.get(id)?.resource;
+            if (resource !== undefined && openResource(resource) === 'unavailable') {
+              // The selected row's ResourceRef shows the same “No page” mark as in the list.
+              setSelectedId(id);
+            }
+          }}
+          openElsewhere={openElsewhere}
+        />
+      </div>
+      {openElsewhere !== undefined && refusal !== undefined ? <Notice tone="warning" live="alert" title={GRAPH.open}>{refusal}</Notice> : null}
+      {selected === undefined ? null : <ListRows label={GRAPH.selected} rows={[rowOf(selected)]} />}
+    </>
+  );
+}

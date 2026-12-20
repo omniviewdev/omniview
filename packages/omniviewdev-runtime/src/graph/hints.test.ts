@@ -114,23 +114,37 @@ describe('neighbourhood demand', () => {
   const neighbour = node('mill', 'neighbour');
   const lens: GraphLens = { ...graphLenses.ownership, groupBy: [{ by: 'fact', name: 'zone' }], boundaries: [{ by: 'fact', name: 'owner' }] };
 
+  const mill = { ...target, provider: 'mill' };
+  const visuals = new Map<string, VisualStyle>([
+    [key, { id: 1, graph: { types: [
+      { target, when: [{ field: 'labels', key: 'tag', op: 'present' }], groupBy: { fact: 'batch' }, chips: [{ fact: 'batch' }, { fact: 'z' }, { fact: 'a' }, { fact: 'b' }] },
+      { target, when: [{ field: 'owner', op: 'present' }], chips: [{ fact: 'c' }, { fact: 'd' }, { fact: 'e' }, { fact: 'f' }] },
+    ] } }],
+    [typeVisualKey(mill.provider, mill.type), { id: 2, graph: { types: [
+      { target: mill, when: [{ field: 'ready', op: 'eq', value: true }], groupBy: { fact: 'area' }, chips: [{ fact: 'g' }, { fact: 'h' }, { fact: 'i' }] },
+    ] } }],
+  ]);
+
   it('reserves the limited read for status, lens and conditions before grouping and chips, independent of traversal order', () => {
-    const mill = { ...target, provider: 'mill' };
-    const visuals = new Map<string, VisualStyle>([
-      [key, { id: 1, graph: { types: [
-        { target, when: [{ field: 'labels', key: 'tag', op: 'present' }], groupBy: { fact: 'batch' }, chips: [{ fact: 'batch' }, { fact: 'z' }, { fact: 'a' }, { fact: 'b' }] },
-        { target, when: [{ field: 'owner', op: 'present' }], chips: [{ fact: 'c' }, { fact: 'd' }, { fact: 'e' }, { fact: 'f' }] },
-      ] } }],
-      [typeVisualKey(mill.provider, mill.type), { id: 2, graph: { types: [
-        { target: mill, when: [{ field: 'ready', op: 'eq', value: true }], groupBy: { fact: 'area' }, chips: [{ fact: 'g' }, { fact: 'h' }, { fact: 'i' }] },
-      ] } }],
-    ]);
-    const expected = ['status', 'statusRole', 'zone', 'owner', 'labels', 'ready', 'batch', 'area', 'z', 'a', 'b', 'c', 'd', 'e', 'f', 'g'];
-    expect(graphHintAttributes(lens, true, read(centre, neighbour), visuals)).toEqual(expected);
-    expect(graphHintAttributes(lens, true, read(neighbour, centre, node('factory', 'other')), visuals)).toEqual(expected);
-    expect(graphHintAttributes(lens, false, read(centre, neighbour), visuals)).toEqual([...expected.slice(2), 'h', 'i']);
+    // No lens and no choice of the person decides the frames, so the types' own grouping does.
+    const expected = ['status', 'statusRole', 'labels', 'owner', 'ready', 'batch', 'area', 'z', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    expect(graphHintAttributes(undefined, true, read(centre, neighbour), visuals)).toEqual(expected);
+    expect(graphHintAttributes(undefined, true, read(neighbour, centre, node('factory', 'other')), visuals)).toEqual(expected);
+    expect(graphHintAttributes(undefined, false, read(centre, neighbour), visuals)).toEqual([...expected.slice(2), 'i']);
     expect(graphHintAttributes(lens, true, undefined, visuals)).toEqual(['status', 'statusRole', 'zone', 'owner']);
     expect(graphHintAttributes(lens, true, read(centre, neighbour))).toEqual(['status', 'statusRole', 'zone', 'owner']);
+  });
+
+  it('reads the fact a type groups by only while no lens and no choice of the person replaces the types’ grouping', () => {
+    const asked = (frames: Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined) => graphHintAttributes(frames, false, read(centre, neighbour), visuals);
+    expect(asked(undefined)).toContain('area');
+    // The frames of a lens, of the person, and the person's choice of none are all the frames drawn: the fact of a type would be read for nothing.
+    expect(asked(lens)).toEqual(['zone', 'owner', 'labels', 'ready', 'batch', 'z', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
+    expect(asked({ groupBy: [{ by: 'kind' }] })).not.toContain('area');
+    expect(asked({ groupBy: [] })).not.toContain('area');
+    expect(asked(graphLenses.dependencies)).not.toContain('area');
+    // The boundaries are never replaced, and a chip still names its own fact.
+    expect(asked({ groupBy: [], boundaries: [{ by: 'fact', name: 'owner' }] })).toEqual(expect.arrayContaining(['owner', 'batch']));
   });
 
   it('requests missing predicate and chip facts for lensless flow, never through a stub or an unresolved endpoint', () => {
