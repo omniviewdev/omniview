@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -87,8 +88,18 @@ func (m graphMarks) merged(o graphMarks) graphMarks {
 
 // graphAdmission is immutable. Events from different views of the same picture share one decision at hand-off, even on a page retry.
 type graphAdmission struct {
-	up  *graphUpstream
-	far graphDisclosures
+	up     *graphUpstream
+	far    graphDisclosures
+	notice *graphStateNotice
+}
+
+// A state nudge names no connection. Pin the connections whose change the arm saw to the proposed count, and keep the last answer until hand-off confirms it.
+type graphStateNotice struct {
+	keys     []access.Key
+	all      bool
+	heard    uint64
+	previous json.RawMessage
+	identity [sha256.Size]byte
 }
 
 // graphPicture is what an upstream knows of its read, which every view tells its reader from: the answer, and for a feed the deltas since its first page; and the state. A view keeps
@@ -149,9 +160,10 @@ type graphUpstream struct {
 	// resetOwed says that the hub told the feed to read again (a delta that says reset): the first page that is read for it is told as a view built again, though it says what the readers hold, since a
 	// reset says that what they follow may be stale in ways the first page does not hold, and a reader that is not told would never read again.
 	resetOwed bool
-	// heard counts, for the read of an info that names no connection, how many times the hub told the upstream that what a connection records, or what the host's record says of it, changed: the answer
-	// holds neither, and moves with this count (see GraphQueryInfo.Heard).
-	heard uint64
+	// An all-connections info carries the count of state changes told to this window, not the number of nudges issued before the last permission check.
+	heard       uint64
+	stateNudged bool
+	states      map[access.Key]graphquery.StateDigest
 	// unwatched says that no watch is to be taken until a reader asks again: the hub refused it, or let go of it to make room for another of the window's. The read is made all the same, and
 	// says that it is not followed.
 	unwatched bool
@@ -179,11 +191,11 @@ func newGraphUpstream(
 	ctx, cancel := context.WithCancel(context.WithoutCancel(reader))
 	u := &graphUpstream{
 		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, targets: read.targets(), feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
-		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, heard: 0, unwatched: false, current: read,
+		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, heard: 0, stateNudged: false, states: nil, unwatched: false, current: read,
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "", reason: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
-	u.pic.admission = &graphAdmission{up: u, far: nil}
+	u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil}
 	u.pic.state = viewdata.StateOfGraph(key, u.observationLocked())
 	if verb.operation == graphquery.OperationNeighbourhood {
 		// Keep only the digest suffix for correlation. The key prefix identifies the audience.
@@ -232,11 +244,53 @@ func (g *graphAdmission) AdmitDelivery(owner string) bool {
 	if owner != g.up.owner || v == nil {
 		return false
 	}
-	if g.admits(v) {
-		return true
+	if !g.admits(v) {
+		g.up.refuseViews()
+		return false
 	}
-	g.up.refuseViews()
-	return false
+	return g.notice == nil || g.admitNotice(v)
+}
+
+// An all-connections view remains readable if one connection drops out. Withhold only its pending signal, including on a page retry.
+func (g *graphAdmission) admitNotice(v *graphView) bool {
+	u, notice := g.up, g.notice
+	// Any visible change warrants one signal. An unattributed event requires every possible source to remain readable.
+	allowed := notice.all
+	for _, key := range notice.keys {
+		if permitted := u.arm.permitsConnection(v.ctx, v.opener, u.verb.operation, key); permitted != notice.all {
+			allowed = permitted
+			break
+		}
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.pic.admission != g {
+		// Another view or an earlier offer already settled this notice. A retry still needs permission.
+		return allowed && notice.heard <= u.heard
+	}
+	u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil}
+	if allowed {
+		u.heard = notice.heard
+	} else {
+		// No reader was told this answer. Restore the previous version even for a worker that has yet to offer its event.
+		u.pic.answer, u.pic.identity = notice.previous, notice.identity
+		u.pic.answerVersion--
+		for _, view := range u.views {
+			view.mu.Lock()
+			if view.admission == g && view.seenAnswer > u.pic.answerVersion {
+				view.seenAnswer = u.pic.answerVersion
+				view.sequence--
+				if view.sequence == 0 {
+					// This view joined while the notice was pending. It still needs the initial answer.
+					view.seenAnswer = 0
+					view.signal()
+				}
+			}
+			view.mu.Unlock()
+		}
+	}
+	u.startLocked()
+	return allowed
 }
 
 // refuseViews says that the host refused the window at hand-off: each of its readers is retired by its worker.
@@ -276,7 +330,7 @@ func (u *graphUpstream) nudged(n graphquery.Nudge) {
 	}
 	if (n.Recording || n.Record) && u.countsState() {
 		u.mu.Lock()
-		u.heard++
+		u.stateNudged = true
 		u.mu.Unlock()
 	}
 	if n.Data || n.Recording || (n.Record && u.followsRecord()) {
@@ -300,17 +354,73 @@ func (u *graphUpstream) followsRecord() bool {
 	}
 }
 
-// stamped is the answer with the count of what the hub told, when it is the answer of an info that names no connection (see countsState).
+// stamped compares the window's own projection of the host's local samples. A nudge is only a reason to look: the registry checked access before it queued it.
 func (u *graphUpstream) stamped(answer graphAnswer) graphAnswer {
 	info, ok := answer.value.(GraphQueryInfo)
 	if !ok || !u.countsState() {
 		return answer
 	}
+	v := u.anyView()
+	ingest := u.arm.queries.ingest
+	if v == nil || ingest == nil || ingest.watchFeed() == nil {
+		return answer
+	}
 	u.mu.Lock()
+	nudged := u.stateNudged
+	u.stateNudged = false
 	info.Heard = u.heard
+	previous, identity := u.pic.answer, u.pic.identity
 	u.mu.Unlock()
+	if u.states == nil || nudged {
+		keys, all := u.stateChanges(v)
+		if nudged && len(keys) != 0 && previous != nil {
+			info.Heard++
+			answer.notice = &graphStateNotice{keys: keys, all: all, heard: info.Heard, previous: previous, identity: identity}
+		}
+	}
 	answer.value = info
 	return answer
+}
+
+// The upstream's read loop alone advances this baseline. Remember a withheld name with a zero digest, so gaining permission establishes a baseline instead of revealing an earlier change.
+func (u *graphUpstream) stateChanges(v *graphView) ([]access.Key, bool) {
+	permits := func(key access.Key) bool { return u.arm.permitsConnection(v.ctx, v.opener, u.verb.operation, key) }
+	sample := u.arm.queries.ingest.watchSnapshot(graphquery.StateInterest{All: true, Connections: nil}, nil)
+	now := make(map[access.Key]graphquery.StateDigest, len(sample))
+	var changed []access.Key
+	var withheld graphquery.StateDigest
+	complete := true
+	for key, project := range sample {
+		if !permits(key) {
+			complete = false
+			now[key] = withheld
+			continue
+		}
+		state := project(true, permits)
+		now[key] = state
+		if last, known := u.states[key]; known && last == withheld {
+			complete = false
+		} else if u.states != nil && state != last {
+			changed = append(changed, key)
+		}
+	}
+	for key, last := range u.states {
+		if sample[key] != nil {
+			continue
+		}
+		if last == withheld || !permits(key) {
+			complete = false
+		} else {
+			changed = append(changed, key)
+		}
+	}
+	// A discrete event such as the first write need not move a digest. For those the whole set must be readable, now and at hand-off.
+	unattributed := u.states != nil && complete && len(changed) == 0
+	if unattributed {
+		changed = slices.Collect(maps.Keys(now))
+	}
+	u.states = now
+	return changed, unattributed
 }
 
 // wake makes one more read due, and starts the loop that makes it when none runs. Nothing runs while no read is due: no goroutine and no timer.
@@ -326,7 +436,7 @@ func (u *graphUpstream) wake() {
 
 // startLocked starts the loop when a read is due and none runs.
 func (u *graphUpstream) startLocked() {
-	if u.closed || !u.owed || u.reading {
+	if u.closed || !u.owed || u.reading || u.pic.admission.notice != nil {
 		return
 	}
 	u.reading = true
@@ -337,7 +447,8 @@ func (u *graphUpstream) startLocked() {
 func (u *graphUpstream) loop() {
 	for {
 		u.mu.Lock()
-		if u.closed || !u.owed {
+		// One proposed count can be in flight. Its hand-off resumes any read owed in the meantime.
+		if u.closed || !u.owed || u.pic.admission.notice != nil {
 			u.reading = false
 			u.mu.Unlock()
 			return
@@ -644,8 +755,15 @@ func (u *graphUpstream) readDeltas() {
 			if graphErrorCode(err) == errorCodeNotFound {
 				// The hub does not know the watch: it was let go of. Another is taken, and the feed is read again from its first page.
 				u.mu.Lock()
-				u.watch, u.needFirst, u.owed = noWatch(), true, true
+				var untap func()
+				if u.watch.token == token {
+					untap = u.watch.untap
+					u.watch, u.needFirst, u.owed = noWatch(), true, true
+				}
 				u.mu.Unlock()
+				if untap != nil {
+					untap()
+				}
 				return
 			}
 			u.fail(err)
@@ -712,6 +830,10 @@ func (u *graphUpstream) keep(delta graphquery.Delta, raw json.RawMessage) (bool,
 
 // discloseDeltaLocked extends the first page's disclosure set without changing the one pinned to any queued event.
 func (u *graphUpstream) discloseDeltaLocked(delta *graphquery.Delta) {
+	if changes, ok := u.read.(changesRead); ok && changes.request.Target.Reference == nil {
+		// Population feeds cross no links. Every connection of the feed is already checked, even if this delta names only one.
+		return
+	}
 	root := u.targets[0]
 	var far graphDisclosures
 	far.changes(root, delta.Nodes, delta.Edges)
@@ -725,7 +847,7 @@ func (u *graphUpstream) discloseDeltaLocked(delta *graphquery.Delta) {
 	for key := range far {
 		if _, held := u.pic.admission.far[key]; !held {
 			maps.Copy(far, u.pic.admission.far)
-			u.pic.admission = &graphAdmission{up: u, far: far}
+			u.pic.admission = &graphAdmission{up: u, far: far, notice: nil}
 			return
 		}
 	}
@@ -769,8 +891,8 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 			u.first = marks
 		}
 	}
-	if changed && !maps.Equal(u.pic.admission.far, encoded.answer.far) {
-		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far}
+	if changed && (u.pic.admission.notice != encoded.answer.notice || !maps.Equal(u.pic.admission.far, encoded.answer.far)) {
+		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far, notice: encoded.answer.notice}
 	}
 	u.setStateLocked(changed)
 	views := u.viewListLocked()
@@ -831,8 +953,8 @@ func (u *graphUpstream) withdrawLocked() {
 		return
 	}
 	u.pic.answer, u.pic.identity, u.pic.deltas, u.deltaBytes = nil, [sha256.Size]byte{}, nil, 0
-	if len(u.pic.admission.far) != 0 {
-		u.pic.admission = &graphAdmission{up: u, far: nil}
+	if len(u.pic.admission.far) != 0 || u.pic.admission.notice != nil {
+		u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil}
 	}
 	u.pic.answerVersion++
 	u.pic.epoch++

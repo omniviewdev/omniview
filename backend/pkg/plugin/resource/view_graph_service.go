@@ -3,11 +3,14 @@ package resource
 import (
 	"context"
 	"crypto/rand"
+	jsonv2 "encoding/json/v2"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -142,6 +145,25 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 	if a.delivery.Retired(opener.Principal().Owner()) {
 		return viewdata.Opened{}, graphViewNotFound()
 	}
+	if changes, feed := read.(changesRead); feed && changes.request.Target.Reference == nil {
+		// Decode gave this open its own slice. Keep the original type and scope restrictions of each admitted connection.
+		named := changes.request.Connections
+		changes.request.Connections = slices.DeleteFunc(named, func(c graphquery.WatchConnection) bool {
+			return !a.permitsChanges(ctx, opener, c)
+		})
+		if len(changes.request.Connections) == 0 {
+			// A watch of no connections follows every connection. Never widen a refusal into that watch.
+			return viewdata.Opened{}, noGraphHistoryError()
+		}
+		if len(changes.request.Connections) != len(named) {
+			// Key the effective request: a later open with a different grant must not join a watch of a different set.
+			b.Request, err = jsonv2.Marshal(changes.request, jsonv2.OmitZeroStructFields(true))
+			if err != nil {
+				return viewdata.Opened{}, err
+			}
+			read = changes
+		}
+	}
 	audience, err := sessionAudience(opener.Principal())
 	if err != nil {
 		return viewdata.Opened{}, err
@@ -229,16 +251,36 @@ func (g *graphAdmission) admits(v *graphView) bool {
 			return false
 		}
 	}
-	for key := range g.far {
-		if !g.up.arm.queries.policy.Permits(v.opener.Principal(), key) || !v.opener.PermitsConnection(v.ctx, key.Plugin, key.Connection) {
-			return false
+	if changes, ok := g.up.read.(changesRead); ok {
+		for _, c := range changes.request.Connections {
+			if !v.arm.permitsChanges(v.ctx, v.opener, c) {
+				return false
+			}
 		}
-		target := invocation.Target{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}
-		if _, err := g.up.arm.queries.boundary.Admit(v.ctx, g.up.verb.operation, target); err != nil {
+	}
+	for key := range g.far {
+		if !v.arm.permitsConnection(v.ctx, v.opener, g.up.verb.operation, key) {
 			return false
 		}
 	}
 	return true
+}
+
+// A missing connection is indistinguishable from a denied one. The host's own source has no plugin session.
+func (a *GraphViewArm) permitsChanges(ctx context.Context, opener invocation.Request, c graphquery.WatchConnection) bool {
+	key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
+	ingest := a.queries.ingest
+	return (key == access.HostKey() || ingest != nil && ingest.connection(key.Plugin, key.Connection) != nil) &&
+		a.permitsConnection(ctx, opener, graphquery.OperationChanges, key)
+}
+
+func (a *GraphViewArm) permitsConnection(ctx context.Context, opener invocation.Request, operation string, key access.Key) bool {
+	if !a.queries.policy.Permits(opener.Principal(), key) || !opener.PermitsConnection(ctx, key.Plugin, key.Connection) {
+		return false
+	}
+	target := invocation.Target{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}
+	_, err := a.queries.boundary.Admit(ctx, operation, target)
+	return err == nil
 }
 
 // viewOf is the view of the id when the caller opened it, and nil for an id that is not the caller's, and for one that does not exist: the two are answered alike.

@@ -67,7 +67,7 @@ func kindsOf(events []viewdata.Event) []string {
 
 type viewWindows struct {
 	mu      sync.Mutex
-	windows map[string]*viewWindow
+	windows map[string]application.Window
 }
 
 func (v *viewWindows) WindowOf(owner string) (application.Window, error) {
@@ -136,7 +136,7 @@ func newGraphArmRig(t testing.TB) *graphArmRig {
 func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 	t.Helper()
 	rig := &graphArmRig{
-		watchHostRig: newWatchHostRig(t), t: t, windows: &viewWindows{windows: make(map[string]*viewWindow)},
+		watchHostRig: newWatchHostRig(t), t: t, windows: &viewWindows{windows: make(map[string]application.Window)},
 		refused: make(map[string]bool), refusedOperations: make(map[string]bool), refusedTo: make(map[[2]string]bool), holds: make(map[string]chan struct{}), calls: make(map[string]int),
 		connectionCalls: make(map[[2]string]int), readers: make(map[string]bool),
 	}

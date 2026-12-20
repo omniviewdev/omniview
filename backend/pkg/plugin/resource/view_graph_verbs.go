@@ -25,7 +25,7 @@ import (
 //	path           Path            the connection and its record                                                    the whole answer, again when it changes
 //	explain        Explain         the connection and its record                                                    the whole answer, again when it changes
 //	diff           Diff            the connection and its record                                                    the whole answer, again when it changes
-//	changes        Changes         the neighbourhood of the root and the connections its links reach                the first page, then each delta of the watch
+//	changes        Changes         the named connections, or the root's neighbourhood and the connections it reaches  the first page, then each delta of the watch
 //	history        History         the root alone                                                                   the first page, then each delta of the watch
 //
 // A read of the instant that the request names (an `at`, or the `to` of a window) is of what is already recorded and no later change can alter it: it is read once, and followed by nothing.
@@ -75,6 +75,8 @@ type graphAnswer struct {
 	linked []graphquery.WatchConnection
 	// far is independent of the watch limit. A fixed or unwatched answer still discloses every connection it names.
 	far graphDisclosures
+	// notice is the change an all-connections info counts, subject to a final check at hand-off.
+	notice *graphStateNotice
 }
 
 // graphVerbOf is the row of the verb, and false for a verb that the arm does not serve.
@@ -562,6 +564,7 @@ func (r diffRead) read(ctx context.Context, q *GraphQueryService, principal invo
 
 type changesRead struct{ request graphquery.ChangesRequest }
 
+// A feed of connections has no root. Its individual connections are admitted separately at open, just as the service admits them separately from its empty call target.
 func (r changesRead) targets() []graphquery.Target { return []graphquery.Target{r.request.Target} }
 
 // feed says that the changes are told as deltas, which the watch of the hub makes of the strong links: one that crosses the weak links as well is told as an answer that is read again.
@@ -570,6 +573,12 @@ func (r changesRead) fixed() bool { return r.request.To != "" }
 
 func (r changesRead) follow(extra []graphquery.WatchConnection) graphquery.WatchRequest {
 	target := r.request.Target
+	if target.Reference == nil {
+		var request graphquery.WatchRequest
+		request.Notify = true
+		request.Changes = &graphquery.WatchChanges{Connections: r.request.Connections, Root: nil}
+		return request
+	}
 	if !followsLinks(r.request.Links) {
 		return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, false, nil, false)
 	}
@@ -589,12 +598,17 @@ func (r changesRead) smaller() (graphRead, bool) {
 }
 
 func (r changesRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
+	if r.request.Target.Reference == nil {
+		if err := q.admitChanges(ctx, graphquery.OperationChanges, &graphquery.WatchChanges{Connections: r.request.Connections, Root: nil}); err != nil {
+			return graphAnswer{}, err
+		}
+	}
 	result, err := q.hub.Changes(ctx, principal, r.request)
 	if err != nil {
 		return graphAnswer{}, err
 	}
 	answer := pagedAnswer(result, func(c *graphquery.Changes) *graphquery.Page { return &c.Page })
-	if followsLinks(r.request.Links) {
+	if r.request.Target.Reference != nil && followsLinks(r.request.Links) {
 		answer.far.changes(r.request.Target, result.Nodes, result.Edges)
 		for i := range result.Runs {
 			answer.far.run(r.request.Target, result.Runs[i].Links)
@@ -671,7 +685,10 @@ func (r diffRead) validate() error {
 }
 
 func (r changesRead) validate() error {
-	return graphquery.ValidateTarget(r.request.Target, graphquery.TargetResource)
+	if r.request.Target.Reference == nil && len(r.request.Connections) == 0 {
+		return graphquery.Invalid("A changes binding names a resource or the connections to follow.")
+	}
+	return graphquery.ValidateChanges(r.request)
 }
 
 func (r historyRead) validate() error {
