@@ -89,7 +89,7 @@ export function SettingsRow({
 }: SettingsRowProps) {
   const reset =
     modified === true && onReset !== undefined ? (
-      <IconButton icon="undo" label={resetLabel ?? `Reset ${label}`} variant="ghost" size="row" onClick={onReset} {...tip(resetLabel ?? `Reset ${label}`)} />
+      <IconButton icon="undo" label={resetLabel ?? `Reset ${label}`} variant="ghost" size="row" onClick={onReset} {...dataAttributes(tip(resetLabel ?? `Reset ${label}`))} />
     ) : null;
   const shown = message ?? (restart === undefined ? undefined : RESTART[restart]);
 

@@ -76,7 +76,7 @@ func loadSchemes() (builtins, error) {
 }
 
 // check reads the schemes against each other: one root, parents that exist and no cycle, titles for every command a child binds, and unbinds of commands that exist.
-func (b builtins) check() error {
+func (b builtins) check() error { //nolint:gocognit // one pass that reports the first fault of an input
 	for _, id := range b.order {
 		if err := b.checkAccelerators(id); err != nil {
 			return err
@@ -174,7 +174,7 @@ func IsBuiltin(id string) bool {
 }
 
 // ParseScheme reads and checks one scheme file by itself: what its rows hold, not how it stands to the other schemes.
-func ParseScheme(data []byte) (Scheme, error) {
+func ParseScheme(data []byte) (Scheme, error) { //nolint:gocognit // one pass that reports the first fault of an input
 	var scheme Scheme
 	if err := json.Unmarshal(data, &scheme); err != nil {
 		return Scheme{}, err

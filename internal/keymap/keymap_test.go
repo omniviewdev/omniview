@@ -120,7 +120,7 @@ func TestEveryBuiltInSchemeResolvesToCanonicalChords(t *testing.T) {
 		require.NoError(t, err, id)
 		for _, row := range rows {
 			require.NotEmpty(t, titles[row.Command], "%s: %s has no title", id, row.Command)
-			if err := action.Validate(minimal(row.Chord)); err != nil {
+			if err := action.Validate(minimal(row.Chord)); err != nil { //nolint:govet // the test reuses err for each step
 				require.NotContains(t, err.Error(), "canonical", "%s: %s %s", id, row.Command, row.Chord)
 			}
 		}
@@ -277,7 +277,7 @@ func TestParseDocumentRefusesAStructureThatIsNotUsable(t *testing.T) {
 		"no revision":            `{"version":2,"active":"omniview","schemes":[]}`,
 		"version 1":              `{"version":1,"revision":1,"bindings":[]}`,
 	} {
-		_, err := ParseDocument(text)
+		_, err := ParseDocument(text) //nolint:govet // the test reuses err for each step
 		require.Error(t, err, name)
 	}
 }
@@ -331,7 +331,7 @@ func TestEverySchemeChordIsReservedBySDK(t *testing.T) {
 				continue
 			}
 			seen[row.Chord] = true
-			if err := action.Validate(minimal(row.Chord)); err == nil || !strings.Contains(err.Error(), "reserved by the host") {
+			if err := action.Validate(minimal(row.Chord)); err == nil || !strings.Contains(err.Error(), "reserved by the host") { //nolint:govet // the test reuses err for each step
 				unreserved = append(unreserved, row.Chord)
 			}
 		}

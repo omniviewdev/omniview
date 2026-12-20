@@ -43,8 +43,8 @@ var ResourceVisuals = settings.Category{
 	Label:       "Resource Visuals",
 	Description: "Your rules for the icons, tones and identities resources show, and whether chart icons may be downloaded.",
 	Icon:        "paintbrush",
-	Parent:      "appearance",
-	Order:       20,
+	Parent:      "appearance", //nolint:goconst // ids of the declaration
+	Order:       20,           //nolint:mnd // the bound of a percent setting
 	Groups:      resourceVisualsGroups,
 	Settings: arrange(map[string]settings.Setting{
 		"configuration": {
