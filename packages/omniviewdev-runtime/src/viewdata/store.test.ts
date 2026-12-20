@@ -1679,33 +1679,55 @@ describe('the early first page of a source view', () => {
       state: { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
     });
     expect(view.recordCount()).toBe(0);
-    expect(view.getSnapshot().state.phase).toBe('denied');
-    // What a denial retired is not given back by a page.
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', error: { code: 'FORBIDDEN' } });
+    // Neither another page nor automatic reconnect can restore access.
     page(['again'], 'after');
+    reconnect();
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(view.getSnapshot().state.phase).toBe('denied');
     expect(view.recordCount()).toBe(0);
     view.close();
   });
 
-  it.each([false, true])('retires page membership immediately on a closed reset, including during resync: %s', async resync => {
+  it.each([false, true])('clears a closed page without denying access and reopens it, including during resync: %s', async resync => {
+    useTimers();
     const view = await openSourceView('plugin', request);
     try {
       event('page', '1', 'page', { records: [{ ...record('a'), addressKey: 'address' }], status: reading, state: early });
-      if (resync) event('page', '2', 'reset', { reset: { reason: 'resync', message: 'Resync.' } });
-      event('one', '1', 'snapshot', { records: [{ ...record('b'), addressKey: 'replacement' }] });
+      if (resync) {
+        event('page', '2', 'reset', { reset: { reason: 'resync', message: 'Resync.' } });
+        event('one', '1', 'snapshot', { records: [{ ...record('b'), addressKey: 'replacement' }] });
+      }
       expect(view.recordCount()).toBe(1);
       const listener = vi.fn();
       view.subscribe(listener);
       event('one', '2', 'reset', { reset: { reason: 'closed', message: 'Source view closed.' } });
       expect(listener).toHaveBeenCalledOnce();
-      expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', coverage: 'unknown', error: { code: 'FORBIDDEN' } });
+      expect(view.getSnapshot().state).toMatchObject({ phase: 'idle', coverage: 'unknown' });
       expect(view.getSnapshot().status).toMatchObject({ state: 'closed', count: { kind: 'unknown' } });
+      expect(view.getSnapshot().status?.error).toBeUndefined();
       expect(view.recordCount()).toBe(0);
-      expect(mocks.release.mock.calls).toEqual([['address'], ['replacement']]);
+      expect(mocks.release.mock.calls).toEqual(resync ? [['address'], ['replacement']] : [['address']]);
       page(['again'], 'after');
       event('late', '1', 'snapshot', { records: [record('late')] });
       event('late', '2', 'snapshotEnd', { status, state: live });
-      expect(view.getSnapshot().state.phase).toBe('denied');
+      expect(view.getSnapshot().state.phase).toBe('idle');
       expect(view.recordCount()).toBe(0);
+
+      mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: reading.mode, pullCursor: 'new-cursor', target: request.target });
+      if (resync) {
+        await view.visible(false);
+        mocks.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'No such view.' });
+        await view.visible(true);
+      } else {
+        reconnect();
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(mocks.sync.mock.calls).toEqual([['view'], ['new-view']]);
+      event('fresh', '1', 'snapshot', { viewId: 'new-view', records: [record('fresh')] });
+      event('fresh', '2', 'snapshotEnd', { viewId: 'new-view', status, state: live });
+      expect(view.getSnapshot().state).toEqual(live);
+      expect([...view.getSnapshot().records.keys()]).toEqual(['fresh']);
     } finally {
       await view.close();
     }

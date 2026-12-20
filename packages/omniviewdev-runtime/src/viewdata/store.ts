@@ -616,8 +616,9 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       else if (kind === 'snapshotEnd') witnessedGeneration = generation;
       roots.publish(witnessedGeneration, witnessedGeneration ? snapshot.records : undefined);
     }
-    // Neither an access withdrawal nor a replacement's stale status can wait for a later frame.
-    notify((membershipFailure !== undefined && membershipFailure !== priorFailure) || (kind === 'reset' && status?.state === 'snapshotting'));
+    // A withdrawal, a replacement's stale status and the removal of a closed page cannot wait for a later frame.
+    notify((membershipFailure !== undefined && membershipFailure !== priorFailure) ||
+      (kind === 'reset' && (status?.state === 'snapshotting' || (status?.state === 'closed' && patch.records === emptyMembers))));
   }
 
   function fail(message: string, cause: unknown = new Error('source view sync failed'), code = sourceSyncFailure) {
@@ -764,7 +765,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   }
 
   function accept(event: NativeSourceViewEvent) {
-    if (closed || failed || !unsubscribe || event.viewId !== opened.viewId) return;
+    if (closed || failed || !unsubscribe || event.viewId !== opened.viewId || snapshot.status?.state === 'closed') return;
     if (event.kind === 'page') {
       acceptPage(event);
       return;
@@ -774,18 +775,23 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       staging = undefined;
       paged = false;
       awaitingGeneration = true;
-      // A revoked reader can receive only a closed reset, even during a resync. Until the
-      // first complete snapshot, any published rows are a page, not confirmed membership.
-      if (event.reset?.reason === 'closed' && !snapshot.complete && snapshot.records.size > 0) {
-        failed = true;
-        roots?.publish();
+      if (event.reset?.reason === 'closed') {
+        // Closing can mean a plugin restart, not a denial. Only a committed snapshot
+        // can survive the close; a page remains provisional even during a resync.
+        const discardPage = !snapshot.complete && snapshot.records.size > 0;
+        if (discardPage) {
+          writable = undefined;
+          releaseHeld();
+        }
+        update({
+          ...(discardPage ? { records: emptyMembers } : {}),
+          status: { ...snapshot.status, state: 'closed', mode: snapshot.status?.mode ?? opened.mode,
+            count: snapshot.status?.count ?? { kind: 'exact', value: String(snapshot.records.size) } },
+        }, 'reset');
         roots = undefined;
-        const error = { code: 'FORBIDDEN', title: 'Access denied', message: 'Access to this data was refused.' };
-        endSync(error);
-        update({ status: { state: 'closed', mode: opened.mode, count: unknownSourceCount, error } }, 'reset');
         return;
       }
-      if (event.reset?.reason !== 'closed' && !pending) {
+      if (!pending) {
         beginSync('reset', event.reset?.reason === 'overflow' || event.reset?.reason === 'sourceReset' ? 'reset_required' : 'other');
       }
       const { provider, authority, mode } = event.reset ?? {};
@@ -801,11 +807,6 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         update({ records: emptyMembers, complete: false, viewGeneration: undefined, status: { state: 'snapshotting', mode, count: unknownSourceCount } }, 'reset');
       } else {
         update({}, 'reset');
-      }
-      if (event.reset?.reason === 'closed') {
-        roots = undefined;
-        update({ status: { ...snapshot.status, state: 'closed', mode: snapshot.status?.mode ?? opened.mode,
-          count: snapshot.status?.count ?? { kind: 'exact', value: String(snapshot.records.size) } } });
       }
       return;
     }
