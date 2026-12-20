@@ -364,11 +364,11 @@ describe('the Chip stylesheet', () => {
     expect(rule('.root[data-ov-shape=\'static\'] > svg')['align-self']).toBe('center');
   });
 
-  it('gives a toggle and a removable chip the control height and the control border, and a toggle its 8 px side, its text at the start and the pointer', () => {
+  it('gives a toggle and a removable chip the control height and resting border, and a toggle its 8 px side, its text at the start and the pointer', () => {
     for (const shape of ['action', 'removable']) {
       const declarations = rule(`.root[data-ov-shape='${shape}']`);
       expect(declarations['min-height'], shape).toBe('var(--ov-control-height)');
-      expect(declarations['--_border'], shape).toBe('var(--ov-border-control)');
+      expect(declarations['--_border'], shape).toBe('var(--_ov-border-rest)');
     }
 
     expect(rule('.root[data-ov-shape=\'action\']')).toMatchObject({ 'padding-inline': 'var(--ov-spacing-8)', 'justify-content': 'flex-start', cursor: 'pointer' });
@@ -437,7 +437,7 @@ describe('the Chip stylesheet', () => {
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
     for (const token of [
-      '--ov-border-subtle', '--ov-border-control', '--ov-border-raised', '--ov-fg', '--ov-fg-muted', '--ov-link', '--ov-icon', '--ov-bg-inline',
+      '--ov-border-subtle', '--ov-border-popup', '--_ov-border-rest', '--ov-border-raised', '--ov-fg', '--ov-fg-muted', '--ov-link', '--ov-icon', '--ov-bg-inline',
       '--ov-selection-inactive', '--ov-hover-row', '--ov-hover-toolbar', '--ov-control-height', '--ov-success-fg', '--ov-warning-fg', '--ov-error-fg',
     ]) {
       expect(css, token).toContain(`var(${token})`);

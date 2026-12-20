@@ -24,7 +24,7 @@
     min-height: var(--ov-control-height);
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--_ov-border-rest);
     border-radius: 0;
     background-color: transparent;
     color: var(--ov-fg);

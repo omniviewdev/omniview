@@ -333,7 +333,7 @@ describe('the SearchField stylesheet', () => {
     expect(input['min-height']).toBe('var(--ov-control-height)');
     expect(input['box-sizing']).toBe('border-box');
     expect(input.border).toBe('1px solid var(--_border)');
-    expect(input['--_border']).toBe('var(--ov-border-control)');
+    expect(input['--_border']).toBe('var(--_ov-border-rest)');
     expect(input['border-radius']).toBe('var(--ov-radius-control)');
     expect(input['background-color']).toBe('var(--ov-bg-inline)');
     expect(input.color).toBe('var(--ov-fg)');

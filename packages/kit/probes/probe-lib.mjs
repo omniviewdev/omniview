@@ -25,6 +25,15 @@ export function launch(engineName) {
 export const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1030x720': { width: 1030, height: 720 } };
 export const STATES = ['rest', 'hover', 'active', 'focus'];
 
+export const resolveColor = (page, name) => page.evaluate((token) => {
+  const probe = document.createElement('i');
+  probe.style.cssText = `color: var(${token}); position: fixed; visibility: hidden`;
+  document.body.append(probe);
+  const value = getComputedStyle(probe).color;
+  probe.remove();
+  return value;
+}, name);
+
 export const STYLE_PROPS = [
   'color', 'backgroundColor',
   'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor',

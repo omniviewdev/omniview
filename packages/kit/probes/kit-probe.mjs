@@ -31,7 +31,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { ENGINES, VIEWPORTS, STATES, awaitFonts, deviations, launch, measure, setContext, summarize } from './probe-lib.mjs';
+import { ENGINES, VIEWPORTS, STATES, awaitFonts, deviations, launch, measure, resolveColor, setContext, summarize } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -93,17 +93,17 @@ void KNOWN_DEVIATIONS;
 // ---------------------------------------------------------------------------------------------------------------------------
 // themes: the colour each state paints is the role of the token table, in every theme.
 const THEME_CASES = [
-  { example: 'Button/Secondary', rest: { color: '--ov-fg', border: '--ov-border-control', bg: null, icon: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
+  { example: 'Button/Secondary', rest: { color: '--ov-fg', border: '--_ov-border-rest', bg: null, icon: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
   { example: 'Button/Primary', rest: { color: '--ov-fg-over-accent', border: '--ov-accent', bg: '--ov-accent' }, hover: { bg: '--ov-accent' }, active: { bg: '--ov-accent' } },
   { example: 'Button/Ghost', rest: { color: '--ov-fg', border: null, bg: null }, hover: { bg: '--ov-hover-toolbar' }, active: { bg: '--ov-pressed' } },
-  { example: 'Button/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-control', bg: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
+  { example: 'Button/Danger', rest: { color: '--ov-error-fg', border: '--_ov-border-rest', bg: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
   { example: 'Button/PrimaryDanger', rest: { color: '--ov-fg-over-accent', border: '--ov-error-control', bg: '--ov-error-control' }, hover: { bg: '--ov-error-control' }, active: { bg: '--ov-error-control' } },
   { example: 'Button/SecondaryDisabled', rest: { color: '--ov-fg-disabled', border: '--ov-border-disabled', bg: '--ov-bg-island' }, hover: { bg: '--ov-bg-island' }, active: { bg: '--ov-bg-island' } },
   { example: 'Button/GhostCompactDisabled', rest: { color: '--ov-fg-disabled', border: null, bg: null }, hover: { bg: null }, active: { bg: null } },
   { example: 'Button/WithIcon', rest: { color: '--ov-fg', border: null, bg: null, icon: '--ov-icon' }, hover: {}, active: {} },
   { example: 'Button/WithIconDisabled', rest: { color: '--ov-fg-disabled', border: null, bg: null, icon: '--ov-icon-disabled' }, hover: {}, active: {} },
   { example: 'Button/PrimaryWithIcon', rest: { color: '--ov-fg-over-accent', border: '--ov-accent', bg: '--ov-accent', icon: '--ov-fg-over-accent' }, hover: {}, active: {} },
-  { example: 'IconButton/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-control', bg: null, icon: '--ov-error-fg' }, hover: {}, active: {} },
+  { example: 'IconButton/Danger', rest: { color: '--ov-error-fg', border: '--_ov-border-rest', bg: null, icon: '--ov-error-fg' }, hover: {}, active: {} },
 ];
 
 const failures = [];
@@ -140,6 +140,7 @@ const target = (example) => (example.startsWith('Icon/') ? `[data-example="${exa
 async function parity(page, where) {
   await awaitFonts(page);
   const rows = [];
+  const restBorder = `1px solid ${await resolveColor(page, '--_ov-border-rest')}`;
   for (const [id, spec] of Object.entries(PARITY)) {
     const mock = reference.cases[id];
     for (const contextName of ['default', ...(spec.ctx ?? [])]) {
@@ -153,7 +154,9 @@ async function parity(page, where) {
         }
 
         const got = summarize(states[state], { withOutline: state === 'focus' });
-        const diffs = deviations(want, got, { sameLabel: spec.label !== false, withOutline: state === 'focus' });
+        // Secondary commands keep the mock's geometry but now use the theme's resting edge.
+        const expected = want.border === reference.cases['btn-secondary'].default.rest.border ? { ...want, border: restBorder } : want;
+        const diffs = deviations(expected, got, { sameLabel: spec.label !== false, withOutline: state === 'focus' });
         rows.push({ id, example: spec.example, context: contextName, state, mock: `${want.w}x${want.h}`, kit: `${got.w}x${got.h}`, el: `${want.el} -> ${got.el}`, diffs });
         for (const diff of diffs) fail(where, `${id}/${contextName}/${state} (${spec.example}): ${diff}`);
       }
@@ -287,14 +290,7 @@ async function paintOf(page, selector, state) {
 
 async function themes(page, where) {
   let checked = 0;
-  const resolve = (name) => page.evaluate((token) => {
-    const probe = document.createElement('i');
-    probe.style.cssText = `color: var(${token}); position: fixed; visibility: hidden`;
-    document.body.append(probe);
-    const value = getComputedStyle(probe).color;
-    probe.remove();
-    return value;
-  }, name);
+  const resolve = (name) => resolveColor(page, name);
   const flip = page.getByRole('button', { name: 'Next theme' });
   const seenThemes = [];
   for (let step = 0; step < 9; step += 1) {

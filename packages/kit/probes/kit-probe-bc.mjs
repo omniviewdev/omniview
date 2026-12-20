@@ -224,6 +224,19 @@ function readExtras(el, kinds) {
   return out;
 }
 
+// Unpressed, untoned controls use the theme's resting edge rather than the mock's control edge.
+const restingChips = new Set(['chip-button', 'chip-button-nocount', 'chip-removable']);
+function restingEdge(page) {
+  return page.evaluate(() => {
+    const probe = document.createElement('i');
+    probe.style.cssText = 'color: var(--_ov-border-rest); position: fixed; visibility: hidden';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+}
+
 async function parity(page, where, vpName, engineName) {
   const rows = [];
   for (const spec of PARITY) {
@@ -233,10 +246,12 @@ async function parity(page, where, vpName, engineName) {
       await setContext(page, { ...CONTEXTS[contextName], flavour: 'kit' });
       if (spec.block) await page.evaluate((example) => { document.querySelector(`[data-example="${example}"] > div`).style.display = 'block'; }, spec.example);
       const refCtx = mock[contextName];
+      const edge = restingChips.has(spec.id) ? await restingEdge(page) : null;
       const states = Object.keys(refCtx).filter((k) => k !== 'extras');
       const recs = await measure(page, withGlyph(page.locator(targetOf(spec))), { states });
       for (const state of states) {
-        const want = pick(refCtx[state], engineName, vpName);
+        const recorded = pick(refCtx[state], engineName, vpName);
+        const want = edge ? { ...recorded, border: `1px solid ${edge}` } : recorded;
         const got = summarize(recs[state], { withOutline: state === 'focus', extra: EXTRA });
         const diffs = deviations(want, got, { sameLabel: spec.label !== false, withOutline: state === 'focus', skip: spec.skip ?? [], extra: EXTRA });
         rows.push({ id: keyOf(spec), example: spec.example, context: contextName, state, mock: `${want.w}x${want.h}`, kit: `${got.w}x${got.h}`, el: `${want.el} -> ${got.el}`, diffs });
@@ -498,9 +513,11 @@ async function themes(page, where, engineName) {
       if (!wanted(id)) continue;
       const spec = specById[id];
       const states = Object.keys(byState);
+      const edge = restingChips.has(id) ? await restingEdge(page) : null;
       const recs = await measure(page, withGlyph(page.locator(targetOf(spec))), { states });
       for (const state of states) {
-        const want = pick(byState[state], engineName, MAIN);
+        const recorded = pick(byState[state], engineName, MAIN);
+        const want = edge ? { ...recorded, border: edge } : recorded;
         const rec = recs[state];
         const s = rec.style;
         const got = {

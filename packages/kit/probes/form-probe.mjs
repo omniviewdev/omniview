@@ -39,7 +39,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { awaitFonts, deviations, launch, measure, settle, sleep, summarize } from './probe-lib.mjs';
+import { awaitFonts, deviations, launch, measure, resolveColor, settle, sleep, summarize } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 import { CASES, ROW_ROOM, THEMES, differences, readCase } from './form-cases.mjs';
 
@@ -115,6 +115,12 @@ const example = (name, inner = '') => `[data-example="${name}"] ${inner}`.trim()
 async function parity(page, where, theme, engine, ids) {
   const ref = reference.engines[engine]?.[theme];
   if (ref === undefined) return fail(where, 'parity', `no reference for ${engine} in ${theme}`);
+  // The mock used one border for all fields. Only controls with a separate affordance take the quieter edge.
+  const restBorder = `1px solid ${await resolveColor(page, '--_ov-border-rest')}`;
+  const fieldBorder = `1px solid ${await resolveColor(page, '--ov-border-control')}`;
+  const expected = (paint, redundant) => paint?.border === ref['face-rest'].primary.rest.border
+    ? { ...paint, border: redundant ? restBorder : fieldBorder }
+    : paint;
   for (const c of ids === undefined ? CASES : CASES.filter((entry) => ids.includes(entry.id))) {
     const id = `parity/${c.id}`;
     const want = ref[c.id];
@@ -128,14 +134,14 @@ async function parity(page, where, theme, engine, ids) {
       if (c.states !== undefined && c.states.length > 0) {
         const got = await measure(page, page.locator(root).first(), { states: c.states });
         for (const state of c.states) {
-          for (const d of deviations(want.primary[state], summarize(got[state], { withOutline: state === 'focus' }), { tolerance: 1, withOutline: state === 'focus', skip: c.skip ?? [] })) fail(where, `${id}/${state}`, d);
+          for (const d of deviations(expected(want.primary[state], c.kitRoot === 'select'), summarize(got[state], { withOutline: state === 'focus' }), { tolerance: 1, withOutline: state === 'focus', skip: c.skip ?? [] })) fail(where, `${id}/${state}`, d);
         }
       }
 
       if (c.parts !== undefined) {
         const got = await page.evaluate(readCase, { root, parts: kitParts(c.parts) });
         for (const [name, spec] of Object.entries(c.parts)) {
-          for (const d of differences(want.parts[name], got[name], typeof spec === 'object' ? (spec.skip ?? []) : [])) fail(where, `${id}/${name}`, d);
+          for (const d of differences(expected(want.parts[name], name === 'group' && c.kit.startsWith('NumberInput/')), got[name], typeof spec === 'object' ? (spec.skip ?? []) : [])) fail(where, `${id}/${name}`, d);
         }
       }
 
@@ -1106,9 +1112,9 @@ const PAINTS = [
   ['Toggle/Idle', '[data-ov-part="track"]', 'backgroundColor', '--ov-border-control'],
   ['Toggle/On', '[data-ov-part="track"]', 'backgroundColor', '--ov-accent'],
   ['Toggle/DisabledWithReason', '[data-ov-part="track"]', 'backgroundColor', '--ov-border-disabled'],
-  ['Select/Idle', 'select', 'borderTopColor', '--ov-border-control'],
+  ['Select/Idle', 'select', 'borderTopColor', '--_ov-border-rest'],
   ['Select/Idle', 'select', 'color', '--ov-fg'],
-  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-border-control'],
+  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'borderTopColor', '--_ov-border-rest'],
   ['NumberInput/Idle', '[data-ov-part="stepper"]', 'backgroundColor', '--ov-bg-island'],
   ['NumberInput/Invalid', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-error-control-inactive'],
   ['SecretInput/NotSet', 'input', 'backgroundColor', '--ov-bg-island'],

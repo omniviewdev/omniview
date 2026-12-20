@@ -5,7 +5,7 @@
    a design. The face is painted on the group: the ring is the group's while the field has the focus. */
 @layer ov.components {
   .group {
-    --_border: var(--ov-border-control);
+    --_border: var(--_ov-border-rest);
     --_bg: var(--ov-bg-island);
     --_fg: var(--ov-fg);
     --_ring: var(--ov-focus-ring);

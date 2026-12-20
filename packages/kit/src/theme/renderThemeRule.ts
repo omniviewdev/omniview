@@ -1,3 +1,4 @@
+import { mixTint } from './deriveColors.ts';
 import { PLUGIN_DEFAULT_DARK, PLUGIN_DEFAULT_LIGHT } from './pluginColor.ts';
 
 /** Serialize a CSS string, not a selector fragment supplied by the theme. */
@@ -5,7 +6,7 @@ const themeSelector = (id: string): string => `[data-ov-theme='${id.replace(/['\
 
 /** Render a scoped palette from kit roles and already validated literal colors. */
 export function renderThemeRule<Colour extends string>(
-  theme: { readonly id: string; readonly scheme: string; readonly contrast?: 'normal' | 'high' | undefined; readonly colors: Readonly<Record<NoInfer<Colour> | 'bg-window', string>> },
+  theme: { readonly id: string; readonly scheme: string; readonly contrast?: 'normal' | 'high' | undefined; readonly colors: Readonly<Record<NoInfer<Colour> | 'bg-window' | 'bg-island' | 'border-control', string>> },
   groups: ReadonlyArray<readonly [string, readonly Colour[]]>,
   fills: ReadonlyArray<readonly [string, { readonly colour: Colour; readonly opacity: string }]>,
   prefix: string,
@@ -22,6 +23,9 @@ export function renderThemeRule<Colour extends string>(
     `    ${PLUGIN_DEFAULT_DARK}: ${theme.scheme === 'dark' ? 'initial' : ''};`,
   );
   const high = theme.contrast === 'high';
+  // Only redundant outlines use this mix. Essential boundaries retain the audited control color.
+  const edge = theme.colors['border-control'];
+  lines.push(`    --_ov-border-rest: ${high ? edge : mixTint(edge, theme.colors['bg-island'], 50)};`);
   // Leave the outer two pixels for the keyboard focus outline; both cues must remain visible.
   lines.push(`    --_ov-selection-indicator: ${high ? `linear-gradient(to bottom, transparent 2px, var(${prefix}border-control) 2px 4px, transparent 4px)` : 'none'};`);
   for (const [group, roles] of groups) {

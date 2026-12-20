@@ -6,7 +6,7 @@
     --_fg: var(--ov-fg);
     --_icon: var(--ov-icon);
     --_bg: transparent;
-    --_border: var(--ov-border-control);
+    --_border: var(--_ov-border-rest);
     --_hover: var(--ov-hover-row);
     --_active: var(--ov-hover-toolbar);
 

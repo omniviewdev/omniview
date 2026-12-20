@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
+import { contrastRatio } from './contrast.ts';
 import { COLOR_ROLES, SPACING, SURFACE_FILLS } from './manifest.ts';
 import { renderThemePalettes, renderTokenNames, renderTokensCss, tokenNames } from './render.ts';
 import { DEFAULT_THEME_ID, THEME_DEFINITIONS } from './themes.ts';
@@ -44,6 +45,27 @@ describe('the generated token files', () => {
       const expected = [...COLOR_ROLES, 'surface-backdrop', ...Object.keys(SURFACE_FILLS).map((role) => `surface-${role}`)];
       expect(names.filter((prop) => prop.startsWith('--ov-')).sort(), theme.id).toEqual(expected.map((role) => `--ov-${role}`).sort());
       expect(names).toContain('color-scheme');
+    }
+  });
+
+  it('keeps redundant outlines quieter than essential edges across the built-in surfaces', () => {
+    const css = renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID);
+    for (const { id, colors } of THEME_DEFINITIONS) {
+      const block = css.split(`[data-ov-theme='${id}'] {`)[1]?.split('}')[0];
+      const rest = block?.match(/--_ov-border-rest: (#[\da-f]+);/i)?.[1];
+      if (!rest) throw new Error(`${id}: missing resting outline`);
+      if (id.startsWith('high-contrast-')) {
+        expect(rest).toBe(colors['border-control']);
+        continue;
+      }
+      // Visual budget around the 1.73:1 reference, not a WCAG threshold.
+      for (const plane of ['bg-island', 'bg-inline', 'bg-dialog', 'bg-popup'] as const) {
+        const ratio = contrastRatio(rest, colors[plane]);
+        expect(ratio, `${id} ${plane}`).toBeGreaterThanOrEqual(1.5);
+        expect(ratio, `${id} ${plane}`).toBeLessThanOrEqual(2);
+      }
+      const island = colors['bg-island'];
+      expect(contrastRatio(colors['border-popup'], island), id).toBeLessThan(contrastRatio(rest, island));
     }
   });
 
