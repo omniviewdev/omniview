@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { navFilePage, PAGE_IDS, PAGES, pageTitle, SITE_NAME, type PageCounts } from './pages.ts';
 
-const counts: PageCounts = { components: 115, categories: 18, tokens: 182, tokenGroups: 29, colorRoles: 141, themes: 9, icons: 183, props: 1239, propNames: 396, exports: 730 };
+const counts: PageCounts = { components: 115, categories: 18, tokens: 185, tokenGroups: 30, colorRoles: 141, themes: 9, icons: 183, props: 1239, propNames: 396, exports: 730 };
 
 test('a page is at a path of its own below the root, and the overview is the root', () => {
   assert.equal(PAGES.overview.path, '');
@@ -19,13 +19,13 @@ test('a page says what it is in a title and a description that fit a search resu
   }
   assert.equal(navFilePage('overview', counts).title, SITE_NAME);
   assert.equal(navFilePage('tokens', counts).title, pageTitle('Tokens'));
-  assert.match(navFilePage('tokens', counts).description, /^182 design tokens in 29 groups/);
-  assert.match(navFilePage('overview', counts).description, /115 components in 18 categories, 182 design tokens, 183 icons and 9 themes/);
+  assert.match(navFilePage('tokens', counts).description, /^185 design tokens in 30 groups/);
+  assert.match(navFilePage('overview', counts).description, /115 components in 18 categories, 185 design tokens, 183 icons and 9 themes/);
   assert.match(navFilePage('props', counts).description, /^1,239 props of 115 components, 396 distinct names/);
 });
 
 test('the sidebar counts the pages that are a collection', () => {
   assert.deepEqual(PAGE_IDS.map((id) => [id, navFilePage(id, counts).count]), [
-    ['overview', undefined], ['tokens', 182], ['colors', 9], ['typography', undefined], ['icons', 183], ['themes', 9], ['props', 1239], ['api', 730],
+    ['overview', undefined], ['tokens', 185], ['colors', 9], ['typography', undefined], ['icons', 183], ['themes', 9], ['props', 1239], ['api', 730],
   ]);
 });
