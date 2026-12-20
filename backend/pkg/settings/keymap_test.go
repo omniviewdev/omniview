@@ -26,7 +26,7 @@ func keymapService(t *testing.T) *Service {
 }
 
 const (
-	keymapAt1 = `{"version":1,"revision":1,"bindings":[{"kind":"command","command":"host.panel.toggle","chord":"Mod+Shift+Y"}]}`
+	keymapAt1 = `{"version":2,"revision":1,"active":"mine","schemes":[{"id":"mine","title":"Mine","parent":"omniview","bindings":[{"command":"host.panel.toggle","chords":["Mod+Shift+Y"]}]}]}`
 	layoutAt1 = `{"version":1,"revision":1,"lists":{},"details":{},"chrome":{}}`
 )
 
@@ -39,7 +39,7 @@ func TestAKeymapCommitTellsEveryWindowThatOnlyTheKeymapCategoryChanged(t *testin
 
 	_, err := service.Commit(scope, map[string]any{categories.KeymapBindings: keymapAt1})
 	require.NoError(t, err)
-	_, err = service.Commit(scope, map[string]any{categories.KeymapBindings: `{"version":1,"revision":1,"bindings":[]}`})
+	_, err = service.Commit(scope, map[string]any{categories.KeymapBindings: `{"version":2,"revision":1,"active":"omniview","schemes":[]}`})
 	require.Equal(t, codes.Aborted, status.Code(err))
 	_, err = service.Commit(scope, map[string]any{categories.LayoutDocument: layoutAt1})
 	require.NoError(t, err)

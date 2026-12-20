@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/internal/nativeapps"
 	"github.com/omniviewdev/omniview/internal/shellenv"
@@ -35,6 +36,18 @@ const (
 	defaultTerminalScrollback = 5_000
 	// maxTerminalFontFamily is the longest font list accepted: it is a list of names, not a stylesheet.
 	maxTerminalFontFamily = 256
+)
+
+// defaultWordSeparators is the emulator's own default: a double click selects up to the first of these characters.
+const defaultWordSeparators = " ()[]{}',\"`"
+
+// maxWordSeparators is the longest list of word separators accepted.
+const maxWordSeparators = 64
+
+// Ids of the terminal settings that decide what closing a session asks and where a double click stops.
+const (
+	settingConfirmOnExit  = "confirmOnExit"
+	settingWordSeparators = "wordSeparators"
 )
 
 // settingCursorBlinkNext is the new Terminal tool's own cursor blink. The key "cursorBlink" is the legacy UI's and its
@@ -155,11 +168,13 @@ var Terminal = settings.Category{
 	Label:       "Terminal",
 	Description: "Customize the behavior of the terminal",
 	Icon:        "LuSquareTerminal",
-	Settings: map[string]settings.Setting{
+	Order:       orderTerminal,
+	Groups:      terminalGroups,
+	Settings: arrange(map[string]settings.Setting{
 		"nativeApplication": {
 			ID:          "nativeApplication",
 			Type:        settings.Text,
-			Label:       "Native Terminal Application",
+			Label:       "External terminal app",
 			Default:     "terminal",
 			Description: "macOS application for a fresh external resource shell. Built-in terminals are unchanged.",
 			Validator: func(value interface{}) settings.ValidationResult {
@@ -176,7 +191,7 @@ var Terminal = settings.Category{
 		"defaultShell": {
 			ID:          "defaultShell",
 			Type:        settings.Text,
-			Label:       "Default Shell",
+			Label:       "Startup shell",
 			Default:     defaultShell(),
 			Description: "The default shell to use when opening a terminal",
 			Validator: func(value interface{}) settings.ValidationResult {
@@ -200,7 +215,7 @@ var Terminal = settings.Category{
 		settingRemoteShells: {
 			ID:          settingRemoteShells,
 			Type:        settings.Text,
-			Label:       "Remote Shells",
+			Label:       "Remote shells",
 			Default:     shellenv.DefaultRemoteShells,
 			Description: "The shells to try, in order, when a terminal opens inside a resource such as a container. The first one the resource has starts, and sh is tried last. Names or absolute paths, separated by spaces.",
 			Validator: func(value interface{}) settings.ValidationResult {
@@ -218,7 +233,7 @@ var Terminal = settings.Category{
 		settingShellIntegration: {
 			ID:          settingShellIntegration,
 			Type:        settings.Toggle,
-			Label:       "Shell Integration",
+			Label:       "Shell integration",
 			Default:     true,
 			Description: "Let the shell tell the terminal where each command starts and ends, and in which directory. Applies to terminals opened after the change; the shell's startup files are never edited.",
 		},
@@ -226,7 +241,7 @@ var Terminal = settings.Category{
 		settingTheme: {
 			ID:          settingTheme,
 			Type:        settings.Text,
-			Label:       "Theme",
+			Label:       "Color scheme",
 			Default:     themeApplication,
 			Description: "The color theme for the terminal",
 			Options: []settings.SettingOption{
@@ -255,7 +270,7 @@ var Terminal = settings.Category{
 		settingFontSize: {
 			ID:          settingFontSize,
 			Type:        settings.Integer,
-			Label:       "Font Size",
+			Label:       "Font size",
 			Default:     defaultTerminalFontSize,
 			Description: "The size of the font in the terminal, in pixels, from 6 to 72.",
 			Validator:   terminalWholeNumber("font_size", "Enter a whole number of pixels from 6 to 72.", minTerminalFontSize, maxTerminalFontSize),
@@ -263,17 +278,17 @@ var Terminal = settings.Category{
 		"fontFamily": {
 			ID:          "fontFamily",
 			Type:        settings.Text,
-			Label:       "Font Family",
+			Label:       "Font",
 			Default:     "",
-			Description: "Font names for the terminal, separated by commas, tried in order before the theme's monospace face. Empty uses the theme's face. Applies to the new Terminal tool.",
+			Description: "Font names for the terminal, separated by commas, tried in order before the theme's monospace face. Empty uses the theme's face.",
 			Validator:   validateTerminalFontFamily,
 		},
 		settingLineHeight: {
 			ID:          settingLineHeight,
 			Type:        settings.Float,
-			Label:       "Line Height",
+			Label:       "Line height",
 			Default:     defaultTerminalLineHeight,
-			Description: "The height of a row as a multiple of the font size, from 1 to 2. A row is never shorter than the font's own line height. Applies to the new Terminal tool.",
+			Description: "The height of a row as a multiple of the font size, from 1 to 2. A row is never shorter than the font's own line height.",
 			Validator: func(value any) settings.ValidationResult {
 				number, ok := terminalNumber(value)
 				if !ok || number < minTerminalLineHeight || number > maxTerminalLineHeight {
@@ -286,15 +301,15 @@ var Terminal = settings.Category{
 		"scrollback": {
 			ID:          "scrollback",
 			Type:        settings.Integer,
-			Label:       "Scrollback",
+			Label:       "Scrollback lines",
 			Default:     defaultTerminalScrollback,
-			Description: "Lines the terminal keeps above the screen, from 0 to 100000. A larger value uses more memory for each terminal. Applies to the new Terminal tool.",
+			Description: "Lines the terminal keeps above the screen, from 0 to 100000. A larger value uses more memory for each terminal.",
 			Validator:   terminalWholeNumber("scrollback", "Enter a whole number of lines from 0 to 100000.", 0, maxTerminalScrollback),
 		},
 		"cursorStyle": {
 			ID:          "cursorStyle",
 			Type:        settings.Text,
-			Label:       "Cursor Style",
+			Label:       "Cursor style",
 			Default:     "block",
 			Description: "The style of the cursor in the terminal",
 			Validator:   terminalChoice("cursor_style", "Choose block, underline or bar.", "block", "underline", "bar"),
@@ -307,23 +322,23 @@ var Terminal = settings.Category{
 		"cursorBlink": {
 			ID:          "cursorBlink",
 			Type:        settings.Toggle,
-			Label:       "Cursor Blink",
+			Label:       "Cursor blink",
 			Default:     true,
 			Description: "Whether the cursor should blink in the terminal",
 		},
 		settingCursorBlinkNext: {
 			ID:          settingCursorBlinkNext,
 			Type:        settings.Toggle,
-			Label:       "Blinking Cursor (new terminal)",
+			Label:       "Blinking cursor",
 			Default:     false,
-			Description: "Whether the cursor blinks in the new terminal. A blinking cursor keeps a timer running while the terminal has the focus, so it is off unless you turn it on. Applies to the new Terminal tool.",
+			Description: "Whether the cursor blinks in the new terminal. A blinking cursor keeps a timer running while the terminal has the focus, so it is off unless you turn it on.",
 		},
 		"macOptionIsMeta": {
 			ID:          "macOptionIsMeta",
 			Type:        settings.Text,
-			Label:       "Option as Meta",
+			Label:       "Use Option as Meta",
 			Default:     choiceAuto,
-			Description: "Whether the Option key acts as Meta (Alt+B moves back a word) instead of typing a character. Automatic turns it on for the US and US International layouts. Applies to the new Terminal tool.",
+			Description: "Whether the Option key acts as Meta (Alt+B moves back a word) instead of typing a character. Automatic turns it on for the US and US International layouts.",
 			Validator:   terminalChoice("option_as_meta", "Choose auto, on or off.", choiceAuto, choiceOn, choiceOff),
 			Options: []settings.SettingOption{
 				{Value: choiceAuto, Label: labelAutomatic, Description: ""},
@@ -336,7 +351,7 @@ var Terminal = settings.Category{
 			Type:        settings.Text,
 			Label:       "Bell",
 			Default:     "visual",
-			Description: "What the terminal does when a program rings the bell. The terminal never makes a sound. Applies to the new Terminal tool.",
+			Description: "What the terminal does when a program rings the bell. The terminal never makes a sound.",
 			Validator:   terminalChoice("bell", "Choose off or visual.", "off", "visual"),
 			Options: []settings.SettingOption{
 				{Value: choiceOff, Label: labelOff, Description: ""},
@@ -346,9 +361,9 @@ var Terminal = settings.Category{
 		"gpuAcceleration": {
 			ID:          "gpuAcceleration",
 			Type:        settings.Text,
-			Label:       "GPU Acceleration",
+			Label:       "GPU rendering",
 			Default:     choiceAuto,
-			Description: "Whether the terminal draws with the GPU. Automatic uses it while the terminal is shown and falls back to the slower renderer if it fails. Applies to the new Terminal tool.",
+			Description: "Whether the terminal draws with the GPU. Automatic uses it while the terminal is shown and falls back to the slower renderer if it fails.",
 			Validator:   terminalChoice("gpu_acceleration", "Choose auto, on or off.", choiceAuto, choiceOn, choiceOff),
 			Options: []settings.SettingOption{
 				{Value: choiceAuto, Label: labelAutomatic, Description: ""},
@@ -359,16 +374,16 @@ var Terminal = settings.Category{
 		"copyOnSelect": {
 			ID:          "copyOnSelect",
 			Type:        settings.Toggle,
-			Label:       "Copy on Select",
+			Label:       "Copy on select",
 			Default:     false,
-			Description: "Copy the selected text to the clipboard when you finish selecting it with the mouse. Applies to the new Terminal tool.",
+			Description: "Copy the selected text to the clipboard when you finish selecting it with the mouse.",
 		},
 		"multiLinePasteWarning": {
 			ID:          "multiLinePasteWarning",
 			Type:        settings.Text,
-			Label:       "Multi-line Paste Warning",
+			Label:       "Warn on multi-line paste",
 			Default:     choiceAuto,
-			Description: "Ask before pasting text of more than one line. Automatic asks only when the program has not asked for bracketed paste. Applies to the new Terminal tool.",
+			Description: "Ask before pasting text of more than one line. Automatic asks only when the program has not asked for bracketed paste.",
 			Validator:   terminalChoice("multi_line_paste", "Choose auto, always or never.", "auto", "always", "never"),
 			Options: []settings.SettingOption{
 				{Value: choiceAuto, Label: labelAutomatic, Description: ""},
@@ -376,7 +391,37 @@ var Terminal = settings.Category{
 				{Value: "never", Label: "Never ask", Description: ""},
 			},
 		},
-	},
+		settingConfirmOnExit: {
+			ID:          settingConfirmOnExit,
+			Type:        settings.Toggle,
+			Label:       "Confirm closing running sessions",
+			Default:     true,
+			Description: "Ask before closing a terminal that has a program running in it. When off, closing a terminal ends its program at once.",
+		},
+		settingWordSeparators: {
+			ID:          settingWordSeparators,
+			Type:        settings.Text,
+			Label:       "Word separators",
+			Default:     defaultWordSeparators,
+			Description: "The characters that end a word when you double-click in the terminal to select it.",
+			Validator:   validateWordSeparators,
+		},
+	}, terminalRows...),
+}
+
+// validateWordSeparators accepts a short run of printable characters: they reach the emulator as the set a double click stops at.
+func validateWordSeparators(value any) settings.ValidationResult {
+	const message = "Enter up to 64 characters that end a word."
+	text, ok := value.(string)
+	if !ok || utf8.RuneCountInString(text) > maxWordSeparators {
+		return invalidTerminalValue("word_separators", message)
+	}
+	for _, r := range text {
+		if unicode.IsControl(r) || r == unicode.ReplacementChar {
+			return invalidTerminalValue("word_separators", message)
+		}
+	}
+	return validTerminalValue()
 }
 
 // MigrateTerminalValues upgrades the legacy application-theme sentinel.

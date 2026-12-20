@@ -73,6 +73,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/keyhash"
 	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
+	"github.com/omniviewdev/omniview/internal/netconfig"
 	hostperf "github.com/omniviewdev/omniview/internal/perf"
 	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/processinfo"
@@ -599,6 +600,7 @@ func main() {
 			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
 			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
 			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
+			coresettings.Keymap.ID:          coresettings.MigrateKeymapValues,
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
@@ -613,6 +615,16 @@ func main() {
 	}
 	for _, diagnostic := range coreSettings.Diagnostics() {
 		fmt.Fprintf(os.Stderr, "settings: %s (%s.%s)\n", diagnostic.Message, diagnostic.CategoryID, diagnostic.SettingID)
+	}
+	// The proxy and the extra certificate authorities apply to every client that starts from the default transport, so they go in
+	// before any of them is made. A certificate file that cannot be used is skipped, and the system roots stay in force.
+	var networkController *netconfig.Controller
+	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+		var certificateErrors []error
+		networkController, certificateErrors = netconfig.Install(transport, netconfig.FromValues(coreSettings.CategoryValues(coresettings.Network.ID)))
+		for _, certificateErr := range certificateErrors {
+			fmt.Fprintf(os.Stderr, "network: %v\n", certificateErr)
+		}
 	}
 	settingsProvider := coreSettings.Provider()
 	visualArtwork, err := visualassets.NewRemote(visualassets.RemoteOptions{
@@ -1097,10 +1109,11 @@ func main() {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService))
+	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
 
 	// Create the bootstrap service that wraps startup/shutdown logic
 	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
-	var rebuildMenu atomic.Pointer[func(keymap.Bound)]
+	var rebuildMenu atomic.Pointer[func(keymap.Selection)]
 	bootstrapSvc := &bootstrap.Service{
 		Log:                  log,
 		Settings:             coreSettings,
@@ -1111,9 +1124,10 @@ func main() {
 		GraphHistory:         graphIngest,
 		InstalledPlugins:     graphIngest.PluginsInstalled,
 		PluginsSettled:       func() { startupJoin.Observe(startup.PluginsReady, time.Now()) },
-		Keymap: func(bound keymap.Bound) {
+		Network:              networkController,
+		Keymap: func(selection keymap.Selection) {
 			if rebuild := rebuildMenu.Load(); rebuild != nil {
-				(*rebuild)(bound)
+				(*rebuild)(selection)
 			}
 		},
 	}
@@ -1511,7 +1525,7 @@ func main() {
 				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
 			}
 		},
-	}, keymap.ParseBound(keyboardBindings))
+	}, keymap.ParseSelection(keyboardBindings))
 	rebuildMenu.Store(&rebuild)
 
 	// Run the application

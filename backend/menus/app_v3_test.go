@@ -396,7 +396,7 @@ func TestAClearedChordLeavesTheItemWithNone(t *testing.T) {
 func TestAnUpdateSaysWhetherAnyItemShowsSomethingElse(t *testing.T) {
 	custom, same := "Mod+Shift+Y", "Mod+J"
 	var none *string
-	accepted := keymap.ParseBound(`{"version":1,"revision":4,"bindings":[{"kind":"action","pluginID":"acme","action":"restart","scope":"plugin","chord":"Mod+Alt+R","revision":"r"}]}`)
+	accepted := keymap.ParseSelection(`{"version":2,"revision":4,"active":"omniview","schemes":[{"id":"mine","title":"Mine","parent":"omniview","bindings":[],"actions":[{"kind":"action","pluginID":"acme","action":"restart","scope":"plugin","chord":"Mod+Alt+R","revision":"r"}]}]}`).Bound
 	require.Empty(t, accepted)
 	for _, tc := range []struct {
 		name    string

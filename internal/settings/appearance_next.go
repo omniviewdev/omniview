@@ -5,13 +5,14 @@ package categories
 import "github.com/omniviewdev/plugin-sdk/settings"
 
 const (
-	themeMode      = "themeMode"
-	themeDark      = "themeDark"
-	themeLight     = "themeLight"
-	windowMaterial = "windowMaterial"
-	glassStyle     = "glassStyle"
-	tabLabels      = "tabLabels"
-	fullOpacity    = 100
+	themeMode          = "themeMode"
+	themeDark          = "themeDark"
+	themeLight         = "themeLight"
+	windowMaterial     = "windowMaterial"
+	glassStyle         = "glassStyle"
+	tabLabels          = "tabLabels"
+	reduceTransparency = "reduceTransparency"
+	fullOpacity        = 100
 )
 
 // The current shell enumerates every setting the host supplies. Only the next
@@ -19,19 +20,22 @@ const (
 func withNextAppearance(fields map[string]settings.Setting) map[string]settings.Setting {
 	fields[themeMode] = settings.Setting{
 		ID: themeMode, Type: settings.Text, Label: "Theme mode", Default: "fixed",
+		Description: "Use one theme, or switch between a dark and a light theme with the system appearance.",
 		Options: []settings.SettingOption{
 			{Value: "fixed", Label: "Fixed", Description: ""},
-			{Value: "system", Label: "Follow System", Description: ""},
+			{Value: "system", Label: "Follow system", Description: ""},
 		},
 		Validator: validateAppearanceChoice("fixed", "system"),
 	}
 	fields[themeDark] = settings.Setting{
 		ID: themeDark, Type: settings.Text, Label: "Dark theme", Default: "void",
-		Validator: validateThemeID,
+		Description: "Used while the system appearance is dark.",
+		Validator:   validateThemeID,
 	}
 	fields[themeLight] = settings.Setting{
 		ID: themeLight, Type: settings.Text, Label: "Light theme", Default: "light",
-		Validator: validateThemeID,
+		Description: "Used while the system appearance is light.",
+		Validator:   validateThemeID,
 	}
 	fields[tabLabels] = settings.Setting{
 		ID: tabLabels, Type: settings.Text, Label: "Tab labels", Default: "full",
@@ -44,7 +48,8 @@ func withNextAppearance(fields map[string]settings.Setting) map[string]settings.
 		Validator: validateAppearanceChoice("full", "short", "icon"),
 	}
 	fields[windowMaterial] = settings.Setting{
-		ID: windowMaterial, Type: settings.Text, Label: "Material", Default: "opaque",
+		ID: windowMaterial, Type: settings.Text, Label: "Window material", Default: "opaque",
+		Description: "How see-through the window is.",
 		Options: []settings.SettingOption{
 			{Value: "opaque", Label: "Opaque", Description: ""},
 			{Value: "translucent", Label: "Translucent", Description: ""},
@@ -54,11 +59,16 @@ func withNextAppearance(fields map[string]settings.Setting) map[string]settings.
 	}
 	fields[glassStyle] = settings.Setting{
 		ID: glassStyle, Type: settings.Text, Label: "Glass style", Default: "regular",
+		Description: "How much of the desktop shows through Liquid Glass.",
 		Options: []settings.SettingOption{
 			{Value: "regular", Label: "Regular", Description: ""},
 			{Value: "clear", Label: "Clear", Description: ""},
 		},
 		Validator: validateAppearanceChoice("regular", "clear"),
+	}
+	fields[reduceTransparency] = settings.Setting{
+		ID: reduceTransparency, Type: settings.Toggle, Label: "Reduce transparency", Default: false,
+		Description: "Draw solid surfaces instead of see-through ones. Your window material and opacity choices are kept.",
 	}
 	for _, surface := range [...]struct {
 		id, label string
@@ -66,12 +76,13 @@ func withNextAppearance(fields map[string]settings.Setting) map[string]settings.
 	}{
 		{"chromeOpacity", "Window chrome", 62},
 		{"contentOpacity", "Content", 94},
-		{"menuOpacity", "In-app menus", 90},
+		{"menuOpacity", "Menus", 90},
 		{"sheetOpacity", "Sheets and dialogs", 96},
 	} {
 		fields[surface.id] = settings.Setting{
 			ID: surface.id, Type: settings.Integer, Label: surface.label, Default: surface.opacity,
-			Validator: validateSurfaceOpacity,
+			Description: "How opaque this surface is, from 0 to 100 percent.",
+			Validator:   validateSurfaceOpacity,
 		}
 	}
 	return fields

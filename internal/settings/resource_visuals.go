@@ -43,10 +43,13 @@ var ResourceVisuals = settings.Category{
 	Label:       "Resource Visuals",
 	Description: "Your rules for the icons, tones and identities resources show, and whether chart icons may be downloaded.",
 	Icon:        "paintbrush",
-	Settings: map[string]settings.Setting{
+	Parent:      "appearance",
+	Order:       20,
+	Groups:      resourceVisualsGroups,
+	Settings: arrange(map[string]settings.Setting{
 		"configuration": {
 			ID:        "configuration",
-			Label:     "Resource visual rules",
+			Label:     "Visual rules",
 			Type:      settings.Text,
 			Default:   visualDefaultDocument,
 			Validator: validateVisualDocument,
@@ -59,7 +62,7 @@ var ResourceVisuals = settings.Category{
 			Type:    settings.Toggle,
 			Default: false,
 		},
-	},
+	}, resourceVisualsRows...),
 }
 
 // validateVisualDocument accepts every document whose envelope is sound. A rule

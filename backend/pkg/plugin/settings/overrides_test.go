@@ -786,7 +786,7 @@ func TestStartSendsTheStoredTableAgainAtEachStartAndAfterAHydrationRetry(t *test
 	startPlugin(t, ctrl, "flux", flaky) // hydration stops at once: no schema
 	image, _ := holds(t, provider, "a")
 	assert.Equal(t, "base", image, "no table is sent before the plugin has hydrated")
-	_, err = ctrl.Snapshot("flux") // a snapshot retries the hydration
+	_, err = rootSnapshot(ctrl, "flux") // a snapshot retries the hydration
 	require.NoError(t, err)
 	image, _ = holds(t, provider, "a")
 	assert.Equal(t, "x", image, "which sends it")

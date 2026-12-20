@@ -34,7 +34,7 @@ func levelOptions() []settings.SettingOption {
 func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 	defaults := telemetry.DefaultConfig(isDev)
 
-	return map[string]settings.Setting{
+	return arrange(map[string]settings.Setting{
 		telemetryLevel: {
 			ID:    telemetryLevel,
 			Label: "What Omniview shares",
@@ -56,16 +56,16 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 		},
 		telemetryEndpoint: {
 			ID:    telemetryEndpoint,
-			Label: "Endpoint",
-			Description: "Advanced: your own OTLP HTTP endpoint (for example localhost:4318). " +
+			Label: "OTLP endpoint",
+			Description: "Your own OTLP HTTP endpoint (for example localhost:4318). " +
 				"Traces, metrics and logs go to its standard paths when the level is set to share performance data.",
 			Type:    settings.Text,
 			Default: defaults.OTLPEndpoint,
 		},
 		telemetryEndpointHeader: {
 			ID:    telemetryEndpointHeader,
-			Label: "Endpoint header",
-			Description: "Advanced: one HTTP header sent to your endpoint, written as Name: value " +
+			Label: "Auth header",
+			Description: "One HTTP header sent to your endpoint, written as Name: value " +
 				"(for example Authorization: Bearer token).",
 			Type:      settings.Password,
 			Default:   telemetry.FormatEndpointHeader(defaults.AuthHeader, defaults.AuthValue),
@@ -83,15 +83,15 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 		},
 		telemetryProfiling: {
 			ID:          telemetryProfiling,
-			Label:       "Profiling",
-			Description: "Advanced: allow CPU and memory profiles when Omniview shares performance data.",
+			Label:       "Continuous profiling",
+			Description: "Allow CPU and memory profiles when Omniview shares performance data.",
 			Type:        settings.Toggle,
 			Default:     defaults.Profiling,
 		},
 		telemetryCrashAutoSend: {
 			ID:    telemetryCrashAutoSend,
 			Label: "Send crash reports without asking",
-			Description: "Advanced: send a short crash summary after a crash, with no prompt. " +
+			Description: "Send a short crash summary after a crash, with no prompt. " +
 				"Applies when Omniview shares crash reports or more. At most one report an hour and five a day are sent, and the crash text is never included.",
 			Type:    settings.Toggle,
 			Default: false,
@@ -99,7 +99,7 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 		telemetryDeploymentTag: {
 			ID:    telemetryDeploymentTag,
 			Label: "Deployment tag",
-			Description: "Advanced: a label for this installation, sent only to your own endpoint. " +
+			Description: "A label for this installation, sent only to your own endpoint. " +
 				"Up to 32 lower-case letters, digits and hyphens. Changes require restart.",
 			Type:            settings.Text,
 			Default:         defaults.ClientID,
@@ -116,15 +116,17 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 				return settings.ValidationResult{Valid: true, Code: "deployment_tag_valid", Message: "Deployment tag is valid."}
 			},
 		},
-	}
+	}, telemetryRows...)
 }
 
 //nolint:gochecknoglobals // we're providing this as a package level variable
 var Telemetry = settings.Category{
 	ID:          "telemetry",
-	Label:       "Privacy & diagnostics",
+	Label:       "Privacy & Diagnostics",
 	Description: "Choose what Omniview shares to help find crashes, errors and slow spots",
 	Icon:        "LuActivity",
+	Order:       orderTelemetry,
+	Groups:      telemetryGroups,
 	Settings:    buildTelemetrySettings(false),
 }
 

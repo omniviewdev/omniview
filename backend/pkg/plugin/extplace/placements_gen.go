@@ -27,6 +27,8 @@ const (
 	PlacementSidebar         = "sidebar"
 	PlacementStatusBar       = "status-bar"
 	PlacementTopBar          = "top-bar"
+	PlacementSettingsEditor  = "settings-editor"
+	PlacementSettingsPage    = "settings-page"
 )
 
 // The kinds of action an offer may carry.
@@ -48,7 +50,7 @@ const (
 const HostOwner = "host"
 
 // HostGeneration names this build of the catalogue: the generation of the host's own source in the window (HOST_GENERATION of placements.ts), which the window gives as the generation of the owner of a point the host declares.
-const HostGeneration = "892b51432653e628"
+const HostGeneration = "1c4204412c6a7bf5"
 
 // The range of an offer's order hint at a host point, and what an offer that gives none has.
 const (
@@ -141,6 +143,8 @@ var catalogue = []Entry{
 	{Placement: "sidebar", Kind: "view", Actions: []string{}, Read: false, Scoped: false, Caps: Caps{Surface: 16, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
 	{Placement: "status-bar", Kind: "item", HostPoint: &HostPoint{ID: "status-bar", Protocol: "host/status-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string"}, Optional: []string{"plugin", "connection", "resourceType", "resourceKey"}, Result: &Result{Name: "ItemV1", Members: []ResultMember{{Name: "text", Type: "text", Max: 48}, {Name: "icon", Vocabulary: "icon", Optional: true}, {Name: "tone", Vocabulary: "tone", Optional: true}, {Name: "tip", Type: "text", Max: 256, Optional: true}, {Name: "busy", Type: "flag", Optional: true}}}, Actions: []string{"info", "openView", "command"}, Read: false, Scoped: false, Caps: Caps{Surface: 8, Contributor: 2, EdgeWindow: 32}, Load: "idle-after-paint", Orderable: true, Hideable: true},
 	{Placement: "top-bar", Kind: "item", HostPoint: &HostPoint{ID: "top-bar", Protocol: "host/top-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string"}, Optional: []string{"plugin", "connection", "resourceType", "resourceKey"}, Result: &Result{Name: "TopItemV1", Members: []ResultMember{{Name: "icon", Vocabulary: "icon"}, {Name: "tip", Type: "text", Max: 256}, {Name: "tone", Vocabulary: "tone", Optional: true}, {Name: "count", Type: "whole", Min: 0, Max: 99, Optional: true}}}, Actions: []string{"info", "openView", "command"}, Read: false, Scoped: false, Caps: Caps{Surface: 4, Contributor: 1, EdgeWindow: 32}, Load: "idle-after-paint", Orderable: true, Hideable: true},
+	{Placement: "settings-editor", Kind: "view", Actions: []string{}, Read: false, Scoped: false, Caps: Caps{Surface: 2, Contributor: 32, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
+	{Placement: "settings-page", Kind: "view", Actions: []string{}, Read: false, Scoped: false, Caps: Caps{Surface: 2, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
 }
 
 // All returns every placement, in the order of the catalogue. Nothing the caller changes in it changes the catalogue.

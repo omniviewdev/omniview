@@ -15,6 +15,7 @@ import (
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/keymap"
+	"github.com/omniviewdev/omniview/internal/netconfig"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -42,8 +43,10 @@ type Service struct {
 	ResourceVisuals *derived.Engine
 	// GraphHistory is told when the Resource history settings change, so that what is recorded follows them. Nil records nothing.
 	GraphHistory interface{ SettingsChanged() }
+	// Network is told when the proxy settings change. Nil does nothing.
+	Network *netconfig.Controller
 	// Keymap is told what a person bound for host commands when the keyboard bindings change, so that the native menu shows it. Nil does nothing.
-	Keymap func(keymap.Bound)
+	Keymap func(keymap.Selection)
 	// InstalledPlugins is told which plugins are installed once the plugin system has initialized them, so that the host closes what it recorded of the connections of one that is
 	// gone. Nil does nothing.
 	InstalledPlugins func(ids []string)
@@ -108,10 +111,16 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 			b.applyResourceVisuals(values)
 			return nil
 		}
+		if category == coresettings.Network.ID {
+			if b.Network != nil {
+				b.Network.SetProxy(netconfig.FromValues(values))
+			}
+			return nil
+		}
 		if category == coresettings.Keymap.ID {
 			if b.Keymap != nil {
 				document, _ := values["bindings"].(string)
-				b.Keymap(keymap.ParseBound(document))
+				b.Keymap(keymap.ParseSelection(document))
 			}
 			return nil
 		}

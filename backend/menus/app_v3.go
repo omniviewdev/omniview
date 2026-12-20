@@ -64,7 +64,7 @@ type emitter interface {
 }
 
 // commandRow is an item that runs a command of the new shell. It says the label and the command and nothing of the
-// chord: what the menu binds or draws for the command is the keymap's (internal/keymap/defaults.json and what a person
+// chord: what the menu binds or draws for the command is the keymap's (internal/keymap/schemes/omniview.json and what a person
 // chose), so that a chord is never written twice. A command whose default row binds nothing here leaves the key to the
 // page: the chord depends on what has the focus (Cmd+K clears a terminal that has it) or a terminal keeps it (Ctrl+Tab).
 type commandRow struct {
@@ -319,16 +319,16 @@ func SetupAppMenu(
 	mainWindow *application.WebviewWindow,
 	openSettings func(),
 	options AppMenuOptions,
-	bound keymap.Bound,
-) func(keymap.Bound) {
+	selection keymap.Selection,
+) func(keymap.Selection) {
 	build := func(keys keymap.Keymap) (*application.Menu, *follower) {
 		follow := newFollower(keys)
 		return buildAppMenu(app, mainWindow, openSettings, options, follow), follow
 	}
-	menu, follow := build(keymap.New(bound))
+	menu, follow := build(keymap.NewSelection(selection))
 	app.Menu.Set(menu)
-	return func(next keymap.Bound) {
-		keys := keymap.New(next)
+	return func(next keymap.Selection) {
+		keys := keymap.NewSelection(next)
 		application.InvokeSync(func() {
 			result := follow.update(keys)
 			switch {

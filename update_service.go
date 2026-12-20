@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -36,6 +37,7 @@ type UpdateService struct {
 	root                     string
 	configured               bool
 	updateMode               func() string
+	checkInterval            func() time.Duration
 	listActiveWork           func() []ActiveWork
 	modeChanged              chan struct{}
 	stopSettingsSubscription func()
@@ -228,14 +230,37 @@ const (
 	busyRetryInterval      = time.Second
 )
 
-// schedule runs background checks: at startup, every six hours, and when the
+// interval is the time between background checks: the person's setting, or six hours when it names none.
+func (s *UpdateService) interval() time.Duration {
+	if s.checkInterval != nil {
+		if d := s.checkInterval(); d > 0 {
+			return d
+		}
+	}
+	return scheduledCheckInterval
+}
+
+// checkIntervalOf reads general.check_interval_hours: a whole number of hours from one to a week. Anything else is the default.
+func checkIntervalOf(values map[string]any) time.Duration {
+	hours, ok := values["check_interval_hours"].(float64)
+	if i, isInt := values["check_interval_hours"].(int); isInt {
+		hours, ok = float64(i), true
+	}
+	if !ok || hours != math.Trunc(hours) || hours < 1 || hours > coresettings.MaxCheckIntervalHours {
+		return scheduledCheckInterval
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+// schedule runs background checks: at startup, at the person's interval (six hours by default), and when the
 // mode changes to Automatic or Check only. A check that finds another update
 // operation running stays pending and retries.
 func (s *UpdateService) schedule(ctx context.Context) {
 	mode := s.currentMode()
 	pending := true
 	var retry <-chan time.Time
-	ticker := time.NewTicker(scheduledCheckInterval)
+	every := s.interval()
+	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
 		if pending {
@@ -253,6 +278,10 @@ func (s *UpdateService) schedule(ctx context.Context) {
 			mode = s.currentMode()
 			pending = true
 		case <-s.modeChanged:
+			if next := s.interval(); next != every {
+				every = next
+				ticker.Reset(every)
+			}
 			next := s.currentMode()
 			if next != mode {
 				pending = next != coresettings.UpdateModeManual

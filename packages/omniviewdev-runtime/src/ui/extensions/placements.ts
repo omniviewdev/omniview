@@ -96,6 +96,28 @@ export const PLACEMENTS = Object.freeze({
     orderable: true,
     hideable: true,
   } as const),
+  'settings-editor': Object.freeze({
+    placement: 'settings-editor',
+    kind: 'view',
+    actions: Object.freeze([] as const),
+    read: false,
+    scoped: false,
+    caps: Object.freeze({ surface: 2, contributor: 32, edgeWindow: 32 } as const),
+    load: 'visible',
+    orderable: false,
+    hideable: false,
+  } as const),
+  'settings-page': Object.freeze({
+    placement: 'settings-page',
+    kind: 'view',
+    actions: Object.freeze([] as const),
+    read: false,
+    scoped: false,
+    caps: Object.freeze({ surface: 2, contributor: 8, edgeWindow: 32 } as const),
+    load: 'chosen',
+    orderable: false,
+    hideable: false,
+  } as const),
 } as const);
 
 /** The id of a placement. */
@@ -119,7 +141,7 @@ export function placementTakes(placement: Placement, action: ActionKind): boolea
 export const PLACEMENTS_BY_KIND = Object.freeze({
   section: Object.freeze(['overview-section'] as const),
   menu: Object.freeze(['context-menu'] as const),
-  view: Object.freeze(['detail-tab', 'sidebar'] as const),
+  view: Object.freeze(['detail-tab', 'sidebar', 'settings-editor', 'settings-page'] as const),
   item: Object.freeze(['status-bar', 'top-bar'] as const),
 });
 
@@ -135,7 +157,7 @@ export const OWNER_KINDS = Object.freeze(['section', 'menu', 'view'] as const);
 export const HOST_OWNER = 'host';
 
 /** The generation of the host's own source: names this build of the catalogue, and is fixed for as long as the window runs. */
-export const HOST_GENERATION = '892b51432653e628';
+export const HOST_GENERATION = '1c4204412c6a7bf5';
 
 /** The owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one. */
 export const RESERVED_OWNERS = Object.freeze(['host', 'visuals', 'navigation'] as const);

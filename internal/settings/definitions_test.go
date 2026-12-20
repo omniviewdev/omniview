@@ -34,7 +34,7 @@ func TestDefinitionsUseModeSpecificTelemetryDefaults(t *testing.T) {
 			assert.Equal(t, want, definition.Settings[id].Default, "mode=%v, setting=%s", isDev, id)
 			assert.False(t, definition.Settings[id].DevOnly, "mode=%v setting=%s", isDev, id)
 		}
-		assert.Equal(t, "Privacy & diagnostics", definition.Label)
+		assert.Equal(t, "Privacy & Diagnostics", definition.Label)
 	}
 }
 

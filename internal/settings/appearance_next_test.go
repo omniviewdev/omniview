@@ -66,3 +66,13 @@ func optionValues(setting settings.Setting) []string {
 	}
 	return values
 }
+
+func TestSurfaceOpacitiesAreLockedWhileTheWindowIsOpaque(t *testing.T) {
+	for _, key := range []string{"chromeOpacity", "contentOpacity", "menuOpacity", "sheetOpacity"} {
+		setting := Appearance.Settings[key]
+		require.NotNil(t, setting.EnabledWhen, key)
+		require.Equal(t, "windowMaterial", setting.EnabledWhen.Setting, key)
+		require.Equal(t, []any{"translucent", "glass"}, setting.EnabledWhen.In, key)
+		require.Equal(t, "Requires a translucent material.", setting.DisabledReason, key)
+	}
+}

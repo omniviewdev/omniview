@@ -66,6 +66,11 @@ export class AppearancePreferences {
     "motion": string;
     "tabLabels": string;
 
+    /**
+     * ReduceTransparency asks for solid surfaces whatever material and opacities are chosen. The choices are kept.
+     */
+    "reduceTransparency": boolean;
+
     /** Creates a new AppearancePreferences instance. */
     constructor($$source: Partial<AppearancePreferences> = {}) {
         if (!("windowMaterial" in $$source)) {
@@ -109,6 +114,9 @@ export class AppearancePreferences {
         }
         if (!("tabLabels" in $$source)) {
             this["tabLabels"] = "";
+        }
+        if (!("reduceTransparency" in $$source)) {
+            this["reduceTransparency"] = false;
         }
 
         Object.assign(this, $$source);

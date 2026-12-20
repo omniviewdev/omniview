@@ -101,7 +101,7 @@ function selectedTheme(catalog: ThemeCatalog, selection: ThemeChoice) {
 }
 
 function requiresOpaque(snapshot: AppearanceSnapshot, media: AppearanceMedia, theme?: { readonly contrast: string; readonly material: string }) {
-  return media.solid.matches || media.contrast.matches || snapshot.material.forcedOpaque || theme?.contrast === 'high' || theme?.material === 'opaque-only';
+  return media.solid.matches || media.contrast.matches || snapshot.preferences.reduceTransparency || snapshot.material.forcedOpaque || theme?.contrast === 'high' || theme?.material === 'opaque-only';
 }
 
 function attribute(root: HTMLElement, key: string, value: string) {

@@ -144,7 +144,7 @@ describe('Change theme through the shell palette', () => {
       const preferences = {
         theme, themeMode: 'fixed', themeDark: 'void', themeLight: 'light',
         density: 'comfortable', textSize: '100', tabLabels: 'short', motion: 'system',
-        windowMaterial: 'opaque', glassStyle: 'clear', chromeOpacity: 90, contentOpacity: 90, menuOpacity: 90, sheetOpacity: 90,
+        windowMaterial: 'opaque', glassStyle: 'clear', chromeOpacity: 90, contentOpacity: 90, menuOpacity: 90, sheetOpacity: 90, reduceTransparency: false,
       };
       return { revision, preferences, material: { effective: 'opaque', glass: false, translucent: false, forcedOpaque: false, reason: '' } };
     };

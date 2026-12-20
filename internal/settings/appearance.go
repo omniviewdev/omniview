@@ -21,11 +21,13 @@ var Appearance = settings.Category{
 	Label:       "Appearance",
 	Description: "Customize the look and feel of the application",
 	Icon:        "LuPaintbrush",
-	Settings: withNextAppearance(map[string]settings.Setting{
+	Order:       orderAppearance,
+	Groups:      appearanceGroups,
+	Settings: arrange(withNextAppearance(map[string]settings.Setting{
 		settingTheme: {
 			ID:          settingTheme,
 			Type:        settings.Text,
-			Label:       "Theme",
+			Label:       "Color theme",
 			Default:     "void",
 			Description: "The color theme for the application UI",
 			Validator:   validateThemeID,
@@ -33,7 +35,7 @@ var Appearance = settings.Category{
 		"density": {
 			ID:          "density",
 			Type:        settings.Text,
-			Label:       "UI Density",
+			Label:       "Density",
 			Default:     "comfortable",
 			Description: "Choose comfortable spacing or a compact layout.",
 			Options: []settings.SettingOption{
@@ -45,7 +47,7 @@ var Appearance = settings.Category{
 		"textSize": {
 			ID:          "textSize",
 			Type:        settings.Text,
-			Label:       "UI Text Size",
+			Label:       "Text size",
 			Default:     "100",
 			Description: "Scale interface text independently of density. Terminal and code editor fonts stay unchanged.",
 			Options: []settings.SettingOption{
@@ -64,13 +66,13 @@ var Appearance = settings.Category{
 			Default:     "system",
 			Description: "Follow the system accessibility preference or choose animation behavior.",
 			Options: []settings.SettingOption{
-				{Value: "system", Label: "Follow System"},
+				{Value: "system", Label: "Follow system"},
 				{Value: "normal", Label: "Normal"},
 				{Value: "reduced", Label: "Reduced"},
 			},
 			Validator: validateAppearanceChoice("system", "normal", "reduced"),
 		},
-	}),
+	}), appearanceRows...),
 }
 
 func validateAppearanceChoice(choices ...string) func(any) settings.ValidationResult {

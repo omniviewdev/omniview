@@ -28,10 +28,12 @@ var Extensions = settings.Category{
 	Label:       "Extensions",
 	Description: "What plugins add to other plugins' pages",
 	Icon:        "LuPuzzle",
-	Settings: map[string]settings.Setting{
+	Groups:      extensionsGroups,
+	Order:       orderExtensions,
+	Settings: arrange(map[string]settings.Setting{
 		settingExtensionsEnabled: {
 			ID:          settingExtensionsEnabled,
-			Label:       "Plugin extensions",
+			Label:       "Allow plugin extensions",
 			Description: "Let plugins add tabs, menu items, sections and pages to other plugins. Turn off to recover from a misbehaving extension. Starting Omniview with OMNIVIEW_DISABLE_UI_EXTENSIONS=1 turns them off whatever this says.",
 			Type:        settings.Toggle,
 			Default:     true,
@@ -44,7 +46,7 @@ var Extensions = settings.Category{
 			Default:     "[]",
 			Validator:   validateDisabledExtensions,
 		},
-	},
+	}, extensionsRows...),
 }
 
 // extensionSegment reports whether text is one segment of an extension ID: the rule of the manifest decoder

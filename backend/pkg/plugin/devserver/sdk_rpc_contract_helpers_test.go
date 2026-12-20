@@ -500,11 +500,17 @@ func (p *sdkRPCProfile) ReloadManagedPlugin(ctx context.Context, id, source, gen
 	if err := p.launchPlugin(); err != nil {
 		return err
 	}
-	category, err := p.controller.Snapshot(sdkRPCContractID)
+	pages, err := p.controller.Snapshot(sdkRPCContractID)
 	if err != nil {
 		return err
 	}
-	if category.Settings["counter"].Label != p.live.pluginLabel {
+	var root *pkgsettings.Category
+	for i := range pages {
+		if pages[i].ID == "plugin" {
+			root = &pages[i]
+		}
+	}
+	if root == nil || root.Settings["counter"].Label != p.live.pluginLabel {
 		return fmt.Errorf("controller schema differs from actual SDK settings RPC")
 	}
 	p.live.pluginPID = p.backend.ReattachConfig().Pid

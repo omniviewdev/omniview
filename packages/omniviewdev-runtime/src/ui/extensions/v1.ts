@@ -1,6 +1,9 @@
 import { HOST_POINTS, type HostPoint, type Placement, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
 
 export type { ItemV1, TopItemV1 } from './placements.js';
+export type {
+  ScopedSettingReadV1, ScopedSettingsV1, ScopedSetResultV1, SettingsEditorMetadataV2, SettingsEditorPropsV2, SettingsEditorV2, SettingsPagePropsV1, SettingsPageV1, SettingsFocusTarget, SettingsViewComponent,
+} from './settingsViews.js';
 
 /** Pure authoring data. These builders do not register, discover or authorize anything. */
 type Fields = Readonly<Record<string, 'number' | 'string' | 'list'>>;

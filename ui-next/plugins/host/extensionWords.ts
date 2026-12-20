@@ -13,6 +13,8 @@ export const PLACEMENT_WORD: Readonly<Record<PointPlacement, string>> = {
   sidebar: 'Sidebar view',
   'status-bar': 'Status bar item',
   'top-bar': 'Top bar item',
+  'settings-editor': 'Settings editor',
+  'settings-page': 'Settings page',
 };
 
 /** What a point accepts: the host's closed set of kinds. */
