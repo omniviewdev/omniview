@@ -181,6 +181,8 @@ export type World = {
   readonly restarts?: Readonly<Record<string, string>> | undefined;
   /** The leases of the issuers that revoke, newest first, as the host's journal lists them; absent, none. */
   readonly revocations?: readonly WireRevocation[] | undefined;
+  /** What a reset says that it could not revoke before it erased the store (the answer of the reset, and no other status, carries it). */
+  readonly resetLoss?: { readonly unrevoked: number; readonly unrevokedUntil?: string | undefined } | undefined;
   /** The issuers the plugins that run declare; absent, the twin's own table. */
   readonly issuers?: readonly WireIssuer[] | undefined;
   /** What each issuer offers, by `plugin/issuer`; absent, the twin's own table. */
@@ -409,7 +411,7 @@ export function createTwin(initial: World): Twin {
           notify({ kind: 'status', status: world.status });
         }
 
-        return world.status;
+        return world.resetLoss === undefined ? world.status : { ...world.status, ...world.resetLoss };
       }),
     // The host removes the credential, one it cannot read included, and tells the windows. A failed delete (`fail('remove', plugin, error)`) rejects with the error alone and removes nothing.
     remove: async (plugin, id) =>

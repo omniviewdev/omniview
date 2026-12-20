@@ -112,7 +112,7 @@
 //   layout.revocations that notice is inside the list's island and over its own header, with the panes beside it as tall as the page, the detail 360 px wide and nothing wider than the window
 //   revocations.card  the leases of an issued credential, in each state: the word and the glyph's role (only a revocation that was confirmed is healthy), the rows of that state (Valid until where it cannot be revoked), the leases not drawn in full by their words, inside the detail and uncut; none for a credential that was entered or made no lease
 //   revocations.sheet the sheet the notice opens is inside the window and lists each lease under its credential, a lease of a deleted one by its label and that it is gone
-//   revocations.dialogs the delete dialog of a login that issuers sign in with, and of an issued credential, and the reset dialog of a store that went bad, say what the host asks first and what cannot be revoked, and until when each lease stays valid
+//   revocations.dialogs the delete dialog of a login that issuers sign in with, and of an issued credential, and the reset dialog of a store that went bad, say what the host does first (ends the leases in use and waiting, and asks the issuers to revoke them) and what cannot be revoked after, and until when each lease stays valid
 //   layout.form       the fields of the form of a new credential are one rhythm: the distance from a field to the next in its group is the same for every field, whatever its control (a message lane stays under each one)
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
@@ -2653,7 +2653,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
       if ((await page.evaluate(SHEET_READ, SHEET)) !== null) fail('revocations.sheet', 'the sheet is still open after Close was pressed');
     }
 
-    // What a delete says of the leases: a login that issuers sign in with (what the host asks first, and what cannot be revoked once it is gone), and an issued credential.
+    // What a delete says of the leases: a login that issuers sign in with (what the host does first: it ends the leases in use and waiting and asks the issuers to revoke them, and what cannot be revoked once it is gone), and an issued credential.
     const askDelete = async (name) => {
       if (!(await select(name))) return false;
       await page.locator('[data-cu-part="detail"] button', { hasText: /^Delete/ }).click({ timeout: 3000 }).catch(() => undefined);
@@ -2664,8 +2664,8 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
       await at('delete');
       const read = await page.evaluate(SAID_READ, DELETE_DIALOG);
       const lines = [
-        'Before it is deleted, Omniview asks the issuers to revoke 1 lease that is waiting to be, for up to 10 seconds. What is not revoked by then can\'t be once it is gone.',
-        `1 lease made with it can't be revoked once it is deleted. It stays valid until ${stampOf(entry('op-active-7').notAfter)} at the latest.`,
+        'Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can\'t be once it is gone. ' +
+          `They stay valid until ${stampOf(entry('op-active-6').notAfter)} at the latest.`,
         `1 lease could not be revoked. It stays valid until ${stampOf(entry('op-renewing-1').notAfter)} at the latest.`,
       ];
       const lacks = lines.filter((line) => read === null || !read.text.includes(line));
@@ -2686,7 +2686,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
       await sleep(250);
     }
 
-    // The reset is offered where the store went bad: the journal the page read while it could be used is what it says, and says that nothing can be revoked first.
+    // The reset is offered where the store went bad: the journal the page read while it could be used is what it says, and says that the host may not be able to revoke any of it first.
     await page.evaluate(() => {
       const status = { usable: false, reason: 'damaged', recovery: 'user' };
       window.__twin.set({ status });
@@ -2700,7 +2700,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
     if (!resetOpen) fail('revocations.dialogs', 'the reset dialog is not open after Reset store was pressed');
     else {
       const read = await page.evaluate(SAID_READ, DIALOG);
-      const line = `The store can't be read, so 6 leases can't be revoked before it is erased. They stay valid until ${stampOf(entry('op-gone-1').notAfter)} at the latest.`;
+      const line = `The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${stampOf(entry('op-gone-1').notAfter)} at the latest.`;
       if (read === null || !read.text.includes(line) || !inWindow(read)) fail('revocations.dialogs', `the reset dialog says "${read?.text}" (wanted "${line}", inside the window)`);
       await shot('revocations-reset');
     }

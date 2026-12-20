@@ -1,6 +1,6 @@
 import { REVOCATION_CAUSES } from './revocations';
 import type { RevocationFacts, RevocationReason, RevocationState } from './revocations';
-import type { BindAnswer, BindingFacts, CredentialEvent, CredentialFacts, CredentialKind, CredentialPlugin, CredentialStatus, InputFacts, IssuedFacts, LeaseFacts, LeaseFailure, LeaseState, Recovery, StoreStatus } from './types';
+import type { BindAnswer, BindingFacts, CredentialEvent, CredentialFacts, CredentialKind, CredentialPlugin, CredentialStatus, InputFacts, IssuedFacts, LeaseFacts, LeaseFailure, LeaseState, Recovery, ResetLoss, StoreStatus } from './types';
 import { BOUNDS, countOf, instantOf, plain } from './text';
 
 // What the page keeps of what the service answers. Each reader takes the members it names and no others, and builds a new object from them: whatever else an answer carries (a member of a newer host, one that a defect put there) is not
@@ -51,6 +51,13 @@ const INPUT_MAX = 16;
 export function statusOf(wire: unknown): StoreStatus {
   const status = looseOf(wire);
   return { usable: status.usable === true, reason: plain(status.reason, 64), recovery: wordOf(status.recovery, RECOVERIES) ?? 'unknown' };
+}
+
+/** What the answer of a reset says that it could not revoke: nothing where it says none, or says nothing (a host that does not tell it, and every status that is not the answer of a reset). */
+export function resetLossOf(wire: unknown): ResetLoss | undefined {
+  const answer = looseOf(wire);
+  const count = countOf(answer.unrevoked);
+  return count === 0 ? undefined : { count, until: instantOf(answer.unrevokedUntil) };
 }
 
 function leaseOf(wire: unknown): LeaseFacts {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { bindAnswerOf, bindingsOf, credentialsOf, eventOf, EVENTS, pluginsOf, revocationsOf, statusOf } from './read';
+import { bindAnswerOf, bindingsOf, credentialsOf, eventOf, EVENTS, pluginsOf, resetLossOf, revocationsOf, statusOf } from './read';
 
 // What the page keeps of what the service answers: the members it names and no others, words as the host promised or `unknown`, text bounded and cleaned.
 
@@ -130,6 +130,19 @@ describe('pluginsOf and statusOf', () => {
     expect(statusOf({ usable: false, reason: 'custody-locked', recovery: 'retry' })).toEqual({ usable: false, reason: 'custody-locked', recovery: 'retry' });
     expect(statusOf({ usable: false, reason: 'x', recovery: 'wait' }).recovery).toBe('unknown');
     expect(statusOf(null)).toEqual({ usable: false, reason: '', recovery: 'unknown' });
+  });
+});
+
+describe('resetLossOf: what a reset says that it could not revoke', () => {
+  it('reads how many leases and until when the last can be valid, and nothing where the answer says none or says nothing', () => {
+    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 2, unrevokedUntil: '2031-04-05T06:07:08Z' })).toEqual({ count: 2, until: Date.UTC(2031, 3, 5, 6, 7, 8) });
+    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 1 })).toEqual({ count: 1, until: undefined });
+    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 1, unrevokedUntil: null })).toEqual({ count: 1, until: undefined });
+    expect(resetLossOf({ usable: true, reason: '', recovery: 'none' })).toBeUndefined();
+    expect(resetLossOf({ unrevoked: 0, unrevokedUntil: '2031-04-05T06:07:08Z' })).toBeUndefined();
+    expect(resetLossOf({ unrevoked: -3 })).toBeUndefined();
+    expect(resetLossOf({ unrevoked: '2' })).toBeUndefined();
+    expect(resetLossOf(null)).toBeUndefined();
   });
 });
 

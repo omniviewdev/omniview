@@ -1,5 +1,6 @@
 import type { ResetOutcome } from './reset';
-import type { PanelTone, Row, StorePanel } from './types';
+import { resetLossSaid } from './revocations';
+import type { PanelTone, ResetLoss, Row, StorePanel } from './types';
 import { PAGE, RESET } from './words';
 
 // What the main area of the page is: the list, its skeleton while the first read is on its way, or ONE centred panel (a glyph, a title, one short line and, if there is one, the action that leads out of it) when there is no list to draw: the store
@@ -40,6 +41,8 @@ export type BodyFacts = {
   readonly cancelled: boolean;
   /** How the last reset a person confirmed ended, until a person asks for a read. */
   readonly reset: ResetOutcome | undefined;
+  /** What that reset could not revoke, where it says so. */
+  readonly resetLoss: ResetLoss | undefined;
   readonly rows: readonly Row[];
 };
 
@@ -70,7 +73,8 @@ export function bodyOf(facts: BodyFacts): Body {
   }
 
   if (facts.reset === 'done' && !facts.statusFailed && rows.length === 0 && (store === undefined || store.recovery === 'build')) {
-    return panel('reset', 'info', RESET.done, undefined, { commands: true });
+    const lost = facts.resetLoss;
+    return lost === undefined ? panel('reset', 'info', RESET.done, undefined, { commands: true }) : panel('reset', 'warning', RESET.done, undefined, { commands: true, line: `${RESET.done.hint} ${resetLossSaid(lost)}` });
   }
 
   if (store !== undefined) {
