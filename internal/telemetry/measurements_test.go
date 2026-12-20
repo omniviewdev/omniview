@@ -70,7 +70,7 @@ func TestPipelineSamplesStateAndUnregistersWithoutStaleValues(t *testing.T) {
 		measurements := measurementCollect(t, reader)
 		state := measurements["omniview.metric.pipeline.state"]
 		require.Equal(t, "{item}", state.Unit)
-		bytes := measurements["omniview.metric.pipeline.state_bytes"]
+		bytes := measurements["omniview.metric.pipeline.state_size"]
 		require.Equal(t, "By", bytes.Unit)
 		var inflight, cache int64
 		for _, p := range state.Data.(metricdata.Gauge[int64]).DataPoints {
@@ -106,6 +106,7 @@ func TestPipelineProviderCountsActualCallsWithBoundedOutcomes(t *testing.T) {
 	data := measurementCollect(t, reader)["omniview.metric.pipeline.provider_duration"].Data.(metricdata.Histogram[float64])
 	require.Len(t, data.DataPoints, 2)
 	for _, p := range data.DataPoints {
+		require.Equal(t, telemetrykeys.MetricMetricPipelineProviderDurationBuckets, p.Bounds)
 		require.EqualValues(t, 1, p.Count)
 	}
 }
@@ -113,7 +114,8 @@ func TestPipelineProviderCountsActualCallsWithBoundedOutcomes(t *testing.T) {
 func TestProcessMeasurementsAreRealOrAbsent(t *testing.T) {
 	reader := measurementReader(t)
 	measurements := measurementCollect(t, reader)
-	heap := measurements["omniview.process.go_heap_bytes"].Data.(metricdata.Gauge[int64])
+	heap, ok := measurements["omniview.process.go_heap_size"].Data.(metricdata.Gauge[int64])
+	require.True(t, ok)
 	require.Positive(t, heap.DataPoints[0].Value)
 	goroutines := measurements["omniview.process.goroutines"].Data.(metricdata.Gauge[int64])
 	require.Positive(t, goroutines.DataPoints[0].Value)

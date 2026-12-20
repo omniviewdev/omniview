@@ -303,23 +303,23 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 	if m.PipelineEvents, err = meter.Int64Counter("omniview.metric.pipeline.events", metric.WithDescription("Finite metrics coordinator cache, dispatch and cancellation events")); err != nil {
 		return err
 	}
-	if m.PipelineQueueDuration, err = meter.Float64Histogram("omniview.metric.pipeline.queue_duration", metric.WithUnit("ms"), metric.WithDescription("Age of oldest sample interest at provider job dispatch")); err != nil {
+	if m.PipelineQueueDuration, err = meter.Float64Histogram("omniview.metric.pipeline.queue_duration", metric.WithUnit("ms"), metric.WithExplicitBucketBoundaries(telemetrykeys.MetricMetricPipelineQueueDurationBuckets...), metric.WithDescription("Age of oldest sample interest at provider job dispatch")); err != nil {
 		return err
 	}
-	if m.PipelineProviderDuration, err = meter.Float64Histogram("omniview.metric.pipeline.provider_duration", metric.WithUnit("ms"), metric.WithDescription("Actual finite QueryResources or GetResourceMetricsCatalog provider call duration, excluding admission and projection")); err != nil {
+	if m.PipelineProviderDuration, err = meter.Float64Histogram("omniview.metric.pipeline.provider_duration", metric.WithUnit("ms"), metric.WithExplicitBucketBoundaries(telemetrykeys.MetricMetricPipelineProviderDurationBuckets...), metric.WithDescription("Actual finite QueryResources or GetResourceMetricsCatalog provider call duration, excluding admission and projection")); err != nil {
 		return err
 	}
 	if m.PipelineWork, err = meter.Int64Counter("omniview.metric.pipeline.work", metric.WithDescription("Dispatched target and target-metric pair counts; validated response result counts")); err != nil {
 		return err
 	}
-	if m.PipelineResponseBytes, err = meter.Int64Histogram("omniview.metric.pipeline.response_bytes", metric.WithUnit("By"), metric.WithExplicitBucketBoundaries(telemetrykeys.MetricMetricPipelineResponseBytesBuckets...), metric.WithDescription("JSON bytes of validated bounded provider responses before caller projection")); err != nil {
+	if m.PipelineResponseBytes, err = meter.Int64Histogram("omniview.metric.pipeline.response_size", metric.WithUnit("By"), metric.WithExplicitBucketBoundaries(telemetrykeys.MetricMetricPipelineResponseSizeBuckets...), metric.WithDescription("JSON bytes of validated bounded provider responses before caller projection")); err != nil {
 		return err
 	}
 	state, err := meter.Int64ObservableGauge("omniview.metric.pipeline.state", metric.WithUnit("{item}"), metric.WithDescription("Sampled coordinator counts; queued means interests with uncovered work; inflight includes retired jobs until provider return"))
 	if err != nil {
 		return err
 	}
-	stateBytes, err := meter.Int64ObservableGauge("omniview.metric.pipeline.state_bytes", metric.WithUnit("By"), metric.WithDescription("Retained finite sample cache and displayed observation snapshot bytes"))
+	stateBytes, err := meter.Int64ObservableGauge("omniview.metric.pipeline.state_size", metric.WithUnit("By"), metric.WithDescription("Retained finite sample cache and displayed observation snapshot bytes"))
 	if err != nil {
 		return err
 	}
@@ -327,7 +327,7 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 	if err != nil {
 		return err
 	}
-	heap, err := meter.Int64ObservableGauge("omniview.process.go_heap_bytes", metric.WithUnit("By"), metric.WithDescription("Live Go heap allocation; not process resident memory"))
+	heap, err := meter.Int64ObservableGauge("omniview.process.go_heap_size", metric.WithUnit("By"), metric.WithDescription("Live Go heap allocation; not process resident memory"))
 	if err != nil {
 		return err
 	}

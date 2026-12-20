@@ -1,7 +1,7 @@
 // Short presentation names for known instruments. Raw OTel descriptions stay in Details.
 const titles: Readonly<Record<string, string>> = {
   'omniview.process.cpu_time': 'CPU',
-  'omniview.process.go_heap_bytes': 'Heap',
+  'omniview.process.go_heap_size': 'Heap',
   'omniview.process.goroutines': 'Goroutines',
   'omniview.process.memory_peak_rss': 'Peak memory',
   'omniview.plugin.process.cpu_time': 'Plugin CPU',
@@ -22,12 +22,12 @@ const titles: Readonly<Record<string, string>> = {
   'omniview.operation.calls': 'Operations',
   'omniview.operation.active': 'Running operations',
   'omniview.metric.pipeline.state': 'Pipeline state',
-  'omniview.metric.pipeline.state_bytes': 'Pipeline memory',
+  'omniview.metric.pipeline.state_size': 'Pipeline memory',
   'omniview.metric.pipeline.events': 'Pipeline events',
   'omniview.metric.pipeline.queue_duration': 'Queue wait',
   'omniview.metric.pipeline.provider_duration': 'Provider latency',
   'omniview.metric.pipeline.work': 'Work dispatched',
-  'omniview.metric.pipeline.response_bytes': 'Response size',
+  'omniview.metric.pipeline.response_size': 'Response size',
   'go.memory.used': 'Go memory',
   'go.memory.allocated': 'Allocated',
   'go.memory.allocations': 'Allocations',

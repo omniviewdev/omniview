@@ -1186,7 +1186,7 @@ metrics:
     buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
     owner: core
     expires: never
-  omniview.metric.pipeline.response_bytes:
+  omniview.metric.pipeline.response_size:
     instrument: histogram
     unit: "By"
     # the OpenTelemetry SDK default boundaries this histogram has always had, now explicit
@@ -1198,7 +1198,7 @@ metrics:
     unit: "{item}"
     owner: core
     expires: never
-  omniview.metric.pipeline.state_bytes:
+  omniview.metric.pipeline.state_size:
     instrument: gauge
     unit: "By"
     owner: core
@@ -1302,7 +1302,7 @@ metrics:
     unit: "s"
     owner: core
     expires: never
-  omniview.process.go_heap_bytes:
+  omniview.process.go_heap_size:
     instrument: gauge
     unit: "By"
     owner: core
@@ -1353,7 +1353,7 @@ metrics:
     unit: "{item}"
     owner: core
     expires: never
-  omniview.source.window.bytes:
+  omniview.source.window.size:
     instrument: gauge
     unit: "By"
     owner: core

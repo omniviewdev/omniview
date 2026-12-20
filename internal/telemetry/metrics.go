@@ -5,6 +5,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 // Metrics holds all registered application metrics.
@@ -45,6 +47,7 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 
 	if m.PluginLoadDuration, err = meter.Float64Histogram("omniview.plugin.load_duration",
 		metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(telemetrykeys.MetricPluginLoadDurationBuckets...),
 		metric.WithDescription("Plugin load latency"),
 	); err != nil {
 		return nil, err
@@ -66,6 +69,7 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	}
 	if m.ResourceOpDuration, err = meter.Float64Histogram("omniview.resource.op_duration",
 		metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(telemetrykeys.MetricResourceOpDurationBuckets...),
 		metric.WithDescription("Resource operation latency"),
 	); err != nil {
 		return nil, err

@@ -438,9 +438,9 @@ Metrics never carry install or session IDs.
 | `omniview.metric.pipeline.events` | counter | `{event}` | - | - | core | never |
 | `omniview.metric.pipeline.provider_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.metric.pipeline.queue_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
-| `omniview.metric.pipeline.response_bytes` | histogram | `By` | 0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000 | - | core | never |
+| `omniview.metric.pipeline.response_size` | histogram | `By` | 0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000 | - | core | never |
 | `omniview.metric.pipeline.state` | gauge | `{item}` | - | - | core | never |
-| `omniview.metric.pipeline.state_bytes` | gauge | `By` | - | - | core | never |
+| `omniview.metric.pipeline.state_size` | gauge | `By` | - | - | core | never |
 | `omniview.metric.pipeline.work` | counter | `{item}` | - | - | core | never |
 | `omniview.operation.active` | updown_counter | `{operation}` | - | - | core | never |
 | `omniview.operation.calls` | counter | `{call}` | - | - | core | never |
@@ -460,7 +460,7 @@ Metrics never carry install or session IDs.
 | `omniview.plugin.stream.events` | counter | `{event}` | - | - | core | never |
 | `omniview.process.cpu.utilization` | histogram | `%` | exponential | `omniview.process.type`, `omniview.app.state` | core | never |
 | `omniview.process.cpu_time` | counter | `s` | - | - | core | never |
-| `omniview.process.go_heap_bytes` | gauge | `By` | - | - | core | never |
+| `omniview.process.go_heap_size` | gauge | `By` | - | - | core | never |
 | `omniview.process.goroutines` | gauge | `{goroutine}` | - | - | core | never |
 | `omniview.process.memory.rss` | histogram | `By` | exponential | `omniview.process.type` | core | never |
 | `omniview.process.memory_peak_rss` | gauge | `By` | - | - | core | never |
@@ -472,7 +472,7 @@ Metrics never carry install or session IDs.
 | `omniview.source.readers` | gauge | `{item}` | - | - | core | never |
 | `omniview.source.share_ratio` | gauge | `{ratio}` | - | - | core | never |
 | `omniview.source.upstreams` | gauge | `{item}` | - | - | core | never |
-| `omniview.source.window.bytes` | gauge | `By` | - | - | core | never |
+| `omniview.source.window.size` | gauge | `By` | - | - | core | never |
 | `omniview.source.windows` | gauge | `{item}` | - | - | core | never |
 | `omniview.span.duration` | histogram | `ms` | exponential | `omniview.span.operation`, `omniview.outcome`, `error.type` | core | never |
 | `omniview.stall.count` | counter | `{stall}` | - | `omniview.stall.source`, `omniview.stall.duration_class` | core | never |

@@ -68,7 +68,7 @@ var perfMetrics = map[string]bool{
 	telemetrykeys.MetricProcessMemoryPeakRss:   true,
 	telemetrykeys.MetricProcessCPUUtilization:  true,
 	telemetrykeys.MetricProcessCPUTime:         true,
-	telemetrykeys.MetricProcessGoHeapBytes:     true,
+	telemetrykeys.MetricProcessGoHeapSize:      true,
 	telemetrykeys.MetricProcessGoroutines:      true,
 	telemetrykeys.MetricPluginProcessMemoryRss: true,
 	telemetrykeys.MetricPluginProcessCPUTime:   true,
