@@ -1,8 +1,203 @@
-/* The sidebar's scroll owner (S15): the kit's tree fills this box and scrolls inside it, so the list is one scroller whose rows never move when it starts or stops overflowing. */
+/* The sidebar tree (ch12 SB1; the mock's H.tree): a flat list, rows of 24 px, a 26 px step per level, 5 px of selection clearance inside the
+   pane and 7 px of row padding, so text sits on a 12 px rail. Those two numbers and the step are the mock's geometry, drawn as track sizes. */
 @layer ov.shell {
+  /* The list is the sidebar's scroll owner (S15). Its scrollbar is the app's one (`global.css`): `scroll` reserves its 8 px lane always, with a transparent track, so the rows never move when the list starts or stops overflowing. Its 5 px side tracks are the selection clearance. */
   .tree {
+    display: grid;
     flex: 1 1 auto;
+    grid-template-columns: 5px minmax(0, 1fr) 5px;
+    align-content: start;
     min-inline-size: 0;
     min-block-size: 0;
+    margin: 0;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: scroll;
+    scrollbar-gutter: auto;
+    list-style: none;
+  }
+
+  /* Columns: the indent (7 px and a step per level), the glyph, the label, then what trails, each in a column of its own so that none lies on another (a group may have a count, a badge and its disclosure): the count, the state badge, the
+     disclosure of a group, and 7 px. A column no row of the tree fills is 0 px wide, and the items carry their own margins, so a row that has none of them is the row it was. */
+  .row {
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the sidebar tree still lays its own rows out; the next PR moves it onto the kit Tree and its indent step */
+    --_indent: calc(7px + var(--_level, 0) * 26px);
+    grid-column: 2;
+    display: grid;
+    grid-template-columns: var(--_indent) 16px minmax(0, 1fr) auto auto auto 7px;
+    align-items: center;
+    box-sizing: border-box;
+    block-size: 24px;
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-fg);
+    cursor: default;
+  }
+
+  .row[aria-expanded] {
+    cursor: pointer;
+  }
+
+  .row:focus {
+    outline: 0;
+  }
+
+  .row:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .row[aria-selected='true'],
+  .row[aria-selected='true']:hover {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .row:focus,
+  .row[aria-selected='true']:focus,
+  .row:focus:hover {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
+  }
+
+  .row:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .glyph {
+    display: grid;
+    grid-column: 2;
+    place-items: center;
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--ov-icon);
+  }
+
+  /* A glyph the window's visual store draws is a tile of the kit, which paints itself in a colour of its own. A tile that names no tone takes the colour the row gives its glyph (the plugin's accent, or the row's own data hue, below), so that an
+     entry the store draws is the colour it was when it drew its own glyph, and the same hue as the avatar of the landing. A tone the store names (a pack's) is the tile's own. */
+  .glyph > [data-ov-tone='neutral'] {
+    color: inherit;
+  }
+
+  /* The glyphs take the plugin's accent, one of the brand roles (the mock's tile colour). */
+  .tree[data-accent='orange'] .glyph {
+    color: var(--ov-brand-orange);
+  }
+
+  .tree[data-accent='green'] .glyph {
+    color: var(--ov-brand-green);
+  }
+
+  .tree[data-accent='blue'] .glyph {
+    color: var(--ov-brand-blue);
+  }
+
+  .tree[data-accent='purple'] .glyph {
+    color: var(--ov-brand-purple);
+  }
+
+  .tree[data-accent='pink'] .glyph {
+    color: var(--ov-brand-pink);
+  }
+
+  .tree[data-accent='red'] .glyph {
+    color: var(--ov-brand-red);
+  }
+
+  .tree[data-accent='teal'] .glyph {
+    color: var(--ov-brand-teal);
+  }
+
+  /* A row's own data hue (KL5) overrides the tree's plugin accent: the two rules have one specificity and this comes after. */
+  .row[data-tone='blue'] .glyph {
+    color: var(--ov-data-blue);
+  }
+
+  .row[data-tone='green'] .glyph {
+    color: var(--ov-data-green);
+  }
+
+  .row[data-tone='amber'] .glyph {
+    color: var(--ov-data-amber);
+  }
+
+  .row[data-tone='red'] .glyph {
+    color: var(--ov-data-red);
+  }
+
+  .row[data-tone='purple'] .glyph {
+    color: var(--ov-data-purple);
+  }
+
+  .row[data-tone='cyan'] .glyph {
+    color: var(--ov-data-cyan);
+  }
+
+  .row[data-tone='gray'] .glyph {
+    color: var(--ov-data-gray);
+  }
+
+  .label {
+    grid-column: 3;
+    min-inline-size: 0;
+    margin-inline-start: var(--ov-spacing-8);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The count slot (ch12 SB1): the digits sit at the row's end, in tabular figures, as the mock's `.tree__count` does (shell-widgets.css:201), and the slot holds a width beside them, whether or not a number is
+     in it, so a count that arrives moves no label (Q2a). What it holds is what the mock holds, and no more: the mock's tree gives its count the room of its text and nothing else (its resource sidebar draws
+     "12" in 15.55 px), its settings navigation keeps TWO digits ("so a change never moves the label", `min-width: 2ch`, shell-page-settings.css:13), and its trailing slot is 24 px (`.tree__end`, shell-widgets.css:203).
+     This slot is three characters of the count's own 12 px type, which are the mock's two digits and the tilde the host puts before an estimate, and it is 3.2ch, 24 px at 12 px: a tabular digit and the tilde are wider
+     than `ch` (the advance of the face's zero), so that "~25" is 23.5 px against 3ch's 22.5. It was four characters of the row's 13 px type (32.5 px) in Q2a, which took 17 to 25 px from a label that the mock gives
+     (S3, demo finding D7: a name of 137.7 px of text was cut in a label of 129.5 px where the mock's is 146.5 px). A longer count widens its own slot, and moves its label, as `~123` does. */
+  .count {
+    grid-column: 4;
+    justify-self: end;
+    min-inline-size: 3.2ch;
+    block-size: var(--ov-lh-16);
+    margin-inline-start: var(--ov-spacing-8);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  /* The state badge (KL5): the kit's glyph for the row's state, after the count (the mock's `.tree__status`: 16 px, then the gap). The kit draws a state as its glyph and its word, so the box is the glyph's size, a flex container (so that the
+     word, a flex item that does not shrink, never makes a line of its own), and it clips the word, which stays in the row's text and in the tip. */
+  .status {
+    display: flex;
+    grid-column: 5;
+    align-items: center;
+    inline-size: 16px;
+    block-size: 16px;
+    margin-inline-start: var(--ov-spacing-8);
+    overflow: hidden;
+  }
+
+  /* A word for assistive technology that draws nothing: the mock's `.visually-hidden` (base.css 1592), as the kit's table keeps it. */
+  .about {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the visually hidden box takes its own pixel back (the mock's rule) */
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* A group's disclosure is the chevron at the row's end, a 24 px box; open, it points down. */
+  .disclosure {
+    display: grid;
+    grid-column: 6;
+    place-items: center;
+    inline-size: 24px;
+    block-size: 24px;
+    margin-inline-start: var(--ov-spacing-8);
+  }
+
+  .row[aria-expanded='true'] .disclosure > svg {
+    transform: rotate(90deg);
   }
 }
