@@ -1,16 +1,37 @@
 import { KeyHint, Text } from '@omniviewdev/kit';
 
-/** The shortcut inherits the Search label's type and color. */
-export const Shortcut = () => (
+/** The part writes the SDK chord for the platform it runs on: `⌘K` on a Mac, `Ctrl+K` elsewhere. */
+export const Chord = () => (
   <Text tone="muted">
-    Search <KeyHint keys="Ctrl+K" />
+    <KeyHint keys="Mod+K" />
   </Text>
 );
 
-/** The visible glyphs have spoken words; the action sits beside them. */
+/** Text that is already written for a platform keeps its glyphs; the keys still stand on the line's baseline. */
+export const Written = () => (
+  <Text variant="caption" tone="muted">
+    <KeyHint keys="⌘⇧T" platform="mac" />
+  </Text>
+);
+
+/** The action sits beside the keys; the spoken words ride along hidden, so a screen reader says Command Enter. */
 export const Action = () => (
   <Text variant="caption" tone="muted">
-    <KeyHint keys="⌘↵" spokenKeys="Command Enter" label="Background tab" />
+    <KeyHint keys="Mod+Enter" label="Background tab" platform="mac" />
+  </Text>
+);
+
+/** A chord of words, joined by pluses, off a Mac. */
+export const Words = () => (
+  <Text variant="caption" tone="muted">
+    <KeyHint keys="Mod+Shift+P" platform="other" />
+  </Text>
+);
+
+/** A key the tables do not draw a glyph for is itself: one key, one cap. */
+export const OneKey = () => (
+  <Text variant="caption" tone="muted">
+    <KeyHint keys="Escape" />
   </Text>
 );
 
@@ -18,7 +39,7 @@ export const Action = () => (
 export const RightToLeft = () => (
   <div dir="rtl" lang="ar">
     <Text variant="caption" tone="muted">
-      <KeyHint keys="Ctrl+Alt+," label="فتح الإعدادات" />
+      <KeyHint keys="Mod+," label="فتح الإعدادات" platform="other" />
     </Text>
   </div>
 );

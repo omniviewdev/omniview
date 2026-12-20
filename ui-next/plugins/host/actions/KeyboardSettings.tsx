@@ -1,11 +1,10 @@
-import { Button, Field, KeyHint, Stack, Text, TextInput } from '@omniviewdev/kit';
+import { Button, Field, KeyHint, Stack, Text, TextInput, chordGlyphs } from '@omniviewdev/kit';
 import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import type { KeymapBindings, KeymapSnapshot } from '../../../shell/chords/bindings';
 import { keymapBindingsOf } from '../../../shell/chords/windowBindings';
 import { chordFromEvent, platformOf, type Platform } from '../../../shell/core/chords';
 import { actionCommand, actionContexts, isActionCommand } from '../../../shell/core/keymap/document';
 import { DEFAULT_TITLES } from '../../../shell/core/keymap/defaults';
-import { chordGlyphs, chordName } from '../../../shell/core/keymap/glyphs';
 import type { Binding } from '../../../shell/core/keymap/keymap';
 import { useActionHost } from './context';
 import { useHostCommands, type BindableCommand } from './hostCommands';
@@ -249,9 +248,9 @@ function KeyRow({ row, rows, snapshot, bindings, platform, editing, onEdit, onFi
         <span id={title}><Text variant="title">{name}</Text></span>
         {identity === undefined ? <span id={details} /> : <span id={details}><Text variant="caption" tone="muted">{identity}</Text></span>}
         {available ? null : <Text variant="caption" tone="muted">Not available</Text>}
-        {chord === undefined ? <Text tone="muted">No shortcut</Text> : <KeyHint keys={chordGlyphs(chord, platform)} spokenKeys={chordName(chord, platform)} />}
+        {chord === undefined ? <Text tone="muted">No shortcut</Text> : <KeyHint keys={chord} platform={platform} />}
         {suggestion === undefined ? null : (
-          <Text variant="caption">Suggested <KeyHint keys={chordGlyphs(suggestion, platform)} spokenKeys={chordName(suggestion, platform)} /></Text>
+          <Text variant="caption">Suggested <KeyHint keys={suggestion} platform={platform} /></Text>
         )}
         {suggestionProblem === undefined ? null : (
           // The disabled command already exposes this reason as its accessible description.

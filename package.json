@@ -17,6 +17,7 @@
     "test:ui-policy": "node --test scripts/ui-audit/check.test.mjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "gen:binding-names": "node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out ui-next/telemetry/bindingNames.gen.ts",
     "bench": "vitest bench --config vitest.bench.config.ts",
     "bench:render": "vitest bench --config vitest.render.config.ts --run",
     "bench:app": "node bench/app/run.mjs"
@@ -26,8 +27,6 @@
     "@dnd-kit/modifiers": "9.0.0",
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "3.2.2",
-    "@grafana/faro-core": "2.13.0",
-    "@grafana/faro-web-sdk": "2.13.0",
     "@monaco-editor/react": "4.7.0",
     "@omniviewdev/ai-ui": "~6.1.14",
     "@omniviewdev/base-ui": "~0.17.3",

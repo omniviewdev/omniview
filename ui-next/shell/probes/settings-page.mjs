@@ -265,6 +265,23 @@ async function listPart(env) {
       });
       const ends = new Set(rows.map((row) => round(row.control[0] + row.control[2])));
       check(ends.size === 1, here_, 'page.rows.column', `the controls' columns end at ${[...ends].join(', ')}: one column was wanted`);
+      // A folded block holds its rows back: opened, they must join the column above them and not stand 8 px in from it, which is the body's own inset.
+      // The block is folded when its trigger says so (`data-ov-open` is absent until it is opened), and one page may hold more than one.
+      const triggers = page.locator(`[data-settings-part="page"][data-settings-page-id="${entry.id}"] [data-ov-part="disclosure"] button[aria-expanded]`);
+      for (let block = 0; block < (await triggers.count()); block += 1) {
+        const trigger = triggers.nth(block);
+        const folded = (await trigger.getAttribute('aria-expanded')) === 'false';
+        if (folded) {
+          await trigger.click();
+          await sleep(80);
+        }
+        const openedEnds = new Set(((await page.evaluate(READ_ROWS)).filter(row => row.control !== null).map((row) => round(row.control[0] + row.control[2]))));
+        check(openedEnds.size === 1, here_, 'page.rows.column', `with the blocks opened the controls' columns end at ${[...openedEnds].join(', ')}: one column was wanted`);
+        if (folded) {
+          await trigger.click();
+          await sleep(80);
+        }
+      }
     }
   } finally {
     await context.close();
@@ -287,7 +304,7 @@ async function listLightPart(env) {
 // ---------------------------------------------------------------------------------------------------------------------------
 async function scrollPart(env) {
   const where = `${env.engine}@${env.viewportName}`;
-  const { page, context } = await openOn(env, 'telemetry');
+  const { page, context } = await openOn(env, 'editor');
   try {
     const read = () =>
       page.evaluate(() => {
@@ -318,7 +335,7 @@ async function scrollPart(env) {
     const at = await read();
     check(at.overflowY === 'auto' && at.overflowX === 'hidden', where, 'page.scroll.pane', `the page's pane has overflow ${at.overflowX} / ${at.overflowY}, wanted hidden / auto`);
     check(at.overscroll === 'contain', where, 'page.scroll.pane', `the page's pane has overscroll-behavior ${at.overscroll}, wanted contain (a scroll that reaches its end does not scroll the page behind)`);
-    check(at.scrollHeight > at.clientHeight + 100, where, 'page.scroll.pane', `Telemetry's ${at.rows} rows do not overflow the pane (${at.scrollHeight} in ${at.clientHeight}): the check needs a long page`);
+    check(at.scrollHeight > at.clientHeight + 100, where, 'page.scroll.pane', `Editor's ${at.rows} rows do not overflow the pane (${at.scrollHeight} in ${at.clientHeight}): the check needs a long page`);
     // A wheel over the page scrolls the page's pane, and the heading goes with the rows; the header and the navigation stay.
     const centre = [at.content[0] + at.content[2] / 2, at.content[1] + at.content[3] / 2];
     await page.mouse.move(centre[0], centre[1]);
@@ -338,11 +355,14 @@ async function scrollPart(env) {
     await sleep(120);
     const end = await read();
     check(near(end.content[1] + end.content[3] - (end.lastRow[1] + end.lastRow[3]), 12, 1.01), where, 'page.scroll.end', `the last row ends ${round(end.content[1] + end.content[3] - (end.lastRow[1] + end.lastRow[3]))} px above the pane's edge, wanted the page's 12 px inset`);
-    // A new page starts at the top, as the mock's does (a page opened from a scrolled one is not left where the last one was).
+    // A new page starts at the top, as the mock's does (a page opened from a scrolled one is not left where the last one was). Editor is the page on
+    // screen, and the body does nothing for the page that is already open, so the check leaves it for General and comes back.
+    await goToPage(page, 'general');
+    await sleep(120);
     await goToPage(page, 'editor');
     await sleep(150);
     const next = await read();
-    check(next.top === 0, where, 'page.scroll.reset', `Editor opened scrolled ${next.top} px down (the page before was scrolled ${end.top}): a page starts at the top`);
+    check(next.top === 0, where, 'page.scroll.reset', `Editor opened scrolled ${next.top} px down (it was left scrolled ${end.top} px down): a page starts at the top`);
     check(near(next.heading[1], next.content[1] + 12, 1.01), where, 'page.scroll.reset', `Editor heading starts at ${next.heading[1]}, wanted ${round(next.content[1] + 12)}`);
     // A page that fits has nothing to scroll.
     await goToPage(page, 'general');

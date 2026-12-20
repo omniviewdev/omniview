@@ -81,7 +81,7 @@
 //      (`/?screen=settings-window`, what the native window of kind `settings` draws): no shell, no dialog, a caption with Close; `OpenSettings` names its page and shows it, `HideSettings` hides it, a show again asks the host what it
 //      holds now, and Escape, the close chord and Close hide it by asking the host. The two together: a change in one reaches the other within 2 s through the host's `settings/changed`, and a draft typed in the sheet survives a
 //      change of another setting made in the window. The events connection (a window page that is looked at all the while): its socket is dropped, a setting is changed from the host before the runtime opens another one, and the page shows the host's value once it is back, and follows the next change. The slots: 100 window pages opened and closed one after another all read their rows, and the window service lists the windows it listed before (the realm refuses a 64th LIVE
-//      window and retires a closed page after about 3.4 s: INV2). The secrets (the host declares three, in Telemetry): one is saved through the sheet, is said to be saved after a reload, is cleared, and its value is never in the document,
+//      window and retires a closed page after about 3.4 s: INV2). The secret (the host declares one, the endpoint header under Advanced on Privacy & diagnostics): it is saved through the sheet, is said to be saved after a reload, is cleared, and its value is never in the document,
 //      in the host's snapshot or in the host's log. The popups: a tooltip inside the open sheet is shown above it, and a native select takes type-ahead. The log: no page error and no settings error in the host's log.
 //      SEAM_CONTROL=settings runs s alone with every control of SETTINGS_PARTS made in turn; SEAM_CONTROL=<name> makes one, in the part it belongs to alone; SEAM_REMOVE=<name> leaves that control's assertion out, and its perturbation must then pass undetected
 //   t  the Plugins page (PL1): the host's own page for the plugins that are installed, opened as a person opens it (the palette's command Plugins, no hash), on a host of its own whose fixture plugin has a PROCESS (as in n and p) and whose copy has none, and in a
@@ -1875,7 +1875,7 @@ async function checkPalette(page, base, engine) {
   assert.equal(await page.getByRole('tab').count(), 3, `${engine}: a plain Enter on the page a keyword names opened it in the tab on screen`);
 
   // The Search control of the top row opens it with a click, and Escape gives the focus back to the control.
-  const search = page.getByRole('button', { name: /^Search / });
+  const search = page.getByRole('button', { name: 'Search', exact: true });
   await search.click();
   await dialog.waitFor();
   assert.ok(await hasFocus(field), `${engine}: the Search control opens the palette with the focus in its input`);
@@ -7287,13 +7287,16 @@ async function settingsSlots(c) {
 }
 
 /**
- * Part of s, the secrets. The host declares three sensitive settings, all in Telemetry (`internal/settings/telemetry.go`: the OTLP, Loki and OTLP-log auth values), and its snapshot says for each whether it holds a value (`stored`) and
- * never what the value is. One is saved through the sheet, reads as saved after a reload, and is cleared by its Reset; at every step its text is nowhere in the document, in the host's snapshot or in the host's log.
+ * Part of s, the secrets. The host declares one sensitive setting, the endpoint header on the Privacy & diagnostics page (`internal/settings/telemetry.go`), under Advanced, and its snapshot says whether it holds a value (`stored`) and
+ * never what the value is. It is saved through the sheet as a header the host accepts (`X-Seam-Token: <secret>`), reads as saved after a reload, and is cleared by its Reset; at every step the secret is nowhere in the document, in
+ * the host's snapshot or in the host's log.
  */
 async function settingsSecrets(c) {
   const { engine, host, base, asserting } = c;
-  const ID = 'telemetry.auth_value';
+  const ID = 'telemetry.endpoint_header';
   const SECRET = `seam-secret-${crypto.randomUUID()}`;
+  // The host accepts a header written as Name: value, and nothing else; the secret is its value.
+  const TYPED = `X-Seam-Token: ${SECRET}`;
   c.secrets.push(SECRET);
   const snapshot = await c.snapshot();
   const sensitive = Object.entries(snapshot.categories)
@@ -7314,6 +7317,11 @@ async function settingsSecrets(c) {
   const reopen = async () => {
     await sheetByChord(page);
     await settingsPage(dialog, 'telemetry').click();
+    // The header is under Advanced, which opens by itself once one is saved.
+    const advanced = dialog.getByRole('button', { name: 'Advanced' });
+    if ((await advanced.getAttribute('aria-expanded')) !== 'true') {
+      await advanced.click();
+    }
     await row.waitFor();
   };
   const field = row.locator('[data-ov-part="secret"]');
@@ -7369,7 +7377,7 @@ async function settingsSecrets(c) {
   };
   await reopen();
   assert.deepEqual(await saved(), { state: 'unset', placeholder: 'Not set' }, `${engine}: a secret the host holds no value for reads Not set`);
-  await input.fill(SECRET);
+  await input.fill(TYPED);
   await input.press('Enter');
   assert.ok(await c.until(10_000, async () => (await field.getAttribute('data-ov-state')) === 'locked'), `${engine}: a secret typed in the sheet and committed with Enter is saved`);
   assert.equal(await input.inputValue(), '', `${engine}: the field lets go of the text it was given`);

@@ -20,11 +20,12 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-const settingsChangedEvent = "settings/changed"
+// SettingsChangedEvent tells listeners that a settings scope changed.
+const SettingsChangedEvent = "settings/changed"
 
 func init() {
 	// Invalidation only: the scope and the ids of the categories that changed, never a value, which can be a credential.
-	application.RegisterEvent[settingsservice.Change](settingsChangedEvent)
+	application.RegisterEvent[settingsservice.Change](SettingsChangedEvent)
 	application.RegisterEvent[uint64](settingsservice.AppearanceChangedEvent)
 }
 
@@ -46,6 +47,9 @@ type Service struct {
 	// InstalledPlugins is told which plugins are installed once the plugin system has initialized them, so that the host closes what it recorded of the connections of one that is
 	// gone. Nil does nothing.
 	InstalledPlugins func(ids []string)
+	// PluginsSettled is called once the plugin system has loaded or failed every enabled plugin, the plugins_ready startup
+	// phase (plans/06 section 2.3). It is not called when the plugin system itself fails to initialize. Nil does nothing.
+	PluginsSettled func()
 }
 
 func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -72,15 +76,21 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 
 	// Initialize the plugin system
 	if err := b.PluginManager.Initialize(ctx); err != nil {
+		// The plugins did not settle: plugins_ready is left for the startup deadline to count as incomplete.
 		b.Log.Errorw(ctx, "error while initializing plugin system",
 			"errorClass", telemetryutil.ErrorClass(err), "errorType", fmt.Sprintf("%T", err))
-	} else if b.InstalledPlugins != nil {
-		installed := b.PluginManager.ListPlugins()
-		ids := make([]string, len(installed))
-		for i := range installed {
-			ids[i] = installed[i].ID
+	} else {
+		if b.InstalledPlugins != nil {
+			installed := b.PluginManager.ListPlugins()
+			ids := make([]string, len(installed))
+			for i := range installed {
+				ids[i] = installed[i].ID
+			}
+			b.InstalledPlugins(ids)
 		}
-		b.InstalledPlugins(ids)
+		if b.PluginsSettled != nil {
+			b.PluginsSettled()
+		}
 	}
 	b.PluginManager.Run(ctx)
 	b.Log.Infow(ctx, "host services started", "durationMs", time.Since(startedAt).Milliseconds())
@@ -126,7 +136,7 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 	})
 	b.Settings.SetChangeHandler(func(change settingsservice.Change) {
 		if app := application.Get(); app != nil {
-			app.Event.Emit(settingsChangedEvent, change)
+			app.Event.Emit(SettingsChangedEvent, change)
 		}
 	})
 }

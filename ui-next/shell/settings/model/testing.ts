@@ -121,27 +121,21 @@ export const DEVELOPER = category('developer', 'Developer Settings', 'Settings f
   setting('nodepath', 'text', 'Node Path', 'Path to the Node binary', '', { fileSelection: file }),
 ]);
 
-export const TELEMETRY = category('telemetry', 'Telemetry', 'Configure observability, logging, tracing, metrics, and profiling', 'LuActivity', [
-  setting('enabled', 'toggle', 'Enable Telemetry', 'Master switch for all telemetry export. When off, no data is shipped externally.', false),
-  setting('client_id', 'text', 'Client ID', 'Optional installation identifier included in exported telemetry. Use only non-sensitive values. Changes require restart.', '', { requiresRestart: true }),
-  setting('traces', 'toggle', 'Traces', 'Enable distributed tracing via OpenTelemetry', true),
-  setting('metrics', 'toggle', 'Metrics', 'Enable metrics collection via OpenTelemetry', true),
-  setting('logs_ship', 'toggle', 'Ship Logs', 'Ship host logs using the selected log format. Local logs are always written.', true),
-  setting('logs_format', 'text', 'Log Export Format', 'Choose OTLP or the native Loki push API for shipped host logs.', 'otlp', { options: opts(['otlp', 'OpenTelemetry (OTLP)'], ['loki', 'Loki']) }),
-  setting('logs_ship_level', 'text', 'Log Ship Level', 'Minimum log level to ship externally', 'warn', { options: opts(['debug', 'debug'], ['info', 'info'], ['warn', 'warn'], ['error', 'error']) }),
-  setting('profiling', 'toggle', 'Continuous Profiling', 'Enable continuous profiling via Pyroscope (CPU, memory, goroutines)', false),
-  setting('endpoint_otlp', 'text', 'OTLP Traces and Metrics Endpoint', 'OTLP HTTP endpoint for traces and metrics (e.g., localhost:4318). Also used for OTLP logs when the OTLP log endpoint is empty.', ''),
-  setting('endpoint_otlp_logs', 'text', 'OTLP Log Endpoint', 'Optional OTLP HTTP endpoint for logs. When empty, logs reuse the traces and metrics endpoint and authentication.', ''),
-  setting('otlp_logs_tenant_id', 'text', 'OTLP Log Tenant ID', 'Optional X-Scope-OrgID header for OTLP logs.', ''),
-  setting('otlp_logs_auth_header', 'text', 'OTLP Log Auth Header', 'Optional HTTP authentication header name for a separate OTLP log endpoint.', ''),
-  setting('otlp_logs_auth_value', 'password', 'OTLP Log Auth Value', 'Optional HTTP authentication header value for a separate OTLP log endpoint.', '', { sensitive: true }),
-  setting('endpoint_loki', 'text', 'Loki Log Endpoint', 'Full Loki push URL, for example https://loki.example.com/loki/api/v1/push. Required when shipping logs in Loki format.', ''),
-  setting('loki_tenant_id', 'text', 'Loki Tenant ID', 'Optional Loki tenant sent in the X-Scope-OrgID header.', ''),
-  setting('loki_auth_header', 'text', 'Loki Auth Header', 'Optional HTTP authentication header name for Loki.', ''),
-  setting('loki_auth_value', 'password', 'Loki Auth Value', 'Optional HTTP authentication header value for Loki.', '', { sensitive: true }),
-  setting('endpoint_pyroscope', 'text', 'Pyroscope Endpoint', 'Pyroscope endpoint for continuous profiling (e.g., localhost:4040)', ''),
-  setting('auth_header', 'text', 'OTLP Traces and Metrics Auth Header', 'HTTP authentication header name for traces and metrics. Also used for OTLP logs when the OTLP log endpoint is empty.', ''),
-  setting('auth_value', 'password', 'OTLP Traces and Metrics Auth Value', 'HTTP authentication header value for traces and metrics. Also used for OTLP logs when the OTLP log endpoint is empty.', '', { sensitive: true }),
+export const TELEMETRY = category('telemetry', 'Privacy & diagnostics', 'Choose what Omniview shares to help find crashes, errors and slow spots', 'LuActivity', [
+  setting('level', 'text', 'What Omniview shares', 'Omniview records diagnostics on this computer and shares only what you choose here. Your organization\'s policy can lower this.', 'local', {
+    options: [
+      { value: 'off', label: 'Off', description: 'Don\'t record diagnostics.' },
+      { value: 'local', label: 'This computer only', description: 'Record diagnostics on this computer and share nothing.' },
+      { value: 'crash', label: 'Crash reports', description: 'Share crash reports.' },
+      { value: 'error', label: 'Crashes and errors', description: 'Share crash reports and errors.' },
+      { value: 'all', label: 'Crashes, errors and performance', description: 'Share crash reports, errors and performance data.' },
+    ],
+  }),
+  setting('endpoint', 'text', 'Endpoint', 'Advanced: your own OTLP HTTP endpoint (for example localhost:4318). Traces, metrics and logs go to its standard paths when the level is set to share performance data.', ''),
+  setting('endpoint_header', 'password', 'Endpoint header', 'Advanced: one HTTP header sent to your endpoint, written as Name: value (for example Authorization: Bearer token).', '', { sensitive: true }),
+  setting('profiling', 'toggle', 'Profiling', 'Advanced: allow CPU and memory profiles when Omniview shares performance data.', false),
+  setting('crash_auto_send', 'toggle', 'Send crash reports without asking', 'Advanced: send a short crash summary after a crash, with no prompt. Applies when Omniview shares crash reports or more. At most one report an hour and five a day are sent, and the crash text is never included.', false),
+  setting('deployment_tag', 'text', 'Deployment tag', 'Advanced: a label for this installation, sent only to your own endpoint. Up to 32 lower-case letters, digits and hyphens. Changes require restart.', '', { requiresRestart: true }),
 ]);
 
 /** The Keyboard page's category: one text setting, the document the page edits itself (`internal/settings/keymap.go`). */

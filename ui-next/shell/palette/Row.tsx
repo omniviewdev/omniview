@@ -1,9 +1,8 @@
-import { Icon, KeyHint, KindTile, ResourceGlyph, isIconName, tip, type IconName } from '@omniviewdev/kit';
+import { Icon, KeyHint, KindTile, ResourceGlyph, chordGlyphs, isIconName, tip, type IconName } from '@omniviewdev/kit';
 import { Fragment } from 'react';
 import type { Label as LabelData, Row as RowData } from '../core/palette';
 import { SubjectGlyph } from '../SubjectGlyph';
 import { type Platform } from '../core/chords';
-import { chordGlyphs } from '../core/keymap/glyphs';
 import styles from './Palette.module.css';
 
 // One row of the list (ch16 S68, `H.destination`): a glyph, the name with the run that matched in weight 600, the muted context, and the trailing slot. It is one native button with the role

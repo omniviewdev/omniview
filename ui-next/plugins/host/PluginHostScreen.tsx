@@ -1,9 +1,11 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
+import type { ReportCategory } from './palette';
 import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { MAIN_WINDOW } from '../../shell/session/window';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
@@ -23,6 +25,9 @@ import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChan
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
 import { windowFollower, type HistorySource } from './historyHost';
+import { type CrashNoticeHost } from './crashNotice';
+import { CrashNoticeBinding } from './hostCrashClient';
+import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
@@ -67,6 +72,11 @@ async function showSettingsWindow(target?: string): Promise<void> {
   await WindowClient.OpenSettings(target ?? '');
 }
 
+/** Where the app has native windows, Report a problem and Report slowness open the host's report window (`OpenReport`): one window, which is focused when it is open already. A browser has none. */
+async function showReportWindow(category: ReportCategory): Promise<void> {
+  await WindowClient.OpenReport({ requestId: 0, category, plugin: '', crashId: '' });
+}
+
 /** The id of the forward a closed event of the host is about: its payload is the session, and its `id` is the only thing of it read here. */
 function closedId(data: unknown): string | undefined {
   return typeof data === 'object' && data !== null && 'id' in data && typeof data.id === 'string' && data.id !== '' ? data.id : undefined;
@@ -107,6 +117,29 @@ const networker: PortForwardNetwork = {
         listener(id);
       }
     }),
+};
+
+/** The host's webview notices (`internal/telemetry/webview_health.go`) as the window hears them: the runtime's event. */
+const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview/notice', ({ data }) => {
+  handler(data);
+});
+
+/**
+ * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
+ * host's report window on the crash tab with the report preselected.
+ */
+const crashNoticeHost: CrashNoticeHost = {
+  pending: async () => ((await windowName()) === MAIN_WINDOW ? CrashNoticeBinding.Pending() : undefined),
+  subscribe: (handler) => Events.On('crash/notice', ({ data }) => {
+    handler(data);
+  }),
+  send: async (ids) => CrashNoticeBinding.Send([...ids]),
+  dismiss: async (ids) => CrashNoticeBinding.Dismiss([...ids]),
+  acknowledge: async () => CrashNoticeBinding.Acknowledge(),
+  startWithoutPlugins: async () => CrashNoticeBinding.StartWithoutPlugins(),
+  openReport: async (crashId) => {
+    await WindowClient.OpenReport({ requestId: 0, category: 'crash', plugin: '', crashId });
+  },
 };
 
 /** The name of the window this page is in, as the host's window service knows it (`resolveWindowName`): the key of its slots. */
@@ -166,6 +199,7 @@ export function PluginHostScreen() {
   const [onCloseWindow] = useState(() => (isNativeWindow() ? closeWindow : undefined));
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
+  const [openReportWindow] = useState(() => (isNativeWindow() ? showReportWindow : undefined));
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
   // What each person arranged (the columns of the lists, the tabs and sections of the detail pages, the bars' order): ONE store for the window, over the host's `layout` document, started with the window and before any page of any plugin
@@ -298,6 +332,7 @@ export function PluginHostScreen() {
                   onCloseWindow={onCloseWindow}
                   windows={windows}
                   openSettingsWindow={openSettingsWindow}
+                  openReportWindow={openReportWindow}
                   session={loaded.session}
                   savedNotices={loaded.notices}
                   scopes={loaded.scopes}
@@ -307,6 +342,8 @@ export function PluginHostScreen() {
                   activity={activity.feed}
                   networker={networker}
                   history={historySource}
+                  webviewNotices={webviewNoticeSource}
+                  crashNotices={crashNoticeHost}
                   rail={rail}
                   devtools={devPlugins}
                 />

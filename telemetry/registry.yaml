@@ -1,0 +1,4137 @@
+# Starter registry for telemetrylint runs against omniview, plugin-sdk and k8s-ui-next (2026-12-17).
+# Generated from the attribute keys in use today (telemetrylint inventory), then classified by hand:
+#   - class: local      raw identifiers of the user's infrastructure; allowed locally, stripped by the hub before upload
+#   - class: pseudonymous  per-install/session ids (contract section 3)
+#   - class: public/technical  build info, enums, counts, durations, error classes
+# Keys marked "legacy" duplicate a contract key under another dialect (research/03 section 3) and should
+# be migrated, then removed from this file so the linter reports any new use.
+version: 1
+attributes:
+  action:
+    type: string
+    class: technical
+    owner: core
+  action_phase:
+    type: string
+    class: technical
+    owner: core
+  api_version:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, API group/version incl. CRD groups"
+    expires: 2027-06-30
+  artifact:
+    type: bool
+    class: technical
+    owner: core
+  attempt:
+    type: int
+    class: technical
+    owner: core
+  audience:
+    type: string
+    class: technical
+    owner: core
+  auth.strategy:
+    type: string
+    class: technical
+    owner: core
+  backoff_ms:
+    type: int
+    class: technical
+    owner: core
+  budget_exhausted:
+    type: string
+    class: technical
+    owner: core
+  budget_reason:
+    type: string
+    class: technical
+    owner: core
+  budget_remaining:
+    type: int
+    class: technical
+    owner: core
+  bytes:
+    type: int
+    class: technical
+    owner: core
+  cache:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyCache), a token the plugin chooses; local, so the relay never admits it
+  cache.hit:
+    type: string
+    class: technical
+    owner: core
+  cached:
+    type: string
+    class: technical
+    owner: core
+  candidate_published:
+    type: bool
+    class: technical
+    owner: core
+  candidates:
+    type: string
+    class: technical
+    owner: core
+  capabilities:
+    type: string
+    class: technical
+    owner: core
+  category:
+    type: string
+    class: technical
+    owner: core
+  cause:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, free-text cause"
+    expires: 2027-06-30
+  changed:
+    type: string
+    class: technical
+    owner: core
+  changes:
+    type: string
+    class: technical
+    owner: core
+  command:
+    type: int
+    class: technical
+    owner: core
+  conflicts:
+    type: string
+    class: technical
+    owner: core
+  connection:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, connection id (embeds kube context name); migrate to omniview.connection.ref"
+    expires: 2027-06-30
+  connection_count:
+    type: int
+    class: technical
+    owner: core
+  connection_id:
+    ident: ConnectionIDSnake
+    type: string
+    class: local
+    owner: core
+    note: "legacy, connection id (embeds kube context name); migrate to omniview.connection.ref"
+    expires: 2027-06-30
+  connection_type:
+    type: string
+    class: technical
+    owner: core
+  continued:
+    type: string
+    class: technical
+    owner: core
+  cordon.known:
+    type: string
+    class: technical
+    owner: core
+  cordon.succeeded:
+    type: string
+    class: technical
+    owner: core
+  count:
+    type: int
+    class: technical
+    owner: core
+  create_ms:
+    type: string
+    class: technical
+    owner: core
+  cut:
+    type: bool
+    class: technical
+    owner: core
+  days:
+    type: int
+    class: technical
+    owner: core
+  described:
+    type: string
+    class: technical
+    owner: core
+  dev_mode:
+    type: bool
+    class: public
+    owner: core
+  direction:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyDirection), a token the plugin chooses; local, so the relay never admits it
+  discovered_lists:
+    type: string
+    class: technical
+    owner: core
+  domain:
+    type: string
+    class: technical
+    owner: core
+  duration_ms:
+    type: int
+    class: technical
+    owner: core
+  enabled:
+    type: bool
+    class: technical
+    owner: core
+  error.class:
+    ident: ErrorClassLegacy
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  error.reason:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, free-text reason from the API server"
+    expires: 2027-06-30
+  error.type:
+    type: enum
+    values: ["not_found", unauthorized, forbidden, conflict, invalid, unavailable, timeout, canceled, internal, unknown]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.error.go_type:
+    type: string
+    class: local
+    owner: core
+    note: Go type of the innermost error from errclass.GoType, such as *fs.PathError; stays on the machine
+  error_class:
+    ident: ErrorClassSnake
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  error_code:
+    ident: ErrorCodeSnake
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  event:
+    type: string
+    class: technical
+    owner: core
+  exception.stacktrace:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, stack trace with file paths"
+    expires: 2027-06-30
+  exception.type:
+    type: string
+    class: technical
+    owner: core
+  exit_class:
+    type: string
+    class: technical
+    owner: core
+  failed:
+    type: int
+    class: technical
+    owner: core
+  failed_count:
+    type: int
+    class: technical
+    owner: core
+  failed_groups:
+    type: string
+    class: technical
+    owner: core
+  failed_step:
+    type: string
+    class: technical
+    owner: core
+  follow:
+    type: string
+    class: technical
+    owner: core
+  forward.kind:
+    type: string
+    class: technical
+    owner: core
+  generation:
+    type: string
+    class: technical
+    owner: core
+  graph_bound:
+    type: bool
+    class: technical
+    owner: core
+  grpc_code:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  has_category:
+    type: bool
+    class: technical
+    owner: core
+  has_query:
+    type: bool
+    class: technical
+    owner: core
+  has_sort:
+    type: bool
+    class: technical
+    owner: core
+  host.arch:
+    type: string
+    class: public
+    owner: core
+  http.request.method:
+    type: string
+    class: technical
+    owner: core
+  http.response.status_code:
+    type: int
+    class: technical
+    owner: core
+  in_crash_cycle:
+    type: bool
+    class: technical
+    owner: core
+  include_previous:
+    type: string
+    class: technical
+    owner: core
+  items:
+    type: int
+    class: technical
+    owner: core
+  k8s.reason:
+    type: string
+    class: technical
+    owner: core
+  k8s.resource:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw resource incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  k8s.status_code:
+    type: string
+    class: technical
+    owner: core
+  kind:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  kind_class:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyKindClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it
+  latest:
+    type: string
+    class: technical
+    owner: core
+  leases:
+    type: string
+    class: technical
+    owner: core
+  level:
+    type: string
+    class: technical
+    owner: core
+  local_port:
+    type: int
+    class: technical
+    owner: core
+  log.source:
+    type: string
+    class: technical
+    owner: core
+  metric_ids:
+    type: string
+    class: technical
+    owner: core
+  metrics:
+    type: string
+    class: technical
+    owner: core
+  mode:
+    type: string
+    class: technical
+    owner: core
+  named:
+    type: string
+    class: technical
+    owner: core
+  names:
+    type: string
+    class: technical
+    owner: core
+  namespace:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw namespace name"
+    expires: 2027-06-30
+  namespaces:
+    type: string
+    class: technical
+    owner: core
+  node:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, node name"
+    expires: 2027-06-30
+  old_unloaded:
+    type: bool
+    class: technical
+    owner: core
+  omniview.action.id:
+    type: string
+    class: pseudonymous
+    owner: core
+  omniview.action.outcome:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  omniview.action.stage:
+    type: string
+    class: technical
+    owner: core
+  omniview.build_date:
+    type: string
+    class: public
+    owner: core
+  omniview.client.id:
+    type: string
+    class: pseudonymous
+    owner: core
+  omniview.connection.id:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, connection id; migrate to omniview.connection.ref"
+    expires: 2027-06-30
+  omniview.connection.present:
+    type: bool
+    class: technical
+    owner: core
+    note: true when the operation was scoped to a connection; never says which
+  omniview.connection.ref:
+    type: string
+    class: local
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.count_bucket:
+    type: enum
+    values: ["0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.credential.failure_code:
+    type: string
+    class: technical
+    owner: core
+  omniview.development:
+    type: bool
+    class: public
+    owner: core
+  omniview.error.code:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  omniview.git_commit:
+    type: string
+    class: public
+    owner: core
+  omniview.machine.cpu_class:
+    type: enum
+    values: [c1-2, c3-4, c5-8, c9-16, c17+]
+    class: public
+    owner: core
+    note: logical CPU class on the host resource (plans/06 section 2.2)
+  omniview.machine.emulated:
+    type: bool
+    class: local
+    owner: core
+    note: true when a development build runs under task run:lowend and reports an emulated machine class (plans/06 section 2.8); never leaves the machine
+  omniview.machine.mem_class:
+    type: enum
+    values: [m4, m8, m16, m32, m64+]
+    class: public
+    owner: core
+    note: memory class on the host resource (plans/06 section 2.2)
+  omniview.machine.perf_tier:
+    type: enum
+    values: [low, mid, high]
+    class: public
+    owner: core
+    note: machine class score as a tier; every field number is read per tier (plans/06 section 2.2)
+  omniview.op.domain:
+    type: enum
+    values: [resource, exec, logs, metric, networker, action, credential, plugin, graph, settings, ui, other]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.op.name:
+    type: string
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.outcome:
+    type: enum
+    values: [success, error, canceled, timeout]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.span.operation:
+    type: string
+    class: technical
+    owner: core
+    note: a declared span name, on the hub's per-minute span aggregates
+    values_from: spans
+  omniview.plugin.id:
+    type: string
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.resource.id:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, object name"
+    expires: 2027-06-30
+  omniview.resource.kind_class:
+    type: enum
+    values: [core, apps, batch, k8s, crd, other]
+    class: technical
+    owner: core
+    note: contract key (plans/00 section 5)
+  omniview.startup.phase:
+    type: enum
+    values: [runtime_ready, window_shown, ui_interactive, plugins_ready]
+    class: technical
+    owner: core
+    note: startup phase reached, timed from OS process creation (plans/06 section 2.3)
+  omniview.startup.kind:
+    type: enum
+    values: [first_run, after_update, normal]
+    class: technical
+    owner: core
+    note: first run and first launch after an update are kept apart from normal launches (plans/06 section 2.3)
+  omniview.crash.kind:
+    type: enum
+    values: [panic, fatal, signal, unclean_exit, unknown]
+    class: technical
+    owner: core
+    note: what a crash report found at the next start (plans/05 section 2.5)
+  omniview.crash.fingerprint:
+    type: string
+    max_len: 16
+    class: technical
+    owner: core
+    note: first 16 hex characters of the crash kit's fingerprint; no file, line or message (plans/05 section 2.6)
+  omniview.stall.source:
+    type: enum
+    values: [main_thread, go_scheduler, webview]
+    class: technical
+    owner: core
+    note: stall detector that fired (plans/06 section 2.4)
+  omniview.stall.duration_class:
+    type: enum
+    values: ["250-500", "500-1000", "1-2s", "2-5s", "5s+"]
+    class: technical
+    owner: core
+    note: stall length bucket (plans/06 section 2.1)
+  omniview.flight.snapshot_ref:
+    type: string
+    class: local
+    owner: core
+    note: file name of the flight-recorder snapshot a stall took; never leaves the machine (plans/06 section 2.6)
+  report_id:
+    type: string
+    class: pseudonymous
+    owner: core
+    note: id of a diagnostics bundle (ovb_ and a UUID); links a report to the session and traces it holds (plans/05 section 2.8)
+  omniview.report.mode:
+    type: enum
+    values: [retro, record]
+    class: technical
+    owner: core
+    note: how a slowness capture was taken - from the buffers that already existed, or by recording a window (plans/05 section 2.8)
+  omniview.report.trace_ids:
+    type: string
+    class: pseudonymous
+    owner: core
+    note: comma-separated ids of the traces with a slow or failed span in the capture window; at most 20 (plans/05 section 2.8)
+  omniview.process.type:
+    type: enum
+    values: [host, plugin, webview, gpu]
+    class: technical
+    owner: core
+    note: process a resource sample belongs to (plans/06 section 2.1)
+  omniview.app.state:
+    type: enum
+    values: [active, idle, background]
+    class: technical
+    owner: core
+    note: app state during a CPU sample (plans/06 section 2.1)
+  omniview.webview.engine:
+    type: enum
+    values: [wkwebview, webview2, webkitgtk]
+    class: public
+    owner: core
+    note: the page's webview engine, from the OS (plans/06 section 2.2)
+  omniview.webview.termination_reason:
+    type: enum
+    values: [unknown, crashed, exceeded_memory_limit, terminated_by_api]
+    class: technical
+    owner: core
+    note: why the webview's content process ended; WKWebView and WebView2 do not say, so they report unknown (plans/05 section 2.4)
+  omniview.webview.process_kind:
+    type: enum
+    values: [browser_process_exited, render_process_exited, render_process_unresponsive, frame_render_process_exited, utility_process_exited, sandbox_helper_process_exited, gpu_process_exited, ppapi_plugin_process_exited, ppapi_broker_process_exited, unknown_process_exited, unknown]
+    class: technical
+    owner: core
+    note: WebView2 ProcessFailedKind of a process failure, by the enum's name; unknown for a value this build does not know (plans/05 section 2.4)
+  omniview.resource.type:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  omniview_client_id:
+    type: string
+    class: pseudonymous
+    owner: core
+  operation:
+    type: string
+    class: technical
+    owner: core
+  os.type:
+    type: string
+    class: public
+    owner: core
+  os.version:
+    type: string
+    class: public
+    owner: core
+    note: major.minor only (machineclass.OSVersionMajorMinor)
+  outcome:
+    ident: OutcomeLegacy
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  page:
+    type: int
+    class: technical
+    owner: core
+  page_size:
+    type: string
+    class: technical
+    owner: core
+  pages:
+    type: string
+    class: technical
+    owner: core
+  panic_type:
+    type: string
+    class: technical
+    owner: core
+  phase:
+    type: string
+    class: technical
+    owner: core
+  plugin:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  plugin.id:
+    ident: PluginIDLegacy
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  plugin_count:
+    type: int
+    class: technical
+    owner: core
+  plugin_id:
+    ident: PluginIDSnake
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  pod.name:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, pod name"
+    expires: 2027-06-30
+  pod.namespace:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw namespace name"
+    expires: 2027-06-30
+  pods.removed:
+    type: string
+    class: technical
+    owner: core
+  pods.selected:
+    type: string
+    class: technical
+    owner: core
+  pods.skipped:
+    type: string
+    class: technical
+    owner: core
+  pods_listed:
+    type: string
+    class: technical
+    owner: core
+  previous_running:
+    type: bool
+    class: technical
+    owner: core
+  prometheus.found:
+    type: string
+    class: technical
+    owner: core
+  protocol:
+    type: string
+    class: technical
+    owner: core
+  protocol_version:
+    type: int
+    class: public
+    owner: core
+  provider_count:
+    type: int
+    class: technical
+    owner: core
+  queue:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a token the plugin chooses; local, so the relay never admits it
+  reason:
+    type: string
+    class: technical
+    owner: core
+  reason_class:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyReasonClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it
+  remote_port:
+    type: int
+    class: technical
+    owner: core
+  replay.bytes:
+    type: string
+    class: technical
+    owner: core
+  replay.lines:
+    type: string
+    class: technical
+    owner: core
+  replay.unknown:
+    type: string
+    class: technical
+    owner: core
+  repo:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, Helm repo name/URL"
+    expires: 2027-06-30
+  resource.id:
+    ident: ResourceIDLegacy
+    type: string
+    class: local
+    owner: core
+    note: "legacy, object name"
+    expires: 2027-06-30
+  resource.kind:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  resource.namespace:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw namespace name"
+    expires: 2027-06-30
+  resource.type:
+    ident: ResourceTypeLegacy
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  resource_id:
+    ident: ResourceIDSnake
+    type: string
+    class: local
+    owner: core
+    note: "legacy, object name"
+    expires: 2027-06-30
+  resource_key:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, namespace/name key"
+    expires: 2027-06-30
+  resource_type:
+    ident: ResourceTypeSnake
+    type: string
+    class: local
+    owner: core
+    note: "legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class"
+    expires: 2027-06-30
+  restored:
+    type: int
+    class: technical
+    owner: core
+  result_bytes:
+    type: int
+    class: technical
+    owner: core
+  results:
+    type: string
+    class: technical
+    owner: core
+  rpc.grpc.status_code:
+    type: string
+    class: technical
+    owner: core
+  selected_ready:
+    type: string
+    class: technical
+    owner: core
+  selection.known:
+    type: string
+    class: technical
+    owner: core
+  selector:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, label selector"
+    expires: 2027-06-30
+  served_types:
+    type: string
+    class: technical
+    owner: core
+  service.instance.id:
+    type: string
+    class: pseudonymous
+    owner: core
+  session_id:
+    type: string
+    class: pseudonymous
+    owner: core
+  sessions:
+    type: int
+    class: technical
+    owner: core
+  shape:
+    type: string
+    class: technical
+    owner: core
+  signals.connection:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, connection id; migrate to omniview.connection.ref"
+    expires: 2027-06-30
+  signals.plugin:
+    type: string
+    class: technical
+    owner: core
+    note: legacy dialect of a contract key; migrate
+  signals.signals:
+    type: int
+    class: technical
+    owner: core
+  signals.subjects:
+    type: int
+    class: technical
+    owner: core
+  snapshot_items:
+    type: string
+    class: technical
+    owner: core
+  source:
+    type: string
+    class: technical
+    owner: core
+  source_id:
+    type: string
+    class: pseudonymous
+    owner: core
+  stage:
+    type: string
+    class: technical
+    owner: core
+  stat:
+    type: string
+    class: technical
+    owner: core
+  state:
+    type: string
+    class: technical
+    owner: core
+  state_published:
+    type: bool
+    class: technical
+    owner: core
+  state_written:
+    type: bool
+    class: technical
+    owner: core
+  status:
+    type: string
+    class: technical
+    owner: core
+  stream:
+    type: string
+    class: technical
+    owner: core
+  subscription_id:
+    type: string
+    class: pseudonymous
+    owner: core
+  sync_ms:
+    type: string
+    class: technical
+    owner: core
+  tail_lines:
+    type: string
+    class: technical
+    owner: core
+  targets:
+    type: string
+    class: technical
+    owner: core
+  timeout_ms:
+    type: string
+    class: technical
+    owner: core
+  tool:
+    type: string
+    class: technical
+    owner: core
+  transport:
+    type: string
+    class: technical
+    owner: core
+  trigger:
+    type: string
+    class: technical
+    owner: core
+  url.path:
+    type: string
+    class: local
+    owner: core
+    note: "legacy, registry URL path"
+    expires: 2027-06-30
+  verb_class:
+    type: string
+    class: local
+    owner: core
+    note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyVerbClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it
+  version:
+    type: string
+    class: public
+    owner: core
+  version_pinned:
+    type: string
+    class: technical
+    owner: core
+  wait_ms:
+    type: int
+    class: technical
+    owner: core
+  was_managed:
+    type: bool
+    class: technical
+    owner: core
+  watch.code:
+    type: string
+    class: technical
+    owner: core
+  window_count:
+    type: int
+    class: technical
+    owner: core
+  work:
+    type: string
+    class: technical
+    owner: core
+  rpc.method:
+    type: string
+    class: technical
+    owner: core
+    note: gRPC full method on plugin client spans (otelgrpc)
+  rpc.response.status_code:
+    type: string
+    class: technical
+    owner: core
+    note: gRPC status code name on plugin client spans (otelgrpc)
+  rpc.system.name:
+    type: string
+    class: technical
+    owner: core
+  server.address:
+    type: string
+    class: local
+    owner: core
+    note: plugin socket address on gRPC client spans; stays on the machine
+  server.port:
+    type: int
+    class: local
+    owner: core
+  boundary:
+    type: enum
+    values: [root, app, panel, plugin_surface, global_error, unhandled_rejection]
+    class: technical
+    owner: core
+    note: the React error boundary that caught a render error (frontend.error.boundary)
+  canceled:
+    type: bool
+    class: technical
+    owner: core
+  failure_count:
+    type: int
+    class: technical
+    owner: core
+  fallback:
+    type: bool
+    class: technical
+    owner: core
+  family:
+    type: enum
+    values: [source, logs, metric, exec, plugin]
+    class: technical
+    owner: core
+  late_settle:
+    type: bool
+    class: technical
+    owner: core
+  parse_failures:
+    type: int
+    class: technical
+    owner: core
+  records:
+    type: int
+    class: technical
+    owner: core
+  retry:
+    type: int
+    class: technical
+    owner: core
+  route_category:
+    type: enum
+    values: [home, plugin, resource, settings, extensions, other]
+    class: technical
+    owner: core
+  timed_out:
+    type: bool
+    class: technical
+    owner: core
+  transition:
+    type: enum
+    values: [check, start, retry, invalidate]
+    class: technical
+    owner: core
+  window_kind:
+    type: enum
+    values: [main, detached, other]
+    class: technical
+    owner: core
+  omniview.ui.surface:
+    type: enum
+    values: [home, resource_list, resource_detail, logs, terminal, graph, metrics, settings, plugins, palette, problems, extension, other]
+    class: technical
+    owner: core
+    note: the page's route surface (the getSurface that ui-next/telemetry/boot.ts is given; other until the shell names one); a closed class, never the route itself
+  omniview.ui.interaction.type:
+    type: enum
+    values: [pointer, key]
+    class: technical
+    owner: core
+    note: ui-next page telemetry (ui-next/telemetry, plan 04), sent through TelemetryBinding.IngestFrontend
+  omniview.ui.measure.source:
+    type: enum
+    values: [raf, loaf, event_timing]
+    class: technical
+    owner: core
+    note: how a page frame or interaction was measured (rAF gap, Long Animation Frames, Event Timing); dashboards never mix them
+  omniview.ui.error.type:
+    type: enum
+    values: [error, type_error, range_error, reference_error, syntax_error, uri_error, eval_error, aggregate_error, abort_error, network_error, quota_exceeded_error, security_error, not_allowed_error, data_clone_error, chunk_load_error, custom, non_error, "not_found", unauthorized, forbidden, conflict, invalid, unavailable, timeout, canceled, internal, unknown]
+    class: technical
+    owner: core
+    note: the class of an error thrown in the page (the built-in constructor's name in snake case, custom, non_error, or the host's error.type class of an unhandled binding error); error.type stays the host's Classify set
+  omniview.error.source:
+    type: enum
+    values: [window, rejection, resource, boundary, root_boundary, placement]
+    class: technical
+    owner: core
+    note: where the page caught an error (ui.error)
+  omniview.error.fingerprint:
+    type: string
+    max_len: 16
+    class: technical
+    owner: core
+    note: FNV-1a 64 (hex) of the error class and its top five function names; no file, line or message
+  omniview.error.message:
+    type: string
+    max_len: 200
+    class: technical
+    owner: core
+    note: the page error's message after the page's scrubber (credentials, URLs, paths, hosts, quoted names and long ids replaced), at most 200 characters
+  omniview.error.raw_message:
+    type: string
+    class: local
+    owner: core
+    note: the page error's message as thrown; stays on the machine
+  omniview.error.raw_stack:
+    type: string
+    class: local
+    owner: core
+    note: the page error's stack as thrown (script URLs, lines); stays on the machine
+  omniview.error.component_stack:
+    type: string
+    class: local
+    owner: core
+    note: React's component stack for an error a boundary caught; stays on the machine
+  omniview.sampling.reason:
+    type: enum
+    values: [head, error, slow]
+    class: technical
+    owner: core
+    note: why a page span was kept (head-sampled, failed, or slower than its threshold)
+  omniview.trace.propagation:
+    type: enum
+    values: [request-scope.root, request-scope.stack, request-scope.ambient, trailing-arg.root, trailing-arg.stack, trailing-arg.ambient, set-next.root, set-next.stack, set-next.ambient, none.root, none.stack, none.ambient]
+    class: technical
+    owner: core
+    note: how a binding call's trace context reached the host, and where its parent came from (none, an explicit span, or the ambient interaction)
+  omniview.telemetry.component:
+    type: enum
+    values: [binding_tracer, frame_sampler, interaction_latency, error_capture, batcher]
+    class: technical
+    owner: core
+    note: the page telemetry component a self-telemetry point is about
+  omniview.telemetry.reason:
+    type: enum
+    values: [queue_full, error_rate_limited, undeclared, bad_attribute, rate_limited, disabled_manifest, plugin_id_mismatch]
+    class: technical
+    owner: core
+    note: why the page dropped or refused a record
+  omniview.telemetry.overflow:
+    type: bool
+    class: technical
+    owner: core
+    note: the series that folds a page metric's attribute sets past its series cap
+  omniview.query.category:
+    type: enum
+    values: [resource, plugin, settings, connection, metric, logs, exec, networker, other]
+    class: technical
+    owner: core
+    note: a closed class of a failed query's key (its first two elements); the key itself is never recorded
+metrics:
+  omniview.span.duration:
+    instrument: histogram
+    unit: "ms"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: per-minute aggregate of every ended span (exponential histogram, built by the hub, not an SDK instrument)
+    attributes: [omniview.span.operation, omniview.outcome, error.type]
+  omniview.metric.pipeline.events:
+    instrument: counter
+    unit: "{event}"
+    owner: core
+    expires: never
+  omniview.metric.pipeline.provider_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.metric.pipeline.queue_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.metric.pipeline.response_size:
+    instrument: histogram
+    unit: "By"
+    # the OpenTelemetry SDK default boundaries this histogram has always had, now explicit
+    buckets: [0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000]
+    owner: core
+    expires: never
+  omniview.metric.pipeline.state:
+    instrument: gauge
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.metric.pipeline.state_size:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.metric.pipeline.work:
+    instrument: counter
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.operation.active:
+    instrument: updown_counter
+    unit: "{operation}"
+    owner: core
+    expires: never
+  omniview.operation.calls:
+    instrument: counter
+    unit: "{call}"
+    owner: core
+    expires: never
+  omniview.plugin.active:
+    instrument: updown_counter
+    unit: "{plugin}"
+    owner: core
+    expires: never
+  omniview.plugin.crashes:
+    instrument: counter
+    unit: "{crash}"
+    owner: core
+    expires: never
+  omniview.plugin.health:
+    instrument: gauge
+    unit: "1"
+    owner: core
+    expires: never
+    attributes: [plugin, state]
+    note: readiness a plugin reports (starting, ready, degraded or failing), one series per plugin; absent when the plugin reports none (plans/03 section 2.11)
+  omniview.plugin.health.probe.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.plugin.health.reasons:
+    instrument: gauge
+    unit: "{report}"
+    owner: core
+    expires: never
+    attributes: [plugin, reason]
+    note: times a degraded or failing plugin reported each reason since it recovered from it; reason is a closed code (auth_failed, endpoint_unreachable, sync_backlog, queue_overflow, panic_recovered, quota_exceeded, dependency_missing, config_invalid, other), never free text
+  omniview.plugin.health.probes:
+    instrument: counter
+    unit: "{probe}"
+    owner: core
+    expires: never
+  omniview.plugin.install.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.plugin.installs:
+    instrument: counter
+    unit: "{install}"
+    owner: core
+    expires: never
+  omniview.plugin.load_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.plugin.manifest.telemetry_rejected:
+    instrument: counter
+    unit: "{load}"
+    owner: core
+    expires: never
+    attributes: [omniview.plugin.id]
+    note: plugin loads whose manifest telemetry block failed validation (config.ErrInvalidTelemetry); the host drops the block and loads the plugin (plans/03 sections 2.12 and 2.13)
+  omniview.plugin.process.cpu_time:
+    instrument: counter
+    unit: "s"
+    owner: core
+    expires: never
+  omniview.plugin.process.memory_rss:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.plugin.quarantines:
+    instrument: counter
+    unit: "{quarantine}"
+    owner: core
+    expires: never
+  omniview.plugin.stream.events:
+    instrument: counter
+    unit: "{event}"
+    owner: core
+    expires: never
+  omniview.process.cpu_time:
+    instrument: counter
+    unit: "s"
+    owner: core
+    expires: never
+  omniview.process.go_heap_size:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.process.goroutines:
+    instrument: gauge
+    unit: "{goroutine}"
+    owner: core
+    expires: never
+  omniview.process.memory_peak_rss:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.resource.op_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.resource.op_errors:
+    instrument: counter
+    unit: "{error}"
+    owner: core
+    expires: never
+  omniview.resource.records:
+    instrument: counter
+    unit: "{record}"
+    owner: core
+    expires: never
+  omniview.source.deliveries:
+    instrument: counter
+    unit: "{event}"
+    owner: core
+    expires: never
+  omniview.source.readers:
+    instrument: gauge
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.source.share_ratio:
+    instrument: gauge
+    unit: "{ratio}"
+    owner: core
+    expires: never
+  omniview.source.upstreams:
+    instrument: gauge
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.source.window.size:
+    instrument: gauge
+    unit: "By"
+    owner: core
+    expires: never
+  omniview.source.windows:
+    instrument: gauge
+    unit: "{item}"
+    owner: core
+    expires: never
+  omniview.wails.call_duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
+    owner: core
+    expires: never
+  omniview.binding.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000]
+    owner: core
+    expires: never
+    attributes: [omniview.op.domain, omniview.outcome, error.type, omniview.telemetry.overflow]
+    note: every Wails binding call from the page, Call.ByID to settled (ui-next/telemetry/bindingTracer.ts); per-op latency comes from span-metrics
+  omniview.ui.frame.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000]
+    owner: core
+    expires: never
+    attributes: [omniview.ui.surface, omniview.ui.measure.source, omniview.telemetry.overflow]
+    note: rAF frame gaps while the window is visible, focused and active (ui-next/telemetry/frameSampler.ts)
+  omniview.ipc.heartbeat.rtt:
+    instrument: histogram
+    unit: "ms"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: SLI ipc.rtt; host ping to page Pong every 5 s while visible (plans/06 section 2.1)
+    attributes: []
+  omniview.process.cpu.utilization:
+    instrument: histogram
+    unit: "%"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: SLI cpu.active; 60 s samples of CPU percent per process type (plans/06 section 2.1)
+    attributes: [omniview.process.type, omniview.app.state]
+  omniview.process.memory.rss:
+    instrument: histogram
+    unit: "By"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: SLI memory.rss; 30 s RSS samples per process, a histogram so installs never collide (plans/06 section 2.1)
+    attributes: [omniview.process.type]
+  omniview.session.count:
+    instrument: counter
+    unit: "{session}"
+    owner: core
+    expires: never
+    note: session denominator; +1 per launch that reaches window_shown (plans/06 section 2.1)
+    attributes: []
+  omniview.stall.count:
+    instrument: counter
+    unit: "{stall}"
+    owner: core
+    expires: never
+    note: SLI stall.rate; one per stall over 250 ms, counted when it ends (plans/06 section 2.4)
+    attributes: [omniview.stall.source, omniview.stall.duration_class]
+  omniview.startup.incomplete:
+    instrument: counter
+    unit: "{launch}"
+    owner: core
+    expires: never
+    note: launches that did not reach a phase within 120 s (plans/06 section 2.1)
+    attributes: [omniview.startup.phase]
+  omniview.startup.phase.duration:
+    instrument: histogram
+    unit: "ms"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: SLI startup.phase; OS process creation to the phase mark, once per phase per launch (plans/06 section 2.3)
+    attributes: [omniview.startup.phase, omniview.startup.kind]
+  omniview.ui.long_frame.count:
+    instrument: counter
+    unit: "{frame}"
+    owner: core
+    expires: never
+    attributes: [omniview.ui.surface, omniview.ui.measure.source, plugin_id, omniview.telemetry.overflow]
+    note: frames over 50 ms; plugin_id is the host's attribution of a Long Animation Frame's script (host otherwise)
+  omniview.ui.interaction.latency:
+    instrument: histogram
+    unit: "ms"
+    buckets: [16, 32, 50, 75, 100, 150, 200, 300, 500, 1000, 2000]
+    owner: core
+    expires: never
+    attributes: [omniview.ui.interaction.type, omniview.ui.surface, omniview.ui.measure.source, omniview.telemetry.overflow]
+    note: input to next paint, the maximum over the whole interaction (pointerdown, pointerup and click; keydown and keyup) (ui-next/telemetry/interactionLatency.ts)
+  omniview.ui.error.count:
+    instrument: counter
+    unit: "{error}"
+    owner: core
+    expires: never
+    attributes: [omniview.ui.error.type, omniview.error.source, omniview.ui.surface, plugin_id, omniview.telemetry.overflow]
+    note: every error the page caught, before the ui.error event's dedupe and rate limit
+  omniview.ui.query.failure:
+    instrument: counter
+    unit: "{query}"
+    owner: core
+    expires: never
+    attributes: [error.type, omniview.query.category, omniview.telemetry.overflow]
+    note: a query of the page's QueryClient that failed for good (ui-next/queryClient.ts); never its key or message
+  omniview.telemetry.dropped:
+    instrument: counter
+    unit: "{record}"
+    owner: core
+    expires: never
+    attributes: [omniview.telemetry.reason, omniview.telemetry.overflow]
+    note: page telemetry records dropped before they were sent (queue full, error rate limit)
+  omniview.telemetry.self.duration:
+    instrument: histogram
+    unit: "ms"
+    buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5]
+    owner: core
+    expires: never
+    attributes: [omniview.telemetry.component, omniview.telemetry.overflow]
+    note: the page telemetry's own cost per unit of work (the frame sampler's per frame)
+  omniview.telemetry.propagation.miss:
+    instrument: counter
+    unit: "{call}"
+    owner: core
+    expires: never
+    attributes: [omniview.telemetry.component, omniview.telemetry.overflow]
+    note: binding calls whose trace context did not reach the runtime request (the span falls back to a root)
+  omniview.telemetry.plugin.rejected:
+    instrument: counter
+    unit: "{record}"
+    owner: core
+    expires: never
+    attributes: [plugin_id, omniview.telemetry.reason, omniview.telemetry.overflow]
+    note: plugin page records the host refused, by reason
+spans:
+  frontend.startup:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: []
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.interaction:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: []
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.resource.call:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, operation, outcome, plugin_id, resource_type]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.source_view.sync:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [attempt, error_class, mode, outcome, plugin_id, reason, records, resource_type]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.plugin.load:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, outcome, phase, plugin_id, retry, source, timed_out]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.plugin.import:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, late_settle, outcome, plugin_id, source, timed_out]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.plugin.activate:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, outcome, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.query.failure:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [canceled, category, error_class, failure_count, kind, outcome]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.exec.open:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, mode, outcome, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.logs.session:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, operation, outcome, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.port_forward.operation:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, operation, outcome, plugin_id, protocol]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.connection.readiness:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, outcome, plugin_id, transition]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.navigation:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, outcome, route_category, window_kind]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.window.resolve:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, fallback, outcome, window_count, window_kind]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.window.restore:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, fallback, outcome, window_count, window_kind]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.error.boundary:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [boundary, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.metric_stream:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [error_class, operation, outcome, parse_failures, plugin_id]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  frontend.event.anomaly:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [family, kind]
+    note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  app.startup:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.startup.kind]
+    note: one per launch, from OS process creation to the last startup phase; its children are the phases, and its events the page's marks js.navigation.start, js.main.start and js.first.commit (plans/06 section 2.3, plan 04 section 2.8)
+  app.startup.phase:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.startup.kind, omniview.startup.phase]
+    note: one startup phase, from the phase before it to its mark (plans/06 section 2.3)
+  app.stall:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.stall.source, omniview.stall.duration_class, omniview.flight.snapshot_ref]
+    note: one stall over 250 ms, from when it began to the next heartbeat (plans/06 section 2.4)
+  report.capture:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.report.mode, session_id]
+    note: one slowness capture, from the press that started it to the bundle built from it; carries the report.created event (plans/05 section 2.8)
+  exec.attach_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as exec.AttachSession; the hub maps the name
+  exec.attach_terminal:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as exec.AttachTerminal; the hub maps the name
+  exec.channel_terminal_busy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.ChannelTerminalBusy; the hub maps the name
+  exec.channel_terminal_commands:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.ChannelTerminalCommands; the hub maps the name
+  exec.channel_terminal_cwd:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.ChannelTerminalCwd; the hub maps the name
+  exec.channel_terminal_resolve_link:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.ChannelTerminalResolveLink; the hub maps the name
+  exec.channel_terminal_reveal_file:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.ChannelTerminalRevealFile; the hub maps the name
+  exec.close_channel_terminal:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.CloseChannelTerminal; the hub maps the name
+  exec.close_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as exec.CloseSession; the hub maps the name
+  exec.create_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as exec.CreateSession; the hub maps the name
+  exec.create_terminal:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as exec.CreateTerminal; the hub maps the name
+  exec.detach_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as exec.DetachSession; the hub maps the name
+  exec.detach_terminal:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as exec.DetachTerminal; the hub maps the name
+  exec.dismiss_channel_terminal:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.DismissChannelTerminal; the hub maps the name
+  exec.get_cwd:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as exec.GetCwd; the hub maps the name
+  exec.get_handler:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as exec.GetHandler; the hub maps the name
+  exec.get_handlers:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.GetHandlers; the hub maps the name
+  exec.get_native_terminal_applications:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.GetNativeTerminalApplications; the hub maps the name
+  exec.get_native_terminal_support:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.GetNativeTerminalSupport; the hub maps the name
+  exec.get_plugin_handlers:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as exec.GetPluginHandlers; the hub maps the name
+  exec.get_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as exec.GetSession; the hub maps the name
+  exec.has_plugin:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as exec.HasPlugin; the hub maps the name
+  exec.is_busy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as exec.IsBusy; the hub maps the name
+  exec.list_plugins:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.ListPlugins; the hub maps the name
+  exec.list_sessions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as exec.ListSessions; the hub maps the name
+  exec.on_plugin_destroy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as exec.OnPluginDestroy; the hub maps the name
+  exec.on_plugin_init:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as exec.OnPluginInit; the hub maps the name
+  exec.on_plugin_start:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as exec.OnPluginStart; the hub maps the name
+  exec.on_plugin_stop:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [plugin_id]
+    note: started as exec.OnPluginStop; the hub maps the name
+  exec.open_native_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as exec.OpenNativeSession; the hub maps the name
+  exec.resize_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as exec.ResizeSession; the hub maps the name
+  exec.resize_terminal:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as exec.ResizeTerminal; the hub maps the name
+  exec.write_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as exec.WriteSession; the hub maps the name
+  exec.write_terminal:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as exec.WriteTerminal; the hub maps the name
+  extension.confirm_command:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as extension.ConfirmCommand; the hub maps the name
+  graphhistory.clear_history:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.ClearHistory; the hub maps the name
+  graphhistory.compact:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.Compact; the hub maps the name
+  graphhistory.compaction_cost:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.CompactionCost; the hub maps the name
+  graphhistory.keep_older_details:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.KeepOlderDetails; the hub maps the name
+  graphhistory.list_clearable:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.ListClearable; the hub maps the name
+  graphhistory.list_older_details:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.ListOlderDetails; the hub maps the name
+  graphhistory.record_loss:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.RecordLoss; the hub maps the name
+  graphhistory.remove_older_details:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.RemoveOlderDetails; the hub maps the name
+  graphhistory.retry_clearing:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.RetryClearing; the hub maps the name
+  graphhistory.stop_clearing:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphhistory.StopClearing; the hub maps the name
+  graphquery.action_runs:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.ActionRuns; the hub maps the name
+  graphquery.catalog:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Catalog; the hub maps the name
+  graphquery.changes:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Changes; the hub maps the name
+  graphquery.coverage:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Coverage; the hub maps the name
+  graphquery.dependents:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Dependents; the hub maps the name
+  graphquery.diff:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Diff; the hub maps the name
+  graphquery.explain:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Explain; the hub maps the name
+  graphquery.find:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Find; the hub maps the name
+  graphquery.history:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.History; the hub maps the name
+  graphquery.info:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Info; the hub maps the name
+  graphquery.linked:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Linked; the hub maps the name
+  graphquery.neighbourhood:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Neighbourhood; the hub maps the name
+  graphquery.path:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Path; the hub maps the name
+  graphquery.refresh_links:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.RefreshLinks; the hub maps the name
+  graphquery.statement:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Statement; the hub maps the name
+  graphquery.unwatch:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Unwatch; the hub maps the name
+  graphquery.watch:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.Watch; the hub maps the name
+  graphquery.watch_next:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as graphquery.WatchNext; the hub maps the name
+  logs.close_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as logs.CloseSession; the hub maps the name
+  logs.create_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as logs.CreateSession; the hub maps the name
+  logs.get_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as logs.GetSession; the hub maps the name
+  logs.get_supported_resources:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.GetSupportedResources; the hub maps the name
+  logs.has_plugin:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.HasPlugin; the hub maps the name
+  logs.list_plugins:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as logs.ListPlugins; the hub maps the name
+  logs.list_sessions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, sessions]
+    note: started as logs.ListSessions; the hub maps the name
+  logs.on_plugin_destroy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.OnPluginDestroy; the hub maps the name
+  logs.on_plugin_init:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.OnPluginInit; the hub maps the name
+  logs.on_plugin_start:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as logs.OnPluginStart; the hub maps the name
+  logs.on_plugin_stop:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.OnPluginStop; the hub maps the name
+  logs.read_resource_logs:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.ReadResourceLogs; the hub maps the name
+  logs.send_command:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [command, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as logs.SendCommand; the hub maps the name
+  logs.stream_open:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.StreamOpen; the hub maps the name
+  logs.update_session_options:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as logs.UpdateSessionOptions; the hub maps the name
+  logs.v2.close_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as logs.v2.CloseSession; the hub maps the name
+  logs.v2.create_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as logs.v2.CreateSession; the hub maps the name
+  logs.v2.get_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as logs.v2.GetSession; the hub maps the name
+  logs.v2.list_facet_values:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as logs.v2.ListFacetValues; the hub maps the name
+  logs.v2.list_sessions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.v2.ListSessions; the hub maps the name
+  logs.v2.list_sources:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as logs.v2.ListSources; the hub maps the name
+  logs.v2.on_plugin_destroy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.v2.OnPluginDestroy; the hub maps the name
+  logs.v2.on_plugin_init:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.v2.OnPluginInit; the hub maps the name
+  logs.v2.on_plugin_start:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as logs.v2.OnPluginStart; the hub maps the name
+  logs.v2.on_plugin_stop:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as logs.v2.OnPluginStop; the hub maps the name
+  logs.v2.read_resource_logs:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as logs.v2.ReadResourceLogs; the hub maps the name
+  logs.v2.retire_window:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as logs.v2.RetireWindow; the hub maps the name
+  logs.v2.update_selection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as logs.v2.UpdateSelection; the hub maps the name
+  mcp.relay.completion.complete:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.initialize:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.logging.set_level:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.other:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.ping:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.prompts.get:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.prompts.list:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.resources.list:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.resources.read:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.resources.subscribe:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.resources.templates.list:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.resources.unsubscribe:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.tools.call:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  mcp.relay.tools.list:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+  metric.attach_metrics_observation:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.AttachMetricsObservation; the hub maps the name
+  metric.close_metrics_observation:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.CloseMetricsObservation; the hub maps the name
+  metric.delete_metric_binding:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.DeleteMetricBinding; the hub maps the name
+  metric.delete_metric_definition:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.DeleteMetricDefinition; the hub maps the name
+  metric.delete_provider_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.DeleteProviderConnection; the hub maps the name
+  metric.discover_metric_labels:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.DiscoverMetricLabels; the hub maps the name
+  metric.get_data_sources:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.GetDataSources; the hub maps the name
+  metric.get_metric_bindings:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.GetMetricBindings; the hub maps the name
+  metric.get_metric_definitions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.GetMetricDefinitions; the hub maps the name
+  metric.get_metric_owner_catalog:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.GetMetricOwnerCatalog; the hub maps the name
+  metric.get_metric_source_defaults:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.GetMetricSourceDefaults; the hub maps the name
+  metric.get_metric_view_preferences:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as metric.GetMetricViewPreferences; the hub maps the name
+  metric.get_metric_view_source_selection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as metric.GetMetricViewSourceSelection; the hub maps the name
+  metric.get_provider_connections:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.GetProviderConnections; the hub maps the name
+  metric.get_providers:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.GetProviders; the hub maps the name
+  metric.get_providers_for_resource:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, resource_type]
+    note: started as metric.GetProvidersForResource; the hub maps the name
+  metric.get_resource_metrics_catalog:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.GetResourceMetricsCatalog; the hub maps the name
+  metric.has_plugin:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.HasPlugin; the hub maps the name
+  metric.list_plugins:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.ListPlugins; the hub maps the name
+  metric.on_plugin_destroy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.OnPluginDestroy; the hub maps the name
+  metric.on_plugin_init:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.OnPluginInit; the hub maps the name
+  metric.on_plugin_shutdown:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.OnPluginShutdown; the hub maps the name
+  metric.on_plugin_start:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.OnPluginStart; the hub maps the name
+  metric.on_plugin_stop:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.OnPluginStop; the hub maps the name
+  metric.open_metrics_observation:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.OpenMetricsObservation; the hub maps the name
+  metric.preview_metric_definition:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.PreviewMetricDefinition; the hub maps the name
+  metric.query:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome, plugin_id]
+    note: started as metric.Query; the hub maps the name
+  metric.query_all:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome]
+    note: started as metric.QueryAll; the hub maps the name
+  metric.read_resource_metrics:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as metric.ReadResourceMetrics; the hub maps the name
+  metric.refresh_metrics_observation:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.RefreshMetricsObservation; the hub maps the name
+  metric.save_metric_binding:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.SaveMetricBinding; the hub maps the name
+  metric.save_metric_definition:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.SaveMetricDefinition; the hub maps the name
+  metric.save_metric_source_defaults:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.SaveMetricSourceDefaults; the hub maps the name
+  metric.save_metric_view_preferences:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as metric.SaveMetricViewPreferences; the hub maps the name
+  metric.save_metric_view_source_selection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as metric.SaveMetricViewSourceSelection; the hub maps the name
+  metric.save_provider_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.SaveProviderConnection; the hub maps the name
+  metric.stream_open:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.StreamOpen; the hub maps the name
+  metric.subscribe:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome, plugin_id, subscription_id]
+    note: started as metric.Subscribe; the hub maps the name
+  metric.test_provider_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.TestProviderConnection; the hub maps the name
+  metric.unsubscribe:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    note: started as metric.Unsubscribe; the hub maps the name
+  metric.validate_metric_definition:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as metric.ValidateMetricDefinition; the hub maps the name
+  networker.close_port_forward_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as networker.ClosePortForwardSession; the hub maps the name
+  networker.find_port_forward_sessions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as networker.FindPortForwardSessions; the hub maps the name
+  networker.get_port_forward_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    note: started as networker.GetPortForwardSession; the hub maps the name
+  networker.get_supported_port_forward_targets:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as networker.GetSupportedPortForwardTargets; the hub maps the name
+  networker.has_plugin:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [plugin_id]
+    note: started as networker.HasPlugin; the hub maps the name
+  networker.list_all_port_forward_sessions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, provider_count]
+    note: started as networker.ListAllPortForwardSessions; the hub maps the name
+  networker.list_plugins:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: started as networker.ListPlugins; the hub maps the name
+  networker.list_port_forward_sessions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as networker.ListPortForwardSessions; the hub maps the name
+  networker.on_plugin_destroy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [plugin_id]
+    note: started as networker.OnPluginDestroy; the hub maps the name
+  networker.on_plugin_init:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [plugin_id]
+    note: started as networker.OnPluginInit; the hub maps the name
+  networker.on_plugin_start:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as networker.OnPluginStart; the hub maps the name
+  networker.on_plugin_stop:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [plugin_id]
+    note: started as networker.OnPluginStop; the hub maps the name
+  networker.start_resource_port_forwarding_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [connection_type, error.type, error_class, local_port, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, protocol, remote_port, session_id]
+    note: started as networker.StartResourcePortForwardingSession; the hub maps the name
+  omniview.activity.v1.activity_binding.bind:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.activity.v1.ActivityBinding/Bind)
+  omniview.activity.v1.activity_binding.cancel_task:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.activity.v1.ActivityBinding/CancelTask)
+  omniview.graph.action_runs.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.action_runs.v1; the hub maps the name
+  omniview.graph.catalog.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.catalog.v1; the hub maps the name
+  omniview.graph.changes.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.changes.v1; the hub maps the name
+  omniview.graph.coverage.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.coverage.v1; the hub maps the name
+  omniview.graph.diff.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.diff.v1; the hub maps the name
+  omniview.graph.explain.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.explain.v1; the hub maps the name
+  omniview.graph.find.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.find.v1; the hub maps the name
+  omniview.graph.history.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.history.v1; the hub maps the name
+  omniview.graph.neighbourhood.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.neighbourhood.v1; the hub maps the name
+  omniview.graph.path.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.path.v1; the hub maps the name
+  omniview.resource.v2.resource_ancillary.call:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.resource.v2.ResourceAncillary/Call)
+  omniview.resource.v2.resource_ancillary.cancel_action:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.resource.v2.ResourceAncillary/CancelAction)
+  omniview.resource.v2.resource_provider.call:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.resource.v2.ResourceProvider/Call)
+  omniview.sdk.exec.v1.exec_plugin.attach_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/AttachSession)
+  omniview.sdk.exec.v1.exec_plugin.close_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/CloseSession)
+  omniview.sdk.exec.v1.exec_plugin.create_resource_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/CreateResourceSession)
+  omniview.sdk.exec.v1.exec_plugin.create_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/CreateSession)
+  omniview.sdk.exec.v1.exec_plugin.detach_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/DetachSession)
+  omniview.sdk.exec.v1.exec_plugin.get_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/GetSession)
+  omniview.sdk.exec.v1.exec_plugin.get_supported_resources:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/GetSupportedResources)
+  omniview.sdk.exec.v1.exec_plugin.list_sessions:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/ListSessions)
+  omniview.sdk.exec.v1.exec_plugin.plan_native_command:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/PlanNativeCommand)
+  omniview.sdk.exec.v1.exec_plugin.resize_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.exec.v1.ExecPlugin/ResizeSession)
+  omniview.sdk.hostconnections.v1.host_connections.call:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.hostconnections.v1.HostConnections/Call)
+  omniview.sdk.lifecycle.v1.plugin_lifecycle.bind_host_services:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.lifecycle.v1.PluginLifecycle/BindHostServices)
+  omniview.sdk.lifecycle.v1.plugin_lifecycle.get_capabilities:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.lifecycle.v1.PluginLifecycle/GetCapabilities)
+  omniview.sdk.lifecycle.v1.plugin_lifecycle.get_diagnostics:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.lifecycle.v1.PluginLifecycle/GetDiagnostics)
+  omniview.sdk.lifecycle.v1.plugin_lifecycle.get_info:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.lifecycle.v1.PluginLifecycle/GetInfo)
+  omniview.sdk.lifecycle.v1.plugin_lifecycle.get_profiling_status:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.lifecycle.v1.PluginLifecycle/GetProfilingStatus)
+  omniview.sdk.lifecycle.v1.plugin_lifecycle.health_check:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.lifecycle.v1.PluginLifecycle/HealthCheck)
+  omniview.sdk.logs.v1.log_plugin.close_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v1.LogPlugin/CloseSession)
+  omniview.sdk.logs.v1.log_plugin.create_resource_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v1.LogPlugin/CreateResourceSession)
+  omniview.sdk.logs.v1.log_plugin.create_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v1.LogPlugin/CreateSession)
+  omniview.sdk.logs.v1.log_plugin.get_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v1.LogPlugin/GetSession)
+  omniview.sdk.logs.v1.log_plugin.get_supported_resources:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v1.LogPlugin/GetSupportedResources)
+  omniview.sdk.logs.v1.log_plugin.list_sessions:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v1.LogPlugin/ListSessions)
+  omniview.sdk.logs.v1.log_plugin.update_session_options:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v1.LogPlugin/UpdateSessionOptions)
+  omniview.sdk.logs.v2.log_plugin.close_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v2.LogPlugin/CloseSession)
+  omniview.sdk.logs.v2.log_plugin.create_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v2.LogPlugin/CreateSession)
+  omniview.sdk.logs.v2.log_plugin.get_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v2.LogPlugin/GetSession)
+  omniview.sdk.logs.v2.log_plugin.get_supported_resources:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v2.LogPlugin/GetSupportedResources)
+  omniview.sdk.logs.v2.log_plugin.list_facet_values:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v2.LogPlugin/ListFacetValues)
+  omniview.sdk.logs.v2.log_plugin.list_sessions:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v2.LogPlugin/ListSessions)
+  omniview.sdk.logs.v2.log_plugin.list_sources:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v2.LogPlugin/ListSources)
+  omniview.sdk.logs.v2.log_plugin.update_selection:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.logs.v2.LogPlugin/UpdateSelection)
+  omniview.sdk.metric.v1.metric_plugin.get_finite_capabilities:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.metric.v1.MetricPlugin/GetFiniteCapabilities)
+  omniview.sdk.metric.v1.metric_plugin.get_metric_owner_catalog:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.metric.v1.MetricPlugin/GetMetricOwnerCatalog)
+  omniview.sdk.metric.v1.metric_plugin.get_resource_metrics_catalog:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.metric.v1.MetricPlugin/GetResourceMetricsCatalog)
+  omniview.sdk.metric.v1.metric_plugin.get_supported_resources:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.metric.v1.MetricPlugin/GetSupportedResources)
+  omniview.sdk.metric.v1.metric_plugin.query:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.metric.v1.MetricPlugin/Query)
+  omniview.sdk.metric.v1.metric_plugin.query_resource:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.metric.v1.MetricPlugin/QueryResource)
+  omniview.sdk.metric.v1.metric_plugin.query_resources:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.metric.v1.MetricPlugin/QueryResources)
+  omniview.sdk.networker.v1.networker_plugin.close_port_forward_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.networker.v1.NetworkerPlugin/ClosePortForwardSession)
+  omniview.sdk.networker.v1.networker_plugin.find_port_forward_sessions:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.networker.v1.NetworkerPlugin/FindPortForwardSessions)
+  omniview.sdk.networker.v1.networker_plugin.get_port_forward_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.networker.v1.NetworkerPlugin/GetPortForwardSession)
+  omniview.sdk.networker.v1.networker_plugin.get_supported_port_forward_targets:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.networker.v1.NetworkerPlugin/GetSupportedPortForwardTargets)
+  omniview.sdk.networker.v1.networker_plugin.list_port_forward_sessions:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.networker.v1.NetworkerPlugin/ListPortForwardSessions)
+  omniview.sdk.networker.v1.networker_plugin.start_port_forward_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.networker.v1.NetworkerPlugin/StartPortForwardSession)
+  omniview.sdk.networker.v1.networker_plugin.start_resource_port_forward_session:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.networker.v1.NetworkerPlugin/StartResourcePortForwardSession)
+  omniview.sdk.settings.v1.settings_plugin.get_setting:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.settings.v1.SettingsPlugin/GetSetting)
+  omniview.sdk.settings.v1.settings_plugin.get_setting_value:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.settings.v1.SettingsPlugin/GetSettingValue)
+  omniview.sdk.settings.v1.settings_plugin.list_settings:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.settings.v1.SettingsPlugin/ListSettings)
+  omniview.sdk.settings.v1.settings_plugin.validate_setting:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.settings.v1.SettingsPlugin/ValidateSetting)
+  omniview.sdk.tools.v3.tools_plugin.call_tool:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.tools.v3.ToolsPlugin/CallTool)
+  omniview.sdk.tools.v3.tools_plugin.list_tools:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
+    note: plugin gRPC client span from otelgrpc (omniview.sdk.tools.v3.ToolsPlugin/ListTools)
+  plugin.archive.commit:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, state_written]
+  plugin.archive.recover:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, previous_running, was_managed]
+  plugin.archive.rollback:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [candidate_published, error.type, error_class, failed_step, old_unloaded, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+  plugin.commit:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, state_published]
+    note: started as plugin.Commit; the hub maps the name
+  plugin.crash:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, exit_class, in_crash_cycle, omniview.crash.fingerprint, omniview.crash.kind, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Crash; the hub maps the name
+  plugin.download:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, version]
+    note: started as plugin.Download; the hub maps the name
+  plugin.extract:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Extract; the hub maps the name
+  plugin.handshake:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [dev_mode, error.type, error_class, generation, omniview.error.go_type, omniview.outcome, outcome, plugin_id, protocol_version]
+    note: started as plugin.Handshake; the hub maps the name
+  plugin.health_check:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, reason]
+    note: started as plugin.HealthCheck; the hub maps the name
+  plugin.init:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Init; the hub maps the name
+  plugin.install:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, source, version]
+    note: started as plugin.Install; the hub maps the name
+  plugin.load:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [dev_mode, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Load; the hub maps the name
+  plugin.recovery_attempt:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [attempt, backoff_ms, budget_remaining, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.RecoveryAttempt; the hub maps the name
+  plugin.reload:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Reload; the hub maps the name
+  plugin.retry:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Retry; the hub maps the name
+  plugin.set_enabled:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [enabled, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.SetEnabled; the hub maps the name
+  plugin.shutdown:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Shutdown; the hub maps the name
+  plugin.shutdown_all:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, failed_count, omniview.error.go_type, omniview.outcome, outcome, plugin_count]
+    note: started as plugin.ShutdownAll; the hub maps the name
+  plugin.start:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [dev_mode, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Start; the hub maps the name
+  plugin.start_plugin:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [capabilities, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.StartPlugin; the hub maps the name
+  plugin.uninstall:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Uninstall; the hub maps the name
+  plugin.unlink_dev:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.UnlinkDev; the hub maps the name
+  plugin.unload:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as plugin.Unload; the hub maps the name
+  registry.download_plugin:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, version]
+    note: started as registry.DownloadPlugin; the hub maps the name
+  registry.get_plugin_download_stats:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [days, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as registry.GetPluginDownloadStats; the hub maps the name
+  registry.get_plugin_readme:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as registry.GetPluginReadme; the hub maps the name
+  registry.get_plugin_reviews:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, page, plugin_id]
+    note: started as registry.GetPluginReviews; the hub maps the name
+  registry.get_plugin_versions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as registry.GetPluginVersions; the hub maps the name
+  registry.http:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [artifact, error.type, error_class, http.request.method, http.response.status_code, omniview.error.go_type, omniview.outcome, outcome]
+  registry.list_plugins:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as registry.ListPlugins; the hub maps the name
+  registry.search_plugins:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [count, error.type, error_class, has_category, has_query, has_sort, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as registry.SearchPlugins; the hub maps the name
+  resource.action:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.Action; the hub maps the name
+  resource.action.bulk:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.Action.Bulk; the hub maps the name
+  resource.action.bulk_child:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.Action.BulkChild; the hub maps the name
+  resource.action.confirm_wait:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome]
+  resource.action.dispatch:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+  resource.action.first_event:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+  resource.action.policy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+  resource.action.prepare:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.Action.Prepare; the hub maps the name
+  resource.action.preview:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+  resource.action.record:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, graph_bound, omniview.error.go_type, omniview.outcome, outcome, phase]
+  resource.action.resolve:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+  resource.action.retry:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.Action.Retry; the hub maps the name
+  resource.attach_stream_action:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as resource.AttachStreamAction; the hub maps the name
+  resource.cancel_stream_action:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as resource.CancelStreamAction; the hub maps the name
+  resource.catalog:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.Catalog; the hub maps the name
+  resource.check_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as resource.CheckConnection; the hub maps the name
+  resource.close_scope_values_watch:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.CloseScopeValuesWatch; the hub maps the name
+  resource.complete_predicate:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.CompletePredicate; the hub maps the name
+  resource.connection_sync:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [connection_count, error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as resource.ConnectionSync; the hub maps the name
+  resource.delete_batch:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.DeleteBatch; the hub maps the name
+  resource.delete_batch.current:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.DeleteBatch.Current; the hub maps the name
+  resource.delete_batch.withdraw:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.DeleteBatch.Withdraw; the hub maps the name
+  resource.enumerate:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.Enumerate; the hub maps the name
+  resource.features:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.Features; the hub maps the name
+  resource.get:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.Get; the hub maps the name
+  resource.get_actions:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.GetActions; the hub maps the name
+  resource.get_all_connection_states:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as resource.GetAllConnectionStates; the hub maps the name
+  resource.get_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.GetConnection; the hub maps the name
+  resource.get_connection_metadata:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.GetConnectionMetadata; the hub maps the name
+  resource.get_health:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.GetHealth; the hub maps the name
+  resource.get_relationships:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.GetRelationships; the hub maps the name
+  resource.get_resource_definition:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.GetResourceDefinition; the hub maps the name
+  resource.get_resource_events:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.GetResourceEvents; the hub maps the name
+  resource.get_resource_groups:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.GetResourceGroups; the hub maps the name
+  resource.get_schema_document:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.GetSchemaDocument; the hub maps the name
+  resource.get_schema_fields:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.GetSchemaFields; the hub maps the name
+  resource.get_source_states:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.GetSourceStates; the hub maps the name
+  resource.has_plugin:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.HasPlugin; the hub maps the name
+  resource.import_connection_profile:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.ImportConnectionProfile; the hub maps the name
+  resource.list_all_connections:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as resource.ListAllConnections; the hub maps the name
+  resource.list_connection_profiles:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.ListConnectionProfiles; the hub maps the name
+  resource.list_connections:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.ListConnections; the hub maps the name
+  resource.list_plugins:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as resource.ListPlugins; the hub maps the name
+  resource.load_connections:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as resource.LoadConnections; the hub maps the name
+  resource.mutate:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.Mutate; the hub maps the name
+  resource.native_query:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.NativeQuery; the hub maps the name
+  resource.query_once:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as resource.QueryOnce; the hub maps the name
+  resource.refresh_connection_metadata:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.RefreshConnectionMetadata; the hub maps the name
+  resource.remove_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.RemoveConnection; the hub maps the name
+  resource.rename_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.RenameConnection; the hub maps the name
+  resource.reset_connection_profile:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.ResetConnectionProfile; the hub maps the name
+  resource.resolve_editor_schema:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.ResolveEditorSchema; the hub maps the name
+  resource.resolve_reference:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.ResolveReference; the hub maps the name
+  resource.resolve_schema:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.ResolveSchema; the hub maps the name
+  resource.resolve_target:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.ResolveTarget; the hub maps the name
+  resource.retry_connection_sources:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.RetryConnectionSources; the hub maps the name
+  resource.save_connection_profile:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.SaveConnectionProfile; the hub maps the name
+  resource.scope_values:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.ScopeValues; the hub maps the name
+  resource.source_open:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.SourceOpen; the hub maps the name
+  resource.start_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as resource.StartConnection; the hub maps the name
+  resource.stop_connection:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id]
+    note: started as resource.StopConnection; the hub maps the name
+  resource.stream_action:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.StreamAction; the hub maps the name
+  resource.stream_action.admission:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as resource.StreamAction.Admission; the hub maps the name
+  resource.stream_action.open:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.StreamAction.Open; the hub maps the name
+  resource.watch_scope_values:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.WatchScopeValues; the hub maps the name
+  settings.erase:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as settings.Erase; the hub maps the name
+  settings.overrides:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as settings.Overrides; the hub maps the name
+  settings.plugin_schema:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as settings.PluginSchema; the hub maps the name
+  settings.save:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [category, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as settings.Save; the hub maps the name
+  settings.scrub:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: started as settings.Scrub; the hub maps the name
+  signals.catalog:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+  signals.query:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, signals.signals, signals.subjects]
+  signals.reach:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, signals.plugin]
+  signals.read:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+  tools.call_tool:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, tool]
+    note: started as tools.CallTool; the hub maps the name
+  tools.has_plugin:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [plugin_id]
+    note: started as tools.HasPlugin; the hub maps the name
+  tools.list_all:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: started as tools.ListAll; the hub maps the name
+  tools.list_plugins:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: started as tools.ListPlugins; the hub maps the name
+  tools.on_plugin_destroy:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as tools.OnPluginDestroy; the hub maps the name
+  tools.on_plugin_init:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as tools.OnPluginInit; the hub maps the name
+  tools.on_plugin_shutdown:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as tools.OnPluginShutdown; the hub maps the name
+  tools.on_plugin_start:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as tools.OnPluginStart; the hub maps the name
+  tools.on_plugin_stop:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as tools.OnPluginStop; the hub maps the name
+  viewdata.close:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as viewdata.Close; the hub maps the name
+  viewdata.open:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    note: started as viewdata.Open; the hub maps the name
+  viewdata.refresh:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as viewdata.Refresh; the hub maps the name
+  viewdata.sync:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as viewdata.Sync; the hub maps the name
+  viewdata.visible:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as viewdata.Visible; the hub maps the name
+  window.restore_session:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, failed, omniview.error.go_type, omniview.outcome, outcome, restored, window_count]
+    note: started as window.RestoreSession; the hub maps the name
+  window.save_state:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, window_count]
+    note: started as window.SaveState; the hub maps the name
+  omniview.sdk.credential.v1.credential_binding.bind:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialBinding/Bind; the hub maps the name"
+  omniview.sdk.credential.v1.credential_host.get:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialHost/Get; the hub maps the name"
+  omniview.sdk.credential.v1.credential_host.invalidate:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialHost/Invalidate; the hub maps the name"
+  omniview.sdk.credential.v1.credential_host.prompt:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialHost/Prompt; the hub maps the name"
+  omniview.sdk.credential.v1.credential_host.watch:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialHost/Watch; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.attach_sources:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/AttachSources; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.declarations:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Declarations; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.describe:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Describe; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.discover:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Discover; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.import:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Import; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.issue:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Issue; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.negotiate:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Negotiate; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.observe:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Observe; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.renew:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Renew; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.revoke:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Revoke; the hub maps the name"
+  omniview.sdk.credential.v1.credential_plugin.validate:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.credential.failure_code, rpc.grpc.status_code]
+    note: "plugin-sdk credential RPC span, started as omniview.sdk.credential.v1.CredentialPlugin/Validate; the hub maps the name"
+  resource.action.stream.client:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.action.id, omniview.action.outcome, omniview.action.stage, omniview.error.code, omniview.plugin.id, omniview.resource.kind_class, omniview.resource.type]
+    note: "plugin-sdk library span, scope github.com/omniviewdev/plugin-sdk/resource/v2"
+  resource.action.stream.server:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [omniview.action.id, omniview.action.outcome, omniview.action.stage, omniview.error.code, omniview.plugin.id, omniview.resource.kind_class, omniview.resource.type]
+    note: "plugin-sdk library span, scope github.com/omniviewdev/plugin-sdk/resource/v2"
+  sdk.connection.destroy:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, outcome]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  sdk.connection.metadata.refresh:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, outcome]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  sdk.connection.start:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, generation, outcome]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  sdk.connection.stop:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, outcome]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  sdk.exec.open:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, operation, outcome]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  sdk.logs.open:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, operation, outcome]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  sdk.metric.open:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, operation, outcome]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  sdk.settings.open:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, operation, outcome]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  sdk.source.open:
+    owner: core
+    expires: never
+    sources: [host, plugin]
+    attributes: [error_code, mode, omniview.resource.kind_class, outcome, pages, resource_type, snapshot_items, source_id]
+    note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  binding.call:
+    owner: core
+    expires: never
+    sampling: always_keep_errors
+    sources: [frontend]
+    attributes: [omniview.op.domain, omniview.op.name, omniview.outcome, error.type, omniview.sampling.reason, omniview.trace.propagation]
+    note: a Wails binding call from the page (ui-next/telemetry/bindingTracer.ts), kept when head-sampled, failed or slow (250 ms)
+  binding.handle:
+    owner: core
+    expires: never
+    sampling: always_keep_errors
+    sources: [host]
+    attributes: [omniview.op.domain, omniview.op.name, omniview.outcome, error.type]
+    note: the host's dispatch of one traced binding call (POST /wails/runtime), child of the page's binding.call through its traceparent header (internal/telemetry/bindingtrace)
+  ui.interaction:
+    owner: core
+    expires: never
+    sources: [frontend]
+    attributes: [omniview.ui.interaction.type, omniview.ui.surface, omniview.ui.measure.source, omniview.sampling.reason]
+    note: a pointerdown or keydown to next paint; the root of the binding calls it causes within 1 s (ui-next/telemetry/interactionLatency.ts)
+events:
+  report.created:
+    level: info
+    class: technical
+    owner: core
+    attributes: [report_id, session_id, omniview.report.mode, omniview.report.trace_ids]
+    note: span event on report.capture; links a report id to the session and the traces of slow spans in its window (plans/05 section 2.8)
+  app.unclean_exit:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
+    note: log event; the last launch ended without a clean quit and left no crash text; recorded at the next start (plans/05 section 2.5)
+  crash.collected:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint]
+    note: log event; one crash report the host found on disk at start; the report stays on disk and is not uploaded (plans/05 section 2.5)
+  plugin.crash.collected:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.crash.kind, exit_class, omniview.crash.fingerprint, plugin_id]
+    note: log event; one crash report of a plugin the host found beyond the plugin.crash span of the crash it is handling (earlier crash, or a report found at start); recorded once through the crash ledger
+  webview.process_terminated:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.webview.engine, omniview.webview.termination_reason, omniview.webview.process_kind]
+    note: log event; the webview's content process ended (plans/05 section 2.4)
+  webview.unresponsive:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.webview.engine]
+    note: log event; three heartbeat pings in a row got no pong while the window was visible; once per episode (plans/05 section 2.4)
+  native.launch.failed:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, stage]
+    note: span event
+  page:
+    level: info
+    class: technical
+    owner: core
+    attributes: [items, page]
+    note: span event
+  phase:
+    level: info
+    class: technical
+    owner: core
+    attributes: [phase]
+    note: span event
+  plugin.ops_lock.acquired:
+    level: info
+    class: technical
+    owner: core
+    attributes: [wait_ms]
+    note: span event
+  recovery.superseded:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: span event
+  resource.action.admission:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  resource.action.cancel:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  resource.action.completion:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  resource.action.observation:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  resource.action.payload:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  resource.action.producer_completion:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  resource.action.result:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  resource.action.stop_registration:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  resource.action.terminal:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_class, outcome]
+    note: span event
+  acquisition_canceled:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  acquisition_timeout:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  action.admitted:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  action.cancelled:
+    level: info
+    class: technical
+    owner: core
+    attributes: [omniview.action.stage]
+    note: plugin-sdk span event
+  action.descriptor_resolved:
+    level: info
+    class: technical
+    owner: core
+    attributes: [described]
+    note: plugin-sdk span event
+  action.provider.error:
+    level: info
+    class: technical
+    owner: core
+    attributes: [omniview.action.stage, omniview.error.code]
+    note: plugin-sdk span event
+  action.provider.failure:
+    level: info
+    class: technical
+    owner: core
+    attributes: [omniview.action.stage, omniview.error.code]
+    note: plugin-sdk span event
+  action.readiness:
+    level: info
+    class: technical
+    owner: core
+    attributes: [action_phase]
+    note: plugin-sdk span event
+  action.readiness_violation:
+    level: info
+    class: technical
+    owner: core
+    attributes: [reason]
+    note: plugin-sdk span event
+  action.ready:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  action.rejected:
+    level: info
+    class: technical
+    owner: core
+    attributes: [action_phase, error_code]
+    note: plugin-sdk span event
+  create_client:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  destroy_client:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  joined_inflight_start:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  metadata.watch_overflow:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  observe_start:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  on_start:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  on_stop:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  panic_recovered:
+    level: info
+    class: technical
+    owner: core
+    attributes: [operation, panic_type]
+    note: plugin-sdk span event
+  refresh_failed:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  sdk.error_masked:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_code, grpc_code, operation]
+    note: plugin-sdk span event
+  sdk.rejected:
+    level: info
+    class: technical
+    owner: core
+    attributes: [error_code, operation]
+    note: plugin-sdk span event
+  source.begin_timeout:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: plugin-sdk span event
+  source.reset_required:
+    level: info
+    class: technical
+    owner: core
+    attributes: [reason]
+    note: plugin-sdk span event
+  ui.error:
+    level: error
+    class: technical
+    owner: core
+    attributes: [omniview.ui.error.type, omniview.error.source, omniview.ui.surface, plugin_id, omniview.error.fingerprint, omniview.error.message, omniview.error.raw_message, omniview.error.raw_stack, omniview.error.component_stack]
+    note: an error the page caught (window error, unhandled rejection, a React boundary); raw message and stacks are local fields (ui-next/telemetry/errorCapture.ts)

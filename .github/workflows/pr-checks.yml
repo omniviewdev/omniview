@@ -166,6 +166,10 @@ jobs:
       - name: Test development control (devcontrol tag)
         run: task check:go-test-devcontrol GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
+      # `wails_server_test.go` builds only with the server tag, so the step above never runs it.
+      - name: Test binding trace (server tag)
+        run: task check:go-test-bindingtrace-server GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
+
       # Bindings freshness (it was a job of its own).
       - name: Install pinned private Wails CLI
         if: ${{ !cancelled() }}
@@ -207,7 +211,9 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            tools/telemetry/go.sum
 
       - name: Select restored Go cache for Task
         id: go-cache
@@ -258,6 +264,11 @@ jobs:
         env:
           GOWORK: "off"
           GOFLAGS: ""
+
+      # The telemetry registry is valid and telemetry/gen matches it; telemetrylint fails only on findings not in telemetry/telemetrylint.baseline. Reproduce: `task check:telemetry`.
+      - name: Telemetry registry and lint
+        if: ${{ !cancelled() }}
+        run: task check:telemetry
 
   # The C02 error transport corpus and the UI runtime contract are ONE job (N31): the Go side makes the corpus and the node side reads it, so the artifact that carried it between two jobs, and the second job's setup, are gone.
   # The same image holds Go, Node, pnpm and Task. The checks that need the installed dependencies only (no built workspace package) and, for the transport check and the runtime's tests, the C02 corpus.

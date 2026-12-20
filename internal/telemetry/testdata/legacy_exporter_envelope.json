@@ -1,0 +1,192 @@
+{
+  "v": 1,
+  "seq": 1,
+  "sentAtMs": 0,
+  "dropped": 0,
+  "records": [
+    {
+      "kind": "span",
+      "name": "frontend.startup",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.interaction",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.resource.call",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {
+        "operation": "get",
+        "outcome": "success",
+        "plugin_id": "kubernetes"
+      }
+    },
+    {
+      "kind": "span",
+      "name": "frontend.source_view.sync",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.plugin.load",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.plugin.import",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.plugin.activate",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.query.failure",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.exec.open",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.logs.session",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.port_forward.operation",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.connection.readiness",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.navigation",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.window.resolve",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.window.restore",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.error.boundary",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.metric_stream",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    },
+    {
+      "kind": "span",
+      "name": "frontend.event.anomaly",
+      "traceId": "TRACE",
+      "spanId": "SPAN",
+      "startMs": 0,
+      "endMs": 0,
+      "status": "unset",
+      "attrs": {}
+    }
+  ]
+}

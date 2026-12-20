@@ -33,7 +33,7 @@ type preparedStreamingActioner interface {
 func (h *Hub) StreamAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (string, error) {
 	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), "resource.StreamAction.Open",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Route.Connection))
+		telemetryutil.ConnectionID(input.Route.Connection))
 	var err error
 	defer end(&err)
 	id, err := h.streamAction(ctx, pluginID, input, nil)

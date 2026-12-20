@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
@@ -69,7 +70,7 @@ func (s *ServiceWrapper) StartResourcePortForwardingSession(
 	var opts networkersdk.PortForwardSessionOptions
 	if err := transportjson.Decode(encoded, &opts, pluginID, connectionID); err != nil {
 		_, span := tracer.Start(ctx, "networker.StartResourcePortForwardingSession")
-		span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+		span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 		finishNetworkerOp(span, &err)
 		span.End()
 		return nil, err

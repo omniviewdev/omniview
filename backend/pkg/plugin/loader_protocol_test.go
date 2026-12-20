@@ -117,14 +117,25 @@ func TestAProcessBeyondTheProtocolsTheHostOffersFailsWithTheHostsSentenceAndGoPl
 			_, typed := plugintypes.IncompatibilityOf(lastErr)
 			assert.False(t, typed, "and no typed decision: the host has no number it can state")
 
-			var logged []string
+			var shipped, local []string
 			for _, line := range logs.rendered() {
-				if strings.HasPrefix(line, "go-plugin refused the handshake of the plugin's process") {
-					logged = append(logged, line)
+				if !strings.HasPrefix(line, "go-plugin refused the handshake of the plugin's process") {
+					continue
+				}
+				if strings.Contains(line, "error.text=") {
+					local = append(local, line)
+				} else {
+					shipped = append(shipped, line)
 				}
 			}
-			require.Len(t, logged, runs, "the host's log has go-plugin's words, once for each run: %q", logs.rendered())
-			for _, line := range logged {
+			require.Len(t, shipped, runs, "the host's warning is once for each run: %q", logs.rendered())
+			for _, line := range shipped {
+				assert.Contains(t, line, "error.type=", "the warning carries the error type")
+				assert.NotContains(t, line, "Plugin version", "and none of go-plugin's words: they can quote what the plugin wrote")
+				assert.Contains(t, line, "pluginID=acme")
+			}
+			require.Len(t, local, runs, "go-plugin's words are in the local record, once for each run: %q", logs.rendered())
+			for _, line := range local {
 				assert.Contains(t, line, fmt.Sprintf("Plugin version: %d", protocol), "go-plugin's own words, with the number only they carry")
 				assert.Contains(t, line, "pluginID=acme")
 			}

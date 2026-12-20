@@ -295,7 +295,7 @@ func (c *controller) getConnectedCtx(
 	if err != nil {
 		c.logger.Errorw(ctx, "getConnectedCtx: failed to get connection",
 			"pluginID", plugin,
-			"connectionID", connectionID,
+			"connection_id", connectionID,
 			"errorClass", telemetryutil.ErrorClass(err),
 		)
 		return nil
@@ -368,7 +368,7 @@ func (c *controller) GetPortForwardSession(
 
 	span.SetAttributes(
 		attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID),
+		telemetryutil.ConnectionID(index.connectionID),
 	)
 
 	return provider.GetPortForwardSession(
@@ -386,7 +386,7 @@ func (c *controller) ListPortForwardSessions(
 	defer finishNetworkerOp(span, &resultErr)
 	span.SetAttributes(
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 
 	c.mu.RLock()
@@ -442,7 +442,7 @@ func (c *controller) ListAllPortForwardSessions() (_ []*networker.PortForwardSes
 		)
 		if err != nil {
 			c.logger.Warnw(ctx, "ListAllPortForwardSessions: error listing sessions",
-				"pluginID", pp.pluginID, "connectionID", pp.connectionID, "errorClass", telemetryutil.ErrorClass(err))
+				"pluginID", pp.pluginID, "connection_id", pp.connectionID, "errorClass", telemetryutil.ErrorClass(err))
 			continue
 		}
 		all = append(all, sessions...)
@@ -461,7 +461,7 @@ func (c *controller) FindPortForwardSessions(
 	defer finishNetworkerOp(span, &resultErr)
 	span.SetAttributes(
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 
 	c.mu.RLock()
@@ -497,7 +497,7 @@ func (c *controller) StartResourcePortForwardingSession(
 	}()
 	span.SetAttributes(
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 		attribute.String("connection_type", string(opts.ConnectionType)),
 		attribute.String("protocol", string(opts.Protocol)),
 		attribute.Int("local_port", int(opts.LocalPort)),
@@ -552,7 +552,7 @@ func (c *controller) StartResourcePortForwardingSession(
 	if pctx == nil {
 		c.logger.Errorw(ctx, "StartResourcePortForwardingSession: nil plugin context (connection lookup failed)",
 			"pluginID", pluginID,
-			"connectionID", connectionID,
+			"connection_id", connectionID,
 		)
 		err := apperror.New(apperror.TypeConnectionNotFound, http.StatusNotFound,
 			"Connection lookup failed",
@@ -573,7 +573,7 @@ func (c *controller) StartResourcePortForwardingSession(
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(ctx, "StartResourcePortForwardingSession: plugin returned error",
 			"pluginID", pluginID,
-			"connectionID", connectionID,
+			"connection_id", connectionID,
 			"errorClass", telemetryutil.ErrorClass(err),
 		)
 		return nil, err
@@ -631,7 +631,7 @@ func (c *controller) ClosePortForwardSession(
 
 	span.SetAttributes(
 		attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID),
+		telemetryutil.ConnectionID(index.connectionID),
 	)
 
 	session, err := provider.ClosePortForwardSession(

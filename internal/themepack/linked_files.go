@@ -92,10 +92,11 @@ func (b *bundleFiles) loadLinked(meta config.PluginMeta) (Pack, error) {
 	if err != nil {
 		return Pack{}, err
 	}
-	source, err := readStatedMetadata(b.root, info)
+	manifest, err := readStatedMetadata(b.root, info)
 	if err != nil {
 		return Pack{}, err
 	}
+	source := manifest.Meta
 	if source.ID != meta.ID || !slices.Equal(source.Capabilities, meta.Capabilities) {
 		return Pack{}, errors.New("linked theme source changed identity or capabilities; relink the plugin")
 	}

@@ -164,7 +164,7 @@ func (s *ingestSource) followKeys() {
 	s.hasher = s.conn.ingest.keyPolicy().hasherOrNone()
 	reader, err := s.typ.keys.reader(s.hasher)
 	if err != nil {
-		s.conn.ingest.log.Warnw(s.ctx, "graph history could not read the keys a plugin declares", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection,
+		s.conn.ingest.log.Warnw(s.ctx, "graph history could not read the keys a plugin declares", "pluginID", s.conn.key.pluginID, "connection_id", s.conn.key.connection,
 			"type", s.typ.typ, "errorClass", telemetryutil.ErrorClass(err))
 		return
 	}
@@ -571,7 +571,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 				// The host holds its frames to the bounds of the history before it sends them, so a refusal for a bound breaks
 				// that, and the same frame would be refused again: the class says so and the wait paces the next try.
 				s.conn.ingest.log.Errorw(s.ctx, "graph history refused a frame the host holds to its bounds", "pluginID", s.conn.key.pluginID,
-					"connectionID", s.conn.key.connection, "type", s.typ.typ, "errorClass", telemetryutil.ErrorClass(err))
+					"connection_id", s.conn.key.connection, "type", s.typ.typ, "errorClass", telemetryutil.ErrorClass(err))
 			}
 			s.reset(graphhistory.ResetOverflow)
 			s.setRetrying(true)
@@ -959,7 +959,7 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 func (s *ingestSource) reportLeftOut() {
 	if len(s.passMarks) > 0 {
 		for _, count := range s.passMarks.Counts() {
-			s.conn.ingest.log.Warnw(s.ctx, "graph history left out values that a plugin declares as keys", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection,
+			s.conn.ingest.log.Warnw(s.ctx, "graph history left out values that a plugin declares as keys", "pluginID", s.conn.key.pluginID, "connection_id", s.conn.key.connection,
 				"type", s.typ.typ, "kind", count.Kind, "reason", string(count.Reason), "count", count.Count)
 		}
 		s.keyMu.Lock()
@@ -969,19 +969,19 @@ func (s *ingestSource) reportLeftOut() {
 	}
 	if s.cut.edges > 0 {
 		s.conn.ingest.log.Warnw(s.ctx, "graph history cut the edges of resources that hold more than it records", "pluginID", s.conn.key.pluginID,
-			"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.cut.edges, "limit", maxGraphIngestEdges)
+			"connection_id", s.conn.key.connection, "type", s.typ.typ, "count", s.cut.edges, "limit", maxGraphIngestEdges)
 		s.cut.edges = 0
 	}
 	if s.cut.facts > 0 {
 		s.conn.ingest.log.Warnw(s.ctx, "graph history left out edge facts outside the recording policy", "pluginID", s.conn.key.pluginID,
-			"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.cut.facts, "limit", graphhistory.MaxEdgeAttributeFacts, "bytes", graphhistory.MaxEdgeAttributesBytes)
+			"connection_id", s.conn.key.connection, "type", s.typ.typ, "count", s.cut.facts, "limit", graphhistory.MaxEdgeAttributeFacts, "bytes", graphhistory.MaxEdgeAttributesBytes)
 		s.cut.facts = 0
 	}
 	if s.leftOut == 0 {
 		return
 	}
 	s.conn.ingest.log.Warnw(s.ctx, "graph history left out resources it cannot hold", "pluginID", s.conn.key.pluginID,
-		"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.leftOut)
+		"connection_id", s.conn.key.connection, "type", s.typ.typ, "count", s.leftOut)
 	s.leftOut = 0
 }
 
@@ -1206,7 +1206,7 @@ func (s *ingestSource) finish(err error) ingestAction {
 	default:
 		// A person who is removing the connection is why the plugin refuses what the source reads of it: that is the end of the removal, and no warning.
 		if !s.conn.removing.Load() {
-			s.conn.ingest.log.Warnw(s.ctx, "graph history stopped following a type", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection,
+			s.conn.ingest.log.Warnw(s.ctx, "graph history stopped following a type", "pluginID", s.conn.key.pluginID, "connection_id", s.conn.key.connection,
 				"type", s.typ.typ, "errorClass", telemetryutil.ErrorClass(err))
 		}
 		if errors.Is(err, errIngestCatalogChanged) {

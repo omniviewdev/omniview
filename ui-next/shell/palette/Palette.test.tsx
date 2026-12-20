@@ -559,7 +559,7 @@ describe('what a row says', () => {
     const toggle = optionOf('Toggle panel');
     expect(close.querySelector('svg')).not.toBeNull();
     expect(within(close).getByText('Tabs')).toBeInTheDocument();
-    expect(close.querySelector('[data-palette-part="meta"] kbd')).toHaveTextContent(/^⌘W$/);
+    expect(close.querySelector('[data-palette-part="meta"] kbd [aria-hidden="true"]')).toHaveTextContent('⌘W');
     expect(close).toHaveAccessibleName('Command: Close tab, Tabs, ⌘W');
     expect(toggle.querySelector('kbd')).toBeNull();
   });
@@ -591,7 +591,16 @@ describe('what a row says', () => {
     const shownRows = (): string[] => {
       const rows = options();
       expect(rows.length).toBeGreaterThan(0);
-      return rows.filter((row) => !curated(row.getAttribute('aria-label') ?? '').includes(curated(row.textContent ?? ''))).map((row) => `${row.getAttribute('aria-label') ?? ''} <- ${row.textContent ?? ''}`);
+      // What the row shows is its text without the words the keycaps hide from the eye (`data-ov-key-spoken`), which no eye reads.
+      const shownText = (row: Element): string => {
+        const copy = row.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('[data-ov-key-spoken]').forEach((node) => {
+          node.remove();
+        });
+        return copy.textContent ?? '';
+      };
+
+      return rows.filter((row) => !curated(row.getAttribute('aria-label') ?? '').includes(curated(shownText(row)))).map((row) => `${row.getAttribute('aria-label') ?? ''} <- ${shownText(row)}`);
     };
 
     const world = (): Mounted => {
@@ -642,7 +651,7 @@ describe('what a row says', () => {
     it('does, in the list of commands: the chord of a command that has one', () => {
       const m = world();
       open(m, { kind: 'commands' });
-      expect(within(optionOf('Close tab')).getByText('⌘W')).toBeInTheDocument();
+      expect(optionOf('Close tab').querySelector('[data-palette-part="meta"] kbd [aria-hidden="true"]')).toHaveTextContent('⌘W');
       expect(shownRows()).toEqual([]);
     });
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
@@ -86,7 +87,7 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 	respondUnauthorized := func() {
 		res.WriteHeader(http.StatusUnauthorized)
 		if _, err = res.Write([]byte("Unauthorized")); err != nil {
-			h.logger.Errorw(ctx, "error writing unauthorized response", "error", err)
+			telemetryutil.LogError(ctx, h.logger, logging.LevelError, "error writing unauthorized response", err)
 		}
 	}
 
@@ -118,7 +119,7 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 	if err != nil {
 		res.WriteHeader(http.StatusBadRequest)
 		if _, err = fmt.Fprintf(res, "Could not load file %s", requestedFilename); err != nil {
-			h.logger.Errorw(ctx, "error serving file", "error", err)
+			telemetryutil.LogError(ctx, h.logger, logging.LevelError, "error serving file", err)
 		}
 		return
 	}

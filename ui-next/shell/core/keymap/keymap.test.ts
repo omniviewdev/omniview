@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isHostChord, parseChord } from '../chords';
 import { DEFAULT_ROWS } from './defaults';
-import { chordGlyphs, chordKeys, chordName } from './glyphs';
+import { chordGlyphs, chordKeys, chordName } from '@omniviewdev/kit';
 import { CONTEXTS, createKeymap, defaultKeymap, overlaps, ROUTES, type Context, type DefaultRow } from './keymap';
 
 describe('the overlap of contexts', () => {

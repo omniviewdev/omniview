@@ -12,6 +12,7 @@ import { GraphHistoryGuide } from './GraphHistoryGuide';
 import { GraphHistoryOlderDetails } from './GraphHistoryOlderDetails';
 import { LayoutSettings } from './LayoutSettings';
 import { PluginRegistrySettings } from './PluginRegistrySettings';
+import { PrivacySettings } from './PrivacySettings';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 import styles from './Page.module.css';
 import { SettingRow } from './SettingRow';
@@ -77,6 +78,8 @@ export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLev
         </>
       ) : page.branch === 'core' && page.id === 'layout' ? (
         <LayoutSettings />
+      ) : page.branch === 'core' && page.id === 'telemetry' ? (
+        <PrivacySettings fields={page.fields} level={level} form={form} session={session} />
       ) : page.branch === 'core' && page.id === 'extensions' ? (
         <>
           {rows}

@@ -1,5 +1,5 @@
-/* A text area: the shared face of a field (../FormControl/control.module.css) over several lines, with a size line under it when it has a limit. The width is
-   the mock's three widths of a text field (112, 280 and 320 px), or the width of its place, never wider than that place. */
+/* A text area: the shared face of a field (../FormControl/control.module.css) over several lines, with a size line under it when it has a limit. The width is one
+   step of `--ov-field-width-*`, or the width of its place, never wider than that place, and it is the width of the box: the lines and the size line share it. */
 @layer ov.components {
   .root {
     display: flex;
@@ -11,15 +11,15 @@
   }
 
   .root[data-ov-width='short'] {
-    width: 112px;
+    width: var(--ov-field-width-short);
   }
 
   .root[data-ov-width='normal'] {
-    width: 280px;
+    width: var(--ov-field-width-normal);
   }
 
   .root[data-ov-width='wide'] {
-    width: 320px;
+    width: var(--ov-field-width-wide);
   }
 
   .root[data-ov-width='fill'] {

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -212,12 +213,12 @@ func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger loggi
 		return
 	}
 	if err != nil {
-		logger.Warnw(ctx, "cannot read Vite ownership records", "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelWarn, "cannot read Vite ownership records", err)
 		return
 	}
 	var data map[string]json.RawMessage
 	if err = json.Unmarshal(b, &data); err != nil {
-		logger.Warnw(ctx, "invalid Vite ownership records retained", "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelWarn, "invalid Vite ownership records retained", err)
 		return
 	}
 	for key, raw := range data {
@@ -229,19 +230,21 @@ func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger loggi
 		expected := devsession.ProcessOwner{WorkspaceID: pa.owner.WorkspaceID, Generation: record.Generation, Role: "plugin-vite", Source: record.Source}
 		if !pa.supervised {
 			if err = devsession.TerminateOwnedProcess(record, expected); err != nil {
-				logger.Warnw(ctx, "Vite recovery unsupported or ownership rejected; record retained", "port", key, "error", err)
+				telemetryutil.LogError(ctx, logger, logging.LevelWarn, "Vite recovery unsupported or ownership rejected; record retained", err,
+					"port", key)
 				continue
 			}
 		}
 		if exitErr := devsession.VerifyOwnedProcess(record, expected); !errors.Is(exitErr, devsession.ErrProcessGone) {
-			logger.Warnw(ctx, "Vite termination delivered but exit is unconfirmed; record retained", "port", key, "error", exitErr)
+			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "Vite termination delivered but exit is unconfirmed; record retained", exitErr,
+				"port", key)
 			continue
 		}
 		delete(data, key)
 	}
 	if b, err = json.Marshal(data); err == nil {
 		if err = pa.writeOwnershipFile(b); err != nil {
-			logger.Warnw(ctx, "persist retained Vite ownership records", "error", err)
+			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "persist retained Vite ownership records", err)
 		}
 	}
 }

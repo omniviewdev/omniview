@@ -23,6 +23,8 @@ var processStart = time.Now() //nolint:gochecknoglobals // process-wide timestam
 
 var startupOnce sync.Once //nolint:gochecknoglobals // report at most once per process
 
+var quitOnce sync.Once //nolint:gochecknoglobals // quit at most once per process
+
 // ReportStartupReady is called once by the frontend when the shell is first
 // interactive. marks carries frontend timings (milliseconds). The report is
 // printed to stderr, and written to $OMNIVIEW_STARTUP_REPORT when set.
@@ -50,10 +52,20 @@ func (c *DiagnosticsClient) ReportStartupReady(marks map[string]float64) {
 			}
 		}
 
-		if os.Getenv(StartupExitEnv) == "1" {
-			if app := application.Get(); app != nil {
-				go app.Quit()
-			}
+		QuitIfStartupExit()
+	})
+}
+
+// QuitIfStartupExit quits the app, once, when $OMNIVIEW_STARTUP_EXIT is 1: the shell in ui/
+// once it reported, ui-next once the host's startup join has finished (main.go), whose phases
+// scripts/perf/coldstart.sh then reads from the telemetry store.
+func QuitIfStartupExit() {
+	if os.Getenv(StartupExitEnv) != "1" {
+		return
+	}
+	quitOnce.Do(func() {
+		if app := application.Get(); app != nil {
+			go app.Quit()
 		}
 	})
 }

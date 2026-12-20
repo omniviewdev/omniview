@@ -308,6 +308,7 @@ describe('TooltipHost', () => {
       const key = host().querySelector('kbd');
       expect(key?.textContent).toBe('\u2318\u21b5');
       expect(key?.hasAttribute('data-ov-tip-key')).toBe(true);
+      expect([...key!.querySelectorAll('[data-ov-key-cap]')].map((cap) => cap.textContent)).toEqual(['\u2318', '\u21b5']);
     });
 
     it('draws a second line that is not a shortcut as plain text: only a trigger that names its chord gets a key', () => {
@@ -1179,6 +1180,84 @@ describe('TooltipHost', () => {
       expect(host().style.left).toBe('390px');
       expect(host().style.top).toBe(`${300 + 28 + GAP}px`);
       expect(host().getAttribute('data-placement')).toBe('bottom');
+    });
+
+    it('keeps the tip beside a vertical toolbar, where the pointer does not travel down through it', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <button type="button" id="col" {...tip('Wrap lines')}>w</button>
+        </div>,
+      );
+      const trigger = document.getElementById('col')!;
+      layout(trigger, { left: 140, top: 850, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
+      expect(host().style.left).toBe(`${140 + 28 + GAP}px`);
+      expect(host().style.top).toBe(`${850 + (28 - 34) / 2}px`);
+    });
+
+    it('takes a toolbar near the right edge of the window on its left instead', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <button type="button" id="col" {...tip('Wrap lines')}>w</button>
+        </div>,
+      );
+      const trigger = document.getElementById('col')!;
+      layout(trigger, { left: 1300, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('left');
+      expect(host().style.left).toBe(`${1300 - GAP - 120}px`);
+    });
+
+    it('keeps the default order for a horizontal toolbar: its tip never stands between it and the next control', () => {
+      mount(
+        <div role="toolbar" aria-orientation="horizontal">
+          <button type="button" id="row" {...tip('Find')}>f</button>
+        </div>,
+      );
+      const trigger = document.getElementById('row')!;
+      layout(trigger, { left: 400, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('bottom');
+    });
+
+    it('reads the orientation of the bar a trigger stands in: a horizontal bar nested in a vertical one keeps its tips below', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <div role="toolbar" aria-orientation="horizontal">
+            <button type="button" id="inner" {...tip('Find')}>f</button>
+          </div>
+        </div>,
+      );
+      const trigger = document.getElementById('inner')!;
+      layout(trigger, { left: 140, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('bottom');
+    });
+
+    it('reads the side a group names, so a column that is not a toolbar can ask too', () => {
+      mount(
+        <nav data-ov-tip-side="right">
+          <button type="button" id="item" {...tip('Resources')}>r</button>
+        </nav>,
+      );
+      const trigger = document.getElementById('item')!;
+      layout(trigger, { left: 20, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
+      expect(host().style.left).toBe(`${20 + 28 + GAP}px`);
+    });
+
+    it('ignores a side no engine can place on: the nearest named side wins', () => {
+      mount(
+        <div data-ov-tip-side="north">
+          <button type="button" id="item" {...tip('Resources')} data-ov-tip-side="right">r</button>
+        </div>,
+      );
+      const trigger = document.getElementById('item')!;
+      layout(trigger, { left: 20, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
     });
 
     it('goes above near the bottom of the window and keeps 8 px from the edge near a side', () => {

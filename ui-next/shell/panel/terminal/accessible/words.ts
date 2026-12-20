@@ -1,5 +1,5 @@
 import type { Platform } from '../../../core/chords';
-import { chordGlyphs } from '../../../core/keymap/glyphs';
+import { chordGlyphs } from '@omniviewdev/kit';
 
 // The words of the accessible scrollback view (#698 item 18), in one place so that the command a description names is the command the palette lists, and the name a screen reader says is the name the tests look for.
 

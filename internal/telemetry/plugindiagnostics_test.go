@@ -201,7 +201,8 @@ func TestValidationDropsNonconformingDataWithoutClamping(t *testing.T) {
 		require.True(t, out.truncated, name)
 	}
 	for name, mutate := range map[string]func(*lifecyclepb.GetDiagnosticsResponse){
-		"schema":        func(r *lifecyclepb.GetDiagnosticsResponse) { r.SchemaVersion = 2 },
+		"newer schema":  func(r *lifecyclepb.GetDiagnosticsResponse) { r.SchemaVersion = 3 },
+		"no schema":     func(r *lifecyclepb.GetDiagnosticsResponse) { r.SchemaVersion = 0 },
 		"no start time": func(r *lifecyclepb.GetDiagnosticsResponse) { r.ProcessStartUnixNs = 0 },
 		"host metric":   nil,
 	} {
@@ -228,15 +229,15 @@ func TestHistogramValidation(t *testing.T) {
 		return &lifecyclepb.DiagMetric{Name: "omniview.plugin.self.lat", Unit: "s", Kind: lifecyclepb.DiagKind_DIAG_KIND_HISTOGRAM,
 			Points: []*lifecyclepb.DiagPoint{{Bounds: bounds, BucketCounts: buckets, Count: count, Sum: 1}}}
 	}
-	_, ok := validateDiagMetric(hist([]float64{1, 2}, []uint64{1, 1, 1}, 3))
+	_, ok := validateDiagMetric(1, hist([]float64{1, 2}, []uint64{1, 1, 1}, 3))
 	require.True(t, ok)
 	for name, m := range map[string]*lifecyclepb.DiagMetric{
 		"count mismatch":  hist([]float64{1, 2}, []uint64{1, 1, 1}, 9),
 		"bucket mismatch": hist([]float64{1, 2}, []uint64{1, 1}, 2),
 		"not increasing":  hist([]float64{2, 1}, []uint64{1, 1, 1}, 3),
 	} {
-		clean, ok := validateDiagMetric(m)
-		require.True(t, ok, name)
+		clean, valid := validateDiagMetric(1, m)
+		require.True(t, valid, name)
 		require.Empty(t, clean.Points, name)
 	}
 }
@@ -305,4 +306,25 @@ func TestCollectorAcceptsPluginMetricsAndCapturesThem(t *testing.T) {
 		found++
 	}
 	require.Equal(t, 1, found)
+}
+
+func TestDiagAttrUsesOneDeclaredKeyPerDiagKey(t *testing.T) {
+	want := map[lifecyclepb.DiagKey]string{
+		lifecyclepb.DiagKey_DIAG_KEY_OPERATION:   "operation",
+		lifecyclepb.DiagKey_DIAG_KEY_OUTCOME:     "outcome",
+		lifecyclepb.DiagKey_DIAG_KEY_PHASE:       "phase",
+		lifecyclepb.DiagKey_DIAG_KEY_STATE:       "state",
+		lifecyclepb.DiagKey_DIAG_KEY_REASON:      "reason",
+		lifecyclepb.DiagKey_DIAG_KEY_CACHE:       "cache",
+		lifecyclepb.DiagKey_DIAG_KEY_QUEUE:       "queue",
+		lifecyclepb.DiagKey_DIAG_KEY_DIRECTION:   "direction",
+		lifecyclepb.DiagKey_DIAG_KEY_EVENT:       "event",
+		lifecyclepb.DiagKey_DIAG_KEY_UNSPECIFIED: "event",
+		lifecyclepb.DiagKey(999):                 "event",
+	}
+	for key, name := range want {
+		kv := diagAttr(key, "v")
+		require.Equal(t, name, string(kv.Key), key.String())
+		require.Equal(t, "v", kv.Value.AsString())
+	}
 }

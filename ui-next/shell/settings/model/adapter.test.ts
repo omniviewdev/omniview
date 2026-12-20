@@ -7,7 +7,7 @@ import type { HostSnapshot } from './types';
 // The adapter reads what the host's settings service declares and writes the form model's schema, so that the Settings sheet draws each field by its kind and nothing is a hand-written form. These tests
 // read the host's own categories as the Go side declares them today (`testing.ts`) and the cases that a plugin's or a newer host's snapshot would add.
 
-const REAL = hostSnapshot({}, { 'telemetry.auth_value': true });
+const REAL = hostSnapshot({}, { 'telemetry.endpoint_header': true });
 const model = modelOf(REAL);
 const kindOf = (id: string): string | undefined => model.schema.sections.flatMap((section) => section.fields).find((field) => field.id === id)?.kind;
 const fieldOf = (id: string) => model.schema.sections.flatMap((section) => section.fields).find((field) => field.id === id);
@@ -118,7 +118,7 @@ describe('a field is the id a commit takes, and its kind follows what the host d
     expect(fieldOf('developer.registry_url')?.validate).toEqual({ remote: 'host' });
     expect(fieldOf('editor.folding')?.validate).toBeUndefined();
     expect(fieldOf('general.language')?.validate).toBeUndefined();
-    expect(fieldOf('telemetry.auth_value')?.validate).toBeUndefined();
+    expect(fieldOf('telemetry.endpoint_header')?.validate).toBeUndefined();
   });
 });
 
@@ -214,37 +214,38 @@ describe('what is not drawn, and why', () => {
 
 describe('secrets: drawn from the host\'s own fact that one is stored, and from nothing else', () => {
   it('draws a sensitive setting as a secret, with no value and no default', () => {
-    expect(fieldOf('telemetry.auth_value')).toMatchObject({ kind: 'secret', sensitive: true, label: 'OTLP Traces and Metrics Auth Value' });
-    expect(fieldOf('telemetry.auth_value')?.default).toBeUndefined();
-    expect(model.initial['telemetry.auth_value']).toBeUndefined();
+    expect(fieldOf('telemetry.endpoint_header')).toMatchObject({ kind: 'secret', sensitive: true, label: 'Endpoint header' });
+    expect(fieldOf('telemetry.endpoint_header')?.default).toBeUndefined();
+    expect(model.initial['telemetry.endpoint_header']).toBeUndefined();
   });
 
   it('says for each whether one is saved, from the snapshot\'s stored fact', () => {
-    expect(model.presence).toEqual({ 'telemetry.auth_value': true, 'telemetry.loki_auth_value': false, 'telemetry.otlp_logs_auth_value': false });
+    expect(model.presence).toEqual({ 'telemetry.endpoint_header': true });
+    expect(modelOf(hostSnapshot()).presence).toEqual({ 'telemetry.endpoint_header': false });
   });
 
   it('does not draw a secret the host does not say anything about: it would be a guess (a host older than the fact)', () => {
     const old: HostSnapshot = { categories: REAL.categories };
     const one = modelOf(old);
-    expect(one.pages.find((page) => page.id === 'telemetry')?.fields).not.toContain('telemetry.auth_value');
-    expect(one.notDrawn).toContainEqual({ id: 'telemetry.auth_value', reason: 'presence' });
+    expect(one.pages.find((page) => page.id === 'telemetry')?.fields).not.toContain('telemetry.endpoint_header');
+    expect(one.notDrawn).toContainEqual({ id: 'telemetry.endpoint_header', reason: 'presence' });
     expect(one.presence).toEqual({});
   });
 
   it('never holds a value of a secret, whatever the snapshot carries by mistake', () => {
-    const leaky = hostSnapshot({}, { 'telemetry.auth_value': true });
+    const leaky = hostSnapshot({}, { 'telemetry.endpoint_header': true });
     const category = leaky.categories.telemetry;
-    const sneaky = { ...leaky, categories: { ...leaky.categories, telemetry: { ...category!, settings: { ...category!.settings, auth_value: { ...category!.settings.auth_value!, value: 'sk-live-SENTINEL', default: 'sk-live-SENTINEL' } } } } };
+    const sneaky = { ...leaky, categories: { ...leaky.categories, telemetry: { ...category!, settings: { ...category!.settings, endpoint_header: { ...category!.settings.endpoint_header!, value: 'sk-live-SENTINEL', default: 'sk-live-SENTINEL' } } } } };
     expect(JSON.stringify(modelOf(sneaky))).not.toContain('sk-live-SENTINEL');
   });
 });
 
 describe('the values', () => {
   it('start from the host\'s values, by id', () => {
-    const one = modelOf(hostSnapshot({ 'editor.fontSize': 14, 'terminal.defaultShell': '/bin/bash', 'telemetry.enabled': true }));
+    const one = modelOf(hostSnapshot({ 'editor.fontSize': 14, 'terminal.defaultShell': '/bin/bash', 'telemetry.level': 'all' }));
     expect(one.initial['editor.fontSize']).toBe(14);
     expect(one.initial['terminal.defaultShell']).toBe('/bin/bash');
-    expect(one.initial['telemetry.enabled']).toBe(true);
+    expect(one.initial['telemetry.level']).toBe('all');
     expect(one.initial['editor.folding']).toBe(true);
   });
 

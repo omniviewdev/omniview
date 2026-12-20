@@ -39,6 +39,12 @@ type AppMenuOptions struct {
 	// so every open tab, which is why it is kept for development instances and
 	// dropped from packaged builds (decision A18). Force Reload stays in both.
 	Reload bool
+	// CheckForUpdates adds "Check for Updates…" when it is set. The item runs it
+	// on a new goroutine so the menu thread never waits on the network.
+	CheckForUpdates func()
+	// ReportProblem adds the Help menu, with "Report a Problem…" and "Report Slowness…", when it is set. It
+	// is called with the report category, "bug" or "slow", on a new goroutine.
+	ReportProblem func(category string)
 }
 
 // The GOOS of the systems whose menus differ from the others'.
@@ -381,6 +387,11 @@ func buildAppMenu(
 		aboutMenu.Add("About " + app.Config().Name).OnClick(func(_ *application.Context) {
 			app.Menu.ShowAbout()
 		})
+		if options.CheckForUpdates != nil {
+			aboutMenu.Add("Check for Updates…").OnClick(func(_ *application.Context) {
+				go options.CheckForUpdates()
+			})
+		}
 		aboutMenu.AddSeparator()
 		addSettings(aboutMenu, follow, runtime.GOOS, openSettings)
 		appMenu.Prepend(aboutMenu)
@@ -391,11 +402,30 @@ func buildAppMenu(
 	if runtime.GOOS != darwin {
 		fileMenu := menu.AddSubmenu("File")
 		addSettings(fileMenu, follow, runtime.GOOS, openSettings)
+		if options.CheckForUpdates != nil {
+			fileMenu.Add("Check for Updates…").OnClick(func(_ *application.Context) {
+				go options.CheckForUpdates()
+			})
+		}
 		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, follow)
 	}
 
 	addViewMenu(menu, app, focusedWindow, options.Reload, follow)
+	if options.ReportProblem != nil {
+		addHelpMenu(menu, options.ReportProblem)
+	}
 	return menu
+}
+
+// addHelpMenu adds the Help submenu: the two ways into the Report a problem window.
+func addHelpMenu(menu *application.Menu, report func(category string)) {
+	helpMenu := menu.AddSubmenu("Help")
+	helpMenu.Add("Report a Problem…").OnClick(func(_ *application.Context) {
+		go report("bug")
+	})
+	helpMenu.Add("Report Slowness…").OnClick(func(_ *application.Context) {
+		go report("slow")
+	})
 }
 
 // addFileMenu adds the macOS File submenu: the tab commands, then Close Window.

@@ -525,9 +525,9 @@ describe('the TextArea stylesheet', () => {
   });
 
   it('gives the field the mock\'s three widths and the width of its place, never wider than that place', () => {
-    expect(rule('.root[data-ov-width=\'short\']').width).toBe('112px');
-    expect(rule('.root[data-ov-width=\'normal\']').width).toBe('280px');
-    expect(rule('.root[data-ov-width=\'wide\']').width).toBe('320px');
+    expect(rule('.root[data-ov-width=\'short\']').width).toBe('var(--ov-field-width-short)');
+    expect(rule('.root[data-ov-width=\'normal\']').width).toBe('var(--ov-field-width-normal)');
+    expect(rule('.root[data-ov-width=\'wide\']').width).toBe('var(--ov-field-width-wide)');
     expect(rule('.root[data-ov-width=\'fill\']').width).toBe('100%');
     expect(rule('.root')['max-width']).toBe('100%');
   });

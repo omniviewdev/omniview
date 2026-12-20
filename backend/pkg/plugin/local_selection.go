@@ -57,6 +57,9 @@ func (pm *pluginManager) PickNewLocalPlugin(dev bool) (*LocalPluginPreview, erro
 
 func (pm *pluginManager) previewLocalPlugin(path string, dev bool) (*LocalPluginPreview, error) {
 	selection, err := inspectLocalPlugin(path, dev)
+	if errors.Is(err, errInvalidPluginManifest) {
+		return nil, incompatibleManifestError(err)
+	}
 	if err != nil {
 		return nil, apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Could not read the selected plugin")
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,19 +79,21 @@ func TestRegistryFailureSpansAndLogsAreClassifiedAndRedacted(t *testing.T) {
 		t.Fatalf("missing spans: %+v", spans)
 	}
 	attrs := registryAttrs(httpSpan.Attributes)
-	if attrs["http.request.method"] != "GET" || attrs["url.path"] != "/v1/plugins/kubernetes" ||
+	if attrs["http.request.method"] != "GET" ||
 		attrs["http.response.status_code"] != "500" || attrs["outcome"] != "failure" {
 		t.Fatalf("unexpected registry.http attributes: %v", attrs)
 	}
-	if _, hasQuery := attrs["url.query"]; hasQuery {
-		t.Fatal("query must not be exported")
+	for _, key := range []string{"url.path", "url.query"} {
+		if _, has := attrs[key]; has {
+			t.Fatalf("%s must not be exported", key)
+		}
 	}
 	if httpSpan.Parent.SpanID() != methodSpan.SpanContext.SpanID() {
 		t.Fatal("registry.http must be a child of the method span")
 	}
 	methodAttrs := registryAttrs(methodSpan.Attributes)
-	if methodAttrs["plugin_id"] != "kubernetes" || methodAttrs["outcome"] != "failure" ||
-		methodAttrs["error_class"] == "" {
+	if methodAttrs["plugin_id"] != "kubernetes" || methodAttrs["omniview.outcome"] != "error" ||
+		methodAttrs["error.type"] == "" {
 		t.Fatalf("unexpected method span attributes: %v", methodAttrs)
 	}
 
@@ -126,6 +129,15 @@ func TestRegistryWithoutLoggerEmitsSpanEvents(t *testing.T) {
 		}
 		for _, event := range span.Events {
 			if event.Name == "registry request returned non-success status" {
+				attrs := registryAttrs(event.Attributes)
+				if attrs["level"] != "warn" || attrs["http.response.status_code"] != "500" {
+					t.Fatalf("span event attributes = %v", attrs)
+				}
+				for _, key := range []string{"path", "method"} {
+					if _, copied := attrs[key]; copied {
+						t.Fatalf("span event copied the log key %q: %v", key, attrs)
+					}
+				}
 				return
 			}
 		}
@@ -153,5 +165,30 @@ func TestRegistryArtifactPathIsNotExported(t *testing.T) {
 		if strings.Contains(fmt.Sprint(span.Attributes), "signed-path-secret") {
 			t.Fatal("artifact path leaked into span attributes")
 		}
+	}
+}
+
+func TestKVAttributesKeepsOnlyAllowListedScalars(t *testing.T) {
+	got := kvAttributes("warn", []any{
+		"errorClass", "NOT_FOUND",
+		"status", 404,
+		"durationMs", int64(12),
+		"page", 3,
+		"items", 7,
+		"pluginID", "private-plugin",
+		"path", "/home/someone",
+		"status", "404",
+		"odd",
+	})
+	want := []attribute.KeyValue{
+		attribute.String("level", "warn"),
+		attribute.String("error_class", "NOT_FOUND"),
+		attribute.Int("http.response.status_code", 404),
+		attribute.Int64("duration_ms", 12),
+		attribute.Int("page", 3),
+		attribute.Int("items", 7),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("kvAttributes = %v, want %v", got, want)
 	}
 }

@@ -12,17 +12,31 @@ export const FULL_ATTRIBUTE = 'data-ov-full';
 /** The marker of a part that holds a value the page keeps only while it is asked for (`SensitiveValue`): the tooltip says nothing from the text of an element that holds the part or is inside it. */
 export const SENSITIVE_ATTRIBUTE = 'data-ov-sensitive';
 
+/**
+ * The side the host should put the tip on, when it has room there. Set it on a trigger, or once on a group that holds the triggers
+ * (a rail, a column of tools): the group's triggers all inherit it. A column of controls wants its tips beside it, never below: the
+ * pointer travels the column, and a tip below stands in its path. A vertical toolbar gets that by itself; name a side for what that
+ * rule cannot see.
+ */
+export const TIP_SIDE_ATTRIBUTE = 'data-ov-tip-side';
+
+/** One of the four sides the host places a tip on. */
+export type TipSide = 'bottom' | 'top' | 'right' | 'left';
+
 export type TipOptions = {
   /** `0`: open at once instead of after 500 ms, for a control whose name is all it has (a rail tool). The one delay a trigger may ask for. */
   readonly delay?: 0;
   /** The chord that does what the trigger does, as the platform writes it (`⌘↵`): the second line of the tip, drawn as a key. A tip is a name; this is the one thing a second line may be. */
   readonly shortcut?: string;
+  /** Put the tip on this side when it has room there, before the default order (below, above, right, left). */
+  readonly side?: TipSide;
 };
 
 /** The data attributes of a tip: spread them on a trigger, or on a part, whose only pass-through is `data-*`. */
 export type TipAttributes = {
   readonly 'data-ov-tip'?: string;
   readonly 'data-ov-tip-delay'?: '0';
+  readonly 'data-ov-tip-side'?: TipSide;
   readonly 'data-ov-tip-shortcut'?: string;
 };
 
@@ -44,5 +58,6 @@ export function tip(text: string | undefined, options: TipOptions = {}): TipAttr
     [TIP_ATTRIBUTE]: chord === '' ? text : `${text}\n${chord}`,
     ...(options.delay === 0 ? { [TIP_DELAY_ATTRIBUTE]: '0' as const } : {}),
     ...(chord === '' ? {} : { [TIP_SHORTCUT_ATTRIBUTE]: chord }),
+    ...(options.side === undefined ? {} : { [TIP_SIDE_ATTRIBUTE]: options.side }),
   };
 }

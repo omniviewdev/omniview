@@ -128,6 +128,7 @@ func safeAttributes(set attribute.Set) map[string]string {
 		key := string(kv.Key)
 		switch key {
 		case "operation", "outcome", "controller", "provider", "phase", "state", "kind", "status", "reason", "cache", "queue", "direction", "type", "event", "work",
+			"kind_class", "verb_class", "reason_class",
 			"cpu.mode", "go.memory.type", pluginDimension, "domain", "rpc.system.name", "rpc.response.status_code", "audience", "stat":
 		default:
 			continue
@@ -200,6 +201,16 @@ func convert(data *metricdata.ResourceMetrics) ([]Metric, bool) {
 				out.Kind = "histogram"
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, histogram(p))
+				}
+			case metricdata.ExponentialHistogram[int64]:
+				out.Kind = "histogram"
+				for _, p := range d.DataPoints {
+					out.Points = append(out.Points, exponentialHistogram(p))
+				}
+			case metricdata.ExponentialHistogram[float64]:
+				out.Kind = "histogram"
+				for _, p := range d.DataPoints {
+					out.Points = append(out.Points, exponentialHistogram(p))
 				}
 			default:
 				continue

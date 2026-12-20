@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/rail"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 // The rail's order is the host's, one for every window (backend/pkg/plugin/rail): the manager is what knows which plugins there are, and tells the windows when the
@@ -17,7 +19,7 @@ func (pm *pluginManager) railStore() *rail.Store {
 		}
 		pm.rail = rail.NewStore(root, func(err error) {
 			if pm.logger != nil {
-				pm.logger.Warnw(pm.ctx, "the rail's order could not be kept as asked: carrying on", "error", err)
+				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "the rail's order could not be kept as asked: carrying on", err)
 			}
 		})
 	})

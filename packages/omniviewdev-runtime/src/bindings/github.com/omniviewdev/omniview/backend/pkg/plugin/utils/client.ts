@@ -10,7 +10,11 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
- * DetectLanguage detects the language of a file based on its filename and contents.
+ * DetectLanguage detects the editor mode of a file based on its filename and contents.
+ * 
+ * Detection order: exact file name, shebang, extension, XML declaration, then
+ * (for files nothing else matched) YAML and JSON parsing of the contents.
+ * Contents are only used when a filename is also given.
  */
 export function DetectLanguage(params: $models.GetLanguageInput): $CancellablePromise<string> {
     return $Call.ByID(3503478684, params);

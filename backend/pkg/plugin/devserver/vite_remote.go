@@ -7,8 +7,10 @@ import (
 	"io"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 // startRemote is called with vp.mu held. The outer supervisor owns the real
@@ -165,7 +167,7 @@ func (vp *viteProcess) remoteObservationFailed(err error) {
 	vp.observationErr = err
 	vp.setStatus(DevProcessStatusError)
 	vp.mu.Unlock()
-	vp.logger.Warnw(context.Background(), "retained frontend observation failed", "pluginID", vp.pluginID, "error", err)
+	telemetryutil.LogError(context.Background(), vp.logger, logging.LevelWarn, "retained frontend observation failed", err, "pluginID", vp.pluginID)
 	vp.appendLog(newLogEntry(logSourceVite, logLevelError, fmt.Sprintf("Retained frontend observation failed: %v", err)))
 	select {
 	case vp.observationError <- fmt.Errorf("retained frontend observation failed: %w", err):

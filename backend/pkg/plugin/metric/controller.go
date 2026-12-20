@@ -186,7 +186,7 @@ func (c *controller) ServiceShutdown() error {
 func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	ctx, end := startOp(context.Background(), "metric.OnPluginInit", attribute.String("plugin_id", pluginID))
 	defer end(nil)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginInit")
+	c.logger.Debug(ctx, "OnPluginInit", logging.Any("pluginID", pluginID))
 }
 
 // dispenseProvider retains the negotiated SDK provider directly. Optional
@@ -254,7 +254,7 @@ func (c *controller) OnPluginStart(
 func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	ctx, end := startOp(context.Background(), "metric.OnPluginStop", attribute.String("plugin_id", pluginID))
 	defer end(nil)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginStop")
+	c.logger.Debug(ctx, "OnPluginStop", logging.Any("pluginID", pluginID))
 	c.removePlugin(pluginID)
 	return nil
 }
@@ -262,7 +262,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 func (c *controller) OnPluginShutdown(pluginID string, _ config.PluginMeta) error {
 	ctx, end := startOp(context.Background(), "metric.OnPluginShutdown", attribute.String("plugin_id", pluginID))
 	defer end(nil)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginShutdown")
+	c.logger.Debug(ctx, "OnPluginShutdown", logging.Any("pluginID", pluginID))
 	c.removePlugin(pluginID)
 	return nil
 }
@@ -270,7 +270,7 @@ func (c *controller) OnPluginShutdown(pluginID string, _ config.PluginMeta) erro
 func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error {
 	ctx, end := startOp(context.Background(), "metric.OnPluginDestroy", attribute.String("plugin_id", pluginID))
 	defer end(nil)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginDestroy")
+	c.logger.Debug(ctx, "OnPluginDestroy", logging.Any("pluginID", pluginID))
 	return nil
 }
 
@@ -462,8 +462,8 @@ func (c *controller) Query(
 	defer finishOp(span, &retErr)
 	span.SetAttributes(
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
-		attribute.String("resource_key", req.ResourceKey),
+		telemetryutil.ConnectionID(connectionID),
+		telemetryutil.KindClass(req.ResourceKey),
 	)
 	if req.Reference != nil {
 		if c.uiReferenceAdmitter == nil {
@@ -543,10 +543,8 @@ func (c *controller) QueryAll(
 	ctx, span := tracer.Start(ctx, "metric.QueryAll")
 	defer finishOp(span, &retErr)
 	span.SetAttributes(
-		attribute.String("connection_id", connectionID),
-		attribute.String("resource_key", req.ResourceKey),
-		attribute.String("resource_id", req.ResourceID),
-		attribute.String("namespace", req.ResourceNamespace),
+		telemetryutil.ConnectionID(connectionID),
+		telemetryutil.KindClass(req.ResourceKey),
 	)
 
 	c.mux.RLock()
@@ -603,8 +601,8 @@ func (c *controller) Subscribe(
 	defer finishOp(span, &retErr)
 	subscriptionID := uuid.NewString()
 	wireID := uuid.NewString()
-	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID),
-		attribute.String("resource_key", req.ResourceKey), attribute.String("resource_id", req.ResourceID),
+	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID),
+		telemetryutil.KindClass(req.ResourceKey),
 		attribute.String("subscription_id", subscriptionID))
 	input := metric.StreamInput{
 		SubscriptionID: wireID, Command: metric.StreamCommandSubscribe,

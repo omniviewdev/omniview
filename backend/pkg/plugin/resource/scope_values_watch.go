@@ -300,7 +300,7 @@ func (w *scopeValuesWatches) settle(ctx context.Context, watch *scopeValuesWatch
 	c, key := w.ctrl, watch.key
 	if !outage.told {
 		outage.told = true
-		c.logger.Warnw(ctx, "scope values watch ended", "pluginID", key.pluginID, "connectionID", key.route.Connection, "dimension", key.dimension, "errorClass", telemetryutil.ErrorClass(err))
+		c.logger.Warnw(ctx, "scope values watch ended", "pluginID", key.pluginID, "connection_id", key.route.Connection, "dimension", key.dimension, "errorClass", telemetryutil.ErrorClass(err))
 		telemetry.RecordPluginStreamEvent(ctx, key.pluginID, "watch", "closed_error")
 		c.emitScopeValuesChanged(key)
 	}
@@ -484,7 +484,7 @@ func (c *controller) WatchScopeValues(ctx context.Context, pluginID string, rout
 		ctx,
 		"resource.WatchScopeValues",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.WatchScopeValues", scopeValuesTarget(pluginID, route, dimension))

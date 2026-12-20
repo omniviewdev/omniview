@@ -3,13 +3,16 @@ package plugin
 import (
 	"archive/tar"
 	"compress/gzip"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
@@ -136,4 +139,60 @@ func TestInstallPluginFromPath_UIOnly(t *testing.T) {
 	assert.Equal(t, "flux", meta.ID)
 	assert.FileExists(t, filepath.Join(pm.pluginsRoot.ResolvePath("flux"), "assets", "entry.js"))
 	assert.FileExists(t, path, "install must preserve the caller-owned archive")
+}
+
+// truncatedManifestTarball is a download cut off inside plugin.yaml: a valid
+// gzip stream whose tar entry ends before its declared size.
+func truncatedManifestTarball(t *testing.T) string {
+	t.Helper()
+	manifest := uiOnlyYaml + "description: " + strings.Repeat("x", 4096) + "\n"
+	path := filepath.Join(t.TempDir(), "plugin.tar.gz")
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	defer f.Close()
+
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	require.NoError(t, tw.WriteHeader(&tar.Header{
+		Name: pluginMetaFile, Mode: 0644, Size: int64(len(manifest)), Typeflag: tar.TypeReg,
+	}))
+	_, err = tw.Write([]byte(manifest[:len(manifest)/2]))
+	require.NoError(t, err)
+	require.NoError(t, gz.Close())
+	return path
+}
+
+func TestInstallPluginFromPath_ManifestErrorIsNotCorruption(t *testing.T) {
+	retiredKey := writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0644, body: uiOnlyYaml + "theme:\n  colors:\n    primary: \"#112233\"\n"},
+		{name: "assets/", mode: 0755, dir: true},
+		{name: "assets/entry.js", mode: 0644, body: "export default {}"},
+	})
+	for _, tc := range []struct {
+		name, archive, title, detail, suggestion string
+	}{
+		{
+			name: "manifest uses a retired key", archive: retiredKey, title: "Incompatible plugin manifest",
+			detail: `plugin manifest key "theme" has been renamed to "accent"`, suggestion: "built for this Omniview release",
+		},
+		{
+			name: "archive ends inside plugin.yaml", archive: truncatedManifestTarball(t), title: "Corrupt plugin package",
+			detail: "unexpected EOF", suggestion: "Re-download",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pm := newTestManager(t)
+			_, err := pm.InstallPluginFromPath(tc.archive)
+
+			var problem *apperror.AppError
+			require.ErrorAs(t, err, &problem)
+			assert.Equal(t, apperror.TypeValidation, problem.Type)
+			assert.Equal(t, http.StatusUnprocessableEntity, problem.Status)
+			assert.Equal(t, tc.title, problem.Title)
+			assert.Contains(t, problem.Detail, tc.detail)
+			require.Len(t, problem.Suggestions, 1)
+			assert.Contains(t, problem.Suggestions[0], tc.suggestion)
+			assert.NoDirExists(t, pm.pluginsRoot.ResolvePath("flux"))
+		})
+	}
 }

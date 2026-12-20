@@ -1,6 +1,8 @@
 import { admitOrThrow } from '../contract/admit';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry, classify, DevServerError, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from '../loader/failure';
+import { telemetryBlockOf } from '../loader/pageTelemetry';
+import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 
 // What the host knows about each installed plugin's interface: loading, ready with its contribution, or failed with why. Framework-free (React reads it
 // through `useSyncExternalStore`), and the loader is injected, so the rules here (bounded parallel loads, one load per plugin at a time, a retry that
@@ -113,14 +115,30 @@ async function developmentOrigin(id: string): Promise<string> {
 }
 
 /**
+ * The `telemetry.ui` block of the plugin's manifest, as the host loaded it (`PluginManager.GetPluginMeta`: a block that failed the host's validation was dropped there), read
+ * alongside the bundle. It never rejects: a plugin whose manifest could not be read gets telemetry that declares nothing, and its page loads as before.
+ */
+async function manifestTelemetry(id: string): Promise<PluginTelemetryManifest | undefined> {
+  try {
+    const { PluginManager } = await import('@omniviewdev/runtime/api');
+    return telemetryBlockOf(await PluginManager.GetPluginMeta(id));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The production loader. SystemJS and the shared list are imported on the first load, so a screen that loads no plugin does not carry them: this is the
  * one place a static import cannot serve, because the point is to keep the loader out of the entry chunk.
  */
 export const productionDeps: LoaderDeps = {
   importBundle: async (id, dev, signal) => {
+    const telemetry = manifestTelemetry(id);
     const loader = await import('../loader/importBundle');
     signal.throwIfAborted();
-    return dev ? loader.importDevBundle(id, await developmentOrigin(id), undefined, signal) : loader.importBundle(id, undefined, signal);
+    return dev
+      ? loader.importDevBundle(id, await developmentOrigin(id), undefined, signal, telemetry)
+      : loader.importBundle(id, undefined, signal, telemetry);
   },
   clearBundle: (id) => {
     void import('../loader/importBundle').then((loader) => {

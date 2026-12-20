@@ -142,7 +142,7 @@ func (s *ingestSource) listEnded(err error) bool {
 	// A list that failed is not a state of the type: what the history holds of it stays as the last whole list saw it, and the units that the list had begun end, not complete.
 	s.refused.Store(reason == graphhistory.ResetAccessLost)
 	s.resetUnits(reason)
-	s.conn.ingest.log.Warnw(s.ctx, "graph history could not list a type", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection, "type", s.typ.typ,
+	s.conn.ingest.log.Warnw(s.ctx, "graph history could not list a type", "pluginID", s.conn.key.pluginID, "connection_id", s.conn.key.connection, "type", s.typ.typ,
 		"errorClass", telemetryutil.ErrorClass(err))
 	if errors.Is(err, errIngestCatalogChanged) {
 		s.conn.wake()

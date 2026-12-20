@@ -26,6 +26,7 @@ describe('the stylelint config accepts a stylesheet that uses the closed scales 
         padding: var(--ov-spacing-4) var(--ov-spacing-12);
         margin: 0 auto;
         border-radius: var(--ov-radius-island);
+        width: var(--ov-field-width-normal);
       }
       .b { border-radius: 50%; fill: var(--_swatch); }
     }`;
@@ -59,6 +60,8 @@ describe('the stylelint config rejects', () => {
     ['!important', '.a { color: var(--ov-fg) !important; }', 'declaration-no-important'],
     ['an @import', '@import url(other.css);', 'at-rule-disallowed-list'],
     ['a backdrop filter', '.a { backdrop-filter: blur(4px); }', 'property-disallowed-list'],
+    ['a field width of the scale written as a literal', '.a { width: 280px; }', 'declaration-property-value-disallowed-list'],
+    ['the other two steps of the field scale', '.a { width: 112px; }', 'declaration-property-value-disallowed-list'],
   ];
   for (const [name, css, rule] of cases) {
     it(name, async () => {
@@ -67,7 +70,15 @@ describe('the stylelint config rejects', () => {
   }
 });
 
-describe('the stylelint config makes three exceptions', () => {
+describe('the stylelint config makes its exceptions, each in one file only', () => {
+  it('leaves a width of its own to a place that is not a field, and to an example stage', async () => {
+    expect(await lint('.a { width: 280px; }', 'src/components/Probe/Probe.examples.module.css')).toEqual([]);
+    expect(await lint('.a { width: 240px; }', 'src/components/Probe/Probe.module.css')).toEqual([]);
+    expect(await lint('.a { max-width: 280px; min-width: 280px; }', 'src/components/Probe/Probe.module.css')).toEqual([]);
+    // The host is held to the same scale: a view that names a field width names the token.
+    expect(await lint('.a { width: 280px; }', '../../ui-next/shell/settings/view/Fake.module.css')).toContain('declaration-property-value-disallowed-list');
+  });
+
   it('lets the font stylesheet name its families, and only the kit\'s two, only there', async () => {
     const face = '@font-face { font-family: \'Int UI Inter\'; src: url(\'../../fonts/Inter-Regular.latin.woff2\') format(\'woff2\'); font-style: normal; font-weight: 400; font-display: swap; unicode-range: U+0020-007E; }';
     expect(await lint(face, 'src/styles/fonts.css')).toEqual([]);

@@ -22,7 +22,7 @@ func (c *controller) startConnectionUpdatesAfterReady(pluginID string, route res
 	go func() {
 		defer cleanup()
 		if err := c.startConnectionUpdates(work, pluginID, route); err != nil && c.currentGeneration(work, pluginID, generation) == nil {
-			c.logger.Warnw(work, "Explicit connection source acquisition failed", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(err))
+			c.logger.Warnw(work, "Explicit connection source acquisition failed", "pluginID", pluginID, "connection_id", route.Connection, "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}()
 }

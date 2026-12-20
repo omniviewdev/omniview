@@ -1,11 +1,11 @@
+import * as kit from '@omniviewdev/kit';
 import { expect, it, vi } from 'vitest';
-import * as glyphs from '../core/keymap/glyphs';
 import { commands, makePalette } from '../core/palette/testing';
 import type { Candidate } from '../core/palette/types';
 import { trailingOf } from './Row';
 
-vi.mock('../core/keymap/glyphs', async (importOriginal) => {
-  const actual = await importOriginal<typeof glyphs>();
+vi.mock('@omniviewdev/kit', async (importOriginal) => {
+  const actual = await importOriginal<typeof kit>();
   return { ...actual, chordGlyphs: vi.fn(actual.chordGlyphs) };
 });
 
@@ -17,13 +17,13 @@ it('formats a suggested chord for the rows it draws and never for every candidat
   const { palette } = makePalette();
   palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => offered });
   palette.open();
-  vi.mocked(glyphs.chordGlyphs).mockClear();
+  vi.mocked(kit.chordGlyphs).mockClear();
 
   for (const query of ['o', 'op', 'ope', 'open', 'open t']) {
     palette.setQuery(query);
   }
 
-  expect(glyphs.chordGlyphs).not.toHaveBeenCalled();
+  expect(kit.chordGlyphs).not.toHaveBeenCalled();
   const { rows } = palette.getSnapshot();
   const suggested = rows.filter((row) => row.suggestion !== undefined);
   expect(suggested.length).toBeGreaterThan(0);
@@ -31,6 +31,6 @@ it('formats a suggested chord for the rows it draws and never for every candidat
     trailingOf(row, 'mac');
   }
 
-  expect(glyphs.chordGlyphs).toHaveBeenCalledTimes(suggested.length);
+  expect(kit.chordGlyphs).toHaveBeenCalledTimes(suggested.length);
   expect(suggested.length).toBeLessThan(1_000);
 });

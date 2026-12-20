@@ -85,7 +85,7 @@ func (h *Hub) GetActions(ctx context.Context, pluginID string, route resourcev2.
 func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, ActionObservation, error) {
 	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), "resource.GetActions",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 		attribute.String("resource_type", typ))
 	var err error
 	defer end(&err)

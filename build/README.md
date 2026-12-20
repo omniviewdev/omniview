@@ -177,7 +177,17 @@ build with `wails build`.
 - `icon.ico` - The icon used for the application. This is used when building using `wails build`. If you wish to
   use a different icon, simply replace this file with your own. If it is missing, a new `icon.ico` file
   will be created using the `appicon.png` file in the build directory.
-- `installer/*` - The files used to create the Windows installer. These are used when building using `wails build`.
-- `info.json` - Application details used for Windows builds. The data here will be used by the Windows installer,
-  as well as the application itself (right click the exe -> properties -> details)
+- `installer/project.nsi` - The NSIS script for the Windows setup. Build it with
+  `bash build/windows/installer/build-installer.sh <Omniview.exe> <version> <out-dir>`, which needs `makensis`
+  and Go. `installer/smoke.ps1` installs, updates and uninstalls the result on a Windows CI runner.
+- `info.json` - Application details used for Windows builds. The data here will be used by
+  the application itself (right click the exe -> properties -> details)
 - `wails.exe.manifest` - The main application manifest file.
+
+### Release downloads
+
+Windows releases include `Omniview_<version>_windows_amd64_setup.exe` next to the bare
+`Omniview_<version>_windows_amd64.exe`. The setup installs Omniview for the current user in
+`%LOCALAPPDATA%\Programs\Omniview` without administrator rights, adds a Start Menu shortcut and
+an entry in Settings > Apps. Omniview then updates itself in place. Uninstalling removes the
+program folder and keeps your settings and data.

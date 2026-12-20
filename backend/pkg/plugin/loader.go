@@ -25,8 +25,10 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -48,6 +50,45 @@ func pluginProcessLogOutput(stdout io.Writer, logs *pluginlog.Manager, id string
 		return out
 	}
 	return io.MultiWriter(out, logs.Stream(id))
+}
+
+// pluginLogFormatEnv asks a plugin whose SDK supports it to write its log as hclog JSON
+// lines (with trace_id and span_id when a span is active). A plugin of an older SDK
+// ignores it and writes text, which pluginlog still reads. The host sets it for every
+// plugin and drops any value from its own environment.
+const (
+	pluginLogFormatEnv  = "OMNIVIEW_PLUGIN_LOG_FORMAT"
+	pluginLogFormatJSON = "json"
+
+	// The SDK reads these two for its build info, its profile tags and the diagnostics reply.
+	pluginVersionEnv = "OMNIVIEW_PLUGIN_VERSION"
+	hostVersionEnv   = "OMNIVIEW_HOST_VERSION"
+)
+
+// pluginVersionEntries are the environment entries that tell a plugin its own version (from its
+// installed manifest) and the host's. An empty plugin version sets none.
+func pluginVersionEntries(pluginVersion string) []string {
+	if pluginVersion == "" {
+		return []string{hostVersionEnv + "=" + version.Version}
+	}
+	return []string{pluginVersionEnv + "=" + pluginVersion, hostVersionEnv + "=" + version.Version}
+}
+
+// pluginLaunchEnv is the base environment of a plugin process, with host-set entries added. It
+// drops the OTLP credentials and exporter configuration, any log format and any plugin or host
+// version of the host's own environment, so that none reaches a plugin, and then sets the log format.
+func pluginLaunchEnv(base, hostSet []string) []string {
+	filtered := make([]string, 0, len(base)+len(hostSet)+1)
+	for _, entry := range base {
+		key, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(key, "OMNIVIEW_TELEMETRY_") || strings.HasPrefix(key, "OTEL_EXPORTER_OTLP_") ||
+			key == pluginLogFormatEnv || key == pluginVersionEnv || key == hostVersionEnv {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	filtered = append(filtered, hostSet...)
+	return append(filtered, pluginLogFormatEnv+"="+pluginLogFormatJSON)
 }
 
 // pluginStartTimeout bounds how long a plugin process may take to start, so
@@ -204,7 +245,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, apperror.PluginNotFound(id)
 	}
 
-	metadata, err := pm.installedMetadata(id)
+	metadata, err := pm.installedMetadataForLoad(id)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return plugintypes.PluginInfo{}, apperror.New(apperror.TypePluginLoadFailed, http.StatusNotFound,
@@ -394,6 +435,8 @@ func (pm *pluginManager) startBackend(
 			pm.storeFailedRecord(id, record, resultErr)
 		}
 	}()
+	// The plugin takes the host's telemetry level before any connection starts (plan 03 §2.4).
+	pm.attachTelemetryConfig(id, backend)
 	if err := pm.bindConnectionSharing(metadata, backend); err != nil {
 		pm.storeFailedRecord(id, record, err)
 		return nil, err
@@ -608,18 +651,9 @@ func (pm *pluginManager) createBackend(
 	if err != nil {
 		return nil, err
 	}
-	cmd.Env = pm.pluginProfilingEnvironment(childEnv)
+	cmd.Env = perfemulate.WithPluginEnvironment(pm.pluginProfilingEnvironment(childEnv))
 
-	// Do not inherit OTLP credentials or exporter configuration into plugins.
-	filtered := cmd.Env[:0]
-	for _, entry := range cmd.Env {
-		key, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(key, "OMNIVIEW_TELEMETRY_") || strings.HasPrefix(key, "OTEL_EXPORTER_OTLP_") {
-			continue
-		}
-		filtered = append(filtered, entry)
-	}
-	cmd.Env = filtered
+	cmd.Env = pluginLaunchEnv(cmd.Env, append(pm.pluginCrashEnv(id), pluginVersionEntries(metadata.Version)...))
 	if pm.telemetryConfigFn != nil {
 		cfg, configErr := pm.telemetryConfigFn(id)
 		if configErr != nil {
@@ -667,6 +701,7 @@ func (pm *pluginManager) createBackend(
 		AutoMTLS:         true,
 		GRPCDialOptions:  dialOptions,
 		Cmd:              cmd,
+		Stderr:           pm.newStderrRing(id),
 		SkipHostEnv:      true,
 		StartTimeout:     pm.loaderStartTimeout(),
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
@@ -674,6 +709,9 @@ func (pm *pluginManager) createBackend(
 			Name:   id,
 			Output: logOutput,
 			Level:  hclog.Debug,
+			// The host's own log of the plugin process is JSON as well, so that a plugin's
+			// level and fields reach pluginlog as structure.
+			JSONFormat: true,
 		}),
 	})
 
@@ -699,7 +737,7 @@ func (pm *pluginManager) createBackend(
 		case overran:
 			err = startTimeoutError{err: err}
 		case isHandshake:
-			pm.logger.Warnw(pm.lifecycleCtx(id), "go-plugin refused the handshake of the plugin's process", "pluginID", id, "error", refusedByGoPlugin.cause)
+			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "go-plugin refused the handshake of the plugin's process", refusedByGoPlugin.cause, "pluginID", id)
 		}
 		return nil, err
 	}
@@ -1004,6 +1042,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
 	pm.retireCredential(pluginID)
+	pm.detachTelemetryConfig(pluginID)
 
 	// The data-only load path never initializes runtime managers or controllers.
 	if themepack.IsDataOnly(record.Metadata) {
@@ -1044,6 +1083,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
 	pm.retireCredential(pluginID)
+	pm.detachTelemetryConfig(pluginID)
 
 	ctx := context.Background()
 	shutdownStarted := time.Now()
@@ -1127,6 +1167,7 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 				"errorClass", telemetryutil.ErrorClass(stopErr))
 		}
 		backend.Kill()
+		pm.discardPluginCrashSessions(pluginID)
 	}
 	if pm.pidTracker != nil {
 		pm.pidTracker.Remove(pluginID)
@@ -1145,7 +1186,9 @@ func (pm *pluginManager) controllerFor(c sdktypes.Capability) plugintypes.Lifecy
 }
 
 // pluginTelemetryEnv returns the OMNIVIEW_TELEMETRY_* environment entries for a
-// plugin process. OMNIVIEW_PLUGIN_LOG_LEVEL is added only when a level is set.
+// plugin process. The host environment cannot set them: createBackend drops every
+// OMNIVIEW_TELEMETRY_* entry first. OMNIVIEW_TELEMETRY_LEVEL and OMNIVIEW_PLUGIN_LOG_LEVEL are
+// added only when set.
 func pluginTelemetryEnv(cfg TelemetryEnvConfig) []string {
 	env := []string{
 		"OMNIVIEW_TELEMETRY_ENABLED=" + strconv.FormatBool(cfg.Enabled),
@@ -1155,6 +1198,12 @@ func pluginTelemetryEnv(cfg TelemetryEnvConfig) []string {
 		"OMNIVIEW_TELEMETRY_CLIENT_ID=" + cfg.ClientID,
 		"OMNIVIEW_TELEMETRY_PROFILING=" + strconv.FormatBool(cfg.Profiling),
 		"OMNIVIEW_TELEMETRY_PYROSCOPE_ENDPOINT=" + cfg.PyroscopeEndpoint,
+		// Protocol 2: the host's receiver takes gzip traces and profile pushes. Plugins send
+		// neither to an older host, which never sets this.
+		"OMNIVIEW_TELEMETRY_PROTOCOL=2",
+	}
+	if cfg.Level != "" {
+		env = append(env, "OMNIVIEW_TELEMETRY_LEVEL="+cfg.Level)
 	}
 	if cfg.LogLevel != "" {
 		env = append(env, "OMNIVIEW_PLUGIN_LOG_LEVEL="+cfg.LogLevel)

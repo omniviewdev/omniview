@@ -105,7 +105,13 @@ func (o *Opener) ownAddresses() []string {
 
 // OpenExternalURL checks the address and opens it in the system's browser. It returns an error only when the platform's opener could not be started.
 func (o *Opener) OpenExternalURL(raw string) (Result, error) {
-	sanitized, reason := o.check(raw)
+	return o.OpenExternalURLMax(raw, MaxURL)
+}
+
+// OpenExternalURLMax is OpenExternalURL with a longer limit, for the host's own callers that build an address with text in it (the issue address of the
+// report window). Every other check is the same. The page's calls keep MaxURL.
+func (o *Opener) OpenExternalURLMax(raw string, maxBytes int) (Result, error) {
+	sanitized, reason := o.check(raw, maxBytes)
 	if reason != "" {
 		return refused(reason), nil
 	}
@@ -116,8 +122,8 @@ func (o *Opener) OpenExternalURL(raw string) (Result, error) {
 }
 
 // check says why an address is refused, or gives the address to open.
-func (o *Opener) check(raw string) (string, Reason) {
-	if len(raw) > MaxURL {
+func (o *Opener) check(raw string, maxBytes int) (string, Reason) {
+	if len(raw) > maxBytes {
 		return "", ReasonTooLong
 	}
 	lower := strings.ToLower(raw)
@@ -153,7 +159,7 @@ func (o *Opener) check(raw string) (string, Reason) {
 	if err != nil {
 		return "", ReasonMalformed
 	}
-	if len(sanitized) > MaxURL { // the platform validator escapes what it hands back: the cap is on what is opened
+	if len(sanitized) > maxBytes { // the platform validator escapes what it hands back: the cap is on what is opened
 		return "", ReasonTooLong
 	}
 	return sanitized, ""

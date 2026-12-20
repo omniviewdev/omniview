@@ -708,7 +708,7 @@ func (c *controller) CreateSession(
 	defer end(&err)
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", plugin),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	if isResourceProcessID(opts.ID) {
 		return nil, invalidShellRequest()
@@ -908,7 +908,7 @@ func (c *controller) GetSession(
 	if !ok {
 		return nil, apperror.SessionNotFound(sessionID)
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.GetSession(sessionID)
 	}
@@ -931,7 +931,7 @@ func (c *controller) AttachSession(sessionID string) (_ *exec.Session, _ []byte,
 		return nil, nil, apperror.SessionNotFound(sessionID)
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+		telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.AttachSession(sessionID)
 	}
@@ -960,7 +960,7 @@ func (c *controller) DetachSession(sessionID string) (_ *exec.Session, err error
 	if !ok {
 		return nil, apperror.SessionNotFound(sessionID)
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.DetachSession(sessionID)
 	}
@@ -1002,7 +1002,7 @@ func (c *controller) WriteSession(
 	if !ok {
 		return apperror.SessionNotFound(sessionID)
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.Write(sessionID, 0, data)
 	}
@@ -1032,7 +1032,7 @@ func (c *controller) CloseSession(
 		}
 		return apperror.SessionNotFound(sessionID)
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.closeTerminal(ctx, sessionID)
 	}
@@ -1070,7 +1070,7 @@ func (c *controller) ResizeSession(
 	if !ok {
 		return apperror.SessionNotFound(sessionID)
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.Resize(sessionID, 0, int(rows), int(cols))
 	}

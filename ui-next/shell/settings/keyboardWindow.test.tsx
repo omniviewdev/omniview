@@ -14,6 +14,9 @@ import SettingsWindow from './window';
 
 const ENV = { platform: 'other', nativeWindow: true } as const;
 
+/** The chords a group's rows draw: the glyphs of each keycap run, pluses and all. */
+const shownChords = (name: string): string[] => [...screen.getByRole('group', { name }).querySelectorAll('kbd [aria-hidden="true"]')].map((node) => node.textContent ?? '');
+
 afterEach(() => {
   provideKeymapBindings(window, undefined);
   cleanup();
@@ -70,7 +73,7 @@ describe('the Keyboard page in the window', () => {
     expect(host.document().bindings).toEqual([{ kind: 'command', command: 'host.panel.toggle', chord: 'Mod+Shift+Y' }]);
     expect(workspace.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+Shift+Y');
     expect(heard).toHaveBeenCalled();
-    expect(row.getAllByText('Ctrl+Shift+Y').length).toBeGreaterThan(0);
+    expect(shownChords('Toggle panel')).toContain('Ctrl+Shift+Y');
     stop();
   });
 
@@ -78,11 +81,11 @@ describe('the Keyboard page in the window', () => {
     const host = memoryHost();
     provideKeymapBindings(window, createKeymapBindings(createHostDocument(host.client, KEYMAP_DOCUMENT), ENV));
     await mountWindow();
-    const row = within(await screen.findByRole('group', { name: 'Toggle panel' }));
-    expect(row.getAllByText('Ctrl+J').length).toBeGreaterThan(0);
+    await screen.findByRole('group', { name: 'Toggle panel' });
+    expect(shownChords('Toggle panel')).toContain('Ctrl+J');
     host.write((latest) => ({ ...latest, bindings: [{ kind: 'command', command: 'host.panel.toggle', chord: 'Mod+Shift+Y' }] }));
     await settle();
-    expect(row.getAllByText('Ctrl+Shift+Y').length).toBeGreaterThan(0);
+    expect(shownChords('Toggle panel')).toContain('Ctrl+Shift+Y');
   });
 });
 

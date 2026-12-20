@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/omniviewdev/omniview/internal/perf"
 )
 
 // Recorder is never created in this build: Start returns nil, and every method
@@ -29,14 +31,14 @@ func Start(tracePath, readyPath string) (*Recorder, error) {
 	return nil, nil //nolint:nilnil // The nil Recorder is the disabled one: every method of it does nothing.
 }
 
-// Mark does nothing.
-func (*Recorder) Mark(string) {}
+// Mark keeps the checkpoint in the always-on startup marks and writes nothing else.
+func (*Recorder) Mark(stage string) { perf.Mark(stage) }
 
-// MarkDetail does nothing.
-func (*Recorder) MarkDetail(string, any) {}
+// MarkDetail keeps the checkpoint in the always-on startup marks; the detail is dropped.
+func (*Recorder) MarkDetail(stage string, _ any) { perf.Mark(stage) }
 
-// MarkDetailAt does nothing.
-func (*Recorder) MarkDetailAt(string, time.Time, any) {}
+// MarkDetailAt keeps the checkpoint in the always-on startup marks; the detail is dropped.
+func (*Recorder) MarkDetailAt(stage string, at time.Time, _ any) { perf.MarkAt(stage, at) }
 
 // BootScript is empty: nothing is injected into the page.
 func (*Recorder) BootScript(bool) string { return "" }

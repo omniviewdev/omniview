@@ -23,6 +23,11 @@ import (
 const pluginMetaFile = "plugin.yaml"
 const maxPluginMetadataSize = 1 << 20
 
+// errInvalidPluginManifest marks a plugin.yaml that was read in full but that
+// this host's SDK refuses to decode, such as a manifest written for an older
+// SDK. The package is intact, so downloading it again cannot help.
+var errInvalidPluginManifest = errors.New("invalid plugin.yaml")
+
 func checkTarball(filePath string) error {
 	return checkTarballForPlatform(filePath, plugintypes.BinaryName(), runtime.GOOS != "windows")
 }
@@ -94,15 +99,26 @@ func decodeArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, er
 	if size > maxPluginMetadataSize {
 		return nil, errors.New("plugin.yaml is too large")
 	}
-	bounded := &io.LimitedReader{R: reader, N: maxPluginMetadataSize + 1}
-	var metadata config.PluginMeta
-	if err := metadata.Load(bounded); err != nil {
-		return nil, fmt.Errorf("invalid plugin.yaml: %w", err)
+	// Read before decoding: the YAML decoder flattens read errors into syntax
+	// errors, and a damaged archive must not pass for an invalid manifest.
+	manifest, err := io.ReadAll(io.LimitReader(reader, maxPluginMetadataSize+1))
+	if err != nil {
+		return nil, err
 	}
-	if bounded.N == 0 {
+	return decodePluginManifest(manifest)
+}
+
+func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
+	if len(manifest) > maxPluginMetadataSize {
 		return nil, errors.New("plugin.yaml is too large")
 	}
-	return &metadata, nil
+	// An invalid telemetry block is dropped here and counted when the plugin
+	// loads (installedMetadataForLoad), not once per read of the manifest.
+	decoded, err := themepack.DecodeManifest(manifest)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidPluginManifest, err)
+	}
+	return &decoded.Meta, nil
 }
 
 // sanitize archive file pathing from G305.

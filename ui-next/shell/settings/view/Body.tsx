@@ -1,6 +1,7 @@
 import { Button, Text } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormStore } from '../../core/fields';
+import { SettingsJumpContext, type SettingsJump } from '../context';
 import type { PageMemory } from '../host';
 import type { SettingsModel } from '../model/adapter';
 import type { SessionState, SettingsSession } from '../model/session';
@@ -145,9 +146,11 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
 
     dropRefused(entered.form, entered.fields);
     setSelected(id);
+    // A page entered from the sidebar is not a search result: the last result's jump does not come back with its page. A result sets its jump after this.
+    setJump(undefined);
   };
 
-  const [jump, setJump] = useState<{ readonly page: string; readonly field: string | undefined }>();
+  const [jump, setJump] = useState<SettingsJump>();
   useLayoutEffect(() => {
     if (!jump || !layout.current) {
       return;
@@ -194,7 +197,11 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
         />
         {/* Each page starts at its top, without moving the sidebar. */}
         <div key={pageId} className={styles.content} data-settings-part="content">
-          {page ? <Page page={page} headingLevel={headingLevel} /> : (
+          {page ? (
+            <SettingsJumpContext value={jump?.page === pageId ? jump : undefined}>
+              <Page page={page} headingLevel={headingLevel} />
+            </SettingsJumpContext>
+          ) : (
             <div className={styles.state} role="status" data-settings-part="state" data-settings-state={pageState}>
               {pageState === 'loading' ? <Text tone="muted">{warning ?? 'Loading settings…'}</Text> : (
                 <Text>{pageState === 'empty' ? (pluginTarget ? 'This plugin has no settings to show.' : 'The host has no settings to show.') : `${warning ?? 'Couldn’t load plugin settings.'} Retry from the sidebar.`}</Text>

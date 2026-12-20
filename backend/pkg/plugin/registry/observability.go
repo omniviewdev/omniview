@@ -2,7 +2,6 @@ package registry
 
 import (
 	"context"
-	"fmt"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -69,7 +68,12 @@ func (c *Client) warn(ctx context.Context, msg string, kv ...any) {
 	trace.SpanFromContext(ctx).AddEvent(msg, trace.WithAttributes(kvAttributes("warn", kv)...))
 }
 
-// kvAttributes converts alternating key/value pairs; only scalar values are kept.
+// kvAttributes keeps the level and the allow-listed scalar values of alternating
+// key/value pairs; every other pair is dropped. The log keys a span event may carry
+// when there is no logger, and the attribute each one becomes, are fixed in
+// spanEventAttribute, never taken from the caller: a log line's other values (a
+// path, a plugin id, a version) stay out of span events, which leave the machine
+// with the trace.
 func kvAttributes(level string, kv []any) []attribute.KeyValue {
 	attrs := make([]attribute.KeyValue, 0, len(kv)/2+1)
 	attrs = append(attrs, attribute.String("level", level))
@@ -78,18 +82,43 @@ func kvAttributes(level string, kv []any) []attribute.KeyValue {
 		if !ok {
 			continue
 		}
-		switch v := kv[i+1].(type) {
-		case string:
-			attrs = append(attrs, attribute.String(key, v))
-		case int:
-			attrs = append(attrs, attribute.Int(key, v))
-		case int64:
-			attrs = append(attrs, attribute.Int64(key, v))
-		case bool:
-			attrs = append(attrs, attribute.Bool(key, v))
-		default:
-			attrs = append(attrs, attribute.String(key, fmt.Sprintf("%T", v)))
+		if attr, allowed := spanEventAttribute(key, kv[i+1]); allowed {
+			attrs = append(attrs, attr)
 		}
 	}
 	return attrs
+}
+
+// spanEventAttribute returns the span event attribute for an allow-listed log key:
+// errorClass as a string, the counts and durations as integers. Any other key, or
+// a value of another type, is dropped.
+func spanEventAttribute(key string, value any) (attribute.KeyValue, bool) {
+	var dropped attribute.KeyValue
+	if key == "errorClass" {
+		if v, ok := value.(string); ok {
+			return attribute.String("error_class", v), true
+		}
+	}
+	var n int64
+	switch v := value.(type) {
+	case int:
+		n = int64(v)
+	case int64:
+		n = v
+	default:
+		return dropped, false
+	}
+	switch key {
+	case "errorClass":
+		return attribute.Int64("error_class", n), true
+	case "status":
+		return attribute.Int64("http.response.status_code", n), true
+	case "durationMs":
+		return attribute.Int64("duration_ms", n), true
+	case "page":
+		return attribute.Int64("page", n), true
+	case "items":
+		return attribute.Int64("items", n), true
+	}
+	return dropped, false
 }

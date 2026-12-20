@@ -261,7 +261,7 @@ func TestIngestCutsTheFactsOfAnEdgeAtTheBoundsOfItsAttributesAndSaysSo(t *testin
 	require.Len(t, attributes, 1)
 	assert.JSONEq(t, `{"f00":0,"f01":1,"f02":2,"f03":3,"f04":4,"f05":5,"f06":6,"f07":7}`, attributes[0], "the first eight facts by the order of their names are kept")
 	assert.Equal(t, []string{
-		fmt.Sprintf("graph history left out edge facts outside the recording policy pluginID=p1 connectionID=conn-1 type=pods count=%d limit=%d bytes=%d",
+		fmt.Sprintf("graph history left out edge facts outside the recording policy pluginID=p1 connection_id=conn-1 type=pods count=%d limit=%d bytes=%d",
 			declared-graphhistory.MaxEdgeAttributeFacts+1, graphhistory.MaxEdgeAttributeFacts, graphhistory.MaxEdgeAttributesBytes),
 	}, loggedLines(sink), "the cut is said once for the pass, with how many facts it left out: the two past the eighth, and the text after them")
 }

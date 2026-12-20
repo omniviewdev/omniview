@@ -30,7 +30,7 @@ func SourceState() string {
 	return "unknown"
 }
 func (s *Service) configIdentity(id string) string {
-	return fmt.Sprintf("%s:interval_ns=%d:remote_interval_ns=%d:history=%d:metrics=128:series=16:sample_bytes=262144", id, s.opts.Interval.Nanoseconds(), s.opts.RemoteInterval.Nanoseconds(), s.opts.HistoryLimit)
+	return fmt.Sprintf("%s:interval_ns=%d:remote_interval_ns=%d:history=%d:metrics=128:series=%d:sample_bytes=262144", id, s.opts.Interval.Nanoseconds(), s.opts.RemoteInterval.Nanoseconds(), s.opts.HistoryLimit, maxSeriesPerMetric)
 }
 
 func newSessionID() (string, error) {

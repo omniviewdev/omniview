@@ -113,13 +113,15 @@ import { NoTabs } from './NoTabs';
 import { contributorName, createHostNotices, type HostNotices } from './notices';
 import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
-import { createHostPalette, type HostPalette } from './palette';
+import { createHostPalette, type HostPalette, type ReportCategory } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
 import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
+import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
+import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
 import { createResourceShells } from './resourceShells';
 import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { detailAbout, listAbout } from './pageAbout';
@@ -194,6 +196,8 @@ export type PluginHostProps = {
   readonly onCloseWindow?: (() => void) | undefined;
   /** Shows the host's own Settings window, where the app has native windows: the gear, the palette's Settings and the chord ask it, and a custom page asks it for its own plugin's page (`CustomPageContextV1.settings`), by a target (`/settings?section=plugins&plugin=<id>`). Absent in a browser tab, where Settings is a sheet in the window. */
   readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined;
+  /** Shows the host's own Report a problem window, where the app has native windows: the palette's Report a problem and Report slowness ask it. Absent in a browser tab, which has no such window. */
+  readonly openReportWindow?: ((category: ReportCategory) => Promise<unknown>) | undefined;
   /**
    * The window's bottom panel: its model. Default: the host makes one, from the panel the session saved, and it lives as long as the window does. One that is passed is the caller's as it stands:
    * the session saves it and does not restore into it.
@@ -244,6 +248,10 @@ export type PluginHostProps = {
    * recorded. Absent: the window has no history, and no page is given a handle, as a host that predates it (a test of another part).
    */
   readonly history?: HistorySource | undefined;
+  /** The host's word that the window's webview is unresponsive or keeps crashing (`webviewNotice.ts`): shown as notices, with Reload window for a page that stopped answering. Absent: the window hears none (a test of another part). */
+  readonly webviewNotices?: WebviewNoticeSource | undefined;
+  /** The host's word that Omniview quit unexpectedly last time (`crashNotice.ts`): shown as a notice per the consent level, with Review, Send and Don't send, or the safe start after a crash loop. Absent: the window shows none (a test of another part). */
+  readonly crashNotices?: CrashNoticeHost | undefined;
   /**
    * The host's order of the rail and what the person can do with it (`railLayout.ts`): which plugins they took off the rail, and the two things they say, an entry dropped before another and an entry taken off the rail or put back. The window waits for the host's
    * answer before it draws the rail (`status`), so no entry is drawn and then moved. Absent: no order but the plugins' own, and a rail that cannot be arranged (a test of another part).
@@ -654,7 +662,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined): Host {
   const frames = new Published<PageFrame>();
   const nodes = new Published<readonly SidebarNodeV1[] | null>();
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
@@ -802,7 +810,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
+    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
+      void openReportWindow(category); 
+    } }), themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
     settings,
     slots,
@@ -1023,20 +1033,41 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
 
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
 function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, plugins, connections }: EmptyInputs): ReactNode {
+  // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
   if (entries.length === 0) {
     if (inventory === 'failed') {
-      return <PlaceholderPage title="Plugins" state={{ kind: 'failed', message: 'The list of installed plugins could not be read.', retry: onRetryInventory }} />;
+      return (
+        <>
+          <PlaceholderPage title="Plugins" state={{ kind: 'failed', message: 'The list of installed plugins could not be read.', retry: onRetryInventory }} />
+          <Settled />
+        </>
+      );
     }
 
-    return <PlaceholderPage title="Plugins" state={inventory === 'loading' ? { kind: 'loading' } : { kind: 'ready' }} empty={inventory === 'ready'} />;
+    return (
+      <>
+        <PlaceholderPage title="Plugins" state={inventory === 'loading' ? { kind: 'loading' } : { kind: 'ready' }} empty={inventory === 'ready'} />
+        {inventory === 'ready' && <Settled />}
+      </>
+    );
   }
 
   const loading = entries.find((entry) => entry.phase === 'loading');
   if (coming) {
-    return <PlaceholderPage title={loading?.name ?? 'Plugins'} state={{ kind: 'loading' }} />;
+    // A fragment as every other state is, so that the page in it keeps its place in the tree between them.
+    return (
+      <>
+        <PlaceholderPage title={loading?.name ?? 'Plugins'} state={{ kind: 'loading' }} />
+      </>
+    );
   }
 
-  return <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} />;
+  return (
+    <>
+      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} />
+      <Settled />
+    </>
+  );
 }
 
 type ListProps = {
@@ -1955,7 +1986,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const title = found === undefined ? entry.name : found.kind === 'detail' ? found.definition.kind : found.kind === 'custom' ? found.title : found.definition.title;
   return (
     <LinkProvider handler={handler}>
-      <PlacementBoundary placement={`${entry.id} page ${page}`} resetKey={page}
+      <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={page}
         fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
         {found?.kind === 'detail' ? (
           <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
@@ -2105,7 +2136,7 @@ function SidebarFacts({ generation, visit, clear, ...source }: FactsProps & {
 }) {
   const lost = <NoFacts clear={clear} />;
   return (
-    <PlacementBoundary key={`${source.plugin}:${generation ?? ''}`} placement={`${source.plugin} sidebar facts`} resetKey={visit} fallback={() => lost}>
+    <PlacementBoundary key={`${source.plugin}:${generation ?? ''}`} placement={`${source.plugin} sidebar facts`} plugin={source.plugin} resetKey={visit} fallback={() => lost}>
       <Suspense fallback={lost}>
         <OutletContextSource {...source} />
       </Suspense>
@@ -2134,7 +2165,7 @@ function panelBodyOf(entries: readonly PluginEntry[], session: PanelSession, vis
 
   const { Body } = found.tool;
   return (
-    <PlacementBoundary placement={`${found.plugin} panel ${found.local}`} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
+    <PlacementBoundary placement={`${found.plugin} panel ${found.local}`} plugin={found.plugin} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
       <Body session={sessionV1(session)} visible={visible} />
     </PlacementBoundary>
   );
@@ -2163,7 +2194,7 @@ function logSaveOf(): SaveRoute {
  */
 function logsBodyOf(streams: LogStreams, session: PanelSession, visible: boolean, save: SaveRoute): ReactElement {
   return (
-    <PlacementBoundary placement={`${session.plugin} logs session`} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
+    <PlacementBoundary placement={`${session.plugin} logs session`} plugin={session.plugin} fallback={(retry) => <ErrorBody title="Couldn't show this session" onRetry={retry} />}>
       <LogsBody streams={streams} session={session} visible={visible} save={save} />
     </PlacementBoundary>
   );
@@ -2266,14 +2297,14 @@ function WindowProviders({ actions, commands, navigation, children }: {
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, history, rail: arrangement, devtools }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, history, webviewNotices, crashNotices, rail: arrangement, devtools }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
   // The window's keymap is its person's bindings from the moment the window starts until it is gone: the Keyboard page and the hooks only read them.
   const keymapBindings = useInstalledKeymap();
-  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview, keymapBindings));
+  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview, keymapBindings, openReportWindow));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
@@ -2385,6 +2416,14 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   // A profile that records every connection is told once, when the window sees it: "Recording connections", with Settings (`recordingNotice.ts`). A window that has no history, or a build that does not offer one, says nothing.
   useEffect(() => (history?.offered() === true ? watchRecordingNotice(history.recorded, host.notices.store, host.settings.open) : undefined), [history, host]);
+
+  // The host's webview notices (a page that stopped answering, a window that keeps crashing) go to the window's notices; the reload is this window's own.
+  useEffect(() => (webviewNotices === undefined ? undefined : watchWebviewNotices(webviewNotices, host.notices.store, () => {
+    window.location.reload();
+  })), [webviewNotices, host]);
+
+  // What an earlier launch left behind: the host's crash notice, once and for the window it is for.
+  useEffect(() => (crashNotices === undefined ? undefined : watchCrashNotices(crashNotices, host.notices.store)), [crashNotices, host]);
 
   const location = useSyncExternalStore(tabs.subscribe, () => {
     const state = tabs.getSnapshot();
@@ -2853,7 +2892,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         ? <RecordingStatus plugin={onScreen.id} connection={scopeIn} />
         : null}
       {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
-        <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
+        <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} plugin={shown.id} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
           <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
         </PlacementBoundary>
       ) : null}

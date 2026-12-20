@@ -40,6 +40,12 @@ import type * as window$0 from "../../../../omniviewdev/omniview/backend/window/
 import type * as mcprelay$0 from "../../../../omniviewdev/omniview/internal/mcprelay/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as telemetry$0 from "../../../../omniviewdev/omniview/internal/telemetry/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as crashsend$0 from "../../../../omniviewdev/omniview/internal/telemetry/crashsend/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as config$0 from "../../../../omniviewdev/plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -52,6 +58,7 @@ declare module "@wailsio/runtime" {
             "connection/status": resource$0.ConnectionStatusPayload;
             "core/networker/portforward/closed": networker$0.PortForwardSession | null;
             "core/networker/portforward/created": networker$0.PortForwardSession | null;
+            "crash/notice": crashsend$0.Notice;
             "credential/binding_changed": plugin$0.CredentialBindingChangedPayload;
             "credential/changed": plugin$0.CredentialChangedPayload;
             "credential/lease_changed": plugin$0.CredentialLeaseChangedPayload;
@@ -94,6 +101,7 @@ declare module "@wailsio/runtime" {
             "plugin/update_complete": plugin$0.UpdatePayload;
             "plugin/update_error": plugin$0.UpdateErrorPayload;
             "plugin/update_started": plugin$0.UpdatePayload;
+            "report/launch": window$0.ReportLaunch;
             "resource-visuals": derived$0.VisualsEvent;
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/estate-inventory/changed": void;
@@ -102,8 +110,11 @@ declare module "@wailsio/runtime" {
             "settings/changed": settings$0.Change;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;
+            "telemetry/level": telemetry$0.LevelState;
+            "telemetry/ping": telemetry$0.Ping;
             "themes/changed": string;
             "viewdata/batch": viewdata$0.Batch;
+            "webview/notice": telemetry$0.WebviewNotice;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
             "windows/drag/begin": window$0.DragBeginEvent;

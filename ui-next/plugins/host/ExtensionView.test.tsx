@@ -4,6 +4,7 @@ import { QueryClient, QueryClientContext, QueryClientProvider } from '@tanstack/
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PlacementReportContext } from '../../page';
 import { PanelProvider, useMaybePanel } from '../../shell/panel/context';
 import { useMaybeRenaming } from '../../shell/panel/renaming';
 import { staticPanel } from '../../shell/panel/testing';
@@ -527,11 +528,14 @@ describe('selected owner sidebar Body', () => {
     native.read.mockReturnValueOnce(cancellable(Promise.resolve(code.replace('const [count, setCount]', 'throw new Error(\'private diagnostics\'); const [count, setCount]'))));
     const h = await host();
     const caught = vi.fn();
-    render(h.frame(), { onCaughtError: caught });
+    const counted = vi.fn();
+    render(<PlacementReportContext.Provider value={counted}>{h.frame()}</PlacementReportContext.Provider>, { onCaughtError: caught });
     const sentence = 'peer › Panel failed in workspace › Tools: private diagnostics';
     expect(await screen.findByText(sentence)).toBeVisible();
     expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
     expect(caught).toHaveBeenCalledOnce();
+    // The window's telemetry record names the plugin whose view threw.
+    expect(counted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'private diagnostics' }), expect.anything(), 'peer');
     expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'render', sentence });
     expect(report).toHaveBeenCalledWith('[extensions] peer/panel at workspace/sidebar', expect.objectContaining({ message: 'private diagnostics' }));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

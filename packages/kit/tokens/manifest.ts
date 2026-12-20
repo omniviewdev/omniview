@@ -267,6 +267,14 @@ export const RADII = { mark: 2, control: 4, tab: 6, popup: 8, island: 10 } as co
 export const CONTROL_HEIGHT = 28;
 
 /**
+ * The widths of a field, in pixels (`--ov-field-width-<role>`): the mock's three widths of a field of a settings row
+ * (`shell-page-settings.css` 45 to 47). A part declares one for its WHOLE box, the buttons that belong to it inside, so that two fields of
+ * one width are one width wherever they stand and the fields of a column line up on both edges without a view counting anything.
+ * `fill` is not a step of this scale: it is the width of the place.
+ */
+export const FIELD_WIDTHS = { short: 112, normal: 280, wide: 320 } as const;
+
+/**
  * Motion: how long a part takes to move (`--ov-duration-<role>`, milliseconds) and how it eases (`--ov-easing-<role>`). `short` is a
  * part following the pointer inside itself (a tab strip's thumb). Under `prefers-reduced-motion: reduce` every duration is 0 ms, so a
  * transition written with these tokens does not run at all: no part needs a reduced-motion rule of its own.

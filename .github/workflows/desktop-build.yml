@@ -224,8 +224,6 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}"
 
       - name: Verify history in both desktop slices before signing
@@ -451,8 +449,6 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview .
           go run ./scripts/hostmod/main.go --verify-binary bin/Omniview
@@ -542,8 +538,6 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview.exe .
           go run ./scripts/hostmod/main.go --verify-binary bin/Omniview.exe
@@ -552,10 +546,25 @@ jobs:
         working-directory: ./bin
         run: Rename-Item -Path "Omniview.exe" -NewName "Omniview_${env:BUILD_VERSION}_windows_amd64.exe"
 
+      - name: Install NSIS
+        run: |
+          choco install nsis --no-progress -y
+          Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\NSIS"
+
+      - name: Build setup
+        shell: bash
+        run: bash build/windows/installer/build-installer.sh "bin/Omniview_${{ inputs.version }}_windows_amd64.exe" "${{ inputs.version }}" bin
+
+      - name: Smoke-test setup
+        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe" -ExpectedExe "bin/Omniview_${{ inputs.version }}_windows_amd64.exe"
+
+      # The updater installs the bare .exe; the setup is published for download, to the update service and GitHub Releases.
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}windows-binary
-          path: bin/Omniview_${{ inputs.version }}_windows_amd64.exe
+          path: |
+            bin/Omniview_${{ inputs.version }}_windows_amd64.exe
+            bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe
           if-no-files-found: error
           retention-days: 1

@@ -177,6 +177,7 @@ type Setup = {
   readonly terminalAccessibleView?: HostPaletteDeps['terminalAccessibleView'];
   /** Opens Settings: the window's own, or the sheet. Present, the palette offers the Settings command. */
   readonly openSettings?: HostPaletteDeps['openSettings'];
+  readonly openReport?: HostPaletteDeps['openReport'];
   /** Starts a session in the Terminal tool. Present, the palette offers the New terminal command. */
   readonly newTerminal?: () => void;
   /** Present, the palette offers the Terminal's pane commands (focus the next and the previous pane, resize a pane, equalise the panes). */
@@ -231,7 +232,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
   return {
     palette,
     store: palette.store,
@@ -1828,6 +1829,26 @@ describe('the commands', () => {
     w.store.open({ kind: 'commands' });
     const row = rowTitled(w, NEW_TERMINAL);
     expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({ context: 'Panel', icon: TERMINAL_TOOL.icon, shortcut: undefined, command: 'host.terminal.new' });
+  });
+
+  it('offers Report a Problem and Report Slowness when the window can open the report window, each for its category and one task after the palette closes', () => {
+    const none = build({ platform: 'mac' });
+    none.store.open({ kind: 'commands' });
+    expect(titlesOf(none, 'commands')).not.toContain('Report a Problem…');
+    expect(titlesOf(none, 'commands')).not.toContain('Report Slowness…');
+
+    vi.useFakeTimers();
+    const openReport = vi.fn();
+    const w = build({ platform: 'mac', openReport });
+    w.store.open({ kind: 'commands' });
+    const problem = rowTitled(w, 'Report a Problem…');
+    expect({ context: problem.context.text, command: problem.action.type === 'run' ? problem.action.command.id : problem.action.type }).toEqual({ context: 'Window', command: 'host.report.problem' });
+    expect(w.palette.run({ id: 'host.report.problem' })).toBe(true);
+    expect(w.palette.run({ id: 'host.report.slowness' })).toBe(true);
+    expect(openReport).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(openReport.mock.calls).toEqual([['bug'], ['slow']]);
+    vi.useRealTimers();
   });
 
   it('offers Settings with the mock\'s gear when the window can open it', () => {

@@ -29,6 +29,11 @@ export const CoreNetworkerPortforwardClosed = "core/networker/portforward/closed
 export const CoreNetworkerPortforwardCreated = "core/networker/portforward/created";
 
 /**
+ * Name of the custom event "crash/notice".
+ */
+export const CrashNotice = "crash/notice";
+
+/**
  * Name of the custom event "credential/binding_changed".
  */
 export const CredentialBindingChanged = "credential/binding_changed";
@@ -239,6 +244,11 @@ export const PluginUpdateError = "plugin/update_error";
 export const PluginUpdateStarted = "plugin/update_started";
 
 /**
+ * Name of the custom event "report/launch".
+ */
+export const ReportLaunch = "report/launch";
+
+/**
  * Name of the custom event "resource-visuals".
  */
 export const ResourceVisuals = "resource-visuals";
@@ -279,6 +289,16 @@ export const SettingsState = "settings/state";
 export const SourceSTATE = "source/STATE";
 
 /**
+ * Name of the custom event "telemetry/level".
+ */
+export const TelemetryLevel = "telemetry/level";
+
+/**
+ * Name of the custom event "telemetry/ping".
+ */
+export const TelemetryPing = "telemetry/ping";
+
+/**
  * Name of the custom event "themes/changed".
  */
 export const ThemesChanged = "themes/changed";
@@ -287,6 +307,11 @@ export const ThemesChanged = "themes/changed";
  * Name of the custom event "viewdata/batch".
  */
 export const ViewdataBatch = "viewdata/batch";
+
+/**
+ * Name of the custom event "webview/notice".
+ */
+export const WebviewNotice = "webview/notice";
 
 /**
  * Name of the custom event "windows/changed".

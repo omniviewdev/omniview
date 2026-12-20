@@ -1,6 +1,6 @@
 import type { Chip, Note } from '../core/palette';
 
-// The words of the palette: what the input is called and what an empty list says. A chord is written by `chordGlyphs` (`../core/keymap/glyphs.ts`), the one helper for it.
+// The words of the palette: what the input is called and what an empty list says. A chord is written by the kit's `chordGlyphs`, and drawn as keycaps by its `KeyHint`.
 
 /** What the input is called: `Search`, and where it searches while it is narrowed to a plugin and the places under it (S69). */
 export function inputLabel(chips: ReadonlyArray<Pick<Chip, 'label'>>): string {

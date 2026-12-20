@@ -7,6 +7,8 @@ The signed manifest records the IDE revision, compatibility baseline and depende
 
 The feature workflow checks selected branch heads once at the start. If a branch has already moved, review its new commit and dispatch again. Later pushes do not change the running build. All platforms and the signed manifest use the same reviewed commits without changing the repository's dependency files.
 
+The desktop has three update modes in Settings → Updates (`general.update_mode`). Automatic, the default, checks at startup and every six hours, then downloads and prepares an update in the background. Check only checks on the same schedule and reports an available update; the user downloads it. Manual checks only when the user asks, also from the native "Check for Updates…" menu item. A change to Automatic or Check only starts a check at once; a change to Manual does not. A prepared update applies only at an explicit restart. If terminals, log streams, port forwards, or running tasks exist, the restart asks for confirmation and lists them. Server builds, macOS apps that run translocated or from a disk image, and executables in a folder that the user cannot write to do not update themselves, and the Updates page shows the reason. `internal/updater.feedBaseURL` sets the feed origin. Override it with `-ldflags -X` only for local lifecycle tests.
+
 Run with Node.js and these environment variables:
 
 - `UPDATER_SIGNING_KEYS`: JSON array of lowercase 64-hex Ed25519 seeds. Every configured key signs the same manifest bytes; the service requires its configured public-key set to match exactly.
@@ -20,7 +22,7 @@ node build/updater/publish-to-update-service.mjs \
   --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 ```
 
-Use `nightly` and a version of the form `0.0.0-nightly.YYYYMMDD.run_number.run_attempt` for nightly releases. The directory must contain exactly the four expected filenames for the version: `Omniview_<version>_darwin_universal.zip`, `Omniview_<version>_darwin_universal.dmg`, `Omniview_<version>_linux_amd64`, and `Omniview_<version>_windows_amd64.exe`. Other files in the directory are ignored.
+Use `nightly` and a version of the form `0.0.0-nightly.YYYYMMDD.run_number.run_attempt` for nightly releases. The directory must contain exactly the five expected filenames for the version: `Omniview_<version>_darwin_universal.zip`, `Omniview_<version>_darwin_universal.dmg`, `Omniview_<version>_linux_amd64`, `Omniview_<version>_windows_amd64.exe`, and `Omniview_<version>_windows_amd64_setup.exe`. Other files in the directory are ignored. The desktop updater installs only the `update` artifacts; the macOS `.dmg` and the Windows setup are there for download.
 
 For a promoted feature branch, use channel `feature-<slug>` and version `X.Y.Z-feature-<slug>.<run>.<attempt>`. The slug has 2–32 lowercase letters, digits, or hyphens. It starts with a letter and ends with a letter or digit. Each channel has its own data directory. A user can copy data from the current channel when the target directory does not exist.
 

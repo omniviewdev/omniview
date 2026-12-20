@@ -160,7 +160,8 @@ func TestTheCredentialEventsAreClassifiedExactly(t *testing.T) {
 // The host and profile cleanup helper retain the framework defaults: the host
 // may only hand Wails' own default logger, at the unchanged LogLevel, through
 // the internal/wailslog wrapper, which lowers the level of user-outcome
-// records and never raises a level or adds an attribute. The
+// records, hands WebView2 process failures to a receiver, and never raises
+// the level that reaches the output or adds an attribute. The
 // isolated consent child must discard all logs because stdout is its proof
 // pipe. Follow the actual options handed to application.New in each case.
 func TestWailsApplicationsKeepPrivateDataOutOfLogs(t *testing.T) {

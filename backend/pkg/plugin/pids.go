@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -112,17 +113,17 @@ func (t *PIDTracker) CleanupStale(logger logging.Logger) {
 		return
 	}
 	if err != nil {
-		logger.Warnw(context.Background(), "read plugin recovery records", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelWarn, "read plugin recovery records", err)
 		return
 	}
 	var data map[string]json.RawMessage
 	if err = json.Unmarshal(b, &data); err != nil {
-		logger.Warnw(context.Background(), "invalid plugin recovery records retained", "error", err)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelWarn, "invalid plugin recovery records retained", err)
 		return
 	}
 	environment, envErr := instance.PluginEnvironment(t.stateRoot.ResolvePath(""), "", os.Environ())
 	if envErr != nil {
-		logger.Warnw(context.Background(), "cannot resolve plugin recovery workspace; records retained", "error", envErr)
+		telemetryutil.LogError(context.Background(), logger, logging.LevelWarn, "cannot resolve plugin recovery workspace; records retained", envErr)
 		return
 	}
 	workspace := ""
@@ -139,18 +140,20 @@ func (t *PIDTracker) CleanupStale(logger logging.Logger) {
 		}
 		expected := devsession.ProcessOwner{WorkspaceID: workspace, Generation: record.Generation, Role: "plugin-backend", Source: record.Source}
 		if err = devsession.TerminateOwnedProcess(record, expected); err != nil {
-			logger.Warnw(context.Background(), "plugin recovery unsupported or ownership rejected; record retained", "pluginID", id, "error", err)
+			telemetryutil.LogError(context.Background(), logger, logging.LevelWarn, "plugin recovery unsupported or ownership rejected; record retained", err,
+				"pluginID", id)
 			continue
 		}
 		if exitErr := devsession.VerifyOwnedProcess(record, expected); !errors.Is(exitErr, devsession.ErrProcessGone) {
-			logger.Warnw(context.Background(), "plugin termination delivered but exit is unconfirmed; record retained", "pluginID", id, "error", exitErr)
+			telemetryutil.LogError(context.Background(), logger, logging.LevelWarn, "plugin termination delivered but exit is unconfirmed; record retained", exitErr,
+				"pluginID", id)
 			continue
 		}
 		delete(data, id)
 	}
 	if b, err = json.Marshal(data); err == nil {
 		if err = t.writeOwnershipFile(b); err != nil {
-			logger.Warnw(context.Background(), "persist retained plugin ownership records", "error", err)
+			telemetryutil.LogError(context.Background(), logger, logging.LevelWarn, "persist retained plugin ownership records", err)
 		}
 	}
 }

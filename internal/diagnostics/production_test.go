@@ -163,12 +163,12 @@ func TestProductionInstrumentsNormalizeRPCMethodsBeforeSeriesBounds(t *testing.T
 func checkProductionSourceSeries(t *testing.T, metrics []diagnostics.Metric) {
 	t.Helper()
 	want := map[string]int{
-		"omniview.source.upstreams":    8, // audience × reading/lingering
-		"omniview.source.readers":      2, // total/most
-		"omniview.source.share_ratio":  1,
-		"omniview.source.windows":      2, // open/degraded
-		"omniview.source.window.bytes": 4, // held/used × total/most
-		"omniview.source.deliveries":   3, // coalesced/dropped/resync
+		"omniview.source.upstreams":   8, // audience × reading/lingering
+		"omniview.source.readers":     2, // total/most
+		"omniview.source.share_ratio": 1,
+		"omniview.source.windows":     2, // open/degraded
+		"omniview.source.window.size": 4, // held/used × total/most
+		"omniview.source.deliveries":  3, // coalesced/dropped/resync
 	}
 	for _, m := range metrics {
 		if count, ok := want[m.Name]; ok {

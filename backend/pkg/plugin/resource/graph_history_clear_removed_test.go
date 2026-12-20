@@ -184,7 +184,7 @@ func TestTheRecordSaysInTheLogThatItForgotARemovedConnectionToKeepToItsLimitAndN
 	require.Equal(t, 1, warnings.Len(), "one line says that the oldest removed connection was forgotten")
 	fields := warnings.All()[0].ContextMap()
 	assert.Equal(t, "acme", fields["pluginID"])
-	assert.Equal(t, "c0000", fields["connectionID"])
+	assert.Equal(t, "c0000", fields["connection_id"])
 	assert.NotContains(t, fmt.Sprint(warnings.All()[0]), "C0000", "and what a person called it is not in the log")
 }
 

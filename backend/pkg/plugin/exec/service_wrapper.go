@@ -66,7 +66,7 @@ func (s *ServiceWrapper) CreateSession(
 	var opts execsdk.SessionOptions
 	if err := transportjson.Decode(encoded, &opts, plugin, connectionID); err != nil {
 		_, end := telemetryutil.StartOp(ctx, tracer, "exec.CreateSession",
-			attribute.String("plugin_id", plugin), attribute.String("connection_id", connectionID))
+			attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connectionID))
 		end(&err)
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (s *ServiceWrapper) OpenNativeSession(ctx context.Context, plugin, connecti
 	var opts execsdk.SessionOptions
 	if err := transportjson.Decode(encoded, &opts, plugin, connectionID); err != nil {
 		_, end := telemetryutil.StartOp(ctx, tracer, "exec.OpenNativeSession",
-			attribute.String("plugin_id", plugin), attribute.String("connection_id", connectionID))
+			attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connectionID))
 		end(&err)
 		return err
 	}

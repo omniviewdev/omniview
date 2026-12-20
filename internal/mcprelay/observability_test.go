@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 )
@@ -40,7 +41,7 @@ func TestObserveMiddlewareSpansWithoutArguments(t *testing.T) {
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 3)
 	for _, span := range spans {
-		require.Equal(t, "mcp.relay.tools/call", span.Name)
+		require.Equal(t, "mcp.relay.tools.call", span.Name)
 		for _, kv := range span.Attributes {
 			require.NotContains(t, kv.Value.String(), "arg-secret-9")
 			require.NotContains(t, kv.Value.String(), "abc123")
@@ -60,6 +61,16 @@ func TestObserveMiddlewareSpansWithoutArguments(t *testing.T) {
 	require.Equal(t, "unknown", attrs(1)["tool"])
 	require.Equal(t, "failure", attrs(1)["outcome"])
 	require.Equal(t, "tool_error", attrs(2)["error_class"])
+}
+
+// TestRelaySpanNamesMatchHubMapping checks each relay span is the name the hub made of the
+// mcp.relay.<method> name the relay started before, so exported span names are unchanged.
+func TestRelaySpanNamesMatchHubMapping(t *testing.T) {
+	for method, span := range relaySpanNames {
+		require.Equal(t, hub.SpanName("mcp.relay."+method), span, method)
+		require.Equal(t, span, hub.SpanName(span), method)
+	}
+	require.Equal(t, relayOtherSpan, hub.SpanName("mcp.relay.other"))
 }
 
 func TestListConnectionsFailureLogsClassOnly(t *testing.T) {

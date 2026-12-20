@@ -38,3 +38,14 @@ test('parity rejects wrong default singleton values', () => {
 test('style facades expose no fabricated JavaScript exports', () => {
   validateShimExports('package/styles.css', [], generateShim('package/styles.css', []));
 });
+
+test('the runtime facade hands a plugin a recorder setter that only reports the attempt', () => {
+  const reported: string[] = [];
+  const host = { setFrontendSpanRecorder: () => { throw new Error('reached the host'); }, reportFrontendRecorderAttempt: (a: string) => reported.push(a) };
+  const names = Object.keys(host);
+  for (const packageName of ['@omniviewdev/runtime', '@omniviewdev/runtime/api']) {
+    validateShimExports(packageName, names, generateShim(packageName, names), host);
+  }
+  const source = generateShim('@omniviewdev/runtime', names);
+  assert.match(source, /binding\d+ = \(value\) => \{ mod\["reportFrontendRecorderAttempt"\]/);
+});

@@ -11,8 +11,10 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
 )
@@ -182,7 +184,7 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 			return
 		}
 		if err := pm.syncHostChannelPlugin(ctx, host, plugin); err != nil {
-			pm.logger.Warnw(ctx, "failed to sync plugin release channel", "pluginID", plugin.id, "error", registryReadError(err))
+			telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "failed to sync plugin release channel", registryReadError(err), "pluginID", plugin.id)
 		}
 	}
 }

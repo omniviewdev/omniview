@@ -15,7 +15,7 @@ export type {
 export type { PageTab } from './tabs/PageHost';
 export { useDrawnPage, usePageLocation } from './tabs/drawn';
 export type { DrawnPage } from './tabs/drawn';
-export { PAGE_HOLD_MS, SettleContext, useReportSettled } from './tabs/settle';
+export { PAGE_HOLD_MS, SettleContext, useReportSettled, WindowSettledContext } from './tabs/settle';
 export { TAB_PALETTE_COMMANDS, tabCommands } from './tabs/commands';
 export { platformOf } from './core/chords';
 export { clip, createTabsStore, dispositionOf, LIMITS, normaliseRoute } from './core/tabs';
@@ -44,7 +44,7 @@ export { copyToClipboard } from './panel/logs/clipboard';
 export { createRailChoice, loadSession, resolveWindowName, windowStorage } from './session';
 export { defaultKeymap } from './core/keymap/keymap';
 export type { Keymap } from './core/keymap/keymap';
-export { chordGlyphs } from './core/keymap/glyphs';
+export { chordGlyphs } from '@omniviewdev/kit';
 export type { LoadedSession, RailChoice, WindowState } from './session';
 export { createPaletteStore, seedChips } from './core/palette';
 export type { Candidate as PaletteCandidate, CommandOutcome as PaletteCommandOutcome, CommandRef as PaletteCommandRef, OpenPalette, PaletteSeam, PaletteStore, Provider as PaletteSource, ProviderAnswer as PaletteAnswer, SearchScope as PaletteScope } from './core/palette';

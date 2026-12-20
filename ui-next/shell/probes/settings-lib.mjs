@@ -18,7 +18,7 @@ export const PAGES = [
   { id: 'general', title: 'General' },
   { id: 'editor', title: 'Editor' },
   { id: 'terminal', title: 'Terminal' },
-  { id: 'telemetry', title: 'Telemetry' },
+  { id: 'telemetry', title: 'Privacy & diagnostics' },
   { id: 'developer', title: 'Developer Settings' },
 ];
 

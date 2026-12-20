@@ -26,3 +26,9 @@ export function useSettings(): SettingsControl {
 export function useMaybeSettings(): SettingsControl | null {
   return useContext(SettingsContext);
 }
+
+/** Where the person last went from a search result: the page, and the setting on it if the result was one. Each result is a new object, so a page can tell a new jump from the last. */
+export type SettingsJump = { readonly page: string; readonly field: string | undefined };
+
+/** The jump the page on screen was opened for: a page that keeps rows folded away unfolds the one a result names, in the same render, so the row is there to take the focus. */
+export const SettingsJumpContext = createContext<SettingsJump | undefined>(undefined);

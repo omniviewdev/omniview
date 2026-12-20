@@ -27,6 +27,7 @@ import (
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdksettings "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
@@ -169,7 +170,7 @@ func holds(t *testing.T, provider pkgsettings.Provider, connection string) (stri
 func warnings(sink *logtest.RecordingSink) int {
 	n := 0
 	for _, record := range sink.Records() {
-		if record.Message == notInPlace {
+		if record.Message == notInPlace && record.Level == logging.LevelWarn {
 			n++
 		}
 	}

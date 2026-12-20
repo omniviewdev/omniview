@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { platformOf, type Platform } from '../core/chords';
-import { chordGlyphs, chordKeys } from '../core/keymap/glyphs';
+import { chordGlyphs, chordKeys } from '@omniviewdev/kit';
 import type { ChordOptions, Keymap } from '../core/keymap/keymap';
 import { keymapOf, watchKeymap } from './bindings';
 
