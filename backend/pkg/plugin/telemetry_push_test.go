@@ -253,3 +253,37 @@ func TestWindowGrantToASilentPluginEndsAtTheTimeout(t *testing.T) {
 	require.Error(t, err)
 	require.Less(t, time.Since(start), telemetryPushTimeout+2*time.Second)
 }
+
+func TestCohortGrantComesBackAfterAWindow(t *testing.T) {
+	pm := newTelemetryPushManager(t)
+	pm.setTelemetryLevel("all")
+	state := live.New(privacy.LevelAll)
+	pm.attachTelemetryConfig("k8s", &lifecycleBackend{client: newInProcessLifecycle(state)})
+	SetTelemetryProfilingCohort(pm, true)
+	require.Eventually(t, func() bool { return state.Config().Profiling.Mode == live.ProfilingCohort }, 2*time.Second, 5*time.Millisecond)
+
+	require.NoError(t, GrantProfilingWindow(context.Background(), pm, "k8s", time.Now().Add(300*time.Millisecond)))
+	require.Equal(t, live.ProfilingWindow, state.Config().Profiling.Mode)
+	require.Eventually(t, func() bool { return state.Config().Profiling.Mode == live.ProfilingCohort }, 3*time.Second, 10*time.Millisecond,
+		"the window is over and the host is still a member")
+}
+
+func TestWindowGrantIsTakenBackWhenTheLevelDropsAndNotRestored(t *testing.T) {
+	pm := newTelemetryPushManager(t)
+	pm.setTelemetryLevel("local")
+	state := live.New(privacy.LevelLocal)
+	pm.attachTelemetryConfig("k8s", &lifecycleBackend{client: newInProcessLifecycle(state)})
+	require.NoError(t, GrantProfilingWindow(context.Background(), pm, "k8s", time.Now().Add(time.Minute)))
+	require.Equal(t, live.ProfilingWindow, state.Config().Profiling.Mode)
+
+	pm.setTelemetryLevel("off")
+	requireLevel(t, state, privacy.LevelOff)
+	require.Equal(t, live.ProfilingOff, state.Config().Profiling.Mode, "no grant goes out with level off")
+	pm.setTelemetryLevel("local")
+	requireLevel(t, state, privacy.LevelLocal)
+	require.Equal(t, live.ProfilingOff, state.Config().Profiling.Mode, "the old window does not come back")
+	require.ErrorIs(t, func() error {
+		pm.setTelemetryLevel("off")
+		return GrantProfilingWindow(context.Background(), pm, "k8s", time.Now().Add(time.Minute))
+	}(), ErrNoTelemetryClient, "no window is granted at level off")
+}

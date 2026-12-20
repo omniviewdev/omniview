@@ -54,9 +54,9 @@ func (f *fakeGranter) got() []grant {
 // instantHost takes no time: the limits are what the test looks at.
 type instantHost struct{ calls atomic.Int32 }
 
-func (h *instantHost) HostWindow(context.Context, time.Duration) ([]bundle.CaptureFile, []string) {
+func (h *instantHost) AutoHostWindow(context.Context, time.Duration) ([]bundle.CaptureFile, []string, error) {
 	h.calls.Add(1)
-	return []bundle.CaptureFile{{Name: "host-cpu", Data: []byte("cpu")}}, nil
+	return []bundle.CaptureFile{{Name: "host-cpu", Data: []byte("cpu")}}, nil, nil
 }
 
 type fakeUploader struct{ n atomic.Int32 }
@@ -157,26 +157,111 @@ func TestUploadOnlyAtAll(t *testing.T) {
 	}
 }
 
-func TestLevelLoweredDuringTheWindowDropsIt(t *testing.T) {
+// Consent lowered and raised again while the window runs still takes the window back: it is the revocation that counts,
+// not the level at the end.
+func TestRevocationDuringTheWindowDropsItEvenIfThePermissionComesBack(t *testing.T) {
 	dir := t.TempDir()
-	var l atomic.Pointer[privacy.Level]
-	local, off := privacy.LevelLocal, privacy.LevelOff
-	l.Store(&local)
-	host := hostFunc(func(context.Context, time.Duration) ([]bundle.CaptureFile, []string) {
-		l.Store(&off)
-		return []bundle.CaptureFile{{Name: "host-cpu", Data: []byte("x")}}, nil
+	var m atomic.Pointer[profwindow.Manager]
+	host := hostFunc(func(context.Context, time.Duration) ([]bundle.CaptureFile, []string, error) {
+		m.Load().Revoke()
+		return []bundle.CaptureFile{{Name: "host-cpu", Data: []byte("x")}}, nil, nil
 	})
-	m := profwindow.New(profwindow.Options{Dir: dir, Host: host, Level: func() privacy.Level { return *l.Load() }})
-	require.NoError(t, m.Request(profwindow.Trigger{Reason: profwindow.ReasonStall}))
-	m.Wait()
+	mgr := profwindow.New(profwindow.Options{Dir: dir, Host: host, Level: level(privacy.LevelLocal)})
+	m.Store(mgr)
+	require.NoError(t, mgr.Request(profwindow.Trigger{Reason: profwindow.ReasonStall}))
+	mgr.Wait()
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
+	require.Empty(t, entries, "no record and no profile of a revoked window")
+}
+
+func TestRevokeEndsTheRunningWindow(t *testing.T) {
+	dir := t.TempDir()
+	started := make(chan struct{})
+	host := hostFunc(func(ctx context.Context, _ time.Duration) ([]bundle.CaptureFile, []string, error) {
+		close(started)
+		<-ctx.Done()
+		return []bundle.CaptureFile{{Name: "host-cpu", Data: []byte("x")}}, nil, nil
+	})
+	mgr := profwindow.New(profwindow.Options{Dir: dir, Host: host, Level: level(privacy.LevelLocal)})
+	require.NoError(t, mgr.Request(profwindow.Trigger{Reason: profwindow.ReasonStall}))
+	<-started
+	mgr.Revoke()
+	done := make(chan struct{})
+	go func() { mgr.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the window did not end on revoke")
+	}
+	entries, _ := os.ReadDir(dir)
 	require.Empty(t, entries)
 }
 
-type hostFunc func(context.Context, time.Duration) ([]bundle.CaptureFile, []string)
+// A recording that holds or takes the profiler wins: the automatic window is dropped and does not use up the limits.
+func TestWindowGivesWayToARecordingAndKeepsItsQuota(t *testing.T) {
+	dir := t.TempDir()
+	state := filepath.Join(t.TempDir(), "profwindows.json")
+	clk := newClock()
+	host := hostFunc(func(context.Context, time.Duration) ([]bundle.CaptureFile, []string, error) {
+		return nil, nil, capture.ErrPreempted
+	})
+	mgr := profwindow.New(profwindow.Options{Dir: dir, StateFile: state, Host: host, Level: level(privacy.LevelLocal), Now: clk.now})
+	require.NoError(t, mgr.Request(profwindow.Trigger{Reason: profwindow.ReasonStall}))
+	mgr.Wait()
+	entries, _ := os.ReadDir(dir)
+	require.Empty(t, entries)
+	raw, err := os.ReadFile(state)
+	require.NoError(t, err)
+	require.JSONEq(t, "[]", string(raw))
+	require.NoError(t, mgr.Request(profwindow.Trigger{Reason: profwindow.ReasonStall}), "the next trigger is not rate limited")
+	mgr.Wait()
+}
 
-func (f hostFunc) HostWindow(ctx context.Context, d time.Duration) ([]bundle.CaptureFile, []string) {
+func TestWindowDoesNotStartWhenItsQuotaCannotBeSaved(t *testing.T) {
+	host := &instantHost{}
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	mgr := profwindow.New(profwindow.Options{
+		Dir: t.TempDir(), StateFile: filepath.Join(blocker, "profwindows.json"), Host: host, Level: level(privacy.LevelLocal),
+	})
+	require.Error(t, mgr.Request(profwindow.Trigger{Reason: profwindow.ReasonStall}))
+	mgr.Wait()
+	require.Zero(t, host.calls.Load())
+}
+
+func TestSubmitRunsTheWindowOffTheCallersGoroutine(t *testing.T) {
+	host := &instantHost{}
+	mgr := profwindow.New(profwindow.Options{Dir: t.TempDir(), Host: host, Level: level(privacy.LevelLocal)})
+	t.Cleanup(mgr.Close)
+	mgr.Submit(profwindow.Trigger{Reason: profwindow.ReasonStall})
+	require.Eventually(t, func() bool { return host.calls.Load() == 1 }, 5*time.Second, 5*time.Millisecond)
+}
+
+// The host window ends with the plugin's grant, whatever the grant took.
+func TestHostWindowUsesWhatIsLeftOfTheGrantsDeadline(t *testing.T) {
+	var got atomic.Int64
+	host := hostFunc(func(_ context.Context, d time.Duration) ([]bundle.CaptureFile, []string, error) {
+		got.Store(int64(d))
+		return nil, nil, nil
+	})
+	slowGrant := grantFunc(func(context.Context, string, time.Time) error { time.Sleep(300 * time.Millisecond); return nil })
+	mgr := profwindow.New(profwindow.Options{Dir: t.TempDir(), Host: host, Plugins: slowGrant, Level: level(privacy.LevelLocal), Window: time.Second})
+	require.NoError(t, mgr.Request(profwindow.Trigger{Reason: profwindow.ReasonStall, Plugin: "k8s"}))
+	mgr.Wait()
+	require.Less(t, time.Duration(got.Load()), 800*time.Millisecond)
+	require.Greater(t, time.Duration(got.Load()), 300*time.Millisecond)
+}
+
+type grantFunc func(context.Context, string, time.Time) error
+
+func (f grantFunc) GrantWindow(ctx context.Context, id string, d time.Time) error {
+	return f(ctx, id, d)
+}
+
+type hostFunc func(context.Context, time.Duration) ([]bundle.CaptureFile, []string, error)
+
+func (f hostFunc) AutoHostWindow(ctx context.Context, d time.Duration) ([]bundle.CaptureFile, []string, error) {
 	return f(ctx, d)
 }
 
@@ -225,7 +310,7 @@ func TestSyntheticStallMakesAWindowForHostAndPlugin(t *testing.T) {
 	during.Store(-1)
 	slowness := capture.New(capture.Options{})
 	t.Cleanup(slowness.Close)
-	host := hostFunc(func(ctx context.Context, d time.Duration) ([]bundle.CaptureFile, []string) {
+	host := hostFunc(func(ctx context.Context, d time.Duration) ([]bundle.CaptureFile, []string, error) {
 		go func() { // contend a mutex and block on a channel while the window runs
 			var mu sync.Mutex
 			stop := time.After(d / 2)
@@ -245,7 +330,7 @@ func TestSyntheticStallMakesAWindowForHostAndPlugin(t *testing.T) {
 			time.Sleep(d / 4)
 			during.Store(int64(runtime.SetMutexProfileFraction(-1)))
 		}()
-		return slowness.HostWindow(ctx, d)
+		return slowness.AutoHostWindow(ctx, d)
 	})
 	m := profwindow.New(profwindow.Options{
 		Dir: dir, Host: host, Plugins: plugins, Level: level(privacy.LevelLocal), Window: window,
@@ -399,4 +484,64 @@ func TestBindingSamplesOutsideTheHorizonDoNotCount(t *testing.T) {
 		w.OnEnd(span(10 * time.Millisecond))
 	}
 	require.Empty(t, got, "slow calls older than a minute are gone; the fast ones are under the budget")
+}
+
+// The plugin comes from the authenticated resource identity; a span attribute naming another plugin does not move it.
+func TestPluginAttributionUsesTheResourceNotTheSpanAttribute(t *testing.T) {
+	clk := newClock()
+	w := profwindow.NewWatcher(profwindow.WatcherOptions{Now: clk.now})
+	forged := tracetest.SpanStub{
+		Name: "plugin.op", StartTime: clk.now(), EndTime: clk.now().Add(time.Second),
+		Resource:   resource.NewSchemaless(attribute.String(string(telemetrykeys.AttrPluginID), "evil")),
+		Attributes: []attribute.KeyValue{telemetrykeys.AttrPluginID.String("victim")},
+	}.Snapshot()
+	w.OnEnd(forged)
+	require.Equal(t, "evil", w.Dominant())
+}
+
+// Spans arrive in batches, late. The histories use the time a span ended: three slow interactions from three
+// different minutes are not three within one.
+func TestLateSpansAreJudgedByWhenTheyEnded(t *testing.T) {
+	clk := newClock()
+	w := profwindow.NewWatcher(profwindow.WatcherOptions{Now: clk.now})
+	var got []profwindow.Trigger
+	w.SetSink(func(tr profwindow.Trigger) { got = append(got, tr) })
+	at := func(ago time.Duration) sdktrace.ReadOnlySpan {
+		end := clk.now().Add(-ago)
+		return tracetest.SpanStub{Name: telemetrykeys.SpanUIInteraction, StartTime: end.Add(-700 * time.Millisecond), EndTime: end}.Snapshot()
+	}
+	for _, ago := range []time.Duration{180 * time.Second, 110 * time.Second, 40 * time.Second} {
+		w.OnEnd(at(ago))
+	}
+	require.Empty(t, got, "one is too old to count and the others are over a minute apart")
+	// Three that did end within a minute count, whatever order they arrive in.
+	w.OnEnd(at(5 * time.Second))
+	w.OnEnd(at(30 * time.Second))
+	require.Len(t, got, 1)
+}
+
+func TestDominantPluginExpiresAfterAMinute(t *testing.T) {
+	clk := newClock()
+	w := profwindow.NewWatcher(profwindow.WatcherOptions{Now: clk.now})
+	w.OnEnd(tracetest.SpanStub{
+		Name: "plugin.op", StartTime: clk.now(), EndTime: clk.now().Add(time.Second),
+		Resource: resource.NewSchemaless(attribute.String(string(telemetrykeys.AttrPluginID), "k8s")),
+	}.Snapshot())
+	clk.advance(59 * time.Second)
+	require.Equal(t, "k8s", w.Dominant())
+	clk.advance(2 * time.Second)
+	require.Empty(t, w.Dominant())
+}
+
+// The interval between evaluations is not used up by a call that came before there were enough samples to evaluate.
+func TestEvaluationIntervalStartsWithEnoughSamples(t *testing.T) {
+	clk := newClock()
+	w := profwindow.NewWatcher(profwindow.WatcherOptions{BindingBudget: func() time.Duration { return 100 * time.Millisecond }, Now: clk.now})
+	var got []profwindow.Trigger
+	w.SetSink(func(tr profwindow.Trigger) { got = append(got, tr) })
+	for range profwindow.MinBindingSamples { // all within one second
+		w.OnEnd(tracetest.SpanStub{Name: telemetrykeys.SpanBindingHandle, StartTime: clk.now(), EndTime: clk.now().Add(500 * time.Millisecond)}.Snapshot())
+		clk.advance(10 * time.Millisecond)
+	}
+	require.Len(t, got, 1, "the 20th call evaluates, though the first came less than 5 s before")
 }

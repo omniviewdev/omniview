@@ -49,9 +49,11 @@ var (
 	ErrClosed = errors.New("profwindow: closed")
 )
 
-// HostRecorder profiles the host for a window. *capture.Service does.
+// HostRecorder profiles the host for a window. *capture.Service does, through [capture.Service.AutoHostWindow]: it
+// fails when a user's recording holds the profiler or takes it over, and the window is then dropped, so an
+// automatic window never delays or shortens a recording.
 type HostRecorder interface {
-	HostWindow(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string)
+	AutoHostWindow(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string, error)
 }
 
 // PluginGranter asks a plugin to run its profiler, with mutex and block sampling, until deadline.
@@ -121,7 +123,12 @@ type Manager struct {
 	closed  bool
 	cancel  context.CancelFunc
 	ctx     context.Context
-	wg      sync.WaitGroup
+	wg      sync.WaitGroup // the dispatcher
+	runs    sync.WaitGroup // the windows
+	// revoked counts the revocations of consent or policy; a window that saw one is not kept.
+	revoked   uint64
+	runCancel context.CancelFunc // ends the running window
+	triggers  chan Trigger
 }
 
 // New returns a Manager. The starts of the windows of the last 24 hours are read back from
@@ -142,7 +149,44 @@ func New(o Options) *Manager {
 	m := &Manager{o: o} //nolint:exhaustruct // the other fields start at their zero values
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.starts = readStarts(o.StateFile, o.Now())
+	m.triggers = make(chan Trigger, 1)
+	m.wg.Add(1)
+	go m.dispatch()
 	return m
+}
+
+// Submit hands a trigger to the manager and returns at once, for callers that must not block (a span processor).
+// The trigger is judged, and its quota recorded, on the manager's own goroutine. A trigger that comes while
+// another waits is dropped: the one waiting stands for it.
+func (m *Manager) Submit(t Trigger) {
+	select {
+	case m.triggers <- t:
+	default:
+	}
+}
+
+func (m *Manager) dispatch() {
+	defer m.wg.Done()
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case t := <-m.triggers:
+			_ = m.Request(t)
+		}
+	}
+}
+
+// Revoke tells the manager that consent or the policy was lowered. A window that runs is ended and none of its
+// profiles is kept, even if the permission comes back before it would have finished.
+func (m *Manager) Revoke() {
+	m.mu.Lock()
+	m.revoked++
+	cancel := m.runCancel
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // Request starts a window for t, unless the level, the policy or a limit forbids it. It returns
@@ -168,19 +212,36 @@ func (m *Manager) Request(t Trigger) error {
 		return ErrRate
 	}
 	m.starts = append(m.starts, now)
-	if m.o.StateFile != "" {
-		if err := writeStarts(m.o.StateFile, m.starts); err != nil && m.o.OnError != nil {
-			m.o.OnError(err)
-		}
+	if err := m.saveStartsLocked(); err != nil {
+		// A window whose place in the limits is not on disk would not count after a restart.
+		m.starts = m.starts[:len(m.starts)-1]
+		return err
 	}
 	m.running = true
-	m.wg.Add(1)
-	go m.run(t, now)
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.runCancel = cancel
+	m.runs.Add(1)
+	go m.run(ctx, t, now, m.revoked)
 	return nil
 }
 
+func (m *Manager) saveStartsLocked() error {
+	if m.o.StateFile == "" {
+		return nil
+	}
+	return writeStarts(m.o.StateFile, m.starts)
+}
+
+// giveBack takes a window that did not run out of the limits.
+func (m *Manager) giveBack(start time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.starts = slices.DeleteFunc(m.starts, func(s time.Time) bool { return s.Equal(start) })
+	m.fail(m.saveStartsLocked())
+}
+
 // Wait returns when no window runs.
-func (m *Manager) Wait() { m.wg.Wait() }
+func (m *Manager) Wait() { m.runs.Wait() }
 
 // Close ends a running window early, keeping what it has, and refuses new ones.
 func (m *Manager) Close() {
@@ -188,6 +249,7 @@ func (m *Manager) Close() {
 	m.closed = true
 	m.mu.Unlock()
 	m.cancel()
+	m.runs.Wait()
 	m.wg.Wait()
 }
 
@@ -197,38 +259,51 @@ func (m *Manager) fail(err error) {
 	}
 }
 
-func (m *Manager) run(t Trigger, start time.Time) {
-	defer m.wg.Done()
+func (m *Manager) run(ctx context.Context, t Trigger, start time.Time, revokedAtStart uint64) {
+	defer m.runs.Done()
 	defer func() {
 		m.mu.Lock()
 		m.running = false
+		m.runCancel = nil
 		m.mu.Unlock()
 	}()
+	begun := time.Now()
 	res := Result{
 		ID: strconv.FormatInt(start.UnixNano(), 10), Reason: t.Reason, Plugin: t.Plugin, Start: start.UTC(),
 		Seconds: int(m.o.Window / time.Second), MutexFraction: capture.MutexFraction, BlockRate: capture.BlockRate, PluginGrant: false, Files: []string{}, Notes: nil,
 	}
 	// The record goes first: it holds the window's place in the limits if the app ends meanwhile.
 	m.fail(writeMeta(m.o.Dir, res))
+	drop := func() { m.fail(os.Remove(metaPath(m.o.Dir, res.ID))) }
 	if t.Plugin != "" && m.o.Plugins != nil {
-		if err := m.o.Plugins.GrantWindow(m.ctx, t.Plugin, start.Add(m.o.Window)); err != nil {
+		if err := m.o.Plugins.GrantWindow(ctx, t.Plugin, begun.Add(m.o.Window)); err != nil {
 			res.Notes = append(res.Notes, "plugin "+t.Plugin+": "+err.Error())
 		} else {
 			res.PluginGrant = true
 		}
 	}
-	files, notes := m.o.Host.HostWindow(m.ctx, m.o.Window)
+	// The host window ends with the plugin's grant: one deadline, whatever the grant cost.
+	files, notes, err := m.o.Host.AutoHostWindow(ctx, max(0, m.o.Window-time.Since(begun)))
+	if err != nil {
+		// The profiler was taken by a recording, or the app ends: this window never ran.
+		drop()
+		m.giveBack(start)
+		return
+	}
 	res.Notes = append(res.Notes, notes...)
-	// A level lowered during the window takes the window back.
-	if !m.o.Level().AtLeast(privacy.LevelLocal) || (m.o.Allowed != nil && !m.o.Allowed()) {
-		m.fail(os.Remove(metaPath(m.o.Dir, res.ID)))
+	// A level or policy lowered during the window takes the window back, even if it is raised again before the end.
+	m.mu.Lock()
+	revoked := m.revoked != revokedAtStart
+	m.mu.Unlock()
+	if revoked || ctx.Err() != nil || !m.o.Level().AtLeast(privacy.LevelLocal) || (m.o.Allowed != nil && !m.o.Allowed()) {
+		drop()
 		return
 	}
 	for _, f := range files {
 		name := filePrefix + res.ID + "-" + f.Name + profSuffix
-		if err := writeFile(filepath.Join(m.o.Dir, name), f.Data); err != nil {
-			res.Notes = append(res.Notes, "write "+f.Name+": "+err.Error())
-			m.fail(err)
+		if werr := writeFile(filepath.Join(m.o.Dir, name), f.Data); werr != nil {
+			res.Notes = append(res.Notes, "write "+f.Name+": "+werr.Error())
+			m.fail(werr)
 			continue
 		}
 		res.Files = append(res.Files, name)

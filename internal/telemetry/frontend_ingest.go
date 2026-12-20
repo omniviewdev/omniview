@@ -160,25 +160,26 @@ func (e *frontendRawEnvelope) decode() frontendEnvelope {
 // its timeOriginMs. attrs values are strings, numbers or booleans; local values are
 // strings.
 type frontendRecord struct {
-	Kind         string             `json:"kind"`
-	Name         string             `json:"name"`
-	TraceID      string             `json:"traceId"`
-	SpanID       string             `json:"spanId"`
-	ParentSpanID string             `json:"parentSpanId"`
-	StartMs      float64            `json:"startMs"`
-	EndMs        float64            `json:"endMs"`
-	AtMs         float64            `json:"atMs"`
-	Status       string             `json:"status"`
-	Attrs        map[string]any     `json:"attrs"`
-	Local        map[string]any     `json:"local"`
-	Instrument   string             `json:"instrument"`
-	Count        float64            `json:"count"`
-	Sum          float64            `json:"sum"`
-	Min          *float64           `json:"min"`
-	Max          *float64           `json:"max"`
-	Bounds       []float64          `json:"bounds"`
-	Buckets      []float64          `json:"buckets"`
-	Exemplar     *frontendExemplar  `json:"exemplar"`
+	Kind         string         `json:"kind"`
+	Name         string         `json:"name"`
+	TraceID      string         `json:"traceId"`
+	SpanID       string         `json:"spanId"`
+	ParentSpanID string         `json:"parentSpanId"`
+	StartMs      float64        `json:"startMs"`
+	EndMs        float64        `json:"endMs"`
+	AtMs         float64        `json:"atMs"`
+	Status       string         `json:"status"`
+	Attrs        map[string]any `json:"attrs"`
+	Local        map[string]any `json:"local"`
+	Instrument   string         `json:"instrument"`
+	Count        float64        `json:"count"`
+	Sum          float64        `json:"sum"`
+	Min          *float64       `json:"min"`
+	Max          *float64       `json:"max"`
+	Bounds       []float64      `json:"bounds"`
+	Buckets      []float64      `json:"buckets"`
+	// Exemplar is decoded apart (see exemplars): a malformed one must not cost the point.
+	Exemplar     json.RawMessage    `json:"exemplar"`
 	TimeOriginMs float64            `json:"timeOriginMs"`
 	Marks        map[string]float64 `json:"marks"`
 }
@@ -604,8 +605,9 @@ func histogramPoint(r *frontendRecord, declared []float64, count uint64) (*metri
 
 // exemplars turns the page's exemplar into an OTel exemplar of the point. An exemplar that is not well formed (ids that are not
 // hex, a value that is not a number, a time outside the point's window) is dropped and the point is kept: it is a link, not data.
-func exemplars(e *frontendExemplar, start, end time.Time) []*metricspb.Exemplar {
-	if e == nil || !finite(e.Value) || !finite(e.AtMs) {
+func exemplars(raw json.RawMessage, start, end time.Time) []*metricspb.Exemplar {
+	var e frontendExemplar
+	if len(raw) == 0 || json.Unmarshal(raw, &e) != nil || !finite(e.Value) || !finite(e.AtMs) {
 		return nil
 	}
 	tid, terr := trace.TraceIDFromHex(e.TraceID)
@@ -622,6 +624,8 @@ func exemplars(e *frontendExemplar, start, end time.Time) []*metricspb.Exemplar 
 		Value:        &metricspb.Exemplar_AsDouble{AsDouble: e.Value},
 		SpanId:       sid[:],
 		TraceId:      tid[:],
+
+		FilteredAttributes: nil,
 	}}
 }
 

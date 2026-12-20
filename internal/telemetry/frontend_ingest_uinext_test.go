@@ -103,8 +103,9 @@ func TestIngestFrontendKeepsTheHistogramExemplar(t *testing.T) {
 	good := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "value": 4, "atMs": end - 1000}
 	badID := map[string]any{"traceId": "not hex", "spanId": testSpanID, "value": 4, "atMs": end - 1000}
 	outside := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "value": 4, "atMs": end + 3600_000}
+	wrongTypes := map[string]any{"traceId": 7, "spanId": testSpanID, "value": "bad", "atMs": "x"}
 	require.NoError(t, binding.IngestFrontend(envelope(t, 0,
-		point("resource", good), point("plugin", badID), point("exec", outside), point("settings", nil))))
+		point("resource", good), point("plugin", badID), point("exec", outside), point("settings", wrongTypes))))
 	h := svc.Hub()
 	require.NoError(t, h.Flush(context.Background()))
 	assert.Empty(t, h.Status().Rejected, "a bad exemplar does not refuse its point")

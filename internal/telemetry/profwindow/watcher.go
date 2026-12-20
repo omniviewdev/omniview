@@ -58,10 +58,11 @@ const (
 	evalEvery = 5 * time.Second
 )
 
-// Slot size of the per-plugin tally: Horizon holds this many slots.
+// Slot size of the per-plugin tally. A slot is read while it is less than Horizon old, so a plugin's time is
+// counted for a minute, give or take one slot; one more slot than Horizon holds keeps a live slot from being reused.
 const (
-	slotLength = 5 * time.Second
-	slotCount  = int(Horizon / slotLength)
+	slotLength = time.Second
+	slotCount  = int(Horizon/slotLength) + 1
 )
 
 // WatcherOptions configures a [Watcher].
@@ -126,7 +127,8 @@ func (*Watcher) Shutdown(context.Context) error { return nil }
 // ForceFlush implements sdktrace.SpanProcessor.
 func (*Watcher) ForceFlush(context.Context) error { return nil }
 
-// OnEnd implements sdktrace.SpanProcessor.
+// OnEnd implements sdktrace.SpanProcessor. The histories use the time the span ended, not the time it arrived: the page
+// sends its spans in batches, up to a day late. A span that ended more than [Horizon] ago counts for nothing.
 func (w *Watcher) OnEnd(s sdktrace.ReadOnlySpan) {
 	name := s.Name()
 	plugin := pluginOf(s)
@@ -135,16 +137,23 @@ func (w *Watcher) OnEnd(s sdktrace.ReadOnlySpan) {
 	}
 	d := s.EndTime().Sub(s.StartTime())
 	now := w.now()
+	at := s.EndTime()
+	if at.After(now) {
+		at = now
+	}
+	if now.Sub(at) > Horizon {
+		return
+	}
 	var fire *Trigger
 	w.mu.Lock()
 	if plugin != "" {
-		w.tallyLocked(now, plugin, d)
+		w.tallyLocked(at, plugin, d)
 	}
 	switch {
 	case name == telemetrykeys.SpanBindingHandle:
-		fire = w.bindingLocked(now, d)
+		fire = w.bindingLocked(now, at, d)
 	case isInteraction(name):
-		fire = w.interactionLocked(now, d)
+		fire = w.interactionLocked(now, at, d)
 	}
 	sink := w.sink
 	w.mu.Unlock()
@@ -180,10 +189,13 @@ func (w *Watcher) Dominant() string {
 	return w.dominantLocked(now)
 }
 
-func (w *Watcher) tallyLocked(now time.Time, plugin string, d time.Duration) {
-	start := now.Truncate(slotLength)
+func (w *Watcher) tallyLocked(at time.Time, plugin string, d time.Duration) {
+	start := at.Truncate(slotLength)
 	slot := &w.slots[int(start.UnixNano()/int64(slotLength))%slotCount]
-	if !slot.start.Equal(start) {
+	switch {
+	case slot.start.After(start):
+		return // the slot belongs to a later second already
+	case !slot.start.Equal(start):
 		slot.start = start
 		clear(slot.byPlug)
 	}
@@ -196,7 +208,7 @@ func (w *Watcher) tallyLocked(now time.Time, plugin string, d time.Duration) {
 func (w *Watcher) dominantLocked(now time.Time) string {
 	total := map[string]time.Duration{}
 	for i := range w.slots {
-		if s := &w.slots[i]; !s.start.IsZero() && now.Sub(s.start) < Horizon+slotLength && !s.start.After(now) {
+		if s := &w.slots[i]; !s.start.IsZero() && now.Sub(s.start) < Horizon && !s.start.After(now) {
 			for id, d := range s.byPlug {
 				total[id] += d
 			}
@@ -211,10 +223,18 @@ func (w *Watcher) dominantLocked(now time.Time) string {
 	return best
 }
 
-// bindingLocked records a binding call and returns a trigger when the p95 of the last minute is
+// bindingLocked records a binding call that ended at at and returns a trigger when the p95 of the last minute is
 // over the budget.
-func (w *Watcher) bindingLocked(now time.Time, d time.Duration) *Trigger {
-	w.bindings = append(w.bindings, bindingSample{at: now, ms: float64(d) / float64(time.Millisecond)})
+func (w *Watcher) bindingLocked(now, at time.Time, d time.Duration) *Trigger {
+	sample := bindingSample{at: at, ms: float64(d) / float64(time.Millisecond)}
+	n := len(w.bindings)
+	if n == w.bindHead || !w.bindings[n-1].at.After(at) {
+		w.bindings = append(w.bindings, sample)
+	} else { // a late span: keep the samples in the order they ended
+		live := w.bindings[w.bindHead:]
+		i, _ := slices.BinarySearchFunc(live, at, func(b bindingSample, t time.Time) int { return b.at.Compare(t) })
+		w.bindings = slices.Insert(w.bindings, w.bindHead+i, sample)
+	}
 	// Prune on every append: by age, and by count. Moving the head costs nothing; the slice is
 	// compacted only when the pruned part is the larger half, so a span pays O(1) on average.
 	for w.bindHead < len(w.bindings) &&
@@ -225,16 +245,14 @@ func (w *Watcher) bindingLocked(now time.Time, d time.Duration) *Trigger {
 		w.bindings = slices.Delete(w.bindings, 0, w.bindHead)
 		w.bindHead = 0
 	}
-	if now.Sub(w.lastEval) < evalEvery || now.Before(w.quietUntil) || w.budget == nil {
+	live := w.bindings[w.bindHead:]
+	if w.budget == nil || now.Before(w.quietUntil) || len(live) < MinBindingSamples || now.Sub(w.lastEval) < evalEvery {
 		return nil
 	}
+	// The interval between evaluations starts only once there are enough samples to evaluate.
 	w.lastEval = now
 	budget := w.budget()
 	if budget <= 0 {
-		return nil
-	}
-	live := w.bindings[w.bindHead:]
-	if len(live) < MinBindingSamples {
 		return nil
 	}
 	ms := make([]float64, len(live))
@@ -251,35 +269,40 @@ func (w *Watcher) bindingLocked(now time.Time, d time.Duration) *Trigger {
 	return &Trigger{Reason: ReasonBindingSlow, Plugin: w.dominantLocked(now), At: now}
 }
 
-// interactionLocked records an interaction and returns a trigger on the third slow one within
-// the last minute.
-func (w *Watcher) interactionLocked(now time.Time, d time.Duration) *Trigger {
+// interactionLocked records an interaction that ended at at and returns a trigger when three slow ones ended within
+// one minute of each other, the last of them in the last minute.
+func (w *Watcher) interactionLocked(now, at time.Time, d time.Duration) *Trigger {
 	if d <= SlowInteraction {
 		return nil
 	}
+	i, _ := slices.BinarySearchFunc(w.interactions, at, func(x, t time.Time) int { return x.Compare(t) })
+	w.interactions = slices.Insert(w.interactions, i, at)
 	cut := 0
 	for cut < len(w.interactions) && now.Sub(w.interactions[cut]) > Horizon {
 		cut++
 	}
-	w.interactions = append(slices.Delete(w.interactions, 0, cut), now)
-	if len(w.interactions) < SlowInteractions {
-		return nil
-	}
-	w.interactions = w.interactions[:0]
-	return &Trigger{Reason: ReasonInteractionSlow, Plugin: w.dominantLocked(now), At: now}
-}
-
-// pluginOf returns the plugin a span belongs to: its own omniview.plugin.id attribute, or the
-// plugin id of its resource (the spans a plugin sends), else "".
-func pluginOf(s sdktrace.ReadOnlySpan) string {
-	for _, kv := range s.Attributes() {
-		if kv.Key == telemetrykeys.AttrPluginID {
-			return kv.Value.AsString()
+	w.interactions = slices.Delete(w.interactions, 0, cut)
+	for j := 0; j+SlowInteractions-1 < len(w.interactions); j++ {
+		if w.interactions[j+SlowInteractions-1].Sub(w.interactions[j]) <= Horizon {
+			w.interactions = w.interactions[:0]
+			return &Trigger{Reason: ReasonInteractionSlow, Plugin: w.dominantLocked(now), At: now}
 		}
 	}
+	return nil
+}
+
+// pluginOf returns the plugin a span belongs to. The resource identity comes first: the receiver checks it against the
+// plugin that sent the spans, while a span's own omniview.plugin.id attribute is the sender's word, so a plugin cannot
+// name another by it. The attribute serves the spans the host and the page record themselves, whose resource has no plugin.
+func pluginOf(s sdktrace.ReadOnlySpan) string {
 	if r := s.Resource(); r != nil {
 		if v, ok := r.Set().Value(telemetrykeys.AttrPluginID); ok {
 			return v.AsString()
+		}
+	}
+	for _, kv := range s.Attributes() {
+		if kv.Key == telemetrykeys.AttrPluginID {
+			return kv.Value.AsString()
 		}
 	}
 	return ""

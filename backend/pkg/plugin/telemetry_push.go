@@ -45,7 +45,8 @@ type telemetryPush struct {
 // else none. Callers hold t.mu.
 func (t *telemetryPush) profilingLocked(id string, now time.Time) *lifecyclepb.TelemetryProfiling {
 	if deadline, ok := t.windows[id]; ok {
-		if now.Before(deadline) {
+		// A window lives only at a level that allows profiling at all; below it the grant is not sent.
+		if now.Before(deadline) && t.level.AtLeast(privacy.LevelLocal) {
 			return &lifecyclepb.TelemetryProfiling{
 				Mode:           lifecyclepb.TelemetryProfilingMode_TELEMETRY_PROFILING_MODE_WINDOW,
 				DeadlineUnixMs: deadline.UnixMilli(),
@@ -113,7 +114,7 @@ func (pm *pluginManager) grantProfilingWindow(ctx context.Context, id string, de
 	pm.telemetry.mu.Lock()
 	client, ok := pm.telemetry.clients[id]
 	level := pm.telemetry.level
-	if !ok || level == "" {
+	if !ok || level == "" || !level.AtLeast(privacy.LevelLocal) {
 		pm.telemetry.mu.Unlock()
 		return ErrNoTelemetryClient
 	}
@@ -132,7 +133,33 @@ func (pm *pluginManager) grantProfilingWindow(ctx context.Context, id string, de
 		pm.forgetTelemetryClient(id, client)
 		return ErrNoTelemetryClient
 	}
+	if err == nil {
+		// In SDK v0.53.0 a window's deadline stops the profiler; it does not bring the earlier grant back. A cohort
+		// plugin is sent its cohort grant again when the window is over.
+		time.AfterFunc(time.Until(deadline)+windowEndSlack, func() { pm.endWindow(id, client, deadline) })
+	}
 	return err
+}
+
+// windowEndSlack is how long after a window's deadline the plugin is sent what follows it.
+const windowEndSlack = 50 * time.Millisecond
+
+// endWindow sends a plugin its grant after its window, unless a newer window replaced it or the plugin is gone.
+func (pm *pluginManager) endWindow(id string, client telemetryConfigClient, deadline time.Time) {
+	pm.telemetry.mu.Lock()
+	if current, ok := pm.telemetry.windows[id]; ok && current.After(deadline) {
+		pm.telemetry.mu.Unlock()
+		return // a later window will do the same
+	}
+	delete(pm.telemetry.windows, id)
+	if pm.telemetry.clients[id] != client || !pm.telemetry.cohort || pm.telemetry.level == "" {
+		pm.telemetry.mu.Unlock()
+		return // a non-member's window ends by itself
+	}
+	pm.telemetry.gen++
+	gen, level := pm.telemetry.gen, pm.telemetry.level
+	pm.telemetry.mu.Unlock()
+	pm.sendTelemetryConfig(id, client, gen, level)
 }
 
 // SetTelemetryLevel sends level to every running plugin that takes telemetry settings, and to
@@ -158,6 +185,9 @@ func (pm *pluginManager) setTelemetryLevel(raw string) {
 	}
 	pm.telemetry.gen++
 	pm.telemetry.level = level
+	if !level.AtLeast(privacy.LevelLocal) {
+		clear(pm.telemetry.windows) // a window does not come back when the level rises again
+	}
 	gen := pm.telemetry.gen
 	targets := maps.Clone(pm.telemetry.clients)
 	pm.telemetry.mu.Unlock()

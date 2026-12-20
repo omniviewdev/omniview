@@ -291,3 +291,40 @@ func TestHostWindowSamplesMutexAndBlockOnlyInsideTheWindow(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"host-cpu", "host-allocs", "host-goroutine", "host-mutex", "host-block"}, names)
 }
+
+// A recording wins over an automatic window: that window ends at once and keeps nothing, and a window never waits
+// for a recording that holds the profiler.
+func TestRecordingPreemptsAnAutomaticWindow(t *testing.T) {
+	s := New(Options{Window: 300 * time.Millisecond})
+	t.Cleanup(s.Close)
+	type out struct {
+		files []bundle.CaptureFile
+		err   error
+	}
+	got := make(chan out, 1)
+	go func() {
+		f, _, err := s.AutoHostWindow(context.Background(), time.Hour)
+		got <- out{f, err}
+	}()
+	require.Eventually(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.autoCancel != nil }, 5*time.Second, time.Millisecond)
+
+	start := time.Now()
+	_, err := s.StartRecord(context.Background(), "")
+	require.NoError(t, err)
+	select {
+	case o := <-got:
+		require.ErrorIs(t, o.err, ErrPreempted)
+		require.Empty(t, o.files)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the automatic window kept running")
+	}
+	require.Less(t, time.Since(start), 2*time.Second)
+
+	_, _, err = s.AutoHostWindow(context.Background(), time.Second)
+	require.ErrorIs(t, err, ErrBusy, "no window while a recording runs")
+	_, err = s.StopRecord(context.Background())
+	require.NoError(t, err)
+	files, _, err := s.AutoHostWindow(context.Background(), 20*time.Millisecond)
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+}

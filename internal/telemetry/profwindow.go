@@ -62,6 +62,12 @@ func (s *Service) NewProfilingWindows(host profwindow.HostRecorder, plugins prof
 		Window: 0, MinGap: 0, MaxPerDay: 0, Now: nil,
 		OnError: s.hubError,
 	})
-	s.windows.SetSink(func(t profwindow.Trigger) { _ = m.Request(t) })
+	s.windows.SetSink(m.Submit)
+	// Lowering the level takes back a window that runs.
+	s.OnLevel(func(state LevelState) {
+		if !privacy.Level(state.Level).AtLeast(privacy.LevelLocal) {
+			m.Revoke()
+		}
+	})
 	return m
 }

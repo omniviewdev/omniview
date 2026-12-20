@@ -89,11 +89,16 @@ func TestCohortProfilingNeedsLevelAllAndCreatesNoIdentityBelow(t *testing.T) {
 
 func TestCohortProfilingAtLevelAllFollowsTheDraw(t *testing.T) {
 	s, cfg, _ := profilingServiceFor(t, privacy.LevelAll)
+	at := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
+	s.cohort.now = func() time.Time { return at }
 	st, err := s.Identity()
+	require.NoError(t, err)
+	// A new record says local; the draw records all, which retires an id made before. Record all first.
+	_, err = st.SetLevel(privacy.LevelAll, identity.SourceUser)
 	require.NoError(t, err)
 	id, err := st.InstallID()
 	require.NoError(t, err)
-	require.Equal(t, InCohort(id, time.Now()), s.profilingOn(cfg))
+	require.Equal(t, InCohort(id, at), s.profilingOn(cfg))
 
 	// Settings and policy keep the last word.
 	off := cfg
@@ -138,4 +143,11 @@ func TestDevBuildIsNoCohortMember(t *testing.T) {
 	s := New(cfg, "test", "", "", true, t.TempDir())
 	require.True(t, s.profilingOn(cfg))
 	require.False(t, s.cohortMember())
+}
+
+func TestNextCohortCheckIsTheBoundaryWhenItIsNearer(t *testing.T) {
+	monday := time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, cohortCheckEvery, nextCohortCheck(monday.Add(24*time.Hour)), "far from the boundary, the bound")
+	near := monday.AddDate(0, 0, 7).Add(-10 * time.Minute)
+	require.Equal(t, 10*time.Minute+time.Second, nextCohortCheck(near), "the boundary, not an hour later")
 }

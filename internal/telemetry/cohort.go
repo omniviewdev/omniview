@@ -14,12 +14,20 @@ type cohortState struct {
 	// wrapped is whether the global tracer provider is wrapped to label profiler samples with span names.
 	wrapped bool
 
+	// mu orders the publications of the cohort state; the state is read under it. It is taken before the service's
+	// lock, never after.
 	mu        sync.Mutex
 	listeners []func(bool)
 	published bool
 	started   bool
-	stop      chan struct{} // closed to end the weekly draw
-	closed    bool
+
+	// drawMu guards the weekly draw's worker. It is a lock of its own because Init starts the worker while it holds
+	// the service's lock.
+	drawMu sync.Mutex
+	stop   chan struct{} // closed to end the weekly draw
+	closed bool
+	// now is the clock of the draw; nil is time.Now.
+	now func() time.Time
 
 	identMu sync.Mutex
 	dir     string
@@ -70,7 +78,14 @@ func (s *Service) profilingOn(cfg Config) bool {
 	if !cfg.Exporting() || !cfg.Profiling || cfg.PyroscopeEndpoint == "" {
 		return false
 	}
-	return s.isDev || s.inCohort(cfg, time.Now())
+	return s.isDev || s.inCohort(cfg, s.cohortNow())
+}
+
+func (s *Service) cohortNow() time.Time {
+	if s.cohort.now != nil {
+		return s.cohort.now()
+	}
+	return time.Now()
 }
 
 // identitySource maps what decided the effective level to the identity record's name for it.
@@ -94,9 +109,9 @@ func (s *Service) cohortMember() bool { return !s.isDev && s.profilingOn(s.Confi
 // OnProfilingCohort calls fn with whether the host is a member of the profiling cohort now, and again each
 // time that changes after an ApplyConfig or a new week's draw. fn must not block.
 func (s *Service) OnProfilingCohort(fn func(bool)) {
-	on := s.cohortMember()
 	s.cohort.mu.Lock()
 	defer s.cohort.mu.Unlock()
+	on := s.cohortMember()
 	s.cohort.listeners = append(s.cohort.listeners, fn)
 	if !s.cohort.started {
 		s.cohort.published, s.cohort.started = on, true
@@ -106,9 +121,9 @@ func (s *Service) OnProfilingCohort(fn func(bool)) {
 
 // publishCohort tells the listeners when the cohort state changed. It runs outside the service's lock.
 func (s *Service) publishCohort() {
-	on := s.cohortMember()
 	s.cohort.mu.Lock()
 	defer s.cohort.mu.Unlock()
+	on := s.cohortMember()
 	if !s.cohort.started || on == s.cohort.published {
 		return
 	}
@@ -118,9 +133,14 @@ func (s *Service) publishCohort() {
 	}
 }
 
-// cohortCheckEvery is how often the weekly draw looks at the wall clock. A monotonic timer would not
-// count the time a laptop sleeps, and would miss the week boundary by days.
+// cohortCheckEvery bounds the time between two looks at the wall clock. A monotonic timer would not count the time a
+// laptop sleeps and would miss the week boundary by days, so the worker looks again at least this often.
 const cohortCheckEvery = time.Hour
+
+// nextCohortCheck is when the draw looks at the clock next: at the week boundary if that comes before the bound.
+func nextCohortCheck(now time.Time) time.Duration {
+	return min(cohortCheckEvery, nextCohortWeek(now).Sub(now)+time.Second)
+}
 
 // startCohortDraw draws the cohort again when the ISO week changes: the profiler then starts or stops with
 // no change in the settings. A development build has no cohort.
@@ -128,20 +148,20 @@ func (s *Service) startCohortDraw() {
 	if s.isDev {
 		return
 	}
-	s.cohort.mu.Lock()
-	defer s.cohort.mu.Unlock()
+	s.cohort.drawMu.Lock()
+	defer s.cohort.drawMu.Unlock()
 	if s.cohort.closed || s.cohort.stop != nil {
 		return
 	}
 	stop := make(chan struct{})
 	s.cohort.stop = stop
 	go func() {
-		t := time.NewTicker(cohortCheckEvery)
-		defer t.Stop()
 		week := cohortWeek(time.Now())
 		for {
+			t := time.NewTimer(nextCohortCheck(time.Now()))
 			select {
 			case <-stop:
+				t.Stop()
 				return
 			case <-t.C:
 				if now := cohortWeek(time.Now()); now != week {
@@ -155,8 +175,8 @@ func (s *Service) startCohortDraw() {
 
 // stopCohortDraw stops the weekly draw for good.
 func (s *Service) stopCohortDraw() {
-	s.cohort.mu.Lock()
-	defer s.cohort.mu.Unlock()
+	s.cohort.drawMu.Lock()
+	defer s.cohort.drawMu.Unlock()
 	s.cohort.closed = true
 	if s.cohort.stop != nil {
 		close(s.cohort.stop)
