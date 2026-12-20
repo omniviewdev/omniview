@@ -1,7 +1,8 @@
 import type { DataColor } from '../../theme/dataColor';
 import type { IconName } from '../Icon';
 import type { KindTileTone } from '../KindTile';
-import type { CanvasNode, GraphEdgeState, GraphMark, GraphNodeForm, GraphNodeState, GraphTime, GraphViewport } from './types';
+import type { StatusRole } from '../Status';
+import type { CanvasEdge, CanvasNode, GraphEdgeState, GraphMark, GraphNodeForm, GraphNodeState, GraphTime, GraphViewport } from './types';
 
 // The engine seam of `GraphCanvas`. The part draws a graph with a baseline renderer of its own (HTML cards over SVG lines and dots). A host that has a faster drawing engine (a WebGL one for thousands of nodes) hands
 // it in through `engine`. The part lays the graph out, owns the pan, zoom, selection and keyboard focus, and gives the engine the same scene it would draw itself; the engine draws it and says when it can't. Whenever there
@@ -64,6 +65,12 @@ export type GraphSceneNode = {
   readonly state: GraphNodeState;
   /** Work or its verdict, separate from the node's state and mark. Motion belongs only to `present` nodes in a `live` frame. */
   readonly activity?: CanvasNode['activity'];
+  /** The present node's own word and optional role, separate from the status of its members and descendants. */
+  readonly status?: NonNullable<CanvasNode['status']>;
+  /** A folded stack or summary: the worst role and how many of the original members are not healthy. */
+  readonly rollup?: { readonly role: StatusRole; readonly affected: number; readonly total: number };
+  /** The worst failure and the number of failing descendants on this node's spine. */
+  readonly failures?: { readonly role: StatusRole; readonly count: number };
   readonly mark: GraphMark | undefined;
   readonly dimmed: boolean;
   /** 0 draws no pill; more draws "+N" at the lower right. */
@@ -103,6 +110,8 @@ export type GraphSceneEdge = {
   /** Whether the word has room at rest. With edge labels enabled, `flow` shows it only on hover or selection of the line; `rings` also shows it for a selected endpoint. */
   readonly labelled: boolean;
   readonly state: GraphEdgeState;
+  /** The status to draw on this line, resolved across the original connections when bundled. */
+  readonly status?: NonNullable<CanvasEdge['status']>;
   readonly mark: GraphMark | undefined;
   readonly dimmed: boolean;
   /** The connection is `weak` (`CanvasEdge.strength`): an engine draws its line dashed, in the colour it draws any connection of this state and mark in. */
@@ -174,6 +183,8 @@ export type GraphPalette = {
   readonly successFill: string;
   readonly errorFill: string;
   readonly warningFill: string;
+  /** Each status role's glyph and line ink, and the tint for the body of a node. */
+  readonly status: Readonly<Record<StatusRole, { readonly ink: string; readonly tint: string }>>;
   /** Each hue of the data palette, as the ink of a ring and glyph and as the tint of a body. */
   readonly hues: Readonly<Record<DataColor, { readonly ink: string; readonly tint: string }>>;
 };

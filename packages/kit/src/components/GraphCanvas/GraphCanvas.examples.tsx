@@ -4,8 +4,11 @@ import {
   GraphCanvas,
   GraphControls,
   GraphKey,
+  Field,
   Notice,
   Select,
+  Status,
+  Toggle,
   VisualSourceProvider,
   graphPathData,
   type CanvasEdge,
@@ -21,10 +24,11 @@ import {
   type GraphTime,
   type GraphView,
   type GraphViewport,
+  type StatusRole,
   type VisualSource,
 } from '@omniviewdev/kit';
 import styles from './GraphCanvas.examples.module.css';
-import { FLOW_KINDS, SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, graphScenarios, growingGraph, neighbourhoodGraph, networkGraph, nodeFormsGraph, reachGraph, statesGraph, trustGraph, type SampleGraph } from './exampleGraphs';
+import { FLOW_KINDS, SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, graphScenarios, growingGraph, neighbourhoodGraph, networkGraph, nodeFormsGraph, reachGraph, statesGraph, trustGraph, type FlowGraph, type SampleGraph } from './exampleGraphs';
 
 // A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
 // and the credential it uses, and the host an instance runs on.
@@ -428,7 +432,7 @@ function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
 }
 
 /** A flow on a stage. Start fitted and leave the camera to the canvas until someone asks for a particular scale. */
-function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups = graph.groups, hint, presets = false }: {
+function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups = graph.groups, hint, inspect, presets = false }: {
   readonly graph: FlowSample;
   readonly label: string;
   readonly kinds?: Readonly<Record<string, GraphKind>>;
@@ -438,6 +442,8 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
   readonly onDirectionChange?: (direction: GraphFlowDirection) => void;
   readonly groups?: readonly GraphGroup[];
   readonly hint?: string;
+  /** What the inspector says of the selection, when the caller reads more of it than the original's name. */
+  readonly inspect?: (nodeId: string | undefined, edgeId: string | undefined) => ReactNode;
   readonly presets?: boolean;
 }) {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
@@ -450,6 +456,7 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
   const controlled = viewport !== undefined;
   // The camera works in the drawing area between the tools and the reduction counts, which is not the stage, and only the graph view has one.
   const drawingArea = '[aria-roledescription="graph"]';
+  const inspector = inspect !== undefined ? inspect(selectedId, selectedEdge) : hint === undefined ? undefined : <Inspection graph={graph} kinds={kinds} nodeId={selectedId} edgeId={selectedEdge} hint={hint} />;
 
   // Keep the same point in view when the drawing area changes size after a preset or pan, or when the counts wrap.
   useEffect(() => {
@@ -539,9 +546,9 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
           onViewChange={setView}
         />
       </div>
-      {hint === undefined ? null : (
+      {inspector === undefined ? null : (
         <div className={styles.inspection} role="group" aria-label="Graph inspector">
-          <Inspection graph={graph} kinds={kinds} nodeId={selectedId} edgeId={selectedEdge} hint={hint} />
+          {inspector}
         </div>
       )}
     </>
@@ -755,6 +762,214 @@ function LiveSimulation() {
   );
 }
 
+// ---- the status gallery: one release as an operator reads it, with what was recorded and what is live drawn apart --------------------------------------
+// The recorded facts (the name, the state and its words, the work and its verdict) are the history's and never change with what is observed now. The live
+// facts (`status` on a resource, `status` on a connection) are what a plugin reads from the running system. They are separate fields on purpose: a recorded
+// "Failed to start" and a live "Restarting" are both true at once, and neither overwrites the other. A fact that was not read is not given: it is drawn
+// with no mark and no word, and never as healthy, stopped or unknown. The ids are fixed, so an update of the status moves nothing.
+
+const ROLES = [
+  ['healthy', 'Healthy'],
+  ['running', 'Running'],
+  ['progress', 'In progress'],
+  ['attention', 'Needs attention'],
+  ['error', 'Error'],
+  ['stopped', 'Stopped'],
+  ['info', 'Information'],
+] as const satisfies ReadonlyArray<readonly [StatusRole, string]>;
+
+const ROLE_WORDS: Readonly<Record<StatusRole, string>> = Object.fromEntries(ROLES) as Record<StatusRole, string>;
+
+type Observed = NonNullable<CanvasNode['status']>;
+
+const said = (role: StatusRole, label: string): Observed => ({ role, label });
+
+/** The times a plugin read the running system, in the order of the updates. */
+const OBSERVED_AT = ['14:02', '14:04', '14:09'] as const;
+
+/** The twelve production instances: one is drained for good and the last one is still starting until the second reading. */
+const instances = (step: number): Readonly<Record<string, Observed>> =>
+  Object.fromEntries(
+    Array.from({ length: 12 }, (_, index) => {
+      const number = index + 1;
+      const id = `checkout-live-${String(number).padStart(2, '0')}`;
+      return [id, number === 4 ? said('stopped', 'Drained') : number === 12 && step === 0 ? said('progress', 'Starting') : said('healthy', 'Ready')];
+    }),
+  );
+
+/**
+ * What was read at each time, by the id of the resource. A resource that is not in a table was not read: the token is never read, the archive is read only the last time, and the order queue's
+ * word has no role (the plugin has no role for it), so it is drawn as the plugin's own word and nothing else.
+ */
+const OBSERVED_NODES: ReadonlyArray<Readonly<Record<string, Observed>>> = [
+  {
+    ...instances(0),
+    entry: said('running', 'Listening'),
+    checkout: said('attention', 'Degraded'),
+    flags: said('info', 'Pinned to revision 7'),
+    'canary-a': said('healthy', 'Ready'),
+    'canary-b': said('error', 'Cannot start'),
+    logs: said('progress', 'Indexing'),
+    cache: said('stopped', 'Scaled to zero'),
+    queue: { label: 'Reconciling' },
+    verify: said('running', 'Verifying'),
+    report: said('healthy', 'Written'),
+  },
+  {
+    ...instances(1),
+    entry: said('running', 'Listening'),
+    checkout: said('attention', 'Degraded'),
+    flags: said('info', 'Pinned to revision 7'),
+    'canary-a': said('healthy', 'Ready'),
+    'canary-b': said('progress', 'Restarting'),
+    logs: said('healthy', 'Caught up'),
+    cache: said('progress', 'Warming'),
+    queue: { label: 'Reconciling' },
+    verify: said('attention', 'Retrying'),
+    report: said('healthy', 'Written'),
+  },
+  {
+    ...instances(2),
+    entry: said('healthy', 'Serving'),
+    checkout: said('healthy', 'Serving'),
+    flags: said('info', 'Pinned to revision 7'),
+    'canary-a': said('healthy', 'Ready'),
+    'canary-b': said('healthy', 'Ready'),
+    logs: said('healthy', 'Caught up'),
+    cache: said('healthy', 'Warm'),
+    queue: { label: 'Reconciling' },
+    verify: said('healthy', 'Passed'),
+    report: said('healthy', 'Written'),
+    archive: said('healthy', 'Archived'),
+  },
+];
+
+/** The connections that were read, by id. Only an error or a needs-attention role is drawn on a line; the others are part of the observation and of the list. */
+const OBSERVED_EDGES: ReadonlyArray<Readonly<Record<string, StatusRole>>> = [{ 'trial-b': 'error', serve: 'healthy' }, { 'trial-b': 'attention', serve: 'healthy' }, { serve: 'healthy' }];
+
+/** The checkout release with what an operator also watches: its cache and its queue. Recorded work that turns is left out, so that nothing in the gallery moves. */
+function operatorGraph(): FlowGraph {
+  const forms = nodeFormsGraph();
+  const stored = { kind: 'store', sublabel: 'Recorded Dec 3', step: 1, state: 'present', live: true, groupId: 'release' } as const;
+  return {
+    groups: forms.groups,
+    nodes: [
+      ...forms.nodes.map((node): CanvasNode => (node.activity === 'progress' ? { ...node, activity: undefined } : node)),
+      { ...stored, id: 'cache', label: 'order-cache' },
+      { ...stored, id: 'queue', label: 'order-queue' },
+    ],
+    edges: [
+      ...forms.edges,
+      { id: 'cache-read', from: 'checkout', to: 'cache', label: 'reads', role: 'flow', state: 'present' },
+      { id: 'queue-write', from: 'checkout', to: 'queue', label: 'enqueues', role: 'flow', state: 'present' },
+    ],
+  };
+}
+
+/** The same graph with what was read at one time: only `status` is added, so the structure, the ids and the recorded facts are the graph's own. */
+function withLiveStatus(graph: FlowGraph, step: number): FlowGraph {
+  const nodes = OBSERVED_NODES[step] ?? {};
+  const edges = OBSERVED_EDGES[step] ?? {};
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node): CanvasNode => {
+      const status = nodes[node.id];
+      return status === undefined ? node : { ...node, status };
+    }),
+    edges: graph.edges.map((edge) => {
+      const role = edges[edge.id];
+      return role === undefined ? edge : { ...edge, status: { role } };
+    }),
+  };
+}
+
+/** The live word of a resource, as it was read. */
+function LiveWord({ status, on }: { readonly status: Observed | undefined; readonly on: boolean }) {
+  if (!on) {
+    return <span>off</span>;
+  }
+
+  if (status === undefined) {
+    return <span>not read</span>;
+  }
+
+  return status.role === undefined ? <span>{`${status.label}, with no status role`}</span> : <Status role={status.role} motion="still">{status.label}</Status>;
+}
+
+/** The inspector of the gallery: what was recorded and what is live, side by side and never merged. */
+function StatusInspection({ graph, nodeId, edgeId, on }: { readonly graph: SampleGraph; readonly nodeId: string | undefined; readonly edgeId: string | undefined; readonly on: boolean }) {
+  const node = nodeId === undefined ? undefined : graph.nodes.find((item) => item.id === nodeId);
+  if (node !== undefined) {
+    const recorded = [FLOW_KINDS[node.kind]?.label ?? node.kind, node.sublabel, node.stateLabel].filter(Boolean).join(' · ');
+    return (
+      <>
+        <strong>{node.label}</strong>
+        <span>{`Recorded · ${recorded}`}</span>
+        <span>Live · <LiveWord status={node.status} on={on} /></span>
+      </>
+    );
+  }
+
+  const edge = edgeId === undefined ? undefined : graph.edges.find((item) => item.id === edgeId);
+  if (edge !== undefined) {
+    const from = graph.nodes.find((item) => item.id === edge.from)?.label ?? edge.from;
+    const to = graph.nodes.find((item) => item.id === edge.to)?.label ?? edge.to;
+    return (
+      <>
+        <strong>{`${from} ${edge.label ?? 'connects to'} ${to}`}</strong>
+        <span>{`Recorded · ${edge.role ?? 'reference'} · ${edge.strength ?? 'strong'}`}</span>
+        <span>{`Live · ${!on ? 'off' : edge.status === undefined ? 'not read' : ROLE_WORDS[edge.status.role]}`}</span>
+      </>
+    );
+  }
+
+  return <span>Select a resource to read its recorded facts and its live status apart. Open the stack or the Receipt checks summary with Enter, or press L for the list.</span>;
+}
+
+function StatusGallery() {
+  const [base] = useState(operatorGraph);
+  const [on, setOn] = useState(false);
+  const [step, setStep] = useState(0);
+  const graph = useMemo(() => (on ? withLiveStatus(base, step) : base), [base, on, step]);
+  const readAt = OBSERVED_AT[step] ?? '';
+  return (
+    <div className={styles.gallery}>
+      <div className={styles.scenarios}>
+        <div className={styles.switch}>
+          <Field label="Live status" layout="line">
+            <Toggle checked={on} onCheckedChange={setOn} />
+          </Field>
+        </div>
+        <Button
+          disabledReason={on ? undefined : 'Turn on live status to update it.'}
+          onClick={() => {
+            setStep((before) => (before + 1) % OBSERVED_AT.length);
+          }}
+        >
+          Update status
+        </Button>
+        <span className={styles.summary} role="status">
+          {on ? `Read at ${readAt}. The recorded facts did not change.` : 'Live status is off. The graph draws only what was recorded.'}
+        </span>
+      </div>
+      <div className={styles.roster} role="group" aria-label="Status roles">
+        {ROLES.map(([role, word]) => (
+          <Status key={role} role={role} motion="still">{on ? `${word} ${String(graph.nodes.filter((node) => node.status?.role === role).length)}` : word}</Status>
+        ))}
+      </div>
+      <Flow
+        graph={graph}
+        groups={graph.groups}
+        label={on ? `Checkout release, revision 42, with live status read at ${readAt}` : 'Checkout release, revision 42, as recorded'}
+        direction="right"
+        centreId="checkout"
+        presets
+        inspect={(nodeId, edgeId) => <StatusInspection graph={graph} nodeId={nodeId} edgeId={edgeId} on={on} />}
+      />
+    </div>
+  );
+}
+
 /**
  * Replace an instance in place, then scale up in a single batch. Inspect the waiting instances in List. Fit changes only the camera; Tidy makes room in sibling order; Re-arrange draws the current graph from scratch. Reset replays the same starting data.
  * @layout fill
@@ -772,6 +987,19 @@ export const LiveChanges = () => {
     </div>
   );
 };
+
+/**
+ * Read one release as an operator does, with its recorded facts and its live status apart. Live status is off: turn it on to draw the status of each resource (all seven roles, and a word with no role), and use Update status to read the system again. An update changes only the status: no
+ * resource moves, and the recorded words in the inspector stay what the history kept, so a recorded "Failed to start" and a live "Restarting" are both told. The stack of twelve instances and the folded Receipt checks summary each take the worst role of their members and say how many are not
+ * healthy. The token and the archive were not read and are drawn with no mark, never as healthy. The presets change only the camera, and nothing in the gallery moves.
+ * @layout fill
+ * @height 760
+ */
+export const LiveStatus = () => (
+  <OnRequest what="the live status gallery">
+    <StatusGallery />
+  </OnRequest>
+);
 
 const ACTIVITY_KEY: GraphLegend = {
   title: 'Key',

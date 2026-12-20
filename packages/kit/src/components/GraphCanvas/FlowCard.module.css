@@ -123,6 +123,43 @@
     text-overflow: ellipsis;
   }
 
+  .meta,
+  .status,
+  .pip {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: var(--ov-spacing-2);
+  }
+
+  .meta {
+    gap: var(--ov-spacing-6);
+  }
+
+  .meta .detail {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .statusWord {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .line > .status {
+    max-width: 50%;
+  }
+
+  .pip {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 0 var(--ov-spacing-4);
+    border-radius: var(--ov-radius-popup);
+    font-weight: 600;
+  }
+
   .count {
     padding: 0 var(--ov-spacing-4);
     border-radius: var(--ov-radius-control);
@@ -143,6 +180,16 @@
     grid-template-columns: repeat(8, 8px);
     grid-auto-rows: 8px;
     gap: var(--ov-spacing-2);
+  }
+
+  /* A stack's second line shares the same box with its sample. Let rows give way, never the word. */
+  .item[data-ov-status] .sample {
+    min-height: 0;
+  }
+
+  .item[data-ov-status] .grid {
+    max-height: 100%;
+    grid-auto-rows: minmax(0, 8px);
   }
 
   .cell {
@@ -178,6 +225,15 @@
     position: absolute;
     right: -4px;
     bottom: -6px;
+    border-radius: 50%;
+    background-color: var(--ov-bg-popup);
+  }
+
+  /* Keep the end of a narrow docked name clear of both its activity and its status. */
+  .item[data-ov-form='pill'] .status > svg {
+    position: absolute;
+    left: 0;
+    bottom: -4px;
     border-radius: 50%;
     background-color: var(--ov-bg-popup);
   }
@@ -317,6 +373,33 @@
   .item[data-ov-block] {
     background-color: var(--_status);
     border-color: var(--_status);
+  }
+
+  /* Inset the edge without moving the card's contents or replacing a selection halo. */
+  .item:is([data-ov-status='progress'], [data-ov-status='attention'])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-tab);
+    border-left: var(--ov-spacing-2) solid var(--ov-status-progress);
+    pointer-events: none;
+  }
+
+  .item[data-ov-form='pill']::before {
+    border-radius: var(--ov-radius-island);
+  }
+
+  .item[data-ov-status='attention']::before {
+    border-left-color: var(--ov-status-attention);
+  }
+
+  .item[data-ov-status='attention'] {
+    background-color: var(--ov-status-attention-tint);
+  }
+
+  .item[data-ov-status='error'] {
+    border-color: var(--ov-status-error);
+    background-color: var(--ov-status-error-tint);
   }
 
   .item[data-ov-dimmed] {

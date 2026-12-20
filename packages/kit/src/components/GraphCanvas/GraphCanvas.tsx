@@ -27,10 +27,11 @@ import { buildModel, type GraphModel } from './model';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { flowRows, graphRows } from './rows';
 import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph } from './shape';
+import type { GraphStatus } from './status';
 import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
 import { cameraTransform, fitContent, flowPreview, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
 import { WaitingView, waitingCounts, type Waiting } from './WaitingView';
-import { WORDS, wordsFor } from './words';
+import { statusRoleLabel, WORDS, wordsFor } from './words';
 
 type ReadyProps = Extract<GraphCanvasProps, { readonly state: 'ready' }>;
 
@@ -211,7 +212,7 @@ function LoadingBody({ label }: { readonly label: string }) {
 }
 
 /** Only keyboard travel and focus need the spoken rows in graph view. Build the index on the first such event for this observation, not on each live update. */
-function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps['kinds'], slots: ReadyProps['slots'], decoration: RowDecoration | undefined) {
+function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps['kinds'], slots: ReadyProps['slots'], decoration: RowDecoration | undefined, paint: GraphStatus | undefined) {
   let index: ReadonlyMap<string, GraphRow> | undefined;
   return (id: string) => {
     if (index === undefined) {
@@ -225,7 +226,7 @@ function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps[
       }
 
       const spoken = outgoing === undefined ? model : { ...model, outgoing };
-      index = new Map(buildRows(spoken, layout, kinds, slots, undefined, decoration).map((row) => [row.node.id, row] as const));
+      index = new Map(buildRows(spoken, layout, kinds, slots, undefined, decoration, paint).map((row) => [row.node.id, row] as const));
     }
 
     return index.get(id);
@@ -663,6 +664,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const originals = drawing?.projection?.originals;
   const docked = drawing?.docked;
   const flowSpine = drawing?.flow.spine;
+  const paint = drawing?.paint;
   const waiting = useMemo(() => placed === undefined ? undefined : waitingCounts(placed, shaped, originals ?? model.byId), [placed, shaped, originals, model.byId]);
   const waitingLabel = waiting === undefined || waiting.total === 0 ? undefined : waiting.activity === undefined ? WORDS.waiting(waiting.total) : `${WORDS.waiting(waiting.total)} · ${WORDS.activity[waiting.activity]}`;
   const liveStatus = waitingLabel === undefined ? status : status ? `${status} · ${waitingLabel}` : waitingLabel;
@@ -854,13 +856,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
     const original = { nodes, edges, kinds, slots, centreId, layout, direction, groups, lanes, spine, boundaries };
     if (layout === 'flow') {
-      return flowRows(original, shaped, placed, rowDecoration);
+      return flowRows(original, shaped, placed, rowDecoration, paint);
     }
 
     return placed === undefined ? graphRows(original) : buildRows(model, placed, kinds, slots);
-  }, [view, choosing, model, placed, kinds, slots, shaped, nodes, edges, centreId, layout, direction, groups, lanes, spine, boundaries, rowDecoration]);
+  }, [view, choosing, model, placed, kinds, slots, shaped, nodes, edges, centreId, layout, direction, groups, lanes, spine, boundaries, rowDecoration, paint]);
   const choiceLabels = useMemo(() => choices === undefined ? undefined : memberLabels(rows, choices), [rows, choices]);
-  const rowAt = useMemo(() => placed === undefined ? undefined : keyboardRows(model, placed, kinds, slots, rowDecoration), [model, placed, kinds, slots, rowDecoration]);
+  const rowAt = useMemo(() => placed === undefined ? undefined : keyboardRows(model, placed, kinds, slots, rowDecoration, paint), [model, placed, kinds, slots, rowDecoration, paint]);
   // The drawing flattens deep frames. Actions must still follow the original hierarchy.
   // A closed frame offers Expand alongside its ancestors. An automatic fold opens on Enter.
   const groupId = useMemo(() => {
@@ -1192,9 +1194,11 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       const memberId = originalId ?? (edgeId === selectedLine ? selectedEdgeId : undefined);
       const member = memberId === undefined ? undefined : edges.find((edge) => edge.id === memberId && model.byId.has(shaped?.holder.get(edge.from) ?? edge.from) && model.byId.has(shaped?.holder.get(edge.to) ?? edge.to));
       const name = member === undefined ? other : words.connection(member.label, connection.direction, other, member.directed !== false, member.strength === 'weak');
+      const role = (member === undefined ? paint?.edges.get(connection.edge.id) : paint?.originalEdges.get(member.id))?.role;
+      const verdict = role === undefined ? '' : `, ${statusRoleLabel(role)}`;
       const selected = edgeId === selectedLine ? `. ${words.selected}` : '';
       const action = originalId === undefined ? 'Press Enter to choose.' : 'Press Enter to select.';
-      setAnnouncement(`${name}${selected}. ${countText(count)} merged ${edgePlural}. ${action}`);
+      setAnnouncement(`${name}${verdict}${selected}. ${countText(count)} merged ${edgePlural}. ${action}`);
     }
   };
 

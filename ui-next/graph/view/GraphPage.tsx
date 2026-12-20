@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { usePageMemory } from '../../plugins/host/pageMemory';
+import type { LiveStatusStore } from '../../shell/settings/model/liveStatus';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { useDrawnPage, usePageLocation } from '../../shell/tabs/drawn';
 import { createGraphModel, type GraphModel, type GraphSnapshot } from '../core/model';
@@ -24,7 +25,7 @@ import { VersionPane } from './VersionPane';
 // `present.ts` turns a state into the sentences and banners; the panes lay out kit parts. The page follows its tab's route (`followsRoute`): a link, Back or Forward that changes the route's parameters is handed to the model, which writes
 // its own changes into the route. It follows the route of the entry it is drawn for (`usePageLocation`): once the tab is at another page, the Graph page held on screen while that page loads follows nothing and writes nothing.
 
-/** What the page needs of the window besides the tab: the reads of the history, the names of the kinds, the setting that turns history on, and the clocks. The real ones are `index.ts`. */
+/** What the page needs of the window besides the tab: the reads of the history, the names of the kinds, the graph settings and the clocks. The real ones are `index.ts`. */
 export type GraphPageDeps = {
   readonly history: HistoryPort;
   /** Defaults to the same window store that draws resource glyphs. */
@@ -32,6 +33,8 @@ export type GraphPageDeps = {
   readonly kinds: KindsPort;
   /** The window's list of the connections whose history is recorded. Made when the first page opens. */
   readonly recorded: () => RecordedStore;
+  /** The window's opt-in to reading status facts. Without it the page asks for none. */
+  readonly liveStatus?: () => LiveStatusStore;
   readonly clock: { readonly now: () => number; readonly tick: () => number };
   readonly timers: Timers;
   /** Why the page is not offered, if it is not (`HostPageDefinition.unavailable`). */
@@ -104,6 +107,21 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   useEffect(() => {
     model.setRoute(params);
   }, [model, params]);
+  // The page host releases both effects while it retains a hidden tab. Apply the window's current choice before the model resumes its reads.
+  useEffect(() => {
+    const preference = deps.liveStatus?.();
+    if (preference === undefined) {
+      return;
+    }
+
+    const apply = () => {
+      model.setLiveStatus(preference.getSnapshot());
+    };
+
+    const stop = preference.subscribe(apply);
+    apply();
+    return stop;
+  }, [deps, model]);
   useEffect(() => model.attach(), [model]);
 
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);

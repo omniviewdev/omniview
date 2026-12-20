@@ -6,6 +6,8 @@ import { LinkProvider, MenuHost } from '@omniviewdev/kit';
 import type { GraphCatalogResult, GraphHistoryInfo, GraphStatementResult, GraphHistoryResult } from '@omniviewdev/runtime/models';
 import { createTabsStore, Shell, type Location, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
+import { category, fakeHost, setting } from '../../shell/settings/model/testing';
+import { liveStatus } from '../../shell/settings/runtime';
 import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
@@ -1649,11 +1651,29 @@ describe('the Graph page while its tab moves to another page', () => {
     const history = createGraphDouble();
     const connections = fakeConnections(options.connections);
     const recorded = fakeRecorded(options.recorded);
+    // The host's setting of live status, as the window's store reads it from the host's settings.
+    const settings = fakeHost();
+    const toggle = setting('liveStatus', 'toggle', 'Live status', '', false);
+    const preference = liveStatus({
+      onChanged: settings.client.onChanged,
+      onReconnect: settings.client.onReconnect,
+      snapshot: async () => ({
+        categories: { graph: category('graph', 'Graph', '', '', [{ ...toggle, value: settings.values.get('graph.liveStatus') }]) },
+      }),
+    });
+    const setLiveStatus = async (enabled: boolean) => {
+      await act(async () => {
+        settings.change('graph.liveStatus', enabled);
+        await settle();
+      });
+    };
+
     graph.use = history.bindings.use as (binding: unknown) => unknown;
     const deps: GraphPageDeps = {
       history: history.reads,
       kinds: fakeKinds().port,
       recorded: () => recorded.source as unknown as RecordedStore,
+      liveStatus: () => preference,
       clock: { now: () => NOW_MS, tick: () => 0 },
       timers: fakeTimers().timers,
       unavailable: () => undefined,
@@ -1693,8 +1713,82 @@ describe('the Graph page while its tab moves to another page', () => {
       return route === undefined || route.kind === 'extension-view' ? undefined : route.contribution;
     };
 
-    return { history, connections, leave, back, at };
+    return { history, connections, settings, setLiveStatus, tabs, tabId, leave, back, at };
   }
+
+  it('asks for no status until the setting is on, cancels a late status read when it goes off, and keeps the status off on the next refresh', async () => {
+    const made = windowed();
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    const { neighbourhood: reads, ...other } = made.history.calls;
+    expect(reads.map((call) => call.request.attributes)).toEqual([undefined]);
+    await act(async () => {
+      reads[0]?.resolve(READ);
+      await settle();
+    });
+    const before = Object.entries(other).map(([read, calls]) => ({ read, calls, count: calls.length }));
+    const held = made.history.bindings.held();
+
+    await made.setLiveStatus(true);
+    const pending = reads[1];
+    expect(pending?.request).toEqual({ ...reads[0]?.request, attributes: ['status', 'statusRole'] });
+    await made.setLiveStatus(false);
+    expect(pending?.cancelled()).toBe(true);
+    expect(reads[2]?.request).toEqual(reads[0]?.request);
+    await act(async () => {
+      reads[2]?.resolve(READ);
+      pending?.resolve(neighbourhood([{ ...node('widgets', 'w1', 0, 'live', CHECKOUT), attributes: { status: 'Delayed', statusRole: 'attention' } }]));
+      await settle();
+    });
+
+    expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u })).toBeDefined();
+    for (const { read, calls, count } of before) {
+      expect(calls, read).toHaveLength(count);
+    }
+
+    expect(made.history.bindings.held()).toEqual(held);
+    act(() => {
+      made.history.bindings.reset();
+    });
+    expect(reads.map((call) => call.request.attributes)).toEqual([undefined, ['status', 'statusRole'], undefined, undefined]);
+  });
+
+  it('drops the status demand while the tab is retained, applies the current setting before resuming and releases the store on close', async () => {
+    const made = windowed();
+    const { tabs, tabId, settings, history } = made;
+    await made.setLiveStatus(true);
+    await act(async () => {
+      history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    const reads = history.calls.neighbourhood;
+    expect(reads[0]?.request.attributes).toEqual(['status', 'statusRole']);
+
+    act(() => {
+      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } }, { how: 'new' });
+    });
+    expect(reads[0]?.cancelled()).toBe(true);
+    expect(history.bindings.held()).toEqual([]);
+    expect(settings.listeners()).toBe(0);
+    expect(settings.reconnectListeners()).toBe(0);
+    await made.setLiveStatus(false);
+    expect(reads).toHaveLength(1);
+
+    await act(async () => {
+      tabs.activate(tabId);
+      await settle();
+    });
+    expect(reads.map((call) => call.request.attributes)).toEqual([['status', 'statusRole'], undefined]);
+    expect(settings.listeners()).toBe(1);
+    act(() => {
+      tabs.close(tabId);
+    });
+    expect(settings.listeners()).toBe(0);
+    expect(settings.reconnectListeners()).toBe(0);
+    expect(history.bindings.held()).toEqual([]);
+  });
 
   it('leaves the tab where it went: Back to a page that names no connection is not undone by the Graph page held on screen, which would take the tab to the graph of the only connection', () => {
     const made = windowed();
