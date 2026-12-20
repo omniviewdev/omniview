@@ -13,7 +13,7 @@ export type HighlightProps = {
  * Text with the matches of a search marked: each match is a `<mark>` and the rest stays plain text. With nothing to mark it returns the string itself, so a list of rows that mostly
  * do not match draws no element and allocates no array.
  * @category Text
- * @icon highlighter
+ * @icon paintbrush
  */
 export function Highlight({ text, matcher }: HighlightProps): ReactNode {
   const ranges = matcher?.ranges(text);
