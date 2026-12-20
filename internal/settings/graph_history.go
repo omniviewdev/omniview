@@ -91,7 +91,7 @@ var GraphHistory = settings.Category{
 	Description: "",
 	Icon:        "LuHistory",
 	Order:       orderGraphHistory,
-	Groups:      graphHistoryGroups,
+	Groups:      graphHistoryGroups(),
 	Settings: arrange(map[string]settings.Setting{
 		settingGraphHistoryEnabled: {
 			ID:          settingGraphHistoryEnabled,
@@ -174,7 +174,7 @@ var GraphHistory = settings.Category{
 			},
 			Validator: validateGraphHistoryPromptness,
 		},
-	}, graphHistoryRows...),
+	}, graphHistoryRows()...),
 }
 
 // GraphHistoryConnection names one connection of one plugin.

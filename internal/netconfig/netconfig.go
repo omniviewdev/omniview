@@ -199,7 +199,7 @@ func newRoute(c Config, env *httpproxy.Config) routeFunc {
 		if _, err := ParseProxyURL(c.ProxyURL); err != nil || CheckNoProxy(c.NoProxy) != nil {
 			return func(*http.Request) (*url.URL, error) { return nil, errManualProxy }
 		}
-		decide := (&httpproxy.Config{HTTPProxy: c.ProxyURL, HTTPSProxy: c.ProxyURL, NoProxy: c.NoProxy}).ProxyFunc() //nolint:exhaustruct // the other fields are the environment's
+		decide := (&httpproxy.Config{HTTPProxy: c.ProxyURL, HTTPSProxy: c.ProxyURL, NoProxy: c.NoProxy}).ProxyFunc()
 		return func(r *http.Request) (*url.URL, error) { return decide(r.URL) }
 	default:
 		return func(*http.Request) (*url.URL, error) { return nil, errManualProxy }
@@ -235,7 +235,7 @@ func Install(t *http.Transport, c Config) (*Controller, []error) {
 			}
 			roots.AppendCertsFromPEM(data)
 		}
-		config := &tls.Config{MinVersion: tls.VersionTLS12} //nolint:exhaustruct // verification stays on; this only adds roots
+		config := &tls.Config{MinVersion: tls.VersionTLS12}
 		if t.TLSClientConfig != nil {
 			config = t.TLSClientConfig.Clone()
 			config.MinVersion = max(config.MinVersion, tls.VersionTLS12)

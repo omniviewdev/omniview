@@ -14,7 +14,7 @@ var Developer = settings.Category{
 	Description: "Settings for developing or writing plugins within Omniview",
 	Icon:        "LuBeaker",
 	Order:       orderDeveloper,
-	Groups:      developerGroups,
+	Groups:      developerGroups(),
 	Settings: arrange(map[string]settings.Setting{
 		"show_feature_channels": {
 			ID:          "show_feature_channels",
@@ -120,5 +120,5 @@ var Developer = settings.Category{
 				DefaultPath:  "",
 			},
 		},
-	}, developerRows...),
+	}, developerRows()...),
 }
