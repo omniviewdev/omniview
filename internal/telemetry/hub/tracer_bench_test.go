@@ -64,7 +64,7 @@ func BenchmarkSpanNoopBare(b *testing.B) {
 // benchmarkSpanMix is a root span with a child, each carrying five attributes, as the overhead
 // harness (cmd/telemetry-overhead) emits them: 2% of the spans end in error. Unlike
 // BenchmarkStartEndLocal it takes the sampler, the attribute copy and every processor through
-// their usual work, so its allocs/op is the cost of one recorded span. With a pause, the
+// their usual work, so its allocs/op and B/op are those of one two-span trace, not of one span. With a pause, the
 // benchmark sleeps between traces as the harness does and reports the time spent working
 // (busy-ns/op); that figure is higher than the back-to-back one because caches and branch
 // predictors are cold after a sleep.

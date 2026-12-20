@@ -9,7 +9,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -101,8 +100,11 @@ type Watcher struct {
 	quietUntil   time.Time
 	interactions []time.Time
 	slots        [slotCount]tallySlot
-	// resCache is the plugin id of the last resource seen.
-	resCache atomic.Pointer[resourcePlugin]
+	// resLast is the last resource seen, with the plugin id it carries (resHasPlugin: whether it carries one).
+	resMu        sync.Mutex
+	resLast      *resource.Resource
+	resPlugin    string
+	resHasPlugin bool
 }
 
 // NewWatcher returns a Watcher that raises no trigger until [Watcher.SetSink] is called.
@@ -300,7 +302,7 @@ func (w *Watcher) interactionLocked(now, at time.Time, d time.Duration) *Trigger
 // name another by it. The attribute serves the spans the host and the page record themselves, whose resource has no plugin.
 func (w *Watcher) pluginOf(s sdktrace.ReadOnlySpan) string {
 	if r := s.Resource(); r != nil {
-		if id := w.resourcePlugin(r); id != "" {
+		if id, ok := w.resourcePlugin(r); ok {
 			return id
 		}
 	}
@@ -312,21 +314,18 @@ func (w *Watcher) pluginOf(s sdktrace.ReadOnlySpan) string {
 	return ""
 }
 
-// resourcePlugin returns the plugin id a resource carries, or "". Every span of a provider
-// shares one resource, and a resource never changes, so the answer for the last one seen is kept.
-func (w *Watcher) resourcePlugin(r *resource.Resource) string {
-	if c := w.resCache.Load(); c != nil && c.res == r {
-		return c.plugin
+// resourcePlugin returns the plugin id a resource carries and whether it carries one. Every
+// span of a provider shares one resource, and a resource never changes, so the answer for the
+// last resource seen is kept (under its own lock; a miss allocates nothing).
+func (w *Watcher) resourcePlugin(r *resource.Resource) (string, bool) {
+	w.resMu.Lock()
+	defer w.resMu.Unlock()
+	if w.resLast != r {
+		id, ok := "", false
+		if v, found := r.Set().Value(telemetrykeys.AttrPluginID); found {
+			id, ok = v.AsString(), true
+		}
+		w.resLast, w.resPlugin, w.resHasPlugin = r, id, ok
 	}
-	id := ""
-	if v, ok := r.Set().Value(telemetrykeys.AttrPluginID); ok {
-		id = v.AsString()
-	}
-	w.resCache.Store(&resourcePlugin{res: r, plugin: id})
-	return id
-}
-
-type resourcePlugin struct {
-	res    *resource.Resource
-	plugin string
+	return w.resPlugin, w.resHasPlugin
 }
