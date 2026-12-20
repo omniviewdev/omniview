@@ -2,7 +2,7 @@
 
 Goal: a live Flow keeps surviving nodes and the camera where they are; a node without room waits and is counted; Tidy and Re-arrange are the deliberate ways to make room.
 
-Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join5` · `wip/smart-graph-join5` · on `origin/main` `ddadd2c3e` (#1318: F0 to F4 and their review fixes).
+Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join5` · `wip/smart-graph-join5` · on `origin/main` `11c1d39d9` (#1397, on #1318: F0 to F4 and their review fixes).
 
 ## Progress
 
@@ -11,6 +11,8 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join5` · `wip/smart-graph-
 - 2026-12-20 — Review of #1396, three P3s, red tests first (`6b40ddaa3`), then `73859e79d`. Live placement and Tidy reserve a docked card as a full layout does (`dockPad`, `padded` and `reservedBox` in `flowFrames.ts`): a card placed after a docked neighbour stood 2 units too close, a frame grew to end on the dock row, and the first update in a flow down took bands 4 units short on each side and moved the rails. Tidy carries `folded`, so a frame opened after it gets its members' places back. Re-arrange packs for the pane as it is now, and the drawing keeps that aspect for the updates after it. Where nothing is docked nothing moves: 582 layouts of the benchmark and of fuzzed delta sequences, Tidy included, hash the same before and after.
 - Gates on `6cebc6036`: kit `verify` (321 files, 7,683 tests, build and API report), `eslint packages/kit/src/components/GraphCanvas bench/render` (0 problems), `vitest run ui-next/graph ui-next/plugins/host/relationships` (44 files, 1,184 tests), `@omniviewdev/kit-docs build` (116 script tests, 238 thumbnails, Storybook).
 - Gates after the review fixes, on `73859e79d` (load 7 to 25): kit `verify` (325 files, 7,735 tests, build and API report), the same eslint run (0 problems), the same host graph run (44 files, 1,184 tests). The kit-docs build was not run again: no docs content changed.
+- 2026-12-20 — Second review of #1396 (CodeRabbit, four threads), red tests first (`b16d78959`), then `766d7cae2`. A change of the look of a line (state, mark, strength, dimming) takes a new shape instead of reusing the projection, so a removed parallel line leaves its bundle and a restored one joins it again; the placement is kept. A survivor that grew past its footprint or moved to another frame is recorded after the others, and only where no card is overlapped and its frame can hold it; any other is placed again like an arrival, which finds it a place or leaves it waiting. A dot is not checked for growing: its footprint reserves a label on either side and draws it on one, and `keeps the flow camera through live label changes…` requires a chain of dots to stay where it is when every sublabel gets longer. The dock room tests now each fail alone when one of the four sites is reverted (live placement, Tidy's existing slots, Tidy's waiting slots, the survivors' padding). Of 510 fuzzed delta steps, 2 drew overlapping boxes (dots not counted) before and 0 after; 10 steps changed, none of the benchmark's.
+- Gates after the second review, on `766d7cae2` (load 10 to 15): kit `verify` (325 files, 7,742 tests, build and API report), `eslint packages/kit/src/components/GraphCanvas bench/render` (0 problems), `vitest run ui-next/graph ui-next/plugins/host/relationships` (44 files, 1,184 tests). The kit-docs build was not run again: no docs content changed.
 
 ## Acceptance
 
@@ -21,7 +23,9 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join5` · `wip/smart-graph-
 | F4 L713 above 4,096 nodes or 16,384 lines the canvas shows the list and says why | Already there, in both layouts: `GraphCanvas.review.test.tsx`: `accepts 4,096 originals and rejects one more before %s layout` (`4,097 resources exceed the drawing limit of 4,096`) and `accepts 16,384 connections and pages a high-degree original above the %s limit` (`16,385 connections exceed the drawing limit of 16,384`). |
 | The merge of F5 with the list reveal | `GraphCanvas.live.test.tsx`: `GraphCanvas: waiting count` — the count opens the list on the original it counted, on its page when the list is long, and keeps it when the host answers after another has started to wait. |
 | Rails of a gap that did not move | `route.partial.test.ts`: `keeps the routes of a gap whose rails stay where they were when another connection joins it`. |
-| Dock room in live placement and Tidy (review of #1396) | `steady.test.ts`, `docked cards in a live flow`: a new docked card beside a docked one, the frame that grows for it, the bands of a flow down, and the cards Tidy admits. |
+| Dock room in live placement and Tidy (review of #1396) | `steady.test.ts`, `docked cards in a live flow`: two new docked cards in a row, the frame that grows for them, the bands of a flow down, and the cards Tidy admits. Each of the four sites fails a test when reverted alone. |
+| Bundles follow the look of a line (review of #1396) | `drawing.test.tsx`, `Bundled lines in a live flow`: a parallel line whose state, mark, strength or dimming changes leaves its bundle, and joins it again when it changes back. |
+| A survivor that grows or changes frame (review of #1396) | `steady.test.ts`, `survivors that change in a live flow`: a pill that grows into its neighbour is placed again, one that still fits stays, and a card that moves to a frame that cannot hold its old place is placed again and is contained by the frame it is attributed to. |
 | Tidy keeps what a closed frame folded | `steady.test.ts`: `keeps the places of a closed frame’s members through Tidy, so that opening it puts them back, flowing right` and `…down`. |
 | Re-arrange packs for the pane as it is now | `drawing.test.tsx`: `packs for the pane as it is now, as a new drawing would, and keeps that aspect for the updates after it`. |
 
@@ -39,6 +43,8 @@ The 20-change update at 250 and 1,000 drawn nodes (`steady.bench.ts`). Warm p95 
 - The browser benchmark (`pnpm bench:render bench/render/graph-canvas.bench.tsx`), the kit probes and native WKWebView were not run.
 - Ports that keep their place and rails that keep their track between updates (the router change the 250-node budget needs). The cheap form, pinning rails, differs from a full route and was dropped (`budgets.md`).
 - A hole that a departed docked card leaves keeps the size of its body: the update cannot tell that the card docked leaves, because they went with it. Tidy closes that hole 8 units short of what it held, so the cards after it end up that much farther along than in a full layout, never closer.
+- A dot that grows is not checked. Footprints may overlap after a longer sublabel (51 of 510 fuzzed steps have a pair, each with at least one dot), where the reserve overlaps and not necessarily the label. A label that grows far enough can still run over a neighbour on the side it is drawn, and that is not checked.
+- A survivor that gained docks keeps its place, and the room its rows need is recorded without a check: a frame that cannot grow to hold it is not told (`enclose` is not asked to fail there). Only a body that grows, or a change of frame, is checked.
 - Side findings, not changed: `pnpm --filter @omniviewdev/kit-docs build` fails while the kit has uncommitted changes (its source links pin the last commit that changed the kit), so commit first.
 
 ## Dev tools
