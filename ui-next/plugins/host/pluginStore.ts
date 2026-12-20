@@ -1,3 +1,4 @@
+import type { IconName } from '@omniviewdev/kit';
 import { admitOrThrow } from '../contract/admit';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry, classify, DevServerError, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from '../loader/failure';
@@ -22,6 +23,8 @@ export type PluginDescriptor = {
   readonly iconUrl?: string | undefined;
   /** The brand the plugin's manifest says it is the product of (`brandMarkOfIconName` of its `icon`, the kit's): its mark is the plugin's wherever the plugin has no image of its own, in place of any glyph. Absent: the manifest names no brand the kit has a mark for. */
   readonly brand?: string | undefined;
+  /** The glyph the plugin's manifest `category` stands for (`categoryGlyphOf`): what draws the plugin when it has no image, no brand and its interface names no glyph. Absent: the category says none. */
+  readonly categoryGlyph?: IconName | undefined;
   /** The generation the host issued when it loaded the plugin, present only for a page that is also a source of extensions. A new generation is a new load: the page is loaded again with it. */
   readonly generation?: string;
   /**
@@ -47,7 +50,7 @@ export type PluginDescriptor = {
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
-type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev' | 'iconUrl' | 'brand' | 'resourceProvider'>;
+type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev' | 'iconUrl' | 'brand' | 'categoryGlyph' | 'resourceProvider'>;
 
 /** The entry with its place: the same entry when it has that place already, so that what did not move is not replaced. */
 function placed(entry: PluginEntry, place: number | undefined): PluginEntry {
@@ -67,7 +70,7 @@ export function sameLoad(now: PluginEntry | undefined, held: PluginEntry): boole
   return now?.phase === 'ready' && held.phase === 'ready' && now.contribution === held.contribution && now.generation === held.generation;
 }
 
-const named = ({ id, name, generation, dev, iconUrl, brand, resourceProvider }: PluginDescriptor): Named => ({
+const named = ({ id, name, generation, dev, iconUrl, brand, categoryGlyph, resourceProvider }: PluginDescriptor): Named => ({
   id,
   name,
   ...(resourceProvider === undefined ? {} : { resourceProvider }),
@@ -75,6 +78,7 @@ const named = ({ id, name, generation, dev, iconUrl, brand, resourceProvider }: 
   ...(dev === true ? { dev } : {}),
   ...(iconUrl === undefined ? {} : { iconUrl }),
   ...(brand === undefined ? {} : { brand }),
+  ...(categoryGlyph === undefined ? {} : { categoryGlyph }),
 });
 
 export type PluginEntry = Named & {
@@ -240,8 +244,8 @@ export class PluginStore {
       // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
       if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
         // Metadata can change without reloading the bundle, including the capability reported by a backend that just started.
-        if (held.iconUrl !== descriptor.iconUrl || held.brand !== descriptor.brand || held.resourceProvider !== descriptor.resourceProvider) {
-          this.set({ ...held, iconUrl: descriptor.iconUrl, brand: descriptor.brand, resourceProvider: descriptor.resourceProvider });
+        if (held.iconUrl !== descriptor.iconUrl || held.brand !== descriptor.brand || held.categoryGlyph !== descriptor.categoryGlyph || held.resourceProvider !== descriptor.resourceProvider) {
+          this.set({ ...held, iconUrl: descriptor.iconUrl, brand: descriptor.brand, categoryGlyph: descriptor.categoryGlyph, resourceProvider: descriptor.resourceProvider });
         }
 
         return;

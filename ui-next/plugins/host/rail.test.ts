@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContributionV1, RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { unloadedFailure, type LoadFailure } from '../loader/failure';
 import type { PluginEntry } from './pluginStore';
-import { compareRail, currentRail, DEFAULT_RAIL_ICON, failedOf, inRailOrder, listedOf, railOf } from './rail';
+import { categoryGlyphOf, compareRail, currentRail, DEFAULT_RAIL_ICON, failedOf, fallbackGlyphOf, inRailOrder, listedOf, railOf } from './rail';
 
 // The one order of what plugins contribute (R2): the rail's. The rail itself is read through the window (`PluginHost.test.tsx`, "the rail"); what is held here is the list every other kind of
 // contribution takes its order from, `inRailOrder`, and that it is a function of what the plugins say and of nothing about how they were listed or when they arrived.
@@ -191,5 +191,31 @@ describe('currentRail', () => {
   it('is a plugin that was taken off the rail when it was chosen or its tab is on screen: it has a sidebar all the same', () => {
     expect(currentRail(rail, 'a', undefined, new Set(['a']))).toBe('a');
     expect(currentRail(rail, undefined, 'a', new Set(['a']))).toBe('a');
+  });
+});
+
+describe('the glyph of a plugin that names none', () => {
+  it('is the glyph of the category its manifest declares, said in one table, whatever the case and spacing', () => {
+    const glyphs = ['cloud', 'Containers', 'container', ' Secrets ', 'credentials', 'Database', 'databases', 'VCS', 'Version Control', 'source_control', 'Monitoring', 'observability'].map(categoryGlyphOf);
+    expect(glyphs).toEqual(['cloud', 'container', 'container', 'key-round', 'key-round', 'database', 'database', 'git-branch', 'git-branch', 'git-branch', 'activity', 'activity']);
+  });
+
+  it('is none for a category the table has no word for, for an empty one, and for what is no text: the plugin keeps the generic glyph', () => {
+    for (const category of ['networking', 'devops', '', '  ', 'toString', '__proto__', undefined, null, 7]) {
+      expect(categoryGlyphOf(category), String(category)).toBeUndefined();
+    }
+
+    expect(fallbackGlyphOf({})).toBe(DEFAULT_RAIL_ICON);
+    expect(fallbackGlyphOf({ categoryGlyph: 'database' })).toBe('database');
+  });
+
+  it('draws the rail entry of a plugin whose contribution names no glyph by its category, and of one that did not load by it too; a glyph the contribution names wins', () => {
+    const bare: PluginEntry = { id: 'bare', name: 'Bare', phase: 'ready', contribution: contribution('Bare', true), categoryGlyph: 'database' };
+    const named: PluginEntry = { ...ready('named', 'Named', 1), categoryGlyph: 'database' };
+    const [first, second] = railOf([bare, named]);
+    expect([first?.id, first?.icon, second?.id, second?.icon]).toEqual(['named', 'layers', 'bare', 'database']);
+    expect(failedOf([{ ...failed('gone'), categoryGlyph: 'key-round' }])[0]).toMatchObject({ icon: 'key-round', status: 'error' });
+    expect(failedOf([failed('plain')])[0]).toMatchObject({ icon: DEFAULT_RAIL_ICON });
+    expect(railOf([{ id: 'plain', name: 'Plain', phase: 'ready', contribution: contribution('Plain', true) }])[0]?.icon).toBe(DEFAULT_RAIL_ICON);
   });
 });
