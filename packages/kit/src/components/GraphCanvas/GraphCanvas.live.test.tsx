@@ -372,3 +372,191 @@ describe('GraphCanvas: live flow', () => {
     expect(pose(container)).toBe(pose(fresh.container));
   });
 });
+
+describe('GraphCanvas: live announcements', () => {
+  // The aligned frames block growth on both sides of the middle frame once its spare slot is used.
+  const groups = ['a', 'b', 'c'].map((id) => ({ id, label: `Frame ${id}`, arrange: 'aligned' as const }));
+  const base = props({
+    nodes: groups.flatMap(({ id }) => [node(`${id}-source`, { groupId: id }), node(`${id}-ready`, { groupId: id })]),
+    edges: groups.map(({ id }) => link(`${id}-source`, `${id}-ready`)),
+  }, { groups, status: 'Read at 12:00' });
+
+  // What a screen reader is told is a change to the text of a live region: one record for each.
+  function spoken(action: () => void): string[] {
+    const regions = screen.getAllByRole('status');
+    const observer = new MutationObserver(() => undefined);
+    for (const region of regions) {
+      observer.observe(region, { childList: true, characterData: true, subtree: true });
+    }
+
+    action();
+    const records = observer.takeRecords();
+    observer.disconnect();
+    return records.map((record) => {
+      const region = regions.find((candidate) => candidate.contains(record.target));
+      return `${region?.dataset.ovPart ?? 'announcement'}: ${region?.textContent ?? ''}`;
+    });
+  }
+
+  it('speaks one line for a batch that changes many cards, adds and removes some and leaves one waiting', () => {
+    const { container, rerender } = render(<GraphCanvas {...base} />);
+    expect(screen.getByText('Read at 12:00')).toBeDefined();
+    const arrivals = ['arrival-a', 'arrival-b'];
+    const nodes = [
+      ...base.nodes.filter(({ id }) => id !== 'c-ready').map((current): CanvasNode => ({ ...current, activity: 'healthy', stateLabel: 'Verified' })),
+      ...arrivals.map((id) => node(id, { groupId: 'b' })),
+    ];
+    const edges = [...base.edges.filter(({ to }) => to !== 'c-ready'), ...arrivals.map((id) => link('b-source', id))];
+
+    expect(spoken(() => {
+      rerender(<GraphCanvas {...base} nodes={nodes} edges={edges} status="Read at 12:01" />);
+    })).toEqual(['status: Read at 12:01 · 1 waiting']);
+    expect(camera(container).querySelectorAll('[data-ov-activity="healthy"]').length).toBeGreaterThan(1);
+  });
+
+  it('speaks nothing for a batch that changes no more than what the cards show', () => {
+    const { rerender } = render(<GraphCanvas {...base} />);
+    const nodes = base.nodes.map((current): CanvasNode => ({ ...current, activity: 'progress', mark: 'changed' }));
+
+    expect(spoken(() => {
+      rerender(<GraphCanvas {...base} nodes={nodes} />);
+    })).toEqual([]);
+  });
+
+  it('speaks once more when the arrival that waited is placed', () => {
+    const { rerender } = render(<GraphCanvas {...base} />);
+    // Putting the keyboard in the canvas is what announces a card, so do it before the batch.
+    act(() => {
+      canvas().focus();
+    });
+    const arrivals = ['arrival-a', 'arrival-b'];
+    rerender(<GraphCanvas {...base} nodes={[...base.nodes, ...arrivals.map((id) => node(id, { groupId: 'b' }))]} edges={[...base.edges, ...arrivals.map((id) => link('b-source', id))]} />);
+    expect(screen.getByText('Read at 12:00 · 1 waiting')).toBeDefined();
+
+    expect(spoken(() => {
+      fireEvent.click(screen.getByRole('button', { name: /waiting for b-source/ }));
+    })).toEqual(['status: Read at 12:00']);
+  });
+});
+
+describe('GraphCanvas: waiting count', () => {
+  const groups = ['a', 'b', 'c'].map((id) => ({ id, label: `Frame ${id}`, arrange: 'aligned' as const }));
+  const base = props({
+    nodes: groups.flatMap(({ id }) => [node(`${id}-source`, { groupId: id }), node(`${id}-ready`, { groupId: id })]),
+    edges: groups.map(({ id }) => link(`${id}-source`, `${id}-ready`)),
+  }, { groups });
+  // The spare slot of frame b takes the first arrival; the second waits.
+  const arrive = (...ids: readonly string[]) => ({
+    nodes: [...base.nodes, ...ids.map((id) => node(id, { groupId: 'b' }))],
+    edges: [...base.edges, ...ids.map((id) => link('b-source', id))],
+  });
+  const waitingRow = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`tbody tr[data-ov-id="${id}"]`)!;
+
+  it('opens the list on the original that waits when its count is chosen, and selects nothing', () => {
+    const onSelect = vi.fn();
+    const { container, rerender } = render(<GraphCanvas {...base} onSelect={onSelect} />);
+    act(() => {
+      canvas().focus();
+    });
+    rerender(<GraphCanvas {...base} {...arrive('arrival-a', 'arrival-b')} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: '1 waiting' }));
+
+    expect(screen.getByRole('table')).toBeDefined();
+    expect(waitingRow(container, 'arrival-b').contains(document.activeElement)).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('opens a long list on the page of the original that waits', () => {
+    const fillers = Array.from({ length: 60 }, (_, index) => node(`filler-${String(index).padStart(2, '0')}`, { groupId: 'a' }));
+    const long = { ...base, nodes: [...base.nodes, ...fillers] };
+    const { container, rerender } = render(<GraphCanvas {...long} />);
+    act(() => {
+      canvas().focus();
+    });
+    rerender(<GraphCanvas {...long} nodes={[...long.nodes, ...arrive('arrival-a', 'arrival-b').nodes.slice(base.nodes.length)]} edges={arrive('arrival-a', 'arrival-b').edges} />);
+    fireEvent.click(screen.getByRole('button', { name: '1 waiting' }));
+
+    expect(screen.getByText(/^Page 2 of 2$/)).toBeDefined();
+    expect(container.querySelectorAll('tbody tr[data-ov-id]').length).toBeLessThan(fillers.length);
+    expect(waitingRow(container, 'arrival-b').contains(document.activeElement)).toBe(true);
+  });
+
+  it('keeps the original that was asked for when the host answers after another one has started to wait', () => {
+    const onViewChange = vi.fn();
+    const { container, rerender } = render(<GraphCanvas {...base} onViewChange={onViewChange} view="graph" />);
+    act(() => {
+      canvas().focus();
+    });
+    rerender(<GraphCanvas {...base} {...arrive('arrival-a', 'arrival-b')} onViewChange={onViewChange} view="graph" />);
+    fireEvent.click(screen.getByRole('button', { name: '1 waiting' }));
+    expect(onViewChange).toHaveBeenCalledExactlyOnceWith('list');
+
+    // A failing original now waits as well, and would come first: the list still opens on the one that was counted.
+    const later = arrive('arrival-a', 'arrival-b', 'arrival-c');
+    const nodes = later.nodes.map((current) => current.id === 'arrival-c' ? { ...current, activity: 'error' as const } : current);
+    rerender(<GraphCanvas {...base} nodes={nodes} edges={later.edges} onViewChange={onViewChange} view="list" />);
+    expect(waitingRow(container, 'arrival-b').contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe('GraphCanvas: live focus', () => {
+  const frame = { id: 'batch', label: 'Batch', arrange: 'aligned' } as const;
+  const hub = [
+    ...['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) => node(id)),
+    node('mine-1', { groupId: frame.id }),
+    node('mine-2', { groupId: frame.id }),
+  ];
+  const wires = [link('hub', 'alpha'), link('hub', 'beta'), link('hub', 'gamma'), link('alpha', 'mine-1'), link('alpha', 'mine-2')];
+  const focused = (root: HTMLElement) => Array.from(camera(root).querySelectorAll<HTMLElement>('[data-ov-focused="true"]'), (element) => element.dataset.ovId);
+
+  it('keeps the keyboard on one original through a live update, a fold elsewhere, Tidy and the removal of its card', () => {
+    const onSelect = vi.fn();
+    const input = props({ nodes: hub, edges: wires }, { centreId: 'hub', groups: [frame], onCollapse: vi.fn(), onSelect });
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const graph = canvas();
+    act(() => {
+      graph.focus();
+    });
+    fireEvent.keyDown(graph, { key: 'p' });
+    expect(focused(container)).toEqual(['gamma']);
+    const enter = () => {
+      onSelect.mockClear();
+      fireEvent.keyDown(graph, { key: 'Enter' });
+      return onSelect.mock.calls.flat();
+    };
+
+    // A live update that adds and changes other cards.
+    const grown = [...hub.map((current) => current.id === 'alpha' ? { ...current, activity: 'progress' as const } : current), node('beta-1'), node('beta-2')];
+    const grownWires = [...wires, link('beta', 'beta-1'), link('beta', 'beta-2')];
+    rerender(<GraphCanvas {...input} nodes={grown} edges={grownWires} />);
+    expect(focused(container)).toEqual(['gamma']);
+    expect(document.activeElement).toBe(graph);
+    expect(enter()).toEqual(['gamma']);
+
+    // A fold of a frame it is not in.
+    rerender(<GraphCanvas {...input} nodes={grown} edges={grownWires} groups={[{ ...frame, collapsed: true }]} />);
+    expect(camera(container).querySelector('[data-ov-form="summary"]')).not.toBeNull();
+    expect(focused(container)).toEqual(['gamma']);
+    expect(document.activeElement).toBe(graph);
+    expect(enter()).toEqual(['gamma']);
+
+    // Tidy closes the holes that two departures leave, and its card moves.
+    const holes = ['beta', 'beta-1', 'beta-2', 'audit-d'];
+    const kept = grown.filter(({ id }) => !holes.includes(id));
+    const keptWires = grownWires.filter(({ from, to }) => !holes.includes(from) && !holes.includes(to));
+    rerender(<GraphCanvas {...input} nodes={kept} edges={keptWires} groups={[{ ...frame, collapsed: true }]} />);
+    const before = boxOf(card(container, 'gamma'));
+    expect(tidy().dataset.ovOffered).toBe('true');
+    fireEvent.click(tidy());
+    expect(boxOf(card(container, 'gamma'))).not.toEqual(before);
+    expect(focused(container)).toEqual(['gamma']);
+    expect(document.activeElement).toBe(graph);
+    expect(enter()).toEqual(['gamma']);
+
+    // Its card leaves. The keyboard goes to what it hung from, and stays in the canvas.
+    rerender(<GraphCanvas {...input} nodes={kept.filter(({ id }) => id !== 'gamma')} edges={keptWires.filter(({ to }) => to !== 'gamma')} groups={[{ ...frame, collapsed: true }]} />);
+    expect(focused(container)).toEqual(['hub']);
+    expect(document.activeElement).toBe(graph);
+    expect(enter()).toEqual(['hub']);
+  });
+});
