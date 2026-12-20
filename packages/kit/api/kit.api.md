@@ -235,6 +235,7 @@ export type CanvasEdge = {
     readonly to: string;
     readonly label?: string | undefined;
     readonly role?: GraphEdgeRole | undefined;
+    readonly equivalent?: boolean | undefined;
     readonly state: GraphEdgeState;
     readonly mark?: GraphMark | undefined;
     readonly dimmed?: boolean | undefined;

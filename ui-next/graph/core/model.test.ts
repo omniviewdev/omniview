@@ -1,3 +1,4 @@
+import { graphLenses } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
 import { actionRun, address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
 import { recordedState } from '../../shell/settings/model/testing';
@@ -78,6 +79,48 @@ describe('the access to a connection’s history', () => {
       { target: { pluginID: PLUGIN, route: { connection: 'north' }, reference: { address: CENTRE } }, at: '', up: 2, down: 2, relationships: [], maxNodes: MAX_NODES },
     ]);
     expect(made.model.getSnapshot().graph.kind).toBe('loading');
+  });
+
+  it('redraws a lens change with the same facts without reading again, and restores rings when cleared', async () => {
+    const made = await opened();
+    const calls = made.host.calls.neighbourhood;
+    calls[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', -1)], [edge(1, 0)]));
+    await settle();
+    const upstream = keyOf(address('sprockets', 's1'));
+    const step = () => made.model.getSnapshot().scene?.nodes.find(({ id }) => id === upstream)?.step;
+    expect(step()).toBe(1);
+
+    made.model.setProjection(graphLenses.ownership, false);
+    expect(step()).toBe(-1);
+    expect(made.model.getSnapshot().scene?.spine).toEqual(['hierarchy']);
+    made.model.setProjection(graphLenses.dependencies, false);
+    expect(made.model.getSnapshot().scene?.direction).toBe('down');
+    made.model.setProjection(undefined, false);
+    expect(step()).toBe(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('replaces an in-flight read when the projected facts change, even at a fixed instant', async () => {
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: '1699995000000000' } });
+    const calls = made.host.calls.neighbourhood;
+    made.model.setProjection(undefined, true);
+    expect(calls[0]?.cancelled()).toBe(true);
+    expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole']);
+    made.model.setProjection({ ...graphLenses.ownership, groupBy: [{ by: 'fact', name: 'region' }] }, true);
+    expect(calls[1]?.cancelled()).toBe(true);
+    expect(calls[2]?.request.attributes).toEqual(['status', 'statusRole', 'region']);
+
+    const projected = neighbourhood([{ ...node('widgets', 'w1', 0, 'live', CHECKOUT), attributes: { region: 'east' } }]);
+    calls[2]?.resolve(projected);
+    await settle();
+    calls[1]?.resolve(READ);
+    calls[0]?.resolve(READ);
+    await settle();
+    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', data: { read: projected } });
+
+    made.model.setProjection(undefined, false);
+    expect(calls).toHaveLength(4);
+    expect(calls[3]?.request).not.toHaveProperty('attributes');
   });
 
   it('is off, not an empty graph, when recording is off for the connection, and reads nothing of it', async () => {

@@ -1,6 +1,6 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphMatches, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphStatementResult, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
-import { coverageUnitsOf, type DataState } from '@omniviewdev/runtime/ui/v2';
+import { coverageUnitsOf, graphAttributes, type DataState, type GraphLens } from '@omniviewdev/runtime/ui/v2';
 import {
   axisChangesOf,
   defaultVersionRow,
@@ -216,6 +216,8 @@ export type GraphModel = {
   /** Shows the graph as of an instant, or now (`'live'`). */
   readonly setInstant: (at: string | 'live') => void;
   readonly setDepth: (depth: number) => void;
+  /** Draws the neighbourhood through a lens (none for rings), asking for only the node facts the lens and status display need. */
+  readonly setProjection: (lens: GraphLens | undefined, status: boolean) => void;
   readonly select: (selection: Selection) => void;
   /** Clears the selection when it is of that kind, and leaves it when it is not: the canvas says "no connection selected" as it selects a node, and that must not end the selection it just asked for. */
   readonly deselect: (kind: 'node' | 'edge') => void;
@@ -462,6 +464,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let kindNames: ReadonlyMap<string, string> = new Map();
   let kindName = namesOf(kindNames);
   let graph: GraphView = { kind: 'idle' };
+  let lens: GraphLens | undefined;
+  let showStatus = false;
+  let attributes: readonly string[] = [];
   /** What the page asks the host to keep it told of now, the instant it began to follow, what each binding last said of itself, what the host last said it records of the connection, and what the feed has told (see `follow`). */
   let followed: Follows = NO_FOLLOWS;
   let followedFrom = '';
@@ -786,7 +791,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return scene.value;
     }
 
-    const drawn = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName, words: SCENE_WORDS, marks });
+    const drawn = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName, words: SCENE_WORDS, marks, ...(lens === undefined ? {} : { lens }) });
     const said = compareView.kind === 'ready' ? sayReplaced(drawn, compareView.data.replaced) : drawn;
     const value = kept === undefined ? said : withGhost(said, kept, SCENE_WORDS);
     scene = { read, marks, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, value };
@@ -1304,7 +1309,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const neighbourhoodRequest = (access: Access): GraphNeighbourhoodRequest | undefined =>
     request.resource === undefined || access.kind !== 'ready' || request.view !== 'explore'
       ? undefined
-      : { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: request.resource } }, at: request.at ?? '', up: depthOf(access), down: depthOf(access), relationships: [], maxNodes: MAX_NODES };
+      : {
+        target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: request.resource } },
+        at: request.at ?? '', up: depthOf(access), down: depthOf(access), relationships: [], maxNodes: MAX_NODES,
+        ...(attributes.length === 0 ? {} : { attributes }),
+      };
 
   const syncGraph = (access: Access): void => {
     const asked = neighbourhoodRequest(access);
@@ -1323,6 +1332,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     if (request.compare !== undefined) {
       graphLane.stop();
+      graphBase = '';
       syncCompare(asked, access);
       return;
     }
@@ -1331,7 +1341,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     compareView = { kind: 'off' };
     compareBase = '';
 
-    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), request.at ?? null, depthOf(access), retries.graph]);
+    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), request.at ?? null, depthOf(access), asked.attributes, retries.graph]);
     const kindState = kindStateOf(access, request.resource);
     // What is drawn is read again when the host says the history changed, while the page is told and shows now: a graph of a time in the past is not read again, and the last graph stays drawn until the next comes.
     const shown = base === graphBase && graph.kind === 'ready';
@@ -1411,7 +1421,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const syncCompare = (asked: GraphNeighbourhoodRequest, access: Access): void => {
     const from = request.at ?? '';
     const to = request.compare ?? '';
-    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), from, to, depthOf(access), retries.graph]);
+    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), from, to, depthOf(access), asked.attributes, retries.graph]);
     const kindState = kindStateOf(access, request.resource);
     const shown = base === compareBase && compareView.kind === 'ready';
     // A comparison that was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
@@ -2155,7 +2165,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   /**
    * What the page asks the host to keep it told of, for as long as it is attached: what the host records of its connection, and, for a page that reads the history of it, the changes of what it shows. A graph that shows now follows the changes around its centre from the instant
-   * it was read as of, so that nothing between the read and the host's watch is lost, once it has been read; every other view follows the changes of the connection, which tell it that it is to read again. A page that is not attached follows nothing.
+   * it was read as of, so that nothing between the read and the host's watch is lost, once it has been read; every other view follows the changes of the connection, which tell it that it is to read again. A graph that carries facts of its resources (a lens or the status
+   * display) is one of those: a change tells no fact, so what the host tells cannot be applied to it. A page that is not attached follows nothing.
    */
   const followsNow = (): Follows => {
     if (attached === 0 || request.connection === '') {
@@ -2171,7 +2182,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     if (request.view === 'explore' && request.at === undefined && request.compare === undefined && subject !== undefined) {
       // The graph is followed from the instant it was read as of. Until it is read, there is nothing to follow it from, and a graph that cannot be read (the access failed, or the host is not reading the kind) or that names no instant is read again for each change of the
       // connection that is told: the page follows the connection, so that no change that is told is missed.
-      if (graph.kind === 'ready' && baseSettled !== '') {
+      if (graph.kind === 'ready' && baseSettled !== '' && attributes.length === 0) {
         const depth = depthOf(accessOf(setupFor()));
         const feed: FeedBinding = { source: 'graph', read: 'changes', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: subject } }, up: depth, down: depth, relationships: [], from: baseSettled, limit: FEED_PAGE } };
         return { info, feed };
@@ -2592,6 +2603,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     },
     setDepth: (depth) => {
       move({ ...request, depth: Math.min(MAX_DEPTH, Math.max(1, Math.round(depth))) }, 'replace');
+    },
+    setProjection: (next, status) => {
+      if (lens === next && showStatus === status) {
+        return;
+      }
+
+      lens = next;
+      showStatus = status;
+      attributes = graphAttributes(lens, showStatus);
+      // Two lenses can read the same facts but draw a different scene.
+      scene = undefined;
+      sync();
+      emit();
     },
     select: (next) => {
       selection = next;

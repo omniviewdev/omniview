@@ -12,7 +12,12 @@ import type { DiffEnd } from '@omniviewdev/kit';
 import type { DiffGroup } from '@omniviewdev/kit';
 import type { diffRecords } from '@omniviewdev/kit';
 import { FetchStatus } from '@tanstack/react-query';
+import type { GraphBoundary } from '@omniviewdev/kit';
+import type { GraphEdgeRole } from '@omniviewdev/kit';
+import type { GraphFlowDirection } from '@omniviewdev/kit';
+import type { GraphGroup } from '@omniviewdev/kit';
 import type { GraphKind } from '@omniviewdev/kit';
+import type { GraphLane } from '@omniviewdev/kit';
 import type { GraphMark } from '@omniviewdev/kit';
 import type { HistoryRow } from '@omniviewdev/kit';
 import type { justBefore } from '@omniviewdev/kit';
@@ -715,6 +720,27 @@ export type GraphActionRunsResult = {
 };
 
 // @public
+export function graphAttributes(lens: GraphLens | undefined, status: boolean): readonly string[];
+
+// @public
+export type GraphGroupBy = {
+    readonly by: 'scope';
+    readonly dimension: string;
+} | {
+    readonly by: 'fact';
+    readonly name: string;
+} | {
+    readonly by: 'relation';
+    readonly type: string;
+} | {
+    readonly by: 'connection';
+} | {
+    readonly by: 'plugin';
+} | {
+    readonly by: 'kind';
+};
+
+// @public
 export type GraphHistoryBuildReason = 'notInBuild';
 
 // @public
@@ -780,6 +806,7 @@ export type GraphHistoryEdge = {
     readonly origin?: GraphHistoryOrigin;
     readonly via?: GraphHistoryVia;
     readonly conflict?: boolean;
+    readonly attributes?: GraphHistoryFacts;
 };
 
 // @public (undocumented)
@@ -1003,6 +1030,26 @@ export type GraphKit = {
 };
 
 // @public
+export type GraphLens = {
+    readonly id: string;
+    readonly label: string;
+    readonly spine: readonly GraphEdgeRole[];
+    readonly groupBy: readonly GraphGroupBy[];
+    readonly boundaries?: readonly GraphGroupBy[];
+    readonly keepTogether?: boolean;
+    readonly lanes: boolean;
+    readonly direction: GraphFlowDirection;
+    readonly fold: {
+        readonly dock: boolean;
+        readonly stackAt: number;
+    };
+    readonly relations: readonly string[] | 'all';
+};
+
+// @public
+export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' | 'dependencies', GraphLens>>;
+
+// @public
 export type HistoryChangesRequestV1 = {
     readonly reference: ResourceReference;
     readonly up?: number | undefined;
@@ -1095,6 +1142,7 @@ export type HistoryNeighbourhoodRequestV1 = {
     readonly up?: number | undefined;
     readonly down?: number | undefined;
     readonly relationships?: readonly string[] | undefined;
+    readonly attributes?: readonly string[] | undefined;
     readonly maxNodes?: number | undefined;
 };
 
@@ -1905,8 +1953,23 @@ export type ReadEdge = {
     readonly source: number;
     readonly target: number;
     readonly type: string;
+    readonly label?: string;
     readonly from: string;
     readonly to: string;
+    readonly sense?: 'forward' | 'inverse' | 'symmetric' | '';
+    readonly origin?: 'stored' | 'keys' | 'live' | '';
+    readonly via?: {
+        readonly kind: string;
+        readonly value: string;
+        readonly rule: string;
+        readonly strength: string;
+        readonly with?: {
+            readonly kind: string;
+            readonly value: string;
+        } | null;
+    } | null;
+    readonly conflict?: boolean;
+    readonly attributes?: Readonly<Record<string, unknown>>;
 };
 
 // @public
@@ -1942,6 +2005,7 @@ export type ReadNode<Resource extends ReadResource = ReadResource> = {
         readonly plugin: string;
         readonly type: string;
     } | null;
+    readonly attributes?: Readonly<Record<string, unknown>>;
 };
 
 // @public
@@ -2176,6 +2240,12 @@ export interface ResourceView extends HostSourcePage {
 export function resourceVisualKey(addressKey: string, part?: readonly [category: string, name: string]): VisualKey;
 
 // @public
+export function roleOf(type: string): {
+    readonly role: GraphEdgeRole;
+    readonly reverse: boolean;
+};
+
+// @public
 export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => boolean;
 
 // @public (undocumented)
@@ -2183,6 +2253,11 @@ export type Scene<Resource extends ReadResource = ReadResource> = {
     readonly nodes: readonly CanvasNode[];
     readonly edges: readonly CanvasEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
+    readonly groups: readonly GraphGroup[];
+    readonly boundaries: readonly GraphBoundary[];
+    readonly lanes: readonly GraphLane[];
+    readonly direction: GraphFlowDirection;
+    readonly spine: readonly GraphEdgeRole[];
     readonly centreId: string;
     readonly steps: number;
     readonly kindFacets: readonly SceneKindFacet[];
@@ -2230,6 +2305,7 @@ export type SceneKindFacet = {
 export type SceneNode<Resource extends ReadResource = ReadResource> = {
     readonly id: string;
     readonly resource: NamedResource<Resource>;
+    readonly attributes?: ReadNode['attributes'];
     readonly depth: number;
     readonly state: ReadNodeState;
     readonly unobserved: boolean;
@@ -2246,6 +2322,7 @@ export type SceneOptions = {
     readonly showRemoved: boolean;
     readonly kindName: (type: string) => string;
     readonly words: SceneWords;
+    readonly lens?: GraphLens | undefined;
     readonly marks?: {
         readonly nodes: ReadonlyMap<string, GraphMark>;
         readonly edges: ReadonlyMap<string, GraphMark>;
@@ -2952,19 +3029,19 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
 // dist/ui-v2/resource/v2/graph-history.d.ts:304:5 - (ae-forgotten-export) The symbol "GraphWatchRunLink" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:315:5 - (ae-forgotten-export) The symbol "GraphTruncation" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:317:5 - (ae-forgotten-export) The symbol "GraphSkipped" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:344:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:351:5 - (ae-forgotten-export) The symbol "GraphHistoryIndexing" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:355:5 - (ae-forgotten-export) The symbol "GraphHistoryKeysLeft" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:357:5 - (ae-forgotten-export) The symbol "GraphHistoryDangling" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:359:5 - (ae-forgotten-export) The symbol "GraphHistoryLeftOut" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:392:5 - (ae-forgotten-export) The symbol "GraphHistoryStub" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:421:5 - (ae-forgotten-export) The symbol "GraphHistoryLinkCut" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:423:5 - (ae-forgotten-export) The symbol "GraphHistoryCounts" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:458:5 - (ae-forgotten-export) The symbol "GraphHistoryFacts" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:469:5 - (ae-forgotten-export) The symbol "GraphHistoryCountRow" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:532:5 - (ae-forgotten-export) The symbol "GraphHistoryChangeRun" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:562:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:599:5 - (ae-forgotten-export) The symbol "GraphHistoryCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:346:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:353:5 - (ae-forgotten-export) The symbol "GraphHistoryIndexing" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:357:5 - (ae-forgotten-export) The symbol "GraphHistoryKeysLeft" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:359:5 - (ae-forgotten-export) The symbol "GraphHistoryDangling" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:361:5 - (ae-forgotten-export) The symbol "GraphHistoryLeftOut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:394:5 - (ae-forgotten-export) The symbol "GraphHistoryStub" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:417:5 - (ae-forgotten-export) The symbol "GraphHistoryFacts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:424:5 - (ae-forgotten-export) The symbol "GraphHistoryLinkCut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:426:5 - (ae-forgotten-export) The symbol "GraphHistoryCounts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:472:5 - (ae-forgotten-export) The symbol "GraphHistoryCountRow" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:535:5 - (ae-forgotten-export) The symbol "GraphHistoryChangeRun" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:565:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:602:5 - (ae-forgotten-export) The symbol "GraphHistoryCount" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

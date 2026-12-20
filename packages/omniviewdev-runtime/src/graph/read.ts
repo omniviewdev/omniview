@@ -33,6 +33,8 @@ export type ReadNode<Resource extends ReadResource = ReadResource> = {
   readonly state: ReadNodeState | '';
   readonly unresolved: boolean;
   readonly stub?: { readonly plugin: string; readonly type: string } | null;
+  /** Only the facts the request named. A missing fact has no entry. */
+  readonly attributes?: Readonly<Record<string, unknown>>;
 };
 
 /** A relationship between two nodes of a neighbourhood: `source` and `target` index its `nodes`, and it reads from the first to the second. */
@@ -40,8 +42,23 @@ export type ReadEdge = {
   readonly source: number;
   readonly target: number;
   readonly type: string;
+  readonly label?: string;
   readonly from: string;
   readonly to: string;
+  /** How the relationship was stored. The hub has already swapped the ends of an inverse relationship. */
+  readonly sense?: 'forward' | 'inverse' | 'symmetric' | '';
+  readonly origin?: 'stored' | 'keys' | 'live' | '';
+  /** The rule and keys behind a link. A withheld key value is empty. */
+  readonly via?: {
+    readonly kind: string;
+    readonly value: string;
+    readonly rule: string;
+    readonly strength: string;
+    readonly with?: { readonly kind: string; readonly value: string } | null;
+  } | null;
+  readonly conflict?: boolean;
+  /** Facts of the relationship itself. They can distinguish edges with the same ends and type. */
+  readonly attributes?: Readonly<Record<string, unknown>>;
 };
 
 /** A population: the resources of one type in one scope, which a read says it could not observe. */

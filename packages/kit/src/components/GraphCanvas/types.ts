@@ -150,6 +150,8 @@ export type CanvasEdge = {
   readonly label?: string | undefined;
   /** How the connection participates in shaping a flow. Default `reference`; never inferred from the label. */
   readonly role?: GraphEdgeRole | undefined;
+  /** Show equivalent ends with a double line. A bundle uses it only when every connection does. */
+  readonly equivalent?: boolean | undefined;
   readonly state: GraphEdgeState;
   readonly mark?: GraphMark | undefined;
   readonly dimmed?: boolean | undefined;

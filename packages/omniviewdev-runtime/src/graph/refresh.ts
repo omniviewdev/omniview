@@ -4,21 +4,58 @@ import type { ReadChanges, ReadNeighbourhood, ReadVersion } from './read';
 
 // What a read made again does with what a page already holds: whether the answer says anything the last one did not, how the changes that came after the last answer join the changes the axis holds, and what instant an answer is complete up to. Pure. The kit's function that reads an instant is the caller's (`GraphKit`): this module imports nothing of the kit but types.
 
-const signatures = new WeakMap<ReadNeighbourhood, string>();
+type Fields = Readonly<Record<string, unknown>>;
 
-/** What an answer says of the graph, which is everything but the instant it is complete up to: that moves with every read, and says nothing of the resources. */
-const signatureOf = (read: ReadNeighbourhood): string => {
-  let held = signatures.get(read);
-  if (held === undefined) {
-    held = JSON.stringify([read.nodes, read.edges, read.coverage, read.truncation]);
-    signatures.set(read, held);
+/** Compare decoded JSON without building a second copy of the answer. Fact maps have no order, even inside a fact. Array order matters: edges index the node list. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
   }
 
-  return held;
-};
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
 
-/** Whether two answers say the same of the graph. A read made again that says the same changes nothing that is drawn, and the page keeps the answer it holds. */
-export const sameNeighbourhood = (a: ReadNeighbourhood, b: ReadNeighbourhood): boolean => a === b || signatureOf(a) === signatureOf(b);
+    for (let index = 0; index < a.length; index++) {
+      if (!sameValue(a[index], b[index])) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  if (a === null || typeof a !== 'object' || b === null || typeof b !== 'object' || Array.isArray(b)) {
+    return false;
+  }
+
+  // Only JSON objects remain. An optional field left undefined by a generated class is absent on the wire.
+  const left = a as Fields;
+  const right = b as Fields;
+  let fields = 0;
+  for (const key in left) {
+    if (Object.hasOwn(left, key) && left[key] !== undefined) {
+      if (!Object.hasOwn(right, key) || !sameValue(left[key], right[key])) {
+        return false;
+      }
+
+      fields++;
+    }
+  }
+
+  for (const key in right) {
+    if (Object.hasOwn(right, key) && right[key] !== undefined) {
+      fields--;
+    }
+  }
+
+  return fields === 0;
+}
+
+/** Whether two answers say the same of the graph. The instant an answer is complete up to moves with every read and says nothing of the resources. */
+export const sameNeighbourhood = (a: ReadNeighbourhood, b: ReadNeighbourhood): boolean =>
+  a === b || (sameValue(a.nodes, b.nodes) && sameValue(a.edges, b.edges) && sameValue(a.coverage, b.coverage) && sameValue(a.truncation, b.truncation));
 
 const memberships = new WeakMap<ReadNeighbourhood, string>();
 

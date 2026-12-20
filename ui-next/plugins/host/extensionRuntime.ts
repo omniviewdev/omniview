@@ -25,9 +25,9 @@ export type RuntimeScope = {
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
 type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'detailStateOf' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'listSourceStateOf' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
   | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
-/** The pure helpers that draw the history's graph: they read what they are given and take no plugin ID either. */
-const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis',
-  'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
+/** Pure graph helpers read only their inputs. The runtime deeply freezes the shared graphLenses presets. Neither grants graph access. */
+const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'roleOf',
+  'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
 type PassedGraph = (typeof GRAPH)[number];
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';

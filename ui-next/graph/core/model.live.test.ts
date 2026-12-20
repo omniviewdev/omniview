@@ -1,4 +1,5 @@
 import type { GraphWatchDelta } from '@omniviewdev/runtime/models';
+import { graphLenses } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { deltaOf, LIVE_STATE, NO_CHANGES } from '../../testing/graphDouble';
 import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
@@ -231,6 +232,19 @@ describe('a signal that the history changed', () => {
 
     expect(made.model.getSnapshot().scene, 'the same scene, not an equal one').toBe(before);
     expect(made.model.getSnapshot().now, 'and the page is as of what the answer says').toBe(instant(5_000));
+  });
+
+  it('keeps the projection on a live read and redraws when only a fact changed', async () => {
+    const made = await followed();
+    made.model.setProjection({ ...graphLenses.ownership, groupBy: [{ by: 'fact', name: 'team' }] }, false);
+    const read = (team: string) => neighbourhood([{ ...node('widgets', 'w1', 0, 'live', CHECKOUT), attributes: { team } }]);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(read('East'), 2_000));
+    await settle();
+    expect(made.model.getSnapshot().scene?.groups).toMatchObject([{ label: expect.stringContaining('East') }]);
+
+    await refreshed(made, 3_000, read('West'));
+    expect(made.host.calls.neighbourhood.at(-1)?.request.attributes).toEqual(['team']);
+    expect(made.model.getSnapshot().scene?.groups).toMatchObject([{ label: expect.stringContaining('West') }]);
   });
 
   it('hears what the host says of what it follows and of nothing else: the changes of another connection tell it nothing', async () => {
@@ -843,6 +857,40 @@ describe('a comparison that ends now, followed', () => {
     return made;
   }
 
+  it('replaces both sides of an in-flight comparison without projecting facts onto changes', async () => {
+    const made = await compared();
+    const calls = made.host.calls.neighbourhood;
+    expect(calls[0]?.request).not.toHaveProperty('attributes');
+    expect(calls[1]?.request).not.toHaveProperty('attributes');
+    tells(made);
+    const oldChanges = windowOf(made);
+    made.model.setProjection(graphLenses.placement, true);
+    expect(calls[2]?.cancelled()).toBe(true);
+    expect(calls[3]?.cancelled()).toBe(true);
+    expect(oldChanges?.cancelled()).toBe(true);
+    const attributes = ['status', 'statusRole', 'zone'];
+    expect(calls[4]?.request).toMatchObject({ at: ROUTE.at, attributes });
+    expect(calls[5]?.request).toMatchObject({ at: '', attributes });
+    expect(windowOf(made)?.request).not.toHaveProperty('attributes');
+    made.model.setProjection({ ...graphLenses.placement }, true);
+    expect(calls).toHaveLength(6);
+
+    calls[4]?.resolve(READ);
+    calls[5]?.resolve(READ);
+    windowOf(made)?.resolve(changePage());
+    await settle();
+    calls[2]?.resolve(BIGGER);
+    calls[3]?.resolve(BIGGER);
+    oldChanges?.resolve(changePage());
+    await settle();
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
+
+    made.model.setProjection(undefined, false);
+    expect(calls).toHaveLength(8);
+    expect(calls[6]?.request).not.toHaveProperty('attributes');
+    expect(calls[7]?.request).not.toHaveProperty('attributes');
+  });
+
   it('reads the two graphs and the changes between them again for a signal, once for all that came while it ran', async () => {
     const made = await compared();
     const before = counts(made);
@@ -1304,6 +1352,20 @@ describe('a graph that shows now, and the changes the host tells of the resource
     made.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(2_000), 'sprockets', 'late')], edges: [edgeChange('added', instant(2_000), CENTRE_END, ['sprockets', 'late'])] }));
     expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['early', 'late', 's1', 's2', 'w1']);
     expect(counts(made).neighbourhood).toBe(reads);
+  });
+
+  it('reads a graph that carries facts again for a change around its centre, because a change tells no fact', async () => {
+    const made = await followed();
+    made.model.setProjection(undefined, true);
+    const asked = made.host.calls.neighbourhood.at(-1);
+    expect(asked?.request.attributes).toEqual(['status', 'statusRole']);
+    asked?.resolve(settledAt(READ, 2_000));
+    await settle();
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.more(deltaOf({ nodes: [nodeChange('modified', instant(3_000), 'sprockets', 's1')] }));
+    expect(counts(made).neighbourhood, 'the graph is read again, and nothing is applied to it').toBe(reads + 1);
+    expect(made.host.calls.neighbourhood.at(-1)?.request.attributes).toEqual(['status', 'statusRole']);
   });
 });
 

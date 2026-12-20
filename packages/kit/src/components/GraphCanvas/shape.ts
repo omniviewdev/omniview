@@ -62,11 +62,15 @@ const markCode: Readonly<Record<NonNullable<CanvasEdge['mark']>, 1 | 2 | 3>> = {
 const byId = (a: { readonly id: string }, b: { readonly id: string }): number => compare(a.id, b.id);
 
 // The low two bits of a link give the role, the next byte its appearance and
-// direction relative to this end. The remaining bits identify the opposite node.
+// direction relative to this end, and the bit above them whether the connection
+// is an equivalent pair. Equivalence is not part of a connection's appearance:
+// connections that differ only in it still merge. The remaining bits identify
+// the opposite node.
 const CONNECTION_CODES = 256;
-const LINK_CODES = 4 * CONNECTION_CODES;
+const LINK_CODES = 8 * CONNECTION_CODES;
 const OUTGOING = 16 << 2;
 const UNDIRECTED = 32 << 2;
+const EQUIVALENT = CONNECTION_CODES << 2;
 function connectionCode(edge: CanvasEdge): number {
   const mark = edge.mark === undefined ? 0 : markCode[edge.mark];
   return stateCode[edge.state] | (mark << 2) | (edge.directed === false ? 32 : 0)
@@ -322,7 +326,7 @@ function indexEdges(input: ShapeInput, items: readonly Item[], originals: Readon
     const style = connectionCode(edge);
     styles[i] = style;
     const role = roleOrder[edge.role ?? 'reference'];
-    const traits = role | (style << 2);
+    const traits = role | (style << 2) | (edge.equivalent === true ? EQUIVALENT : 0);
     const directed = (traits & UNDIRECTED) === 0;
     if (pathIds !== undefined) {
       pathIds[from.end] = edge.id;
@@ -420,7 +424,7 @@ function dock(items: readonly Item[], links: Uint32Array): void {
     let i = leaf.start;
     while (i < leaf.end) {
       const link = links[i]!;
-      if ((link & (OUTGOING | UNDIRECTED | 3)) !== roleOrder.reference || otherSlot(link) !== from) {
+      if ((link & (OUTGOING | UNDIRECTED | EQUIVALENT | 3)) !== roleOrder.reference || otherSlot(link) !== from) {
         break;
       }
 
@@ -720,7 +724,7 @@ function collapse(items: Item[], reserved: Set<string>): void {
   }
 }
 
-type Bundle = { edge: CanvasEdge; from: Item; to: Item; readonly ids: string[] };
+type Bundle = { edge: CanvasEdge; from: Item; to: Item; equivalent: boolean; readonly ids: string[] };
 
 function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, style: number, from: Item, to: Item): void {
   if (from.outside === true || to.outside === true || (from === to && edge.from !== edge.to)) {
@@ -733,11 +737,12 @@ function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, styl
   const key = pair * CONNECTION_CODES + style;
   const bundle = lines.get(key);
   if (bundle === undefined) {
-    lines.set(key, { edge, from, to, ids: [edge.id] });
+    lines.set(key, { edge, from, to, equivalent: edge.equivalent === true, ids: [edge.id] });
     return;
   }
 
   bundle.ids.push(edge.id);
+  bundle.equivalent &&= edge.equivalent === true;
   const role = roleOrder[edge.role ?? 'reference'];
   const best = roleOrder[bundle.edge.role ?? 'reference'];
   if (role < best || (role === best && edge.id < bundle.edge.id)) {
@@ -974,7 +979,7 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
       bundles.set(line.edge.id, line.ids);
     }
   } else {
-    projected = [...lines.values()].sort((a, b) => byId(a.edge, b.edge)).map(({ edge, from, to, ids }) => {
+    projected = [...lines.values()].sort((a, b) => byId(a.edge, b.edge)).map(({ edge, from, to, equivalent, ids }) => {
       if (!sorted && ids.length > 1) {
         ids.sort();
       }
@@ -986,7 +991,9 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
 
       reductions.merged += ids.length - 1;
       const label = `${edge.label ? `${edge.label} ` : ''}×${ids.length}`;
-      return { ...edge, from: from.id, to: to.id, label };
+      const merged = { ...edge, from: from.id, to: to.id, label };
+      // A line is double only when every connection on it is.
+      return equivalent || edge.equivalent !== true ? merged : { ...merged, equivalent };
     });
   }
 

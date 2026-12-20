@@ -13,8 +13,9 @@ const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnection
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
-/** The pure helpers that draw the history's graph: they read what they are given and take no plugin ID, so the copy has the entry's own. */
-const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
+/** The copy shares the entry's pure graph helpers and immutable presets. */
+const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'roleOf',
+  'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = ['callAction', 'createHistoryDouble', 'extensionRootOf', 'openResource', 'pluginData', 'telemetry'];
 
@@ -160,6 +161,19 @@ describe('the curated entry as a contributor sees it', () => {
     expect(Object.getOwnPropertyDescriptor(seen, 'useConnections')?.writable).toBe(false);
   });
 
+  it('cannot change a shared graph preset, including its arrays and nested descriptors', () => {
+    const { copy: seen } = copy();
+    const expectFrozen = (value: unknown): void => {
+      if (typeof value === 'object' && value !== null) {
+        expect(Object.isFrozen(value)).toBe(true);
+        Object.values(value).forEach(expectFrozen);
+      }
+    };
+
+    expect(seen.graphLenses).toBeTypeOf('object');
+    expectFrozen(seen.graphLenses);
+  });
+
   it('gives a frozen copy of the error names, not the object that every plugin and the host share', () => {
     const { copy: seen } = copy();
     const names = seen.ErrorTypes as unknown as typeof real.ErrorTypes;
@@ -193,6 +207,9 @@ describe('the curated entry as a contributor sees it', () => {
     }
 
     expect(none.copy.jsonToValue('x')).toEqual({ kind: 'string', value: 'x' });
+    expect(none.copy.graphAttributes(undefined, true)).toEqual(['status', 'statusRole']);
+    expect(none.copy.roleOf('owns')).toMatchObject({ role: 'hierarchy' });
+    expect(none.calls).toMatchObject({ calls: BOUND.length, failed: BOUND.length });
     for (const backend of [true, undefined]) {
       const some = copy({ backend });
       for (const name of BOUND) {

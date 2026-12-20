@@ -277,8 +277,7 @@ describe('what the model says of the hub’s answers', () => {
   });
 });
 
-// The page's connection-bound `ctx.history` uses the same models, except that
-// its edge projection excludes the facts visible to the window.
+// The page's connection-bound `ctx.history` uses the same models.
 describe('what the contract of `ctx.history` says of the same answers', () => {
   it('is what the model says', () => {
     expectTypeOf<GraphHistoryTarget>().toEqualTypeOf<GraphTarget>();
@@ -311,10 +310,8 @@ describe('what the contract of `ctx.history` says of the same answers', () => {
     expectTypeOf<GraphHistoryUnreadReason>().toEqualTypeOf<GraphUnreadReason>();
     expectTypeOf<GraphHistoryUnread>().toEqualTypeOf<GraphUnread>();
     expectTypeOf<GraphHistoryNode>().toEqualTypeOf<GraphNode>();
-    expectTypeOf<GraphHistoryEdge>().toEqualTypeOf<Omit<GraphEdge, 'attributes'>>();
-    expectTypeOf<GraphHistoryNeighbourhood>().toEqualTypeOf<{
-      [Key in keyof GraphNeighbourhood]: Key extends 'edges' ? readonly GraphHistoryEdge[] : GraphNeighbourhood[Key];
-    }>();
+    expectTypeOf<GraphHistoryEdge>().toEqualTypeOf<GraphEdge>();
+    expectTypeOf<GraphHistoryNeighbourhood>().toEqualTypeOf<GraphNeighbourhood>();
     expectTypeOf<GraphHistoryMatch>().toEqualTypeOf<GraphMatch>();
     expectTypeOf<GraphHistoryMatches>().toEqualTypeOf<GraphMatches>();
     expectTypeOf<GraphHistoryChangeKind>().toEqualTypeOf<GraphChangeKind>();

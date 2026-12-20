@@ -122,7 +122,7 @@ function sameInput<T extends { readonly id: string }>(a: readonly T[], b: readon
 }
 
 function sameLine(a: CanvasEdge, b: CanvasEdge): boolean {
-  return a.id === b.id && a.from === b.from && a.to === b.to && (a.role ?? 'reference') === (b.role ?? 'reference') && (a.directed === false) === (b.directed === false);
+  return a.id === b.id && a.from === b.from && a.to === b.to && (a.role ?? 'reference') === (b.role ?? 'reference') && (a.directed === false) === (b.directed === false) && (a.equivalent === true) === (b.equivalent === true);
 }
 
 /** How a line looks is what puts it in a bundle with others, or not (`connectionCode` in `shape.ts`). */

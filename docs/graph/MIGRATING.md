@@ -3,6 +3,12 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Project a neighbourhood through a lens (F7)
+
+Import `sceneOf`, `graphLenses`, `sameNeighbourhood` and `settledMillis` from `@omniviewdev/runtime/ui/v2` instead of copying them into a plugin. Give `sceneOf` your names and state labels, filters and a `lens` such as `graphLenses.ownership`. The scene supplies the structural roles, drawing direction, groups, lanes and boundaries. With no lens, the distance used by rings remains absolute. A flow can distinguish upstream and downstream nodes.
+
+Pass `graphAttributes(lens, status)` as `attributes` on the neighbourhood request. Read only the returned facts. An omitted fact is not an empty or healthy value. Changing the lens can change the facts needed by the drawing.
+
 ## Connection paths in a custom engine (F3)
 
 Read `edge.path` instead of the old endpoint and bend fields. Use `graphPathData(edge.path)` for an SVG path, or draw the straight, rounded orthogonal or cubic segments in your renderer. Use the scene’s arrow and label placement. Do not estimate picking geometry from the endpoints. Flow routes can share a trunk and keep a count of the original connections. Open a bundle and choose its original before inspecting the relationship. See the Kit site’s host engine example.

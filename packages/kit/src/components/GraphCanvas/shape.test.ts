@@ -410,6 +410,43 @@ describe('flow shaping', () => {
     expectListParity(input);
   });
 
+  it('keeps a private equivalent pair connected by a double line instead of docking one end', () => {
+    const shaped = shapeGraph({
+      nodes: [node('a'), node('b')],
+      edges: [edge('link', 'a', 'b', { equivalent: true })],
+    });
+    expect(shaped.edges).toEqual([expect.objectContaining({ from: 'a', to: 'b', equivalent: true })]);
+  });
+
+  it.each([
+    { second: true, double: true },
+    { second: false, double: false },
+    { second: undefined, double: false },
+  ])('draws a double line across a closed frame only when every link agrees: %j', ({ second, double }) => {
+    const shaped = shapeGraph({
+      nodes: [node('outside'), node('a', { groupId: 'frame' }), node('b', { groupId: 'frame' })],
+      edges: [
+        edge('first', 'outside', 'a', { directed: false, equivalent: true }),
+        edge('second', 'b', 'outside', { directed: false, equivalent: second }),
+      ],
+      groups: [{ id: 'frame', label: 'Frame', collapsed: true }],
+    });
+    const summary = onlyForm(shaped, 'summary');
+    expect(shaped.bundles.get('first')).toEqual(['first', 'second']);
+    expect(shaped.edges).toEqual([expect.objectContaining({ from: 'outside', to: summary.id, equivalent: double })]);
+  });
+
+  it('keeps a distinct sibling out of a stack of equivalent peers', () => {
+    const peers = ['a', 'b', 'c', 'd', 'other'].map((id) => node(id));
+    const shaped = shapeGraph({
+      nodes: [node('owner'), node('target'), ...peers],
+      edges: peers.flatMap(({ id }) => [owns('owner', id), edge(id, id, 'target', { equivalent: id !== 'other' })]),
+    });
+    const stack = onlyForm(shaped, 'stack');
+    expect(shaped.members.get(stack.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(shaped.edges.find(({ from }) => from === stack.id)?.equivalent).toBe(true);
+  });
+
   it('merges directed self-loops in flow, lists each from both ends, and still omits them in rings', () => {
     const input = {
       nodes: [node('worker')],

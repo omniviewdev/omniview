@@ -1,5 +1,10 @@
 {
   "all": {
+    "groups": [],
+    "boundaries": [],
+    "lanes": [],
+    "direction": "right",
+    "spine": [],
     "nodes": [
       {
         "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
@@ -357,7 +362,9 @@
           "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
           "type": "owns",
           "from": "1000",
-          "to": ""
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
         }
       ],
       [
@@ -367,7 +374,9 @@
           "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
           "type": "owns",
           "from": "1000",
-          "to": ""
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
         }
       ],
       [
@@ -377,7 +386,9 @@
           "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
           "type": "owns",
           "from": "1000",
-          "to": "5000"
+          "to": "5000",
+          "sense": "forward",
+          "origin": "stored"
         }
       ],
       [
@@ -387,7 +398,9 @@
           "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
           "type": "owns",
           "from": "1000",
-          "to": ""
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
         }
       ],
       [
@@ -397,7 +410,9 @@
           "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
           "type": "uses",
           "from": "1000",
-          "to": ""
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
         }
       ],
       [
@@ -407,7 +422,9 @@
           "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
           "type": "owns",
           "from": "1000",
-          "to": ""
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
         }
       ],
       [
@@ -417,7 +434,9 @@
           "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
           "type": "runs_on",
           "from": "1000",
-          "to": ""
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
         }
       ]
     ],

@@ -158,7 +158,7 @@ export { openResource } from './openResource';
 export type { OpenedResource } from './openResource';
 
 // What a window and a plugin share of drawing the history's graph: the scene of a neighbourhood as the kit's canvas draws it, the rows and the comparisons of the versions of one resource as the kit's list and diff draw them, and what a read made again does with what a page
-// holds. Each is pure, reads the hub's answers as plain data (the `Read*` types, which the generated model satisfies) and says no word: the caller's words are an argument (`SceneWords`, `VersionWords`), so that the host and each plugin say their own. They return the kit's data
+// holds. Each is pure and reads the hub's answers as plain data (the `Read*` types, which the generated model satisfies). The caller supplies its words (`SceneWords`, `VersionWords`); the built-in lenses provide default labels. The helpers return the kit's data
 // types, which this entry names and does not import at run time (the kit carries a stylesheet, and `scripts/check-ui-v2.ts` fails a script of this entry that imports it): the kit's functions that they call are an argument too (`GraphKit`: its `parseInstant`, `justBefore` and
 // `diffRecords`). A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
 export {
@@ -166,6 +166,8 @@ export {
   defaultVersionRow,
   gapSpansOf,
   ghostOf,
+  graphAttributes,
+  graphLenses,
   hueOf,
   idOfEdge,
   instantOfVersionRow,
@@ -174,6 +176,7 @@ export {
   membersOf,
   notedGroups,
   recordedOfVersion,
+  roleOf,
   sameNeighbourhood,
   sceneOf,
   settledMillis,
@@ -186,7 +189,9 @@ export {
 } from '../graph';
 export type {
   ChangesTail,
+  GraphGroupBy,
   GraphKit,
+  GraphLens,
   NamedResource,
   ReadChange,
   ReadChanges,
