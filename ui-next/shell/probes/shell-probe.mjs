@@ -30,13 +30,16 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, VIEWPORTS, launch, normalizeFont, setContext } from '../../../packages/kit/probes/probe-lib.mjs';
-import { AXE, buildFixtures, open, SAMPLER, serveFixtures, sleep } from './harness.mjs';
+import { AXE, buildFixtures, open as openPage, SAMPLER, serveFixtures, sleep } from './harness.mjs';
 import { compare, compareStates, readSide, readStates } from './lib.mjs';
 import { CONTROLS, inspectorSection, runControl } from './inspector-checks.mjs';
 import { CONTEXTS, THEME_MAP } from './targets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-shell.json'), 'utf8'));
+/** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls, as the mock's references do. */
+const open = (browser, url, viewport, options = {}) => openPage(browser, url, viewport, { native: true, ...options });
+
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const materialsOnly = process.env.MATERIALS_ONLY === '1';
@@ -263,7 +266,7 @@ async function variants(browser, engine, origins) {
     return {
       tabWidth: tab.getBoundingClientRect().width,
       tabTitleClipped: clipped(tab.querySelector('[data-ov-variant]').parentElement),
-      treeLabelsClipped: [...document.querySelectorAll('[role=treeitem] > :nth-child(2)')].map(clipped),
+      treeLabelsClipped: [...document.querySelectorAll('[role=treeitem] [data-ov-part="label"]')].map(clipped),
       faceClipped: [...document.querySelectorAll('[data-shell-part="scopeFace"]')].map((face) => clipped(face.querySelector('[data-ov-variant]').parentElement)),
       chevrons,
       windowOverflows: document.querySelector('[data-shell-part="window"]').scrollWidth > innerWidth,
@@ -278,7 +281,7 @@ async function variants(browser, engine, origins) {
   if (!clip.chevrons.every((w) => w === 12)) fail(`variants ${engine} long`, `a chevron of the path was squeezed: ${clip.chevrons}`);
   await long.context.close();
 
-  // A tree of 3 levels that scrolls, and a deeper row's indent: 7 px and 26 per level.
+  // A tree of 3 levels that scrolls, and a deeper row's indent: the kit Tree's row inset, chevron slot and step.
   const deep = await page('deep');
   const tree = await deep.page.evaluate(() => {
     const el = document.querySelector('[role=tree]');
@@ -286,13 +289,13 @@ async function variants(browser, engine, origins) {
     el.scrollTop = 400;
     const leaf = [...document.querySelectorAll('[role=treeitem][aria-level="3"]')][0];
     const row = leaf.getBoundingClientRect();
-    const glyph = leaf.firstElementChild.getBoundingClientRect();
+    const glyph = leaf.querySelector('[data-ov-part="glyph"]').getBoundingClientRect();
     const after = document.querySelector('[data-shell-region="sidebar"]').getBoundingClientRect().toJSON();
     return { scrolls: el.scrollHeight > el.clientHeight, scrolled: el.scrollTop, glyphIndent: Math.round((glyph.x - row.x) * 100) / 100, sidebarMoved: before.y !== after.y || before.height !== after.height };
   });
   report.variants[`${engine} deep`] = tree;
   if (!tree.scrolls || tree.scrolled === 0) fail(`variants ${engine} deep`, 'the tree is not its own scroll owner');
-  if (tree.glyphIndent !== 7 + 2 * 26) fail(`variants ${engine} deep`, `a level-3 row's glyph sits ${tree.glyphIndent} px in, wanted ${7 + 2 * 26}`);
+  if (tree.glyphIndent !== 68) fail(`variants ${engine} deep`, `a level-3 row's glyph sits ${tree.glyphIndent} px in, wanted 68`);
   if (tree.sidebarMoved) fail(`variants ${engine} deep`, 'scrolling the tree moved the sidebar');
   await deep.context.close();
 

@@ -95,9 +95,13 @@ export const SAMPLER = `
 })();
 `;
 
+/** The two bridges a desktop web view gives the page (`core/native.ts`): the window draws its safe area for the window controls only where they are there, as in the app, and the mock's references have it. */
+export const NATIVE_BRIDGE = 'window.chrome = { ...window.chrome, webview: { postMessage() {} } }; window.webkit = { ...window.webkit, messageHandlers: { external: { postMessage() {} } } };';
+
 /** Opens a page in a fresh context at `viewport`: errors collected, the mock's words injected where the case asks (`?case=injected`), the first frame waited for. */
-export async function open(browser, url, viewport, { init, waitFor = '[data-shell-part="window"]' } = {}) {
-  const context = await browser.newContext({ viewport });
+export async function open(browser, url, viewport, { init, native = false, waitFor = '[data-shell-part="window"]' } = {}) {
+  // The native window's screen is larger than its page: a page as large as its screen is a fullscreen window, which has no window controls and so no safe area for them.
+  const context = await browser.newContext({ viewport, ...(native ? { screen: { width: viewport.width + 200, height: viewport.height + 200 } } : {}) });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
@@ -105,6 +109,7 @@ export async function open(browser, url, viewport, { init, waitFor = '[data-shel
     // The Go host serves /wails/*; the static server of this probe does not, and the screen does not need it for its frame.
     if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
   });
+  if (native) await page.addInitScript(NATIVE_BRIDGE);
   if (init) await page.addInitScript(init);
   if (url.includes('case=injected')) await page.addInitScript((value) => { window.__registration = value; }, MOCK_REGISTRATION);
   await page.goto(url, { waitUntil: 'load' });

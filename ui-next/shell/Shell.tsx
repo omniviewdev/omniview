@@ -3,7 +3,7 @@ import { Cards } from './Cards';
 import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
-import { createTreeMemory } from './core/tree';
+import { createTreeMemory } from '@omniviewdev/kit/tree';
 import { InspectorSlot } from './Inspector';
 import { DEFAULT_TAB_LABELS, TabLabelsContext, type TabLabels } from './labels';
 import { NoticesProvider } from './notices/context';

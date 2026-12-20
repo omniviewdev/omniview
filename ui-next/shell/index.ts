@@ -41,7 +41,7 @@ export type {
   SaveRoute,
 } from './panel/logs';
 export { copyToClipboard } from './panel/logs/clipboard';
-export { createRailChoice, loadSession, resolveWindowName, windowStorage } from './session';
+export { createRailChoice, loadSession, resolveWindowName, windowStorage, withoutTabs } from './session';
 export { defaultKeymap } from './core/keymap/keymap';
 export type { Keymap } from './core/keymap/keymap';
 export { chordGlyphs } from '@omniviewdev/kit';

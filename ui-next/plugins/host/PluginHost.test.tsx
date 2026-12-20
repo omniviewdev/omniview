@@ -484,13 +484,13 @@ describe('the sidebar\'s hook', () => {
     mount([ready(contribution)]);
     expect(entry('Widgets')).toBeInTheDocument();
 
-    expect(await screen.findByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
   });
 
   it('draws no entry that opens no page of the contribution', () => {
     mount([ready(withHook(() => [...counted, { id: 'ghost', label: 'Ghost', icon: 'box' }]))]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
     expect(screen.queryByRole('treeitem', { name: 'Ghost' })).toBeNull();
   });
 
@@ -596,16 +596,16 @@ describe('the sidebar hook is told which groups are open, and what an entry may 
     );
     mount([ready(contribution)]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
-    expect(screen.getByRole('treeitem', { name: 'Gadgets about 1,234' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Gadgets, 1,234 approximately' })).toBeInTheDocument();
   });
 
   it('holds the slot of an entry whose count is null, and draws nothing in it', () => {
     const { contribution } = recording(() => group([{ id: 'widgets', label: 'Widgets', icon: 'box', count: null }, { id: 'gadgets', label: 'Gadgets', icon: 'box' }]));
     mount([ready(contribution)]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets' }).querySelector('[data-shell-part="count"]')).toBeEmptyDOMElement();
-    expect(screen.getByRole('treeitem', { name: 'Gadgets' }).querySelector('[data-shell-part="count"]')).toBeNull();
+    expect(screen.getByRole('treeitem', { name: 'Widgets' }).querySelector('[data-ov-part="count"]')).toBeEmptyDOMElement();
+    expect(screen.getByRole('treeitem', { name: 'Gadgets' }).querySelector('[data-ov-part="count"]')).toBeNull();
   });
 
   it('still loads a plugin written before there were open groups and approximate counts: its hook ignores the new member and its plain numbers draw as they did', () => {
@@ -613,7 +613,7 @@ describe('the sidebar hook is told which groups are open, and what an entry may 
     const older = (context: ContextV1): readonly SidebarNodeV1[] | undefined => (context.plugin === 'acme' ? group([{ id: 'widgets', label: 'Widgets', icon: 'box', count: 12 }]) : undefined);
     mount([ready(acme({ sidebar: { ...base, useNodes: older } }))]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 12' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 12' })).toBeInTheDocument();
     expect(screen.getByText('alpha')).toBeInTheDocument();
   });
 });

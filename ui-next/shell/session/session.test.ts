@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkInvariants, createPanelStore, RESTORED_CAUSE, type PanelStore } from '../core/panel';
 import { createTabsStore, STATE_VERSION as TABS_VERSION, type TabsStore } from '../core/tabs';
 import { cloudPage, FIXTURE_PLUGINS, makeWorld, stackPage, type World } from '../core/tabs/testing';
-import { createRailChoice, loadSession, MIGRATIONS, QUARANTINE_PREFIX, SESSION_VERSION, type Lifecycle, type LoadedSession, type RailChoice, type Restored, type SessionOptions, type SessionStorage } from './index';
+import { createRailChoice, loadSession, MIGRATIONS, QUARANTINE_PREFIX, SESSION_VERSION, withoutTabs, type Lifecycle, type LoadedSession, type RailChoice, type Restored, type SessionOptions, type SessionStorage } from './index';
 import { flag, memoryStorage, type Flag, type Memory } from './testing';
 
 // The session: loaded before the window draws, restored into the two models, saved one burst at a time, and never the reason the window does not start. The cases are the ones the assignment of
@@ -394,6 +394,28 @@ describe('the panes of a tool come back with the window (#697 step 6)', () => {
     second.panel.moveSash('logs', 1, 0.9, 1000);
     await settle();
     expect(memory.writes).toHaveLength(writes + 1);
+  });
+});
+
+describe('a window that is told not to reopen its tabs', () => {
+  it('starts with no tab and still has the rail and the panel it left, and saves what it does from then on', async () => {
+    const memory = memoryStorage();
+    const first = live(await loadSession(memory.storage, optionsOf(notes().log)));
+    first.tabs.open(cloudPage('instances'));
+    equip(first.panel);
+    first.panel.show({ tool: 'cloud:streams' });
+    first.rail.set('cloud');
+    await settle();
+
+    const second = live(withoutTabs(await loadSession(memory.storage, optionsOf(notes().log))));
+    expect(second.tabs.getSnapshot().order).toEqual([]);
+    expect(second.rail.getSnapshot()).toBe('cloud');
+    expect(second.panel.getSnapshot()).toMatchObject({ open: true, tool: 'cloud:streams' });
+
+    second.tabs.open(stackPage('services', { connection: 'north' }));
+    await settle();
+    const third = live(await loadSession(memory.storage, optionsOf(notes().log)));
+    expect(titles(third.tabs)).toEqual(['Services']);
   });
 });
 
