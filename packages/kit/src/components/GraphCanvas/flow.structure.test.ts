@@ -268,7 +268,9 @@ describe('flow frames', () => {
     const nodes = [node('upper'), node('lower', { hiddenConnections: 99 })];
     const docked = new Map([['upper', ['leaf-a']], ['lower', ['leaf-b']]]);
     const placed = layoutGraph(buildModel(nodes, [], undefined, false), 'flow', 0, undefined, { direction: 'right', groups: [], docked }).nodes;
-    const [upper, lower] = [...placed].sort((a, b) => a.y - b.y);
+    const sorted = [...placed].sort((a, b) => a.y - b.y);
+    const upper = sorted.at(0)!;
+    const lower = sorted.at(1)!;
     expect(upper.box.y1 - upper.box.y0).toBe(44);
     const dock = flowDockBoxes(upper.box, 1).at(0)!;
     const pill = flowPillBox(lower.box, 99, true);

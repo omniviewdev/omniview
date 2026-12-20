@@ -140,7 +140,10 @@ const SLOT_OUTS = 10;
 const SLOT_LIMIT = 400;
 /** The most places of nodes that left that a layout keeps. */
 const MEMORY_LIMIT = 400;
+/** How far apart the bends of neighbouring connections between one pair are. A curve of one bend passes half of it from the straight line, at its middle. */
 const BEND = 30;
+/** The most the outermost bends of one pair are apart: nine connections keep their spacing and more are packed closer, so the outermost passes at most a ring step (`STEP_RY`) from the straight line however many there are. */
+const MAX_SPREAD = 8 * BEND;
 
 type Ellipse = { readonly rx: number; readonly ry: number };
 
@@ -891,7 +894,7 @@ function layoutFlow(model: GraphModel, options: FlowOptions): GraphLayout {
   };
 }
 
-/** How far each ring connection bends: 0 for the only one between a pair, else spread either side of the straight line, so that connections between one pair do not lie on each other and each can be picked. */
+/** How far each ring connection bends: 0 for the only one between a pair, else spread either side of the straight line, so that connections between one pair do not lie on each other and each can be picked. A pair with many has them packed within `MAX_SPREAD`. */
 function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
   // The common case is a single straight line. Only record bends for repeated pairs.
   const groups = new Map<string, CanvasEdge | CanvasEdge[]>();
@@ -912,9 +915,10 @@ function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
 
   const bends = new Map<string, number>();
   for (const group of parallel) {
+    const spacing = Math.min(BEND, MAX_SPREAD / (group.length - 1));
     group.forEach((edge, index) => {
       const sign = compare(edge.from, edge.to) < 0 ? 1 : -1;
-      bends.set(edge.id, sign * (index - (group.length - 1) / 2) * BEND);
+      bends.set(edge.id, sign * (index - (group.length - 1) / 2) * spacing);
     });
   }
 

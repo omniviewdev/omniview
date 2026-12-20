@@ -838,8 +838,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const rowAt = useMemo(() => placed === undefined ? undefined : keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
   const [focusState, setFocusState] = useState<string | undefined>(undefined);
   const [focusEdge, setFocusEdge] = useState<EdgeFocus>();
-  // The person's page stays while the same chooser is open. A chooser opens on the page of the original they already have, selected or reached.
+  // The person's page stays while the same chooser is open. A chooser opens on the page of the original they already have, selected or reached,
+  // each time it opens: the choices of a line are the same array when it is opened again.
   const [choiceAt, setChoiceAt] = useState<{ readonly of: readonly string[]; readonly page: number }>();
+  if (choiceAt !== undefined && choices === undefined) {
+    setChoiceAt(undefined);
+  }
+
   const choicePages = choices === undefined ? 0 : Math.ceil(choices.length / CHOICE_PAGE);
   const choicePage = choices === undefined ? 0 : choiceAt?.of === choices ? choiceAt.page : choiceStart(choices, selectedEdgeId, focusEdge?.id);
 

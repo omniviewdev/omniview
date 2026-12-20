@@ -121,7 +121,8 @@ function pageOf(rows: readonly GraphRow[], pages: readonly Page[], id: string | 
 type RowAction = 'open' | 'expand';
 
 type Visit = {
-  readonly page: Page;
+  /** The page the control was on. A list of one page has none; it is a page only once it gains a second. */
+  readonly page: Page | undefined;
   readonly index: number;
   readonly nodeId: string;
   readonly edgeId: string | undefined;
@@ -167,9 +168,9 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
 
   // Paging away from the selection is intentional. Follow a new selection, but don't jump to the
   // opposite end of a link when the user selects the one that already has focus here.
-  if (visit !== undefined && (!tracked || visit.requestedId !== requestedId || visit.requestedEdgeId !== requestedEdgeId)) {
+  if (visit !== undefined && (visit.requestedId !== requestedId || visit.requestedEdgeId !== requestedEdgeId)) {
     const here = requestedEdgeId === undefined ? visit.nodeId === requestedId : visit.edgeId === requestedEdgeId;
-    setVisit(tracked && here ? { ...visit, requestedId, requestedEdgeId } : undefined);
+    setVisit(here ? { ...visit, requestedId, requestedEdgeId } : undefined);
   }
 
   const current = useMemo(() => {
@@ -182,12 +183,12 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
       return pageOf(rows, pages, end, selectedEdgeId) ?? pageOf(rows, pages, focusedId, focusedEdgeId) ?? 0;
     }
 
-    if (pages.at(visit.index) === visit.page) {
+    if (visit.page !== undefined && pages.at(visit.index) === visit.page) {
       return visit.index;
     }
 
     // Live inserts may move the active control across a page break; stay with its original id.
-    return pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page.offset, visit.direction) ?? Math.min(visit.index, pages.length - 1);
+    return pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page?.offset, visit.direction) ?? Math.min(visit.index, pages.length - 1);
   }, [rows, pages, visit, selectedId, selectedEdgeId, focusedId, focusedEdgeId]);
   const page = pages.at(current);
   const visible = useMemo(() => page === undefined ? rows : rows.slice(page.start, page.end), [rows, page]);
@@ -256,7 +257,8 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
           </thead>
           <tbody
             ref={body}
-            onFocus={page === undefined ? undefined : (event) => {
+            // A list of one page is watched too: the control that has focus must still be found when a live insert gives it a second page.
+            onFocus={(event) => {
               const nodeId = event.target.closest('tr')?.dataset.ovId;
               if (nodeId !== undefined) {
                 active.current = event.target;
@@ -265,7 +267,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                 setVisit({ page, index: current, nodeId, edgeId: link?.dataset.ovEdge, direction: link?.dataset.ovDirection as Visit['direction'], action, requestedId, requestedEdgeId });
               }
             }}
-            onBlur={page === undefined ? undefined : (event) => {
+            onBlur={(event) => {
               // The control that had focus lost it while it was in the page: the user left it, so a later update must not take focus back.
               if (event.target === active.current) {
                 active.current = null;

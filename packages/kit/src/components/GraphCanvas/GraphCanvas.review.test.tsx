@@ -170,6 +170,21 @@ describe('GraphCanvas dense bundles', () => {
     expect(screen.queryByRole('group', { name: '51 merged connections' })).toBeNull();
   });
 
+  it('opens a merged line chooser again on the page of its original, not the page the last chooser was left on', () => {
+    render(<GraphCanvas {...bundle(51)} />);
+    fireEvent.keyDown(graph(), { key: 'c' });
+    fireEvent.keyDown(graph(), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('Page 2 of 2')).toBeTruthy();
+
+    fireEvent.keyDown(members(51).getAllByRole('button').at(0)!, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: '51 merged connections' })).toBeNull();
+    fireEvent.keyDown(graph(), { key: 'Enter' });
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy();
+    expect(members(51).getAllByRole('button')).toHaveLength(50);
+    expect(members(51).getAllByRole('button').at(0)?.textContent).toMatch(/^1\. /);
+  });
+
   it('pages the list of a dense bundle below the drawing limit and opens it on the original chosen in the chooser', () => {
     const props = bundle(201);
     const { container } = render(<GraphCanvas {...props} />);

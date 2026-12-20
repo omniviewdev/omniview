@@ -164,6 +164,20 @@ it('reads packed frames in the order of the canvas pane when given its aspect', 
   expect(order(400 / 800)).toEqual(['a', 'b', 'c', 'd']);
 });
 
+it('reads packed frames in the order of a canvas whose cards dock leaves, which need room under them', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  const input: GraphRowsInput = {
+    layout: 'flow',
+    kinds: FLOW_KINDS,
+    nodes: ids.flatMap((id) => [member(id, `frame-${id}`), member(`${id}-key`, `frame-${id}`)]),
+    // A leaf that is only read by its card docks on it and is no node of the drawing.
+    edges: ids.map((id) => ({ id: `${id}-reads`, from: id, to: `${id}-key`, role: 'reference', state: 'present' })),
+    groups: ids.map((id) => ({ id: `frame-${id}`, label: id })),
+    aspect: 4,
+  };
+  expect(graphRows(input).map(({ node }) => node.id)).toEqual(['a', 'a-key', 'b', 'b-key', 'c', 'c-key', 'd', 'd-key']);
+});
+
 it.each([false, true])('rejects an unsupported layout before choosing rings, with the graph over the drawing limit: %s', (overloaded) => {
   const nodes = [member('a'), member('b'), ...(overloaded ? Array.from({ length: NODE_LIMIT }, (_, i) => member(`extra-${i}`)) : [])];
   // @ts-expect-error A prebuilt caller can pass a layout outside the current type.

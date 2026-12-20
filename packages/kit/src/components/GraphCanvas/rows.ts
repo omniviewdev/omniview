@@ -201,6 +201,7 @@ export function graphRows(input: GraphRowsInput): GraphRow[] {
       direction: input.direction ?? 'right',
       groups: shaped.groups,
       bundles: shaped.bundles,
+      docked: shaped.docked,
       spine: input.spine,
       lanes: input.lanes,
       aspect: input.aspect,

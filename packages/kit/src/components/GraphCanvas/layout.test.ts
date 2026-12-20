@@ -376,4 +376,22 @@ describe('connections between one pair of rings', () => {
       expect(index.at(edge.route.labelAt.x, edge.route.labelAt.y, 1)).toEqual({ kind: 'edge', id: edge.id });
     }
   });
+
+  it('packs a dense pair closer instead of bowing it across the picture, and each connection still has its own curve to pick', () => {
+    const edges = Array.from({ length: 41 }, (_, index) => link(`edge-${String(index).padStart(2, '0')}`, 'api'));
+    const layout = place(edges);
+    const { points } = layout.edges.at(0)!.route.path;
+    const from = points.at(0)!;
+    const to = points.at(-1)!;
+    const chord = Math.hypot(to.x - from.x, to.y - from.y);
+    const sideways = (edge: (typeof layout.edges)[number]) => Math.abs(((to.x - from.x) * (edge.route.labelAt.y - from.y) - (to.y - from.y) * (edge.route.labelAt.x - from.x)) / chord);
+    // No number of connections bows further than a ring step (60) from the straight line, give or take the rounding of points.
+    expect(Math.max(...layout.edges.map(sideways))).toBeLessThan(60.5);
+    expect(new Set(layout.edges.map((edge) => `${String(edge.route.labelAt.x)},${String(edge.route.labelAt.y)}`)).size).toBe(edges.length);
+    const scene = layout.edges.map((edge) => ({ ...edge, path: edge.route.path, arrow: edge.route.arrow, labelAt: edge.route.labelAt, labelled: false, state: 'present' as const, spine: undefined, mark: undefined, dimmed: false, weak: false }));
+    const index = buildHitIndex(layout.nodes, scene);
+    for (const edge of layout.edges) {
+      expect(index.at(edge.route.labelAt.x, edge.route.labelAt.y, 1)).toEqual({ kind: 'edge', id: edge.id });
+    }
+  });
 });

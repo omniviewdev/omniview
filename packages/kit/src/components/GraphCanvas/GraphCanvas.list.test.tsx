@@ -40,6 +40,37 @@ describe('GraphList live pages', () => {
     expect(commands.onSelect).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['Open Target', 'onActivate'],
+    ['3 more connections', 'onExpand'],
+  ] as const)('keeps %s on the same original when a list with no limit to explain gains a second page', (name, action) => {
+    const { pagedReason: _, ...plain } = props;
+    const commands = { onSelect: vi.fn(), onActivate: vi.fn(), onExpand: vi.fn() };
+    const { rerender } = render(<GraphList {...plain} {...commands} rows={first} />);
+    expect(screen.queryByText(/^Page /)).toBeNull();
+    focus(name);
+    rerender(<GraphList {...plain} {...commands} rows={[row('New'), ...first]} />);
+
+    expect(screen.getByText('Page 2 of 2')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name }));
+    fireEvent.click(document.activeElement!);
+    expect(commands[action]).toHaveBeenCalledExactlyOnceWith('Target');
+    expect(commands.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('does not reclaim focus for a list with no limit to explain after the user leaves the row', () => {
+    const { pagedReason: _, ...plain } = props;
+    const list = { ...plain, onSelect: vi.fn(), onActivate: vi.fn() };
+    const { rerender } = render(<GraphList {...list} rows={first} />);
+    const open = focus('Open Target');
+    act(() => {
+      open.blur();
+    });
+    rerender(<GraphList {...list} rows={[row('New'), ...first]} />);
+    expect(screen.getByText(/^Page \d of 2$/)).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('returns to the original name if Open disappears as the list gains a second page', () => {
     const commands = { onSelect: vi.fn(), onActivate: vi.fn(), onExpand: vi.fn() };
     const { rerender } = render(<GraphList {...props} {...commands} rows={first} />);
