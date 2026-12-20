@@ -129,9 +129,12 @@ type Hub struct {
 	keep     *sampling.Keep
 	sel      *sampling.Selector
 	rate     *sampling.RateLimit
-	sdk      *sdktrace.TracerProvider
-	mp       *sdkmetric.MeterProvider
-	tracer   *tracerProvider
+	// sdk owns the span processors' lifecycle (flush and shutdown); light records the spans
+	// and calls the same processors.
+	sdk    *sdktrace.TracerProvider
+	light  *lightProvider
+	mp     *sdkmetric.MeterProvider
+	tracer *tracerProvider
 
 	// logs is the provider of the host's events; logLocal feeds the store and logUpload (nil
 	// without [Options.UploadLogs]) the upload exporter.
@@ -296,21 +299,23 @@ func (h *Hub) buildProviders(o Options) {
 
 	opts := []sdktrace.TracerProviderOption{
 		sdktrace.WithResource(o.Resource),
-		sdktrace.WithSampler(sampling.NewSampler(h.rate)),
 		sdktrace.WithSpanProcessor(h.agg),
 	}
+	procs := []sdktrace.SpanProcessor{h.agg}
 	if o.Observer != nil {
 		opts = append(opts, sdktrace.WithSpanProcessor(o.Observer))
+		procs = append(procs, o.Observer)
 	}
 	h.sdk = sdktrace.NewTracerProvider(append(opts, sdktrace.WithSpanProcessor(h.keep))...)
 	h.tracer = &tracerProvider{TracerProvider: nil, hub: h}
+	h.light = newLightProvider(h.tracer, sampling.NewSampler(h.rate), o.Resource, append(procs, h.keep)...)
 	h.mp = sdkmetric.NewMeterProvider(sdkmetric.WithResource(o.Resource))
 	h.buildLogProviders(o)
 }
 
 // TracerProvider returns the hub's tracer provider. It is the same value for the hub's
 // lifetime: at level off (and after Shutdown) its tracers return noop spans without touching
-// the SDK; otherwise they start spans on the hub's SDK provider.
+// the SDK; otherwise they start spans on the hub's light tracer.
 func (h *Hub) TracerProvider() trace.TracerProvider { return h.tracer }
 
 // MeterProvider returns the hub's meter provider, built once. It has no reader yet: the 60 s
@@ -422,6 +427,7 @@ func (h *Hub) cleanup(parent context.Context) error {
 	case <-h.loopDone:
 	case <-ctx.Done():
 	}
+	h.light.live.Store(false)
 	err := errors.Join(h.sdk.Shutdown(ctx), h.logLocal.Shutdown(ctx))
 	if h.logUpload != nil {
 		err = errors.Join(err, h.logUpload.Shutdown(ctx))
