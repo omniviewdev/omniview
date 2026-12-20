@@ -68,7 +68,7 @@ func (w *walk) resume(base Reach, live func(Key) bool) {
 
 func (l *LinkWalk) read(ctx context.Context, c *Connection, recording func(string, string) bool, live func(Key) bool) error {
 	w := &l.w
-	if c.Key == HostKey() {
+	if w.capped || c.Key == HostKey() {
 		return w.read(ctx, c, "")
 	}
 	if !recording(c.Plugin, c.Connection) {
@@ -81,7 +81,7 @@ func (l *LinkWalk) read(ctx context.Context, c *Connection, recording func(strin
 	}
 	if (c.Reason == NeverRecorded || c.Reason == NotPermitted) && live(c.Key) {
 		c.Reason = NeverRecorded
-		if w.capped || w.connected >= MaxConnections {
+		if w.connected >= MaxConnections {
 			w.capped, c.Reason = true, Capped
 		} else {
 			w.connected++

@@ -182,8 +182,10 @@ func (h *Hub) CheckLinkedEnds(ctx context.Context, principal invocation.Principa
 	if err := c.reachLinked(ctx); err != nil {
 		return err
 	}
+	// Only an end outside the grant is concealed. Path and Explain each have
+	// their own answer for an admitted end whose history is unavailable.
 	for _, end := range [...]Target{from, to} {
-		if _, why := c.reach.Ref(end.PluginID, end.Route, *end.Reference); why != access.Reads {
+		if _, why := c.reach.Ref(end.PluginID, end.Route, *end.Reference); why == access.NotPermitted {
 			return notFound()
 		}
 	}

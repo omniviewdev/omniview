@@ -196,6 +196,44 @@ func TestLinkModesKeepDeclaredFanOut(t *testing.T) {
 	assert.Equal(t, path, mixed)
 }
 
+func TestLinkedEndsLeaveReadableFarFailuresToTheRead(t *testing.T) {
+	for _, state := range []string{"unobserved", "stalled", "never recorded"} {
+		t.Run(state, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				root, far := gadget(), widget("far", farName, false, false)
+				w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{root, far}, 1)
+				w.wholly()
+				other := accesstest.Observing(far.Plugin, w.connectionOf(&far), w.envs[globexEnv])
+				if state == "unobserved" {
+					other.Unobserved = []access.Unobserved{{Type: far.Type, Reason: access.Pending}}
+				}
+				var sources access.Sources = accesstest.NewSources(accesstest.Observing(root.Plugin, w.connectionOf(&root), w.envs[acmeEnv], root.Type), other)
+				if state == "stalled" {
+					sources = &stalledLinkCatalog{Sources: sources}
+				}
+				w.hub.policy = access.New(sources)
+				host := invocation.NewScope(invocation.KindHost)
+				from, to := w.target(&root), w.target(&far)
+				p, ctx := w.callerFor(OperationPath, host, &root)
+				require.NoError(t, w.hub.CheckLinkedEnds(ctx, p, OperationPath, from, to, LinksStrong, nil))
+				_, err := w.hub.Path(ctx, p, PathRequest{From: from, To: to, Direction: PathAny})
+				require.Error(t, err)
+				want := ExplainNotRecorded
+				if state == "never recorded" {
+					want = ExplainOutOfReach
+				} else {
+					assert.Equal(t, "UNAVAILABLE", codeOf(err))
+				}
+				p, ctx = w.callerFor(OperationExplain, host, &root)
+				require.NoError(t, w.hub.CheckLinkedEnds(ctx, p, OperationExplain, from, to, LinksStrong, nil))
+				answer, err := w.hub.Explain(ctx, p, ExplainRequest{From: from, To: to})
+				require.NoError(t, err)
+				assert.Equal(t, want, answer.Reason)
+			})
+		})
+	}
+}
+
 func TestLinkModesReportStalledFarReader(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), secondGadget(), widget("far", farName, false, false)}, 1)

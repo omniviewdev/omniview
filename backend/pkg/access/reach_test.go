@@ -656,6 +656,33 @@ func TestTheCapOnConnectionsIsToldAndEverythingAfterItIsNotAsked(t *testing.T) {
 	require.Equal(t, access.MaxConnections+1, sources.observed, "the host is asked about the one that passed the bound and about no one after it")
 }
 
+func TestFilteredWalkDoesNotObserveCatalogsAfterTheCap(t *testing.T) {
+	scope := invocation.NewScope(invocation.KindHost)
+	ctx, err := invocation.NewBoundary(nil).Admit(scope.Context(t.Context()), "graph.path", target("p1", "c000"))
+	require.NoError(t, err)
+	request, ok := invocation.FromContext(ctx)
+	require.True(t, ok)
+	connections := many(access.MaxConnections+2, "pods")
+	last := connections[len(connections)-1].Key
+	keep := func(access.Location) bool { return true }
+	for _, linked := range []bool{false, true} {
+		sources := &counting{Sources: failing{
+			Sources: accesstest.NewSources(connections...), key: last, err: errors.New("catalog unavailable"),
+		}}
+		policy := access.New(sources)
+		var reach access.Reach
+		if linked {
+			reach, err = policy.LinkWalk().Extend(ctx, request, access.Reach{}, sources.Connected(),
+				func(string, string) bool { return true }, func(access.Key) bool { return false }, keep)
+		} else {
+			reach, err = policy.ExpandedWhere(ctx, &request, keep)
+		}
+		require.NoError(t, err)
+		require.Equal(t, access.Capped, reasons(reach)[last], "an unavailable catalog after the cut is capped, not stalled")
+		require.Equal(t, access.MaxConnections+1, sources.observed, "only the first connection over the limit is observed")
+	}
+}
+
 func TestTheCapOnConnectionsCountsOnlyTheConnectionsThatRead(t *testing.T) {
 	connections := many(access.MaxConnections, "pods")
 	for i := range 10 {

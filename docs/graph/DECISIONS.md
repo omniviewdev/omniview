@@ -665,6 +665,7 @@ by a neighbourhood alone: the seam's `Beyond` is on `NeighbourhoodQuery`, so a p
 
 - A **named statement** cannot keep named nodes local while letting other nodes cross connections. That needs a named-node environment selector on `StatementQuery`, separate from `Allow`.
 - `DiffQuery.Allow` restricts populations, not members. `DiffQuery` has neither a member predicate before fan-out and row caps nor a continuation cursor. A denied member of a partly admitted population can therefore displace a visible difference; such a result is not exact.
+- **P3: cross-connection Path and Explain check reach twice.** The window service checks both ends before looking up either catalog, then the hub builds the linked reach again for the read. Sharing that work would require binding the first check to the same invocation and keeping the execution-time eligibility check.
 
 The seam carries no field for the direction of a catalog entry: the `inverse` column of the
 statement catalog facet is the provider's, and the store that replaces the file changes its source.

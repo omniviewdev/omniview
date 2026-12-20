@@ -203,15 +203,13 @@ func (w *walk) dropSilentHost() {
 // read asks the host what a connection observes, and adds what it reads, narrowed to one type when only names one.
 func (w *walk) read(ctx context.Context, c *Connection, only string) error {
 	own := c.Key == HostKey()
-	if recording := w.policy.recording; !own && recording != nil && !recording(c.Plugin, c.Connection) {
-		c.Reason = NotObserved
+	// The host's own source is no connection: a call that passed the bound on connections still reads it, if its populations fit the bound of the union.
+	if w.capped && !own {
+		c.Reason = Capped
 		return nil
 	}
-	// The host's own source is no connection: a call that passed the bound on connections still reads it, if its populations fit the bound of the union.
-	// A filtered walk must distinguish a refused reader from an admitted one
-	// that missed the cut, even after the last slot has been spent.
-	if w.capped && !own && w.keep == nil {
-		c.Reason = Capped
+	if recording := w.policy.recording; !own && recording != nil && !recording(c.Plugin, c.Connection) {
+		c.Reason = NotObserved
 		return nil
 	}
 	observation, err := w.observe(ctx, c.Key)
@@ -227,7 +225,7 @@ func (w *walk) read(ctx context.Context, c *Connection, only string) error {
 			return ctx.Err()
 		}
 	}
-	if reason == Reads && (!own && w.capped || !w.admit(c.Key, observation.Provider, types)) {
+	if reason == Reads && !w.admit(c.Key, observation.Provider, types) {
 		w.capped = true
 		c.Reason = Capped
 	}
