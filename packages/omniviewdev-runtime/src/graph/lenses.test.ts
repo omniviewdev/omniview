@@ -1,5 +1,6 @@
+import { isStatusRole } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
-import { graphLenses, sceneOf, type ReadNeighbourhood, type ReadNode, type Scene, type SceneOptions } from './index';
+import { graphAttributes, graphLenses, sceneOf, type GraphLens, type ReadNeighbourhood, type ReadNode, type Scene, type SceneOptions } from './index';
 
 const options: SceneOptions = {
   hiddenKinds: new Set(),
@@ -236,18 +237,26 @@ it('does not expose unavailable identities or status facts through frames or bou
     unresolved: true,
   };
   const fixture = read([pod, stub, unresolved], [['web', 'withheld-name', 'runs_on'], ['web', 'unresolved-name', 'runs_on']]);
-  const scene = sceneOf(fixture, {
-    ...options,
-    lens: {
-      ...graphLenses.placement,
-      boundaries: [{ by: 'scope', dimension: 'namespace' }, { by: 'fact', name: 'status' }, { by: 'fact', name: 'statusRole' }],
-    },
-  });
+  const lens: GraphLens = {
+    ...graphLenses.placement,
+    boundaries: [{ by: 'scope', dimension: 'namespace' }, { by: 'fact', name: 'status' }, { by: 'fact', name: 'statusRole' }],
+  };
 
+  expect(graphAttributes(lens, false)).toEqual(['zone']);
+  const recorded = sceneOf(fixture, { ...options, lens, recordedStatus: true, isStatusRole });
+  expect(recorded.byId.get(pod.resource.addressKey)?.attributes).toBe(pod.attributes);
+  expect(recorded.byId.get(unresolved.resource.addressKey)?.attributes).toBeUndefined();
+  expect(recorded.byId.has(stub.resource.addressKey)).toBe(false);
+  expect(recorded.nodes.some((node) => node.status)).toBe(false);
+  expect(boundaryMembers(recorded)).toEqual({ visible: ['web'] });
+
+  expect(graphAttributes(lens, true)).toEqual(['status', 'statusRole', 'zone']);
+  const scene = sceneOf(fixture, { ...options, lens, liveStatus: true, isStatusRole });
   expect(scene.byId.has(stub.resource.addressKey)).toBe(false);
   expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['unresolved-name', 'web']);
   expect(scene.edges.map(({ to }) => to)).toEqual([pod.resource.addressKey]);
   expect(scene.groups.map(({ label }) => label)).toEqual(['public']);
   expect(scene.nodes.find(({ label }) => label === 'unresolved-name')?.groupId).toBeUndefined();
   expect(boundaryMembers(scene)).toEqual({ visible: ['web'], 'status=Ready': ['web'], 'statusRole=success': ['web'] });
+  expect(scene.nodes.find(({ id }) => id === pod.resource.addressKey)?.status).toStrictEqual({ label: pod.attributes?.['status'] });
 });

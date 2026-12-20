@@ -11,6 +11,28 @@
     pointer-events: none;
   }
 
+  /* Keep the status glyph when the line's own state takes precedence over its ink. */
+  .statusEdge {
+    --_ground: var(--_graph-ground, var(--ov-graph-canvas));
+  }
+
+  .statusEdge[data-ov-status='attention'] {
+    --_status-ink: var(--ov-status-attention);
+  }
+
+  .statusEdge[data-ov-status='error'] {
+    --_status-ink: var(--ov-status-error);
+  }
+
+  .statusEdge:not([data-ov-selected], [data-ov-picked], [data-ov-mark], [data-ov-dimmed]) {
+    --_ink: var(--_status-ink);
+  }
+
+  /* Leave the label and its hit target in place when a word or bundle count shares the anchor. */
+  .statusEdge[data-ov-with-word] .edgeBadge {
+    translate: 0 calc(-1 * var(--ov-spacing-16));
+  }
+
   /* A folded frame's disclosure stays in the same corner as its open counterpart. Leave that column clear of the summary's glyph and words. */
   .scene[data-ov-summary-control] ~ [data-ov-form='summary'] {
     padding-left: var(--ov-spacing-24);

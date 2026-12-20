@@ -219,6 +219,7 @@ messages; never uploaded).
 | `omniview.graph.explain.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
 | `omniview.graph.find.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
 | `omniview.graph.history.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.linked.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
 | `omniview.graph.neighbourhood.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
 | `omniview.graph.path.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
 | `omniview.resource.v2.resource_ancillary.call` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |

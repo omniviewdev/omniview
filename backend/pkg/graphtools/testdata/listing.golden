@@ -3,13 +3,31 @@
     "id": "omniview/graph.neighbourhood.v1",
     "mcp_name": "omniview_graph_neighbourhood",
     "label": "Read what is related to a resource",
-    "description": "Read the resources related to one resource, and how, as recorded at an instant or live now. A walk follows relationships down, the way they read, and up, against the way they read. Each node carries the reference that the resource tools take.",
+    "description": "Read the resources related to one resource, and how, as recorded at an instant or live now. A walk follows relationships down, the way they read, and up, against the way they read. Each node carries the reference that the resource tools take. It can also return recorded facts on each node, and count the resources one relationship away without listing them.",
     "params": {
       "type": "object",
       "properties": {
         "at": {
           "type": "string",
           "description": "The instant to read. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "attributes": {
+          "type": "array",
+          "description": "The recorded facts to return on each node, by name, at most 16 of them. A resource holds only the facts it has. Omit for none.",
+          "items": {
+            "type": "string",
+            "description": "The name of a recorded fact, as the plugin declares it.",
+            "minLength": 1
+          }
+        },
+        "count_by": {
+          "type": "string",
+          "description": "Group the count by the value of this recorded fact. Sensitive fact names are refused. Implies counts.",
+          "minLength": 1
+        },
+        "counts": {
+          "type": "boolean",
+          "description": "Also count the resources one relationship away, by relationship, direction and type. The count is not cut by the depth of the walk or by max_nodes. It is exact up to a bound and says at_least past it. No total means the answer says why in reason."
         },
         "down": {
           "type": "integer",
@@ -128,6 +146,154 @@
       },
       "required": [
         "target"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "id": "omniview/graph.linked.v1",
+    "mcp_name": "omniview_graph_linked",
+    "label": "List the resources linked to some resources",
+    "description": "List the resources of named kinds that each of up to 50 resources of one connection is related to, one hop away in either direction. Each start answers with found, the resources it is related to, each with its relationship and the reference that the resource tools take, and how many there are in all. A depth of 1 follows the relationship from the start and -1 follows it back. The sense is relative to the resource declaring the relationship: forward from it, inverse toward it or symmetric both ways. A connection the session may not read refuses the whole call. A missing start has found false. For a start of an unobserved type, the count is a lower bound and coverage names the gap. It follows only the relationships that resources declare. It never joins the resources of two plugins by a value they share.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "description": "The instant to read. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "attributes": {
+          "type": "array",
+          "description": "The recorded facts to return on each resource listed, by name, at most 16 of them. A resource holds only the facts it has. Omit for none.",
+          "items": {
+            "type": "string",
+            "description": "The name of a recorded fact, as the plugin declares it.",
+            "minLength": 1
+          }
+        },
+        "kinds": {
+          "type": "array",
+          "description": "The resource types of the resources to list, as the catalog tool names them, from one to 64.",
+          "items": {
+            "type": "string",
+            "description": "A resource type.",
+            "minLength": 1
+          }
+        },
+        "per_root": {
+          "type": "integer",
+          "description": "How many resources to list for each start: 10 when omitted, at most 100. It limits the list and never the count."
+        },
+        "relationships": {
+          "type": "array",
+          "description": "Follow only these relationships, by name, at most 64 of them. Omit to follow every one.",
+          "items": {
+            "type": "string",
+            "description": "A relationship."
+          }
+        },
+        "targets": {
+          "type": "array",
+          "description": "The resources to start from, from one to 50, all in one connection. A reference that names an incarnation which is not the recorded one is answered as not found.",
+          "items": {
+            "type": "object",
+            "description": "A resource to start from.",
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "description": "The id of the connection.",
+                "minLength": 1
+              },
+              "plugin": {
+                "type": "string",
+                "description": "The id of the plugin.",
+                "minLength": 1
+              },
+              "reference": {
+                "type": "object",
+                "description": "The reference of a resource, as a node of an answer or a resource tool gives it.",
+                "properties": {
+                  "address": {
+                    "type": "object",
+                    "description": "What identifies the resource.",
+                    "properties": {
+                      "authority": {
+                        "type": "string",
+                        "description": "The authority.",
+                        "minLength": 1
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "The identifier of the resource.",
+                        "minLength": 1
+                      },
+                      "provider": {
+                        "type": "string",
+                        "description": "The provider.",
+                        "minLength": 1
+                      },
+                      "scope": {
+                        "type": "array",
+                        "description": "The identity dimensions of the type, each once. Empty when it has none.",
+                        "items": {
+                          "type": "object",
+                          "description": "One identity dimension of the resource.",
+                          "properties": {
+                            "dimension": {
+                              "type": "string",
+                              "description": "The name of the dimension.",
+                              "minLength": 1
+                            },
+                            "value": {
+                              "type": "string",
+                              "description": "Its value."
+                            }
+                          },
+                          "required": [
+                            "dimension",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "The resource type.",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "provider",
+                      "authority",
+                      "type",
+                      "scope",
+                      "id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "incarnation": {
+                    "type": "string",
+                    "description": "The incarnation of the object. When given, it must be the recorded one."
+                  }
+                },
+                "required": [
+                  "address"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "plugin",
+              "connection_id",
+              "reference"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "targets",
+        "kinds"
       ],
       "additionalProperties": false
     }
@@ -576,7 +742,7 @@
     "id": "omniview/graph.diff.v1",
     "mcp_name": "omniview_graph_diff",
     "label": "Compare a resource's surroundings at two instants",
-    "description": "Compare what was related to one resource at two instants: what appeared, went away or changed. It reports the net difference. A resource or a relationship that came and went between the two is not in it.",
+    "description": "Compare what was related to one resource at two instants: what appeared, went away or changed. It reports the net difference. A resource or a relationship that came and went between the two is not in it. It also lists action runs meant for the resource or one around it and recorded between the two, without who ran them or with what. Runs not shown can also cause the scan truncation mark.",
     "params": {
       "type": "object",
       "properties": {
@@ -877,10 +1043,23 @@
     "id": "omniview/graph.history.v1",
     "mcp_name": "omniview_graph_history",
     "label": "Read the history of a resource",
-    "description": "Read the recorded versions of one resource, newest first, with the labels each version held. A version says when it began and, when it ended, when and why. Pass the cursor of an answer to read the older versions.",
+    "description": "Read the recorded versions of one resource, newest first, with the labels each version held. A version says when it began and, when it ended, when and why. Pass the cursor of an answer to read the older versions. It can also return the recorded facts you name on each version, or count the versions in the window instead of listing them.",
     "params": {
       "type": "object",
       "properties": {
+        "attributes": {
+          "type": "array",
+          "description": "The recorded facts to return on each version, by name, at most 16 of them. A resource holds only the facts it has. Omit for none.",
+          "items": {
+            "type": "string",
+            "description": "The name of a recorded fact, as the plugin declares it.",
+            "minLength": 1
+          }
+        },
+        "count": {
+          "type": "boolean",
+          "description": "Count the versions in the window instead of listing them. The count is exact up to a bound and says at_least past it. A count takes no limit, cursor or attributes."
+        },
         "cursor": {
           "type": "string",
           "description": "The cursor of an earlier answer of this tool, for its next page. The same arguments must come with it. It works in this session and in no other."
@@ -1002,13 +1181,22 @@
     "id": "omniview/graph.find.v1",
     "mcp_name": "omniview_graph_find",
     "label": "Find resources",
-    "description": "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant or live now. The page origin is stored for recorded history or live for current observations on an unrecorded connection. A match can have state live in either case. Specifying at, key or include_removed=true requires history. Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page.",
+    "description": "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant or live now. The page origin is stored for recorded history or live for current observations on an unrecorded connection. A match can have state live in either case. Specifying at, key or include_removed=true requires history. Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page. It can also return the recorded facts you name on each resource, or count the resources of some types instead of listing them.",
     "params": {
       "type": "object",
       "properties": {
         "at": {
           "type": "string",
           "description": "The instant to read. Omit for now. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "attributes": {
+          "type": "array",
+          "description": "The recorded facts to return on each resource, by name, at most 16 of them. A resource holds only the facts it has. Omit for none.",
+          "items": {
+            "type": "string",
+            "description": "The name of a recorded fact, as the plugin declares it.",
+            "minLength": 1
+          }
         },
         "connections": {
           "type": "array",
@@ -1034,6 +1222,25 @@
             ],
             "additionalProperties": false
           }
+        },
+        "count": {
+          "type": "object",
+          "description": "Count the resources of these types instead of listing them: one row for each connection and type, in the scope and at the instant named. Name no type, prefix, name, label, key, attribute, include_removed, limit or cursor with it. A type that a connection cannot list is told with its reason, and never counted as zero.",
+          "properties": {
+            "types": {
+              "type": "array",
+              "description": "The resource types to count, from one to 64. A type named twice is counted once.",
+              "items": {
+                "type": "string",
+                "description": "A resource type.",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "types"
+          ],
+          "additionalProperties": false
         },
         "cursor": {
           "type": "string",
