@@ -1,6 +1,7 @@
 package graphtools
 
 import (
+	"encoding/json"
 	"net/url"
 	"strconv"
 	"time"
@@ -50,6 +51,8 @@ type node struct {
 	State string `json:"state"`
 	// Unresolved says that nothing is recorded of the resource at the instant, and that it is here because a relationship names it.
 	Unresolved bool `json:"unresolved,omitempty"`
+	// Attributes are the recorded facts that the call named, as a JSON object, and are not there when it named none or the resource holds none.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 }
 
 // edge is a relationship between two nodes of a graph, which it names by their position in the list of nodes. It reads from the first to the second in the sense of its relationship.
@@ -128,6 +131,10 @@ const (
 	listLabelKeys     = "label_keys"
 	listPopulations   = "populations"
 	listRuns          = "runs"
+	listGroups        = "by_relationship"
+	listValues        = "by_attribute"
+	listCounts        = "counts"
+	listLinked        = "linked"
 )
 
 // The names of the arguments that more than one tool takes.
@@ -139,6 +146,7 @@ const (
 	argConnections   = "connections"
 	argRelationships = "relationships"
 	argValue         = "value"
+	argAttributes    = "attributes"
 )
 
 // omitted says what an answer left out of its lists to fit the reply, by the name of the list: how many entries it left out of each. For an answer that has a cursor to withhold it also has a note,
@@ -273,7 +281,7 @@ func (m *mapper) graph(nodes []graphquery.Node, edges []graphquery.Edge) ([]node
 			continue
 		}
 		position[i] = len(shown)
-		shown = append(shown, node{resource: named, Depth: nodes[i].Depth, State: string(nodes[i].State), Unresolved: nodes[i].Unresolved})
+		shown = append(shown, node{resource: named, Depth: nodes[i].Depth, State: string(nodes[i].State), Unresolved: nodes[i].Unresolved, Attributes: m.facts(nodes[i].Attributes)})
 	}
 	if len(nodes) > 0 && position[0] < 0 {
 		return nil, nil, false

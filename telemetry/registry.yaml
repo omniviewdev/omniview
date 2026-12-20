@@ -2629,6 +2629,12 @@ spans:
     sources: [host]
     attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
     note: started as omniview/graph.history.v1; the hub maps the name
+  omniview.graph.linked.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.linked.v1; the hub maps the name
   omniview.graph.neighbourhood.v1:
     owner: core
     expires: never

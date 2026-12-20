@@ -56,6 +56,15 @@ func sizesOf[T any](entries []T) []int {
 	return sizes
 }
 
+// total is the sum of sizes.
+func total(sizes []int) int {
+	sum := 0
+	for _, size := range sizes {
+		sum += size
+	}
+	return sum
+}
+
 // room is what the lists of an answer may take: what is left of the budget when the answer has none, which it encodes with the counts of what it will say it left out.
 func room(budget int, base any) int { return budget - sizeOf(base) }
 

@@ -23,6 +23,12 @@
 // no link that keys make is followed. Agents get no output schema: the validator of the SDK refuses a value of more than a few hundred members for any schema, and an
 // answer of 32 KiB holds thousands.
 //
+// The facts that plugins recorded of resources are the ones a call names, and what a fact says is text from a cluster: every string in it is made plain and redacted as a name is. A count is the hub's,
+// exact or at_least, and a call that cannot be shown to read every resource that would be counted is told that it is not counted, never a number made of what it saw. The linked tool lists, for up
+// to fifty resources of one connection, the resources of the kinds named that each is related to by the relationships that resources declare. It answers a resource that is not found, never recorded
+// or out of reach alike, and a call that names the resources of two connections is refused before anything is asked of the host. The hub's read of it has no link mode, so the tool follows no link
+// that keys make and tells no stub, and it tells no fact of an edge, as no tool of the family does: an edge is its relationship, its sense and its origin.
+//
 // # Following changes
 //
 // The changes tool reads a window of changes, and follows what changes after it, in calls that are turns apart. The last page of a window that ends now gives a cursor to follow from, which

@@ -99,6 +99,7 @@ type probe struct {
 func (w *world) probes() []probe {
 	return []probe{
 		{"neighbourhood", map[string]any{"target": resourceArg("replicasets", "rs-1", ""), "up": 1, "down": 1}},
+		{"linked", map[string]any{"targets": []targetArg{resourceArg("replicasets", "rs-1", ""), resourceArg("nodes", "node-1", ""), podArg("web-0"), podArg("ghost")}, "kinds": []string{"pods"}}},
 		{"path", map[string]any{"from": podArg("web-0"), "to": podArg("web-1"), "hops": 2}},
 		{"explain", map[string]any{"a": podArg("web-0"), "b": podArg("web-1"), "hops": 2}},
 		{"diff", map[string]any{"target": podArg("web-0"), "from": rfc3339(graphquery.Instant(w.began))}},
@@ -123,6 +124,7 @@ func BenchmarkGraphTools(b *testing.B) {
 	w.addCrowd(graphquery.MaxNeighbourhoodNodes, graphquery.MaxHistoryVersions+5)
 	for _, p := range []probe{
 		{"neighbourhood", map[string]any{"target": resourceArg("replicasets", "rs-big", ""), "down": 1}},
+		{"linked", map[string]any{"targets": []targetArg{resourceArg("replicasets", "rs-big", "")}, "kinds": []string{"pods"}, "per_root": graphquery.MaxLinkedPerRoot}},
 		{"history", map[string]any{"target": podArg("web-0"), "limit": graphquery.MaxHistoryVersions}},
 		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods", "limit": graphquery.MaxFindResults}},
 	} {
@@ -187,12 +189,18 @@ func (w *world) benchHub(ctx context.Context, verb string, large bool) func() er
 	}
 	root := resourceArg("replicasets", set, "").hub()
 	history := graphquery.HistoryRequest{Target: pod, Limit: versions}
+	linked := graphquery.LinkedRequest{Target: connection, Roots: []resourcev2.ResourceReference{*root.Reference}, Types: []string{"pods"}, PerRoot: graphquery.DefaultLinkedPerRoot}
+	if large {
+		linked.PerRoot = graphquery.MaxLinkedPerRoot
+	}
 	coverage := graphquery.CoverageRequest{Target: connection, Units: []graphquery.Unit{{Type: "pods"}}}
 	return func() error {
 		var err error
 		switch verb {
 		case "neighbourhood":
 			_, err = w.hub.Neighbourhood(ctx, principal, graphquery.NeighbourhoodRequest{Target: root, Up: 1, Down: 1, Links: graphquery.LinksOff})
+		case "linked":
+			_, err = w.hub.Linked(ctx, principal, linked)
 		case "path":
 			_, err = w.hub.Path(ctx, principal, graphquery.PathRequest{From: pod, To: other, Direction: graphquery.PathAny, Hops: 2})
 		case "explain":
@@ -253,12 +261,22 @@ type switchingFinder struct {
 	graphquery.Live
 	recording bool
 	matches   []graphquery.Match
+	// listed is how many resources of a type the connection lists now, for a find that counts.
+	listed map[string]int
 }
 
 func (s *switchingFinder) Enabled(string, string) bool { return s.recording }
 
-func (s *switchingFinder) Find(context.Context, graphquery.LiveRequest, graphquery.FindRequest) (graphquery.Matches, error) {
-	return graphquery.Matches{Matches: s.matches}, nil
+func (s *switchingFinder) Find(_ context.Context, request graphquery.LiveRequest, query graphquery.FindRequest) (graphquery.Matches, error) {
+	if query.Count == nil {
+		return graphquery.Matches{Matches: s.matches}, nil
+	}
+	rows := make([]graphquery.CountRow, len(query.Count.Types))
+	for i, typ := range query.Count.Types {
+		n := graphquery.Count{N: s.listed[typ]}
+		rows[i] = graphquery.CountRow{Plugin: request.Target.PluginID, Connection: request.Target.Route.Connection, Type: typ, Count: &n}
+	}
+	return graphquery.Matches{Counts: rows}, nil
 }
 
 func TestAgentFindDistinguishesRecordedAndLiveMatches(t *testing.T) {
@@ -325,6 +343,11 @@ func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 	}
 	foreign, missing := w.call("history", map[string]any{"target": remote}), w.call("history", map[string]any{"target": ghost})
 	require.Equal(t, quoted(missing), quoted(foreign))
+	foreign = w.call("linked", map[string]any{"targets": []targetArg{remote}, "kinds": []string{"pods"}})
+	missing = w.call("linked", map[string]any{"targets": []targetArg{ghost}, "kinds": []string{"pods"}})
+	require.True(t, foreign.IsError)
+	require.Equal(t, quoted(missing), quoted(foreign))
+	require.Equal(t, sdkaction.OutcomeDenied, foreign.Outcome)
 	for _, verb := range []string{"path", "explain"} {
 		ends := map[string]any{"from": podArg("web-0"), "to": remote}
 		if verb == "explain" {
@@ -371,6 +394,19 @@ func TestWhatTheSessionMayNotReadChangesNothing(t *testing.T) {
 		{"changes", map[string]any{"target": podArg("web-1"), "up": 2, "down": 2}},
 		{"changes", map[string]any{"connections": connectionsArg(readable)}},
 		{"action_runs", map[string]any{"connections": connectionsArg(readable)}},
+		{"diff", map[string]any{"target": podArg("web-1"), "from": rfc3339(graphquery.Instant(without.began))}},
+		{"action_runs", map[string]any{"target": podArg("web-1")}},
+		{"linked", map[string]any{"targets": []targetArg{podArg("web-1"), podArg("web-0")}, "kinds": []string{"pods", "secrets", "replicasets", "nodes"}, "attributes": []string{"phase"}}},
+		{"linked", map[string]any{"targets": []targetArg{resourceArg("secrets", "token", "")}, "kinds": []string{"pods"}}},
+		{"neighbourhood", map[string]any{"target": podArg("web-1"), "up": 1, "down": 1, "counts": true, "count_by": "phase", "attributes": []string{"phase", "restarts"}}},
+		// The first pod has a holder that the session may not read: the secret holds a relationship into it, so that what is linked to the pod from above, and how many resources there are one step away,
+		// are asked of a resource that has a hidden holder.
+		{"neighbourhood", map[string]any{"target": podArg("web-0"), "up": 2, "down": 2, "counts": true, "count_by": "phase", "attributes": []string{"phase"}}},
+		{"linked", map[string]any{"targets": []targetArg{podArg("web-0")}, "kinds": []string{"secrets"}}},
+		{"find", map[string]any{"connections": connectionsArg(readable), "count": map[string]any{"types": []string{"pods", "nodes", "secrets"}}}},
+		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods", "attributes": []string{"phase"}}},
+		{"history", map[string]any{"target": podArg("web-1"), "count": true}},
+		{"history", map[string]any{"target": podArg("web-1"), "attributes": []string{"phase"}}},
 	}
 	for _, c := range calls {
 		t.Run(c.verb, func(t *testing.T) {
@@ -419,10 +455,19 @@ func TestRunsAreTrimmed(t *testing.T) {
 		require.NotContains(t, quoted(reply), left)
 	}
 	require.NotContains(t, answer(t, w.call("history", map[string]any{"target": podArg("web-0")})), "runs")
+	// The runs between the two instants of a diff are the trimmed ones as well, and an agent chooses no more detail of them.
 	diff := map[string]any{"target": podArg("web-0"), "from": rfc3339(graphquery.Instant(w.began))}
-	require.NotContains(t, answer(t, w.call("diff", diff)), "runs")
+	reply = w.call("diff", diff)
+	between := asList(t, answer(t, reply)["runs"])
+	require.Len(t, between, 1)
+	for key := range asObject(t, between[0]) {
+		require.Contains(t, []string{"at", "run_id", "action_id", "actor_kind", "started", "finished", "outcome", "incomplete", "links"}, key)
+	}
+	for _, left := range []string{"a1b2c3d4", strings.Repeat("a", 64), "session", "params"} {
+		require.NotContains(t, quoted(reply), left)
+	}
 	diff["runs"] = true
-	require.True(t, w.call("diff", diff).IsError, "only action_runs offers run history to the relay")
+	require.True(t, w.call("diff", diff).IsError, "an agent names no detail of runs")
 }
 
 func TestAgentReadmissionHidesProviderDiagnostics(t *testing.T) {
@@ -585,12 +630,13 @@ func TestALargeAnswerIsCutByWholeEntriesAndSaysSo(t *testing.T) {
 func TestOnlyAnAgentReads(t *testing.T) {
 	w := newWorld(t, false)
 	arguments := map[string]any{"connections": connectionsArg(readable), "type": "pods"}
+	linked := map[string]any{"targets": []targetArg{podArg("web-0")}, "kinds": []string{"pods"}}
 	for name, ctx := range map[string]context.Context{
 		"a window": invocation.NewScope(invocation.KindWindow).Context(context.Background()),
 		"nobody":   context.Background(),
 	} {
-		reply := w.callAs(ctx, "find", arguments)
-		require.True(t, reply.IsError, name)
+		require.True(t, w.callAs(ctx, "find", arguments).IsError, name)
+		require.True(t, w.callAs(ctx, "linked", linked).IsError, name)
 	}
 	require.Zero(t, w.reader.reached())
 	require.Zero(t, w.pool.runs)

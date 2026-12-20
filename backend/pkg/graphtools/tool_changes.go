@@ -306,20 +306,25 @@ func (m *mapper) changesPage(p graphquery.Page) page {
 	return out
 }
 
-// windowResult is a page of a window of changes. Its runs are the trimmed ones.
-func windowResult(m *mapper, out *graphquery.Changes) *changesResult {
-	nodes, edges := nodeChangesOf(m, out.Nodes), edgeChangesOf(m, out.Edges)
+// changeRunsOf are the runs of a read of changes, which are the trimmed ones, and the page of the read with the bounds that cut the runs told with those that cut the changes.
+func changeRunsOf(m *mapper, out *graphquery.Changes) ([]changeRun, graphquery.Page) {
 	runs := make([]changeRun, 0, len(out.Runs))
 	for i := range out.Runs {
 		runs = append(runs, changeRunOf(m, &out.Runs[i].RunChange, rfc3339(out.Runs[i].At)))
 	}
 	p := out.Page
 	if t := out.RunTruncation; t != nil && t.Truncated {
-		// The cuts of the runs are told with those of the changes.
 		p.Truncation = graphquery.Truncation{Truncated: true, Causes: slices.Concat(p.Truncation.Causes, t.Causes)}
 		slices.Sort(p.Truncation.Causes)
 		p.Truncation.Causes = slices.Compact(p.Truncation.Causes)
 	}
+	return runs, p
+}
+
+// windowResult is a page of a window of changes. Its runs are the trimmed ones.
+func windowResult(m *mapper, out *graphquery.Changes) *changesResult {
+	nodes, edges := nodeChangesOf(m, out.Nodes), edgeChangesOf(m, out.Edges)
+	runs, p := changeRunsOf(m, out)
 	return &changesResult{Nodes: nodes, Edges: edges, Runs: runs, Follow: "", More: false, Reset: nil, Omitted: nil, page: m.changesPage(p), resume: nil, reserve: 0}
 }
 

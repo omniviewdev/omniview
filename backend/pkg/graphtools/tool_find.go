@@ -2,6 +2,7 @@ package graphtools
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -15,7 +16,8 @@ func findSpec() spec {
 		description: "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant or live now. " +
 			"The page origin is stored for recorded history or live for current observations on an unrecorded connection. A match can have state live in either case. " +
 			"Specifying at, key or include_removed=true requires history. " +
-			"Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page.",
+			"Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page. " +
+			"It can also return the recorded facts you name on each resource, or count the resources of some types instead of listing them.",
 		operation: graphquery.OperationFind,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argConnections: connectionsSchema("The connections to look in, at least one. The first is the one the call is about: a session that may not read it is refused. " +
@@ -34,6 +36,12 @@ func findSpec() spec {
 			"include_removed": flag("Also find the resources that were removed before the instant, each as its last state."),
 			argLimit:          limitSchema(graphquery.MaxFindResults),
 			argCursor:         cursorSchema(),
+			argAttributes:     attributesSchema("each resource"),
+			"count": object("Count the resources of these types instead of listing them: one row for each connection and type, in the scope and at the instant named. "+
+				"Name no type, prefix, name, label, key, attribute, limit or cursor with it. A type that a connection cannot list is told with its reason, and never counted as zero.",
+				map[string]sdkaction.SchemaProperty{
+					"types": list("The resource types to count, from one to "+strconv.Itoa(graphquery.MaxCountTypes)+". A type named twice is counted once.", name("A resource type.")),
+				}, "types"),
 		}, "connections"),
 		follows: false,
 		prepare: prepareFind,
@@ -67,6 +75,13 @@ type findArgs struct {
 	IncludeRemoved bool                    `json:"include_removed"`
 	Limit          int                     `json:"limit"`
 	Cursor         string                  `json:"cursor"`
+	Attributes     []string                `json:"attributes"`
+	Count          *countArg               `json:"count"`
+}
+
+// countArg asks a find to count the resources of some types instead of listing them.
+type countArg struct {
+	Types []string `json:"types"`
 }
 
 // keyArg is a key that a find looks for.
@@ -84,6 +99,9 @@ func prepareFind(arguments json.RawMessage) (prepared, error) {
 	if err := args.Connections.check(true); err != nil {
 		return prepared{}, err
 	}
+	if args.Count != nil {
+		return prepareFindCount(&args)
+	}
 	if args.Type == "" && len(args.Labels) == 0 && args.Name == "" && args.Key == nil {
 		return prepared{}, invalid("Name a type, or at least one of labels, a name or a key.")
 	}
@@ -98,7 +116,7 @@ func prepareFind(arguments json.RawMessage) (prepared, error) {
 	target, options := args.Connections.hub()
 	request := graphquery.FindRequest{
 		Target: target, Type: args.Type, Scope: args.Scope, Prefix: args.Prefix, At: at, Limit: args.Limit, Cursor: args.Cursor, IncludeRemoved: args.IncludeRemoved,
-		Name: args.Name, Labels: labels, Key: nil,
+		Name: args.Name, Labels: labels, Key: nil, Attributes: args.Attributes, Count: nil,
 	}
 	if args.Key != nil {
 		request.Key = &graphquery.FindKey{Kind: args.Key.Kind, Value: args.Key.Value, Relationship: args.Key.Relationship}
@@ -111,13 +129,61 @@ func prepareFind(arguments json.RawMessage) (prepared, error) {
 			if readErr != nil {
 				return nil, readErr
 			}
-			origin := graphquery.OriginStored
-			if out.Live {
-				origin = graphquery.OriginLive
-			}
-			return &findResult{Origin: string(origin), Matches: matchesOf(r.m, out.Matches), Omitted: nil, page: r.m.page(out.Page)}, nil
+			return &findResult{Origin: originOf(out.Live), Matches: matchesOf(r.m, out.Matches, len(request.Attributes) > 0), Omitted: nil, page: r.m.page(out.Page)}, nil
 		},
 	}, nil
+}
+
+// prepareFindCount prepares a find that counts. The hub reads the populations that the session may read of each connection and says, for each type, how many resources there are or why it cannot say.
+func prepareFindCount(args *findArgs) (prepared, error) {
+	if args.Type != "" || args.Prefix != "" || args.Name != "" || len(args.Labels) > 0 || args.Key != nil || args.IncludeRemoved || args.Limit != 0 || args.Cursor != "" || len(args.Attributes) > 0 {
+		return prepared{}, invalid("A count names the types to count, the connections, a scope and an instant, and nothing else.")
+	}
+	at, err := instantOf(args.At)
+	if err != nil {
+		return prepared{}, err
+	}
+	target, options := args.Connections.hub()
+	request := graphquery.FindRequest{
+		Target: target, Type: "", Scope: args.Scope, Prefix: "", At: at, Limit: 0, Cursor: "", IncludeRemoved: false, Name: "", Labels: nil, Key: nil, Attributes: nil,
+		Count: &graphquery.FindCount{Types: args.Count.Types},
+	}
+	return prepared{
+		targets:   args.Connections.admissions(),
+		following: false,
+		read: func(r *reading) (result, error) {
+			out, readErr := r.hub.Find(r.ctx, r.principal, request, options...)
+			if readErr != nil {
+				return nil, readErr
+			}
+			return &findCountResult{Origin: originOf(out.Live), Counts: r.m.countRows(out.Counts), Omitted: nil, page: r.m.page(out.Page)}, nil
+		},
+	}, nil
+}
+
+// originOf says where a page of a find came from: stored for the recorded history, and live for a current read of a connection that the history holds nothing of.
+func originOf(live bool) string {
+	if live {
+		return string(graphquery.OriginLive)
+	}
+	return string(graphquery.OriginStored)
+}
+
+// findCountResult is the answer of the tool to a count: one row for each connection that the session may read and each type, in the order the connections were named and then the types. Its origin
+// is that of a page of a find, and says whether the numbers are those of the recorded history at the instant or of a current read.
+type findCountResult struct {
+	Origin  string     `json:"origin"`
+	Counts  []countRow `json:"counts"`
+	Omitted omitted    `json:"omitted,omitempty"`
+	page
+}
+
+// cut keeps the first rows that fit.
+func (r *findCountResult) cut(budget int) {
+	all := r.Counts
+	r.Counts, r.Omitted = []countRow{}, omission("", map[string]int{listCounts: len(all)})
+	r.Counts = all[:prefix(sizesOf(all), room(budget, r))]
+	r.Omitted = omission("", map[string]int{listCounts: len(all) - len(r.Counts)})
 }
 
 // labelsOf reads the labels of a find, which name each key once.
@@ -142,18 +208,24 @@ type match struct {
 	Removed      bool   `json:"removed,omitempty"`
 	RemovedAt    string `json:"removed_at,omitempty"`
 	RemovedAfter string `json:"removed_after,omitempty"`
+	// Attributes are the recorded facts that the call named, as the matching state held them.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 }
 
-func matchesOf(m *mapper, found []graphquery.Match) []match {
+func matchesOf(m *mapper, found []graphquery.Match, withFacts bool) []match {
 	shown := make([]match, 0, len(found))
 	for i := range found {
 		named, ok := m.resource(found[i].Resource)
 		if !ok {
 			continue
 		}
-		shown = append(shown, match{
-			resource: named, State: string(found[i].State), Removed: found[i].Removed, RemovedAt: rfc3339(found[i].RemovedAt), RemovedAfter: rfc3339(found[i].RemovedGap),
-		})
+		entry := match{
+			resource: named, State: string(found[i].State), Removed: found[i].Removed, RemovedAt: rfc3339(found[i].RemovedAt), RemovedAfter: rfc3339(found[i].RemovedGap), Attributes: nil,
+		}
+		if withFacts {
+			entry.Attributes = m.facts(found[i].Attributes)
+		}
+		shown = append(shown, entry)
 	}
 	return shown
 }

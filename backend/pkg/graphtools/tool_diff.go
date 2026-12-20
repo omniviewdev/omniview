@@ -18,7 +18,8 @@ func diffSpec() spec {
 		verb:  "diff",
 		label: "Compare a resource's surroundings at two instants",
 		description: "Compare what was related to one resource at two instants: what appeared, went away or changed. " +
-			"It reports the net difference. A resource or a relationship that came and went between the two is not in it.",
+			"It reports the net difference. A resource or a relationship that came and went between the two is not in it. " +
+			"It also lists the action runs recorded between the two that touched the resource or one around it, without who ran them or with what.",
 		operation: graphquery.OperationDiff,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argTarget:        targetSchema("The resource to compare around."),
@@ -54,7 +55,8 @@ func prepareDiff(arguments json.RawMessage) (prepared, error) {
 		return prepared{}, err
 	}
 	depth := orDefault(args.Depth, diffDepth)
-	request := graphquery.DiffRequest{Target: args.Target.hub(), Up: depth, Down: depth, Relationships: args.Relationships, From: from, To: to, Runs: false, TrimRuns: true}
+	// The runs of an agent are always the trimmed ones: no session label, no parameter hash and no identifier of the record the host keeps, and only runs whose original targets the hub proved readable.
+	request := graphquery.DiffRequest{Target: args.Target.hub(), Up: depth, Down: depth, Relationships: args.Relationships, From: from, To: to, Runs: true, TrimRuns: true}
 	return prepared{
 		targets:   []invocation.Target{args.Target.admission()},
 		following: false,
@@ -63,7 +65,9 @@ func prepareDiff(arguments json.RawMessage) (prepared, error) {
 			if readErr != nil {
 				return nil, readErr
 			}
-			return &diffResult{Nodes: nodeChangesOf(r.m, out.Nodes), Edges: edgeChangesOf(r.m, out.Edges), Omitted: nil, page: r.m.page(out.Page)}, nil
+			nodes, edges := nodeChangesOf(r.m, out.Nodes), edgeChangesOf(r.m, out.Edges)
+			runs, p := changeRunsOf(r.m, &out)
+			return &diffResult{Nodes: nodes, Edges: edges, Runs: runs, Omitted: nil, page: r.m.page(p)}, nil
 		},
 	}, nil
 }
@@ -123,19 +127,21 @@ func edgeChangesOf(m *mapper, changes []graphquery.EdgeChange) []edgeChange {
 	return shown
 }
 
-// diffResult is the answer of the tool: the differences, the first in order of time.
+// diffResult is the answer of the tool: the differences, the first in order of time, and the runs recorded between the two instants, oldest first.
 type diffResult struct {
 	Nodes   []nodeChange `json:"nodes"`
 	Edges   []edgeChange `json:"edges"`
+	Runs    []changeRun  `json:"runs,omitempty"`
 	Omitted omitted      `json:"omitted,omitempty"`
 	page
 }
 
 // cut keeps the first changes of each list, a list at a time in turn, until none of them fits another.
 func (r *diffResult) cut(budget int) {
-	nodes, edges := r.Nodes, r.Edges
-	r.Nodes, r.Edges, r.Omitted = []nodeChange{}, []edgeChange{}, omission("", map[string]int{listNodes: len(nodes), listEdges: len(edges)})
-	kept := roundRobin(room(budget, r), sizesOf(nodes), sizesOf(edges))
-	r.Nodes, r.Edges = nodes[:kept[0]], edges[:kept[1]]
-	r.Omitted = omission("", map[string]int{listNodes: len(nodes) - kept[0], listEdges: len(edges) - kept[1]})
+	nodes, edges, runs := r.Nodes, r.Edges, r.Runs
+	r.Nodes, r.Edges, r.Runs = []nodeChange{}, []edgeChange{}, []changeRun{}
+	r.Omitted = omission("", map[string]int{listNodes: len(nodes), listEdges: len(edges), listRuns: len(runs)})
+	kept := roundRobin(room(budget, r), sizesOf(nodes), sizesOf(edges), sizesOf(runs))
+	r.Nodes, r.Edges, r.Runs = nodes[:kept[0]], edges[:kept[1]], runs[:kept[2]]
+	r.Omitted = omission("", map[string]int{listNodes: len(nodes) - kept[0], listEdges: len(edges) - kept[1], listRuns: len(runs) - kept[2]})
 }
