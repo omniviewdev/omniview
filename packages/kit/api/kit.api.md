@@ -3585,6 +3585,7 @@ export type PathTreeProps = {
 // @public (undocumented)
 export type PathTreeRow = {
     readonly path: string;
+    readonly icon?: IconName | undefined;
     readonly type?: ReactNode;
     readonly cells?: Readonly<Record<string, ReactNode>> | undefined;
     readonly tip?: string | undefined;

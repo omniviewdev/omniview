@@ -7,11 +7,10 @@
 
   /* The paths as a nest of lists that share the tracks of one grid: the name takes what is left, and a tree with facts has one `auto` track for each column, as wide as its widest cell, so that the cells of a column line up
      whatever the depth of their lines. Every list and line below is a subgrid of the whole width. The list draws no edge and no fill of its own: the pane it stands in owns them. 16 px of indent for each level of nesting; the
-     guides run through the indent of every line, so that they are one line from the line a directory stands on to its last descendant. A guide is a 1 px line on the axis of its level, in the subtle edge colour; the gradient
-     follows the direction of writing. The type is the interface's at the body size, and the names are in the code face. */
+     guide ends at the last child's branch, even when that child is expanded. The names are in the code face. */
   .root {
     --_step: 16px;
-    --_direction: to right;
+    --_guide: var(--ov-border-control);
 
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -33,10 +32,6 @@
 
   .root[data-ov-facts] {
     grid-template-columns: minmax(0, 1fr) repeat(var(--_columns, 1), auto);
-  }
-
-  .root:dir(rtl) {
-    --_direction: to left;
   }
 
   .item,
@@ -69,20 +64,25 @@
     background-color: var(--ov-hover-row);
   }
 
-  /* The guides: one 1 px line on the axis of each level of nesting, in the subtle edge colour, from the top of the line to its bottom, so that the lines of the rows are one line from a directory to its last descendant. */
-  .row::before {
+  /* Each child draws one segment on its parent's disclosure axis. Only siblings
+     with a successor carry the rail through their details and descendants. */
+  .group > .item {
+    position: relative;
+  }
+
+  .group > .item::after {
     content: '';
     position: absolute;
     inset-block: 0;
-    inset-inline-start: var(--ov-spacing-8);
-    inline-size: calc(var(--_depth, 0) * var(--_step));
-    background-image: repeating-linear-gradient(
-      var(--_direction),
-      transparent 0 calc(var(--_step) / 2 - 1px),
-      var(--ov-border-subtle) calc(var(--_step) / 2 - 1px) calc(var(--_step) / 2),
-      transparent calc(var(--_step) / 2) var(--_step)
-    );
+    inset-inline-start: calc(var(--ov-spacing-8) + (var(--_depth, 0) - 0.5) * var(--_step) - 1px);
+    inline-size: 1px;
+    background-color: var(--_guide);
     pointer-events: none;
+  }
+
+  .group > .item:last-child::after {
+    inset-block-end: auto;
+    block-size: calc(var(--ov-row-height) / 2 + 1px);
   }
 
   /* The name cell: the room of the nesting, the place of the toggle, the name, and the type after it, on one baseline. It is the first track; the name gives way in the middle and the type keeps its size. */
@@ -94,8 +94,21 @@
   }
 
   .indent {
+    position: relative;
     flex: none;
+    align-self: stretch;
     inline-size: calc(var(--_depth, 0) * var(--_step));
+  }
+
+  /* Join a nested row to the guide through its parent's disclosure. */
+  .group .indent::after {
+    content: '';
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-start: calc(var(--ov-row-height) / 2 - var(--ov-row-pad));
+    inline-size: calc(var(--_step) / 2);
+    block-size: 1px;
+    background-color: var(--_guide);
   }
 
   /* Where a line has nothing to open, the place of the toggle is empty and as wide as the toggle's glyph, so that the names of the lines of one depth start at one place whether they open or not. */
@@ -139,10 +152,19 @@
 
   /* The name takes only what it needs and gives way in the middle, so that its end stays whole. A directory that no row names is muted: it only leads on. */
   .label {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-6);
     flex: 0 1 auto;
     min-inline-size: 0;
     font-family: var(--ov-font-code);
     font-variant-ligatures: none;
+  }
+
+  .label > svg {
+    flex: none;
+    align-self: center;
+    color: var(--ov-icon);
   }
 
   .row[data-ov-structural='true'] .label {

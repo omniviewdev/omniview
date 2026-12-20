@@ -20,7 +20,7 @@ const LOCATIONS: readonly PathTreeRow[] = [
   { path: '/etc/app/provisioning/providers.yaml', type: <Kind icon="file-cog">Settings</Kind>, cells: { source: 'app-providers', subpath: 'provider.yaml', object: <Chip size="small" mono>app-provisioning-providers</Chip>, access: <AccessChip mode="read-only" /> } },
   { path: '/etc/app/provisioning/datasources', type: <Kind icon="folder">Scratch</Kind>, cells: { source: 'node disk', access: <AccessChip mode="read-write" /> } },
   { path: '/tmp', type: <Kind icon="folder">Scratch</Kind>, cells: { source: 'node disk', access: <AccessChip mode="read-write" /> } },
-  { path: '/var/lib/data', type: <Kind icon="hard-drive">Disk</Kind>, cells: { source: 'data-0', access: <AccessChip mode="read-write" /> } },
+  { path: '/var/lib/data', icon: 'hard-drive', cells: { source: 'data-0', access: <AccessChip mode="read-write" /> } },
 ];
 
 /** A line for each segment of each path, nested and indented a level for each, with a guide for each level: the name first and the type after it, then the facts in columns that line up whatever the depth of their lines. A directory that no row names is muted and has no type and no cells. */
