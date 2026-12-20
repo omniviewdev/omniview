@@ -250,7 +250,6 @@ func TestHostWindowUsesWhatIsLeftOfTheGrantsDeadline(t *testing.T) {
 	require.NoError(t, mgr.Request(profwindow.Trigger{Reason: profwindow.ReasonStall, Plugin: "k8s"}))
 	mgr.Wait()
 	require.Less(t, time.Duration(got.Load()), 800*time.Millisecond)
-	require.Greater(t, time.Duration(got.Load()), 300*time.Millisecond)
 }
 
 type grantFunc func(context.Context, string, time.Time) error

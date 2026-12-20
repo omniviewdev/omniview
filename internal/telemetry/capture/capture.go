@@ -162,6 +162,8 @@ type Service struct {
 	closed   bool
 	// autoCancel ends the automatic host window in progress (see [Service.AutoHostWindow]); nil when none runs.
 	autoCancel context.CancelFunc
+	// autoDone is closed when that window has ended and released the profiler; nil when none runs.
+	autoDone chan struct{}
 	// preempted is set when a recording took the place of that window.
 	preempted bool
 }
@@ -323,15 +325,20 @@ func (s *Service) Capture() *bundle.Capture {
 	return s.cur
 }
 
-// Close ends a window in progress, waits for it and refuses new requests.
+// Close ends a recording and an automatic window in progress, waits for them and refuses new requests.
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.closed = true
 	r := s.rec
+	cancelAuto, autoDone := s.autoCancel, s.autoDone
 	s.mu.Unlock()
 	if r != nil {
 		r.stop()
 		<-r.done
+	}
+	if cancelAuto != nil {
+		cancelAuto()
+		<-autoDone
 	}
 }
 
@@ -488,15 +495,17 @@ func (s *Service) AutoHostWindow(ctx context.Context, window time.Duration) ([]b
 		return nil, nil, ErrBusy
 	}
 	wctx, cancel := context.WithCancel(ctx)
-	s.autoCancel, s.preempted = cancel, false
+	done := make(chan struct{})
+	s.autoCancel, s.autoDone, s.preempted = cancel, done, false
 	s.mu.Unlock()
 	files, notes := s.hostWindowLocked(wctx, window)
 	s.mu.Lock()
 	preempted := s.preempted
-	s.autoCancel, s.preempted = nil, false
+	s.autoCancel, s.autoDone, s.preempted = nil, nil, false
 	s.mu.Unlock()
 	cancel()
 	s.runtimeMu.Unlock()
+	close(done)
 	if preempted {
 		return nil, nil, ErrPreempted
 	}
