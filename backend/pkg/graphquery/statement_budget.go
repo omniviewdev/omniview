@@ -89,7 +89,7 @@ func (h *Hub) budgetOf(ctx context.Context, principal invocation.Principal) (Sta
 
 // openStatement is open for a statement, which also learns its budget: the call must be the caller's, its kind must run statements, and both are decided before the reach is computed
 // or the history is asked anything, so that a caller whose kind runs none costs the host nothing and is told nothing but that.
-func (h *Hub) openStatement(ctx context.Context, principal invocation.Principal, target Target, opts []Option) (*call, StatementBudget, error) {
+func (h *Hub) openStatement(ctx context.Context, principal invocation.Principal, target Target, mode LinkMode, opts []Option) (*call, StatementBudget, error) {
 	if err := h.admits(ctx, principal, OperationStatement); err != nil {
 		return nil, GuestStatementBudget(), err
 	}
@@ -98,6 +98,9 @@ func (h *Hub) openStatement(ctx context.Context, principal invocation.Principal,
 		return nil, budget, err
 	}
 	c := h.begin(OperationStatement, principal, target, optionsOf(opts))
+	if mode != "" {
+		c.beginLinks(ctx, mode, nil)
+	}
 	if err = c.reachable(ctx); err != nil {
 		var none noRecordError
 		if errors.As(err, &none) {

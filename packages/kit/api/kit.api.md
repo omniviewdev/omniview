@@ -1429,6 +1429,9 @@ export type FindingCell = {
 };
 
 // @public
+export function focusEntry(root: Element): boolean;
+
+// @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;
 
 // @public (undocumented)
@@ -1593,6 +1596,16 @@ export type GraphChip = {
     readonly tone?: ChipTone;
     readonly icon?: IconName;
     readonly tip?: string;
+};
+
+// @public
+export type GraphChoice = {
+    readonly value: string;
+    readonly options: ReadonlyArray<{
+        readonly value: string;
+        readonly label: string;
+    }>;
+    readonly onValueChange: (value: string) => void;
 };
 
 // @public (undocumented)
@@ -2086,6 +2099,14 @@ export type GraphSlotShapeProps = {
 export type GraphSlotSide = 'above' | 'below' | 'left' | 'right';
 
 // @public
+export type GraphStructureControls = {
+    readonly layout: GraphLayoutKind | 'flow';
+    readonly onLayoutChange: (layout: GraphStructureControls['layout']) => void;
+    readonly lens?: GraphChoice | undefined;
+    readonly groupBy?: GraphChoice | undefined;
+};
+
+// @public
 export type GraphTime = 'live' | 'past' | 'gap';
 
 // @public
@@ -2107,6 +2128,7 @@ export type GraphViewToggleProps = {
     readonly onViewChange: (view: GraphView) => void;
     readonly label: string;
     readonly compact?: boolean | undefined;
+    readonly structure?: GraphStructureControls | undefined;
 } & DataAttributes;
 
 // @public
@@ -4049,6 +4071,9 @@ export type RefCell = {
     readonly to?: LinkTarget;
     readonly tip?: string;
 };
+
+// @public
+export function requestEntry(root: Element): (() => void) | undefined;
 
 // @public
 export function resolveColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, layout: DataTableLayout | undefined, previous?: ReadonlyArray<DataTableColumn<TRow>>): ReadonlyArray<DataTableColumn<TRow>>;

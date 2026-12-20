@@ -438,7 +438,7 @@ func TestTheKeysOfASensitiveKindAreInTheIndexOnlyAsTheDigestOfTheirHashAndTheCov
 	second := rig.open(t, "gadgets")
 	polledSnapshot(second, resourcev2.EnumerationExhausted, ingestObservation(second, "g-1", "", body, nil))
 	hashed := fmt.Sprintf("h1:p1.token:%d", len(tokenA))
-	require.Eventually(t, func() bool { return len(index.Lookup(links.DigestOf("p1.token", hashed), nil)) == 1 }, 10*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return len(index.Lookup(links.DigestOf("p1.token", hashed), nil)) == 1 && !source.busy() }, 10*time.Second, time.Millisecond)
 
 	held := indexMemory(index)
 	assert.NotContains(t, held, tokenA, "the plain value of a sensitive kind is never in the index")

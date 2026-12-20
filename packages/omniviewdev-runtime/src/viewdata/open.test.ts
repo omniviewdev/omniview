@@ -33,6 +33,12 @@ describe('what a window asks the host to open for a binding', () => {
     expect(request.binding).toBe(bindingOpenOf(resources).request.binding);
   });
 
+  it('asks for the early first page only when the reader names it, and never for the one that a page of a plugin reads through `useResources`', () => {
+    expect(JSON.parse(bindingOpenOf({ ...resources, first: 'page' } as Binding).request.binding)).toMatchObject({ source: 'resources', first: 'page' });
+    expect(JSON.parse(bindingOpenOf(resources).request.binding)).not.toHaveProperty('first');
+    expect(JSON.parse(resourcesBindingText('plugin', request))).not.toHaveProperty('first');
+  });
+
   it('says the plugin, the type and the connection that the view reads, for its spans: the type of a collection, and the type of the reference of an object', () => {
     expect(bindingOpenOf(resources)).toMatchObject({ pluginID: 'plugin', resourceType: 'core::v1::Pod', connection: 'west' });
     expect(bindingOpenOf(object)).toMatchObject({ pluginID: 'plugin', resourceType: 'core::v1::Pod', connection: 'west' });

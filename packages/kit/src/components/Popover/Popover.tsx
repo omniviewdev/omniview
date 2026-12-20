@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { restoreFocus } from '../../shared/restoreFocus';
 import { heightOf } from '../DataTable/useMeasure';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { usePopup } from '../PagedPicker/usePopup';
@@ -44,8 +45,20 @@ export function Popover({ label, description, face, width = 'standard', align = 
   const { open, set, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
   const trigger = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
-  const close = (restoreFocus: boolean) => {
-    if (restoreFocus) {
+  // A controlled close can remove the focused panel without going through close().
+  const returnOnClose = useRef(false);
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    if (!open && returnOnClose.current && button) {
+      restoreFocus(button.ownerDocument, button);
+    }
+
+    returnOnClose.current = open;
+  }, [open]);
+
+  const close = (returnToTrigger: boolean) => {
+    returnOnClose.current = returnToTrigger;
+    if (returnToTrigger) {
       trigger.current?.focus({ preventScroll: true });
     }
 
@@ -58,6 +71,7 @@ export function Popover({ label, description, face, width = 'standard', align = 
         {...dataAttributes(description === undefined ? rest : { ...rest, ...tip(`${label}, ${description}`) })}
         ref={trigger}
         type="button"
+        tabIndex={0}
         className={`${commandStyles.root} ${styles.trigger}`}
         data-ov-variant="ghost"
         data-ov-tone="neutral"
@@ -71,7 +85,11 @@ export function Popover({ label, description, face, width = 'standard', align = 
         aria-expanded={open}
         aria-controls={open ? bodyId : undefined}
         onClick={() => {
-          set(!open);
+          if (open) {
+            close(true);
+          } else {
+            set(true);
+          }
         }}
         onKeyDown={(event) => {
           escape(event, open, close);
@@ -133,6 +151,7 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
   const [height, setHeight] = useState(0);
   const { popup, placement } = usePopup({
     anchor,
+    focus,
     width,
     align,
     onAway: () => {
@@ -140,7 +159,6 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
     },
     layoutKey: height,
   });
-  const ready = placement !== undefined;
 
   useLayoutEffect(() => {
     const element = popup.current;
@@ -156,13 +174,6 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
       observer.disconnect();
     };
   }, [popup]);
-
-  // The focus goes in once the panel is placed: a box that is not drawn yet takes no focus.
-  useLayoutEffect(() => {
-    if (ready && focus) {
-      popup.current?.focus({ preventScroll: true });
-    }
-  }, [ready, focus, popup]);
 
   return (
     <div

@@ -243,6 +243,19 @@ describe('what the host is asked', () => {
     expect(Object.keys(asked).sort()).toEqual(['binding', 'projection']);
   });
 
+  it('asks for the early first page in the binding, gives the rows of the page as the data while the snapshot is read, as some of the rows, and the snapshot\'s in their place', async () => {
+    const early: DataState = { phase: 'loading', freshness: 'stale', coverage: 'partial', truncated: 'limit', asOf: '2026-12-20T09:00:00Z', source: live.source };
+    const view = renderHook(() => useBinding({ ...binding, first: 'page' }), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    expect(JSON.parse((mocks.open.mock.calls[0] as [{ binding: string }])[0].binding)).toMatchObject({ source: 'resources', first: 'page' });
+    await tell({ viewGeneration: 'page', sequence: '1', kind: 'page', records: [row('a'), row('b')], status: { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } }, state: early });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a', 'b']);
+    expect(view.result.current.state).toEqual(early);
+    await snapshot('one', [row('a'), row('c')]);
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a', 'c']);
+    expect(view.result.current.state).toEqual(live);
+  });
+
   it('opens nothing for no binding, and says `idle`', async () => {
     const view = renderHook(() => useBinding(undefined), { wrapper });
     await advance(50);

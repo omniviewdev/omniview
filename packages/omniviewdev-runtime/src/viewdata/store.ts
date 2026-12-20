@@ -530,6 +530,8 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   let rejectedGeneration: string | undefined;
   let sequence = BigInt(0);
   let awaitingGeneration = true;
+  /** The view shows the early first page the host told it, and no snapshot has replaced it: the rows are some of the source's, and the state says so. */
+  let paged = false;
   let closed = false;
   let closing: Promise<void> | undefined;
   let failed = false;
@@ -572,7 +574,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     const held = hostState ?? loadingState;
     const state = membershipFailure ? failedState(membershipFailure.statusError.code, held)
       : status?.state === 'closed' ? ownState('idle', held)
-        : awaitingGeneration ? ownState('loading', held) : held;
+        : paged ? held : awaitingGeneration ? ownState('loading', held) : held;
     return Object.freeze(replaceEqualDeep(snapshot.state, state));
   }
 
@@ -614,13 +616,15 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       else if (kind === 'snapshotEnd') witnessedGeneration = generation;
       roots.publish(witnessedGeneration, witnessedGeneration ? snapshot.records : undefined);
     }
-    // Neither an access withdrawal nor a replacement's stale status can wait for a later frame.
-    notify((membershipFailure !== undefined && membershipFailure !== priorFailure) || (kind === 'reset' && status?.state === 'snapshotting'));
+    // A withdrawal, a replacement's stale status and the removal of a closed page cannot wait for a later frame.
+    notify((membershipFailure !== undefined && membershipFailure !== priorFailure) ||
+      (kind === 'reset' && (status?.state === 'snapshotting' || (status?.state === 'closed' && patch.records === emptyMembers))));
   }
 
   function fail(message: string, cause: unknown = new Error('source view sync failed'), code = sourceSyncFailure) {
     if (closed || failed) return;
     failed = true;
+    paged = false;
     staging = undefined;
     endSync(cause);
     update({ status: {
@@ -680,12 +684,15 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   /** The addresses of the records the view lists: it holds their visuals in the window's store until it no longer lists them. */
   const holding = new Set<string>();
 
+  function holdAddress(addressKey: string): void {
+    if (holding.has(addressKey)) return;
+    holding.add(addressKey);
+    visualStore.hold(addressKey);
+  }
+
   /** A record the view lists: held in the window's store, and its visuals handed to it when they are new or changed. */
   function shareVisuals(shared: HostRecord, held: HostRecord | undefined): void {
-    if (!holding.has(shared.addressKey)) {
-      holding.add(shared.addressKey);
-      visualStore.hold(shared.addressKey);
-    }
+    holdAddress(shared.addressKey);
     if (held === undefined || shared.visuals !== held.visuals) visualStore.admit(shared.addressKey, shared.visuals);
   }
 
@@ -733,13 +740,58 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     return draft ?? snapshot.records;
   }
 
+  /**
+   * The early first page: the first rows of the source, told while its snapshot is still being read. It is the view's first event, in a generation of its own, and the snapshot that follows (a new generation, from
+   * its first sequence) replaces its rows whole: a record that both hold is one object, and one that only the page holds is let go. A page is never shown after a snapshot began, after the view failed or lost its
+   * access, or twice, so the rows of a complete snapshot never step back to the rows of a page.
+   */
+  function acceptPage(event: NativeSourceViewEvent) {
+    if (!awaitingGeneration || generation !== undefined || staging !== undefined || snapshot.complete || paged || membershipFailure) return;
+    if (event.sequence !== '1' || !event.viewGeneration || !event.status || !event.state) return;
+    const rows = new Map<string, HostRecord>();
+    for (const wire of event.records ?? []) {
+      const record = restoreRecord(wire);
+      const held = snapshot.records.get(record.key);
+      const shared = shareRecord(record, held, undefined);
+      rows.set(record.key, shared);
+      // A page says nothing about visuals. Admitting defaults would clear another view's entry.
+      holdAddress(shared.addressKey);
+    }
+    releaseAbsent(rows);
+    writable = rows;
+    paged = true;
+    hostState = replaceEqualDeep(hostState, event.state);
+    update({ records: rows, complete: false, status: replaceEqualDeep(snapshot.status, event.status) });
+  }
+
   function accept(event: NativeSourceViewEvent) {
-    if (closed || failed || !unsubscribe || event.viewId !== opened.viewId) return;
+    if (closed || failed || !unsubscribe || event.viewId !== opened.viewId || snapshot.status?.state === 'closed') return;
+    if (event.kind === 'page') {
+      acceptPage(event);
+      return;
+    }
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
       staging = undefined;
+      paged = false;
       awaitingGeneration = true;
-      if (event.reset?.reason !== 'closed' && !pending) {
+      if (event.reset?.reason === 'closed') {
+        // Closing can mean a plugin restart, not a denial. Only a committed snapshot
+        // can survive the close; a page remains provisional even during a resync.
+        const discardPage = !snapshot.complete && snapshot.records.size > 0;
+        if (discardPage) {
+          writable = undefined;
+          releaseHeld();
+        }
+        update({
+          ...(discardPage ? { records: emptyMembers } : {}),
+          status: { ...snapshot.status, state: 'closed', mode: snapshot.status?.mode ?? opened.mode,
+            count: snapshot.status?.count ?? { kind: 'exact', value: String(snapshot.records.size) } },
+        }, 'reset');
+        roots = undefined;
+        return;
+      }
+      if (!pending) {
         beginSync('reset', event.reset?.reason === 'overflow' || event.reset?.reason === 'sourceReset' ? 'reset_required' : 'other');
       }
       const { provider, authority, mode } = event.reset ?? {};
@@ -755,11 +807,6 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         update({ records: emptyMembers, complete: false, viewGeneration: undefined, status: { state: 'snapshotting', mode, count: unknownSourceCount } }, 'reset');
       } else {
         update({}, 'reset');
-      }
-      if (event.reset?.reason === 'closed') {
-        roots = undefined;
-        update({ status: { ...snapshot.status, state: 'closed', mode: snapshot.status?.mode ?? opened.mode,
-          count: snapshot.status?.count ?? { kind: 'exact', value: String(snapshot.records.size) } } });
       }
       return;
     }
@@ -818,6 +865,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         const recordCount = staging.size;
         const records = staging;
         staging = undefined;
+        paged = false;
         const read = stagingRead === undefined ? undefined : replaceEqualDeep(snapshot.read, stagingRead);
         stagingRead = undefined;
         if (event.viewSyncFailed === true) awaitingGeneration = true;
@@ -879,6 +927,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     void stopView();
     if (staging) releaseAbsent(snapshot.records);
     staging = undefined;
+    paged = false;
     generation = rejectedGeneration = witnessedGeneration = undefined;
     awaitingGeneration = true;
     failed = false;

@@ -71,10 +71,7 @@ function inCell(envelope: Envelope, cell: Cell, wanted: Selection): Selection {
       return wanted.id === from || wanted.id === to ? wanted : undefined;
     }
 
-    if (from === to && wanted === undefined) {
-      return { kind: 'node', id: from };
-    }
-
+    // A loop is the relationship in the selection, as any other is. Structure draws it, and Rings count it on its resource: `drawnTarget` says so there.
     const id = resultEdgeIds(envelope).get(cell.edge)!;
     return wanted === undefined || wanted.id === id ? { kind: 'edge', id } : undefined;
   } else if (cell.tag === 'list') {

@@ -1,4 +1,4 @@
-import { TabPanel, Tabs, ViewFrame, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
+import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
@@ -198,7 +198,10 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
   const peerId = selected?.id;
   useLayoutEffect(() => {
     if (choice?.focusPanel && peerId && scope?.current()) {
-      document.getElementById(`${strip.id}-panel`)?.focus({ preventScroll: true });
+      const panel = document.getElementById(`${strip.id}-panel`);
+      if (panel && !focusEntry(panel)) {
+        panel.focus({ preventScroll: true });
+      }
     }
   }, [choice, strip.id, peerId, scope]);
 

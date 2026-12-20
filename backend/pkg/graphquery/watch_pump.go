@@ -309,7 +309,9 @@ func (r *registry) applyReachedLocked(now time.Time) {
 		}
 		e.resolved, e.backoff = done.generation, 0
 		e.applied++
+		r.applyLiveLocked(e, done.reach)
 		changed := r.reindexLocked(e, done.reach, done.signature)
+		r.replayTicksLocked(e)
 		r.retryPartialLocked(e)
 		if e.deferred != nil {
 			r.replayLocked(e, changed)
@@ -729,7 +731,7 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 		}
 		bits := w.nudge
 		if w.entry != nil && w.entry.suspended() {
-			bits &^= flagData | flagLinks
+			bits &^= flagData | flagLinks | flagLive
 			if bits == 0 {
 				kept = append(kept, w)
 				continue
@@ -747,7 +749,7 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 		if w.notify {
 			r.tellLocked(w, Nudge{
 				Token: w.token, Data: bits&flagData != 0, Recording: bits&flagRecording != 0, Record: bits&flagRecord != 0, Ended: "",
-			}, links)
+			}, links, bits&flagLive != 0)
 		}
 		w.nudge &^= bits
 		w.queued, w.last = w.nudge != 0, now

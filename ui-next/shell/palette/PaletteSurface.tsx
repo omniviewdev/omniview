@@ -2,11 +2,12 @@ import { Icon, Tabs, searchDomId as domId } from '@omniviewdev/kit';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { platformOf, type Platform } from '../core/chords';
 import { KINDS, type Focus, type KeyInput, type PaletteKind, type Section } from '../core/palette';
+import { useModalFocus } from '../useModalFocus';
 import { Band } from './Band';
 import { Chips } from './Chips';
 import { usePalette } from './context';
 import { Foot } from './Foot';
-import { rememberFocus, restoreFocus } from './focus';
+import { restoreFocus } from './focus';
 import { LiveRegion } from './LiveRegion';
 import styles from './Palette.module.css';
 import { PaletteRow, trailingOf, type Trailing } from './Row';
@@ -89,7 +90,12 @@ export function PaletteSurface() {
   const { picker } = state;
   const [platform] = useState(() => platformOf(navigator));
   const ids = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModalFocus('[data-palette-part="input"]', (_, opener) => {
+    const { reusedTab } = store.getSnapshot();
+    return () => {
+      restoreFocus(opener, reusedTab);
+    };
+  });
   const input = useRef<HTMLInputElement>(null);
   /** The keyboard moved the active row: it is brought into view once it has been drawn. A move by the pointer is not (the row is already under it). */
   const reveal = useRef(false);
@@ -101,29 +107,10 @@ export function PaletteSurface() {
   // A pointer can press one frame and release after another one reuses the same row.
   const press = useRef<{ readonly id: string; readonly revision: number } | undefined>(undefined);
 
-  // Mounting is opening: the element that has the focus is remembered, the dialog goes modal, and the input takes the keyboard. Leaving gives the focus back once the dialog is gone (a modal
-  // that is still there would keep the rest of the window inert).
   useLayoutEffect(() => {
-    const element = dialog.current;
     const field = input.current;
-    if (element === null || field === null) {
-      return undefined;
-    }
-
-    const remembered = rememberFocus();
-    if (!element.open) {
-      element.showModal();
-    }
-
-    field.focus({ preventScroll: true });
-    field.setSelectionRange(field.value.length, field.value.length);
-    return () => {
-      const { reusedTab } = store.getSnapshot();
-      queueMicrotask(() => {
-        restoreFocus(remembered, reusedTab);
-      });
-    };
-  }, [store]);
+    field?.setSelectionRange(field.value.length, field.value.length);
+  }, []);
 
   // After every draw: a control that held the focus and left with its markup (the `+N` link, a Retry that was answered) gives the keyboard back to the input, and a row the keyboard moved to is
   // brought into view. A focus that is on the document's own body is lost; one in the browser's own chrome is not (the document keeps its active element there).

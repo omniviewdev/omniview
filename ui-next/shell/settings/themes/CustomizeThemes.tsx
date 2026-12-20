@@ -339,7 +339,7 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
 
   return (
     <>
-      <Sheet title="Customize theme" meta="Personal themes only. Installed themes stay unchanged." size="settings" icon="paintbrush" onClose={close} closeDisabledReason={busyReason} footer={footer}>
+      <Sheet title="Customize theme" meta="Personal themes only. Installed themes stay unchanged." size="settings" icon="paintbrush" onClose={close} closeDisabledReason={busyReason} footer={footer} data-ov-form={draft ? 'theme' : undefined}>
         {content}
       </Sheet>
       {decision && draft ? <DecisionSheet decision={decision} name={draft.saved?.family.name ?? draft.family.name} busy={busyReason} error={error} onCancel={() => {

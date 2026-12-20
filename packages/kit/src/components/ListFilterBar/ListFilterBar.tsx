@@ -1,6 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { usePending } from '../../shared/pending';
+import { focusSearch } from '../../shared/entry';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { FacetVisual } from '../FacetLabel';
 import { Icon } from '../Icon';
@@ -451,7 +452,9 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
       const list = catalog.current!;
       const heading = focus.id === null ? undefined : headingFor(list, focus.id);
       if (heading === undefined) {
-        search.current?.querySelector('input')?.focus({ preventScroll: true });
+        if (search.current) {
+          focusSearch(search.current);
+        }
       } else {
         focusHeading(list, heading);
       }
@@ -715,7 +718,7 @@ export function ListFilterBar(props: ListFilterBarProps) {
         }
       }}
     >
-      <div ref={literal} className={styles.search}>{search}</div>
+      <div ref={literal} className={styles.search} data-ov-search-lane="">{search}</div>
       <button
         data-ov-tip={ADD}
         ref={add}
@@ -785,7 +788,9 @@ export function ListFilterBar(props: ListFilterBarProps) {
 
               dismiss(false);
               onClear();
-              literal.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
+              if (literal.current) {
+                focusSearch(literal.current);
+              }
             }}
           />
         )}

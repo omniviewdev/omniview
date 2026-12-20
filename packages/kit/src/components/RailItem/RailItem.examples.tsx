@@ -2,7 +2,7 @@ import { RailItem, RovingGroup } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './RailItem.examples.module.css';
 
-/** A rail of three tools in one tab stop: the arrows move the focus, and choosing one fills it with the accent and keeps it so when the focus goes elsewhere. The pointer over another one fills it with the neutral fill. */
+/** A rail of three tools in one tab stop: the arrows move focus, and an accent bar marks the chosen tool even when focus moves elsewhere. */
 export const Rail = () => {
   const [current, setCurrent] = useState('layers');
   return (

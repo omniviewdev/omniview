@@ -59,15 +59,14 @@ async function navPart(env, container) {
       const current = tree.ids.includes(content) ? [content] : [];
       check(tree.current.join() === current.join(), where, 'keys.nav', `${key}: current visible page ${tree.current.join(', ') || 'none'}, wanted ${current.join(', ') || 'none'}`);
     };
-    position(initial, 'on open', 'appearance', 'appearance');
-    // Report opening focus independently from the keyboard walk: Enter on Close would discard the entire sheet.
-    if (initial.focus !== 'appearance') await page.locator(`${NAV}[data-settings-page="appearance"]`).focus();
+    check(initial.focus === 'Search settings', where, 'keys.nav', `on open: focus ${initial.focus}, wanted Search settings`);
     const press = async (key, focus, content = focus) => {
       await page.keyboard.press(key);
       const tree = await readTree();
       position(tree, key, focus, content);
       return tree;
     };
+    await press('ArrowDown', 'appearance');
     await press('ArrowDown', 'general');
     await press('Home', 'core', 'general');
     await press('ArrowUp', 'core', 'general');
@@ -137,14 +136,15 @@ async function reachPart(env, container) {
       const here_ = `${where} ${entry.id}`;
       const mark = await page.evaluate(MARK, root);
       check(mark.names[0] === 'Close' && mark.search === 1 && JSON.stringify(mark.tree) === JSON.stringify([[2, entry.id]]), here_, 'keys.reach', `the first Tab stops are ${JSON.stringify(mark.names.slice(0, 3))}, wanted Close, search and the current ${entry.title} tree item`);
-      // Each field has a tab stop. The material reset is the sole page action outside a setting row.
+      // Each field has a stop. Check the standalone page actions separately, in their actual tab order.
       const missing = mark.rowControls.filter((row) => row.controls.length === 0 || row.controls.includes(-1));
       check(missing.length === 0, here_, 'keys.reach', `the rows ${missing.map((row) => row.id).join(', ')} have a control that is not a Tab stop`);
       if (entry.id === 'appearance') {
         check(mark.reset === mark.names.length - 1 && mark.rows[mark.reset - 1] === 'appearance.sheetOpacity', here_, 'keys.reach', 'Reset material settings is not the final Tab stop after Surface opacity');
       }
-      const orphans = mark.rows.slice(3).filter((id, index) => id === null && (entry.id !== 'appearance' || mark.reset !== index + 3));
-      check(orphans.length === 0, here_, 'keys.reach', `${orphans.length} Tab stops belong to no row`);
+      const actions = mark.names.slice(3).filter((_, index) => mark.rows[index + 3] === null && (entry.id !== 'appearance' || mark.reset !== index + 3));
+      const expected = entry.id === 'telemetry' ? ['What’s collected', 'What’s been sent', 'Open diagnostics folder', 'Advanced'] : [];
+      check(JSON.stringify(actions) === JSON.stringify(expected), here_, 'keys.reach', `standalone Tab stops ${JSON.stringify(actions)}, wanted ${JSON.stringify(expected)}`);
       check(mark.steppers.every((isStop) => !isStop), here_, 'keys.reach', 'a stepper of a number field is a Tab stop of its own: the field is one stop and the arrows step it');
       const order = mark.rowControls.flatMap((row) => row.controls);
       check(JSON.stringify(order) === JSON.stringify([...order].sort((a, b) => a - b)), here_, 'keys.reach', 'the rows\' controls are not in the order of the rows');

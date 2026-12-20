@@ -26,7 +26,9 @@ func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 	var state graphquery.StateReader
 	var linkSource graphquery.LinkSource
 	var keys graphquery.KeyPolicy
+	var ticks graphquery.Ticks
 	if admission.ingest != nil {
+		ticks = newGraphWatchTicks(admission.ingest.ctrl, hostWindowsOf(admission.realm))
 		holders = admission.ingest
 		state = admission.ingest.watchSnapshot
 		source := graphLinkSource{ingest: admission.ingest}
@@ -48,6 +50,7 @@ func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 		Holders:         holders,
 		Links:           linkSource,
 		Keys:            keys,
+		Ticks:           ticks,
 	})
 	if ingest := admission.ingest; ingest != nil {
 		ingest.attachWatches(&graphWatchFeed{upkeep: upkeep, windows: windows, state: newGraphWatchState(ingest, upkeep, ingest.clock)})

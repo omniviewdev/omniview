@@ -51,7 +51,7 @@ describe('the window', () => {
   it('opens on the page the host\'s request names, and on the first page when the request names none', async () => {
     await mountWindow({ requestId: 1, target: '/settings?category=terminal', visible: true });
     expect(selectedPage()).toBe('Terminal');
-    expect(screen.getByRole('treeitem', { name: 'Terminal' })).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveFocus();
     cleanup();
     await mountWindow({ requestId: 1, target: '/settings', visible: true });
     expect(selectedPage()).toBe('Appearance');
@@ -69,10 +69,12 @@ describe('the window', () => {
       windows.emit({ requestId: 1, target: '/settings?category=general', visible: true });
     });
     expect(selectedPage()).toBe('Editor');
+    screen.getByRole('button', { name: 'Close' }).focus();
     await act(async () => {
       windows.emit({ requestId: 2, target: '/settings?category=developer', visible: true });
     });
     expect(selectedPage()).toBe('Developer Settings');
+    expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveFocus();
   });
 
   it('keeps a request that arrives while the first answer is on its way: the slower, older answer does not overwrite it', async () => {

@@ -1,7 +1,7 @@
 import type { CanvasEdge, DataColor, GraphBoundary, GraphBoundaryKind, GraphGroup, GraphLane } from '@omniviewdev/kit';
 import type { NodeHint } from './hints';
 import type { FlowPolicy, GraphGroupBy } from './lenses';
-import type { SceneEdge, SceneNode } from './scene';
+import type { GraphProjectionEdge, SceneNode } from './scene';
 
 type Grouping = {
   readonly groups: readonly GraphGroup[];
@@ -20,51 +20,70 @@ type Part = {
   readonly packed?: boolean;
 };
 
+type Relation = Extract<GraphGroupBy, { by: 'relation' }>;
 type Target = Part & { readonly id: string };
-type RelationIndex = ReadonlyMap<string, ReadonlyMap<string, readonly Target[]>>;
+type RelationIndex = ReadonlyMap<Relation, ReadonlyMap<string, readonly Target[]>>;
 
 const byId = (a: { readonly id: string }, b: { readonly id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-// Work from the read orientation, not the arrows on the canvas. A source can be in several sets. For an exclusive frame it takes the first target by id.
-function relationIndex(lens: FlowPolicy, nodes: readonly SceneNode[], edges: readonly SceneEdge[]): RelationIndex {
-  const types = new Map<string, Map<string, Target[]>>();
+// The same relation can supply an exclusive frame in one direction and overlapping sets in the other.
+// Index the descriptors once, then visit each edge in read order, regardless of how its arrow is drawn.
+function relationIndex(lens: FlowPolicy, nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[]): RelationIndex {
+  const index = new Map<Relation, Map<string, Target[]>>();
+  const types = new Map<string, { descriptor: Relation; members: Map<string, Target[]> }[]>();
   for (const descriptor of [...(lens.groupBy ?? []), ...(lens.boundaries ?? [])]) {
-    if (descriptor.by === 'relation' && !types.has(descriptor.type)) {
-      types.set(descriptor.type, new Map());
+    if (descriptor.by === 'relation' && !index.has(descriptor)) {
+      const members = new Map<string, Target[]>();
+      index.set(descriptor, members);
+      const entries = types.get(descriptor.type) ?? [];
+      entries.push({ descriptor, members });
+      types.set(descriptor.type, entries);
     }
   }
 
   if (types.size === 0) {
-    return types;
+    return index;
   }
 
   const names = new Map(nodes.map(({ id, resource }) => [id, resource.reference.address.id]));
   for (const { source, target, edge } of edges) {
-    const sources = types.get(edge.type);
-    const label = names.get(target);
-    if (sources === undefined || !names.has(source) || !label) {
+    const entries = types.get(edge.type);
+    if (entries === undefined || !names.has(source) || !names.has(target)) {
       continue;
     }
-
-    const targets = sources.get(source) ?? [];
-    targets.push({ id: target, key: ['relation', edge.type, target], label, kind: 'placement' });
-    sources.set(source, targets);
+    for (const { descriptor, members } of entries) {
+      const selection = descriptor.group === 'source';
+      // An expired, inferred or undirected connection cannot assert what a source selects.
+      if (selection && (source === target || edge.to !== '' || edge.sense === 'symmetric' || edge.via?.strength === 'weak')) {
+        continue;
+      }
+      const id = selection ? source : target;
+      const label = names.get(id);
+      if (!label) {
+        continue;
+      }
+      const member = selection ? target : source;
+      const targets = members.get(member) ?? [];
+      const key = selection ? ['relation', edge.type, 'source', id] : ['relation', edge.type, id];
+      targets.push({ id, key, label, kind: descriptor.kind ?? 'placement' });
+      members.set(member, targets);
+    }
   }
 
-  for (const sources of types.values()) {
-    for (const targets of sources.values()) {
+  for (const members of index.values()) {
+    for (const targets of members.values()) {
       targets.sort(byId);
     }
   }
 
-  return types;
+  return index;
 }
 
 function partsOf(descriptor: GraphGroupBy, node: SceneNode, relations: RelationIndex, kindName: (type: string) => string): readonly Part[] {
   const { pluginID, route, reference: { address } } = node.resource;
   switch (descriptor.by) {
     case 'relation':
-      return relations.get(descriptor.type)?.get(node.id) ?? [];
+      return relations.get(descriptor)?.get(node.id) ?? [];
     case 'connection':
       return route.connection === '' ? [] : [{ key: ['connection', pluginID, route.connection], label: route.connection, kind: 'scope', hueKey: route.connection, packed: true }];
     case 'plugin':
@@ -75,13 +94,17 @@ function partsOf(descriptor: GraphGroupBy, node: SceneNode, relations: RelationI
       const { scope } = address;
       const { dimension } = descriptor;
       const end = dimension === '' ? scope.length - 1 : scope.findIndex((entry) => entry.dimension === dimension);
-      const label = dimension === '' ? scope.map((entry) => entry.value).join(' / ') : scope[end]?.value;
-      if (!label) {
+      const entry = scope[end];
+      if (entry === undefined) {
         return [];
       }
-
-      const path = (end === scope.length - 1 ? scope : scope.slice(0, end + 1)).map((entry) => [entry.dimension, entry.value]);
-      return [{ key: ['scope', dimension, pluginID, route.connection, address.provider, address.authority, path], label, kind: 'scope' }];
+      const prefix = end === scope.length - 1 ? scope : scope.slice(0, end + 1);
+      if (prefix.some((part) => part.dimension === '' || part.value.trim() === '')) {
+        return [];
+      }
+      const label = dimension === '' ? prefix.map((part) => part.value).join(' / ') : entry.value;
+      const path = prefix.map((part) => [part.dimension, part.value]);
+      return [{ key: ['scope', dimension, pluginID, route.connection, address.provider, address.authority, path], label, kind: descriptor.kind ?? 'scope' }];
     }
     case 'fact': {
       const { attributes } = node;
@@ -141,7 +164,7 @@ function clampTiers(tiers: Map<string, number>, spine: FlowPolicy['spine'], edge
 const ungrouped: Grouping = { groups: [], boundaries: [], lanes: [], groupIds: new Map(), tiers: new Map() };
 
 /** Project only the visible scene. Stubs have no SceneNode; an unresolved endpoint must not lend even its name to another node's frame. */
-export function groupingOf(lens: FlowPolicy, nodes: readonly SceneNode[], edges: readonly SceneEdge[], kindName: (type: string) => string, hueOf: (key: string) => DataColor, hints?: ReadonlyMap<string, NodeHint>, drawing?: readonly CanvasEdge[]): Grouping {
+export function groupingOf(lens: FlowPolicy, nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], kindName: (type: string) => string, hueOf: (key: string) => DataColor, hints?: ReadonlyMap<string, NodeHint>, drawing?: readonly CanvasEdge[]): Grouping {
   if (!lens.groupBy?.length && !lens.boundaries?.length && !lens.lanes && hints === undefined) {
     return ungrouped;
   }
