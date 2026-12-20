@@ -9,7 +9,7 @@ import ts from 'typescript';
 import { contrastRatio, inspectContrastPair } from '../../kit/tokens/contrast.ts';
 import { contrastPairs } from '../../kit/tokens/contrastPairs.ts';
 import {
-  COLOR_ROLE_GROUPS, CONTROL_HEIGHT, DENSITIES, DENSITY_TOKENS, DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DURATIONS, EASINGS, FONT_SIZES, FONTS,
+  COLOR_ROLE_GROUPS, CONTROL_HEIGHT, DENSITIES, DENSITY_TOKENS, DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DURATIONS, EASINGS, FIELD_WIDTHS, FONT_SIZES, FONTS,
   LINE_HEIGHTS, RADII, SHADOWS, SPACING, SURFACE_FILLS, TEXT_SIZES, TOKEN_PREFIX,
 } from '../../kit/tokens/manifest.ts';
 import { THEME_DEFINITIONS } from '../../kit/tokens/themes.ts';
@@ -56,6 +56,7 @@ export const SCALE_GROUPS: readonly { id: string; label: string; pattern: RegExp
   { id: 'type-scale', label: 'Type scale', pattern: /^--ov-(?:fs|lh)-/, description: 'Font sizes and line heights of the closed type scale.' },
   { id: 'spacing', label: 'Spacing', pattern: /^--ov-spacing-/, description: 'The closed spacing scale: padding, margins and gaps.' },
   { id: 'radii', label: 'Radii', pattern: /^--ov-radius-/, description: 'Corner radii by owner: mark, control, tab, popup and island.' },
+  { id: 'field-widths', label: 'Field widths', pattern: /^--ov-field-width-/, description: 'The widths of a field of a settings row. A part declares one for its whole box, the buttons that belong to it inside, so two fields of one width are one width and a column lines up on both edges.' },
   { id: 'shadows', label: 'Shadows', pattern: /^--ov-shadow-/, description: 'Elevation shadows of tooltips and popups.' },
   { id: 'motion', label: 'Motion', pattern: /^--ov-(?:duration|easing)-/, description: 'How long a part takes to move and how it eases.' },
   { id: 'density', label: 'Density', pattern: /^--ov-(?:row|table|control)-/, description: 'Row, table and control heights, which the density setting changes.' },
@@ -111,6 +112,8 @@ function scaleValues(): Map<string, TokenValues> {
   for (const step of SPACING) constant(`spacing-${step}`, px(step));
   for (const [role, size] of Object.entries(RADII)) constant(`radius-${role}`, px(size));
   constant('control-height', px(CONTROL_HEIGHT));
+  // The width a field names is the width of its box, so the scale is what a column of fields is made of (docs/ui-next/status/field-column-align.md).
+  for (const [role, size] of Object.entries(FIELD_WIDTHS)) constant(`field-width-${role}`, px(size));
   for (const [role, ms] of Object.entries(DURATIONS)) constant(`duration-${role}`, `${ms}ms`);
   for (const [role, curve] of Object.entries(EASINGS)) constant(`easing-${role}`, curve);
   for (const [role, shadow] of Object.entries(SHADOWS)) constant(`shadow-${role}`, shadow);

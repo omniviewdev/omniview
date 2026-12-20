@@ -31,7 +31,10 @@ export default {
   rules: {
     'no-unknown-custom-properties': true,
     // A fallback would hide a misspelled token (the old library read 84 undefined names, most of them with a fallback).
-    'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/'] },
+    // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
+    // counting the buttons a field carries (docs/ui-next/status/field-column-align.md). A literal of the scale is how a part came to size its inner field
+    // instead of its box. `min-` and `max-` sizes and a size in a function are a place's own, not the scale's.
+    'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/'], width: ['/^(?:112|280|320)px$/'] },
     'declaration-no-important': true,
     'at-rule-disallowed-list': ['import'],
     // The kit and the host define no token of their own: a custom property declared here is private to its file and starts
@@ -63,6 +66,13 @@ export default {
       files: ['src/styles/base.css'],
       rules: { 'property-disallowed-list': refuse(refusals.filter(({ message }) => message !== SELECTION_MESSAGE)) },
     },
+
+    {
+      // An example stage is a box a part is shown in, not a field: it may be any width.
+      files: ['src/**/*.examples.module.css'],
+      rules: { 'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/'] } },
+    },
+
     {
       // The generated stylesheet is where tokens, hex and colour functions are defined.
       files: ['src/generated/**/*.css'],

@@ -10,8 +10,14 @@ import { useRefuseHistory } from '../FormControl/useRefuseHistory';
 import { Icon } from '../Icon';
 import styles from './SecretInput.module.css';
 
-/** The mock's three widths of a text field in a settings row (112, 280 and 320 px), or the width of its place. */
-export type SecretInputWidth = 'short' | 'normal' | 'wide' | 'fill';
+/**
+ * The mock's widths of a field in a settings row that a secret can be, or the width of its place: 280 px, 320 px, or the place.
+ *
+ * Not `short` (112 px): a secret always carries the Show button (28 px), and a saved one carries Replace beside it (at least 64 px), and a state
+ * never changes the box's size, so the room is counted in every state — 28 + 64 + two 4 px gaps is 100 of 112, leaving 12 px of field, which its own
+ * padding and border already exceed. A view that wants a secret that narrow has a field too narrow to type into whatever its presence.
+ */
+export type SecretInputWidth = 'normal' | 'wide' | 'fill';
 
 type SecretInputBase = {
   /** Whether the host holds a secret for this field: the model's `secret.presence`. It is all a view may know of one. */
