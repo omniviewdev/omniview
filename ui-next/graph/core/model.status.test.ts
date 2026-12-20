@@ -204,4 +204,15 @@ describe('live graph status', () => {
     ]);
     detach();
   });
+
+  it('asks the canvas to animate only while the setting is on and the page draws a flow of now', async () => {
+    const made = await opened();
+    expect(made.model.getSnapshot().animate, 'off by default').toBe(false);
+    made.model.setLiveStatus(true);
+    expect(made.model.getSnapshot().animate, 'rings draw no status and play no motion, whatever the setting says').toBe(false);
+    made.model.setProjection(undefined, false, 'flow');
+    expect(made.model.getSnapshot().animate).toBe(true);
+    made.model.setLiveStatus(false);
+    expect(made.model.getSnapshot().animate, 'the setting turned off').toBe(false);
+  });
 });

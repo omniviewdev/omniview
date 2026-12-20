@@ -10,10 +10,13 @@ import { GraphSlotShape } from './GraphSlotShape';
 import styles from './GraphSceneView.module.css';
 import { visibleScene, type GraphZoom } from './levels';
 import { progressLimit } from './scene';
+import { GraphMotionFrame, type GraphMotion } from './useGraphMotion';
 
 /** What the baseline draws from the frame an engine would be given, less what only an engine needs. */
 export type GraphSceneViewProps = {
   readonly scene: GraphScene;
+  /** Plays the change from the drawing before to this one. Only a live flow the canvas draws itself, asked to animate and under neither reduced-motion gate. */
+  readonly motion: GraphMotion | undefined;
   readonly decoration?: FrameDecoration | undefined;
   /** Flow only. Highlight is paint state, never part of a scene or a route. */
   readonly highlight: {
@@ -43,7 +46,7 @@ export type GraphSceneViewProps = {
   readonly onImageError: (src: string) => void;
 };
 
-type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'size'>;
+type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'size' | 'motion'>;
 
 type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeLabels' | 'detail' | 'zoom'> & { readonly edges: GraphScene['edges'] };
 
@@ -93,8 +96,8 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
 
   return (
     <>
-      <g>{lines}</g>
-      {words.length > 0 && <g>{words}</g>}
+      <g data-ov-layer="edge">{lines}</g>
+      {words.length > 0 && <g data-ov-layer="edge-label">{words}</g>}
     </>
   );
 });
@@ -120,7 +123,8 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
     return byPicture;
   }, [scene.nodes, base, glyphs]);
   const maskList = useMemo(() => [...masks], [masks]);
-  const limit = useMemo(() => progressLimit(scene.nodes, (node) => node), [scene.nodes]);
+  // Flow progress and change batches share one motion budget (see `useProgressMotion`). Rings keep the three arcs that turn by themselves.
+  const limit = useMemo(() => zoom === undefined ? progressLimit(scene.nodes, (node) => node) : 0, [scene.nodes, zoom]);
   const dots: ReactElement[] = [];
   const raised: ReactElement[] = [];
   const cards: ReactElement[] = [];
@@ -129,7 +133,7 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
     const focused = node.id === focusedId;
     const hovered = node.id === hoveredId;
     const muted = highlight !== undefined && !highlight.nodes.has(node.id) && !focused;
-    const motion = time === 'live' && !overview && (node.activity !== 'progress' || index <= limit) ? 'auto' : 'still';
+    const motion = zoom === undefined && time === 'live' && (node.activity !== 'progress' || index <= limit) ? 'auto' : 'still';
     if (zoom !== undefined && node.form !== 'dot') {
       cards.push(
         <FlowCard
@@ -141,7 +145,6 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
           hovered={hovered}
           muted={muted}
           inGap={time === 'gap'}
-          motion={motion}
           onImageError={onImageError}
         />,
       );
@@ -151,7 +154,9 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
     // Raise only the label: moving a body between SVG groups restarts its progress arc.
     const up = !overview && !muted && (node.centre || selected || focused || hovered || node.id === highlight?.ends?.from || node.id === highlight?.ends?.to);
     if (up) {
-      raised.push(<ForegroundLabel key={node.id} node={node} showSublabel={zoom !== 'compact'} />);
+      raised.push(zoom === undefined
+        ? <ForegroundLabel key={node.id} node={node} showSublabel />
+        : <g key={node.id} data-ov-label-for={node.id}><ForegroundLabel node={node} showSublabel={zoom !== 'compact'} /></g>);
     }
 
     dots.push(
@@ -189,8 +194,8 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
           <FrameLayer groups={decoration.groups} choices={decoration.choices} runs={decoration.runs} crossings={decoration.crossings} overview={overview} interactive={decoration.onCollapse !== undefined} />
         ) : null}
         {scene.slots.length > 0 && !overview && <g>{scene.slots.map((slot) => <GraphSlotShape key={slot.id} slot={slot} />)}</g>}
-        {dots.length > 0 && <g>{dots}</g>}
-        {raised.length > 0 && <g>{raised}</g>}
+        {dots.length > 0 && <g data-ov-layer="node">{dots}</g>}
+        {raised.length > 0 && <g data-ov-layer="node-label">{raised}</g>}
       </svg>
       {cards}
       {decoration?.onCollapse !== undefined && decoration.controls.size > 0 ? (
@@ -214,24 +219,26 @@ function View(props: GraphSceneViewProps) {
     return { ...full, crossings: full.crossings.filter(({ edgeId }) => mounted.has(edgeId)) };
   }, [full, visible.edges, scene.edges]);
   return (
-    <Content
-      scene={visible}
-      decoration={decoration}
-      zoom={zoom}
-      highlight={props.highlight}
-      selectedId={props.selectedId}
-      selectedEdgeId={props.selectedEdgeId}
-      focusedId={props.focusedId}
-      focusedEdgeId={props.focusedEdgeId}
-      hoveredId={props.hoveredId}
-      hoveredEdgeId={props.hoveredEdgeId}
-      labels={props.labels}
-      edgeLabels={props.edgeLabels}
-      sublabels={props.sublabels}
-      detail={props.detail}
-      time={props.time}
-      onImageError={props.onImageError}
-    />
+    <GraphMotionFrame motion={props.motion}>
+      <Content
+        scene={visible}
+        decoration={decoration}
+        zoom={zoom}
+        highlight={props.highlight}
+        selectedId={props.selectedId}
+        selectedEdgeId={props.selectedEdgeId}
+        focusedId={props.focusedId}
+        focusedEdgeId={props.focusedEdgeId}
+        hoveredId={props.hoveredId}
+        hoveredEdgeId={props.hoveredEdgeId}
+        labels={props.labels}
+        edgeLabels={props.edgeLabels}
+        sublabels={props.sublabels}
+        detail={props.detail}
+        time={props.time}
+        onImageError={props.onImageError}
+      />
+    </GraphMotionFrame>
   );
 }
 

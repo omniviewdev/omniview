@@ -3,6 +3,36 @@
 Each entry says what the seam does, why, and where it is tested. An entry marked **proposed** was chosen by the author of the change and waits for
 its owner to accept it.
 
+## GraphCanvas motion: decided (F10)
+
+**Open question 5: the suggested answer is taken.** Design 04, section 9.4 still forbids a geometry transition anywhere. `GraphCanvas` gets one written exception, limited to the motion table below: a live flow shows what changed between two of its drawings so that a person need not find the same card again. It reaches no other part, no ring, no past time and no host engine. Only `transform` and `opacity` animate, and a new line reveals itself with its dash offset; no layout property, no path geometry and no colour animates (the old and the new ink cross-fade instead). It ships off: `animate` defaults to false, and the Graph page passes it from `graph.liveStatus` (`GraphSnapshot.animate`: the setting is on and the page draws a flow of now), so the setting that turns live status on is the one that turns motion on.
+
+| Step | What moves | Time |
+| --- | --- | --- |
+| 1. Exit | a removed card or line fades and shrinks to 96% | 120 ms (`--ov-duration-exit`) |
+| 2. Move | the cards that stay, only on Tidy, Re-arrange and the closing or opening of a frame or a stack; never on a watch update. A card that moves between two placement frames leaves a travelling copy | 200 to 300 ms by distance (`--ov-duration-move` is the reference, 240 ms); the copy 300 ms |
+| 3. Enter | a new card fades in from 96% and its line draws in | 150 ms (`--ov-duration-short`) |
+| 4. Status | the old and the new ink and glyph cross-fade; a card that turns to `error` or `attention` pulses its border once | 150 ms; the pulse 600 ms (`--ov-duration-pulse`), overlapping the sequence and never after it |
+
+- **One sequence for a batch, at most 600 ms, at most 60 moving elements.** The plan is a pure function of the two scenes and the intent (`planMotion`, `motion.ts`). A batch that arrives while a sequence plays is merged into the next one and planned from what is on screen to its final scene, so a card that enters and leaves inside the batch is never drawn. The stages share their boundaries: when the four steps would take more than the time that is left, every boundary is compressed together. A batch of 61 to 150 changes cross-fades only; above 150 it is drawn at once.
+- **A placement ghost needs a known transfer.** The copy travels only for the same original id found in two different `placement` frames (`placementFrames`). A card with a new name on another host is an exit and an enter: identity is never read from a name or a label.
+- **The only animation that repeats is a progress glyph, and a flow's glyph no longer turns by itself.** It turns while its card is in view, for 30 seconds after the last change of what it says (hiding the card or the page and showing it again does not restart that clock), at most 60 at a time, and not during a sequence; then it rests as the still glyph. The compositor ends it by its finite iteration count even if the page is busy. At rest the page has no running animation (MNR-T14). A flow that is not asked to animate draws its progress glyphs still; rings keep the arcs they had.
+- **The two gates, with one truth table.** The window's setting (`data-ov-motion` on the root) stops motion when it says `reduced` and lets it play when it says `normal`; without either, the system's `prefers-reduced-motion` decides. This is what every part's own CSS already did, and what the canvas's camera glide read since #1310 (the plan's "the OS only" was already out of date); `motionGate.ts` holds it once for the glide, the sequence and the glyph, and the duration tokens follow it (they were zeroed by the system's preference alone). Under either gate every step is instant, one in flight is cancelled, and the glyph is still. A hidden page plays nothing and a page that goes away cancels what is queued.
+- **Constants.** `--ov-duration-exit`, `--ov-duration-move` and `--ov-duration-pulse` beside `--ov-duration-short` in `tokens/manifest.ts`; the scripted sequence reads the same numbers (`DURATIONS`), and `tokens/render.test.ts` holds the two to each other and to both gates. They are not theme roles.
+
+Tested by `motion.test.ts` (the plan, from two scenes), `GraphCanvas.motion.test.tsx` (the sequence in the canvas, each gate from the start and during playback, coalescing, the limits, the ghost, Tidy, Re-arrange, closing and opening a frame, dots, and the Live changes example playing each event of the table), `progressMotion.test.tsx` (the glyph) and `tokens/render.test.ts`.
+
+**Dropped frames, 20 changes at 250 nodes (2026-12-20).** The rollout of `bench/render/graph-canvas.bench.tsx` (ten of the 250 cards leave and ten arrive with their links and a status in progress; whether the plan played it as a full sequence or, above 60 changes, as cross-fades was not recorded) was applied to a canvas that is asked to animate, with the frame intervals of `requestAnimationFrame` read for 1.5 s from the update. The page was the docs dev server with the development build of React, 1280 by 800, on a shared arm64 Mac (the one-minute load average was 2.5 to 18.5 while it ran). Dropped frames are the sum of `round(interval / idle median) - 1`.
+
+| Engine | Motion | Frames | p95 | Longest | Dropped, two runs | Animations after 1.5 s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Playwright Chromium | on | 91 | 16.7 ms | 16.8 ms | 0 and 0 | 0 |
+| Playwright Chromium | off | 91 | 16.7 ms | 16.8 ms | 0 and 0 | 0 |
+| Playwright WebKit | on | 82 to 86 | 24 and 31 ms | 46 and 84 ms | 5 and 10 | 0 |
+| Playwright WebKit | off | 86 to 88 | 23 and 18 ms | 65 and 90 ms | 3 and 4 | 0 |
+
+No long task was reported in either engine, and a Chromium trace of the motion-on run is in the artifacts of this phase. The one long frame in WebKit is the update itself (the commit and layout of the changed cards), which is as long with motion off; the sequence adds at most a few late frames on a loaded machine (10 against 4 in the worst pair), and none in Chromium. A `wkperf` trace in the native WKWebView on the reference desktop was **not** run (it needs the profiling build of the app, and the machine was busy), so the budget row "One batch of motion" stays open as the plan states it: the unit tests hold 600 ms, 60 elements and zero animations at rest, and the number of dropped frames in the native webview is unmeasured. **Decision taken:** motion stays off by default behind `graph.liveStatus`, and a trace on the reference desktop is the gate before that setting is turned on by default.
+
 ## Graph camera during input
 
 An uncontrolled canvas moves one HTML wrapper during a drag or a same-detail zoom. The viewport clips it. SVG draws at the final resolution on settlement. A detail change goes through React, as do frames owned by a controlled viewport or a host engine.

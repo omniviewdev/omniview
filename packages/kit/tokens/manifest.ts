@@ -292,11 +292,16 @@ export const LAYOUT_TOKENS = {
 } as const;
 
 /**
- * Motion: how long a part takes to move (`--ov-duration-<role>`, milliseconds) and how it eases (`--ov-easing-<role>`). `short` is a
- * part following the pointer inside itself (a tab strip's thumb). Under `prefers-reduced-motion: reduce` every duration is 0 ms, so a
- * transition written with these tokens does not run at all: no part needs a reduced-motion rule of its own.
+ * Motion: how long a part takes to move (`--ov-duration-<role>`, milliseconds) and how it eases (`--ov-easing-<role>`). These are kit
+ * constants, never theme roles: a theme cannot set motion. `short` is a part following the pointer inside itself (a tab strip's thumb)
+ * and, in `GraphCanvas`, the entry of a card or line and the cross-fade of a status. `exit`, `move` (the reference time of a move, before
+ * its distance is taken into account) and `pulse` are used only by `GraphCanvas`.
+ *
+ * Either reduced-motion gate makes every duration 0 ms, so a transition written with these tokens does not run at all: no part needs a
+ * reduced-motion rule of its own. The gates are the app's motion setting (`data-ov-motion` on the root: `reduced` stops, `normal`
+ * overrides the system) and the system's `prefers-reduced-motion`. A script that plays a sequence with these numbers reads the same two gates.
  */
-export const DURATIONS = { short: 150 } as const;
+export const DURATIONS = { short: 150, exit: 120, move: 240, pulse: 600 } as const;
 export const EASINGS = { standard: 'cubic-bezier(0.2, 0, 0, 1)' } as const;
 
 /** Shadows keep the kit's geometry and original opacity multipliers. Only their ink is a theme role. */

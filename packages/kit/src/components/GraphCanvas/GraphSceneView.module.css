@@ -11,6 +11,68 @@
     pointer-events: none;
   }
 
+  /* The graph canvas's one scoped exception to "no geometry transition" (design 04, section 9.4): a sequence of its own changes, played by `graphAnimations.ts`
+     with `transform` and `opacity` only, and the reveal of a new line by its dash offset. World-space motion turns each frame or route about its own centre.
+     A dot keeps a local origin, which its own translate puts at its centre. */
+  .scene [data-ov-layer='edge'] > g,
+  .scene > [data-ov-group-id],
+  .outgoing[data-ov-art='edge'],
+  .outgoing[data-ov-art='group'] {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  /* Give the path a normalised dash only during its reveal. A weak or marked line resumes its own dash pattern without measuring the rendered path. */
+  .scene [data-ov-layer='edge'] [data-ov-part='line'][pathLength='1'] {
+    stroke-dasharray: 1 1;
+  }
+
+  /* An entrance waits, unseen, while the sequence before it plays. The live tree stays current throughout. */
+  .scene [data-ov-pending],
+  .scene ~ [data-ov-pending] {
+    visibility: hidden;
+  }
+
+  .outgoing[data-ov-outgoing],
+  .outgoing[data-ov-outgoing] *,
+  .pulse {
+    pointer-events: none;
+  }
+
+  /* An old card's ink sits behind the current words. The old art has no text. */
+  .wash {
+    isolation: isolate;
+  }
+
+  .wash > .outgoing {
+    top: -1px;
+    left: -1px;
+    z-index: -1;
+  }
+
+  .pulse {
+    --_pulse: var(--ov-status-error);
+
+    opacity: 0;
+  }
+
+  [data-ov-status='attention'] > .pulse {
+    --_pulse: var(--ov-status-attention);
+  }
+
+  span.pulse {
+    position: absolute;
+    inset: calc(-1 * var(--ov-spacing-2));
+    border: var(--ov-spacing-2) solid var(--_pulse);
+    border-radius: var(--ov-radius-popup);
+  }
+
+  circle.pulse {
+    fill: none;
+    stroke: var(--_pulse);
+    stroke-width: 3;
+  }
+
   /* Keep the status glyph when the line's own state takes precedence over its ink. */
   .statusEdge {
     --_ground: var(--_graph-ground, var(--ov-graph-canvas));
