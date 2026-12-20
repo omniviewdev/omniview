@@ -21,6 +21,7 @@ import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import { STRUCTURE_ROOM } from './useStructure';
 import type * as Api from '@omniviewdev/runtime/api';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
@@ -238,6 +239,27 @@ describe('the Graph page', () => {
     await ready(mount());
     expect(screen.getByRole('radio', { name: 'Rings' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Graph' })).toBeChecked();
+  });
+
+  it('draws the views and the structure choices as glyphs with the same names where the toolbar has little room, and with words where it has room', async () => {
+    const room = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(STRUCTURE_ROOM - 1);
+    await ready(mount());
+    const toolbar = () => within(screen.getByRole('group', { name: 'Graph view' }));
+    for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
+      expect(toolbar().getByRole('radio', { name })).toHaveTextContent('');
+    }
+
+    // The lens and the grouping keep their words, and the room the glyphs left.
+    fireEvent.click(toolbar().getByRole('radio', { name: 'Structure' }));
+    expect(toolbar().getByRole('combobox', { name: 'Lens' })).toBeInTheDocument();
+    expect(toolbar().getByRole('combobox', { name: 'Group by' })).toBeInTheDocument();
+    cleanup();
+
+    room.mockReturnValue(STRUCTURE_ROOM);
+    await ready(mount());
+    for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
+      expect(toolbar().getByRole('radio', { name })).toHaveTextContent(name);
+    }
   });
 
   it('uses the centre’s pack without forcing a preset, keeps focus while its facts arrive and lets the person turn frames off', async () => {

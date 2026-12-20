@@ -326,14 +326,21 @@ describe('the one-step relationship graph', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     }
 
-    act(() => {
-      binding.say(answer(), stateOf({ freshness: 'paused' })); 
-    });
-    expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
-    act(() => {
-      binding.say(answer()); 
-    });
-    expect(graph()).toBeInTheDocument();
+    // The graph is withheld, never the relationships: while the answer is paused or being read again the list stands in, and the switch stays, still on the choice the person made.
+    for (const withheld of [stateOf({ freshness: 'paused' }), stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' })]) {
+      act(() => {
+        binding.say(answer(), withheld); 
+      });
+      expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
+      expect(rowsOf('Owns')).toHaveLength(1);
+      expect(showGraph()).toBeChecked();
+      act(() => {
+        binding.say(answer()); 
+      });
+      expect(graph()).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
+    }
+
     act(() => {
       binding.say(answer(), stateOf({ phase: 'denied', error: { code: 'FORBIDDEN', message: 'Access refused.' } })); 
     });

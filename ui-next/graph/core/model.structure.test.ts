@@ -13,6 +13,33 @@ const path = neighbourhood([centre, before, after], [edge(1, 0, 'exposes'), edge
 
 const { traffic, dependencies, placement } = graphLenses;
 
+/** A model whose visual packs are a map the test fills and changes: `changed(key)` is the store telling the model that the pack of a type did. */
+function packed(projection?: unknown) {
+  const host = createGraphDouble();
+  const styles = new Map<string, VisualStyle>();
+  const listeners = new Map<string, () => void>();
+  const model = createGraphModel({
+    history: host.reads, kinds: fakeKinds().port, connections: fakeConnections().source, recorded: fakeRecorded().source,
+    graphVisuals: {
+      get: (id) => styles.get(id),
+      subscribe: (id, listener) => {
+        listeners.set(id, listener);
+        return () => {
+          listeners.delete(id);
+        };
+      },
+    },
+    writeRoute: vi.fn(), memory: fakeMemory(projection === undefined ? undefined : { projection }), window: createWindowMemory(),
+    clock: { now: () => 1_700_000_000_000, tick: () => 0 }, timers: fakeTimers().timers,
+  }, paramsOf(REQUEST));
+  return {
+    host, model, styles,
+    changed: (key: string) => {
+      listeners.get(key)?.();
+    },
+  };
+}
+
 describe('the structure of a Graph tab', () => {
   it('offers lenses for the centre, not distant relations or a relationship the person hid', async () => {
     const { model, host } = await drawn(neighbourhood([centre, before, after], [edge(0, 1, 'uses'), edge(1, 2, 'exposes')]));
@@ -93,29 +120,14 @@ describe('the structure of a Graph tab', () => {
   });
 
   it('resolves a saved centre preset against the current pack, including its relation roles and type defaults', async () => {
-    const host = createGraphDouble();
     const key = typeVisualKey(PLUGIN, 'widgets');
     const preset: GraphLens = { ...dependencies, id: 'acme.team', label: 'Team', groupBy: [{ by: 'fact', name: 'team' }] };
-    const styles = new Map<string, VisualStyle>([[key, { id: 1, graph: {
+    const { host, model, styles, changed } = packed({ layout: 'flow', lens: preset.id });
+    styles.set(key, { id: 1, graph: {
       lenses: [preset],
       relations: [{ type: 'passes_to', first: 'source', role: 'flow' }],
       types: [{ target: { provider: PLUGIN, type: 'widgets' }, groupBy: { fact: 'team' } }],
-    } }]]);
-    const listeners = new Map<string, () => void>();
-    const model = createGraphModel({
-      history: host.reads, kinds: fakeKinds().port, connections: fakeConnections().source, recorded: fakeRecorded().source,
-      graphVisuals: {
-        get: (id) => styles.get(id),
-        subscribe: (id, listener) => {
-          listeners.set(id, listener);
-          return () => {
-            listeners.delete(id);
-          };
-        },
-      },
-      writeRoute: vi.fn(), memory: fakeMemory({ projection: { layout: 'flow', lens: preset.id } }), window: createWindowMemory(),
-      clock: { now: () => 1_700_000_000_000, tick: () => 0 }, timers: fakeTimers().timers,
-    }, paramsOf(REQUEST));
+    } });
     const stop = model.attach();
     host.calls.info[0]?.resolve(info());
     await settle();
@@ -130,19 +142,72 @@ describe('the structure of a Graph tab', () => {
     expect(model.getSnapshot().projection.lens).toBe(preset);
     expect(model.getSnapshot().graphLensChoices).toContain(traffic);
     expect(model.getSnapshot().scene?.groups).toMatchObject([{ label: 'gold' }]);
+    // The person's choice of no frames replaces the type's grouping, so its fact is no longer asked for: the read that held it is replaced by one that does not, and the answer that has it is drawn meanwhile.
     model.setProjection(undefined, false, 'flow', []);
     expect(model.getSnapshot().scene?.groups).toEqual([]);
+    expect(calls[2]?.request).not.toHaveProperty('attributes');
     model.setProjection(undefined, false, 'flow');
+    expect(calls[2]?.cancelled()).toBe(true);
+    expect(calls[3]?.request.attributes).toEqual(['team']);
     expect(model.getSnapshot().scene?.groups).toMatchObject([{ label: 'gold' }]);
+    // The preset asks for the same fact, so choosing it again asks for nothing.
     model.setProjection(preset, false);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
 
     styles.clear();
-    listeners.get(key)?.();
+    changed(key);
     expect(model.getSnapshot().projection.lens).toBeUndefined();
     expect(model.getSnapshot().graphLensChoices).not.toContain(traffic);
     expect(model.getSnapshot().graphLensChoices).toContain(dependencies);
+    expect(calls[4]?.request).not.toHaveProperty('attributes');
+    stop();
+  });
+
+  it('reads the fact a type groups by only while nothing else decides the frames', async () => {
+    const key = typeVisualKey(PLUGIN, 'widgets');
+    const { host, model, styles } = packed({ layout: 'flow' });
+    styles.set(key, { id: 1, graph: { types: [{ target: { provider: PLUGIN, type: 'widgets' }, groupBy: { fact: 'owner' } }] } });
+    const stop = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
+    const calls = host.calls.neighbourhood;
+    calls[0]?.resolve(neighbourhood([centre, before], [edge(1, 0, 'uses')]));
+    await settle();
+    expect(calls[1]?.request.attributes).toEqual(['owner']);
+
+    // The person's frames, even none, and a lens's own are the frames drawn: the fact of the type would be read for nothing.
+    model.setProjection(undefined, false, 'flow', [{ by: 'kind' }]);
+    expect(calls[1]?.cancelled()).toBe(true);
     expect(calls[2]?.request).not.toHaveProperty('attributes');
+    model.setProjection(undefined, false, 'flow');
+    expect(calls[3]?.request.attributes).toEqual(['owner']);
+    model.setProjection(dependencies, false);
+    expect(calls[3]?.cancelled()).toBe(true);
+    expect(calls[4]?.request).not.toHaveProperty('attributes');
+    expect(calls).toHaveLength(5);
+    stop();
+  });
+
+  it('keeps a saved preset that waits for its centre through a change of layout, and takes it when a read offers it', async () => {
+    const key = typeVisualKey(PLUGIN, 'widgets');
+    const preset: GraphLens = { ...dependencies, id: 'acme.team', label: 'Team', groupBy: [{ by: 'fact', name: 'team' }] };
+    const { host, model, styles, changed } = packed({ layout: 'rings', lens: preset.id });
+    const stop = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
+    host.calls.neighbourhood[0]?.resolve(neighbourhood([centre, before], [edge(1, 0, 'uses')]));
+    await settle();
+    expect(model.getSnapshot().projection.lens).toBeUndefined();
+
+    // The page says the lens it draws with, which is none while the preset waits. Turning to a flow and back is no choice of another lens.
+    model.setProjection(undefined, false, 'flow');
+    model.setProjection(undefined, false, 'rings');
+    model.setProjection(undefined, false, 'flow');
+    expect(model.getSnapshot().projection.lens).toBeUndefined();
+
+    styles.set(key, { id: 1, graph: { lenses: [preset] } });
+    changed(key);
+    expect(model.getSnapshot().projection.lens).toBe(preset);
     stop();
   });
 

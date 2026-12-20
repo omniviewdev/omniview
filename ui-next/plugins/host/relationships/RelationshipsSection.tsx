@@ -89,16 +89,17 @@ function Said({ relationships, live, graph, openInGraph }: SaidProps) {
   const controls = (
     <div className={styles.actions} ref={actions}>
       <Marks relationships={relationships} live={live} />
-      {graph === undefined ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
+      {graph === undefined && view === 'list' ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );
   return (
     <SectionCard title={TITLE} count={exact ? count : undefined} actions={controls} data-detail-section={SECTION_ID}>
       {groups.length === 0 && notRead.length === 0 ? null : (
         <div className={styles.body}>
-          {view !== 'graph' ? groups.map((group) => (
+          {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
+          {view !== 'graph' || graph === undefined ? groups.map((group) => (
             <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} />
-          )) : graph === undefined ? null : (
+          )) : (
             <RelationshipGraph
               data={graph}
               direction={direction}

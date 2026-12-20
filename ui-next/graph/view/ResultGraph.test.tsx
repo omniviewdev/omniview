@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
+import { typeVisualKey, type VisualReader, type VisualStyle } from '@omniviewdev/runtime/ui/v2';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGraphDouble } from '../../testing/graphDouble';
 import type { ResultGraph } from '../core/resultGraph';
 import { targetOf } from '../core/resultSelection';
 import type { HistoryPort, Selection } from '../core/types';
-import { answerRows, edge, neighbourhood, settle, wireEdge, wireNode, WIRE_INSTANT } from '../testing';
+import { answerRows, edge, neighbourhood, PLUGIN, settle, wireEdge, wireNode, WIRE_INSTANT } from '../testing';
 import { pictureOf, ringNodeAt } from '../testing/camera';
 import GraphResult from './ResultGraph';
 
@@ -19,12 +20,12 @@ const leafGrowth = growthFrom(leaf);
 const answer = (live: boolean) => readEnvelope(answerRows([['thing', 'node']], [[{ node: 0 }]], { graph: { nodes: [hub, leaf], edges: [wireEdge(0, 1)] }, meta: { live } }).envelope)!;
 const name = (kind: string) => kind;
 
-function Drawing({ envelope, read }: { readonly envelope: Envelope; readonly read: HistoryPort['neighbourhood'] }) {
+function Drawing({ envelope, read, visuals }: { readonly envelope: Envelope; readonly read: HistoryPort['neighbourhood']; readonly visuals?: VisualReader }) {
   const [expanded, setExpanded] = useState<ResultGraph>();
   const [selection, setSelection] = useState<Selection>();
   return <GraphResult envelope={envelope} at="" read={read} kindName={name} selection={selection} onSelect={(kind, id) => {
     setSelection(id === undefined ? undefined : { kind, id });
-  }} expanded={expanded} onExpand={setExpanded} />;
+  }} expanded={expanded} onExpand={setExpanded} visuals={visuals} />;
 }
 
 function activate(canvas: HTMLElement, id = hub.resource.addressKey) {
@@ -200,6 +201,44 @@ describe('the result in the kit canvas', () => {
       await settle();
     });
     expect(pictureOf(canvas).places.size).toBe(22);
+  });
+
+  it('draws a flow again from the hints of a pack that arrives after the answer or changes, as the explorer does', () => {
+    const host = createGraphDouble();
+    const styles = new Map<string, VisualStyle>();
+    const listeners = new Map<string, () => void>();
+    const visuals: VisualReader = {
+      get: (key) => styles.get(key),
+      subscribe: (key, listener) => {
+        listeners.set(key, listener);
+        return () => {
+          listeners.delete(key);
+        };
+      },
+    };
+    const key = typeVisualKey(PLUGIN, 'widgets');
+    const pack = (id: number, form: 'card' | 'dot'): VisualStyle => ({ id, graph: { types: [{ target: { provider: PLUGIN, type: 'widgets' }, form }] } });
+    const said = () => {
+      act(() => {
+        listeners.get(key)?.();
+      });
+    };
+
+    const envelope = readEnvelope(answerRows([], [], { graph: { nodes: [hub, wireNode('widgets', 'spoke')], edges: [wireEdge(0, 1)] } }).envelope)!;
+    const { container } = render(<Drawing envelope={envelope} read={host.reads.neighbourhood} visuals={visuals} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Structure' }));
+    const formOf = () => [...container.querySelectorAll('[data-ov-form]')].find((part) => part.getAttribute('data-ov-id') === hub.resource.addressKey)?.getAttribute('data-ov-form');
+    expect(formOf()).toBe('card');
+
+    // The pack comes after the answer: the form its type asks for is drawn.
+    styles.set(key, pack(1, 'dot'));
+    said();
+    expect(formOf()).toBe('dot');
+    // Another pack for the same type asks for another.
+    styles.set(key, pack(2, 'card'));
+    said();
+    expect(formOf()).toBe('card');
+    expect(host.calls.neighbourhood).toHaveLength(0);
   });
 
   it('reports the resource and edge bounds separately and draws a single group', () => {

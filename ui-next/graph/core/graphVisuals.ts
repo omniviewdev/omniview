@@ -252,8 +252,8 @@ export function createGraphVisuals(source: VisualReader | undefined, initial: Sa
         return;
       }
 
-      // Another lens or layout is a choice again; showing the status keeps the preset that waits for its centre.
-      if (switched || next !== lens) {
+      // Another lens is a choice again. Turning to rings or a flow, or showing the status, keeps the preset that waits for its centre: the page says the lens it draws with, which is none while the preset waits.
+      if (next !== lens) {
         chosen = next !== undefined && choices.includes(next) ? next.id : undefined;
       }
 

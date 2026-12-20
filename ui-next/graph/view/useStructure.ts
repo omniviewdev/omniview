@@ -21,11 +21,20 @@ export type StructureBinding = {
   readonly projection: Pick<Projection, 'layout' | 'lens' | 'groupBy'>;
   readonly view: GraphView;
   readonly onViewChange: (view: GraphView) => void;
-  /** What the canvas is given for a drawing that has structure: spread it first, then the nodes and lines. Rings get the layout alone. */
-  readonly canvas: (drawing: Drawing | undefined) => CanvasStructure;
   /** The canvas's `fit` key: another lens, grouping, centre or answer is a new drawing. Absent in rings. */
   readonly fit: string | undefined;
+  /** What `useStructureCanvas` draws with. The frames the person closed are kept here, with the choices, so they outlive the canvas that shows them. */
+  readonly canvasChoices: {
+    readonly layout: Projection['layout'];
+    readonly direction: Projection['direction'];
+    readonly closed: Closed | undefined;
+    readonly onClosedChange: (closed: Closed | undefined) => void;
+    readonly onDirectionChange: (direction: GraphFlowDirection) => void;
+  };
 };
+
+/** The room, in pixels, that the views and the structure choices need to stand on one line with their words. Below it a toolbar draws them as glyphs with the same names as tips, which leaves the lens and the grouping the room to sit beside them. */
+export const STRUCTURE_ROOM = 700;
 
 /** The two pages of a tab have separate choices. A result drawn outside a tab keeps its own. */
 export const StructureContext = createContext<{ readonly model: GraphModel; readonly state: GraphSnapshot } | undefined>(undefined);
@@ -98,36 +107,14 @@ export function useStructure(surface: 'explore' | 'query'): StructureBinding {
   // Live batches, list selections and opening a frame do not start a new drawing. A new answer does.
   const origin = explore ? explore.state.scene?.centreId : tab?.state.query.resultId;
   const fit = layout === 'flow' ? JSON.stringify([origin, explore?.state.depth, lens?.id, group]) : undefined;
-  const canvas = (drawing: Drawing | undefined): CanvasStructure => {
-    const base = { layout, viewToggle: 'external' } as const;
-    if (fit === undefined || drawing === undefined) {
-      return base;
-    }
-
-    const ids = closed?.drawing === fit ? closed.ids : undefined;
-    const groups = ids === undefined ? drawing.groups : drawing.groups.map((frame) => (ids.has(frame.id) ? { ...frame, collapsed: true } : frame));
-    return {
-      ...base,
-      groups,
-      lanes: drawing.lanes,
-      boundaries: drawing.boundaries,
-      spine: drawing.spine,
-      direction: direction ?? drawing.direction,
-      onDirectionChange: (next) => {
-        project({ ...chosen, direction: next });
-      },
-      onCollapse: (id, collapse) => {
-        // Remember original frame ids only. A frame that has left the drawing shouldn't grow the set forever.
-        const next = new Set<string>();
-        for (const frame of drawing.groups) {
-          if (frame.id === id ? collapse : ids?.has(frame.id)) {
-            next.add(frame.id);
-          }
-        }
-
-        setClosed(next.size === 0 ? undefined : { drawing: fit, ids: next });
-      },
-    };
+  const canvasChoices: StructureBinding['canvasChoices'] = {
+    layout,
+    direction,
+    closed,
+    onClosedChange: setClosed,
+    onDirectionChange: (next) => {
+      project({ ...chosen, direction: next });
+    },
   };
 
   const projection = useMemo(() => ({ layout, lens, groupBy }), [layout, lens, groupBy]);
@@ -135,5 +122,41 @@ export function useStructure(surface: 'explore' | 'query'): StructureBinding {
   const onViewChange = explore?.model.setDisplay ?? ((display: GraphView) => {
     project({ ...query, display });
   });
-  return { structure, projection, view, onViewChange, canvas, fit };
+  return { structure, projection, view, onViewChange, fit, canvasChoices };
+}
+
+/**
+ * What the canvas is given for a drawing that has structure: spread it first, then the nodes and lines. Rings get the layout alone. It is a hook, called on every render of the canvas whatever its state, with the drawing the projection made: that drawing cannot be an
+ * argument of `useStructure`, which makes the projection. The frames closed by the person are one list for as long as the drawing and the closed frames stay the same, so that the canvas has no reason to derive its frames, rows and layout again.
+ */
+export function useStructureCanvas({ fit, canvasChoices }: StructureBinding, drawing: Drawing | undefined): CanvasStructure {
+  const { layout, direction, closed, onClosedChange, onDirectionChange } = canvasChoices;
+  const ids = fit !== undefined && closed?.drawing === fit ? closed.ids : undefined;
+  const source = drawing?.groups;
+  const groups = useMemo(() => (ids === undefined || source === undefined ? source : source.map((frame) => (ids.has(frame.id) ? { ...frame, collapsed: true } : frame))), [source, ids]);
+  const base = { layout, viewToggle: 'external' } as const;
+  if (fit === undefined || drawing === undefined) {
+    return base;
+  }
+
+  return {
+    ...base,
+    groups,
+    lanes: drawing.lanes,
+    boundaries: drawing.boundaries,
+    spine: drawing.spine,
+    direction: direction ?? drawing.direction,
+    onDirectionChange,
+    onCollapse: (id, collapse) => {
+      // Remember original frame ids only. A frame that has left the drawing shouldn't grow the set forever.
+      const next = new Set<string>();
+      for (const frame of drawing.groups) {
+        if (frame.id === id ? collapse : ids?.has(frame.id)) {
+          next.add(frame.id);
+        }
+      }
+
+      onClosedChange(next.size === 0 ? undefined : { drawing: fit, ids: next });
+    },
+  };
 }

@@ -2,14 +2,27 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FLOW_KINDS, SAMPLE_NOUNS, graphScenarios } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
+import type { CanvasNode } from './types';
 
 // A host's toolbar can wrap as the choice that draws a flow appears, so the box is smaller by the time the observer says so than when the drawing was first fitted.
+// The viewport is the middle row of the canvas: what its own footer takes (a chip that offers to collapse the frame of the focused node), it loses.
 let height = 500;
+const FOOTER = 60;
 const observers = new Set<() => void>();
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => height });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.getAttribute('aria-roledescription') !== 'graph') {
+        return height;
+      }
+
+      const footer = this.closest('[data-ov-part="graph-canvas"]')?.querySelector('[data-ov-part="reductions"]');
+      return height - (footer?.textContent?.includes('Collapse') === true ? FOOTER : 0);
+    },
+  });
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: () => void) {
       observers.add(callback);
@@ -37,9 +50,10 @@ afterEach(() => {
 });
 
 const poseOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-ov-camera]')?.style.transform;
+const scaleOf = (pose: string | undefined) => Number(/matrix\(([^,]+),/u.exec(pose ?? '')?.[1]);
 
-function resize(next: number): void {
-  height = next;
+/** What the browser does after a layout: the observer of each canvas reports the sizes it now has. */
+function observe(): void {
   act(() => {
     for (const notify of observers) {
       notify();
@@ -47,9 +61,14 @@ function resize(next: number): void {
   });
 }
 
-function canvas() {
-  const { nodes, edges, groups } = graphScenarios.release();
-  return <GraphCanvas state="ready" label="Release" nodes={nodes} edges={edges} groups={groups} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" onSelect={() => undefined} />;
+const loose: CanvasNode = { id: 'loose', kind: 'application', label: 'loose', step: 1, state: 'present' };
+
+// A fit of this many resources is below full zoom in the box, where a frame's own button is too small to press and the footer offers the command instead.
+const release = graphScenarios.cluster250();
+const framed = release.nodes.find((node) => node.groupId !== undefined)!.id;
+
+function canvas(selectedId?: string) {
+  return <GraphCanvas state="ready" label="Release" nodes={[...release.nodes, loose]} edges={release.edges} groups={release.groups} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" selectedId={selectedId} onSelect={() => undefined} onCollapse={() => undefined} />;
 }
 
 describe('the view of a flow when its box changes size', () => {
@@ -59,11 +78,12 @@ describe('the view of a flow when its box changes size', () => {
     const fitted = poseOf(container);
     expect(fitted).toMatch(/^matrix\(/u);
 
-    resize(250);
+    height = 250;
+    observe();
     const smaller = poseOf(container);
     expect(smaller).not.toBe(fitted);
     // The drawing fills the new box: at most the scale that fits the old one.
-    expect(Number(/matrix\(([^,]+),/u.exec(smaller ?? '')?.[1])).toBeLessThan(Number(/matrix\(([^,]+),/u.exec(fitted ?? '')?.[1]));
+    expect(scaleOf(smaller)).toBeLessThan(scaleOf(fitted));
 
     const group = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
     fireEvent.wheel(group, { deltaY: -100, clientX: 300, clientY: 120 });
@@ -72,7 +92,33 @@ describe('the view of a flow when its box changes size', () => {
     });
     const moved = poseOf(container);
     expect(moved).not.toBe(smaller);
-    resize(400);
+    height = 400;
+    observe();
     expect(poseOf(container)).toBe(moved);
+  });
+
+  it('keeps the view when only the canvas’s own footer changes, as a chip to collapse a frame comes and goes with the focus', () => {
+    const { container, rerender } = render(canvas());
+    const fitted = poseOf(container);
+    expect(fitted).toMatch(/^matrix\(/u);
+    const collapse = () => container.querySelector('[data-ov-part="reductions"]')?.textContent?.includes('Collapse') === true;
+    expect(collapse()).toBe(false);
+
+    // A node in a frame: the footer offers to collapse the frame, and the viewport row has that much less.
+    rerender(canvas(framed));
+    expect(collapse()).toBe(true);
+    observe();
+    expect(poseOf(container)).toBe(fitted);
+
+    // A node in none: the chip goes, and the row has its height back.
+    rerender(canvas('loose'));
+    expect(collapse()).toBe(false);
+    observe();
+    expect(poseOf(container)).toBe(fitted);
+
+    // The box the host gave the canvas is still what a new fit is for.
+    height = 300;
+    observe();
+    expect(poseOf(container)).not.toBe(fitted);
   });
 });

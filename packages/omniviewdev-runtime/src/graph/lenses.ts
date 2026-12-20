@@ -121,17 +121,17 @@ export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' 
 /**
  * The presets a centre offers, from the roles of the lines that reach it (`Scene.centreRoles`, which the lens in use does not hide). Traffic needs a `flow` line and Dependencies a `flow` or `reference` line: offered to a centre with none, either draws nothing.
  * Ownership, Placement and a pack's own presets are always offered, and so is the preset in use, so that a filter that hides its last line cannot take the person's choice away.
- * With no roles (nothing is read yet) neither is offered. The list is `choices` itself when nothing is left out.
+ * With no roles (nothing is read yet) neither is offered. The list is `choices` itself when nothing is left out. A preset is known by its id, not its object: a copy of one, derived or sent across a boundary, is the same preset.
  */
 export function offeredGraphLenses(choices: readonly GraphLens[], roles: readonly GraphEdgeRole[] | undefined, active?: GraphLens): readonly GraphLens[] {
   const flow = roles?.includes('flow') === true;
-  const traffic = flow || active === graphLenses.traffic;
-  const dependencies = flow || roles?.includes('reference') === true || active === graphLenses.dependencies;
+  const traffic = flow || active?.id === graphLenses.traffic.id;
+  const dependencies = flow || roles?.includes('reference') === true || active?.id === graphLenses.dependencies.id;
   if (traffic && dependencies) {
     return choices;
   }
 
-  return choices.filter((choice) => (traffic || choice !== graphLenses.traffic) && (dependencies || choice !== graphLenses.dependencies));
+  return choices.filter(({ id }) => (traffic || id !== graphLenses.traffic.id) && (dependencies || id !== graphLenses.dependencies.id));
 }
 
 export const ATTRIBUTE_LIMIT = 16;

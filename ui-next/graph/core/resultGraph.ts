@@ -1,6 +1,7 @@
 import type { CanvasEdge, CanvasNode, GraphKind } from '@omniviewdev/kit';
 import { hueOf, projectGraph, visualOf, type Envelope, type EnvelopeNode, type GraphProjection, type GraphProjectionEdge, type GraphProjectionOptions, type SceneNode } from '@omniviewdev/runtime/api';
 import type { GraphEdge, GraphNeighbourhood, GraphNode, GraphResource } from '@omniviewdev/runtime/models';
+import { typeVisualKey, type VisualKey } from '@omniviewdev/runtime/ui/v2';
 import { CANVAS, relationshipWord, RESULT_GRAPH, SCENE_WORDS, SCHEMA, stateWords } from '../words';
 import { createLane } from './lane';
 import { MAX_NODES } from './model';
@@ -215,7 +216,9 @@ export function projectResult(graph: ResultGraph, options: Omit<GraphProjectionO
     id, resource, unresolved, depth: 0, state: 'live', unobserved: false,
     ...(unresolved || attributes === undefined ? {} : { attributes }),
   }));
-  const flow = projectGraph(nodes, graph.connections, { ...options, layout: 'flow', words: SCENE_WORDS });
+  // Every resource is at depth 0, so lanes by depth would be one lane that says nothing: the lens draws its lines, frames and boundaries, but no lanes.
+  const lens = options.lens?.lanes === true ? { ...options.lens, lanes: false } : options.lens;
+  const flow = projectGraph(nodes, graph.connections, { ...options, ...(lens === undefined ? {} : { lens }), layout: 'flow', words: SCENE_WORDS });
   const more = graph.nodes.at(-1);
   if (more?.state !== 'group') {
     return flow;
@@ -223,6 +226,19 @@ export function projectResult(graph: ResultGraph, options: Omit<GraphProjectionO
 
   // The limit marker is not a resource and must not join any frame, lane or stack.
   return { ...flow, nodes: [...flow.nodes, { ...more, step: 0 }], kinds: { ...flow.kinds, [MORE]: groupKind(more) } };
+}
+
+/** The types whose packs a drawing of the answer reads: those of the resources it names, once each, in a stable order. A resource that only a relationship names has no type to read. */
+export function typeKeysOf(graph: ResultGraph): readonly VisualKey[] {
+  const keys = new Set<VisualKey>();
+  for (const { resource, unresolved } of graph.byId.values()) {
+    if (!unresolved) {
+      const { provider, type } = resource.reference.address;
+      keys.add(typeVisualKey(provider, type));
+    }
+  }
+
+  return [...keys].sort();
 }
 
 export function resultKinds(graph: ResultGraph, kindName: (type: string) => string): Readonly<Record<string, GraphKind>> {

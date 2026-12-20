@@ -12,7 +12,8 @@ import { PageMenu } from './Legend';
 import styles from './Page.module.css';
 import { SchemaCanvas } from './Schema';
 import { AccessScreen } from './States';
-import { StructureContext, useStructure, type StructureBinding } from './useStructure';
+import { useNarrow } from './useNarrow';
+import { STRUCTURE_ROOM, StructureContext, useStructure, useStructureCanvas, type StructureBinding } from './useStructure';
 import { ViewTabs } from './ViewTabs';
 
 // The pane with the graph: a toolbar, what the page has to say about what is drawn, the canvas, the time axis and the status line. Every sentence and every state comes from `present.ts`; a choice is a call on the model.
@@ -61,30 +62,33 @@ const LEGENDS = {
 const STEPS = [1, 2, 3, 4, 5].map((count) => ({ value: String(count), label: TOOLBAR.stepOption(count) }));
 
 function Toolbar({ model, state, controls }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly controls: StructureBinding }) {
+  const [lane, narrow] = useNarrow<HTMLDivElement>(STRUCTURE_ROOM);
   return (
-    <WorkspaceToolbar
-      label={LANDMARK.toolbar}
-      end={
-        <>
-          <GraphViewToggle view={controls.view} onViewChange={controls.onViewChange} label={TOOLBAR.view} {...(state.schema.shown ? {} : { structure: controls.structure })} />
-          <PageMenu />
-        </>
-      }
-    >
-      {state.schema.shown ? null : (
-        <>
-          <Select
-            label={TOOLBAR.stepsLabel}
-            value={String(state.depth)}
-            options={STEPS}
-            onValueChange={(value) => {
-              model.setDepth(Number(value));
-            }}
-          />
-          <CompareToggle model={model} state={state} />
-        </>
-      )}
-    </WorkspaceToolbar>
+    <div ref={lane}>
+      <WorkspaceToolbar
+        label={LANDMARK.toolbar}
+        end={
+          <>
+            <GraphViewToggle view={controls.view} onViewChange={controls.onViewChange} label={TOOLBAR.view} compact={narrow} {...(state.schema.shown ? {} : { structure: controls.structure })} />
+            <PageMenu />
+          </>
+        }
+      >
+        {state.schema.shown ? null : (
+          <>
+            <Select
+              label={TOOLBAR.stepsLabel}
+              value={String(state.depth)}
+              options={STEPS}
+              onValueChange={(value) => {
+                model.setDepth(Number(value));
+              }}
+            />
+            <CompareToggle model={model} state={state} />
+          </>
+        )}
+      </WorkspaceToolbar>
+    </div>
   );
 }
 
@@ -99,6 +103,7 @@ type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; 
 
 function Canvas({ model, state, say, plan, time, run, controls }: CanvasProps) {
   const { scene } = state;
+  const structured = useStructureCanvas(controls, scene);
   const gap = time === 'gap';
   const legendKey = state.request.compare === undefined ? (gap ? 'gap' : 'live') : gap ? 'compareGap' : 'compare';
   switch (plan.kind) {
@@ -143,7 +148,7 @@ function Canvas({ model, state, say, plan, time, run, controls }: CanvasProps) {
       return scene === undefined ? null : (
         <GraphCanvas
           state="ready"
-          {...controls.canvas(scene)}
+          {...structured}
           label={canvasLabelOf(state, say)}
           time={time}
           nodes={time === 'gap' ? lastSeenNodes(scene.nodes) : scene.nodes}

@@ -345,6 +345,18 @@ describe('the lenses a centre offers', () => {
     expect(idsOf(rolesOf(serviceDependencies, hidden))).toEqual(['ownership', 'placement', 'acme.team']);
     expect(idsOf(rolesOf(serviceDependencies, hidden), graphLenses.dependencies)).toEqual(['ownership', 'placement', 'dependencies', 'acme.team']);
   });
+
+  it('knows a preset by its id, so a copy of one, as a lens that crossed a boundary or was derived from it is, is offered and kept the same way', () => {
+    const traffic = { ...graphLenses.traffic, direction: 'down' } satisfies GraphLens;
+    const dependencies = structuredClone(graphLenses.dependencies);
+    const copies = [graphLenses.ownership, traffic, dependencies, pack];
+    const offered = (roles: Scene['centreRoles'], active?: GraphLens) => offeredGraphLenses(copies, roles, active);
+    expect(offered(['hierarchy'])).toEqual([graphLenses.ownership, pack]);
+    expect(offered(['hierarchy'], { ...graphLenses.traffic })).toEqual([graphLenses.ownership, traffic, pack]);
+    expect(offered(['hierarchy'], structuredClone(graphLenses.dependencies))).toEqual([graphLenses.ownership, dependencies, pack]);
+    expect(offered(['hierarchy', 'reference'])).toEqual([graphLenses.ownership, dependencies, pack]);
+    expect(offered(['flow'])).toBe(copies);
+  });
 });
 
 it('does not expose unavailable identities or status facts through frames or boundaries', () => {

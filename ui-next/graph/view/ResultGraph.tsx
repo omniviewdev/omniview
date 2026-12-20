@@ -1,11 +1,13 @@
 import { Button, formatUnit, GraphCanvas, GraphViewToggle, Stack, StatusSummary, type GraphLegend, type StatusSummaryItem } from '@omniviewdev/kit';
 import type { Envelope } from '@omniviewdev/runtime/api';
-import { visualSource } from '@omniviewdev/runtime/ui/v2';
+import { visualSource, type VisualReader } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { drawnTarget, expansionLane, mergeResult, projectResult, resultGraph, resultKinds, type ResultGraph } from '../core/resultGraph';
+import { drawnTarget, expansionLane, mergeResult, projectResult, resultGraph, resultKinds, typeKeysOf, type ResultGraph } from '../core/resultGraph';
 import type { HistoryPort, Selection } from '../core/types';
 import { BANNER, CANVAS, LANDMARK, RESULT_GRAPH, SCHEMA, STATUS_LINE, TOOLBAR } from '../words';
-import { useStructure } from './useStructure';
+import { useGraphPacks } from './useGraphPacks';
+import { useNarrow } from './useNarrow';
+import { STRUCTURE_ROOM, useStructure, useStructureCanvas } from './useStructure';
 
 const ENTRIES: GraphLegend['entries'] = [
   { kind: 'node', state: 'present', label: CANVAS.keyExists },
@@ -25,16 +27,23 @@ type Props = {
   /** The answer keeps an expansion when the person visits another result view. */
   readonly expanded: ResultGraph | undefined;
   readonly onExpand: (graph: ResultGraph | undefined) => void;
+  /** The packs a flow reads its hints from, which it follows. The window's, unless a test says otherwise. */
+  readonly visuals?: VisualReader | undefined;
 };
 
 /** Only an explicit walk in rings reads neighbours. Structure and the list redraw the bounded answer and any walks already made. */
-export default function GraphResult({ envelope, at, read, kindName, selection, onSelect, expanded, onExpand }: Props) {
+export default function GraphResult({ envelope, at, read, kindName, selection, onSelect, expanded, onExpand, visuals = visualSource }: Props) {
   const original = useMemo(() => resultGraph(envelope), [envelope]);
   const graph = expanded ?? original;
-  const { structure, projection, canvas, fit, view, onViewChange } = useStructure('query');
+  const binding = useStructure('query');
+  const { structure, projection, fit, view, onViewChange } = binding;
+  // A pack can arrive, or change, after the answer: the flow is drawn again from the hints it holds then, as the explorer's is.
+  const packs = useGraphPacks(useMemo(() => typeKeysOf(graph), [graph]), visuals);
   const flow = useMemo(() => projection.layout === 'flow'
-    ? projectResult(graph, { ...projection, kindName, graphVisuals: visualSource, formatUnit })
-    : undefined, [graph, kindName, projection]);
+    ? projectResult(graph, { ...projection, kindName, graphVisuals: packs, formatUnit })
+    : undefined, [graph, kindName, projection, packs]);
+  const structured = useStructureCanvas(binding, flow);
+  const [bar, narrow] = useNarrow<HTMLDivElement>(STRUCTURE_ROOM);
   const selected = drawnTarget(graph, selection, projection.layout);
   const kinds = useMemo(() => flow?.kinds ?? resultKinds(graph, kindName), [flow, graph, kindName]);
   const instant = envelope.meta.asOf || at;
@@ -91,9 +100,11 @@ export default function GraphResult({ envelope, at, read, kindName, selection, o
   const counts = RESULT_GRAPH.summary(resources, relationships);
   return (
     <Stack gap={4}>
-      <GraphViewToggle label={TOOLBAR.view} view={view} onViewChange={onViewChange} structure={structure} />
+      <div ref={bar}>
+        <GraphViewToggle label={TOOLBAR.view} view={view} onViewChange={onViewChange} structure={structure} compact={narrow} />
+      </div>
       <GraphCanvas
-        {...canvas(flow)}
+        {...structured}
         state="ready"
         label={RESULT_GRAPH.label(counts)}
         status={counts}

@@ -2,7 +2,7 @@ import { graphLenses, readEnvelope, type Envelope } from '@omniviewdev/runtime/a
 import { describe, expect, it, vi } from 'vitest';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { answerRows, edge, neighbourhood, settle, wireEdge, wireNode, WIRE_INSTANT } from '../testing';
-import { drawnTarget, expansionLane, mergeResult, projectResult, resultGraph } from './resultGraph';
+import { drawnTarget, expansionLane, mergeResult, projectResult, resultGraph, typeKeysOf } from './resultGraph';
 import { defaultToGraph, graphAvailable, rowFor, targetOf } from './resultSelection';
 
 const first = wireNode('widgets', 'one');
@@ -80,6 +80,22 @@ describe('the statement graph', () => {
     expect(rowFor(data, loop)).toBe('2');
     expect(drawnTarget(graph, loop, 'flow')).toEqual(loop);
     expect(drawnTarget(graph, loop, 'rings')).toEqual({ kind: 'node', id: id(root) });
+  });
+
+  it('names the type of every resource an answer has once, in a stable order, and none for a resource that only a relationship names', () => {
+    const graph = resultGraph(answer([root, first, second, unresolved, distant], [wireEdge(0, 1), wireEdge(1, 3)]));
+    expect(typeKeysOf(graph)).toEqual(['type:acme/gadgets', 'type:acme/widgets']);
+    expect(typeKeysOf(resultGraph(answer([unresolved], [])))).toEqual([]);
+  });
+
+  it('draws no lane for a statement, whose resources have no signed distance from a centre, and still draws the flow lines', () => {
+    const graph = resultGraph(answer([first, root, distant], [wireEdge(0, 1, { type: 'uses' }), wireEdge(1, 2, { type: 'uses' })]));
+    const traffic = projectResult(graph, { kindName, lens: graphLenses.traffic });
+    // Every resource is at depth 0, so a lane for each depth would be one lane that says nothing.
+    expect(traffic.lanes).toEqual([]);
+    expect(traffic.nodes.some((node) => node.tier !== undefined)).toBe(false);
+    expect(traffic.nodes).toHaveLength(3);
+    expect(traffic.spine).toEqual(graphLenses.traffic.spine);
   });
 
   it('groups by the recorded placement end even when the lens draws the line in reverse', () => {
