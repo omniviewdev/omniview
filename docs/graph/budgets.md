@@ -136,6 +136,19 @@ The Graph page row above includes the host page around the graph. The two Flow m
 | 250 | 4 | 5.502 | 1.898 | 4.787 | 1.881 |
 | 1,000 | 12 | 14.147 | 7.495 | 14.201 | 7.352 |
 
+**First update, before and after the cold-loop commit.** The 20-change batch is the one above; each cell is the first update in a fresh Worker (the bench's own protocol: 60 workers a cell in a focused script that loads its module from a `data:` URL as the bench does, a `file:` URL made the same code about 25% slower). The base is the F5 work merged onto `main` (`4db13d9b1`). p95 / mean in ms.
+
+| Nodes drawn | Budget | Base (load 1.8 to 2.1, two runs) | Loops only (load 2.5 to 2.8) | Loops and rail refinement (load 15 to 22, interleaved with the base) | Final (`dcc104e2e`) |
+| --- | ---: | --- | --- | --- | --- |
+| 250 right | 4 | 5.39 / 5.22, 5.61 / 5.28 | 5.66 / 5.25 | base 5.29, 5.46, 5.37 mean against 5.06, 5.10, 4.96 | not measured quiet |
+| 250 down | 4 | 5.05 / 4.75, 5.29 / 4.90 | 5.10 / 4.83 | | not measured quiet |
+| 1,000 right | 12 | 14.10 / 13.48, 14.57 / 13.80 | 13.70 / 12.42 | base 13.85, 13.70, 14.32 mean against 11.38, 11.02, 12.31 (p95 15.07, 15.03, 15.79 against 12.18, 11.49, 14.42) | not measured quiet |
+| 1,000 down | 12 | 14.99 / 13.71, 14.85 / 13.82 | 14.02 / 12.61 | | not measured quiet |
+
+The final commit adds the layout, placer and fan loops to the loops measured in the two columns before it. The load average stayed between 35 and 60 from 10:01 on, while other agents ran their suites, so it has no quiet figure and **neither budget is shown met at the first update**. Interleaved with the base at load 37 to 51 it was faster in 16 of 20 pairs; those absolute times are 2 to 5 times the quiet ones and prove nothing against a budget. `steady.bench.ts` itself ran once on the final commit at load 41 to 51 and printed first p95 15.4 and 9.4 ms at 250 nodes, 26.1 and 34.5 at 1,000, warm 10.5, 8.3, 38.1 and 16.4: it is not usable either. The warm figures above were not measured again. Zero survivors moved in every sequence, and 582 layouts of the benchmark and of fuzzed delta sequences (every example graph, both directions, Tidy included) hash the same before and after.
+
+Where a first update at 250 nodes goes (ms, quiet load): 5.0 in all. A 60-node graph with the same 40 changed connections takes 2.5, which is the cold cost of the code itself, so the share that grows with the graph is about 2.5 at 250 nodes and 12 at 1,000 (12 µs for each card and its two connections). At 250 nodes: placement 1.4, ports 0.6, rails 0.3, the routing loop 2.3 (200 routes made again: 20 new curves, 11 obstructed, 35 with a moved port, 134 elbows of which 20 are new), bounds 0.2. At 1,000 nodes 429 elbows are made again for the same 20 new connections: a card's ports are spread evenly on its face, so one connection added to a hub moves all of them, and the rails of a gap are coloured again when any joins it. Letting every unchanged rail keep its track would have given 4.6 and 10.3 (an experiment, not shipped). Pinning those tracks for real was written and dropped: it makes a partial route differ from a full one, which `route.partial.test.ts` (`expectMatchesFull`) holds to be equal. The first update at 250 nodes needs ports and rails that keep their place between updates, which is a change of the router and not of its loops.
+
 **Space for new siblings.** The same command compares each example after folding, with one spare place per eligible leaf family against none. The cost is the increase in drawing area (width × height, including frames and routes), not a change in node count.
 
 | Example | Drawn | Right | Down |
