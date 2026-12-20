@@ -138,7 +138,9 @@ export const ATTRIBUTE_LIMIT = 16;
 
 // Only the live-status preference can request these facts. Neither a lens nor a visual pack can opt in.
 const statusFacts: readonly string[] = ['status', 'statusRole'];
-export const isStatusFact = (name: string): boolean => statusFacts.includes(name);
+/** The instant a status began holds only as long as the status does: the host asks for it with the status, after every place that a request has left (`graphHintAttributes`), and withholds it with the status. */
+export const STATUS_SINCE = 'statusSince';
+export const isStatusFact = (name: string): boolean => name === STATUS_SINCE || statusFacts.includes(name);
 
 function addFacts(names: string[], groups: readonly GraphGroupBy[]): void {
   for (const group of groups) {

@@ -13,9 +13,9 @@ const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnection
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
-/** The copy shares the entry's pure graph helpers and immutable presets. */
+/** The copy shares the entry's graph helpers, immutable presets and access-free demand hook. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
-  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
+  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = ['callAction', 'createHistoryDouble', 'extensionRootOf', 'openResource', 'pluginData', 'telemetry'];
 

@@ -800,7 +800,15 @@ export type GraphNode = {
    * named none, and from the answer of a connection that has no recorded history, which is walked live.
    */
   readonly attributes?: GraphFacts;
+  /**
+   * The open findings on the resource: how many, and the highest step of the severity scale among them, with no identity or evidence of any. The host adds it only to an admitted live neighbourhood for the person's own window. Absence says nothing about
+   * whether the resource has been checked.
+   */
+  readonly findings?: GraphFindings | null;
 };
+
+/** The count of confirmed open findings on a resource and its parts, and the highest effective step of the severity scale among them. */
+export type GraphFindings = { readonly count: number; readonly severity: string };
 
 /** A relationship between two nodes of a neighbourhood, as it was recorded or, for a connection that has no recorded history, as the connection shows it now. `source` and `target` index `nodes`. */
 export type GraphEdge = {

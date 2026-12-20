@@ -35,6 +35,8 @@ export type ReadNode<Resource extends ReadResource = ReadResource> = {
   readonly stub?: { readonly plugin: string; readonly type: string } | null;
   /** Only the facts the request named. A missing fact has no entry. */
   readonly attributes?: Readonly<Record<string, unknown>>;
+  /** The open findings on a live resource: how many, and the highest step of the severity scale. The hub adds it only to a current read by the person's own window, and says no identity or evidence. */
+  readonly findings?: { readonly count: number; readonly severity: string } | null;
 };
 
 /** A relationship between two nodes of a neighbourhood: `source` and `target` index its `nodes`, and it reads from the first to the second. */

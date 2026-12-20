@@ -1,4 +1,4 @@
-import { bucketMinutesFor, changeDensityOf, changeTimes, formatUnit, instantFromMillis, instantOf, isRangePresetValue, isStatusRole, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
+import { bucketMinutesFor, changeDensityOf, changeTimes, formatUnit, instantFromMillis, instantOf, isRangePresetValue, isSeverity, isStatusRole, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type GraphChip, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphMatches, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphStatementResult, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf, type DataState, type GraphLens, type VisualReader } from '@omniviewdev/runtime/ui/v2';
 import {
@@ -30,6 +30,7 @@ import { MAX_DEPTH, paramsOf, requestOf, sameRequest, subjectKey, type GraphPage
 import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../words';
 import { changeRowsOf, compareOf, gapsIn, sayReplaced, type ChangeRows, type CompareData, type CompareRead } from './compare';
 import { normalised } from './diagnostic';
+import { edgeExplanations, type ExplainEdge } from './explainEdge';
 import { createGraphVisuals, readProjection, type GraphProjection, type SavedProjection } from './graphVisuals';
 import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
 import { readCarriers, type Carrier } from './carriers';
@@ -68,6 +69,7 @@ import type {
   Found,
   GapsView,
   GoneView,
+  GraphData,
   GraphView,
   HistoryPort,
   Heard,
@@ -130,6 +132,7 @@ const FALLBACK_DEPTH = 2;
 /** How long typing in the editor rests before the tab's memory holds what was typed. */
 export const REMEMBER_MS = 500;
 const NO_MARKERS: readonly CodeEditorMarker[] = Object.freeze([]);
+const NO_VALUES: ReadonlyMap<string, readonly GraphChip[]> = new Map();
 const NO_FOLLOWS: Follows = Object.freeze({ info: undefined, feed: undefined });
 /** The most changes the first page of the feed holds: what came after the graph was read, which is few. A page that is cut is not applied, and the graph is read again. */
 const FEED_PAGE = 250;
@@ -158,6 +161,10 @@ export type GraphSnapshot = {
   readonly kindName: (type: string) => string;
   readonly graph: GraphView;
   readonly scene: Scene<GraphResource> | undefined;
+  /** The picture is a current flow that asked for live status, drawn as one picture (never a comparison): the page may ask the signals for the value chips of the cards in view. */
+  readonly valuesOn: boolean;
+  /** Why two ends of a relationship of the picture are linked, asked for by a card that shows it: nothing is read until it is, and the answer is of this picture alone. Absent where the host has no such read, and where the picture is not one: a comparison, or a read that failed again. */
+  readonly explainEdge: ExplainEdge | undefined;
   /** What the centre offers: the built-ins that its lines can draw, and the presets of its visual pack. The one in use is always among them. */
   readonly graphLensChoices: readonly GraphLens[];
   /** What the neighbourhood is drawn through now. A preset the person chose that the centre does not offer yet is not the lens until a read offers it. */
@@ -239,6 +246,8 @@ export type GraphModel = {
   readonly setLiveStatus: (enabled: boolean) => void;
   /** The result of a statement is drawn from its own nodes and edges, never from a neighbourhood read: a choice here reads nothing. */
   readonly setQueryProjection: (next: QueryProjection) => void;
+  /** The chips that a live source says of the cards in view, by node: drawn after each card's own on a current flow, and in the card and the inspector alike. An empty map takes them away. */
+  readonly hearValues: (values: ReadonlyMap<string, readonly GraphChip[]>) => void;
   readonly select: (selection: Selection) => void;
   /** Clears the selection when it is of that kind, and leaves it when it is not: the canvas says "no connection selected" as it selects a node, and that must not end the selection it just asked for. */
   readonly deselect: (kind: 'node' | 'edge') => void;
@@ -799,7 +808,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // ---- Snapshots ----
   let cached: GraphSnapshot | undefined;
-  let scene: { readonly read: unknown; readonly marks: unknown; readonly liveStatus: boolean; readonly recordedStatus: boolean; readonly ghost: SceneGhost<GraphResource> | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly direction: Scene<GraphResource>['direction']; value: Scene<GraphResource> } | undefined;
+  let scene: { readonly read: unknown; readonly marks: unknown; readonly liveStatus: boolean; readonly recordedStatus: boolean; readonly pictureAt: string | undefined; readonly ghost: SceneGhost<GraphResource> | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly direction: Scene<GraphResource>['direction']; value: Scene<GraphResource> } | undefined;
   /** The accepted read explicitly requested recorded facts for the inspector, independently of live marks. */
   let recordedStatusRead = false;
 
@@ -847,16 +856,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const liveStatus = fresh && projection.liveStatus && graph.data.liveStatus === true;
     const recordedStatus = fresh && projection.recordedStatus && recordedStatusRead;
     const { layout, lens, groupBy, direction } = projection.active;
-    if (scene?.read !== read || scene.marks !== marks || scene.liveStatus !== liveStatus || scene.recordedStatus !== recordedStatus || scene.ghost !== kept || scene.hiddenKinds !== ui.hiddenKinds || scene.hiddenRelationships !== ui.hiddenRelationships || scene.showRemoved !== ui.showRemoved || scene.names !== kindNames) {
+    // The picture's own instant, for the age a flow's card says of what was made lately: the one asked for, or the host's watermark of the read of now, never the clock. Rings draw no age, so it never makes them again.
+    const pictureAt = layout === 'flow' ? graph.data.at ?? (graph.data.settled === '' ? undefined : graph.data.settled) : undefined;
+    if (scene?.read !== read || scene.marks !== marks || scene.liveStatus !== liveStatus || scene.recordedStatus !== recordedStatus || scene.pictureAt !== pictureAt || scene.ghost !== kept || scene.hiddenKinds !== ui.hiddenKinds || scene.hiddenRelationships !== ui.hiddenRelationships || scene.showRemoved !== ui.showRemoved || scene.names !== kindNames) {
       const drawn = sceneOf(read, {
         hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName, words: SCENE_WORDS,
         // The comparison union can retain the earlier row when the later end only names a reference.
         marks: (liveStatus || recordedStatus) && compareView.kind === 'ready' ? { ...compareView.data.marks, unknown: compareView.data.unknown } : marks,
-        layout, lens, groupBy, graphVisuals: deps.graphVisuals, formatUnit, liveStatus, recordedStatus, isStatusRole,
+        layout, lens, groupBy, graphVisuals: deps.graphVisuals, formatUnit, liveStatus, recordedStatus, isStatusRole, isSeverity, parseInstant, pictureAt,
       });
       const said = compareView.kind === 'ready' ? sayReplaced(drawn, compareView.data.replaced) : drawn;
       const value = kept === undefined ? said : withGhost(said, kept, SCENE_WORDS);
-      scene = { read, marks, liveStatus, recordedStatus, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, direction: value.direction, value };
+      scene = { read, marks, liveStatus, recordedStatus, pictureAt, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, direction: value.direction, value };
     }
 
     // Turning the drawing keeps the same nodes, lines and memberships. Clearing the choice restores the direction the lens asks for.
@@ -866,6 +877,57 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     return scene.value;
+  };
+
+  /** What a live source said of the cards in view, by node (`hearValues`). */
+  let values: ReadonlyMap<string, readonly GraphChip[]> = NO_VALUES;
+  let valued: { readonly base: Scene<GraphResource>; readonly values: ReadonlyMap<string, readonly GraphChip[]>; readonly value: Scene<GraphResource> } | undefined;
+
+  /** The cards of a picture that values are on, each with its own chips and then the values of its measures. A card that is not present has none; the scene is the same object while neither it nor the values changed. */
+  const withValues = (base: Scene<GraphResource> | undefined, on: boolean): Scene<GraphResource> | undefined => {
+    if (base === undefined || values.size === 0 || !on) {
+      return base;
+    }
+
+    if (valued?.base !== base || valued.values !== values) {
+      const nodes = base.nodes.map((node) => {
+        const more = values.get(node.id);
+        return more === undefined || node.state !== 'present' ? node : { ...node, chips: [...(node.chips ?? []), ...more] };
+      });
+      valued = { base, values, value: { ...base, nodes } };
+    }
+
+    return valued.value;
+  };
+
+  /** The explanations of the relationships of one picture: made with it and let go of with it, so that an answer is never of another. */
+  let explaining: { readonly data: GraphData; readonly scene: Scene<GraphResource>; readonly ask: ExplainEdge; readonly stop: () => void } | undefined;
+
+  const stopExplaining = (): void => {
+    explaining?.stop();
+    explaining = undefined;
+  };
+
+  /** The host refused an explanation as it would refuse any read of the connection: what the page may read of it is asked again. */
+  const refused = (): void => {
+    retries.access += 1;
+    sync();
+    emit();
+  };
+
+  const explainerOf = (base: Scene<GraphResource> | undefined): ExplainEdge | undefined => {
+    const read = deps.history.explain;
+    if (read === undefined || base === undefined || attached === 0 || graph.kind !== 'ready' || graph.stale !== undefined || request.compare !== undefined) {
+      stopExplaining();
+      return undefined;
+    }
+
+    if (explaining?.data !== graph.data || explaining.scene !== base) {
+      stopExplaining();
+      explaining = { data: graph.data, scene: base, ...edgeExplanations(read, { data: graph.data, scene: base, at: graph.data.at ?? '', plugin: request.plugin, connection: request.connection }, refused) };
+    }
+
+    return explaining.ask;
   };
 
   const finderOf = (access: Access): FinderView => {
@@ -1018,7 +1080,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const build = (): GraphSnapshot => {
     const view = setupFor();
     const access = accessOf(view);
-    const now = sceneNow();
+    const drawn = sceneNow();
+    // The picture is a current flow of live status, as one picture: a comparison has two, and the status of neither is the person's now. `sceneNow` is read first, so the memo is of this picture.
+    const valuesOn = drawn !== undefined && scene?.liveStatus === true && request.compare === undefined;
+    const now = withValues(drawn, valuesOn);
     const nowInstant = instantNow();
     const range = rangeNow(access);
     const span = (parseInstant(range.to) ?? 0n) - (parseInstant(range.from) ?? 0n);
@@ -1040,6 +1105,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       kindName,
       graph,
       scene: now,
+      valuesOn,
+      explainEdge: explainerOf(drawn),
       graphLensChoices: projection.choicesFor(now?.centreRoles),
       projection: projection.active,
       queryProjection,
@@ -2696,6 +2763,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         }
 
         quieten();
+        stopExplaining();
 
         // A statement that was running is ended with the page, and says so when the page comes back.
         if (statementView.kind === 'running') {
@@ -2753,6 +2821,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       if (next !== queryProjection) {
         queryProjection = next;
         remember();
+        emit();
+      }
+    },
+    hearValues: (next) => {
+      const held = next.size === 0 ? NO_VALUES : next;
+      if (held !== values) {
+        values = held;
         emit();
       }
     },
