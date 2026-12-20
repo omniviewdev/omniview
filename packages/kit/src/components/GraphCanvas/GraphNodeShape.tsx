@@ -174,16 +174,29 @@ export function ForegroundLabel({ node, showSublabel }: { readonly node: GraphSc
   );
 }
 
-/** Opposite the side label, between the two corner badges. A count, not another verdict on this node. */
+/** The size of the glyph in a failure pip, the width of one digit of its count (as in the "+N" pill), the padding at its ends and the gap between the two. */
+const PIP_GLYPH = 10;
+const PIP_DIGIT = 7;
+const PIP_PAD = 3;
+const PIP_GAP = 2;
+
+/** Opposite the side label, between the two corner badges. A count, not another verdict on this node, and the glyph of its role beside it: a colour is not what tells error from attention. */
 function DotFailures({ node, failures }: { readonly node: GraphSceneNode; readonly failures: NonNullable<GraphSceneNode['failures']> }) {
-  const natural = pillWidth(failures.count) - 14;
+  const digits = PIP_DIGIT * String(failures.count).length;
+  const natural = 2 * PIP_PAD + PIP_GLYPH + PIP_GAP + digits;
   const inset = node.radius - 6;
   const width = node.box === undefined ? natural : Math.min(natural, (node.box.x1 - node.box.x0) / 2 - inset);
   const x = (node.labelSide === 'left' ? 1 : -1) * (inset + width / 2);
+  // A box that is narrower than the pip squeezes the count, never the glyph.
+  const start = PIP_PAD - width / 2;
+  const room = width - 2 * PIP_PAD - PIP_GLYPH - PIP_GAP;
   return (
-    <g data-ov-role={failures.role} data-ov-part="status-failures" transform={`translate(${String(x)} 0)`}>
+    <g className={`${styles.glyph} ${paint.badge}`} data-ov-role={failures.role} data-ov-part="status-failures" data-ov-glyph={STATUS_GLYPHS[failures.role]} transform={`translate(${String(x)} 0)`}>
       <rect className={paint.pip} x={-width / 2} y={-7} width={width} height={14} rx={7} />
-      <text className={styles.pillText} x={0} y={0.5} textLength={width < natural ? width - 4 : undefined} lengthAdjust="spacingAndGlyphs">{String(failures.count)}</text>
+      <g transform={`translate(${String(start + PIP_GLYPH / 2)} 0)`}>
+        <GlyphPaths name={STATUS_GLYPHS[failures.role]} size={PIP_GLYPH} />
+      </g>
+      <text className={styles.pillText} x={start + PIP_GLYPH + PIP_GAP + room / 2} y={0.5} textLength={room < digits ? Math.max(room, 4) : undefined} lengthAdjust="spacingAndGlyphs">{String(failures.count)}</text>
     </g>
   );
 }

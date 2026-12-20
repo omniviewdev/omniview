@@ -63,6 +63,11 @@ describe('GraphCanvas live status', () => {
       expect(item.querySelector(`[data-ov-glyph="${glyph}"] path[d]`)).not.toBeNull();
       if (id !== 'dot') {
         expect(within(graph).getByRole('img', { name: (name) => name.includes(`Observed ${id} (${spoken})`) })).toBe(item);
+        if (id === 'pill' || id === 'dock') {
+          // A pill has no room for a word beside its name: its glyph stands for the role, and the word is in its name and tip.
+          expect(item.querySelector('[data-ov-part="status-word"]')).toBeNull();
+          expect(item.querySelector('[data-ov-part="status"]')?.getAttribute('data-ov-tip')).toBe(`Observed ${id}`);
+        }
       } else {
         // A glyph in the scene is paths: a nested icon takes the size of the page, not of the dot.
         expect(item.querySelector('[data-ov-part="status"] path[d]')).not.toBeNull();
@@ -95,6 +100,18 @@ describe('GraphCanvas live status', () => {
     expect(within(rowOf('dot')).getByRole('button', { name: `Host card connects to, strong, ${spoken.toLowerCase()}` })).toBeTruthy();
   });
 
+  it.each([['error', 'status-error'], ['attention', 'status-warning']] as const)('draws the %s failures below a dot as a glyph and a count, not as a colour alone', (role, glyph) => {
+    const nodes = [node('root'), node('mid', { form: 'dot' }), node('leaf', { status: { role, label: 'Observed leaf' } })];
+    const edges = [edge('root', 'mid', { role: 'hierarchy' }), edge('mid', 'leaf', { role: 'hierarchy' })];
+    render(<GraphCanvas {...FLOW} nodes={nodes} edges={edges} centreId="root" onSelect={vi.fn()} onSelectEdge={vi.fn()} />);
+    const dot = itemOf(drawing(), 'mid');
+    expect(dot.getAttribute('data-ov-form')).toBe('dot');
+    const pip = dot.querySelector('[data-ov-part="status-failures"]');
+    expect(pip?.textContent).toBe('1');
+    expect(pip?.getAttribute('data-ov-glyph')).toBe(glyph);
+    expect(pip?.querySelector('path[d]')).not.toBeNull();
+  });
+
   it('reads severity, original member counts, failures below and distinct statuses within a merged line', () => {
     const root = node('root');
     const nodes = [
@@ -117,8 +134,8 @@ describe('GraphCanvas live status', () => {
     const { rerender } = render(<GraphCanvas {...props} />);
     const canvas = drawing();
     const graph = within(canvas);
-    const stack = graph.getByRole('img', { name: /Error.*2 of 4 not healthy/i });
-    const summary = graph.getByRole('img', { name: /Checks.*Needs attention.*2 of 3 not healthy/i });
+    const stack = graph.getByRole('img', { name: /Error.*1 of 4 not healthy/i });
+    const summary = graph.getByRole('img', { name: /Checks.*Needs attention.*1 of 3 not healthy/i });
     expect(stack.getAttribute('data-ov-form')).toBe('stack');
     expect(stack.querySelector('[data-ov-glyph="status-error"] path[d]')).not.toBeNull();
     expect(summary.getAttribute('data-ov-form')).toBe('summary');
@@ -129,14 +146,14 @@ describe('GraphCanvas live status', () => {
     const first = announcement();
     fireEvent.keyDown(canvas, { key: 'n' });
     expect([first, announcement()]).toEqual(expect.arrayContaining([
-      expect.stringContaining('2 of 4 not healthy'),
-      expect.stringContaining('2 of 3 not healthy'),
+      expect.stringContaining('1 of 4 not healthy'),
+      expect.stringContaining('1 of 3 not healthy'),
     ]));
 
     rerender(<GraphCanvas {...props} view="list" />);
-    expect(within(rowOf('pool-2')).getByText(/Stack of 4.*Error, 2 of 4 not healthy/i)).toBeTruthy();
+    expect(within(rowOf('pool-2')).getByText(/Stack of 4.*Error, 1 of 4 not healthy/i)).toBeTruthy();
     expect(within(rowOf('pool-2')).getByRole('cell', { name: 'Cannot start (Error)' })).toBeTruthy();
-    expect(within(rowOf('check-0')).getByText(/Collapsed group: Checks.*Needs attention, 2 of 3 not healthy/i)).toBeTruthy();
+    expect(within(rowOf('check-0')).getByText(/Collapsed group: Checks.*Needs attention, 1 of 3 not healthy/i)).toBeTruthy();
     const rootRow = within(rowOf(root.label));
     expect(rootRow.getByText(/2 failures below \(Error\)/i)).toBeTruthy();
     expect(rootRow.getByRole('button', { name: 'Connects to Host pool-0, strong, one of 4 merged, information' })).toBeTruthy();
@@ -148,6 +165,7 @@ describe('GraphCanvas live status', () => {
     const nodes = [
       node('missing'),
       node('word', { status: { label: 'Held by policy' } }),
+      node('held', { form: 'pill', status: { label: 'Held as a pill' } }),
       node('stale', { state: 'last-seen', stateLabel: 'Last seen at noon', status: { role: 'error', label: 'Old verdict' } }),
       node('stub', { state: 'unknown', status: { role: 'healthy', label: 'Not a verdict' } }),
       node('unreached', { state: 'unavailable', status: { role: 'error', label: 'Not reached' } }),
@@ -158,6 +176,10 @@ describe('GraphCanvas live status', () => {
     const graph = drawing();
     expect(within(graph).getByRole('img', { name: /word.*Held by policy/ })).toBe(itemOf(graph, 'word'));
     expect(within(graph).getByText('Held by policy')).toBeTruthy();
+    const pilled = itemOf(graph, 'held');
+    expect(pilled.getAttribute('data-ov-form')).toBe('pill');
+    expect(within(graph).getByRole('img', { name: /held.*Held as a pill/ })).toBe(pilled);
+    expect(within(pilled as HTMLElement).queryByText('Held as a pill'), 'a word with no role is text, and a pill has no room for text beside its name').toBeNull();
     for (const { id } of nodes) {
       const item = itemOf(graph, id);
       expect(item.querySelector('[data-ov-status-glyph]')).toBeNull();

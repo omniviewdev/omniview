@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { usePageMemory } from '../../plugins/host/pageMemory';
-import type { LiveStatusStore } from '../../shell/settings/model/liveStatus';
+import { followLiveStatus, type LiveStatusStore } from '../../shell/settings/model/liveStatus';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { useDrawnPage, usePageLocation } from '../../shell/tabs/drawn';
 import { createGraphModel, type GraphModel, type GraphSnapshot } from '../core/model';
@@ -107,20 +107,10 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   useEffect(() => {
     model.setRoute(params);
   }, [model, params]);
-  // The page host releases both effects while it retains a hidden tab. Apply the window's current choice before the model resumes its reads.
+  // The page host releases both effects while it retains a hidden tab. The window's choice is applied as the host answers it: until then the model keeps what it held, and a tab that is shown again is not blanked for a read that comes again.
   useEffect(() => {
     const preference = deps.liveStatus?.();
-    if (preference === undefined) {
-      return;
-    }
-
-    const apply = () => {
-      model.setLiveStatus(preference.getSnapshot());
-    };
-
-    const stop = preference.subscribe(apply);
-    apply();
-    return stop;
+    return preference === undefined ? undefined : followLiveStatus(preference, model.setLiveStatus);
   }, [deps, model]);
   useEffect(() => model.attach(), [model]);
 

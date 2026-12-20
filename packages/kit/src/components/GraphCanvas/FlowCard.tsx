@@ -215,7 +215,8 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
   const word = aggregate === undefined ? status?.label : statusRoleLabel(aggregate.role);
   const statusText = word === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
   const spoken = [title, description, describe(node, activity), statusText, hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
-  const observation = word === undefined || zoom === 'overview' ? null : <GraphStatus role={role} word={word} full={full} />;
+  // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
+  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus role={role} word={word} full={full && !small} />;
   const detailLine = full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(detail))}>{detail}</span> : null;
   return (
     <>
@@ -310,7 +311,7 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
             <span className={styles.line}>
               <Art icon={visual.icon} node={leaf} small inGap={inGap} onImageError={onImageError} />
               <span className={styles.end}><bdi>{dockName(leaf.label, bounds)}</bdi></span>
-              {leafStatus === undefined ? null : <GraphStatus role={leafStatus.role} word={leafStatus.label} full />}
+              {leafStatus?.role === undefined ? null : <GraphStatus role={leafStatus.role} word={leafStatus.label} full={false} />}
               {leaf.activity === undefined ? null : <Verdict activity={leaf.activity} moving={false} />}
             </span>
           </Item>

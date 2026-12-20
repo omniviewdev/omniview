@@ -150,14 +150,20 @@
     max-width: 50%;
   }
 
+  /* On the top left corner, where nothing of the card is drawn: the name starts below it, the ports are at the sides and the hidden connections and the docks are along the right and lower edges. */
   .pip {
     position: absolute;
     top: 0;
-    left: 50%;
+    left: 0;
     transform: translate(-50%, -50%);
     padding: 0 var(--ov-spacing-4);
     border-radius: var(--ov-radius-popup);
     font-weight: 600;
+  }
+
+  /* A pill is 22px high, so the pip is lifted until it clears its artwork. */
+  .item[data-ov-form='pill'] .pip {
+    transform: translate(-50%, -75%);
   }
 
   .count {
@@ -398,8 +404,12 @@
   }
 
   .item[data-ov-status='error'] {
-    border-color: var(--ov-status-error);
     background-color: var(--ov-status-error-tint);
+  }
+
+  /* A comparison mark owns the border: its colour and its style say added, removed or changed. */
+  .item[data-ov-status='error']:not([data-ov-mark]) {
+    border-color: var(--ov-status-error);
   }
 
   .item[data-ov-dimmed] {

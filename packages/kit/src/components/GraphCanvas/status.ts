@@ -67,7 +67,8 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
       const known = nodeStatus(model.byId.get(member)!)?.role;
       if (known !== undefined) {
         role = worse(role, known);
-        if (known !== 'healthy') {
+        // A member that runs, waits, is stopped or only informs is no fault: only a problem is counted, as the failures below a card are.
+        if (known === 'attention' || known === 'error') {
           affected += 1;
         }
       }

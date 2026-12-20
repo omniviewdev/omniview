@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createLiveStatusStore, type LiveStatusClient } from './liveStatus';
+import { createLiveStatusStore, followLiveStatus, type LiveStatusClient } from './liveStatus';
 import { category, setting } from './testing';
 import type { HostSnapshot, SettingsChange } from './types';
 
-// The host's setting `graph.liveStatus` is off until a current snapshot of the host says it is on. Nothing that is not a current host snapshot can turn it on, and a window that shows no graph holds no subscription.
+// The host's setting `graph.liveStatus` is off until a current snapshot of the host says it is on. Nothing that is not a current host snapshot can turn it on, and a window that shows no graph holds no subscription. Until the host has
+// answered the window does not know the setting, which is not the same as off: a page that was shown before takes no "off" from the store while it waits.
 
 const graph = (value: unknown, fallback = false): HostSnapshot => ({ categories: { graph: category('graph', 'Graph', '', '', [{ ...setting('liveStatus', 'toggle', 'Live status', '', fallback), value }]) } });
 
@@ -58,13 +59,13 @@ const settle = async (): Promise<void> => {
 };
 
 describe('the window\'s live status preference', () => {
-  it('is off until the host says it is on, off again for a default, a missing setting and a failed read', async () => {
+  it('is unknown until the host has answered, then off unless the host says it is on: off for a missing setting and a failed read, the declared default for an untouched one', async () => {
     const host = hostOf(async () => graph(true));
     const store = createLiveStatusStore(host.client);
-    expect(store.getSnapshot(), 'nothing is read while nothing listens').toBe(false);
+    expect(store.getSnapshot(), 'nothing is read while nothing listens').toBeUndefined();
     expect(host.reads()).toBe(0);
     const stop = store.subscribe(() => undefined);
-    expect(store.getSnapshot(), 'and nothing is on before the host has answered').toBe(false);
+    expect(store.getSnapshot(), 'and nothing is known before the host has answered').toBeUndefined();
     await settle();
     expect(store.getSnapshot()).toBe(true);
 
@@ -100,6 +101,7 @@ describe('the window\'s live status preference', () => {
     const stopSecond = store.subscribe(() => undefined);
     await settle();
     expect(host.reads(), 'one read serves every listener').toBe(1);
+    expect(told, 'the first answer is news even when it says off').toBe(1);
     expect(host.listening()).toEqual({ changes: 1, reconnects: 1 });
 
     host.say({ kind: 'host', categories: ['terminal'] });
@@ -109,17 +111,17 @@ describe('the window\'s live status preference', () => {
     host.say({ kind: 'host', categories: ['terminal', 'graph'] });
     await settle();
     expect(store.getSnapshot()).toBe(true);
-    expect(told).toBe(1);
+    expect(told).toBe(2);
 
     host.say({ kind: 'host', categories: ['graph'] });
     await settle();
-    expect(told, 'an answer that says the same is told to no one').toBe(1);
+    expect(told, 'an answer that says the same is told to no one').toBe(2);
 
     stopFirst();
     expect(host.listening()).toEqual({ changes: 1, reconnects: 1 });
     stopSecond();
     expect(host.listening()).toEqual({ changes: 0, reconnects: 0 });
-    expect(store.getSnapshot(), 'a window that shows no graph does not hold the opt-in').toBe(false);
+    expect(store.getSnapshot(), 'a window that shows no graph does not hold the opt-in').toBeUndefined();
   });
 
   it('ignores a read that was overtaken by a hide or by a newer read', async () => {
@@ -130,6 +132,52 @@ describe('the window\'s live status preference', () => {
     stop();
     read.resolve(graph(true));
     await settle();
-    expect(store.getSnapshot(), 'a snapshot that was asked for before the window hid its graph never opts it in').toBe(false);
+    expect(store.getSnapshot(), 'a snapshot that was asked for before the window hid its graph never opts it in').toBeUndefined();
+  });
+});
+
+describe('a page that follows the window\'s live status preference', () => {
+  it('is told what the host answers and nothing before, so that a page shown again is not told "off" while the host is asked once more', async () => {
+    const host = hostOf(async () => graph(true));
+    const store = createLiveStatusStore(host.client);
+    const told: boolean[] = [];
+    const follow = () => followLiveStatus(store, (enabled) => {
+      told.push(enabled);
+    });
+
+    const hide = follow();
+    expect(told, 'the host has not answered: the setting is not off').toEqual([]);
+    await settle();
+    expect(told).toEqual([true]);
+
+    hide();
+    const shown = follow();
+    expect(told, 'the page is shown again and the store is asked once more').toEqual([true]);
+    await settle();
+    expect(told, 'only the answer reaches the page').toEqual([true, true]);
+
+    host.answer(async () => graph(false));
+    host.say({ kind: 'host', categories: ['graph'] });
+    await settle();
+    expect(told).toEqual([true, true, false]);
+    shown();
+    host.answer(async () => graph(true));
+    host.say({ kind: 'host', categories: ['graph'] });
+    await settle();
+    expect(told, 'a page that is let go of is told nothing').toEqual([true, true, false]);
+  });
+
+  it('is told "off" when the host cannot answer, because nothing then says it is on', async () => {
+    const host = hostOf(async () => {
+      throw new Error('unavailable');
+    });
+    const store = createLiveStatusStore(host.client);
+    const told: boolean[] = [];
+    const stop = followLiveStatus(store, (enabled) => {
+      told.push(enabled);
+    });
+    await settle();
+    expect(told).toEqual([false]);
+    stop();
   });
 });

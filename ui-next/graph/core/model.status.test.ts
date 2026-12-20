@@ -25,9 +25,10 @@ const answer = (after: number, role?: StatusRole, word = WORD) => ({
 const modified = (after: number) => nodeChange('modified', instant(after), 'sprockets', 's1', '', CHECKOUT);
 const statusOf = (made: World) => made.model.getSnapshot().scene?.nodes.find(({ id }) => id === SUBJECT)?.status;
 
-/** A page that was told the setting is on before its first read. */
+/** A page that draws a flow, and was told the setting is on before its first read. */
 async function live() {
   const made = world();
+  made.model.setProjection(undefined, false, 'flow');
   made.model.setLiveStatus(true);
   const detach = made.attach();
   made.host.calls.info[0]?.resolve(info());
@@ -53,11 +54,36 @@ describe('live graph status', () => {
     expect(calls.every(({ request }) => request.attributes === undefined), 'no read asked for it').toBe(true);
   });
 
+  it('asks for no status in rings, which draw none, and asks for it once the page draws a flow', async () => {
+    const made = await opened();
+    const calls = made.host.calls.neighbourhood;
+    calls[0]?.resolve(answer(1_000, 'error'));
+    await settle();
+
+    made.model.setLiveStatus(true);
+    expect(calls, 'a read of facts that nothing draws is cost for nothing').toHaveLength(1);
+    expect(statusOf(made)).toBeUndefined();
+
+    made.model.setProjection(undefined, false, 'flow');
+    expect(calls[1]?.request.attributes).toEqual(FACTS);
+    calls[1]?.resolve(answer(2_000, 'error'));
+    await settle();
+    expect(statusOf(made)).toEqual({ role: 'error', label: WORD });
+
+    made.model.setProjection(undefined, false, 'rings');
+    expect(calls[2]?.request, 'and for none when it draws rings again').not.toHaveProperty('attributes');
+    calls[2]?.resolve(answer(3_000, 'error'));
+    await settle();
+    expect(statusOf(made)).toBeUndefined();
+    expect(calls).toHaveLength(3);
+  });
+
   it('reads the current graph again when the setting is turned on, draws the word and its role, and moves nothing', async () => {
     const made = await opened();
     const calls = made.host.calls.neighbourhood;
     calls[0]?.resolve(answer(1_000));
     await settle();
+    made.model.setProjection(undefined, false, 'flow');
     const before = made.model.getSnapshot().scene;
     expect(statusOf(made)).toBeUndefined();
 
@@ -104,6 +130,7 @@ describe('live graph status', () => {
     calls[0]?.resolve(answer(1_000));
     await settle();
 
+    made.model.setProjection(undefined, false, 'flow');
     made.model.setLiveStatus(true);
     calls[1]?.resolve(answer(2_000, 'attention'));
     await settle();
@@ -129,6 +156,7 @@ describe('live graph status', () => {
   it('draws no status for a graph at a time in the past, whatever the setting says', async () => {
     const at = instant(-3_600_000);
     const made = world({ params: paramsOf({ ...REQUEST, at }) });
+    made.model.setProjection(undefined, false, 'flow');
     made.model.setLiveStatus(true);
     made.attach();
     made.host.calls.info[0]?.resolve(info());

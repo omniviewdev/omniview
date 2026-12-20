@@ -1716,7 +1716,7 @@ describe('the Graph page while its tab moves to another page', () => {
     return { history, connections, settings, setLiveStatus, tabs, tabId, leave, back, at };
   }
 
-  it('asks for no status until the setting is on, cancels a late status read when it goes off, and keeps the status off on the next refresh', async () => {
+  it('asks for no status of the rings it draws, whatever the setting says, and reads nothing again when the setting changes', async () => {
     const made = windowed();
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
@@ -1732,17 +1732,9 @@ describe('the Graph page while its tab moves to another page', () => {
     const held = made.history.bindings.held();
 
     await made.setLiveStatus(true);
-    const pending = reads[1];
-    expect(pending?.request).toEqual({ ...reads[0]?.request, attributes: ['status', 'statusRole'] });
     await made.setLiveStatus(false);
-    expect(pending?.cancelled()).toBe(true);
-    expect(reads[2]?.request).toEqual(reads[0]?.request);
-    await act(async () => {
-      reads[2]?.resolve(READ);
-      pending?.resolve(neighbourhood([{ ...node('widgets', 'w1', 0, 'live', CHECKOUT), attributes: { status: 'Delayed', statusRole: 'attention' } }]));
-      await settle();
-    });
-
+    await made.setLiveStatus(true);
+    expect(reads, 'rings draw no status: a read of the facts for it is cost for nothing').toHaveLength(1);
     expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u })).toBeDefined();
     for (const { read, calls, count } of before) {
       expect(calls, read).toHaveLength(count);
@@ -1752,10 +1744,10 @@ describe('the Graph page while its tab moves to another page', () => {
     act(() => {
       made.history.bindings.reset();
     });
-    expect(reads.map((call) => call.request.attributes)).toEqual([undefined, ['status', 'statusRole'], undefined, undefined]);
+    expect(reads.map((call) => call.request.attributes)).toEqual([undefined, undefined]);
   });
 
-  it('drops the status demand while the tab is retained, applies the current setting before resuming and releases the store on close', async () => {
+  it('releases the setting while the tab is retained, takes it again when the tab is shown and releases it on close', async () => {
     const made = windowed();
     const { tabs, tabId, settings, history } = made;
     await made.setLiveStatus(true);
@@ -1764,7 +1756,8 @@ describe('the Graph page while its tab moves to another page', () => {
       await settle();
     });
     const reads = history.calls.neighbourhood;
-    expect(reads[0]?.request.attributes).toEqual(['status', 'statusRole']);
+    expect(reads.map((call) => call.request.attributes)).toEqual([undefined]);
+    expect(settings.listeners()).toBe(1);
 
     act(() => {
       tabs.open({ route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } }, { how: 'new' });
@@ -1780,7 +1773,7 @@ describe('the Graph page while its tab moves to another page', () => {
       tabs.activate(tabId);
       await settle();
     });
-    expect(reads.map((call) => call.request.attributes)).toEqual([['status', 'statusRole'], undefined]);
+    expect(reads.map((call) => call.request.attributes)).toEqual([undefined, undefined]);
     expect(settings.listeners()).toBe(1);
     act(() => {
       tabs.close(tabId);

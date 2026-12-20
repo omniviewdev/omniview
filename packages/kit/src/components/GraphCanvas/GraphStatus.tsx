@@ -23,7 +23,7 @@ export function statusDescription(status: GraphSceneNode['status'], rollup: Grap
   return own === undefined ? below : `${own}, ${below}`;
 }
 
-/** At compact zoom the glyph stands alone. Without a role there is only the caller's word. */
+/** At compact zoom, and on a pill, the glyph stands alone. Without a role there is only the caller's word. */
 export function GraphStatus({ role, word, full }: { readonly role: StatusRole | undefined; readonly word: string; readonly full: boolean }) {
   return (
     <span className={statusPaintClass(styles.status, role)} data-ov-part="status" data-ov-role={role} {...dataAttributes(tip(word))}>

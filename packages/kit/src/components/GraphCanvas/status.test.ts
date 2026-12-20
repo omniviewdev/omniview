@@ -46,10 +46,10 @@ describe('status observations', () => {
     expect(status.failures.size).toBe(0);
   });
 
-  it.each(roles)('counts a known %s verdict once and never counts an unknown as a verdict', (role) => {
+  it.each(roles)('names a known %s verdict, counts it as affected only if it is a problem, and never counts an unknown as a verdict', (role) => {
     const nodes = [observed('a', role, { groupId: 'g' }), node('b', { groupId: 'g' }), observed('c', 'error', { groupId: 'g', state: 'last-seen' })];
     const shape = shapeGraph({ nodes, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
-    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('a')!)).toEqual({ role, affected: role === 'healthy' ? 0 : 1, total: 3 });
+    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('a')!)).toEqual({ role, affected: role === 'attention' || role === 'error' ? 1 : 0, total: 3 });
   });
 
   it('counts only siblings in a stack, all originals in a closed frame and reads replacements through the same fold', () => {
@@ -62,12 +62,12 @@ describe('status observations', () => {
     const open = shapeGraph({ nodes, edges, groups: [group] });
     const stack = open.holder.get('a')!;
     const before = graphStatus(model(nodes, edges), open)!;
-    expect(before.rollups.get(stack)).toEqual({ role: 'progress', affected: 2, total: 4 });
+    expect(before.rollups.get(stack), 'a running and a starting member are not failures').toEqual({ role: 'progress', affected: 0, total: 4 });
     expect(before.failures.size).toBe(0);
 
     const next = nodes.map((item) => item.id === 'd' ? observed('d', 'attention', member) : item);
     const after = graphStatus(model(next, edges), open, undefined, true)!;
-    expect(after.rollups.get(stack)).toEqual({ role: 'attention', affected: 3, total: 4 });
+    expect(after.rollups.get(stack)).toEqual({ role: 'attention', affected: 1, total: 4 });
     expect(after.failures.get('root')).toEqual({ role: 'attention', count: 1 });
     expect(after.failures.has(stack)).toBe(false);
     expect([...after.originalEdges.keys()]).toEqual(['root:d']);
@@ -77,7 +77,7 @@ describe('status observations', () => {
     const closed = shapeGraph({ nodes, edges, groups: [{ ...group, collapsed: true }] });
     const summary = closed.holder.get('leaf')!;
     const folded = graphStatus(model(nodes, edges), closed)!;
-    expect(folded.rollups.get(summary)).toEqual({ role: 'error', affected: 3, total: 5 });
+    expect(folded.rollups.get(summary)).toEqual({ role: 'error', affected: 1, total: 5 });
     expect(folded.failures.size).toBe(0);
   });
 

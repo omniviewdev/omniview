@@ -67,7 +67,7 @@ export type GraphSceneNode = {
   readonly activity?: CanvasNode['activity'];
   /** The present node's own word and optional role, separate from the status of its members and descendants. */
   readonly status?: NonNullable<CanvasNode['status']>;
-  /** A folded stack or summary: the worst role and how many of the original members are not healthy. */
+  /** A folded stack or summary: the worst role and how many of the original members have a problem (`attention` or `error`). */
   readonly rollup?: { readonly role: StatusRole; readonly affected: number; readonly total: number };
   /** The worst failure and the number of failing descendants on this node's spine. */
   readonly failures?: { readonly role: StatusRole; readonly count: number };

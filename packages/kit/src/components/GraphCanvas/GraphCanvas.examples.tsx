@@ -990,8 +990,8 @@ export const LiveChanges = () => {
 
 /**
  * Read one release as an operator does, with its recorded facts and its live status apart. Live status is off: turn it on to draw the status of each resource (all seven roles, and a word with no role), and use Update status to read the system again. An update changes only the status: no
- * resource moves, and the recorded words in the inspector stay what the history kept, so a recorded "Failed to start" and a live "Restarting" are both told. The stack of twelve instances and the folded Receipt checks summary each take the worst role of their members and say how many are not
- * healthy. The token and the archive were not read and are drawn with no mark, never as healthy. The presets change only the camera, and nothing in the gallery moves.
+ * resource moves, and the recorded words in the inspector stay what the history kept, so a recorded "Failed to start" and a live "Restarting" are both told. The stack of twelve instances and the folded Receipt checks summary each take the worst role of their members and say how many
+ * have a problem (an error, or a need for attention): a member that runs, waits or is stopped is not counted. The token and the archive were not read and are drawn with no mark, never as healthy. The presets change only the camera, and nothing in the gallery moves.
  * @layout fill
  * @height 760
  */

@@ -33,12 +33,15 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
   let revision = 0;
   const interests = new Map<VisualKey, Interest>();
 
+  /** The host's preference reads the status of the system as it is now, and only a flow draws it: rings would follow facts at a cost and show nothing of them. */
+  const preferred = (): boolean => liveStatus === true && layout === 'flow' && time !== 'fixed';
+
   const project = (ask: boolean): void => {
     const reader = layout === 'flow' ? source : undefined;
     // A projection may explicitly request recorded facts. The host can forbid them, and its live
     // preference alone never adds them to an earlier instant, even in a comparison ending now.
     recordedStatus = status && liveStatus !== false;
-    const current = recordedStatus || (liveStatus === true && time !== 'fixed');
+    const current = recordedStatus || preferred();
     const next = graphHintAttributes(lens, current, known, reader);
     const before = time === 'compare-live' && current !== recordedStatus ? graphHintAttributes(lens, recordedStatus, known, reader) : next;
     if (!sameFacts(next, attributes) || !sameFacts(before, earlier)) {
@@ -150,13 +153,13 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
     },
     /** An explicit projection can already have requested the current facts before the host preference binds. */
     get currentStatus() {
-      return time !== 'fixed' && (liveStatus ?? status);
+      return liveStatus === undefined ? time !== 'fixed' && status : preferred();
     },
     get recordedStatus() {
       return recordedStatus;
     },
     get liveStatus() {
-      return liveStatus === true && time !== 'fixed';
+      return preferred();
     },
     setLiveStatus: (enabled: boolean) => {
       if (liveStatus === enabled) {
@@ -165,7 +168,7 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
 
       const was = liveStatus;
       liveStatus = enabled;
-      if (!status && (time === 'fixed' || (was === undefined && !enabled))) {
+      if (!status && (layout !== 'flow' || time === 'fixed' || (was === undefined && !enabled))) {
         return;
       }
 
