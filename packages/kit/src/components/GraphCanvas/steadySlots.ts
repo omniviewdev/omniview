@@ -16,6 +16,8 @@ type Band = {
   readonly members: Slot[];
   start: number;
   end: number;
+  /** A survivor was recorded after the members that follow it in the reading order: see `order`. */
+  late: boolean;
   last?: Slot;
 };
 
@@ -66,7 +68,7 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
 
     let band = table.get(rank);
     if (band === undefined) {
-      band = { rank, rows: new Set(), tails: new Map(), holes: new Map(), members: [], start: Infinity, end: -Infinity };
+      band = { rank, rows: new Set(), tails: new Map(), holes: new Map(), members: [], start: Infinity, end: -Infinity, late: false };
       bands.push(band);
       table.set(rank, band);
     }
@@ -76,11 +78,21 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
 
   const physical = (a: GraphPoint, b: GraphPoint) => a[axis.main] - b[axis.main] || a[axis.cross] - b[axis.cross];
 
-  function record(frame: Frame, rank: number, parent: string | undefined, slot: Slot): void {
+  /** Make the band of a card that is recorded later, so that the bands of one rank read in the order of the cards that were drawn first. */
+  function touch(frame: Frame, rank: number): void {
+    bandFor(frame, rank);
+  }
+
+  /** `late`: a survivor that is recorded after cards that read after it. */
+  function record(frame: Frame, rank: number, parent: string | undefined, slot: Slot, late = false): void {
     const { id, box } = slot;
     slots.set(id, slot);
     occupy(frame, axis, slot, box);
     const band = bandFor(frame, rank);
+    if (late) {
+      band.late = true;
+    }
+
     band.rows.add(slot[axis.main]);
     band.members.push(slot);
     if (band.last === undefined || physical(band.last, slot) < 0) {
@@ -308,8 +320,19 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
    * Only new members take physical insertion points within that reading order. */
   function order(before: ReadonlyMap<string, GraphPoint>): string[] {
     const result: string[] = [];
+    let positions: Map<string, number> | undefined;
     bands.sort((a, b) => a.rank - b.rank);
-    for (const { members } of bands) {
+    for (const band of bands) {
+      let { members } = band;
+      if (band.late) {
+        // Checking a survivor, or placing it again, records it after its peers. The survivors read as they did, and the cards that are new after them.
+        const known = positions ??= new Map(Array.from(before.keys(), (id, position) => [id, position]));
+        members = [
+          ...members.filter(({ id }) => before.has(id)).sort((a, b) => known.get(a.id)! - known.get(b.id)!),
+          ...members.filter(({ id }) => !before.has(id)),
+        ];
+      }
+
       if (members.length > 1 && !before.has(members.at(-1)!.id)) {
         let old = 0;
         for (const slot of [...members].sort(physical)) {
@@ -325,5 +348,5 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
     return result;
   }
 
-  return { slots, extents, remember, record, place, order };
+  return { slots, extents, remember, touch, record, place, order };
 }

@@ -1,8 +1,8 @@
-import type { GraphLabelSide, GraphRect, GraphSceneGroup } from './engine';
+import type { GraphLabelSide, GraphPoint, GraphRect, GraphSceneGroup } from './engine';
 import { reserveCorridors, type FlowArrangement } from './flow';
 import { rankFlow } from './flowRank';
-import { dockPad, padded, reservedBox } from './flowFrames';
-import { flowBox } from './geometry';
+import { dockPad, padded, reservedBox, ROW_GAP } from './flowFrames';
+import { bodyBox, flowBox, flowDockBoxes, flowPillBox, overlaps, unite } from './geometry';
 import type { FlowOptions, GraphLayout, PlacedNode } from './layout';
 import { compare, type GraphModel } from './model';
 import { drawFrames, enclose, flowAxes, framePath, obstruction, steadyFrames, type Frame } from './steadyFrames';
@@ -39,6 +39,36 @@ type Addition = {
   readonly closing: GraphRect | undefined;
 };
 
+/** A survivor that has to be checked before it keeps its place. */
+type Doubt = {
+  readonly old: PlacedNode;
+  readonly node: CanvasNode;
+  readonly frame: Frame;
+  readonly size: GraphRect;
+  readonly leaves: number;
+  readonly pad: number;
+};
+
+/** What a card draws, as one rectangle. A dot: its ring and its label to the right of it. Any other card: its body, the row of the cards docked on it
+ * below, and its count pill, above when there is a row and below when there is not. `reservedBox` holds only part of what a docked card draws past its
+ * body, because neighbours share the room between them, so two cards can be reserved apart and still draw over each other. */
+function drawnBox(node: CanvasNode, at: GraphPoint, leaves: number): GraphRect {
+  const size = flowBox(node);
+  const count = node.hiddenConnections ?? 0;
+  const hidden = Number.isFinite(count) ? Math.floor(count) : 0;
+  if (node.form === 'dot') {
+    const ring = bodyBox(0, 0, true, hidden);
+    return { x0: at.x + ring.x0, y0: at.y + size.y0, x1: at.x + size.x1, y1: at.y + size.y1 };
+  }
+
+  const body = footprint(at, size);
+  const row = leaves === 0 ? body : unite(body, flowDockBoxes(body, leaves).at(0)!);
+  return hidden === 0 ? row : unite(row, flowPillBox(body, hidden, leaves > 0));
+}
+
+/** What a card draws reaches at most this far past what it reserves: `dockPad` keeps half of ROW_GAP of its row and pill outside its reservation. */
+const DRAWN_REACH = ROW_GAP / 2;
+
 /** The old drawing is in preorder. Projecting a summary can remove every trace of
  * several inner frames from the new model, including their parent links. */
 function hiddenFrames(previous: readonly GraphSceneGroup[], closed: ReadonlySet<string>): ReadonlyMap<string, string> {
@@ -64,7 +94,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   const axis = flowAxes(down);
   const forest = previous.flow!;
   const { root, frames, prior, ordered } = steadyFrames(options, previous);
-  const { slots, record, remember, place, order, extents } = steadySlots(axis, options.docked);
+  const { slots, record, remember, place, order, extents, touch } = steadySlots(axis, options.docked);
   const sides = new Map<string, GraphLabelSide>();
   const paths = new Map<string, readonly string[]>();
   const changed = new Set<string>();
@@ -73,8 +103,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   const folded: Folded[] = [];
   const homes = new Map<string, SteadyHole>();
   const pending: Addition[] = [];
-  const resized: Array<{ frame: Frame; box: GraphRect }> = [];
-  const doubtful: Array<{ readonly old: PlacedNode; readonly frame: Frame; readonly room: GraphRect }> = [];
+  const doubtful: Doubt[] = [];
   const frameOf = (id: string | undefined) => id === undefined ? root : frames.get(id) ?? root;
 
   // A caller can keep the closed group in its group table. Only a protected member
@@ -94,6 +123,28 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
         frame.box = undefined;
       }
     }
+  }
+
+  // Does another card draw over what `drawn` is of the card `id`? The reservations of the others tell where to look: those that stand nowhere near
+  // cannot be drawn over. Two dots may be reserved over each other, since a dot reserves room for its label on either side and draws it on one.
+  function blocked(frame: Frame, id: string, drawn: GraphRect): boolean {
+    if (obstruction(frame, axis, drawn, DRAWN_REACH) === undefined) {
+      return false;
+    }
+
+    for (const child of frame.children) {
+      if (child.box !== undefined && overlaps(drawn, child.box)) {
+        return true;
+      }
+    }
+
+    for (const [other, slot] of slots) {
+      if (other !== id && overlaps(slot.box, drawn, DRAWN_REACH) && overlaps(drawnBox(model.byId.get(other)!, slot, options.docked?.get(other)?.length ?? 0), drawn)) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   function retain(hole: SteadyHole): void {
@@ -157,38 +208,34 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     const frame = frameOf(node.groupId);
     const size = flowBox(node);
     // A docked card keeps the room for its row that a full layout gave it, in the bands and frames as well as among its neighbours.
-    const pad = dockPad(size, options.docked?.get(id)?.length ?? 0);
+    const leaves = options.docked?.get(id)?.length ?? 0;
+    const pad = dockPad(size, leaves);
     const reshaped = x + size.x0 !== box.x0 || x + size.x1 !== box.x1 || y + size.y0 !== box.y0 || y + size.y1 !== box.y1;
     if (reshaped) {
       changed.add(id);
     }
 
-    // A card that grew, or that is in another frame now, keeps its place only if the room it needs there is free and its frame can hold it.
-    // That is known once the others are recorded. A dot is the exception to growing: its footprint reserves room for a label on either
-    // side and it draws the label on one, so a reserve that grows into a neighbour's is not a drawing over it. Its label cannot move it.
-    if (frame.group?.id !== old.groupId
-      || (reshaped && node.form !== 'dot' && (x + size.x0 < box.x0 || x + size.x1 > box.x1 || y + size.y0 < box.y0 || y + size.y1 > box.y1))) {
-      doubtful.push({ old, frame, room: footprint(old, padded(size, pad)) });
+    // A card that grew, that gained room for docks, or that is in another frame now keeps its place only if what it needs there is free and its
+    // frame can hold it. That is known once the others are recorded. The others keep theirs: a card that only shrank is inside its old place.
+    if (frame.group?.id !== old.groupId || pad > 0
+      || (reshaped && (x + size.x0 < box.x0 || x + size.x1 > box.x1 || y + size.y0 < box.y0 || y + size.y1 > box.y1))) {
+      touch(frame, rank.get(id)!);
+      doubtful.push({ old, node, frame, size, leaves, pad });
       continue;
     }
 
-    const slot: Slot = reshaped || pad > 0 ? { id, x, y, box: footprint(old, padded(size, pad)) } : old;
-    record(frame, rank.get(id)!, parent.get(id), slot);
-    if (slot !== old) {
-      resized.push({ frame, box: slot.box });
-    }
-  }
-
-  for (const { frame, box } of resized) {
-    enclose(frame, axis, box);
+    record(frame, rank.get(id)!, parent.get(id), reshaped ? { id, x, y, box: footprint(old, size) } : old);
   }
 
   // One that does not fit is not recorded. It is placed again like an arrival, which finds it another place or leaves it waiting, and
-  // is never drawn over a neighbour or attributed to a frame that does not contain it.
-  for (const { old, frame, room } of doubtful) {
+  // is never drawn over a neighbour or attributed to a frame that does not contain it. What is checked is what it draws (`drawnBox`) and,
+  // but for a dot, its reservation: two reservations may overlap where one of them is room for a label that is drawn on the other side.
+  for (const { old, node, frame, size, leaves, pad } of doubtful) {
     const { id, x, y } = old;
-    if (obstruction(frame, axis, room, 0) === undefined && enclose(frame, axis, room)) {
-      record(frame, rank.get(id)!, parent.get(id), { id, x, y, box: room });
+    const room = footprint(old, padded(size, pad));
+    const drawn = drawnBox(node, old, leaves);
+    if ((node.form === 'dot' || obstruction(frame, axis, room, 0) === undefined) && !blocked(frame, id, drawn) && enclose(frame, axis, node.form === 'dot' ? drawn : room)) {
+      record(frame, rank.get(id)!, parent.get(id), { id, x, y, box: room }, true);
     } else {
       changed.add(id);
       homes.set(id, { id, x, y, box: old.box, groupId: old.groupId, rank: rank.get(id)!, parent: parent.get(id) });
@@ -236,7 +283,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
       }
     } else {
       changed.add(node.id);
-      record(frame, addition.rank, owner, slot);
+      record(frame, addition.rank, owner, slot, previous.byId.has(node.id));
     }
   }
 
