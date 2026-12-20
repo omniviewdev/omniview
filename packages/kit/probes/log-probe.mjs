@@ -808,7 +808,7 @@ async function sectionKeys(page, where, m, size) {
   await page.focus('[data-probe-stage] [role="radiogroup"] [role="radio"][aria-checked="true"]');
   await page.keyboard.press('ArrowRight');
   await sleep(150);
-  checks.push(equal('keys.seg.ArrowRight', 'Info+', await page.evaluate(() => document.querySelector('[data-probe-stage] [role="radio"][aria-checked="true"]')?.textContent)));
+  checks.push(equal('keys.seg.ArrowRight', 'Debug+', await page.evaluate(() => document.querySelector('[data-probe-stage] [role="radio"][aria-checked="true"]')?.textContent)));
   await page.click('[data-probe-stage] [role="radio"]:first-child');
   await sleep(150);
 

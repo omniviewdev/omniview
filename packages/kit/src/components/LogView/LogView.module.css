@@ -228,7 +228,7 @@
     box-shadow: inset 4px 0 0 var(--ov-error-fg);
   }
 
-  .row[data-ov-level='fatal']:hover {
+  .row[data-ov-level='fatal']:not([aria-selected='true']):hover {
     background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
