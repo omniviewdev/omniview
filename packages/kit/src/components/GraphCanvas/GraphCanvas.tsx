@@ -1,26 +1,33 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
+import { Chip } from '../Chip';
+import { countText } from '../Count/Count';
 import { EmptyState } from '../EmptyState';
 import { Notice } from '../Notice';
 import { ProgressBar } from '../ProgressBar';
-import { buildRows, describeConnection, describeRow, type GraphRow } from './describe';
+import { RovingGroup } from '../RovingGroup';
+import { buildRows, describeConnection, describeRow, kindLabel, type GraphRow } from './describe';
 import type { GraphEngineFrame, GraphPoint, GraphRect, GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { EngineSurface } from './EngineSurface';
-import { LABELLED_NODE_LIMIT, overlaps } from './geometry';
+import { DOCKED_LIMIT, LABELLED_NODE_LIMIT, overlaps } from './geometry';
 import styles from './GraphCanvas.module.css';
 import { GraphControls } from './GraphControls';
 import { GraphKey } from './GraphKey';
 import { GraphList } from './GraphList';
 import { GraphSceneView } from './GraphSceneView';
 import { buildHitIndex, type GraphTarget } from './hit';
-import { layoutGraph, type FlowOptions, type GraphLayout, type PlacedNode } from './layout';
+import { layoutGraph, type FlowOptions, type GraphLayout, type PlacedEdge, type PlacedNode } from './layout';
+import { graphZoom, type GraphZoom } from './levels';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
+import { flowRows, graphRows } from './rows';
 import { buildScene, repaintNodes } from './scene';
-import type { GraphCanvasProps, GraphLegendEntry, GraphViewport } from './types';
+import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, shapeGraph, type ShapedGraph } from './shape';
+import type { CanvasEdge, CanvasNode, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
 import { useNodeIcons } from './useNodeIcons';
-import { fitContent, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
+import { cameraTransform, fitContent, flowPreview, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
 import { WORDS, wordsFor } from './words';
 
 type ReadyProps = Extract<GraphCanvasProps, { readonly state: 'ready' }>;
@@ -32,8 +39,9 @@ const PAN_STEP = 64;
 const ZOOM_STEP = 1.25;
 /** The room kept round a node the keyboard moved to, so that its label is in view too. */
 const REVEAL_MARGIN = 48;
-/** Under this width the tools drop to one and the words on the lines are not drawn: an inspector's width. */
+/** An inspector's width, and the room for both layout and direction tools with their words. */
 const COMPACT_WIDTH = 420;
+const FULL_TOOLS_WIDTH = 580;
 /** Under this scale a label is smaller than 6 px: only the emphasised ones are drawn. */
 const LABEL_MIN_SCALE = 0.5;
 /** Under these scales the words on the lines, and the second lines of the nodes, thin out: they are the first detail to go, and no node ever does. */
@@ -61,8 +69,11 @@ const CORNER = 8;
 const ARROWS: Readonly<Record<string, GraphDirection>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
 type Gesture =
-  | { readonly kind: 'pan'; readonly pointerId: number; readonly from: GraphPoint; readonly start: GraphViewport; moved: boolean; readonly target: GraphTarget | undefined }
+  | { readonly kind: 'pan'; readonly pointerId: number; readonly from: GraphPoint; readonly start: GraphViewport; moved: boolean; readonly target: GraphTarget | undefined; readonly bundle: readonly string[] | undefined }
   | { readonly kind: 'pinch'; readonly start: GraphViewport; readonly distance: number; readonly middle: GraphPoint };
+
+/** The list focuses an exact original. The drawing can focus a line shared by several originals. */
+type EdgeFocus = { readonly id: string; readonly target: 'original' | 'line' };
 
 /** The WebKit touchpad pinch, which no standard event reports. */
 type PinchEvent = Event & { readonly scale: number; readonly clientX: number; readonly clientY: number };
@@ -83,29 +94,72 @@ function prefersReducedMotion(): boolean {
 /** Whether two hover targets are the same thing (the compiler does not lower an optional chain at the end of the left side of `&&`, so the comparison is here). */
 const sameTarget = (a: GraphTarget | undefined, b: GraphTarget | undefined): boolean => a?.id === b?.id && a?.kind === b?.kind;
 
-/**
- * Moves from one viewport to another over a short time, a frame at a time: `apply` is given each step, and `true` with the last. It returns what stops it. It is outside the component because the React Compiler does not lower
- * the `??=` it uses.
- */
-function glideBetween(from: GraphViewport, to: GraphViewport, apply: (next: GraphViewport, done: boolean) => void): () => void {
+type GlideStep = (next: GraphViewport, phase: 'frame' | 'arrived' | 'settle') => void;
+
+/** Paint in the frame that owns each pose, including the last. Commit the new membership and
+ * detail outside the frame, and report the pose with that commit. An interruption cancels both pending jobs. */
+function glideBetween(from: GraphViewport, to: GraphViewport, apply: GlideStep): () => void {
   let frame: number | undefined;
+  let finish: number | undefined;
   let began: number | undefined;
   const step = (now: number) => {
+    if (frame === undefined) {
+      return;
+    }
+
     began ??= now;
     const progress = Math.min(1, (now - began) / GLIDE_MS);
+    if (progress === 1) {
+      frame = undefined;
+      finish = window.setTimeout(() => {
+        apply(to, 'settle');
+      }, 0);
+      apply(to, 'arrived');
+      return;
+    }
+
     const eased = 1 - (1 - progress) ** 3;
-    const finished = progress === 1;
-    apply(finished ? to : { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased, k: from.k + (to.k - from.k) * eased }, finished);
-    frame = finished ? undefined : requestAnimationFrame(step);
+    frame = requestAnimationFrame(step);
+    apply({ x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased, k: from.k + (to.k - from.k) * eased }, 'frame');
   };
 
   frame = requestAnimationFrame(step);
   return () => {
+    window.clearTimeout(finish);
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
       frame = undefined;
     }
   };
+}
+
+/** A zoom-out can hide already mounted ring detail immediately. React changes membership only at rest. */
+function ringPreview(camera: HTMLDivElement, scale: number | undefined, crowded: boolean) {
+  const show = scale ?? Infinity;
+  const flags = camera.dataset;
+  if (show < EDGE_LABEL_MIN_SCALE) {
+    flags.ovHideEdgeLabels ??= 'true';
+  } else {
+    delete flags.ovHideEdgeLabels;
+  }
+
+  if (show < SUBLABEL_MIN_SCALE) {
+    flags.ovHideSublabels ??= 'true';
+  } else {
+    delete flags.ovHideSublabels;
+  }
+
+  if (show < LABEL_MIN_SCALE) {
+    flags.ovHideNodeLabels ??= 'true';
+  } else {
+    delete flags.ovHideNodeLabels;
+  }
+
+  if (crowded && show < DETAIL_MIN_SCALE) {
+    flags.ovHideGlyphs ??= 'true';
+  } else {
+    delete flags.ovHideGlyphs;
+  }
 }
 
 /** The corner the open key takes, in the box of the canvas. */
@@ -155,6 +209,11 @@ function LoadingBody({ label }: { readonly label: string }) {
 
 type Drawing = {
   readonly graph: GraphObservation;
+  readonly shaped: ShapedGraph | undefined;
+  readonly originals: ReadonlyMap<string, CanvasNode> | undefined;
+  readonly docked: ShapedGraph['docked'] | undefined;
+  readonly iconSource: Pick<GraphModel, 'nodes'>;
+  readonly sourceEdges: readonly CanvasEdge[];
   readonly key: string;
   readonly layout: GraphLayout;
   readonly flow: FlowOptions;
@@ -169,139 +228,909 @@ type Drawing = {
 function keyboardRows(model: GraphModel, layout: GraphLayout, kinds: ReadyProps['kinds'], slots: ReadyProps['slots']) {
   let index: ReadonlyMap<string, GraphRow> | undefined;
   return (id: string) => {
-    index ??= new Map(buildRows(model, layout, kinds, slots).map((row) => [row.node.id, row] as const));
+    if (index === undefined) {
+      // Loops are not neighbours, but C must visit their lines exactly once.
+      let outgoing: Map<string, readonly CanvasEdge[]> | undefined;
+      for (const edge of model.edges) {
+        if (edge.from === edge.to) {
+          outgoing ??= new Map(model.outgoing);
+          outgoing.set(edge.from, [...(outgoing.get(edge.from) ?? []), edge]);
+        }
+      }
+
+      const spoken = outgoing === undefined ? model : { ...model, outgoing };
+      index = new Map(buildRows(spoken, layout, kinds, slots).map((row) => [row.node.id, row] as const));
+    }
+
     return index.get(id);
   };
 }
 
+// Shaping can make fresh arrays and reattach lines to a stack on every observation. A change of selection
+// that exposes no new members must not invalidate the layout just because those lines are fresh objects.
+function retainSequence<T>(before: readonly T[] | undefined, next: readonly T[], equal: (a: T, b: T) => boolean): readonly T[] {
+  if (before === undefined || before === next || before.length !== next.length) {
+    return next;
+  }
+
+  return next.every((item, index) => item === before[index] || equal(item, before.at(index)!)) ? before : next;
+}
+
+/** Like the model, keep the first input for an id. Only folds need an index beyond the drawn model. */
+function originalNodes(nodes: readonly CanvasNode[]): ReadonlyMap<string, CanvasNode> {
+  const byId = new Map<string, CanvasNode>();
+  for (const node of nodes) {
+    if (!byId.has(node.id)) {
+      byId.set(node.id, node);
+    }
+  }
+
+  return byId;
+}
+
+// A new shape often has the same pills. Keep the hit grid, resolved images and scene in that case.
+function retainDocking(before: Drawing['docked'], next: Drawing['docked']): Drawing['docked'] {
+  if (next === undefined || next.size === 0) {
+    return undefined;
+  }
+
+  if (before === undefined || before === next || before.size !== next.size) {
+    return next;
+  }
+
+  for (const [owner, ids] of next) {
+    const previous = before.get(owner);
+    if (retainSequence(previous, ids, Object.is) !== previous) {
+      return next;
+    }
+  }
+
+  return before;
+}
+
+function visibleIcons(before: Drawing | undefined, basis: GraphModel, docked: Drawing['docked'], originals: Drawing['originals']): Drawing['iconSource'] {
+  if (docked === undefined || originals === undefined) {
+    return basis;
+  }
+
+  const previous = before?.graph.basis === basis && before.docked === docked ? before.iconSource : undefined;
+  if (previous !== undefined) {
+    let index = basis.nodes.length;
+    if (before?.originals !== originals) {
+      for (; index < previous.nodes.length; index += 1) {
+        const prior = previous.nodes.at(index)!;
+        const node = originals.get(prior.id)!;
+        if (node.kind !== prior.kind || node.visual !== prior.visual) {
+          break;
+        }
+      }
+    }
+
+    if (before?.originals === originals || index === previous.nodes.length) {
+      return previous;
+    }
+  }
+
+  // The tile after the visible pills is a count, not another visual subscription.
+  let nodes: CanvasNode[] | undefined;
+  for (const [owner, ids] of docked) {
+    const node = basis.byId.get(owner);
+    if (node === undefined || (node.form !== undefined && node.form !== 'card')) {
+      continue;
+    }
+
+    nodes ??= basis.nodes.slice();
+    for (let i = 0; i < Math.min(DOCKED_LIMIT, ids.length); i += 1) {
+      nodes.push(originals.get(ids.at(i)!)!);
+    }
+  }
+
+  return nodes === undefined ? basis : { nodes };
+}
+
+function dockOwner(shaped: ShapedGraph | undefined, id: string): string | undefined {
+  const owner = shaped?.holder.get(id);
+  return owner !== undefined && shaped?.docked.get(owner)?.includes(id) ? owner : undefined;
+}
+
+function sameLine(a: CanvasEdge, b: CanvasEdge): boolean {
+  return a.id === b.id && a.from === b.from && a.to === b.to && a.role === b.role && a.label === b.label && a.state === b.state && a.directed === b.directed && a.strength === b.strength && a.mark === b.mark && a.dimmed === b.dimmed;
+}
+
+function sameFrame(a: GraphGroup, b: GraphGroup): boolean {
+  return a.id === b.id && a.parentId === b.parentId && a.label === b.label && a.sublabel === b.sublabel && a.hue === b.hue && a.kind === b.kind && a.arrange === b.arrange && a.collapsed === b.collapsed;
+}
+
+/** Index only the originals that need projecting. Keyboard travel never searches the other bundles. */
+function bundleLines(shaped: ShapedGraph | undefined): ReadonlyMap<string, string> | undefined {
+  if (shaped === undefined || shaped.reductions.merged === 0) {
+    return undefined;
+  }
+
+  const index = new Map<string, string>();
+  for (const [line, originals] of shaped.bundles) {
+    for (const id of originals) {
+      if (id !== line) {
+        index.set(id, line);
+      }
+    }
+  }
+
+  return index;
+}
+
+// The router reads counts, not member identities. Always read actual choices from the latest shape.
+function routeBundles(before: FlowOptions['bundles'], shaped: ShapedGraph | undefined): FlowOptions['bundles'] {
+  if (shaped === undefined || shaped.reductions.merged === 0) {
+    return undefined;
+  }
+
+  const { bundles } = shaped;
+  if (before === undefined || before === bundles || before.size !== bundles.size) {
+    return bundles;
+  }
+
+  for (const [line, ids] of bundles) {
+    if (before.get(line)?.length !== ids.length) {
+      return bundles;
+    }
+  }
+
+  return before;
+}
+
+// A named centre can be in the middle of a spine, not just at its root. Walk both ways,
+// once per topology, to trace a shortest path through cycles and multiple parents.
+function pathsToCentre(model: GraphModel, spine: FlowOptions['spine']) {
+  const centre = model.centre?.id;
+  if (centre === undefined) {
+    return undefined;
+  }
+
+  const queue = [centre];
+  const toward = new Map<string, CanvasEdge>();
+  for (const id of queue) {
+    for (const adjacent of [model.outgoing.get(id), model.incoming.get(id)]) {
+      if (adjacent === undefined) {
+        continue;
+      }
+
+      for (const edge of adjacent) {
+        const next = edge.from === id ? edge.to : edge.from;
+        const role = edge.role ?? 'reference';
+        if (next !== centre && !toward.has(next) && (spine?.includes(role) ?? (role === 'flow' || role === 'hierarchy'))) {
+          toward.set(next, edge);
+          queue.push(next);
+        }
+      }
+    }
+  }
+
+  return toward;
+}
+
+function flowHighlight(model: GraphModel, toward: ReadonlyMap<string, CanvasEdge> | undefined, active: string | undefined, picked: string | undefined) {
+  if (active === undefined && picked === undefined) {
+    return undefined;
+  }
+
+  const nodes = new Set<string>();
+  const lines = new Set<string>();
+  let ends: CanvasEdge | undefined;
+  if (active !== undefined && model.byId.has(active)) {
+    nodes.add(active);
+    let at = active;
+    for (let edge = toward?.get(at); edge !== undefined; edge = toward?.get(at)) {
+      lines.add(edge.id);
+      at = edge.from === at ? edge.to : edge.from;
+      nodes.add(at);
+    }
+  }
+
+  for (const edge of model.edges) {
+    if (edge.id === picked) {
+      ends = edge;
+    } else if (edge.from !== active && edge.to !== active) {
+      continue;
+    }
+
+    lines.add(edge.id);
+    nodes.add(edge.from);
+    nodes.add(edge.to);
+  }
+
+  return nodes.size === 0 ? undefined : { nodes, lines, ends };
+}
+
+function listReason({ nodes, edges, nouns }: ReadyProps, shaped: ShapedGraph | undefined): string {
+  const describe = (count: number, noun: string, limit: number) => `Showing the list instead of the graph: ${countText(count)} ${noun} exceed the drawing limit of ${countText(limit)}.`;
+  if (nodes.length > NODE_LIMIT) {
+    return describe(nodes.length, nouns.node.plural, NODE_LIMIT);
+  }
+
+  if (edges.length > EDGE_LIMIT) {
+    return describe(edges.length, nouns.edge.plural, EDGE_LIMIT);
+  }
+
+  return describe(shaped!.nodes.length, nouns.node.plural, DRAW_LIMIT);
+}
+
+/** A live change can replace the focused picture with a page of originals or restore the full list. */
+function focusListItem(list: HTMLDivElement | null, nodeId: string | undefined, edgeId: string | undefined): void {
+  const body = list?.querySelector('tbody');
+  if (!body) {
+    return;
+  }
+
+  let target = body.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+  if (target === null && edgeId !== undefined) {
+    for (const item of body.querySelectorAll<HTMLElement>('li[data-ov-edge]')) {
+      if (item.dataset.ovEdge === edgeId) {
+        target = item.querySelector('button');
+        break;
+      }
+    }
+  }
+
+  if (target === null && nodeId !== undefined) {
+    for (const row of body.rows) {
+      if (row.dataset.ovId === nodeId) {
+        target = row.querySelector('button');
+        break;
+      }
+    }
+  }
+
+  (target ?? body.querySelector('button'))?.focus();
+}
+
+// A bundle's representative can change without changing its choices. A different set of
+// originals, however, is not the line the person pressed or the chooser they opened.
+function matchingBundle(shaped: ShapedGraph | undefined, aliases: ReadonlyMap<string, string> | undefined, members: readonly string[] | undefined): string | undefined {
+  if (shaped === undefined || members === undefined) {
+    return undefined;
+  }
+
+  const first = members.at(0)!;
+  const line = aliases?.get(first) ?? first;
+  const current = shaped.bundles.get(line);
+  return current !== undefined && retainSequence(members, current, Object.is) === members ? line : undefined;
+}
+
+// An owner with docked leaves is still a real, selectable node. Only a stack or summary opens in place.
+function foldMembers(shaped: ShapedGraph | undefined, id: string): readonly string[] | undefined {
+  return shaped === undefined || shaped.docked.has(id) ? undefined : shaped.members.get(id);
+}
+
+// Follow the previous layout's parent, even when the chosen spine ran against a cycle.
+// When that parent was a fold, remember the original endpoint, never the temporary card id.
+function survivingParent(id: string, before: Drawing, shaped: ShapedGraph, model: GraphModel): string | undefined {
+  const owner = dockOwner(before.shaped, id);
+  if (owner !== undefined && model.byId.has(shaped.holder.get(owner) ?? owner)) {
+    return owner;
+  }
+
+  const drawn = before.layout.flow?.parent.get(id);
+  const priorHolder = before.shaped?.holder;
+  if (drawn !== undefined && (priorHolder?.size ?? 0) === 0 && model.byId.has(shaped.holder.get(drawn) ?? drawn)) {
+    return drawn;
+  }
+
+  let parent: CanvasEdge | undefined;
+  let priority = -1;
+  for (const edge of before.sourceEdges) {
+    const other = edge.to === id ? edge.from : edge.from === id ? edge.to : undefined;
+    if (other === undefined) {
+      continue;
+    }
+
+    const role = edge.role ?? 'reference';
+    const onSpine = before.flow.spine?.includes(role) ?? (role === 'hierarchy' || role === 'flow');
+    if (!onSpine || !model.byId.has(shaped.holder.get(other) ?? other)) {
+      continue;
+    }
+
+    // A hidden original can lack a drawn parent altogether. Fall back to incoming spine lines,
+    // preferring hierarchy and breaking ties by edge id, independent of the input order.
+    const chosen = (priorHolder?.get(other) ?? other) === drawn;
+    if (!chosen && (edge.to !== id || edge.directed === false)) {
+      continue;
+    }
+
+    const score = (chosen ? 2 : 0) + (role === 'hierarchy' ? 1 : 0);
+    if (parent === undefined || score > priority || (score === priority && edge.id < parent.id)) {
+      parent = edge;
+      priority = score;
+    }
+  }
+
+  return parent?.from === id ? parent.to : parent?.from;
+}
+
+const REDUCTIONS = ['docked', 'stacked', 'collapsed', 'merged', 'overBudget'] as const;
+
+/** Take the person to the relevant part of the full list, without filtering out other members or connections. */
+function listTarget(rows: readonly GraphRow[], shaped: ShapedGraph, reduction: keyof GraphReductions): { row: number; connection?: number } | undefined {
+  if (reduction === 'merged') {
+    for (const [line, originals] of shaped.bundles) {
+      if (originals.length > 1) {
+        const hidden = originals.find((id) => id !== line);
+        for (const [row, { connections }] of rows.entries()) {
+          const connection = connections.findIndex(({ edge }) => edge.id === hidden);
+          if (connection !== -1) {
+            return { row, connection };
+          }
+        }
+      }
+    }
+
+    return undefined;
+  }
+
+  if (reduction === 'overBudget') {
+    return { row: rows.findIndex((row) => row.node.id === shaped.overflow[0]) };
+  }
+
+  if (reduction === 'docked') {
+    for (const pills of shaped.docked.values()) {
+      const first = pills[0];
+      // An owner outside the budget and its pills count towards overflow, not docking.
+      if (first !== undefined && shaped.holder.has(first)) {
+        return { row: rows.findIndex((row) => row.node.id === first) };
+      }
+    }
+
+    return undefined;
+  }
+
+  // Subsumed stacks contribute to the summary's count, not to the drawn stacks.
+  const row = rows.findIndex(({ node }) => {
+    const holder = shaped.holder.get(node.id);
+    return holder !== undefined && foldMembers(shaped, holder) !== undefined && shaped.groupForSummary.has(holder) === (reduction === 'collapsed');
+  });
+  return { row };
+}
+
+// Keep the nearest and outermost actions within reach even for a very deep original hierarchy.
+const GROUP_PAGE = 4;
+
+function GroupActions({ groups, onCollapse }: {
+  readonly groups: readonly GraphGroup[];
+  readonly onCollapse: NonNullable<ReadyProps['onCollapse']>;
+}) {
+  const [page, setPage] = useState(0);
+  const last = Math.max(0, Math.ceil((groups.length - 2) / GROUP_PAGE) - 1);
+  const current = Math.min(page, last);
+  const action = (group: GraphGroup) => (
+    <Button key={group.id} size="compact" onClick={() => {
+      onCollapse(group.id, !group.collapsed);
+    }}>
+      {`${group.collapsed ? 'Expand' : 'Collapse'} ${group.label}`}
+    </Button>
+  );
+  if (last === 0) {
+    return groups.map(action);
+  }
+
+  const start = 1 + current * GROUP_PAGE;
+  return (
+    <>
+      {action(groups.at(0)!)}
+      <Button size="compact" disabledReason={current === 0 ? 'Showing the innermost groups' : undefined} onClick={() => {
+        setPage(current - 1);
+      }}>Inner groups</Button>
+      {groups.slice(start, Math.min(start + GROUP_PAGE, groups.length - 1)).map(action)}
+      <Button size="compact" disabledReason={current === last ? 'Showing the outermost groups' : undefined} onClick={() => {
+        setPage(current + 1);
+      }}>Outer groups</Button>
+      {action(groups.at(-1)!)}
+    </>
+  );
+}
+
+function FlowTools({ reductions, nouns, groups, onCollapse, openList }: {
+  readonly reductions: GraphReductions;
+  readonly nouns: ReadyProps['nouns'];
+  readonly groups: readonly GraphGroup[];
+  readonly onCollapse: NonNullable<ReadyProps['onCollapse']>;
+  readonly openList: (reduction: keyof GraphReductions) => void;
+}) {
+  if (groups.length === 0 && !REDUCTIONS.some((key) => reductions[key] > 0)) {
+    return null;
+  }
+
+  return (
+    <div className={styles.reductions}>
+      <RovingGroup label="Graph reductions" gap={4} wrap data-ov-part="reductions">
+        {REDUCTIONS.map((key) => {
+          const count = reductions[key];
+          if (count === 0) {
+            return null;
+          }
+
+          const noun = key === 'merged' ? nouns.edge : nouns.node;
+          return (
+            <Chip key={key} tip="Show in list" onClick={() => {
+              openList(key);
+            }}>
+              {`${countText(count)} ${count === 1 ? noun.noun : noun.plural} ${key === 'overBudget' ? 'over budget' : key}`}
+            </Chip>
+          );
+        })}
+        <GroupActions key={groups[0]?.id} groups={groups} onCollapse={onCollapse} />
+      </RovingGroup>
+    </div>
+  );
+}
+
+/** A merged line can hold thousands of originals. The chooser mounts one page of them at a time. */
+const CHOICE_PAGE = 50;
+
+/** The page of the chooser that holds the original the person already has: the first of `held` that is one of its choices. */
+function choiceStart(choices: readonly string[], ...held: ReadonlyArray<string | undefined>): number {
+  for (const id of held) {
+    const at = id === undefined ? -1 : choices.indexOf(id);
+    if (at >= 0) {
+      return Math.floor(at / CHOICE_PAGE);
+    }
+  }
+
+  return 0;
+}
+
+/** Use the same words as the list, once per original even for loops and for lines between folded cards. */
+function memberLabels(rows: readonly GraphRow[], ids: readonly string[]) {
+  const wanted = new Set(ids);
+  const labels = new Map<string, string>();
+  for (const row of rows) {
+    for (const connection of row.connections) {
+      if (connection.direction === 'out' && wanted.has(connection.edge.id)) {
+        labels.set(connection.edge.id, `${row.node.label}: ${connection.text}`);
+      }
+    }
+  }
+
+  return labels;
+}
+
+/** Publish the layout, model and scene as one immutable observation. Only Fit replaces a layout
+ * outside observation; consumers can memoize picking, speech and paint against the snapshot. */
+function useDrawing(canvas: ReadyProps, size: GraphSize, reduction: ShapedGraph | undefined) {
+  const { nodes, edges, kinds, centreId, slots, layout = 'rings', direction, groups, lanes, spine, steps = 2, fit: fitCause, ringLabels } = canvas;
+  const [laid, setLaid] = useState<Drawing>();
+  const measured = size.width > 0 && size.height > 0;
+  const overloaded = isOverloaded(canvas, reduction);
+  const shaped = overloaded ? undefined : reduction;
+  const reduced = shaped !== undefined && shaped.members.size > 0;
+  const originals = useMemo(() => reduced ? originalNodes(nodes) : undefined, [reduced, nodes]);
+  const priorDocked = laid?.docked;
+  const docked = useMemo(() => retainDocking(priorDocked, shaped?.docked), [priorDocked, shaped?.docked]);
+  const priorLines = laid?.graph.edges;
+  const priorFrames = laid?.flow.groups;
+  const lines = useMemo(() => shaped === undefined ? edges : retainSequence(priorLines, shaped.edges, sameLine), [shaped, edges, priorLines]);
+  const frames = useMemo(() => shaped === undefined ? groups : retainSequence(priorFrames, shaped.groups, sameFrame), [shaped, groups, priorFrames]);
+  // A list-only observation has no drawn objects or icon subscriptions. Keep the last real drawing
+  // as the seed when the input fits again; never send the oversized graph to layout or an engine.
+  const listOnly = useMemo(() => overloaded ? observeGraph(undefined, [], [], undefined, false) : undefined, [overloaded]);
+  const graph = listOnly ?? observeGraph(laid?.graph, shaped?.nodes ?? nodes, lines, centreId, layout !== 'flow');
+  const { model, basis } = graph;
+  // The layout is made whole when the graph is first drawn, when its centre, layout, steps or `fit` key change, and when the person asks for it with the fit tool. Otherwise it is made from the layout before it (see `layoutGraph`): the nodes that stay keep their places, new ones
+  // go beside what they hang from, and the ones that left leave a gap, so that a graph that changes a little changes only a little.
+  const fitKey = `${(overloaded ? laid?.graph.model.centre?.id : model.centre?.id) ?? ''}|${layout}|${direction ?? ''}|${fitCause ?? ''}`;
+  const layoutKey = `${fitKey}|${steps}`;
+  // Capture the first usable aspect for this picture. A resize may refit the camera, but never reorders siblings.
+  const initialAspect = laid?.key === layoutKey ? laid.flow.aspect : undefined;
+  const aspect = shaped === undefined ? undefined : initialAspect ?? (measured ? size.width / size.height : undefined);
+  const flowLanes = shaped === undefined || lanes === undefined ? undefined : retainSequence(laid?.flow.lanes, lanes, (a, b) => a.tier === b.tier && a.label === b.label);
+  const flowSpine = shaped === undefined || spine === undefined ? undefined : retainSequence(laid?.flow.spine, spine, Object.is);
+  const priorBundles = laid?.flow.bundles;
+  const bundles = useMemo(() => routeBundles(priorBundles, shaped), [priorBundles, shaped]);
+  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: frames ?? [], lanes: flowLanes, spine: flowSpine, bundles, docked, aspect }), [direction, frames, flowLanes, flowSpine, bundles, docked, aspect]);
+  const seed = laid?.key === layoutKey ? laid.layout : undefined;
+  const placed = overloaded ? undefined : seed !== undefined && laid?.graph.basis === basis && laid.flow === flow ? seed : layoutGraph(model, layout, steps, seed, flow);
+  const iconSource = visibleIcons(laid, basis, docked, originals);
+  const { icons, onImageError } = useNodeIcons(iconSource, kinds);
+  const draw = (next: GraphLayout): Drawing => {
+    if (laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.docked === docked && laid.ringLabels === ringLabels && laid.slots === slots) {
+      if (laid.graph === graph && laid.sourceEdges === edges && laid.shaped === shaped) {
+        return laid;
+      }
+
+      const scene = laid.graph.model === model && !reduced ? laid.scene : repaintNodes(laid.scene, model, shaped, originals);
+      return { ...laid, graph, shaped, originals, sourceEdges: edges, scene };
+    }
+
+    const scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals);
+    return { graph, shaped, originals, docked, iconSource, sourceEdges: edges, key: layoutKey, layout: next, flow, kinds, icons, ringLabels, slots, scene };
+  };
+
+  const drawing = placed === undefined ? undefined : draw(placed);
+  if (drawing !== undefined && drawing !== laid) {
+    setLaid(drawing);
+  }
+
+  const tidy = () => {
+    const whole = draw(layoutGraph(model, layout, steps, undefined, flow));
+    setLaid(whole);
+    return whole.scene.content;
+  };
+
+  return { drawing, previous: laid, graph, overloaded, fitKey, tidy, onImageError };
+}
+
 function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
-  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, steps = 2, fit: fitCause, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
+  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, boundaries, steps = 2, legend, animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onCollapse, onViewChange, onViewportChange, onEngineFailure } = canvas;
+  const [inspecting, setInspecting] = useState(false);
+  const localView = layout === 'flow' && onViewChange === undefined && canvas.view !== 'list';
+  const rawLimit = isOverloaded(canvas);
   const time = canvas.time ?? 'live';
   const viewportProp = canvas.viewport;
-  // The words that name the things are made from the caller's nouns, and again only when one of the four changes, not whenever the caller makes a new object of the same ones.
+  // The words only depend on the four nouns, not on the object the caller supplied.
   const nodeNoun = nouns.node.noun;
   const nodePlural = nouns.node.plural;
   const edgeNoun = nouns.edge.noun;
   const edgePlural = nouns.edge.plural;
   const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
-  const [laid, setLaid] = useState<Drawing>();
-  const graph = observeGraph(laid?.graph, nodes, edges, centreId, layout !== 'flow');
-  const { model, basis } = graph;
-  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: groups ?? [] }), [direction, groups]);
-  // The layout is made whole when the graph is first drawn, when its centre, layout, steps or `fit` key change, and when the person asks for it with the fit tool. Otherwise it is made from the layout before it (see `layoutGraph`): the nodes that stay keep their places, new ones
-  // go beside what they hang from, and the ones that left leave a gap, so that a graph that changes a little changes only a little.
-  const fitKey = `${model.centre?.id ?? ''}|${layout}|${direction ?? ''}|${fitCause ?? ''}`;
-  const layoutKey = `${fitKey}|${steps}`;
-  const seed = laid?.key === layoutKey ? laid.layout : undefined;
-  const placed = seed !== undefined && laid?.graph.basis === basis && laid.flow === flow ? seed : layoutGraph(model, layout, steps, seed, flow);
-  const { icons, onImageError } = useNodeIcons(basis, kinds);
-  const draw = (next: GraphLayout): Drawing => {
-    if (laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.ringLabels === ringLabels && laid.slots === slots) {
-      if (laid.graph === graph) {
-        return laid;
-      }
-
-      return { ...laid, graph, scene: laid.graph.model === model ? laid.scene : repaintNodes(laid.scene, model) };
+  const [size, setSize] = useState<GraphSize>({ width: 0, height: 0 });
+  const measured = size.width > 0 && size.height > 0;
+  // A summary's drawing id can change as originals arrive. Remember its logical frame instead,
+  // separately from node and stack ids. A controlled frame stays closed until its owner agrees.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>();
+  const [openedGroups, setOpenedGroups] = useState<ReadonlySet<string>>();
+  const controlledGroups = onCollapse !== undefined;
+  const groupIndex = useMemo(() => {
+    if (rawLimit || layout !== 'flow' || !controlledGroups || groups === undefined) {
+      return undefined;
     }
 
-    const scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots);
-    return { graph, key: layoutKey, layout: next, flow, kinds, icons, ringLabels, slots, scene };
-  };
+    return new Map(orderedGroups(groups).map((group) => [group.id, group]));
+  }, [rawLimit, layout, controlledGroups, groups]);
+  const expandedGroups = useMemo(() => {
+    if (openedGroups === undefined || groupIndex === undefined) {
+      return openedGroups;
+    }
 
-  const drawing = draw(placed);
-  if (drawing !== laid) {
-    setLaid(drawing);
+    const open = new Set<string>();
+    for (const id of openedGroups) {
+      if (!groupIndex.get(id)?.collapsed) {
+        open.add(id);
+      }
+    }
+
+    return open;
+  }, [openedGroups, groupIndex]);
+  const shaped = useMemo(() => !rawLimit && layout === 'flow' ? shapeGraph({ nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, expandedGroups }) : undefined,
+    [rawLimit, layout, nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, expandedGroups]);
+  const { drawing, previous: laid, graph, overloaded, fitKey, tidy, onImageError } = useDrawing(canvas, size, shaped);
+  const { model, basis } = graph;
+  const placed = drawing?.layout;
+  const scene = drawing?.scene;
+  const originals = drawing?.originals;
+  const docked = drawing?.docked;
+  const flowSpine = drawing?.flow.spine;
+  const canChangeView = !overloaded && (onViewChange !== undefined || localView);
+  const showViewToggle = canChangeView && (localView || canvas.viewToggle !== 'external');
+  const view = overloaded || (localView && inspecting) ? 'list' : canvas.view ?? 'graph';
+  const edgesSelectable = onSelectEdge !== undefined;
+  const needLines = view === 'graph' && (edgesSelectable || selectedEdgeId !== undefined);
+  const aliases = useMemo(() => needLines ? bundleLines(shaped) : undefined, [needLines, shaped]);
+  const [openLine, setOpenLine] = useState<readonly string[]>();
+  const inspected = useMemo(() => matchingBundle(shaped, aliases, openLine), [shaped, aliases, openLine]);
+  const choices = view === 'graph' && edgesSelectable && inspected !== undefined ? openLine : undefined;
+  if (openLine !== undefined && choices === undefined) {
+    setOpenLine(undefined);
   }
 
-  const { scene } = drawing;
-  const rows = useMemo(() => view === 'list' ? buildRows(model, placed, kinds, slots) : [], [view, model, placed, kinds, slots]);
-  const rowAt = useMemo(() => keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
-  const edgesSelectable = onSelectEdge !== undefined;
+  const choosing = choices !== undefined;
+  const rows = useMemo(() => {
+    if (view !== 'list' && !choosing) {
+      return [];
+    }
+
+    const input = { nodes, edges, kinds, slots, centreId, layout, direction, groups, lanes, spine, boundaries };
+    if (layout === 'flow') {
+      return flowRows(input, shaped, placed);
+    }
+
+    return placed === undefined ? graphRows(input) : buildRows(model, placed, kinds, slots);
+  }, [view, choosing, model, placed, kinds, slots, shaped, nodes, edges, centreId, layout, direction, groups, lanes, spine, boundaries]);
+  const choiceLabels = useMemo(() => choices === undefined ? undefined : memberLabels(rows, choices), [rows, choices]);
+  const rowAt = useMemo(() => placed === undefined ? undefined : keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
+  const [focusState, setFocusState] = useState<string | undefined>(undefined);
+  const [focusEdge, setFocusEdge] = useState<EdgeFocus>();
+  // The person's page stays while the same chooser is open. A chooser opens on the page of the original they already have, selected or reached,
+  // each time it opens: the choices of a line are the same array when it is opened again.
+  const [choiceAt, setChoiceAt] = useState<{ readonly of: readonly string[]; readonly page: number }>();
+  if (choiceAt !== undefined && choices === undefined) {
+    setChoiceAt(undefined);
+  }
+
+  const choicePages = choices === undefined ? 0 : Math.ceil(choices.length / CHOICE_PAGE);
+  const choicePage = choices === undefined ? 0 : choiceAt?.of === choices ? choiceAt.page : choiceStart(choices, selectedEdgeId, focusEdge?.id);
 
   // The box, its size, and the viewport: fitted when the box first has a size and when the centre or the layout changes, then what the person made of it (or the caller's).
   const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<GraphSize>({ width: 0, height: 0 });
+  const list = useRef<HTMLDivElement>(null);
+  const chooser = useRef<HTMLDivElement>(null);
+  const returnToGraph = useRef(false);
   useLayoutEffect(() => {
-    const element = box.current;
-    if (element === null) {
-      return undefined;
+    const panel = chooser.current;
+    if (panel !== null) {
+      returnToGraph.current = true;
+      if (!panel.contains(panel.ownerDocument.activeElement)) {
+        panel.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus();
+      }
+    } else if (returnToGraph.current) {
+      returnToGraph.current = false;
+      box.current?.focus();
     }
+  }, [choices]);
 
-    const measure = () => {
-      setSize((before) => (before.width === element.clientWidth && before.height === element.clientHeight ? before : { width: element.clientWidth, height: element.clientHeight }));
-    };
-
-    measure();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, [view]);
-  const measured = size.width > 0 && size.height > 0;
-  // A graph with more nodes than can be labelled draws no words, and is fitted whole.
-  const crowded = model.nodes.length > LABELLED_NODE_LIMIT;
-  // Rings keep their places as nodes come and go. In an untouched flow, fit the actual
-  // drawing: a wider second line can move the final node outside the frame without changing a single ID.
+  // Only rings prioritise readable labels over showing the entire drawing. Fit a flow to every frame and slot.
   const stays = layout === 'rings';
+  const crowded = stays && model.nodes.length > LABELLED_NODE_LIMIT;
+  const readable = stays && !crowded;
+  const content = scene?.content;
   const shape = useMemo(() => {
-    if (stays) {
+    if (stays || content === undefined) {
       return String(steps);
     }
 
-    const { x0, y0, x1, y1 } = scene.content;
-    return `${x0},${y0},${x1},${y1}|${size.width},${size.height}|${crowded}`;
-  }, [stays, steps, scene.content, size, crowded]);
+    const { x0, y0, x1, y1 } = content;
+    return `${x0},${y0},${x1},${y1}|${size.width},${size.height}`;
+  }, [stays, steps, content, size]);
   const [held, setHeld] = useState<{ readonly key: string; readonly shape: string; readonly moved: boolean; readonly viewport: GraphViewport } | undefined>(undefined);
-  if (measured && (held?.key !== fitKey || (!held.moved && held.shape !== shape))) {
-    setHeld({ key: fitKey, shape, moved: false, viewport: fitContent(scene.content, size, !crowded) });
+  const refit = content !== undefined && measured && (held?.key !== fitKey || (!held.moved && held.shape !== shape));
+  const viewport = viewportProp ?? (refit ? fitContent(content, size, readable) : held?.viewport ?? IDENTITY);
+  if (viewportProp === undefined ? refit : held?.key !== fitKey || !sameViewport(held.viewport, viewportProp)) {
+    setHeld({ key: fitKey, shape, moved: viewportProp !== undefined, viewport });
   }
 
-  const viewport = viewportProp ?? held?.viewport ?? IDENTITY;
   const compact = measured && size.width < COMPACT_WIDTH;
-  const labels: GraphEngineFrame['labels'] = crowded || viewport.k < LABEL_MIN_SCALE ? 'emphasised' : 'all';
-  const edgeLabels = !crowded && !compact && viewport.k >= EDGE_LABEL_MIN_SCALE;
-  const sublabels = !crowded && viewport.k >= SUBLABEL_MIN_SCALE;
-  const detail = !crowded || viewport.k >= DETAIL_MIN_SCALE;
+  const [previousZoom, setPreviousZoom] = useState<GraphZoom>();
+  const zoom = stays ? undefined : graphZoom(viewport.k, previousZoom);
+  // An unmeasured identity is not a visit to full detail. Seed hysteresis from the first real pose.
+  if (previousZoom !== zoom && (stays || measured || viewportProp !== undefined)) {
+    setPreviousZoom(zoom);
+  }
+
+  const labels: GraphEngineFrame['labels'] = (stays ? crowded || viewport.k < LABEL_MIN_SCALE : zoom === 'overview') ? 'emphasised' : 'all';
+  const edgeLabels = stays ? !crowded && !compact && viewport.k >= EDGE_LABEL_MIN_SCALE : zoom === 'full';
+  const sublabels = stays ? !crowded && viewport.k >= SUBLABEL_MIN_SCALE : zoom === 'full';
+  const detail = stays ? !crowded || viewport.k >= DETAIL_MIN_SCALE : zoom !== 'overview';
 
   // The fit tool is offered, drawn as the call to action, when part of the picture is out of the view or the picture has drifted from a whole layout. Nothing is ever tidied by itself: the person presses it.
   const inView: GraphRect = { x0: -viewport.x / viewport.k, y0: -viewport.y / viewport.k, x1: (size.width - viewport.x) / viewport.k, y1: (size.height - viewport.y) / viewport.k };
-  const offered = stays && measured && (placed.drift > Math.max(DRIFT_FLOOR, placed.nodes.length / DRIFT_SHARE) || placed.nodes.some((node) => !overlaps(inView, node.box)));
+  const offered = stays && measured && placed !== undefined && (placed.drift > Math.max(DRIFT_FLOOR, placed.nodes.length / DRIFT_SHARE) || placed.nodes.some((node) => !overlaps(inView, node.box)));
 
   // Selection, focus and hover. The focus is the node the keyboard is on: the selected one, else the centre, until the person moves it. A connection can be focused too (`C`): it is one of the focused node's.
-  const [focusState, setFocusState] = useState<string | undefined>(undefined);
   // Where the keyboard starts and Home goes: the centre, else (a flow that names none) the node read first.
-  const home = model.centre?.id ?? placed.nodes[0]?.id;
-  const nodeFocus = focusState !== undefined && model.byId.has(focusState) ? focusState : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
-  const [focusEdge, setFocusEdge] = useState<string | undefined>(undefined);
-  const connectionFocus = useMemo(() => edgesSelectable && focusEdge !== undefined ? model.edges.find((edge) => edge.id === focusEdge) : undefined, [edgesSelectable, focusEdge, model.edges]);
+  const home = model.centre?.id ?? placed?.nodes[0]?.id;
+  const anchor = focusState === undefined ? undefined : shaped?.holder.get(focusState) ?? focusState;
+  if (!overloaded && shaped !== undefined && laid !== undefined && laid.graph !== graph && anchor !== undefined && !model.byId.has(anchor) && !shaped.overflow.includes(anchor)) {
+    setFocusState(survivingParent(anchor, laid, shaped, model));
+  }
+
+  const nodeFocus = anchor !== undefined && model.byId.has(anchor) ? anchor : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
+  // Project originals only for paint, travel and speech. Inspecting a line temporarily
+  // highlights it without changing which original the caller has selected.
+  const selectedLine = selectedEdgeId === undefined || shaped === undefined || shaped.bundles.has(selectedEdgeId) ? selectedEdgeId : aliases?.get(selectedEdgeId);
+  const pickedLine = choosing ? inspected : selectedLine;
+  const focusableLines = useMemo(() => {
+    if (!edgesSelectable || placed === undefined || view !== 'graph') {
+      return undefined;
+    }
+
+    const index = new Map<string, PlacedEdge>();
+    for (const line of placed.edges) {
+      index.set(line.id, line);
+    }
+
+    return index;
+  }, [edgesSelectable, placed, view]);
+  const connectionFocus = focusEdge === undefined ? undefined : focusableLines?.get(aliases?.get(focusEdge.id) ?? focusEdge.id);
   const focusedEdge = connectionFocus?.id;
+  // The recorded original is the one chosen. Other originals on its line, selected or not, only share the drawing.
+  const focusedOriginal = focusEdge?.target === 'original' && focusedEdge !== undefined ? focusEdge.id : undefined;
   // A line picked from the list need not touch the previous keyboard focus. Start
   // connection travel at its source unless we already have one of its ends.
   const focusId = connectionFocus && connectionFocus.to !== nodeFocus ? connectionFocus.from : nodeFocus;
+  // The drawing flattens deep frames. Actions must still follow the original hierarchy.
+  // A closed frame offers Expand alongside its ancestors. An automatic fold opens on Enter.
+  const groupId = useMemo(() => {
+    if (view !== 'graph' || groupIndex === undefined || shaped === undefined || focusId === undefined) {
+      return undefined;
+    }
+
+    const summary = shaped.groupForSummary.get(focusId);
+    if (summary !== undefined) {
+      const frame = groupIndex.get(summary);
+      return frame?.collapsed ? frame.id : frame?.parentId;
+    }
+
+    const member = foldMembers(shaped, focusId)?.[0] ?? focusId;
+    return nodes.find((node) => node.id === member)?.groupId;
+  }, [view, groupIndex, shaped, focusId, nodes]);
+  const focusedGroups = useMemo(() => {
+    const path: GraphGroup[] = [];
+    let group = groupId === undefined ? undefined : groupIndex?.get(groupId);
+    while (group !== undefined) {
+      path.push(group);
+      group = group.parentId === undefined ? undefined : groupIndex?.get(group.parentId);
+    }
+
+    return path;
+  }, [groupIndex, groupId]);
   const [ring, setRing] = useState(false);
   const [hover, setHover] = useState<GraphTarget | undefined>(undefined);
-  const hoveredId = hover?.kind === 'edge' ? undefined : hover?.id;
+  const hoveredId = hover === undefined || hover.kind === 'edge' ? undefined : dockOwner(shaped, hover.id) ?? hover.id;
   const hoveredEdgeId = hover?.kind === 'edge' ? hover.id : undefined;
   const [announcement, setAnnouncement] = useState('');
   const [keyChoice, setKeyChoice] = useState<boolean | undefined>(undefined);
   const [failed, setFailed] = useState<typeof engine>(undefined);
   const engineOn = engine !== undefined && engine !== failed;
   const partInput = !engineOn || engine.input !== 'engine';
-  const pickableEdges = edgesSelectable && partInput && view === 'graph' ? scene.edges : undefined;
-  const hit = useMemo(() => buildHitIndex(placed.nodes, pickableEdges), [placed.nodes, pickableEdges]);
-  const hitWords = pickableEdges !== undefined && edgeLabels ? { selectedId, selectedEdgeId, hoveredEdgeId } : undefined;
+  // Even a read-only flow needs hover to reveal a line's word. Presses still pass through.
+  const cameraNodes = view === 'graph' ? placed?.nodes : undefined;
+  const pickableEdges = (edgesSelectable || !stays) && partInput && view === 'graph' ? scene?.edges : undefined;
+  const hit = useMemo(() => cameraNodes === undefined || !partInput ? undefined : buildHitIndex(cameraNodes, pickableEdges, docked), [cameraNodes, partInput, pickableEdges, docked]);
+  const hitWords = pickableEdges !== undefined && edgeLabels ? { selectedId: stays ? selectedId : undefined, selectedEdgeId: pickedLine, hoveredEdgeId } : undefined;
+  const activeLine = choosing ? inspected : hoveredEdgeId ?? selectedLine;
+  const activeNode = choosing || hoveredEdgeId !== undefined ? undefined : hoveredId !== undefined && basis.byId.has(hoveredId) ? hoveredId : selectedId;
+  const trace = !stays && view === 'graph' && !engineOn && (activeNode !== undefined || activeLine !== undefined);
+  const traceNode = trace && activeNode !== undefined;
+  const toward = useMemo(() => traceNode ? pathsToCentre(basis, flowSpine) : undefined, [traceNode, basis, flowSpine]);
+  const highlight = useMemo(() => trace ? flowHighlight(basis, toward, activeNode, activeLine) : undefined, [trace, basis, toward, activeNode, activeLine]);
+
+  const requested = useRef<GraphView | keyof GraphReductions | undefined>(undefined);
+  // A count a person pressed asks the list to open on the originals it stands for, ahead of the selection. The request waits for the list, whoever answers, and is
+  // settled into the first of those originals as the list opens: a later change of the graph does not move the list, and a later switch to it is an ordinary one.
+  const [asked, setAsked] = useState<keyof GraphReductions>();
+  const [revealed, setRevealed] = useState<{ readonly id: string; readonly edgeId: string | undefined }>();
+  if (view === 'list') {
+    if (asked !== undefined) {
+      setAsked(undefined);
+      const at = overloaded || shaped === undefined ? undefined : listTarget(rows, shaped, asked);
+      const row = at === undefined || at.row < 0 ? undefined : rows.at(at.row);
+      setRevealed(row === undefined ? undefined : { id: row.node.id, edgeId: at?.connection === undefined ? undefined : row.connections.at(at.connection)?.edge.id });
+    }
+  } else if (revealed !== undefined) {
+    setRevealed(undefined);
+  }
+
+  const wasOverloaded = useRef(overloaded);
+  const focusWithin = useRef(false);
+  const revealRequest = useRef<string | true | undefined>(undefined);
+  const changeView = (next: GraphView, reduction?: keyof GraphReductions) => {
+    if (!canChangeView || next === view) {
+      return;
+    }
+
+    requested.current = reduction ?? next;
+    setAsked(reduction);
+    if (localView) {
+      setInspecting(next === 'list');
+    }
+
+    onViewChange?.(next);
+  };
+
+  useLayoutEffect(() => {
+    const crossedLimit = wasOverloaded.current !== overloaded;
+    wasOverloaded.current = overloaded;
+    if (crossedLimit && focusWithin.current && (document.activeElement === document.body || document.activeElement === list.current)) {
+      if (view === 'graph') {
+        box.current?.focus();
+      } else {
+        focusListItem(list.current, focusState, focusEdge?.id);
+      }
+    }
+
+    if (overloaded) {
+      requested.current = undefined;
+      return;
+    }
+
+    const target = requested.current;
+    if (target === undefined || (target === 'graph') !== (view === 'graph')) {
+      return;
+    }
+
+    requested.current = undefined;
+    // The person asked from inside the canvas. A host that answers late must not pull the focus from something outside it.
+    // The transition itself can leave the focus on the body, and that still belongs to the request.
+    const root = (box.current ?? list.current)?.parentElement;
+    if (document.activeElement !== document.body && root?.contains(document.activeElement) !== true) {
+      return;
+    }
+
+    if (target === 'graph') {
+      box.current?.focus();
+      return;
+    }
+
+    const id = focusState ?? (focusId === undefined ? undefined : foldMembers(shaped, focusId)?.[0] ?? focusId);
+    const at = target === 'list' || shaped === undefined
+      ? { row: Math.max(0, rows.findIndex((row) => row.node.id === id)), connection: undefined }
+      : listTarget(rows, shaped, target);
+    if (at !== undefined) {
+      // A long list shows one page of its rows and of a row's connections. Find the target by what it is, not by its place among all of them.
+      const wanted = at.row < 0 ? undefined : rows.at(at.row);
+      const wantedLine = at.connection === undefined ? undefined : wanted?.connections.at(at.connection);
+      const row = wanted === undefined ? undefined : Array.from(list.current?.querySelector('tbody')?.rows ?? []).find((candidate) => candidate.dataset.ovId === wanted.node.id);
+      const member = wantedLine === undefined ? undefined : Array.from(row?.querySelectorAll<HTMLElement>('li[data-ov-edge]') ?? []).find((item) => item.dataset.ovEdge === wantedLine.edge.id && item.dataset.ovDirection === wantedLine.direction);
+      const button = member?.querySelector('button');
+      if (wanted !== undefined && row === undefined) {
+        // The page the list opened on is not the target's: it shows the selected original, else the one the keyboard reached.
+        focusListItem(list.current, wanted.node.id, wantedLine?.edge.id);
+      } else if (member !== undefined && !button) {
+        member.tabIndex = -1;
+        member.focus();
+      } else {
+        (button ?? row?.querySelector('button'))?.focus();
+      }
+    }
+  }, [view, rows, shaped, overloaded, focusId, focusState, focusEdge]);
 
   // The key opens by itself only where it would cover no node of the graph as it is fitted.
-  const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured ? keyCovers(placed.nodes, fitContent(scene.content, size, !crowded), keyRect(legend.entries, size)) : false), [legend, measured, placed, scene.content, size, crowded]);
+  const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured && placed !== undefined && content !== undefined ? keyCovers(placed.nodes, fitContent(content, size, readable), keyRect(legend.entries, size)) : false), [legend, measured, placed, content, size, readable]);
   const keyOpen = keyChoice ?? (legend?.defaultOpen === true && !keyCovered);
+
+  const rememberFocus = (id: string) => {
+    const members = foldMembers(shaped, id);
+    setFocusState((before) => members === undefined ? id : before !== undefined && shaped?.holder.get(before) === id ? before : members[0]);
+  };
+
+  const changeGroup = (id: string, collapsed: boolean) => {
+    if (!collapsed) {
+      setOpenedGroups((before) => before?.has(id) === true ? before : new Set(before).add(id));
+    }
+
+    onCollapse?.(id, collapsed);
+  };
+
+  // Keep the owner and its originals open even if a later observation changes their connections.
+  const expandMembers = (id: string, members: readonly string[]) => {
+    setExpanded((before) => {
+      const next = new Set(before).add(id);
+      for (const member of members) {
+        next.add(member);
+      }
+
+      return next;
+    });
+  };
+
+  const openFold = (id: string): boolean => {
+    const members = foldMembers(shaped, id);
+    if (members === undefined) {
+      return false;
+    }
+
+    const group = shaped?.groupForSummary.get(id);
+    revealRequest.current = id;
+    rememberFocus(id);
+    setFocusEdge(undefined);
+    if (group !== undefined) {
+      changeGroup(group, false);
+    } else {
+      expandMembers(id, members);
+    }
+
+    return true;
+  };
 
   const select = (id: string | undefined) => {
     if (id !== undefined) {
+      // A press may straddle an observation that has already unfolded its target.
+      if (shaped !== undefined && view === 'graph' && ((!model.byId.has(id) && dockOwner(shaped, id) === undefined) || openFold(id))) {
+        return;
+      }
+
+      if (view === 'list') {
+        revealRequest.current = true;
+      }
+
       setFocusState(id);
       setFocusEdge(undefined);
     }
@@ -312,13 +1141,17 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
-  const selectEdge = (id: string | undefined) => {
+  const selectEdge = (id: string | undefined, target: EdgeFocus['target'] = 'original') => {
     if (onSelectEdge === undefined) {
       return;
     }
 
     if (id !== undefined) {
-      setFocusEdge(id);
+      if (view === 'list') {
+        revealRequest.current = true;
+      }
+
+      setFocusEdge({ id, target });
     }
 
     onSelectEdge(id);
@@ -327,8 +1160,40 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
+  const focusLine = (line: string) => {
+    setFocusEdge({ id: selectedLine === line ? selectedEdgeId ?? line : line, target: 'line' });
+  };
+
+  // Picking a drawn line is not permission to select an arbitrary original behind it.
+  const pickLine = (id: string | undefined) => {
+    if (id === undefined) {
+      selectEdge(undefined);
+      return;
+    }
+
+    const line = aliases?.get(id) ?? id;
+    if (!focusableLines?.has(line)) {
+      return;
+    }
+
+    const members = shaped?.bundles.get(line);
+    if (members !== undefined && members.length > 1) {
+      focusLine(line);
+      setOpenLine(members);
+      setHover(undefined);
+      return;
+    }
+
+    selectEdge(id);
+  };
+
   const activate = (id: string): boolean => {
-    if (onActivate === undefined || model.byId.get(id)?.live !== true) {
+    if (openFold(id)) {
+      return true;
+    }
+
+    const node = dockOwner(shaped, id) === undefined ? model.byId.get(id) : originals?.get(id);
+    if (onActivate === undefined || node?.live !== true) {
       return false;
     }
 
@@ -336,62 +1201,116 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     return true;
   };
 
-  const expand = (id: string) => {
-    if ((placed.byId.get(id)?.hidden ?? 0) > 0) {
-      onExpand?.(id);
+  const openDocked = (id: string) => {
+    const leaves = docked?.get(id);
+    if (leaves !== undefined && model.byId.has(id)) {
+      revealRequest.current = true;
+      setFocusState(id);
+      setFocusEdge(undefined);
+      expandMembers(id, leaves);
     }
   };
 
-  const announce = (id: string | undefined, edgeId?: string) => {
-    const row = id === undefined ? undefined : rowAt(id);
+  const expand = (id: string) => {
+    if (openFold(id)) {
+      return;
+    }
+
+    if ((placed?.byId.get(id)?.hidden ?? 0) > 0) {
+      onExpand?.(id);
+    } else {
+      openDocked(id);
+    }
+  };
+
+  const announce = (id: string | undefined, edgeId?: string, originalId?: string) => {
+    const row = id === undefined ? undefined : rowAt?.(id);
     if (row !== undefined) {
       const connection = edgeId === undefined ? undefined : row.connections.find((candidate) => candidate.edge.id === edgeId);
-      setAnnouncement(connection === undefined ? describeRow(row, words, row.node.id === selectedId) : describeConnection(connection, words, edgeId === selectedEdgeId));
+      if (connection === undefined) {
+        const message = describeRow(row, words, row.node.id === selectedId);
+        const members = foldMembers(shaped, row.node.id);
+        if (members !== undefined) {
+          // Stacks already carry their size in the name. Summaries are named for the frame.
+          const count = shaped?.groupForSummary.has(row.node.id) ? ` ${countText(members.length)} ${members.length === 1 ? nodeNoun : nodePlural}.` : '';
+          setAnnouncement(`${message}${count} Press Enter to expand.`);
+          return;
+        }
+
+        const pills = docked?.get(row.node.id);
+        setAnnouncement(pills === undefined ? message : `${message} ${countText(pills.length)} ${pills.length === 1 ? nodeNoun : nodePlural} docked.`);
+        return;
+      }
+
+      const count = shaped?.bundles.get(connection.edge.id)?.length ?? 0;
+      if (count <= 1) {
+        setAnnouncement(describeConnection(connection, words, edgeId === selectedLine));
+        return;
+      }
+
+      // The representative's relationship can differ from the one chosen in the list.
+      const other = `${kindLabel(kinds, connection.other)} ${connection.other.label}`;
+      const memberId = originalId ?? (edgeId === selectedLine ? selectedEdgeId : undefined);
+      const member = memberId === undefined ? undefined : edges.find((edge) => edge.id === memberId && model.byId.has(shaped?.holder.get(edge.from) ?? edge.from) && model.byId.has(shaped?.holder.get(edge.to) ?? edge.to));
+      const name = member === undefined ? other : words.connection(member.label, connection.direction, other, member.directed !== false, member.strength === 'weak');
+      const selected = edgeId === selectedLine ? `. ${words.selected}` : '';
+      const action = originalId === undefined ? 'Press Enter to choose.' : 'Press Enter to select.';
+      setAnnouncement(`${name}${selected}. ${countText(count)} merged ${edgePlural}. ${action}`);
     }
   };
 
-  // Moving the viewport: held here unless the caller keeps it; reported when a gesture or a key is done (or on each change, when the caller keeps it).
+  // The settled viewport determines membership and detail. A gesture owns just a pose, never a render.
+  // A controlled viewport is the exception: the host decides which requests to accept, as they happen.
+  const controlled = viewportProp !== undefined;
+  const camera = useRef<HTMLDivElement>(null);
+  const enginePaint = useRef<(() => void) | null>(null);
+  const committed = useRef({ viewport, size, stays, crowded, nodes: cameraNodes });
+  const desired = useRef<GraphViewport | undefined>(undefined);
+  const rendering = useRef<GraphViewport | undefined>(undefined);
+  const painted = useRef(viewport);
+  const cameraFrame = useRef<number | undefined>(undefined);
   const settle = useRef<number | undefined>(undefined);
   const wheelPending = useRef(false);
   const cancelGlide = useRef<(() => void) | undefined>(undefined);
-  const glidePose = useRef<{ readonly viewport: GraphViewport; readonly moved: boolean } | undefined>(undefined);
+  const gliding = useRef<{ readonly moved: boolean; arrived: boolean } | undefined>(undefined);
   const gesture = useRef<Gesture | undefined>(undefined);
   const pointers = useRef(new Map<number, GraphPoint>());
   const pinchBase = useRef<GraphViewport | undefined>(undefined);
-  // Input can run ahead of both React and the next animation frame. Keep the gesture's
-  // desired pose until settlement, even when an engine or a change of detail needs a draw.
-  const controlled = viewportProp !== undefined;
-  const camera = useRef<HTMLDivElement>(null);
-  const desired = useRef<GraphViewport | undefined>(undefined);
-  const rendering = useRef<GraphViewport | undefined>(undefined);
-  const committed = useRef(viewport);
-  const painted = useRef<GraphViewport | undefined>(undefined);
-  const cameraFrame = useRef<number | undefined>(undefined);
+  const pendingSize = useRef<GraphSize | undefined>(undefined);
+
   const currentView = () => desired.current ?? rendering.current ?? viewport;
-  const stopFrame = () => {
-    if (cameraFrame.current !== undefined) {
-      cancelAnimationFrame(cameraFrame.current);
-      cameraFrame.current = undefined;
+  const interacting = () => gesture.current !== undefined || wheelPending.current || pinchBase.current !== undefined;
+
+  // Never re-fit under a moving pointer. Coalesce a live resize with the same commit as settlement.
+  const measure = useEffectEvent((element: HTMLDivElement) => {
+    const width = element.clientWidth;
+    const height = element.clientHeight;
+    const next = size.width === width && size.height === height ? undefined : { width, height };
+    if (interacting()) {
+      pendingSize.current = next;
+    } else if (next !== undefined) {
+      setSize(next);
     }
-  };
-
-  const clearTransform = () => {
-    if (painted.current !== undefined && camera.current !== null) {
-      camera.current.style.transform = '';
-    }
-
-    painted.current = undefined;
-  };
-
-  // Only retire a preview when its replacement is actually on screen.
+  });
   useLayoutEffect(() => {
-    committed.current = viewport;
-    if (rendering.current === viewport) {
-      rendering.current = undefined;
+    const element = box.current;
+    if (element === null) {
+      return undefined;
     }
 
-    clearTransform();
-  }, [viewport, held, engineOn]);
+    measure(element);
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(() => {
+      measure(element);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [view]);
 
   const cancelPointers = (element: HTMLDivElement | null) => {
     gesture.current = undefined;
@@ -411,54 +1330,71 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     settle.current = undefined;
   };
 
+  const stopFrame = () => {
+    if (cameraFrame.current !== undefined) {
+      cancelAnimationFrame(cameraFrame.current);
+      cameraFrame.current = undefined;
+    }
+  };
+
   const stopMotion = () => {
     stopFrame();
     stopWheelTimer();
+    cancelGlide.current?.();
+    cancelGlide.current = undefined;
+    gliding.current = undefined;
     wheelPending.current = false;
     desired.current = undefined;
-    glidePose.current = undefined;
-  };
-
-  const hold = (next: GraphViewport, moved: boolean) => {
-    if (held?.viewport === next && held.moved === moved) {
-      return held;
+    if (pendingSize.current !== undefined) {
+      setSize(pendingSize.current);
+      pendingSize.current = undefined;
     }
-
-    const pose = { key: fitKey, shape, moved, viewport: next };
-    rendering.current = next;
-    setHeld(pose);
-    return pose;
   };
 
   const setView = (next: GraphViewport, done: boolean, moved = true) => {
     stopMotion();
-    const pose = controlled ? undefined : hold(next, moved);
+    if (!controlled) {
+      rendering.current = next;
+      setHeld({ key: fitKey, shape, moved, viewport: next });
+    }
+
     if (done || controlled) {
       onViewportChange?.(next);
     }
-
-    return pose;
   };
 
   const finishMotion = () => {
+    if (gesture.current !== undefined || pinchBase.current !== undefined) {
+      return;
+    }
+
     const next = desired.current;
     if (next !== undefined) {
-      setView(next, true);
+      setView(next, true, gliding.current?.moved ?? true);
+    } else {
+      stopMotion();
+    }
+
+    if (hover !== undefined) {
+      setHover(undefined);
+    }
+
+    const element = box.current;
+    if (ring && element !== null && !focusVisible(element)) {
+      setRing(false);
     }
   };
 
   const cameraKey = useRef(fitKey);
   const resetCamera = useEffectEvent(() => {
-    const gliding = view === 'list' ? glidePose.current : undefined;
-    const next = desired.current ?? gliding?.viewport;
+    const next = desired.current;
     const keep = cameraKey.current === fitKey && !controlled;
     cameraKey.current = fitKey;
     rendering.current = undefined;
-    clearTransform();
     if (keep && next !== undefined) {
-      // List ends the gesture. Handing input to an engine also settles a
-      // pending wheel zoom, but cancels a drag without reporting it.
-      setView(next, view === 'list' || wheelPending.current, gliding?.moved ?? true);
+      // The list settles a gesture. Handing input to the host reports a pending wheel,
+      // but cancels a drag without losing the position already on screen.
+      setView(next, gliding.current?.arrived === true || view === 'list' || wheelPending.current, gliding.current?.moved ?? true);
     } else {
       stopMotion();
     }
@@ -475,94 +1411,144 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     };
   }, [fitKey, view, partInput, controlled]);
 
-  const sameDetail = (next: GraphViewport) => crowded
-    ? detail === (next.k >= DETAIL_MIN_SCALE)
-    : (labels === 'all') === (next.k >= LABEL_MIN_SCALE) && edgeLabels === (!compact && next.k >= EDGE_LABEL_MIN_SCALE) && sublabels === (next.k >= SUBLABEL_MIN_SCALE);
-
-  // A live resize can auto-fit, and a drawing-only engine needs a real frame
-  // instead of the HTML transform. Neither change ends a gesture the part owns.
-  const retainMovement = useEffectEvent(() => {
-    const next = desired.current;
-    if (next !== undefined && (!held?.moved || engineOn || !sameDetail(next))) {
-      stopFrame();
-      hold(next, true);
-    }
-  });
+  // Always write an absolute matrix. A status update, resize or engine failure during a preview
+  // must not restore the old pose. Only the baseline flow has a finite mounted overscan.
   useLayoutEffect(() => {
-    retainMovement();
-  }, [held, shape, fitKey, engineOn, crowded, compact]);
+    committed.current = { viewport, size, stays, crowded, nodes: cameraNodes };
+    if (cameraNodes === undefined) {
+      rendering.current = undefined;
+      return;
+    }
+
+    const live = desired.current;
+    const at = live === undefined ? viewport : stays || engineOn ? live : flowPreview(viewport, live, size, cameraNodes);
+    if (camera.current !== null) {
+      camera.current.style.transform = cameraTransform(at);
+      ringPreview(camera.current, stays ? live?.k : undefined, crowded);
+    } else if (rendering.current === undefined) {
+      // A child engine can have mounted with the preceding gesture before the fit key reset.
+      enginePaint.current?.();
+    }
+
+    rendering.current = undefined;
+    painted.current = at;
+  }, [viewport, size, stays, crowded, cameraNodes, engineOn, fitKey, controlled]);
 
   const paintCamera = () => {
     cameraFrame.current = undefined;
-    const next = desired.current;
-    const from = committed.current;
-    if (next !== undefined && camera.current !== null && !sameViewport(next, painted.current ?? from)) {
-      // Compose the new pose with the inverse of the SVG's committed pose.
-      const ratio = next.k / from.k;
-      camera.current.style.transform = `translate3d(${String(next.x - from.x * ratio)}px, ${String(next.y - from.y * ratio)}px, 0) scale(${String(ratio)})`;
-      painted.current = next;
+    const live = desired.current;
+    const settled = committed.current;
+    if (live === undefined || settled.nodes === undefined) {
+      return;
     }
+
+    const host = enginePaint.current;
+    const at = host !== null || settled.stays ? live : flowPreview(settled.viewport, live, settled.size, settled.nodes);
+    if (sameViewport(at, painted.current)) {
+      return;
+    }
+
+    if (host !== null) {
+      host();
+    } else if (camera.current !== null) {
+      camera.current.style.transform = cameraTransform(at);
+      if (settled.stays && at.k !== painted.current.k) {
+        ringPreview(camera.current, at.k, settled.crowded);
+      }
+    }
+
+    painted.current = at;
   };
 
   const preview = (next: GraphViewport, wheelZoom = false) => {
     cancelGlide.current?.();
     cancelGlide.current = undefined;
-    glidePose.current = undefined;
+    gliding.current = undefined;
     stopWheelTimer();
+    wheelPending.current = wheelZoom;
     if (controlled) {
       onViewportChange?.(next);
       return;
     }
 
-    wheelPending.current = wheelZoom;
     desired.current = next;
-    // Once a detail change has queued a draw, replace that draw even if a
-    // second event in the same batch zooms back into the original band.
-    if (engineOn || rendering.current !== undefined || !sameDetail(next)) {
-      stopFrame();
-      hold(next, true);
-    } else if (typeof requestAnimationFrame !== 'function') {
+    if (enginePaint.current !== null || typeof requestAnimationFrame !== 'function') {
       paintCamera();
-    } else {
-      if (cameraFrame.current !== undefined) {
-        return;
-      }
-
-      cameraFrame.current = requestAnimationFrame(paintCamera);
+      return;
     }
+
+    if (cameraFrame.current !== undefined) {
+      return;
+    }
+
+    cameraFrame.current = requestAnimationFrame(paintCamera);
   };
 
-  const settleWheel = useEffectEvent(finishMotion);
+  const settleWheel = useEffectEvent(() => {
+    settle.current = undefined;
+    finishMotion();
+  });
   const zoomGesture = useEffectEvent((next: GraphViewport) => {
     preview(next, true);
-    if (!controlled) {
+    const current = gesture.current;
+    if (!controlled && current?.kind === 'pan') {
+      // A wheel turn in a drag changes the origin of the rest of the drag.
+      gesture.current = { ...current, start: next, from: pointers.current.get(current.pointerId)!, moved: true };
+    }
+
+    if (current === undefined && pinchBase.current === undefined) {
       settle.current = window.setTimeout(() => {
         settleWheel();
       }, WHEEL_SETTLE);
     }
   });
 
-  const applyGlide = useRef(setView);
+  const applyGlide = useRef<GlideStep | undefined>(undefined);
   useLayoutEffect(() => {
-    applyGlide.current = setView;
+    // A live update can replace the selection, callback or fit bounds between animation frames.
+    applyGlide.current = (next, phase) => {
+      const active = gliding.current;
+      if (active === undefined) {
+        return;
+      }
+
+      if (phase === 'settle') {
+        if (controlled) {
+          stopMotion();
+        } else {
+          // The last frame paints only a preview of a pose beyond the mounted overscan. The camera is at the pose when this commit is done, and the caller hears of it then.
+          flushSync(() => {
+            setView(next, false, active.moved);
+          });
+          onViewportChange?.(next);
+        }
+
+        return;
+      }
+
+      wheelPending.current = false;
+      active.arrived = phase === 'arrived';
+      if (controlled) {
+        onViewportChange?.(next);
+      } else {
+        desired.current = next;
+        paintCamera();
+      }
+    };
   });
   const glide = (to: GraphViewport, moved = true) => {
-    cancelGlide.current?.();
-    cancelGlide.current = undefined;
     if (!animate || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
       setView(to, true, moved);
       return;
     }
 
     const from = currentView();
-    // Pause the timer, but keep the preview and its pending settlement until the first glide frame replaces it.
     stopFrame();
     stopWheelTimer();
-    cancelGlide.current = glideBetween(from, to, (next, done) => {
-      const pose = applyGlide.current(next, done, moved);
-      if (!done) {
-        glidePose.current = pose;
-      }
+    cancelGlide.current?.();
+    gliding.current = { moved, arrived: false };
+    cancelGlide.current = glideBetween(from, to, (next, phase) => {
+      applyGlide.current?.(next, phase);
     });
   };
 
@@ -572,15 +1558,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   };
 
   const fit = () => {
-    if (!measured) {
+    if (!measured || overloaded) {
       return;
     }
 
     // The tool tidies as well as fits: the layout is made whole again, and the view shows all of it.
     cancelPointers(box.current);
-    const whole = draw(layoutGraph(model, layout, steps, undefined, flow));
-    setLaid(whole);
-    glide(fitContent(whole.scene.content, size, false), false);
+    glide(fitContent(tidy(), size, false), false);
   };
 
   const pointOf = (event: { readonly clientX: number; readonly clientY: number }): GraphPoint => {
@@ -588,11 +1572,30 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
   };
 
-  const targetAt = (point: GraphPoint): GraphTarget | undefined => {
-    // Pick what the person can see, not the next frame queued by the wheel.
-    const at = painted.current ?? viewport;
+  const targetAt = (point: GraphPoint, target: EventTarget): GraphTarget | undefined => {
+    // The nearest form wins, so a nested pill selects its own original, not the card behind it.
+    if (!stays && !engineOn && target instanceof Element) {
+      const part = target.closest<HTMLElement>('[data-ov-id][data-ov-form], [data-ov-expand], [data-ov-dock-more]');
+      if (part !== null && camera.current?.contains(part)) {
+        const { ovId, ovExpand, ovDockMore } = part.dataset;
+        if (ovExpand !== undefined) {
+          return { kind: 'pill', id: ovExpand };
+        }
+
+        if (ovDockMore !== undefined) {
+          return { kind: 'dock-more', id: ovDockMore };
+        }
+
+        if (ovId !== undefined) {
+          return { kind: 'node', id: ovId };
+        }
+      }
+    }
+
+    // SVG and host engines pick what is painted, not a later pose queued by the wheel.
+    const at = painted.current;
     const world = toWorld(at, point);
-    return hit.at(world.x, world.y, at.k, hitWords);
+    return hit?.at(world.x, world.y, at.k, stays && at.k < EDGE_LABEL_MIN_SCALE ? undefined : hitWords, zoom);
   };
 
   const reveal = (around: GraphRect) => {
@@ -607,16 +1610,49 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
+  // Only a deliberate return from the list or an opening can reveal a new target.
+  // A live observation moving a card must never steal the camera.
+  const revealOpened = useEffectEvent(() => {
+    const request = revealRequest.current;
+    if (request === undefined || view !== 'graph' || !measured) {
+      return;
+    }
+
+    revealRequest.current = undefined;
+    if (focusId !== undefined && focusId !== request && !interacting()) {
+      const target = placed?.byId.get(focusId);
+      if (target !== undefined && !overlaps(inView, target.box)) {
+        reveal(target.box);
+      }
+    }
+  });
+  useLayoutEffect(() => {
+    if (revealRequest.current === undefined || view !== 'graph' || !measured) {
+      return undefined;
+    }
+
+    // A view change can also deliver a fresh measurement. Let that commit finish before moving.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        revealOpened();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, measured, focusId, placed]);
+
   const moveFocus = (id: string | undefined) => {
     if (id === undefined) {
       return;
     }
 
-    setFocusState(id);
+    rememberFocus(id);
     setFocusEdge(undefined);
     setRing(true);
     announce(id);
-    const around = placed.byId.get(id);
+    const around = placed?.byId.get(id);
     if (around !== undefined) {
       reveal(around.box);
     }
@@ -627,12 +1663,12 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
-    setFocusState(focusId);
-    setFocusEdge(id);
+    rememberFocus(focusId);
+    focusLine(id);
     setRing(true);
     announce(focusId, id);
 
-    const middle = placed.edges.find((candidate) => candidate.id === id)?.route.labelAt;
+    const middle = focusableLines?.get(id)?.route.labelAt;
     if (middle !== undefined) {
       reveal({ x0: middle.x - 60, y0: middle.y - 30, x1: middle.x + 60, y1: middle.y + 30 });
     }
@@ -645,6 +1681,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   });
   const pinchStart = useEffectEvent((event: Event) => {
     event.preventDefault();
+    stopWheelTimer();
+    cancelGlide.current?.();
+    cancelGlide.current = undefined;
     pinchBase.current = currentView();
   });
   const pinchMove = useEffectEvent((event: Event) => {
@@ -675,6 +1714,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
     const onPinchEnd = () => {
       pinchBase.current = undefined;
+      if (gesture.current === undefined) {
+        settleWheel();
+      }
     };
 
     element.addEventListener('wheel', onWheel, { passive: false });
@@ -690,10 +1732,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   }, [view, partInput]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) {
+    if ((event.pointerType === 'mouse' && event.button !== 0) || pointers.current.size >= 2) {
       return;
     }
 
+    // A click doesn't end a wheel burst. A real drag cancels its timer when it takes over in preview.
+    cancelGlide.current?.();
+    cancelGlide.current = undefined;
     const point = pointOf(event);
     pointers.current.set(event.pointerId, point);
     if (typeof event.currentTarget.setPointerCapture === 'function') {
@@ -707,7 +1752,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
-    gesture.current = { kind: 'pan', pointerId: event.pointerId, from: point, start, moved: false, target: targetAt(point) };
+    const target = targetAt(point, event.target);
+    const members = edgesSelectable && target?.kind === 'edge' ? shaped?.bundles.get(target.id) : undefined;
+    gesture.current = {
+      kind: 'pan', pointerId: event.pointerId, from: point, start, moved: false,
+      target: !edgesSelectable && target?.kind === 'edge' ? undefined : target,
+      bundle: members !== undefined && members.length > 1 ? members : undefined,
+    };
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -743,17 +1794,31 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
-    if (event.pointerType === 'mouse') {
-      const target = targetAt(point);
+    if (event.pointerType === 'mouse' && !interacting()) {
+      const target = targetAt(point, event.target);
       setHover((before) => (sameTarget(before, target) ? before : target));
     }
   };
 
   const release = (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const current = gesture.current;
-    pointers.current.delete(event.pointerId);
+    if (!pointers.current.delete(event.pointerId)) {
+      return;
+    }
+
     if (current?.kind === 'pinch') {
-      if (pointers.current.size < 2) {
+      if (cancelled) {
+        cancelPointers(event.currentTarget);
+        finishMotion();
+        return;
+      }
+
+      // Lifting one finger continues the same gesture. Never turn the other finger into a click.
+      const remaining = pointers.current.entries().next().value;
+      if (remaining !== undefined) {
+        const [pointerId, from] = remaining;
+        gesture.current = { kind: 'pan', pointerId, from, start: currentView(), moved: true, target: undefined, bundle: undefined };
+      } else {
         gesture.current = undefined;
         delete event.currentTarget.dataset.ovDragging;
         finishMotion();
@@ -774,28 +1839,43 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       return;
     }
 
+    if (settle.current === undefined && (desired.current !== undefined || wheelPending.current || pendingSize.current !== undefined)) {
+      finishMotion();
+    }
+
     if (cancelled) {
       return;
     }
 
-    if (current.target?.kind === 'pill') {
+    if (current.target?.kind === 'dock-more') {
+      openDocked(current.target.id);
+    } else if (current.target?.kind === 'pill') {
       expand(current.target.id);
     } else if (current.target?.kind === 'edge') {
-      selectEdge(current.target.id);
+      const { id } = current.target;
+      if (current.bundle !== undefined) {
+        const line = matchingBundle(shaped, aliases, current.bundle);
+        if (line !== undefined) {
+          pickLine(line);
+        }
+      } else if (focusableLines?.has(aliases?.get(id) ?? id)) {
+        // A single press identified one exact original, even if another line now represents it.
+        selectEdge(id);
+      }
     } else {
       select(current.target?.id);
     }
   };
 
   const onDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    const target = targetAt(pointOf(event));
+    const target = targetAt(pointOf(event), event.target);
     if (target?.kind === 'node') {
       activate(target.id);
     }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey) {
+    if (placed === undefined || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey) {
       return;
     }
 
@@ -833,13 +1913,17 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         return;
       }
 
-      const own = (rowAt(focusId)?.connections ?? []).map((connection) => connection.edge.id);
+      const own = (rowAt?.(focusId)?.connections ?? []).map((connection) => connection.edge.id);
       moveFocusToEdge(stepThrough(own, focusedEdge, event.shiftKey ? -1 : 1));
     } else if (key === 'Home') {
       moveFocus(home);
     } else if (key === 'Enter' || key === ' ') {
       if (focusedEdge !== undefined) {
-        selectEdge(focusedEdge);
+        if (focusedOriginal !== undefined) {
+          selectEdge(focusedOriginal);
+        } else {
+          pickLine(focusedEdge);
+        }
       } else if (focusId !== undefined) {
         const opened = key === 'Enter' && focusId === selectedId && activate(focusId);
         if (!opened) {
@@ -862,8 +1946,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       if (focusId !== undefined) {
         expand(focusId);
       }
-    } else if (key === 'l' || key === 'L') {
-      onViewChange?.('list');
+    } else if (canChangeView && (key === 'l' || key === 'L')) {
+      changeView('list');
     } else {
       return;
     }
@@ -873,7 +1957,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   };
 
   const frame = useMemo(
-    () => ({
+    () => scene === undefined ? undefined : ({
       scene,
       viewport,
       size,
@@ -882,18 +1966,18 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       focusedId: focusId,
       focused: ring,
       hoveredId,
-      selectedEdgeId,
+      selectedEdgeId: pickedLine,
       focusedEdgeId: focusedEdge,
       hoveredEdgeId,
       labels,
       edgeLabels,
       time,
     }),
-    [scene, viewport, size, selectedId, focusId, ring, hoveredId, selectedEdgeId, focusedEdge, hoveredEdgeId, labels, edgeLabels, time],
+    [scene, viewport, size, selectedId, focusId, ring, hoveredId, pickedLine, focusedEdge, hoveredEdgeId, labels, edgeLabels, time],
   );
   const handlers = {
     select,
-    selectEdge,
+    selectEdge: pickLine,
     activate,
     expand,
     hover: (id: string | undefined) => {
@@ -904,15 +1988,54 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     },
   };
 
-  if (view === 'list') {
+  const toolsCompact = compact || (measured && canvas.onLayoutChange !== undefined && canvas.onDirectionChange !== undefined && size.width < FULL_TOOLS_WIDTH);
+  const tools = (
+    <div className={styles.tools}>
+      {canvas.overlay && canvas.overlayAt !== 'bottom' ? <div className={styles.banner} data-ov-at="top">{canvas.overlay}</div> : null}
+      {view === 'graph' || canChangeView || openElsewhere !== undefined ? (
+        <GraphControls
+          label={WORDS.tools}
+          zoomInLabel={WORDS.zoomIn}
+          zoomOutLabel={WORDS.zoomOut}
+          fitLabel={WORDS.fit}
+          onZoomIn={() => {
+            zoomBy(ZOOM_STEP);
+          }}
+          onZoomOut={() => {
+            zoomBy(1 / ZOOM_STEP);
+          }}
+          onFit={fit}
+          offered={offered}
+          openElsewhere={openElsewhere}
+          compact={toolsCompact}
+          view={view}
+          onViewChange={showViewToggle ? changeView : undefined}
+          layout={layout}
+          onLayoutChange={canvas.onLayoutChange}
+          direction={direction ?? 'right'}
+          onDirectionChange={canvas.onDirectionChange}
+        />
+      ) : null}
+    </div>
+  );
+
+  const bottom = canvas.overlay && canvas.overlayAt === 'bottom' ? <div className={styles.banner} data-ov-at="bottom">{canvas.overlay}</div> : null;
+  if (view === 'list' || frame === undefined) {
     return (
       <>
         <div
+          ref={list}
           className={styles.listBox}
+          onFocusCapture={() => {
+            focusWithin.current = true;
+          }}
+          onBlurCapture={() => {
+            focusWithin.current = false;
+          }}
           onKeyDown={(event) => {
-            if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === 'l' || event.key === 'L')) {
+            if (canChangeView && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === 'l' || event.key === 'L')) {
               event.preventDefault();
-              onViewChange?.('graph');
+              changeView('graph');
             }
           }}
         >
@@ -922,15 +2045,22 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             rows={rows}
             kinds={kinds}
             nouns={nouns}
+            pagedReason={overloaded ? listReason(canvas, shaped) : undefined}
+            focusedId={focusState}
+            focusedEdgeId={focusEdge?.id}
+            revealId={revealed?.id}
+            revealEdgeId={revealed?.edgeId}
             selectedId={selectedId}
             selectedEdgeId={selectedEdgeId}
             onSelect={select}
             onSelectEdge={edgesSelectable ? selectEdge : undefined}
-            onActivate={onActivate === undefined ? undefined : activate}
-            onExpand={onExpand === undefined ? undefined : expand}
+            onActivate={!overloaded && shaped === undefined && onActivate !== undefined ? activate : onActivate}
+            onExpand={!overloaded && shaped === undefined && onExpand !== undefined ? expand : onExpand}
           />
         </div>
-        <div className={styles.live} role="status" aria-live="polite">
+        {tools}
+        <div className={styles.footer}>{bottom}</div>
+        <div className={styles.live} role="status" aria-live="polite" data-ov-part="status">
           {status}
         </div>
       </>
@@ -946,20 +2076,31 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         aria-roledescription="graph"
         aria-label={label}
         tabIndex={0}
-        data-ov-over={hover?.kind}
+        data-ov-over={!edgesSelectable && hover?.kind === 'edge' ? undefined : hover?.kind}
         data-ov-compact={compact ? 'true' : undefined}
+        data-ov-layout={layout}
         onKeyDown={onKeyDown}
         onFocus={(event) => {
           if (event.target === event.currentTarget) {
+            focusWithin.current = true;
+            if (interacting()) {
+              return;
+            }
+
             const visible = focusVisible(event.currentTarget);
             setRing(visible);
             if (visible) {
-              announce(focusId, focusedEdge);
+              announce(focusId, focusedEdge, focusedOriginal);
             }
           }
         }}
         onBlur={(event) => {
           if (event.target === event.currentTarget) {
+            focusWithin.current = false;
+            if (interacting()) {
+              return;
+            }
+
             setRing(false);
             setHover(undefined);
           }
@@ -980,10 +2121,19 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             }
             : undefined
         }
+        onLostPointerCapture={
+          partInput
+            ? (event) => {
+              release(event, true);
+            }
+            : undefined
+        }
         onPointerLeave={
           partInput
             ? () => {
-              setHover(undefined);
+              if (!interacting()) {
+                setHover(undefined);
+              }
             }
             : undefined
         }
@@ -991,6 +2141,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       >
         {engineOn ? (
           <EngineSurface
+            ref={enginePaint}
+            preview={desired}
             engine={engine}
             frame={frame}
             handlers={handlers}
@@ -1000,12 +2152,15 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             }}
           />
         ) : (
-          <div ref={camera} className={styles.camera}>
+          <div ref={camera} className={styles.camera} data-ov-camera="true" data-ov-zoom={zoom}>
             <GraphSceneView
-              scene={scene}
+              scene={frame.scene}
+              highlight={highlight}
               viewport={viewport}
+              size={size}
+              zoom={zoom}
               selectedId={selectedId}
-              selectedEdgeId={selectedEdgeId}
+              selectedEdgeId={frame.selectedEdgeId}
               focusedId={ring ? focusId : undefined}
               focusedEdgeId={ring ? focusedEdge : undefined}
               hoveredId={hoveredId}
@@ -1020,24 +2175,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
           </div>
         )}
       </div>
-      <div className={styles.tools}>
-        <GraphControls
-          label={WORDS.tools}
-          zoomInLabel={WORDS.zoomIn}
-          zoomOutLabel={WORDS.zoomOut}
-          fitLabel={WORDS.fit}
-          onZoomIn={() => {
-            zoomBy(ZOOM_STEP);
-          }}
-          onZoomOut={() => {
-            zoomBy(1 / ZOOM_STEP);
-          }}
-          onFit={fit}
-          offered={offered}
-          openElsewhere={openElsewhere}
-          compact={compact}
-        />
-      </div>
+      {tools}
       {legend === undefined ? null : (
         <div className={styles.key}>
           {keyOpen ? <GraphKey title={legend.title} entries={legend.entries} time={time} /> : null}
@@ -1050,6 +2188,82 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
           >
             {legend.title}
           </Button>
+        </div>
+      )}
+      <div className={styles.footer}>
+        {shaped === undefined ? null : (
+          <FlowTools
+            reductions={shaped.reductions}
+            nouns={nouns}
+            groups={focusedGroups}
+            onCollapse={(id, collapsed) => {
+              box.current?.focus();
+              if (focusId !== undefined) {
+                rememberFocus(focusId);
+              }
+
+              changeGroup(id, collapsed);
+            }}
+            openList={(key) => {
+              changeView('list', key);
+            }}
+          />
+        )}
+        {bottom}
+      </div>
+      {choices === undefined ? null : (
+        <div
+          ref={chooser}
+          className={styles.bundle}
+          onFocusCapture={() => {
+            focusWithin.current = true;
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpenLine(undefined);
+            }
+          }}
+          onBlur={(event) => {
+            if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) {
+              focusWithin.current = false;
+              returnToGraph.current = false;
+              setOpenLine(undefined);
+            }
+          }}
+        >
+          <RovingGroup key={choicePage} label={`${countText(choices.length)} merged ${edgePlural}`} kind="column" gap={4}>
+            {choices.slice(choicePage * CHOICE_PAGE, (choicePage + 1) * CHOICE_PAGE).map((id, index) => (
+              <button
+                key={id}
+                type="button"
+                className={styles.member}
+                data-ov-edge={id}
+                aria-pressed={selectedEdgeId === id}
+                onClick={() => {
+                  setOpenLine(undefined);
+                  selectEdge(id, 'line');
+                }}
+              >
+                {`${String(choicePage * CHOICE_PAGE + index + 1)}. ${choiceLabels!.get(id)!}`}
+              </button>
+            ))}
+          </RovingGroup>
+          {choicePages > 1 ? (
+            <div className={styles.choicePages}>
+              <Button size="row" disabledReason={choicePage === 0 ? words.atStart : undefined} onClick={() => {
+                setChoiceAt({ of: choices, page: choicePage - 1 });
+              }}>{words.previousPage}</Button>
+              <span aria-live="polite" aria-atomic="true">{words.listPage(choicePage + 1, choicePages)}</span>
+              <Button size="row" disabledReason={choicePage === choicePages - 1 ? words.atEnd : undefined} onClick={() => {
+                setChoiceAt({ of: choices, page: choicePage + 1 });
+              }}>{words.nextPage}</Button>
+            </div>
+          ) : null}
+          <Button size="row" onClick={() => {
+            setOpenLine(undefined);
+          }}>Cancel</Button>
         </div>
       )}
       <div className={styles.live} role="status" aria-live="polite">
@@ -1066,6 +2280,11 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
  * A graph canvas: a node and a ring for each thing and its neighbours, a line for each connection, laid out the same way for the same input and kept where it is while it changes (see `layout` and `fit`), with pan and zoom, a keyboard model, a text alternative
  * (`view="list"`), a key, and room for the banners a host draws over it. It owns the picture and what the person does to it (viewport, focus, hover), and nothing else: the data, the selection (a node or a connection), the view
  * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
+ *
+ * A flow draws a reduced graph. Choose a count to reach the original members and connections in the list, even without a host view switch: the list opens on the first of them, whatever is selected, and selects nothing. Click a stack or summary, or press Enter, to open it. With `onCollapse`, the caller
+ * controls which frames are closed through `groups`; selecting a member in the list keeps it in the drawing. Picking a merged line opens its original connections, a page at a time when there are many. Choose one with the arrows and Enter, or Escape to return without changing the selection.
+ * After selecting a connection in the list, Enter or Space on the graph selects that same original. A long list is shown in pages, on the page of the selection or of the original the keyboard reached. If the input exceeds the drawing limits, or a flow cannot fold
+ * enough nodes safely, the canvas shows the full list instead and explains why. The requested view resumes when the graph fits again.
  *
  * The part is in one of four states (`state`): `loading`, `empty`, `failed` or `ready`. A host may supply another drawing engine (`engine`) for very large graphs; it draws the scene the part makes, and when it cannot, the
  * part draws the graph itself. Props are closed: no `className`, no `style`; `data-*` passes through.
@@ -1100,7 +2319,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         </div>
       ) : null}
       {props.state === 'ready' ? <ReadyBody canvas={props} label={label} /> : null}
-      {overlay ? (
+      {props.state !== 'ready' && overlay ? (
         <div className={styles.overlay} data-ov-at={overlayAt}>
           {overlay}
         </div>

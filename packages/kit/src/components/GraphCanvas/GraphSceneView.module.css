@@ -1,5 +1,5 @@
 @layer ov.components {
-  /* The drawing fills the box the canvas gives it and takes no pointer: the canvas hit-tests by geometry. */
+  /* The HTML cards follow this SVG in the same camera. Lines and dots are picked by geometry. */
   .scene {
     position: absolute;
     inset: 0;
@@ -11,10 +11,15 @@
     pointer-events: none;
   }
 
-  /* The frame of a group in a flow: a rounded outline in the colour of a control's border, dashed inside another, its label at its top-left in 12/16 semibold, a muted second word after it; both in the group's hue when it has one. */
+  /* Frames sit behind the routes. Nested frames keep their dashed border at every level. */
+  .group {
+    --_frame-ink: var(--ov-border-control);
+    --_frame-tint: var(--ov-tint-gray);
+  }
+
   .frame {
     fill: none;
-    stroke: var(--ov-border-control);
+    stroke: var(--_frame-ink);
     stroke-width: 1;
   }
 
@@ -29,64 +34,54 @@
     font-weight: 600;
   }
 
+  .group[data-ov-hue] .groupLabel {
+    fill: var(--_frame-ink);
+  }
+
   .groupNote {
     fill: var(--ov-fg-muted);
     font-weight: 400;
   }
 
-  .group[data-ov-hue='blue'] .frame {
-    stroke: var(--ov-data-blue);
+  [data-ov-zoom='overview'] .frame {
+    fill: var(--_frame-tint);
   }
 
-  .group[data-ov-hue='green'] .frame {
-    stroke: var(--ov-data-green);
+  [data-ov-zoom='overview'] .groupLabel {
+    font-size: var(--ov-fs-18);
   }
 
-  .group[data-ov-hue='amber'] .frame {
-    stroke: var(--ov-data-amber);
+  .group[data-ov-hue='blue'] {
+    --_frame-ink: var(--ov-data-blue);
+    --_frame-tint: var(--ov-tint-blue);
   }
 
-  .group[data-ov-hue='red'] .frame {
-    stroke: var(--ov-data-red);
+  .group[data-ov-hue='green'] {
+    --_frame-ink: var(--ov-data-green);
+    --_frame-tint: var(--ov-tint-green);
   }
 
-  .group[data-ov-hue='purple'] .frame {
-    stroke: var(--ov-data-purple);
+  .group[data-ov-hue='amber'] {
+    --_frame-ink: var(--ov-data-amber);
+    --_frame-tint: var(--ov-tint-amber);
   }
 
-  .group[data-ov-hue='cyan'] .frame {
-    stroke: var(--ov-data-cyan);
+  .group[data-ov-hue='red'] {
+    --_frame-ink: var(--ov-data-red);
+    --_frame-tint: var(--ov-tint-red);
   }
 
-  .group[data-ov-hue='gray'] .frame {
-    stroke: var(--ov-data-gray);
+  .group[data-ov-hue='purple'] {
+    --_frame-ink: var(--ov-data-purple);
+    --_frame-tint: var(--ov-tint-purple);
   }
 
-  .group[data-ov-hue='blue'] .groupLabel {
-    fill: var(--ov-data-blue);
+  .group[data-ov-hue='cyan'] {
+    --_frame-ink: var(--ov-data-cyan);
+    --_frame-tint: var(--ov-tint-cyan);
   }
 
-  .group[data-ov-hue='green'] .groupLabel {
-    fill: var(--ov-data-green);
-  }
-
-  .group[data-ov-hue='amber'] .groupLabel {
-    fill: var(--ov-data-amber);
-  }
-
-  .group[data-ov-hue='red'] .groupLabel {
-    fill: var(--ov-data-red);
-  }
-
-  .group[data-ov-hue='purple'] .groupLabel {
-    fill: var(--ov-data-purple);
-  }
-
-  .group[data-ov-hue='cyan'] .groupLabel {
-    fill: var(--ov-data-cyan);
-  }
-
-  .group[data-ov-hue='gray'] .groupLabel {
-    fill: var(--ov-data-gray);
+  .group[data-ov-hue='gray'] {
+    --_frame-ink: var(--ov-data-gray);
   }
 }

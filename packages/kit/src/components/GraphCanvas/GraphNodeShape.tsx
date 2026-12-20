@@ -151,10 +151,10 @@ function GraphNodeLabel({ node, showSublabel }: { readonly node: GraphSceneNode;
 }
 
 /** A label without a reserved place may overlap another node. Paint it last without moving the animated body. */
-export function ForegroundLabel({ node }: { readonly node: GraphSceneNode }) {
+export function ForegroundLabel({ node, showSublabel }: { readonly node: GraphSceneNode; readonly showSublabel: boolean }) {
   return (
     <g className={styles.node} transform={`translate(${String(node.x)} ${String(node.y)})`} data-ov-state={node.state} data-ov-dimmed={node.dimmed ? 'true' : undefined}>
-      <GraphNodeLabel node={node} showSublabel />
+      <GraphNodeLabel node={node} showSublabel={showSublabel} />
     </g>
   );
 }
@@ -172,6 +172,7 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
       className={styles.node}
       transform={`translate(${String(node.x)} ${String(node.y)})`}
       data-ov-id={node.id}
+      data-ov-form={node.form}
       data-ov-hue={node.hue}
       data-ov-state={node.state}
       data-ov-activity={activity}

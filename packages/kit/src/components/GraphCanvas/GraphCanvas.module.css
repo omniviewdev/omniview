@@ -16,6 +16,15 @@
     font-size: var(--ov-fs-13);
   }
 
+  /* The flow and the table get the space left by the controls at their actual wrapped height, but never less than a floor of 96px (40% of a canvas shorter than 240px).
+     When the controls need more than the rest, each control row keeps what it can and scrolls the remainder (see `.tools`).
+     Rings retain the full drawing surface with floating controls. */
+  .root[data-ov-state='ready'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, auto) minmax(min(96px, 40%), 1fr) minmax(0, auto);
+  }
+
   .root[data-ov-time='past'],
   .root[data-ov-time='gap'] {
     --_graph-ground: var(--ov-graph-canvas-past);
@@ -44,12 +53,20 @@
   }
 
   .viewport {
-    position: absolute;
-    inset: 0;
+    position: relative;
+    grid-area: 1 / 1 / -1;
+    min-height: 0;
     overflow: hidden;
+    isolation: isolate;
     cursor: grab;
     outline: none;
     touch-action: none;
+  }
+
+  .viewport[data-ov-layout='flow'],
+  .listBox {
+    grid-area: 2 / 1;
+    min-height: 0;
   }
 
   .viewport:focus-visible {
@@ -57,7 +74,9 @@
     outline-offset: -2px;
   }
 
+  .viewport[data-ov-over='edge'],
   .viewport[data-ov-over='node'],
+  .viewport[data-ov-over='dock-more'],
   .viewport[data-ov-over='pill'] {
     cursor: pointer;
   }
@@ -70,7 +89,79 @@
     position: absolute;
     inset: 0;
     transform-origin: 0 0;
+    will-change: transform;
     pointer-events: none;
+  }
+
+  /* The camera can suppress unreadable ring detail before the settled render removes it.
+     Foreground labels live outside the ordinary node group and stay readable. */
+  .camera[data-ov-hide-edge-labels='true'] text[data-ov-id],
+  .camera[data-ov-hide-node-labels='true'] g[data-ov-id] > text[data-ov-anchor],
+  .camera[data-ov-hide-sublabels='true'] g[data-ov-id] > text[data-ov-anchor] + text[data-ov-anchor],
+  .camera[data-ov-hide-glyphs='true'] [data-ov-glyph],
+  .camera[data-ov-hide-glyphs='true'] [data-ov-picture],
+  .camera[data-ov-hide-glyphs='true'] g[data-ov-id] > polygon {
+    display: none;
+  }
+
+  .viewport .camera [data-ov-muted='true'] {
+    opacity: 0.35;
+  }
+
+  .bundle {
+    position: absolute;
+    inset-inline-start: calc(var(--ov-spacing-8) + var(--_band));
+    top: calc(var(--ov-spacing-8) + var(--_band));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    box-sizing: border-box;
+    max-width: min(75%, 420px);
+    max-height: 70%;
+    overflow: auto;
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-popup);
+    box-shadow: var(--ov-shadow-tooltip);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* Only the choices scroll: the page controls and Cancel stay in reach under them. */
+  .bundle > [data-ov-roving] {
+    align-self: stretch;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .member {
+    padding: var(--ov-spacing-4);
+    border: 0;
+    background: none;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .member[aria-pressed='true'],
+  .member:hover {
+    color: var(--ov-graph-selected);
+  }
+
+  .member:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .choicePages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin-block: var(--ov-spacing-4);
   }
 
   .engine {
@@ -78,14 +169,60 @@
     inset: 0;
   }
 
-  .tools {
-    position: absolute;
-    top: calc(var(--ov-spacing-8) + var(--_band));
-    right: calc(var(--ov-spacing-8) + var(--_band));
+  /* A control row can be shorter than its controls, which then scroll inside it. Its padding keeps the focus ring of a control at its edge inside the clip. */
+  .tools,
+  .footer {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    min-width: 0;
+    min-height: 0;
+    gap: var(--ov-spacing-4);
+    overflow: auto;
+    overscroll-behavior: contain;
+    pointer-events: none;
   }
 
+  .tools {
+    grid-area: 1 / 1;
+    justify-content: flex-end;
+  }
+
+  .footer {
+    grid-area: 3 / 1;
+  }
+
+  .tools:not(:empty),
+  .footer:has(> .reductions, > .banner) {
+    margin: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4);
+  }
+
+  .root[data-ov-time='gap'] .tools:not(:empty),
+  .root[data-ov-time='gap'] .footer:has(> .reductions, > .banner) {
+    margin: var(--ov-spacing-16);
+  }
+
+  .tools > *,
+  .footer > * {
+    box-sizing: border-box;
+    max-width: 100%;
+    pointer-events: auto;
+  }
+
+  .banner {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  /* The key sits at the foot of the room the controls leave, over the drawing. It is not in the footer, which scrolls and would clip it. */
   .key {
     position: absolute;
+    grid-area: 2 / 1 / 3 / 2;
     bottom: calc(var(--ov-spacing-8) + var(--_band));
     left: calc(var(--ov-spacing-8) + var(--_band));
     display: flex;
@@ -94,7 +231,7 @@
     gap: var(--ov-spacing-4);
   }
 
-  /* Banners the caller passes: along the top (clear of the tools) or the bottom (clear of the key), taking no pointer themselves. */
+  /* The non-drawing states have no tools to share the row with a banner. */
   .overlay {
     position: absolute;
     left: calc(var(--ov-spacing-8) + var(--_band));
@@ -110,16 +247,12 @@
 
   .overlay[data-ov-at='top'] {
     top: calc(var(--ov-spacing-8) + var(--_band));
-    right: calc(48px + var(--_band));
+    right: calc(var(--ov-spacing-8) + var(--_band));
   }
 
   .overlay[data-ov-at='bottom'] {
     right: calc(var(--ov-spacing-8) + var(--_band));
     bottom: calc(var(--ov-spacing-8) + var(--_band));
-  }
-
-  .root[data-ov-legend='true'] .overlay[data-ov-at='bottom'] {
-    bottom: calc(44px + var(--_band));
   }
 
   /* What is said to a screen reader and not shown. */
@@ -132,11 +265,6 @@
     border: 0;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  .listBox {
-    position: absolute;
-    inset: 0;
   }
 
   /* ---- the states that are not a graph ---- */

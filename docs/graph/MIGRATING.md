@@ -3,9 +3,32 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Connection paths in a custom engine (F3)
+
+Read `edge.path` instead of the old endpoint and bend fields. Use `graphPathData(edge.path)` for an SVG path, or draw the straight, rounded orthogonal or cubic segments in your renderer. Use the scene’s arrow and label placement. Do not estimate picking geometry from the endpoints. Flow routes can share a trunk and keep a count of the original connections. Open a bundle and choose its original before inspecting the relationship. See the Kit site’s host engine example.
+
+## Structural connections and lanes (F2)
+
+`flow` follows `hierarchy` and `flow` connections by default. Give each structural connection a `role`. An edge without one is a reference: its label cannot make it structural. To follow a different set, give `GraphCanvas` and `graphRows` the same `spine`.
+
+Use `tier` to order peers. To pin tiers, pass `lanes`. Set `arrange` on a top-level group to choose between shared ranks (`aligned`) and independent frames (`packed`). A nested group follows its parent and ignores `arrange`. Without an explicit choice, the layout considers how many structural connections cross frames.
+
+## Flow nodes and connections (F1)
+
+Rename `CanvasNode.rank` to `CanvasNode.tier`. The number still starts at 0. Leave it out to let the flow place the node from its incoming connections.
+Rings still use `step`.
+
+Pass the original nodes and connections to `GraphCanvas` and `graphRows`. Both now accept `layout="flow"` and keep every original node in the list,
+including members of stacks and closed groups. Use `shapeGraph` separately to inspect the drawing's `reductions` and membership.
+
+- Set `CanvasEdge.role` to `hierarchy`, `flow`, `reference` or `placement`. An omitted role means `reference`, regardless of the label.
+  A leaf referenced by just one node can now dock on it.
+- Set `CanvasNode.form` to override the form chosen for a flow. Name tiers with `lanes` and overlapping sets of nodes with `boundaries`.
+- A frame can specify `kind` and `arrange`. To control whether it is closed, pass `GraphGroup.collapsed` and update it in `onCollapse(groupId, collapsed)`.
+
 ## Graph canvas (F0)
 
-The `layers` layout was removed. For a hierarchy, pass `layout="flow"` and `direction="down"` to `GraphCanvas`. Use `groups` and `groupId` for frames. For a neighbourhood around a centre, omit `layout` to keep rings. The `graphRows` helper describes centred rings; use `view="list"` on the canvas for a flow's reading order.
+The `layers` layout was removed. For a hierarchy, pass `layout="flow"` and `direction="down"` to `GraphCanvas`. Use `groups` and `groupId` for frames. For a neighbourhood around a centre, omit `layout` to keep rings.
 
 ## Redactor
 

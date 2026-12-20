@@ -1,4 +1,6 @@
 import type { GraphPoint, GraphRect, GraphSize } from './engine';
+import type { PlacedNode } from './layout';
+import { previewViewport } from './levels';
 import type { GraphViewport } from './types';
 
 // Pan and zoom as plain functions of a viewport: a point of the graph at (wx, wy) is drawn at (x + k * wx, y + k * wy) pixels from the top-left of the drawing. Nothing here reads the DOM.
@@ -16,6 +18,51 @@ export const clampScale = (k: number): number => Math.min(MAX_SCALE, Math.max(MI
 
 export function sameViewport(a: GraphViewport | undefined, b: GraphViewport | undefined): boolean {
   return a === b || (a?.x === b?.x && a?.y === b?.y && a?.k === b?.k);
+}
+
+/** One absolute transform, in screen pixels, for both settled and live poses. */
+export function cameraTransform({ x, y, k }: GraphViewport): string {
+  return `matrix(${String(k)}, 0, 0, ${String(k)}, ${String(x)}, ${String(y)})`;
+}
+
+/** Furthest point on a move from inside the screen before leaving it along this axis. */
+function visibleShare(start: number, end: number, extent: number): number {
+  if (end < 0) {
+    return start / (start - end);
+  }
+
+  return end > extent ? (extent - start) / (end - start) : 1;
+}
+
+/** The mounted overscan can end in a gap between ranks. On a long gesture stop there with at least one
+ * previously visible node still in view, not with an empty screen. Settlement always uses the raw pose. */
+export function flowPreview(from: GraphViewport, live: GraphViewport, size: GraphSize, nodes: readonly PlacedNode[]): GraphViewport {
+  const at = previewViewport(from, live, size);
+  if (at === live) {
+    return live;
+  }
+
+  const { width, height } = size;
+  let share: number | undefined;
+  for (const { box, x, y } of nodes) {
+    if (at.x + at.k * box.x1 > 0 && at.x + at.k * box.x0 < width && at.y + at.k * box.y1 > 0 && at.y + at.k * box.y0 < height) {
+      return at;
+    }
+
+    const sx = from.x + from.k * x;
+    const sy = from.y + from.k * y;
+    if (sx >= 0 && sx <= width && sy >= 0 && sy <= height) {
+      const horizontal = visibleShare(sx, at.x + at.k * x, width);
+      const vertical = visibleShare(sy, at.y + at.k * y, height);
+      share = Math.max(share ?? 0, Math.min(horizontal, vertical));
+    }
+  }
+
+  if (share === undefined) {
+    return at;
+  }
+
+  return { x: from.x + share * (at.x - from.x), y: from.y + share * (at.y - from.y), k: from.k + share * (at.k - from.k) };
 }
 
 export function toWorld(viewport: GraphViewport, screen: GraphPoint): GraphPoint {

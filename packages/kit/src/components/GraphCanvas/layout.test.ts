@@ -40,15 +40,22 @@ describe('layout', () => {
     expect(() => layoutGraph(model, 'unsupported', 2)).toThrow(/unsupported.*layout.*rings.*flow/i);
   });
 
-  const edge = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, state: 'present' as const });
+  const edge = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, role: 'flow' as const, state: 'present' as const });
 
   it('ranks a cycle by reversing the back edge rather than dropping it', () => {
-    const nodes = [{ id: 'a', rank: 5 }, { id: 'b', rank: 0 }, { id: 'c' }].map((node) => ({ ...node, kind: 'host', label: node.id, step: 1, state: 'present' as const }));
+    const nodes = [{ id: 'a', tier: 5 }, { id: 'b', tier: 0 }, { id: 'c' }].map((node) => ({ ...node, kind: 'host', label: node.id, step: 1, state: 'present' as const }));
     const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'a')];
-    const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2);
-    // With only b feeding c, c would precede a. Reversing c → a also makes a feed c.
-    expect(layout.byId.get('b')!.x).toBeLessThan(layout.byId.get('a')!.x);
-    expect(layout.byId.get('a')!.x).toBeLessThan(layout.byId.get('c')!.x);
+    const lanes = [{ tier: 0, label: 'Start' }, { tier: 5, label: 'End' }];
+    const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'right', groups: [], lanes });
+    // The pin on b is impossible after a. Reversing c → a makes a the earliest parent of c;
+    // dropping the back edge would leave b as its only parent.
+    expect(layout.flow?.conflicts).toEqual(['b']);
+    expect(layout.flow?.rank).toEqual(new Map([['a', 5], ['b', 6], ['c', 7]]));
+    expect(layout.flow?.reversed).toEqual(new Set(['c>a']));
+    expect(layout.flow?.parent.get('c')).toBe('a');
+    expect(layout.edges.find(({ id }) => id === 'c>a')).toMatchObject({ from: 'c', to: 'a' });
+    expect(layout.byId.get('a')!.x).toBeLessThan(layout.byId.get('b')!.x);
+    expect(layout.byId.get('b')!.x).toBeLessThan(layout.byId.get('c')!.x);
   });
 
   it('reverses a flow cycle back to an ancestor but not edges into an already finished branch', () => {
@@ -57,6 +64,7 @@ describe('layout', () => {
     const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'a'), edge('a', 'd'), edge('d', 'c'), edge('x', 'a')];
     const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2);
     const rankAt = (id: string) => layout.byId.get(id)!.x;
+    expect(layout.flow?.reversed).toEqual(new Set(['c>a']));
     expect(rankAt('x')).toBeLessThan(rankAt('a'));
     expect(rankAt('a')).toBeLessThan(rankAt('b'));
     expect(rankAt('b')).toBe(rankAt('d'));
@@ -81,7 +89,8 @@ describe('layout', () => {
       { id: 'end', label: 'End', parentId: outer.id },
     ];
     const after = layoutGraph(model, 'flow', 2, undefined, { direction, groups });
-    expect(after.groups?.map((group) => group.id)).toEqual([outer.id, left.id, right.id]);
+    // Parent first, then siblings by id, not by the caller's order.
+    expect(after.groups?.map((group) => group.id)).toEqual([outer.id, right.id, left.id]);
     expect(after.groups).toEqual(before.groups);
     expect(after.nodes).toEqual(before.nodes);
     expect(after.content).toEqual(before.content);
@@ -343,5 +352,46 @@ describe('a layout made from the one before it', () => {
     apart(after);
     const moved = after.nodes.filter((node) => before.byId.get(node.id)?.x !== node.x || before.byId.get(node.id)?.y !== node.y).map((node) => node.id);
     expect(moved.every((id) => id === 's0l0')).toBe(true);
+  });
+});
+
+describe('connections between one pair of rings', () => {
+  const nodes = [
+    { id: 'hub', kind: 'host', label: 'hub', step: 0, state: 'present' },
+    { id: 'api', kind: 'host', label: 'api', step: 1, state: 'present' },
+    { id: 'db', kind: 'host', label: 'db', step: 1, state: 'present' },
+  ] as const;
+  const link = (id: string, to: string) => ({ id, from: 'hub', to, state: 'present' }) as const;
+  const place = (edges: Array<ReturnType<typeof link>>) => layoutGraph(buildModel(nodes, edges, 'hub'), 'rings', 1);
+
+  it('keeps a single connection straight and gives repeated ones their own bends, so each can be picked', () => {
+    const single = place([link('one', 'api'), link('other', 'db')]);
+    expect(single.edges.map((edge) => edge.route.path.kind)).toEqual(['straight', 'straight']);
+
+    const layout = place([link('x', 'api'), link('y', 'api'), link('z', 'api')]);
+    expect(layout.edges.map((edge) => edge.route.path.kind)).toEqual(['curve', 'straight', 'curve']);
+    const scene = layout.edges.map((edge) => ({ ...edge, path: edge.route.path, arrow: edge.route.arrow, labelAt: edge.route.labelAt, labelled: false, state: 'present' as const, spine: undefined, mark: undefined, dimmed: false, weak: false }));
+    const index = buildHitIndex(layout.nodes, scene);
+    for (const edge of layout.edges) {
+      expect(index.at(edge.route.labelAt.x, edge.route.labelAt.y, 1)).toEqual({ kind: 'edge', id: edge.id });
+    }
+  });
+
+  it('packs a dense pair closer instead of bowing it across the picture, and each connection still has its own curve to pick', () => {
+    const edges = Array.from({ length: 41 }, (_, index) => link(`edge-${String(index).padStart(2, '0')}`, 'api'));
+    const layout = place(edges);
+    const { points } = layout.edges.at(0)!.route.path;
+    const from = points.at(0)!;
+    const to = points.at(-1)!;
+    const chord = Math.hypot(to.x - from.x, to.y - from.y);
+    const sideways = (edge: (typeof layout.edges)[number]) => Math.abs(((to.x - from.x) * (edge.route.labelAt.y - from.y) - (to.y - from.y) * (edge.route.labelAt.x - from.x)) / chord);
+    // No number of connections bows further than a ring step (60) from the straight line, give or take the rounding of points.
+    expect(Math.max(...layout.edges.map(sideways))).toBeLessThan(60.5);
+    expect(new Set(layout.edges.map((edge) => `${String(edge.route.labelAt.x)},${String(edge.route.labelAt.y)}`)).size).toBe(edges.length);
+    const scene = layout.edges.map((edge) => ({ ...edge, path: edge.route.path, arrow: edge.route.arrow, labelAt: edge.route.labelAt, labelled: false, state: 'present' as const, spine: undefined, mark: undefined, dimmed: false, weak: false }));
+    const index = buildHitIndex(layout.nodes, scene);
+    for (const edge of layout.edges) {
+      expect(index.at(edge.route.labelAt.x, edge.route.labelAt.y, 1)).toEqual({ kind: 'edge', id: edge.id });
+    }
   });
 });

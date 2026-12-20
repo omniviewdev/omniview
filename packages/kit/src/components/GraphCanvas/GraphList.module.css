@@ -25,6 +25,23 @@
     font-size: var(--ov-fs-12);
   }
 
+  /* Keep the reason and page controls in view even when a single row fills the table. */
+  .root[data-ov-paged='true'] > [data-ov-roving] {
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .limit {
+    margin: 0;
+  }
+
+  .pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
   .table {
     width: 100%;
     border-collapse: collapse;
@@ -48,6 +65,17 @@
 
   .name {
     font-weight: 400;
+  }
+
+  .name[data-ov-reduced='true'] {
+    padding-inline-start: var(--ov-spacing-24);
+  }
+
+  .detail {
+    display: block;
+    overflow-wrap: anywhere;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
   }
 
   /* A name, or a connection, as a button: its words stand on the line's baseline, so the button's baseline is theirs, and the glyph before a name is centred on the line. */

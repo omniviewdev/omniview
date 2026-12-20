@@ -1,0 +1,291 @@
+@layer ov.components {
+  /* World-space geometry belongs to the scene. Only the camera above this layer scales or translates it. */
+  .item {
+    --_hue: var(--ov-data-gray);
+    --_tint: var(--ov-tint-gray);
+    --_status: var(--_hue);
+    --_mark: var(--ov-fg-muted);
+    --_mark-tint: var(--ov-bg-popup);
+
+    position: absolute;
+    left: var(--_x, 0);
+    top: var(--_y, 0);
+    width: var(--_width, 0);
+    height: var(--_height, 0);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: var(--ov-spacing-4);
+    padding: 0 var(--ov-spacing-8);
+    border: 1px solid var(--ov-graph-ring);
+    border-radius: var(--ov-radius-tab);
+    background-color: var(--ov-bg-popup);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: auto;
+  }
+
+  .item[data-ov-hue='blue'] {
+    --_hue: var(--ov-data-blue);
+    --_tint: var(--ov-tint-blue);
+  }
+
+  .item[data-ov-hue='green'] {
+    --_hue: var(--ov-data-green);
+    --_tint: var(--ov-tint-green);
+  }
+
+  .item[data-ov-hue='amber'] {
+    --_hue: var(--ov-data-amber);
+    --_tint: var(--ov-tint-amber);
+  }
+
+  .item[data-ov-hue='red'] {
+    --_hue: var(--ov-data-red);
+    --_tint: var(--ov-tint-red);
+  }
+
+  .item[data-ov-hue='purple'] {
+    --_hue: var(--ov-data-purple);
+    --_tint: var(--ov-tint-purple);
+  }
+
+  .item[data-ov-hue='cyan'] {
+    --_hue: var(--ov-data-cyan);
+    --_tint: var(--ov-tint-cyan);
+  }
+
+  .item[data-ov-has-dock] {
+    padding-block-end: var(--ov-spacing-6);
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    min-width: 0;
+  }
+
+  .art,
+  .sign,
+  .verdict {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .art {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--_tint);
+    color: var(--_hue);
+  }
+
+  .sign {
+    position: absolute;
+    right: -4px;
+    top: -4px;
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--_mark);
+    border-radius: 50%;
+    background-color: var(--_mark-tint);
+    color: var(--_mark);
+    font-weight: 600;
+  }
+
+  .words {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .name {
+    display: block;
+    font-weight: 600;
+    /* The card owns the full name tip, not the already shortened name. */
+    pointer-events: none;
+  }
+
+  .detail {
+    display: block;
+    color: var(--ov-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .count {
+    padding: 0 var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--_tint);
+    font-weight: 600;
+  }
+
+  .sample {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding-inline-start: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(8, 8px);
+    grid-auto-rows: 8px;
+    gap: var(--ov-spacing-2);
+  }
+
+  .cell {
+    --_status: var(--ov-graph-ring);
+
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_status);
+  }
+
+  /* A pill's artwork stays small even when it holds a resolved image. Its status sits off the text line. */
+  .item[data-ov-form='pill'] {
+    padding: 0 var(--ov-spacing-4);
+    border-radius: var(--ov-radius-island);
+    border-color: var(--_hue);
+    background-color: var(--_tint);
+  }
+
+  .item[data-ov-form='pill'] .line {
+    gap: var(--ov-spacing-2);
+  }
+
+  .item[data-ov-form='pill'] .art {
+    width: 12px;
+    height: 16px;
+    background-color: transparent;
+  }
+
+  .item[data-ov-form='pill'] .name {
+    font-weight: 400;
+  }
+
+  .item[data-ov-form='pill'] .verdict {
+    position: absolute;
+    right: -4px;
+    bottom: -6px;
+    border-radius: 50%;
+    background-color: var(--ov-bg-popup);
+  }
+
+  .end {
+    display: flex;
+    min-width: 0;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+
+  .end > bdi {
+    flex: none;
+  }
+
+  .item:is([data-ov-expand], [data-ov-dock-more]) {
+    align-items: center;
+    padding: 0;
+    border-radius: var(--ov-radius-popup);
+    font-weight: 600;
+  }
+
+  .item:is([data-ov-state='removed'], [data-ov-state='unknown'], [data-ov-state='unavailable']) {
+    --_hue: var(--ov-graph-edge);
+    --_tint: var(--ov-tint-gray);
+
+    color: var(--ov-fg-muted);
+  }
+
+  .item[data-ov-state='removed'] {
+    border-style: dashed;
+  }
+
+  .item:is([data-ov-state='unknown'], [data-ov-state='unavailable']) {
+    border-style: dotted;
+  }
+
+  .item[data-ov-state='last-seen'] .art,
+  .item[data-ov-state='last-seen'][data-ov-block] {
+    background-image: repeating-linear-gradient(135deg, var(--ov-graph-ring) 0 1px, transparent 1px 5px);
+  }
+
+  .item[data-ov-mark='added'] {
+    --_mark: var(--ov-success-fg);
+    --_mark-tint: var(--ov-status-healthy-tint);
+
+    border-style: solid;
+  }
+
+  .item[data-ov-mark='removed'] {
+    --_mark: var(--ov-error-fg);
+    --_mark-tint: var(--ov-status-error-tint);
+
+    border-style: dashed;
+  }
+
+  .item[data-ov-mark='changed'] {
+    --_mark: var(--ov-warning-fg);
+    --_mark-tint: var(--ov-status-attention-tint);
+
+    border-style: dotted;
+  }
+
+  .item[data-ov-mark] {
+    border-color: var(--_mark);
+  }
+
+  :is(.cell, .item)[data-ov-activity='healthy'] {
+    --_status: var(--ov-status-healthy);
+  }
+
+  :is(.cell, .item)[data-ov-activity='progress'] {
+    --_status: var(--ov-status-progress);
+  }
+
+  :is(.cell, .item)[data-ov-activity='attention'] {
+    --_status: var(--ov-status-attention);
+  }
+
+  :is(.cell, .item)[data-ov-activity='error'] {
+    --_status: var(--ov-status-error);
+  }
+
+  .item[data-ov-block] {
+    background-color: var(--_status);
+    border-color: var(--_status);
+  }
+
+  .item[data-ov-dimmed] {
+    opacity: 0.58;
+  }
+
+  .item[data-ov-centre] {
+    box-shadow: inset 0 0 0 1px var(--_hue);
+  }
+
+  .item[data-ov-hovered],
+  .item:is([data-ov-docked], [data-ov-expand], [data-ov-dock-more]):hover {
+    border-color: var(--ov-graph-selected);
+  }
+
+  .item[data-ov-selected] {
+    border-color: var(--ov-graph-selected);
+    box-shadow: 0 0 0 2px var(--ov-graph-selected);
+  }
+
+  .item[data-ov-focused] {
+    outline: 2px dashed var(--ov-fg);
+    outline-offset: 4px;
+  }
+}

@@ -1,15 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Button,
   GraphCanvas,
   GraphControls,
   GraphKey,
-  GraphViewToggle,
   Notice,
-  SegmentedControl,
   Select,
   VisualSourceProvider,
+  graphPathData,
   type GraphEngine,
+  type GraphEngineFrame,
   type GraphFlowDirection,
   type GraphGroup,
   type GraphKind,
@@ -18,11 +18,11 @@ import {
   type GraphSlot,
   type GraphTime,
   type GraphView,
-  type SegmentedOption,
+  type GraphViewport,
   type VisualSource,
 } from '@omniviewdev/kit';
 import styles from './GraphCanvas.examples.module.css';
-import { FLOW_KINDS, SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, graphScenarios, growingGraph, neighbourhoodGraph, networkGraph, reachGraph, statesGraph, trustGraph, type SampleGraph } from './exampleGraphs';
+import { FLOW_KINDS, SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, graphScenarios, growingGraph, neighbourhoodGraph, networkGraph, nodeFormsGraph, reachGraph, statesGraph, trustGraph, type SampleGraph } from './exampleGraphs';
 
 // A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
 // and the credential it uses, and the host an instance runs on.
@@ -93,58 +93,59 @@ type ExploreProps = {
   readonly view?: GraphView | undefined;
   readonly size?: 'stage' | 'tall' | 'narrow' | undefined;
   readonly engine?: GraphEngine | undefined;
+  readonly layout?: 'rings' | 'flow' | undefined;
+  readonly onLayoutChange?: ((layout: 'rings' | 'flow') => void) | undefined;
   readonly slots?: readonly GraphSlot[] | undefined;
   readonly onEngineFailure?: ((reason: string) => void) | undefined;
 };
 
 /** One canvas with the selection and the view held where a host holds them: here, in state. Selecting, activating and expanding report what they did beside the canvas, so an example shows the callbacks. */
-function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, overlay, selected, picked, view: initialView = 'graph', size = 'stage', engine, slots, onEngineFailure }: ExploreProps) {
+function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, overlay, selected, picked, view: initialView = 'graph', size = 'stage', engine, layout, onLayoutChange, slots, onEngineFailure }: ExploreProps) {
   const [selectedId, setSelectedId] = useState<string | undefined>(selected);
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(picked);
   const [view, setView] = useState<GraphView>(initialView);
   const [said, setSaid] = useState('');
   const [nodes, setNodes] = useState<readonly CanvasNode[]>(graph.nodes);
   return (
-    <div className={styles.column}>
-      <GraphViewToggle label="View" view={view} onViewChange={setView} />
-      <div className={size === 'tall' ? `${styles.stage} ${styles.tall}` : size === 'narrow' ? `${styles.stage} ${styles.narrow}` : styles.stage}>
-        <GraphCanvas
-          state="ready"
-          label={label}
-          nodes={nodes}
-          edges={graph.edges}
-          kinds={kinds}
-          nouns={SAMPLE_NOUNS}
-          centreId={centreOf(graph)}
-          selectedId={selectedId}
-          selectedEdgeId={selectedEdge}
-          slots={slots}
-          steps={steps}
-          time={time}
-          legend={legend}
-          overlay={overlay}
-          view={view}
-          engine={engine}
-          status={said}
-          openElsewhere={{
-            label: 'Open in the graph page',
-            onOpen: () => {
-              setSaid('Opening in the graph page');
-            },
-          }}
-          onSelect={setSelectedId}
-          onSelectEdge={setSelectedEdge}
-          onActivate={(id) => {
-            setSaid(`Opening ${id}`);
-          }}
-          onExpand={(id) => {
-            setSaid(`Showing the connections left out of ${id}`);
-            setNodes((before) => before.map((node) => (node.id === id ? { ...node, hiddenConnections: 0 } : node)));
-          }}
-          onViewChange={setView}
-          onEngineFailure={onEngineFailure}
-        />
-      </div>
+    <div className={size === 'tall' ? `${styles.stage} ${styles.tall}` : size === 'narrow' ? `${styles.stage} ${styles.narrow}` : styles.stage}>
+      <GraphCanvas
+        state="ready"
+        label={label}
+        nodes={nodes}
+        edges={graph.edges}
+        kinds={kinds}
+        nouns={SAMPLE_NOUNS}
+        centreId={centreOf(graph)}
+        selectedId={selectedId}
+        selectedEdgeId={selectedEdge}
+        slots={slots}
+        steps={steps}
+        time={time}
+        legend={legend}
+        overlay={overlay}
+        view={view}
+        engine={engine}
+        layout={layout}
+        onLayoutChange={onLayoutChange}
+        status={said}
+        openElsewhere={{
+          label: 'Open in the graph page',
+          onOpen: () => {
+            setSaid('Opening in the graph page');
+          },
+        }}
+        onSelect={setSelectedId}
+        onSelectEdge={setSelectedEdge}
+        onActivate={(id) => {
+          setSaid(`Opening ${id}`);
+        }}
+        onExpand={(id) => {
+          setSaid(`Showing the connections left out of ${id}`);
+          setNodes((before) => before.map((node) => (node.id === id ? { ...node, hiddenConnections: 0 } : node)));
+        }}
+        onViewChange={setView}
+        onEngineFailure={onEngineFailure}
+      />
     </div>
   );
 }
@@ -161,30 +162,16 @@ const SCENARIOS = [
   { value: 'release4096', label: 'Release · 4,096' },
 ] as const satisfies ReadonlyArray<{ value: keyof typeof graphScenarios; label: string }>;
 
-const DIRECTIONS: ReadonlyArray<SegmentedOption<GraphFlowDirection>> = [
-  { value: 'right', label: 'Right' },
-  { value: 'down', label: 'Down' },
-];
-
-function ScenarioFlow({ scenario, direction }: { readonly scenario: typeof SCENARIOS[number]; readonly direction: GraphFlowDirection }) {
-  const [graph] = useState(graphScenarios[scenario.value]);
-  const summary = `${graph.nodes.length.toLocaleString('en-US')} resources · ${graph.edges.length.toLocaleString('en-US')} connections`;
-  return (
-    <>
-      <Flow graph={graph} groups={graph.groups} direction={direction} label={`${scenario.label}: ${summary}`} />
-      <div className={styles.summary} role="status">{summary}</div>
-    </>
-  );
-}
-
 /**
- * Trace a cycle, follow a network path or inspect a release. Change direction without changing the data. Switch to List to read every connection. Large inputs load only when selected.
+ * Trace a cycle, follow a network path or inspect a release. Change direction without changing the data. Open a stack or summary with Enter, or choose a count to see the original members and connections in the list. Large inputs load only when selected.
  * @layout fill
  * @height 620
  */
 export const SmartGraph = () => {
   const [scenario, setScenario] = useState<typeof SCENARIOS[number]>(SCENARIOS[0]);
   const [direction, setDirection] = useState<GraphFlowDirection>('right');
+  const graph = useMemo(() => graphScenarios[scenario.value](), [scenario]);
+  const summary = `${graph.nodes.length.toLocaleString('en-US')} resources · ${graph.edges.length.toLocaleString('en-US')} connections`;
   return (
     <div className={styles.playground}>
       <div className={styles.scenarios}>
@@ -200,9 +187,45 @@ export const SmartGraph = () => {
             }
           }}
         />
-        <SegmentedControl label="Flow direction" options={DIRECTIONS} value={direction} onValueChange={setDirection} />
+        <span className={styles.summary} role="status">{summary}</span>
       </div>
-      <ScenarioFlow key={scenario.value} scenario={scenario} direction={direction} />
+      <Flow
+        key={scenario.value}
+        graph={graph}
+        groups={graph.groups}
+        label={`${scenario.label}: ${summary}`}
+        direction={direction}
+        onDirectionChange={setDirection}
+        hint={graph.groups.length > 0 ? 'Focus a member to collapse its group. Press Enter on a summary to reopen it.' : 'Select a resource or connection to inspect it. Choose a bundle count to see the individual connections.'}
+      />
+    </div>
+  );
+};
+
+const PRESETS = [
+  { label: 'Full', scale: 1, detail: 'Cards and docked pills' },
+  { label: 'Compact', scale: 0.5, detail: 'Names and status marks' },
+  { label: 'Overview', scale: 0.23, detail: 'Status blocks and group names' },
+] as const;
+
+/**
+ * Follow one request from the HTTPS pill to checkout. Compare the two long canary names, inspect the log dot, or open the stack and the Receipt checks summary. The presets change only the camera. List always includes the docked settings and credential.
+ * @layout fill
+ * @height 620
+ */
+export const FormsAndZoom = () => {
+  const [graph] = useState(nodeFormsGraph);
+  return (
+    <div className={styles.playground}>
+      <Flow
+        graph={graph}
+        groups={graph.groups}
+        label="Checkout release, revision 42"
+        direction="right"
+        centreId="checkout"
+        presets
+        hint="Choose a canary to read its full name. Press Enter on a stack or summary to see its members."
+      />
     </div>
   );
 };
@@ -259,8 +282,21 @@ export const ThemeRoles = () => {
   return <Explore graph={THEME_GRAPH} kinds={THEME_KINDS} label="Graph showing seven kind hues and selected connections." selected="blue" picked="picked" steps={2} size="tall" />;
 };
 
-/** Three steps out, as a real application is: ten resources and seventeen connections. The graph is fitted whole where its labels can be read, with the words of the connections drawn from a scale of 0.6; a graph too large even for that is cut at the edges and reached by panning, and the fit tool shows the whole of it at any scale. */
-export const ThreeSteps = () => <Explore graph={reachGraph()} label="Graph, centred on checkout-api. 3 steps. Showing now." steps={3} />;
+/** Draw three steps around an application: ten resources and seventeen connections. Pan to read names near the edges or choose Fit to see the whole graph. */
+export const ThreeSteps = () => {
+  const [graph, setGraph] = useState<SampleGraph>();
+  if (graph === undefined) {
+    return (
+      <Button onClick={() => {
+        setGraph(reachGraph());
+      }}>
+        Draw three steps
+      </Button>
+    );
+  }
+
+  return <Explore graph={graph} label="Graph, centred on checkout-api. 3 steps. Showing now." steps={3} />;
+};
 
 /** Every state of a node and of a connection in one picture, with the key open on request: exists, removed, last seen before a gap, not observed, not shown yet, and connections left out. */
 export const AllStates = () => <Explore graph={statesGraph()} label="Graph with every state of a node and a connection." legend={KEY} selected="rel" size="tall" />;
@@ -319,15 +355,117 @@ export const Topology = () => (
   </OnRequest>
 );
 
-/** A flow on a stage, with the selection and the view held in state: no centre, ranks in a direction, and the frames of its groups. */
-function Flow({ graph, label, direction, groups }: { readonly graph: SampleGraph; readonly label: string; readonly direction: GraphFlowDirection; readonly groups?: readonly GraphGroup[] | undefined }) {
+/** Read the selected original, not the shortened label or the representative of a bundle. */
+function Inspection({ graph, nodeId, edgeId, hint }: {
+  readonly graph: SampleGraph;
+  readonly nodeId: string | undefined;
+  readonly edgeId: string | undefined;
+  readonly hint: string;
+}) {
+  const node = nodeId === undefined ? undefined : graph.nodes.find((item) => item.id === nodeId);
+  if (node !== undefined) {
+    const kind = FLOW_KINDS[node.kind]?.label ?? node.kind;
+    const detail = [kind, node.sublabel, node.stateLabel ?? node.activity].filter(Boolean).join(' · ');
+    return <><strong>{node.label}</strong><span>{detail}</span></>;
+  }
+
+  const edge = edgeId === undefined ? undefined : graph.edges.find((item) => item.id === edgeId);
+  if (edge !== undefined) {
+    const from = graph.nodes.find((item) => item.id === edge.from)?.label ?? edge.from;
+    const to = graph.nodes.find((item) => item.id === edge.to)?.label ?? edge.to;
+    return (
+      <>
+        <strong>{`${from} ${edge.label ?? 'connects to'} ${to}`}</strong>
+        <span>{`${edge.role ?? 'reference'} · ${edge.strength ?? 'strong'}`}</span>
+      </>
+    );
+  }
+
+  return <span>{hint}</span>;
+}
+
+/** A flow on a stage. Start fitted and leave the camera to the canvas until someone asks for a particular scale. */
+function Flow({ graph, label, centreId, direction, onDirectionChange, groups: initialGroups, hint, presets = false }: {
+  readonly graph: SampleGraph;
+  readonly label: string;
+  readonly centreId?: string;
+  readonly direction: GraphFlowDirection;
+  readonly onDirectionChange?: (direction: GraphFlowDirection) => void;
+  readonly groups?: readonly GraphGroup[];
+  readonly hint?: string;
+  readonly presets?: boolean;
+}) {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(undefined);
   const [view, setView] = useState<GraphView>('graph');
+  const [groups, setGroups] = useState(initialGroups);
+  const stage = useRef<HTMLDivElement>(null);
+  const [viewport, setViewport] = useState<GraphViewport>();
+  const [requested, setRequested] = useState<number>();
+  const controlled = viewport !== undefined;
+  // The camera works in the drawing area between the tools and the reduction counts, which is not the stage, and only the graph view has one.
+  const drawingArea = '[aria-roledescription="graph"]';
+
+  // Keep the same point in view when the drawing area changes size after a preset or pan, or when the counts wrap.
+  useEffect(() => {
+    const pane = view === 'graph' ? stage.current?.querySelector<HTMLElement>(drawingArea) : null;
+    if (!controlled || pane === null || pane === undefined || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    let width = pane.clientWidth;
+    let height = pane.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const dx = (pane.clientWidth - width) / 2;
+      const dy = (pane.clientHeight - height) / 2;
+      width = pane.clientWidth;
+      height = pane.clientHeight;
+      if (dx !== 0 || dy !== 0) {
+        setViewport((pose) => pose === undefined ? undefined : { ...pose, x: pose.x + dx, y: pose.y + dy });
+      }
+    });
+    observer.observe(pane);
+    return () => {
+      observer.disconnect();
+    };
+  }, [controlled, view]);
+
+  // A preset asked for in the list waits for the graph to mount, so that there is a drawing area to measure.
+  useEffect(() => {
+    const pane = requested === undefined || view !== 'graph' ? null : stage.current?.querySelector<HTMLElement>(drawingArea);
+    if (requested !== undefined && pane !== null && pane !== undefined) {
+      // Frame the checkout branch in world units, leaving room for the tools and reduction counts.
+      setViewport({ x: pane.clientWidth / 2 - 300 * requested, y: pane.clientHeight / 2 - 236 * requested, k: requested });
+      setRequested(undefined);
+    }
+  }, [requested, view]);
+
   return (
-    <div className={styles.column}>
-      <GraphViewToggle label="View" view={view} onViewChange={setView} />
-      <div className={`${styles.stage} ${styles.tall}`}>
+    <>
+      {presets ? (
+        <div className={styles.scenarios}>
+          <div className={styles.presets} role="group" aria-label="Zoom presets">
+            {PRESETS.map(({ label: name, scale, detail }) => (
+              <Button
+                key={name}
+                size="compact"
+                pressed={view === 'graph' && viewport?.k === scale}
+                description={`${Math.round(scale * 100)}% · ${detail}`}
+                onClick={() => {
+                  setRequested(scale);
+                  setView('graph');
+                }}
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
+          <span className={styles.summary}>
+            {view === 'list' ? 'Choose a preset to return to the graph.' : viewport === undefined ? 'Choose a zoom level to centre on checkout.' : `${Math.round(viewport.k * 100)}%`}
+          </span>
+        </div>
+      ) : null}
+      <div ref={stage} className={`${styles.stage} ${styles.tall}`}>
         <GraphCanvas
           state="ready"
           label={label}
@@ -336,17 +474,29 @@ function Flow({ graph, label, direction, groups }: { readonly graph: SampleGraph
           kinds={FLOW_KINDS}
           nouns={SAMPLE_NOUNS}
           layout="flow"
+          centreId={centreId}
           direction={direction}
+          onDirectionChange={onDirectionChange}
           groups={groups}
+          onCollapse={groups === undefined ? undefined : (id, collapsed) => {
+            setGroups(groups.map((group) => group.id === id ? { ...group, collapsed } : group));
+          }}
           selectedId={selectedId}
           selectedEdgeId={selectedEdge}
           view={view}
+          viewport={viewport}
+          onViewportChange={controlled ? setViewport : undefined}
           onSelect={setSelectedId}
           onSelectEdge={setSelectedEdge}
           onViewChange={setView}
         />
       </div>
-    </div>
+      {hint === undefined ? null : (
+        <div className={styles.inspection} role="group" aria-label="Graph inspector">
+          <Inspection graph={graph} nodeId={selectedId} edgeId={selectedEdge} hint={hint} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -403,7 +553,6 @@ export const Activity = () => {
     <OnRequest what="node activity">
       <div className={styles.column}>
         <div className={styles.row}>
-          <GraphViewToggle label="View" view={view} onViewChange={setView} />
           <Button disabledReason={past ? 'Return to live to change the update.' : undefined} onClick={() => {
             setFinished(!finished);
           }}>
@@ -490,7 +639,7 @@ export const GrowsInPlace = () => {
 /** The text alternative of the same graph: a table with one row for each node, its kind, its state in words and every connection read from it. `L` switches back. */
 export const ListView = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api." view="list" />;
 
-/** An inspector's width: the tools drop to Fit alone, the words on the lines are not drawn, and the labels stay. */
+/** An inspector's width: the toolbar keeps Fit and List, the zoom buttons drop out, and the labels stay. */
 export const Narrow = () => <Explore graph={basicGraph()} label="Graph, 3 resources, centred on checkout-api." steps={1} size="narrow" />;
 
 /** The graph is being read: a busy bar at once, and the grey shapes of a graph only if it takes longer than a quarter of a second. */
@@ -583,6 +732,210 @@ export const ThreeHundred = () => <Large count={300} />;
 /** A thousand nodes, drawn when asked for: the size where a host that needs more supplies an engine. */
 export const Thousand = () => <Large count={1000} />;
 
+const HOST_GRAPH: SampleGraph = {
+  nodes: [
+    { id: 'app', kind: 'application', label: 'checkout', step: 0, state: 'present' },
+    { id: 'east', kind: 'instance', label: 'east', step: 1, state: 'present' },
+    { id: 'west', kind: 'instance', label: 'west', step: 1, state: 'present' },
+    { id: 'worker', kind: 'instance', label: 'monitor', step: 1, state: 'present' },
+  ],
+  edges: [
+    { id: 'runs', from: 'app', to: 'worker', role: 'hierarchy', label: 'runs', state: 'present' },
+    { id: 'sends', from: 'app', to: 'east', role: 'flow', label: 'sends', state: 'present' },
+    { id: 'mirrors', from: 'app', to: 'west', role: 'flow', label: 'mirrors', state: 'present' },
+    { id: 'checks', from: 'worker', to: 'west', role: 'reference', label: 'checks', strength: 'weak', state: 'present' },
+  ],
+};
+
+function appendSvg<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attributes: Readonly<Record<string, string | number | undefined>>) {
+  const child = parent.ownerDocument.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (value !== undefined) {
+      child.setAttribute(name, String(value));
+    }
+  }
+
+  parent.append(child);
+  return child;
+}
+
+function flag(group: SVGGElement, name: string, active: boolean) {
+  if (group.hasAttribute(name) === active) {
+    return;
+  }
+
+  if (active) {
+    group.setAttribute(name, 'true');
+  } else {
+    group.removeAttribute(name);
+  }
+}
+
+// The host paints its own shapes, but never chooses a route, a port or the direction of an arrow.
+function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame) {
+  camera.replaceChildren();
+  for (const ring of scene.rings) {
+    const group = appendSvg(camera, 'g', { 'data-ov-step': ring.step });
+    appendSvg(group, 'ellipse', { cx: ring.cx, cy: ring.cy, rx: ring.rx, ry: ring.ry });
+    if (ring.label !== '') {
+      appendSvg(group, 'text', { x: ring.labelAt.x, y: ring.labelAt.y + 4 }).textContent = ring.label;
+    }
+  }
+
+  const focusLine = appendSvg(camera, 'path', { class: styles.hostFocus });
+  const lines = appendSvg(camera, 'g', {});
+  const words = appendSvg(camera, 'g', {});
+  const edges = scene.edges.map((edge) => {
+    const group = appendSvg(lines, 'g', {
+      class: styles.hostLine,
+      'data-ov-id': edge.id,
+      'data-ov-strength': edge.weak ? 'weak' : undefined,
+    });
+
+    const path = graphPathData(edge.path);
+    appendSvg(group, 'path', { d: path, 'data-ov-path': edge.path.kind });
+    if (edge.arrow !== undefined) {
+      appendSvg(group, 'polygon', { points: edge.arrow.map(({ x, y }) => `${String(x)},${String(y)}`).join(' ') });
+    }
+
+    const label = appendSvg(words, 'text', { x: edge.labelAt.x, y: edge.labelAt.y + 4, 'data-ov-id': edge.id });
+    const count = edge.path.count !== undefined && edge.path.count > 1 ? `×${String(edge.path.count)}` : '';
+    return { edge, group, path, label, count };
+  });
+  const nodes = scene.nodes.map((node) => {
+    const group = appendSvg(camera, 'g', {
+      class: styles.hostNode,
+      'data-ov-id': node.id,
+      'data-ov-hue': node.hue,
+      transform: node.box === undefined ? `translate(${String(node.x)} ${String(node.y)})` : undefined,
+    });
+    const { ink, tint } = palette.hues[node.hue];
+    if (node.box !== undefined) {
+      // Route endpoints are already on these absolute faces. Drawing a dot at the centre would leave a gap.
+      const { x0, y0, x1, y1 } = node.box;
+      const width = x1 - x0;
+      const height = y1 - y0;
+      appendSvg(group, 'rect', { x: x0 - 4, y: y0 - 4, width: width + 8, height: height + 8, class: styles.hostFocus });
+      appendSvg(group, 'rect', { x: x0, y: y0, width, height, stroke: ink, 'stroke-width': node.centre ? 2 : 1, fill: tint, 'data-ov-body': 'true' });
+      const label = appendSvg(group, 'text', { x: node.x, y: node.y + (node.sublabel === undefined ? 4 : -3) });
+      label.textContent = node.label;
+      if (node.sublabel !== undefined) {
+        appendSvg(label, 'tspan', { x: node.x, dy: 14 }).textContent = node.sublabel;
+      }
+
+      return { node, group };
+    }
+
+    if (node.centre) {
+      appendSvg(group, 'circle', { r: node.radius + 4, stroke: ink, fill: 'none' });
+    }
+
+    appendSvg(group, 'circle', { r: node.radius + 8, class: styles.hostFocus });
+    appendSvg(group, 'circle', { r: node.radius, stroke: ink, fill: tint, 'data-ov-body': 'true' });
+    const side = node.labelSide;
+    const x = side === 'left' ? -23 : side === 'right' ? 23 : 0;
+    const y = side === 'above' ? -node.radius - 8 : side === 'below' ? node.radius + 15 : 4;
+    const lift = node.sublabel === undefined || side === 'below' ? 0 : side === 'above' ? 14 : 7;
+    const label = appendSvg(group, 'text', { x, y: y - lift, 'text-anchor': x < 0 ? 'end' : x > 0 ? 'start' : 'middle' });
+    label.textContent = node.label;
+    if (node.sublabel !== undefined) {
+      appendSvg(label, 'tspan', { x, dy: 14 }).textContent = node.sublabel;
+    }
+
+    return { node, group };
+  });
+
+  return (frame: GraphEngineFrame) => {
+    const { focused, selectedId, selectedEdgeId, focusedEdgeId } = frame;
+    let outline = '';
+    for (const { edge, group, path, label, count } of edges) {
+      const focus = focused && edge.id === focusedEdgeId;
+      const picked = edge.id === selectedEdgeId;
+      const hovered = edge.id === frame.hoveredEdgeId;
+      const selected = edge.from === selectedId || edge.to === selectedId;
+      flag(group, 'data-ov-focused', focus);
+      flag(group, 'data-ov-picked', picked);
+      flag(group, 'data-ov-selected', selected);
+      flag(group, 'data-ov-hovered', hovered);
+      if (focus) {
+        outline = path;
+      }
+
+      let word = count;
+      if (frame.edgeLabels && (edge.labelled || picked || hovered || focus || (selected && edge.path.kind === 'straight'))) {
+        word = edge.label ?? count;
+      }
+
+      if (label.textContent !== word) {
+        label.textContent = word;
+      }
+    }
+
+    if (focusLine.getAttribute('d') !== outline) {
+      focusLine.setAttribute('d', outline);
+    }
+
+    for (const { node, group } of nodes) {
+      const selected = node.id === selectedId;
+      const focus = focused && focusedEdgeId === undefined && node.id === frame.focusedId;
+      const hovered = node.id === frame.hoveredId;
+      flag(group, 'data-ov-selected', selected);
+      flag(group, 'data-ov-focused', focus);
+      flag(group, 'data-ov-hovered', hovered);
+      let labelled = frame.labels === 'all' && node.labelled;
+      if (node.centre || selected || focus || hovered) {
+        labelled = true;
+      }
+
+      flag(group, 'data-ov-labelled', labelled);
+    }
+  };
+}
+
+const HOST_ENGINE: GraphEngine = {
+  name: 'host-svg',
+  mount({ element }) {
+    const svg = appendSvg(element, 'svg', { class: styles.hostDrawing, 'aria-hidden': 'true', focusable: 'false' });
+    const camera = appendSvg(svg, 'g', { 'text-anchor': 'middle' });
+    let previous: GraphEngineFrame | undefined;
+    let paint: ((frame: GraphEngineFrame) => void) | undefined;
+    return {
+      render(frame) {
+        const { viewport } = frame;
+        if (previous?.viewport !== viewport) {
+          camera.setAttribute('transform', `translate(${String(viewport.x)} ${String(viewport.y)}) scale(${String(viewport.k)})`);
+        }
+
+        // Keep the shapes through camera moves and interaction.
+        if (paint === undefined || previous?.scene !== frame.scene || previous.palette !== frame.palette) {
+          paint = drawHostScene(camera, frame);
+        }
+
+        paint(frame);
+        previous = frame;
+      },
+      destroy() {
+        previous = undefined;
+        paint = undefined;
+        svg.remove();
+      },
+    };
+  },
+};
+
+/** A host draws rounded branches and a dashed reference curve to the faces of Flow cards, or straight lines between dots in Rings. The canvas still handles the pointer, keyboard and list. */
+export const HostEngine = () => {
+  const [layout, setLayout] = useState<'flow' | 'rings'>('flow');
+  return (
+    <OnRequest what="the host engine">
+      <div className={styles.column}>
+        <Explore graph={HOST_GRAPH} label="Checkout connections" layout={layout} onLayoutChange={setLayout} engine={HOST_ENGINE} picked="checks" steps={1} />
+        <span className={styles.summary}>Press C to focus a connection, Enter to select it and L to read the list.</span>
+      </div>
+    </OnRequest>
+  );
+};
+
 // An engine that cannot start: the canvas draws the graph itself and tells the host why.
 const BROKEN: GraphEngine = {
   name: 'example',
@@ -602,7 +955,7 @@ export const EngineFailure = () => {
   );
 };
 
-/** The tools of a viewer on their own, in a column: zoom in, zoom out, fit and tidy, and a command that opens the graph elsewhere. The third column is the fit tool offered: the picture has drifted from a whole layout or part of it is out of the view, and the tool is drawn as the call to action. */
+/** The toolbar on its own, at full and compact widths. The last example highlights Fit when part of the graph has drifted out of view. */
 export const Controls = () => (
   <div className={styles.row}>
     <div className={styles.sample}>

@@ -1,0 +1,115 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { GraphSceneNode } from './engine';
+import { FlowCard } from './FlowCard';
+import { flowDockBoxes, truncateMiddle } from './geometry';
+import type { CanvasNode } from './types';
+
+const name = 'checkout-reconciler-preview-4x7b2';
+const box = { x0: -132, y0: 30, x1: 52, y1: 74 };
+const icon = { glyph: 'box', src: undefined, mode: undefined, tone: undefined } as const;
+const card: GraphSceneNode = {
+  id: 'owner', form: 'card', box, x: -40, y: 52, radius: 15, centre: false,
+  label: truncateMiddle(name, 18), fullLabel: name, sublabel: undefined, labelSide: 'right', labelled: true,
+  kindLabel: 'Worker', scope: 'East', hue: 'purple', state: 'present', mark: undefined,
+  dimmed: false, hiddenConnections: 0, icon,
+};
+const member = (index: number, activity?: CanvasNode['activity']): CanvasNode => ({
+  id: `child-${String(index)}`, label: `Preview worker ${String(index)}`, kind: 'worker', step: 1, state: 'present', activity,
+});
+
+function folded(form: 'stack' | 'summary', members: readonly CanvasNode[]): GraphSceneNode {
+  const label = form === 'stack' ? `${String(members.length)} members` : 'Regional pool';
+  return { ...card, form, members, box: { ...box, y1: 94 }, y: 62, label, fullLabel: label, state: 'group' };
+}
+
+describe('flow cards', () => {
+  it('keeps the distinguishing suffix and the full spoken name when zoom drops detail', () => {
+    const props = { node: { ...card, activity: 'attention' as const }, onImageError: vi.fn() };
+    const { rerender } = render(<FlowCard {...props} zoom="full" />);
+    const drawn = screen.getByRole('img', { name: /checkout-reconciler-preview-4x7b2.*Needs attention/ });
+    const spoken = drawn.getAttribute('aria-label');
+    const placement = drawn.getAttribute('style');
+    expect(drawn.getAttribute('data-ov-tip')).toBe(name);
+    expect(drawn.textContent).toMatch(/checkout.*….*4x7b2.*Worker.*East/u);
+    rerender(<FlowCard {...props} zoom="compact" />);
+    expect(drawn.textContent).toMatch(/….*4x7b2$/u);
+    expect(drawn.querySelector('[data-ov-glyph="status-warning"]')).not.toBeNull();
+    rerender(<FlowCard {...props} zoom="overview" />);
+    expect(drawn.childNodes).toHaveLength(0);
+    expect(drawn.getAttribute('aria-label')).toBe(spoken);
+    expect(drawn.getAttribute('style')).toBe(placement);
+  });
+
+  it('keeps the comparison sign on a standalone pill even where the shared gap hides the clock', () => {
+    const node: GraphSceneNode = {
+      ...card, form: 'pill', box: { ...box, x1: -12, y1: 52 }, x: -72, y: 41,
+      label: truncateMiddle(name, 13), state: 'last-seen', mark: 'changed', activity: 'progress',
+    };
+    render(<FlowCard node={node} zoom="compact" inGap onImageError={vi.fn()} />);
+    const pill = screen.getByRole('img', { name: /Last seen.*In progress.*Changed/ });
+    expect(pill.textContent).toContain('≠');
+    expect(pill.textContent).toContain('…x7b2');
+    expect(pill.querySelector('[data-ov-glyph="clock"], [data-ov-icon-motion="spin"]')).toBeNull();
+  });
+
+  it('keeps the first 24 members in order, without treating an unreported state as healthy', () => {
+    const members = Array.from({ length: 27 }, (_, i) => member(i, i === 1 ? undefined : 'healthy'));
+    const { container } = render(<FlowCard node={folded('stack', members)} zoom="full" onImageError={vi.fn()} />);
+    const squares = [...container.querySelectorAll('[data-ov-member]')];
+    expect(squares.map((each) => each.getAttribute('data-ov-member'))).toEqual(members.slice(0, 24).map((each) => each.id));
+    expect(squares.at(1)?.hasAttribute('data-ov-activity')).toBe(false);
+    expect(screen.getByText('+3')).toBeTruthy();
+    expect(screen.getByRole('img', { name: /Worker.*27 members/ })).toBeTruthy();
+  });
+
+  it('still names a stack and its verdict when the supplied kind and state are blank', () => {
+    const node = { ...folded('stack', [member(0, 'progress'), member(1, 'healthy')]), kindLabel: '', stateLabel: ' ' };
+    render(<FlowCard node={node} zoom="compact" onImageError={vi.fn()} />);
+    const stack = screen.getByRole('img', { name: /2 members.*In progress/ });
+    expect(stack.textContent).toContain('2 members');
+  });
+
+  it('rolls up the entire summary, separating failures from warnings and not inventing a verdict for missing data', () => {
+    const members = Array.from({ length: 40 }, (_, i) => member(i));
+    const { rerender } = render(<FlowCard node={folded('summary', members)} zoom="full" onImageError={vi.fn()} />);
+    const summary = screen.getByRole('img', { name: /Regional pool.*40 members/ });
+    expect(summary.querySelector('[data-ov-status-glyph]')).toBeNull();
+    expect(summary.textContent).not.toMatch(/healthy|failed/iu);
+    const changed = [...members.slice(0, 37), member(37, 'attention'), member(38, 'error'), member(39, 'error')];
+    rerender(<FlowCard node={folded('summary', changed)} zoom="full" onImageError={vi.fn()} />);
+    expect(summary.textContent).toContain('2 failed');
+    expect(summary.getAttribute('aria-label')).toContain('3 of 40 not healthy');
+    expect(summary.querySelector('[data-ov-glyph="status-error"]')).not.toBeNull();
+  });
+
+  it('keeps leaf targets separate from both the dock overflow and the owner’s hidden connections', () => {
+    const docked = Array.from({ length: 5 }, (_, i) => member(i));
+    const node = {
+      ...card, hiddenConnections: 7, docked, dockedBoxes: flowDockBoxes(box, docked.length),
+      dockedVisuals: docked.slice(0, 3).map(() => ({ icon, hue: 'cyan' as const, kindLabel: 'Worker' })),
+    };
+    const { container, rerender } = render(<FlowCard node={node} zoom="full" onImageError={vi.fn()} />);
+    const leaves = [...container.querySelectorAll('[data-ov-docked]')];
+    expect(leaves.map((leaf) => leaf.getAttribute('data-ov-id'))).toEqual(['child-0', 'child-1', 'child-2']);
+    expect(leaves.at(2)?.getAttribute('data-ov-tip')).toBe('Preview worker 2');
+    expect(screen.getByText('+2').getAttribute('data-ov-dock-more')).toBe('owner');
+    expect(screen.getByText('+7').getAttribute('data-ov-expand')).toBe('owner');
+    rerender(<FlowCard node={node} zoom="compact" onImageError={vi.fn()} />);
+    expect(container.querySelector('[data-ov-form="pill"], [data-ov-dock-more], [data-ov-expand]')).toBeNull();
+  });
+
+  it('falls back from a failed mask, and removes the clock but not the last-seen state in a gap', () => {
+    const node = { ...card, state: 'last-seen' as const, icon: { ...icon, src: '/art.svg', mode: 'mask' as const } };
+    const onImageError = vi.fn();
+    const { rerender } = render(<FlowCard node={node} zoom="full" onImageError={onImageError} />);
+    const drawn = screen.getByRole('img', { name: /Last seen/ });
+    expect(drawn.querySelector('[data-ov-glyph="clock"]')).not.toBeNull();
+    fireEvent.error(drawn.querySelector('img')!);
+    expect(onImageError).toHaveBeenCalledExactlyOnceWith('/art.svg');
+    expect(drawn.querySelector('[data-ov-glyph="box"]')).not.toBeNull();
+    rerender(<FlowCard node={node} zoom="full" inGap onImageError={onImageError} />);
+    expect(drawn.querySelector('[data-ov-glyph="clock"]')).toBeNull();
+    expect(drawn.getAttribute('aria-label')).toContain('Last seen');
+  });
+});

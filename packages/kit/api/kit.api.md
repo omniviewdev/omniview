@@ -226,6 +226,7 @@ export type CanvasEdge = {
     readonly from: string;
     readonly to: string;
     readonly label?: string | undefined;
+    readonly role?: GraphEdgeRole | undefined;
     readonly state: GraphEdgeState;
     readonly mark?: GraphMark | undefined;
     readonly dimmed?: boolean | undefined;
@@ -249,7 +250,8 @@ export type CanvasNode = {
     readonly live?: boolean | undefined;
     readonly visual?: VisualRef | undefined;
     readonly groupId?: string | undefined;
-    readonly rank?: number | undefined;
+    readonly tier?: number | undefined;
+    readonly form?: GraphNodeForm | undefined;
 };
 
 // @public
@@ -1467,6 +1469,18 @@ export type GaugeProps = {
 export type GaugeSize = 120 | 160;
 
 // @public
+export type GraphBoundary = {
+    readonly id: string;
+    readonly label: string;
+    readonly kind: GraphBoundaryKind;
+    readonly memberIds: readonly string[];
+    readonly hue?: DataColor | undefined;
+};
+
+// @public
+export type GraphBoundaryKind = 'scope' | 'placement' | 'network' | 'ownership' | 'custom';
+
+// @public
 export function GraphCanvas(props: GraphCanvasProps): JSX.Element;
 
 // Warning: (ae-forgotten-export) The symbol "GraphCanvasShared" needs to be exported by the entry point index.d.ts
@@ -1504,11 +1518,15 @@ export type GraphCanvasReady = {
     readonly layout?: GraphLayoutKind | 'flow' | undefined;
     readonly direction?: GraphFlowDirection | undefined;
     readonly groups?: readonly GraphGroup[] | undefined;
+    readonly lanes?: readonly GraphLane[] | undefined;
+    readonly spine?: readonly GraphEdgeRole[] | undefined;
+    readonly boundaries?: readonly GraphBoundary[] | undefined;
     readonly steps?: number | undefined;
     readonly fit?: string | undefined;
     readonly ringLabels?: Readonly<Record<number, string>> | undefined;
     readonly legend?: GraphLegend | undefined;
     readonly view?: GraphView | undefined;
+    readonly viewToggle?: 'canvas' | 'external' | undefined;
     readonly viewport?: GraphViewport | undefined;
     readonly animate?: boolean | undefined;
     readonly status?: string | undefined;
@@ -1521,6 +1539,9 @@ export type GraphCanvasReady = {
     readonly onSelectEdge?: ((id: string | undefined) => void) | undefined;
     readonly onActivate?: ((id: string) => void) | undefined;
     readonly onExpand?: ((id: string) => void) | undefined;
+    readonly onCollapse?: ((groupId: string, collapsed: boolean) => void) | undefined;
+    readonly onLayoutChange?: ((layout: GraphLayoutKind | 'flow') => void) | undefined;
+    readonly onDirectionChange?: ((direction: GraphFlowDirection) => void) | undefined;
     readonly onViewChange?: ((view: GraphView) => void) | undefined;
     readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
     readonly onEngineFailure?: ((reason: string) => void) | undefined;
@@ -1535,7 +1556,7 @@ export type GraphConnectionRow = {
 };
 
 // @public
-export function GraphControls(input: GraphControlsProps): JSX.Element;
+export function GraphControls(input: GraphControlsProps): JSX.Element | null;
 
 // @public (undocumented)
 export type GraphControlsProps = {
@@ -1547,12 +1568,8 @@ export type GraphControlsProps = {
     readonly onZoomOut: () => void;
     readonly onFit: () => void;
     readonly offered?: boolean | undefined;
-    readonly openElsewhere?: {
-        readonly label: string;
-        readonly onOpen: () => void;
-    } | undefined;
     readonly compact?: boolean | undefined;
-} & DataAttributes;
+} & Pick<GraphCanvasReady, 'layout' | 'onLayoutChange' | 'direction' | 'onDirectionChange' | 'view' | 'onViewChange' | 'openElsewhere'> & DataAttributes;
 
 // @public
 export function GraphDefs(input: GraphDefsProps): JSX.Element;
@@ -1567,6 +1584,9 @@ export type GraphDefsProps = {
 //
 // @public
 export const GraphEdgeLabel: MemoExoticComponent<typeof EdgeLabel>;
+
+// @public
+export type GraphEdgeRole = 'hierarchy' | 'flow' | 'reference' | 'placement';
 
 // Warning: (ae-forgotten-export) The symbol "Edge" needs to be exported by the entry point index.d.ts
 //
@@ -1634,6 +1654,9 @@ export type GraphGroup = {
     readonly label: string;
     readonly sublabel?: string | undefined;
     readonly parentId?: string | undefined;
+    readonly kind?: GraphBoundaryKind | undefined;
+    readonly collapsed?: boolean | undefined;
+    readonly arrange?: 'aligned' | 'packed' | undefined;
     readonly hue?: DataColor | undefined;
 };
 
@@ -1654,6 +1677,12 @@ export type GraphKind = {
 
 // @public
 export type GraphLabelSide = 'left' | 'right' | 'above' | 'below';
+
+// @public
+export type GraphLane = {
+    readonly tier: number;
+    readonly label: string;
+};
 
 // @public
 export type GraphLayoutKind = 'rings';
@@ -1695,6 +1724,11 @@ export type GraphListProps = {
     readonly label: string;
     readonly time?: GraphTime | undefined;
     readonly rows: readonly GraphRow[];
+    readonly pagedReason?: string | undefined;
+    readonly focusedId?: string | undefined;
+    readonly focusedEdgeId?: string | undefined;
+    readonly revealId?: string | undefined;
+    readonly revealEdgeId?: string | undefined;
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly nouns: GraphNouns;
     readonly selectedId?: string | undefined;
@@ -1707,6 +1741,9 @@ export type GraphListProps = {
 
 // @public
 export type GraphMark = 'added' | 'removed' | 'changed';
+
+// @public
+export type GraphNodeForm = 'card' | 'dot' | 'stack' | 'summary' | 'pill';
 
 // Warning: (ae-forgotten-export) The symbol "Shape" needs to be exported by the entry point index.d.ts
 //
@@ -1771,6 +1808,12 @@ export type GraphPalette = {
 };
 
 // @public
+export function graphPathData(path: GraphScenePath): string;
+
+// @public
+export type GraphPathKind = 'straight' | 'elbow' | 'curve';
+
+// @public
 export type GraphPoint = {
     readonly x: number;
     readonly y: number;
@@ -1782,6 +1825,15 @@ export type GraphRect = {
     readonly y0: number;
     readonly x1: number;
     readonly y1: number;
+};
+
+// @public
+export type GraphReductions = {
+    readonly docked: number;
+    readonly stacked: number;
+    readonly collapsed: number;
+    readonly merged: number;
+    readonly overBudget: number;
 };
 
 // Warning: (ae-forgotten-export) The symbol "Ring" needs to be exported by the entry point index.d.ts
@@ -1799,6 +1851,8 @@ export type GraphRow = {
     readonly hidden: number;
     readonly slots: readonly string[];
     readonly group?: string | undefined;
+    readonly context?: string | undefined;
+    readonly reduction?: string | undefined;
     readonly connections: readonly GraphConnectionRow[];
 };
 
@@ -1810,9 +1864,17 @@ export type GraphRowsInput = {
     readonly nodes: readonly CanvasNode[];
     readonly edges: readonly CanvasEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
-    readonly centreId: string;
-    readonly layout?: GraphLayoutKind | undefined;
+    readonly centreId?: string | undefined;
+    readonly layout?: GraphLayoutKind | 'flow' | undefined;
+    readonly direction?: GraphFlowDirection | undefined;
+    readonly spine?: readonly GraphEdgeRole[] | undefined;
+    readonly groups?: readonly GraphGroup[] | undefined;
+    readonly lanes?: readonly GraphLane[] | undefined;
+    readonly boundaries?: readonly GraphBoundary[] | undefined;
+    readonly selectedId?: string | undefined;
+    readonly selectedEdgeId?: string | undefined;
     readonly steps?: number | undefined;
+    readonly aspect?: number | undefined;
     readonly slots?: readonly GraphSlot[] | undefined;
 };
 
@@ -1833,12 +1895,8 @@ export type GraphSceneEdge = {
     readonly id: string;
     readonly from: string;
     readonly to: string;
-    readonly x1: number;
-    readonly y1: number;
-    readonly x2: number;
-    readonly y2: number;
-    readonly cx: number | undefined;
-    readonly cy: number | undefined;
+    readonly spine?: boolean | undefined;
+    readonly path: GraphScenePath;
     readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
     readonly label: string | undefined;
     readonly labelAt: GraphPoint;
@@ -1875,6 +1933,21 @@ export type GraphSceneNode = {
     readonly y: number;
     readonly radius: number;
     readonly centre: boolean;
+    readonly form?: GraphNodeForm | undefined;
+    readonly box?: GraphRect | undefined;
+    readonly fullLabel?: string | undefined;
+    readonly fullSublabel?: string | undefined;
+    readonly kindLabel?: string | undefined;
+    readonly scope?: string | undefined;
+    readonly stateLabel?: string | undefined;
+    readonly members?: readonly CanvasNode[] | undefined;
+    readonly docked?: readonly CanvasNode[] | undefined;
+    readonly dockedBoxes?: readonly GraphRect[] | undefined;
+    readonly dockedVisuals?: ReadonlyArray<{
+        readonly icon: GraphSceneIcon;
+        readonly hue: DataColor;
+        readonly kindLabel: string;
+    }> | undefined;
     readonly label: string;
     readonly sublabel: string | undefined;
     readonly labelSide: GraphLabelSide;
@@ -1886,6 +1959,15 @@ export type GraphSceneNode = {
     readonly dimmed: boolean;
     readonly hiddenConnections: number;
     readonly icon: GraphSceneIcon;
+};
+
+// @public
+export type GraphScenePath = {
+    readonly kind: GraphPathKind;
+    readonly points: readonly GraphPoint[];
+    readonly radius?: number | undefined;
+    readonly trunk?: string | undefined;
+    readonly count?: number | undefined;
 };
 
 // @public
@@ -1957,6 +2039,7 @@ export type GraphViewToggleProps = {
     readonly view: GraphView;
     readonly onViewChange: (view: GraphView) => void;
     readonly label: string;
+    readonly compact?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -4217,6 +4300,41 @@ export const SEVERITIES: readonly ['trace', 'debug', 'info', 'warning', 'error',
 
 // @public (undocumented)
 export type Severity = (typeof SEVERITIES)[number];
+
+// @public
+export type ShapedGraph = {
+    readonly nodes: readonly CanvasNode[];
+    readonly edges: readonly CanvasEdge[];
+    readonly groups: readonly GraphGroup[];
+    readonly reductions: GraphReductions;
+    readonly holder: ReadonlyMap<string, string>;
+    readonly members: ReadonlyMap<string, readonly string[]>;
+    readonly docked: ReadonlyMap<string, readonly string[]>;
+    readonly nestedStacks: ReadonlyMap<string, {
+        readonly id: string;
+        readonly size: number;
+    }>;
+    readonly bundles: ReadonlyMap<string, readonly string[]>;
+    readonly overflow: readonly string[];
+    readonly groupForSummary: ReadonlyMap<string, string>;
+};
+
+// @public
+export function shapeGraph(input: ShapeInput): ShapedGraph;
+
+// @public
+export type ShapeInput = {
+    readonly nodes: readonly CanvasNode[];
+    readonly edges: readonly CanvasEdge[];
+    readonly groups?: readonly GraphGroup[] | undefined;
+    readonly centreId?: string | undefined;
+    readonly selectedId?: string | undefined;
+    readonly selectedEdgeId?: string | undefined;
+    readonly protectedIds?: ReadonlySet<string> | undefined;
+    readonly expanded?: ReadonlySet<string> | undefined;
+    readonly expandedGroups?: ReadonlySet<string> | undefined;
+    readonly budget?: number | undefined;
+};
 
 // @public
 export function Sheet(input: SheetProps): JSX.Element;

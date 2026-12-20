@@ -1491,6 +1491,11 @@ describe('the Graph page: the comparison of two times', () => {
       await userEvent.setup().click(screen.getByRole('radio', { name: 'List' }));
     });
     expect(within(screen.getByRole('table')).getByText('Replaced · Changed')).toBeDefined();
+    expect(screen.getByRole('radio', { name: 'List' })).toBeChecked();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('radio', { name: 'Graph' }));
+    });
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('turns the comparison off with the same switch, which keeps the later time', async () => {
