@@ -6,12 +6,14 @@ import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW } from '../../shell/session/window';
-import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
+import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
 import { openExternal } from './openExternal';
+import { appToastDuration } from './notices';
+import { readRestoreSession } from './restoreSession';
 import { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -169,12 +171,19 @@ const windowService: WindowService = {
  * This window's saved session, read through the host's window service: the slots the Go side keeps for the window this page is in (`backend/window`, persisted to `windows.json` in the
  * instance's state root). It never rejects: a window that cannot name itself, or whose slots cannot be read, starts empty and saves nothing, with a note on the console (`shell/session`).
  */
-const loadWindowSession = async (): Promise<LoadedSession> => loadSession(windowStorage({ client: WindowClient, name: windowName }));
+const loadWindowSession = async (): Promise<LoadedSession> => {
+  // The person's "Reopen tabs on launch" is read beside the session, bounded and yes by default (`restoreSession.ts`).
+  const [session, reopen] = await Promise.all([loadSession(windowStorage({ client: WindowClient, name: windowName })), readRestoreSession()]);
+  return reopen ? session : withoutTabs(session);
+};
 
 /**
  * This window's saved notification history, read beside its session and from the same place, in a slot of its own (`shell/notices/storage.ts`). It never rejects either: a history that cannot be read or used is a window
  * that starts with none, with a note on the console.
  */
+/** The person's notification duration, followed while the window is on screen: the settings client loads with the first attach. */
+const toastDuration = appToastDuration();
+
 const loadWindowNotices = async (): Promise<LoadedNotices> => loadNotices(noticesStorage({ client: WindowClient, name: windowName }));
 
 /**
@@ -335,6 +344,7 @@ export function PluginHostScreen() {
                   openReportWindow={openReportWindow}
                   session={loaded.session}
                   savedNotices={loaded.notices}
+                  toastDuration={toastDuration}
                   scopes={loaded.scopes}
                   connections={productionApi}
                   resourceSearch={observedResourceTransport}

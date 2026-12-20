@@ -57,6 +57,9 @@ const world = vi.hoisted(() => {
   };
 });
 
+// Whether the tabs come back is not what these tests are about, and it is a question of the same host call: it is answered here, and has its own tests (`restoreSession.test.ts`).
+vi.mock('./restoreSession', () => ({ readRestoreSession: async () => Promise.resolve(true) }));
+
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   WindowClient: {

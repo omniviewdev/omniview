@@ -3,6 +3,8 @@ import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contribu
 import { routeKey, type PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';
 import type { ExtensionAuthority } from './extensionAuthority';
+import { createHostValue, type HostValue } from '../../shell/settings/hostValue';
+import type { HostCategory, SettingsClient } from '../../shell/settings/model/types';
 
 // The host's side of the notices (ui-next/shell/core/notices is the model, ui-next/shell/notices draws its toasts): the store with the host's seam behind it, the one real source that feeds it, and what keeps it true
 // while the window lives. The model is plugin-agnostic and so is this: which plugins exist and what a route can do come from what the host already answers (the plugin source, the tab model's contributions), and the
@@ -31,7 +33,25 @@ export type HostNoticesDeps = {
   readonly platform: 'mac' | 'other';
   /** The history the window saved (`loadNotices`): it is where the model starts, and it is saved from the moment the window is on screen. Absent: no history comes back and none is saved. */
   readonly saved?: LoadedNotices | undefined;
+  /** How long a toast that closes by itself stays, in milliseconds: the person's notification duration. It is followed from `attach` until the function it answers is called. Absent: the model's own eight seconds. */
+  readonly toastDuration?: HostValue<number> | undefined;
 };
+
+/** The default, and the bounds, of the notification duration in seconds (`internal/settings/notifications.go`). */
+const TOAST_SECONDS = Object.freeze({ fallback: 8, min: 2, max: 60 });
+
+/** What the host's `notifications` category says of the toast duration, in milliseconds: a whole number of seconds inside the host's bounds, else the default. */
+export function toastMsOf(category: HostCategory | undefined): number {
+  const entry = category?.settings.toastDuration;
+  const held = entry?.value ?? entry?.default;
+  const seconds = typeof held === 'number' && Number.isInteger(held) && held >= TOAST_SECONDS.min && held <= TOAST_SECONDS.max ? held : TOAST_SECONDS.fallback;
+  return seconds * 1000;
+}
+
+/** The notification duration of the app: the host's settings service, loaded with the first `attach` (the settings client is the sheet's lazy chunk). */
+export function appToastDuration(load: () => Promise<SettingsClient> = async () => import('../../shell/settings/runtime').then(({ runtimeClient }) => runtimeClient())): HostValue<number> {
+  return createHostValue({ category: 'notifications', read: toastMsOf, client: load });
+}
 
 /** What the shell is given (`NoticesBindings`), and what the host starts once the window is on screen. */
 export type HostNotices = NoticesBindings & {
@@ -79,7 +99,7 @@ export function contributorName(entries: readonly PluginEntry[], authority: Pick
 }
 
 export function createHostNotices(deps: HostNoticesDeps): HostNotices {
-  const { tabs, plugins, contributions, platform, saved, authority } = deps;
+  const { tabs, plugins, contributions, platform, saved, authority, toastDuration } = deps;
   const announcer = createNoticesAnnouncer();
   // The notification centre: the bell and the summary toast's Show share it (the store's `openCenter` is its `open`).
   const centre = createCentre();
@@ -95,6 +115,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
     announce: announcer.announce,
     pluginName: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin),
     platform,
+    toastMs: toastDuration?.get,
   });
 
   const attach = (modal: ModalSource): (() => void) => {
@@ -119,6 +140,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
       }
     });
     const stopSaving = saved?.attach(store);
+    const stopDuration = toastDuration?.start();
     const stops = [
       modal.subscribe(syncModal),
       stopModal,
@@ -150,6 +172,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
 
       // The history is written once more before the window goes, and the saver is let go of.
       stopSaving?.();
+      stopDuration?.();
 
       if (held) {
         held = false;

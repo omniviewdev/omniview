@@ -93,6 +93,43 @@ describe('how long a toast lives', () => {
   });
 });
 
+describe('the person\'s toast duration', () => {
+  it('is how long a calm toast lives, read when the toast appears, and is the default of eight seconds when nothing says', async () => {
+    let seconds = 3;
+    const { store, clock } = makeNotices({ toastMs: () => seconds * 1000 });
+    store.notify({ title: 'A' });
+    await clock.advance(2999);
+    expect(ids(store.getSnapshot().toasts.items)).toEqual(['n1']);
+    await clock.advance(2);
+    expect(store.getSnapshot().toasts.items).toEqual([]);
+
+    seconds = 20;
+    store.notify({ title: 'B' });
+    await clock.advance(19_999);
+    expect(store.getSnapshot().toasts.items).toHaveLength(1);
+    await clock.advance(2);
+    expect(store.getSnapshot().toasts.items).toEqual([]);
+  });
+
+  it('never makes a failure vanish, however short the duration', async () => {
+    const { store, clock } = makeNotices({ toastMs: () => 2000 });
+    store.notify({ title: 'Failed', severity: 'error' });
+    await clock.advance(60_000);
+    expect(store.getSnapshot().toasts.items).toHaveLength(1);
+  });
+
+  it('falls back to the default for a duration that is not a positive number of milliseconds', async () => {
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const { store, clock } = makeNotices({ toastMs: () => bad });
+      store.notify({ title: 'A' });
+      await clock.advance(TIMING.toast - 1);
+      expect(store.getSnapshot().toasts.items).toHaveLength(1);
+      await clock.advance(2);
+      expect(store.getSnapshot().toasts.items).toEqual([]);
+    }
+  });
+});
+
 describe('the pointer or the focus in the stack (S78)', () => {
   it('stops the clocks of every toast as one, and gives back what was left', async () => {
     const { store, clock } = makeNotices();
