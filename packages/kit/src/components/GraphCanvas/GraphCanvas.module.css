@@ -193,6 +193,10 @@
     grid-area: 3 / 1;
   }
 
+  .reductions {
+    min-width: 0;
+  }
+
   .tools:not(:empty),
   .footer:has(> .reductions, > .banner) {
     margin: var(--ov-spacing-4);

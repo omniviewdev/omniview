@@ -1,3 +1,4 @@
+import { routePlaced } from './deltaRoute';
 import type { GraphLabelSide, GraphPoint, GraphRect, GraphSceneGroup } from './engine';
 import {
   EDGE_LABEL_MAX_CHARS,
@@ -17,10 +18,11 @@ import {
   unite,
   type Route,
 } from './geometry';
-import { arrangeFlow, widenFlow, type FlowMetadata } from './flow';
+import { arrangeFlow, type FlowMetadata } from './flow';
 import { compare, type GraphModel } from './model';
 import { pathArrow, pathPoint } from './path';
-import { routeFlow, type RoutingResult } from './route';
+import type { RoutingResult } from './route';
+import { steadyFlow, type SteadyState } from './steady';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphLane, GraphLayoutKind, GraphNodeForm } from './types';
 
 // The layout: a pure function of the graph, so equal input gives equal output, in every browser and across renders. No random seed, no iteration order that depends on the order the caller listed the nodes in (the model sorts them),
@@ -50,6 +52,9 @@ export type PlacedNode = {
   /** How many connections are left out: the "+N" pill. */
   readonly hidden: number;
   readonly box: GraphRect;
+  /** The containing frame, and the frame this card replaces when closed. */
+  readonly groupId?: string | undefined;
+  readonly summaryOf?: string | undefined;
 };
 
 export type PlacedEdge = {
@@ -90,6 +95,8 @@ export type GraphLayout = {
   readonly groups?: readonly GraphSceneGroup[];
   /** `flow` only: the labels of each node's groups, outermost first. */
   readonly groupPaths?: ReadonlyMap<string, readonly string[]>;
+  /** `flow` only: vacancies, deferred nodes and changes since the preceding drawing. */
+  readonly steady?: SteadyState | undefined;
 };
 
 /** The structure and available space for a flow, in addition to its nodes and connections. */
@@ -102,6 +109,10 @@ export type FlowOptions = {
   readonly bundles?: ReadonlyMap<string, readonly string[]> | undefined;
   /** The ids docked on each drawn card. They are not in the model, but their row hangs below the card and needs room. */
   readonly docked?: ReadonlyMap<string, readonly string[]> | undefined;
+  /** Summary card id to the frame it replaced, independent of its containing frame. */
+  readonly groupForSummary?: ReadonlyMap<string, string> | undefined;
+  /** Vacant places reserved after each eligible leaf family on a full layout. Defaults to one. */
+  readonly spareSlots?: 0 | 1 | 2;
   /** Initial viewport width divided by height. */
   readonly aspect?: number | undefined;
 };
@@ -814,9 +825,10 @@ function ringLabelAt(ellipse: Ellipse, angles: readonly number[]): GraphPoint {
   return onEllipse(ellipse.rx, ellipse.ry, pick.middle);
 }
 
-function placedEdge(edge: CanvasEdge, route: Route): PlacedEdge {
-  const { id, from, to, label } = edge;
-  return { id, from, to, route, label: label === undefined || label === '' ? undefined : truncateMiddle(label, EDGE_LABEL_MAX_CHARS) };
+function placedEdge(edge: CanvasEdge, route: Route, previous?: PlacedEdge): PlacedEdge {
+  const { id, from, to } = edge;
+  const label = edge.label === undefined || edge.label === '' ? undefined : truncateMiddle(edge.label, EDGE_LABEL_MAX_CHARS);
+  return previous?.route === route && previous.label === label ? previous : { id, from, to, route, label };
 }
 
 /** A curve stays inside the hull of its controls, as do rounded elbows. Include the hull and
@@ -858,39 +870,57 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
   return x0 === Infinity ? { x0: 0, y0: 0, x1: 0, y1: 0 } : { x0, y0, x1, y1 };
 }
 
-/** A flow has a single fixed footprint per form. No ring label levels, camera scale or selection enter its placement. */
-function layoutFlow(model: GraphModel, options: FlowOptions): GraphLayout {
-  const arranged = arrangeFlow(model, options);
+/** Project only occupied places. Each flow form keeps its footprint and label budget
+ * independently of camera scale, selection and the label limit for crowded rings. */
+function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLayout, tidy = false): GraphLayout {
+  const arranged = previous === undefined ? arrangeFlow(model, options) : steadyFlow(model, options, previous, tidy);
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
   for (const id of arranged.order) {
+    const at = arranged.positions.get(id);
+    if (at === undefined) {
+      continue;
+    }
+
     const node = model.byId.get(id)!;
-    const { x, y } = arranged.positions.get(id)!;
+    const { x, y } = at;
     const centre = id === model.centre?.id;
+    const ring = model.rings.get(id) ?? 0;
     const form = node.form ?? 'card';
-    const footprint = flowBox(node);
-    const placed: PlacedNode = {
-      id, x, y, centre, form, radius: bodyRadius(centre), ring: model.rings.get(id) ?? 0,
-      side: arranged.sides.get(id)!, labelled: true, label: flowLabel(node.label, form),
-      sublabel: nodeSublabel(node.sublabel, form), hidden: hiddenOf(node),
-      box: { x0: x + footprint.x0, y0: y + footprint.y0, x1: x + footprint.x1, y1: y + footprint.y1 },
-    };
+    const side = arranged.sides.get(id)!;
+    const label = flowLabel(node.label, form);
+    const sublabel = nodeSublabel(node.sublabel, form);
+    const hidden = hiddenOf(node);
+    const groupId = node.groupId !== undefined && arranged.paths.has(id) ? node.groupId : undefined;
+    const summaryOf = options.groupForSummary?.get(id);
+    let placed = arranged.steady?.changed.has(id) === false ? previous?.byId.get(id) : undefined;
+    if (placed?.form !== form || placed.centre !== centre || placed.ring !== ring || placed.side !== side
+      || placed.label !== label || placed.sublabel !== sublabel || placed.hidden !== hidden || placed.groupId !== groupId || placed.summaryOf !== summaryOf) {
+      const footprint = flowBox(node);
+      const box = { x0: x + footprint.x0, y0: y + footprint.y0, x1: x + footprint.x1, y1: y + footprint.y1 };
+      placed = { id, x, y, radius: bodyRadius(centre), centre, ring, form, side, labelled: true, label, sublabel, hidden, box, groupId, summaryOf };
+    }
+
     nodes.push(placed);
     byId.set(id, placed);
   }
 
-  // Only an overfull gap needs a second, partial pass. Cross-axis intervals stay fixed.
-  const { edges } = model;
-  const initial = routeFlow({ edges, byId, flow: arranged.flow, options });
-  const wider = widenFlow(arranged, nodes, initial.gaps, options.direction === 'down');
-  const flow = wider?.flow ?? arranged.flow;
-  const groups = wider?.groups ?? arranged.groups;
-  const routing = wider === undefined ? initial : routeFlow({ edges, byId: wider.byId, flow, options }, initial, wider.changed);
-  const placed = edges.map((edge) => placedEdge(edge, routing.routes.get(edge.id)!));
-  const content = flowBounds(wider?.nodes ?? nodes, groups, placed);
+  const routed = routePlaced(model, options, arranged, nodes, byId, previous, tidy);
+  const { flow, routing, groups, steady } = routed;
+  // Both lists are in edge-id order. Reuse untouched entries even across insertions and removals.
+  const old = previous?.edges;
+  let cursor = 0;
+  const edges = routed.edges.map((edge) => {
+    while (old !== undefined && cursor < old.length && old.at(cursor)!.id < edge.id) {
+      cursor += 1;
+    }
+
+    return placedEdge(edge, routing.routes.get(edge.id)!, old?.[cursor]);
+  });
+  const content = flowBounds(routed.nodes, groups, edges);
   return {
-    nodes: wider?.nodes ?? nodes, byId: wider?.byId ?? byId, edges: placed, rings: [], bounds: content, content,
-    memory: new Map(), drift: 0, flow, routing, groups, groupPaths: arranged.paths,
+    nodes: routed.nodes, byId: routing.byId, edges, rings: [], bounds: content, content,
+    memory: previous?.memory ?? new Map(), drift: 0, flow, routing, groups, groupPaths: arranged.paths, steady,
   };
 }
 
@@ -945,6 +975,11 @@ function bentRoute(route: Route, bend: number): Route {
   return { path, arrow: pathArrow(path), labelAt: pathPoint(path, 0.5) };
 }
 
+/** Compact a flow in its current rank and sibling order. An unseeded layout is a new drawing instead. */
+export function tidyGraph(model: GraphModel, previous: GraphLayout, options: FlowOptions): GraphLayout {
+  return layoutFlow(model, options, previous, true);
+}
+
 // A prebuilt caller can supply a value outside the current TypeScript contract.
 export function checkLayout(kind: unknown): void {
   if (kind !== 'rings' && kind !== 'flow') {
@@ -956,13 +991,13 @@ export function checkLayout(kind: unknown): void {
  * The layout of a graph. `steps` is how many rings are drawn (and so how many are in `rings`), more if a node is on an outer one. Above `LABELLED_NODE_LIMIT`, rings leave no room for labels;
  * a flow keeps its fixed footprints at every level of detail. The same model and layout options always give the same layout.
  *
- * Given the layout it follows (`seed`, a `rings` layout about the same centre) it is a layout made from that one: the nodes that are in both stay where they were, the ones that are new are put in place beside what they hang from, and the ones that left leave a gap (see
- * `arrangeSeeded`). A different centre or a flow always gets a whole layout.
+ * A seed keeps surviving nodes in place and leaves gaps where nodes departed. Rings require
+ * the same centre. Pass no seed for a new flow drawing, including a change of lens or direction.
  */
 export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', steps: number, seed?: GraphLayout, flow?: FlowOptions): GraphLayout {
   checkLayout(kind);
   if (kind === 'flow') {
-    return layoutFlow(model, flow ?? { direction: 'right', groups: [] });
+    return layoutFlow(model, flow ?? { direction: 'right', groups: [] }, seed);
   }
 
   const texts = new Map<string, Texts>();

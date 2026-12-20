@@ -10,11 +10,30 @@
     background-color: var(--ov-bg-island);
   }
 
-  /* Wrap between choices first, keeping the camera commands together when they fit. */
+  /* Wrap between choices first, keeping each set of commands together when it fits. */
+  .arrange,
   .commands {
     display: flex;
     flex-wrap: wrap;
     gap: var(--ov-spacing-4);
     min-width: 0;
+  }
+
+  .arrange > [data-ov-offered='true'] {
+    position: relative;
+  }
+
+  .arrange > [data-ov-offered='true']::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    box-sizing: border-box;
+    width: var(--ov-spacing-8);
+    height: var(--ov-spacing-8);
+    border: 1px solid var(--ov-bg-island);
+    border-radius: 50%;
+    background-color: var(--ov-accent);
+    pointer-events: none;
   }
 }

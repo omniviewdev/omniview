@@ -125,13 +125,16 @@ describe('a flow', () => {
     const service = at(layout, 'svc-balancer');
     expect(identity.box.x1).toBeLessThan(role.box.x0);
     expect(role.box.x1).toBeLessThan(service.box.x0);
-    const next = at(layout, 'id-cart-service');
-    expect(identity.box.y1).toBeLessThan(next.box.y0);
-    const row = next.y - identity.y;
-    expect(layout.nodes.map(({ id, x, y }) => [id, x, y - identity.y])).toEqual([
-      ...rows.map(([name], i) => [`id-${name}`, identity.x, i * row]),
-      ...rows.map(([name], i) => [`role-${name}`, role.x, i * row]),
-      ...rows.flatMap(([, target], i) => target === undefined ? [] : [[`svc-${target}`, service.x, i * row]]),
+    // A row with no service can tuck into the preceding subtree's unused space.
+    const anchors = rows.map(([name]) => at(layout, `id-${name}`));
+    for (let i = 1; i < anchors.length; i += 1) {
+      expect(anchors.at(i - 1)!.box.y1).toBeLessThan(anchors.at(i)!.box.y0);
+    }
+
+    expect(layout.nodes.map(({ id, x, y }) => [id, x, y])).toEqual([
+      ...rows.map(([name], i) => [`id-${name}`, identity.x, anchors.at(i)!.y]),
+      ...rows.map(([name], i) => [`role-${name}`, role.x, anchors.at(i)!.y]),
+      ...rows.flatMap(([, target], i) => target === undefined ? [] : [[`svc-${target}`, service.x, anchors.at(i)!.y]]),
     ]);
     expect(flow([...nodes].reverse(), [...edges].reverse()).nodes).toEqual(layout.nodes);
   });

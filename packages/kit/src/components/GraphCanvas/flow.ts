@@ -4,6 +4,7 @@ import { gapOffsets, layoutFrames, type FrameLayout } from './flowFrames';
 import { rankFlow, type FlowRanks } from './flowRank';
 import type { FlowOptions, PlacedNode } from './layout';
 import type { GraphModel } from './model';
+import type { SteadyState } from './steady';
 
 export type FlowMetadata = {
   readonly rank: ReadonlyMap<string, number>;
@@ -26,6 +27,7 @@ export type FlowArrangement = {
   /** The labels of each node's groups, outermost first. */
   readonly paths: ReadonlyMap<string, readonly string[]>;
   readonly flow: FlowMetadata;
+  readonly steady?: SteadyState;
 };
 
 const CLEARANCE = 12;
@@ -33,8 +35,14 @@ const TRACK_GAP = 8;
 
 type Track = Span & { readonly id: string; readonly near: boolean };
 
+type CorridorDrawing = Pick<FrameLayout, 'bands' | 'width'> & {
+  readonly positions: ReadonlyMap<string, GraphPoint>;
+  /** Cross-axis limits are [low, width]. A growing layout can extend before the original zero. */
+  readonly low?: number;
+};
+
 /** Reserve a straight crossing outside the nearer edge of the drawing, including its frames. Disjoint crossings can reuse the same track. The router owns the connections to the two ports. */
-function reserveCorridors(ranks: FlowRanks, drawing: FrameLayout, down: boolean): ReadonlyMap<string, readonly GraphPoint[]> {
+export function reserveCorridors(ranks: Pick<FlowRanks, 'rank' | 'spineEdges'>, drawing: CorridorDrawing, down: boolean): ReadonlyMap<string, readonly GraphPoint[]> {
   const corridors = new Map<string, readonly GraphPoint[]>();
   if (!ranks.spineEdges.some((edge) => ranks.rank.get(edge.to)! - ranks.rank.get(edge.from)! > 1)) {
     return corridors;
@@ -60,16 +68,24 @@ function reserveCorridors(ranks: FlowRanks, drawing: FrameLayout, down: boolean)
   const near: Track[] = [];
   const far: Track[] = [];
   const tracks: Track[] = [];
+  const low = drawing.low ?? 0;
+  const crossAxis = down ? 'x' : 'y';
   for (const edge of ranks.spineEdges) {
-    const from = drawing.members.get(edge.from)!;
-    const to = drawing.members.get(edge.to)!;
-    if (to.rank - from.rank <= 1) {
+    const fromRank = ranks.rank.get(edge.from)!;
+    const toRank = ranks.rank.get(edge.to)!;
+    if (toRank - fromRank <= 1) {
       continue;
     }
 
-    const start = limits.get(from.rank)!.exit;
-    const end = limits.get(to.rank)!.entry;
-    const track = { id: edge.id, first: start, last: end, width: 0, offset: 0, near: from.cross + to.cross < drawing.width };
+    const from = drawing.positions.get(edge.from);
+    const to = drawing.positions.get(edge.to);
+    if (from === undefined || to === undefined) {
+      continue;
+    }
+
+    const start = limits.get(fromRank)!.exit;
+    const end = limits.get(toRank)!.entry;
+    const track = { id: edge.id, first: start, last: end, width: 0, offset: 0, near: from[crossAxis] + to[crossAxis] < low + drawing.width };
     (track.near ? near : far).push(track);
     tracks.push(track);
   }
@@ -77,7 +93,7 @@ function reserveCorridors(ranks: FlowRanks, drawing: FrameLayout, down: boolean)
   packSpans(near, TRACK_GAP);
   packSpans(far, TRACK_GAP);
   for (const track of tracks) {
-    const cross = track.near ? -CLEARANCE - track.offset : drawing.width + CLEARANCE + track.offset;
+    const cross = track.near ? low - CLEARANCE - track.offset : drawing.width + CLEARANCE + track.offset;
     corridors.set(track.id, down
       ? [{ x: cross, y: track.first }, { x: cross, y: track.last }]
       : [{ x: track.first, y: cross }, { x: track.last, y: cross }]);
@@ -99,7 +115,8 @@ export function arrangeFlow(model: GraphModel, options: FlowOptions): FlowArrang
   }
 
   const { rank, parent, reversed, conflicts } = ranks;
-  const flow = { rank, parent, reversed, conflicts, bands: drawing.bands, corridors: reserveCorridors(ranks, drawing, down) };
+  const { bands, width } = drawing;
+  const flow = { rank, parent, reversed, conflicts, bands, corridors: reserveCorridors(ranks, { bands, width, positions }, down) };
   return { positions, sides, order: drawing.order, groups: drawing.groups, paths: drawing.paths, flow };
 }
 

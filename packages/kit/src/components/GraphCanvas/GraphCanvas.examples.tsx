@@ -356,15 +356,16 @@ export const Topology = () => (
 );
 
 /** Read the selected original, not the shortened label or the representative of a bundle. */
-function Inspection({ graph, nodeId, edgeId, hint }: {
+function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
   readonly graph: SampleGraph;
+  readonly kinds: Readonly<Record<string, GraphKind>>;
   readonly nodeId: string | undefined;
   readonly edgeId: string | undefined;
   readonly hint: string;
 }) {
   const node = nodeId === undefined ? undefined : graph.nodes.find((item) => item.id === nodeId);
   if (node !== undefined) {
-    const kind = FLOW_KINDS[node.kind]?.label ?? node.kind;
+    const kind = kinds[node.kind]?.label ?? node.kind;
     const detail = [kind, node.sublabel, node.stateLabel ?? node.activity].filter(Boolean).join(' · ');
     return <><strong>{node.label}</strong><span>{detail}</span></>;
   }
@@ -385,9 +386,11 @@ function Inspection({ graph, nodeId, edgeId, hint }: {
 }
 
 /** A flow on a stage. Start fitted and leave the camera to the canvas until someone asks for a particular scale. */
-function Flow({ graph, label, centreId, direction, onDirectionChange, groups: initialGroups, hint, presets = false }: {
+function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups, hint, presets = false }: {
   readonly graph: SampleGraph;
   readonly label: string;
+  readonly kinds?: Readonly<Record<string, GraphKind>>;
+  readonly status?: string;
   readonly centreId?: string;
   readonly direction: GraphFlowDirection;
   readonly onDirectionChange?: (direction: GraphFlowDirection) => void;
@@ -471,8 +474,9 @@ function Flow({ graph, label, centreId, direction, onDirectionChange, groups: in
           label={label}
           nodes={graph.nodes}
           edges={graph.edges}
-          kinds={FLOW_KINDS}
+          kinds={kinds}
           nouns={SAMPLE_NOUNS}
+          status={status}
           layout="flow"
           centreId={centreId}
           direction={direction}
@@ -493,7 +497,7 @@ function Flow({ graph, label, centreId, direction, onDirectionChange, groups: in
       </div>
       {hint === undefined ? null : (
         <div className={styles.inspection} role="group" aria-label="Graph inspector">
-          <Inspection graph={graph} nodeId={selectedId} edgeId={selectedEdge} hint={hint} />
+          <Inspection graph={graph} kinds={kinds} nodeId={selectedId} edgeId={selectedEdge} hint={hint} />
         </div>
       )}
     </>
@@ -515,6 +519,215 @@ function OnRequest({ what, children }: { readonly what: string; readonly childre
     </Button>
   );
 }
+
+const LIVE_KINDS: Readonly<Record<string, GraphKind>> = {
+  ...FLOW_KINDS,
+  account: { label: 'Account', hue: 'amber', glyph: 'building-2' },
+};
+
+// The two neighbouring hosts bound the live account on both sides. The caller supplies membership,
+// not slots: the canvas decides which arrivals fit and which ones have to wait.
+const ACCOUNTS = [
+  { id: 'preview', label: 'Preview account', host: 'host-a', hue: 'purple', initial: ['h5nv'] },
+  { id: 'live', label: 'Live account', host: 'host-b', hue: 'blue', initial: ['c4pw', 'm8tz', 'x2kq'] },
+  { id: 'standby', label: 'Standby account', host: 'host-c', hue: 'cyan', initial: ['q9rd'] },
+] as const;
+
+const HOSTS: readonly GraphGroup[] = ACCOUNTS.map(({ host, hue }) => ({ id: host, label: host, kind: 'placement', arrange: 'aligned', hue }));
+type Instance = { readonly id: string; readonly account: typeof ACCOUNTS[number]['id'] };
+type Watch = {
+  readonly instances: readonly Instance[];
+  readonly serial: number;
+  readonly starting: readonly string[];
+  readonly failed: string | undefined;
+  readonly message: string;
+};
+
+function initialWatch(): Watch {
+  return {
+    instances: ACCOUNTS.flatMap(({ id, initial }) => initial.map((suffix) => ({ id: `api-7d9f-${suffix}`, account: id }))),
+    serial: 0,
+    starting: [],
+    failed: undefined,
+    message: 'Replace an instance, then scale up the live account.',
+  };
+}
+
+function liveEdges(instances: readonly Instance[]): SampleGraph['edges'] {
+  const owns = (from: string, to: string, label: string): SampleGraph['edges'][number] => ({ id: `${from}>${to}`, from, to, label, role: 'hierarchy', state: 'present' });
+  return [
+    owns('api', 'api-7d9f', 'publishes'),
+    ...ACCOUNTS.map(({ id }) => owns('api-7d9f', id, 'provisions')),
+    ...instances.map(({ id, account }) => owns(account, id, 'runs')),
+  ];
+}
+
+function LiveSimulation() {
+  const [watch, setWatch] = useState(initialWatch);
+  const [fold, setFold] = useState(false);
+  const [session, setSession] = useState(0);
+  const { instances, starting, failed, serial, message } = watch;
+  const edges = useMemo(() => liveEdges(instances), [instances]);
+  const live = instances.filter((item) => item.account === 'live');
+  const standby = instances.filter((item) => item.account === 'standby');
+  const target = live.at(1) ?? live.at(0)!;
+  const move = standby.length > live.length ? standby.at(-1)! : live.at(-1)!;
+  const destination = move.account === 'live' ? ACCOUNTS[2] : ACCOUNTS[1];
+  const keepOne = live.length === 1 ? 'Scale up before removing the last live instance.' : undefined;
+  const full = instances.length >= 11 ? 'Remove an instance before adding another batch.' : undefined;
+  const reason = keepOne ?? full;
+
+  // One readiness update for the whole burst. Reset, a newer burst and unmount cancel the old tick.
+  useEffect(() => {
+    if (starting.length === 0) {
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => {
+      setWatch((before) => ({ ...before, starting: [] }));
+    }, 1400);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [starting]);
+
+  function change(action: 'scale' | 'remove' | 'replace' | 'reschedule') {
+    const outgoing = action === 'scale' ? undefined : action === 'reschedule' ? move : target;
+    const count = action === 'scale' ? 3 : action === 'remove' ? 0 : 1;
+    const incoming = Array.from({ length: count }, (_, index): Instance => ({
+      id: `api-7d9f-b${String(serial + index + 1).padStart(3, '0')}`,
+      account: action === 'reschedule' ? destination.id : 'live',
+    }));
+    // A replacement stays in the same family. A transfer joins the end of the other account's queue.
+    const next = action === 'replace'
+      ? instances.flatMap((item) => item === outgoing ? incoming : item)
+      : [...(outgoing === undefined ? instances : instances.filter((item) => item !== outgoing)), ...incoming];
+    let note = 'Added three instances to the live account.';
+    if (action === 'remove') {
+      note = `Removed ${target.id} from the live account.`;
+    } else if (action === 'replace') {
+      note = `Replaced ${target.id} with ${incoming.at(0)!.id}.`;
+    } else if (action === 'reschedule') {
+      note = `Rescheduled ${move.id} on ${destination.host} as ${incoming.at(0)!.id}.`;
+    }
+
+    setWatch({
+      instances: next,
+      serial: serial + count,
+      starting: [...starting.filter((id) => id !== outgoing?.id), ...incoming.map((item) => item.id)],
+      failed: failed === outgoing?.id ? undefined : failed,
+      message: note,
+    });
+  }
+
+  const cards: CanvasNode[] = [];
+  for (const { id, label, host } of ACCOUNTS) {
+    const members = instances.filter((item) => item.account === id);
+    let ready = 0;
+    let error = false;
+    for (const item of members) {
+      const activity = item.id === failed ? 'error' : starting.includes(item.id) ? 'progress' : 'healthy';
+      const stateLabel = activity === 'error' ? 'Not ready' : activity === 'progress' ? 'Starting' : 'Ready';
+      if (activity === 'healthy') {
+        ready += 1;
+      } else if (activity === 'error') {
+        error = true;
+      }
+
+      cards.push({ id: item.id, label: item.id, kind: 'instance', groupId: host, step: 3, state: 'present', activity, stateLabel, form: fold ? undefined : 'card' });
+    }
+
+    cards.push({
+      id, label, kind: 'account', groupId: host, step: 2, state: 'present',
+      activity: error ? 'attention' : ready < members.length ? 'progress' : 'healthy',
+      stateLabel: `${String(ready)} of ${String(members.length)} ready`,
+    });
+  }
+
+  const total = instances.length;
+  const ready = total - starting.length - (failed === undefined ? 0 : 1);
+  const report = `${String(ready)} of ${String(total)} ready`;
+  const activity = failed !== undefined ? 'attention' : starting.length > 0 ? 'progress' : 'healthy';
+  const nodes: CanvasNode[] = [
+    { id: 'api', label: 'api', kind: 'application', step: 0, state: 'present', activity, sublabel: report },
+    { id: 'api-7d9f', label: 'api-7d9f', kind: 'release', step: 1, state: 'present', activity, stateLabel: report },
+    ...cards,
+  ];
+  return (
+    <div className={styles.playground}>
+      <div className={`${styles.column} ${styles.watchHeader}`}>
+        <div className={styles.scenarios} role="group" aria-label="Simulate live changes">
+          <div className={styles.presets}>
+            <span className={styles.readinessCommand}>
+              <Button size="compact" icon="heart-pulse" onClick={() => {
+                setWatch({
+                  ...watch,
+                  failed: failed === undefined ? target.id : undefined,
+                  starting: starting.includes(target.id) && failed === undefined ? starting.filter((id) => id !== target.id) : starting,
+                  message: failed === undefined ? `${target.id} failed its readiness check.` : `${failed} is ready again.`,
+                });
+              }}>{failed === undefined ? 'Instance turns unready' : 'Instance recovers'}</Button>
+            </span>
+            <Button size="compact" icon="replace" onClick={() => {
+              change('replace'); 
+            }}>Replace instance</Button>
+            <Button size="compact" icon="plus" disabledReason={full} description="Add three instances to the live account in one update." onClick={() => {
+              change('scale'); 
+            }}>Scale up</Button>
+            <Button size="compact" icon="minus" disabledReason={keepOne} onClick={() => {
+              change('remove'); 
+            }}>Remove instance</Button>
+            <Button size="compact" disabledReason={standby.length === 1 ? keepOne : undefined} description={`Replace ${move.id} on ${destination.host}.`} onClick={() => {
+              change('reschedule'); 
+            }}>Reschedule</Button>
+            <Button size="compact" pressed={fold} onClick={() => {
+              setFold(!fold);
+              setWatch({ ...watch, message: fold ? 'Each instance has its own card.' : 'The canvas can stack matching siblings in families of four or more.' });
+            }}>Allow stacks</Button>
+          </div>
+          <Button size="compact" icon="rotate-ccw" variant="ghost" onClick={() => {
+            setWatch(initialWatch());
+            setFold(false);
+            setSession((value) => value + 1);
+          }}>Reset</Button>
+        </div>
+        <div className={styles.watch}>
+          <strong data-ov-activity={activity}>{report}</strong>
+          <span>{message}{reason === undefined ? '' : ` ${reason}`}</span>
+        </div>
+      </div>
+      <Flow
+        key={session}
+        graph={{ nodes, edges }}
+        kinds={LIVE_KINDS}
+        groups={HOSTS}
+        centreId="api"
+        direction="right"
+        label={`Live API release across three accounts, ${report}`}
+        status={`${message} ${report}.`}
+        hint="Select an account, instance or connection to inspect it. List includes waiting instances. Tidy makes room."
+      />
+    </div>
+  );
+}
+
+/**
+ * Replace an instance in place, then scale up in a single batch. Inspect the waiting instances in List. Fit changes only the camera; Tidy makes room in sibling order; Re-arrange draws the current graph from scratch. Reset replays the same starting data.
+ * @layout fill
+ * @height 620
+ */
+export const LiveChanges = () => {
+  const [active, setActive] = useState(false);
+  return active ? <LiveSimulation /> : (
+    <div className={styles.activate}>
+      <strong>Live changes</strong>
+      <span>Five instances across three accounts. Watch one change without losing your place.</span>
+      <Button variant="primary" onClick={() => {
+        setActive(true); 
+      }}>Activate</Button>
+    </div>
+  );
+};
 
 const ACTIVITY_KEY: GraphLegend = {
   title: 'Key',

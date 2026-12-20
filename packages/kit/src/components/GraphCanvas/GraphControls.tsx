@@ -17,9 +17,15 @@ export type GraphControlsProps = {
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
   readonly onFit: () => void;
-  /** The fit tool is the call to action: the picture has outgrown the view or drifted from a whole layout, and pressing it fits and tidies. The tool is the same glyph with the same name; only its weight changes. */
+  /** Emphasise Fit when the drawing has outgrown the view. In rings, Fit also tidies. */
   readonly offered?: boolean | undefined;
-  /** A narrow canvas uses glyphs for the choices and keeps fit. The wheel, pinch and keys still zoom. */
+  /** Close gaps and make room for waiting nodes in the current flow order. */
+  readonly onTidy?: (() => void) | undefined;
+  /** Draw the flow again from scratch. */
+  readonly onRearrange?: (() => void) | undefined;
+  /** Holes and waiting nodes per drawn node. Above 0.15, a dot suggests Tidy. */
+  readonly score?: number | undefined;
+  /** A narrow canvas uses glyphs for the choices and keeps the layout commands and fit. The wheel, pinch and keys still zoom. */
   readonly compact?: boolean | undefined;
 } & Pick<GraphCanvasReady, 'layout' | 'onLayoutChange' | 'direction' | 'onDirectionChange' | 'view' | 'onViewChange' | 'openElsewhere'> & DataAttributes;
 
@@ -38,10 +44,11 @@ const DIRECTIONS = graphChoices([
  * The caller owns each value. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function GraphControls({
-  label, zoomInLabel, zoomOutLabel, fitLabel, onZoomIn, onZoomOut, onFit, offered = false, openElsewhere, compact = false,
+  label, zoomInLabel, zoomOutLabel, fitLabel, onZoomIn, onZoomOut, onFit, offered = false, onTidy, onRearrange, score = 0, openElsewhere, compact = false,
   layout = 'rings', onLayoutChange, direction = 'right', onDirectionChange, view = 'graph', onViewChange, ...rest
 }: GraphControlsProps) {
   const graph = view === 'graph';
+  const flow = graph && layout === 'flow';
   if (!graph && onViewChange === undefined && openElsewhere === undefined) {
     return null;
   }
@@ -52,8 +59,14 @@ export function GraphControls({
         {graph && onLayoutChange !== undefined ? (
           <SegmentedControl label={WORDS.layout} value={layout} onValueChange={onLayoutChange} options={compact ? LAYOUTS.compact : LAYOUTS.full} />
         ) : null}
-        {graph && layout === 'flow' && onDirectionChange !== undefined ? (
+        {flow && onDirectionChange !== undefined ? (
           <SegmentedControl label={WORDS.direction} value={direction} onValueChange={onDirectionChange} options={compact ? DIRECTIONS.compact : DIRECTIONS.full} />
+        ) : null}
+        {flow && (onTidy !== undefined || onRearrange !== undefined) ? (
+          <div className={styles.arrange}>
+            {onTidy === undefined ? null : <IconButton {...dataAttributes(tip(WORDS.tidy))} icon="layout-grid" label={WORDS.tidy} data-ov-offered={score > 0.15 ? 'true' : undefined} onClick={onTidy} />}
+            {onRearrange === undefined ? null : <IconButton {...dataAttributes(tip(WORDS.rearrange))} icon="refresh" label={WORDS.rearrange} onClick={onRearrange} />}
+          </div>
         ) : null}
         {graph || openElsewhere !== undefined ? (
           <div className={styles.commands}>

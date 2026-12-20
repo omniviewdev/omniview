@@ -200,6 +200,59 @@
     font-weight: 600;
   }
 
+  /* Centre the count on the upper edge, clear of the dock and the hidden-connection count.
+     Keep room at either side for the longest count with a status glyph. */
+  .waiting {
+    --_edge: min(50%, 6em);
+
+    position: absolute;
+    left: clamp(var(--_edge), var(--_x, 50%), calc(100% - var(--_edge)));
+    top: clamp(var(--ov-spacing-4), calc(var(--_y, 0px) - var(--ov-lh-16)), calc(100% - var(--ov-control-height)));
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    box-sizing: border-box;
+    padding: var(--ov-spacing-2) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-bg-popup);
+    box-shadow: var(--ov-shadow-tooltip);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: pointer;
+  }
+
+  .waiting[data-ov-waiting=''] {
+    left: var(--ov-spacing-8);
+    top: var(--ov-spacing-8);
+    transform: none;
+  }
+
+  .waiting[data-ov-activity='attention'] {
+    border-color: var(--ov-status-attention);
+  }
+
+  .waiting[data-ov-activity='error'] {
+    border-color: var(--ov-status-error);
+  }
+
+  .waiting:hover {
+    border-color: var(--ov-graph-selected);
+  }
+
+  .waiting:focus-visible {
+    z-index: 1;
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
   .item:is([data-ov-state='removed'], [data-ov-state='unknown'], [data-ov-state='unavailable']) {
     --_hue: var(--ov-graph-edge);
     --_tint: var(--ov-tint-gray);

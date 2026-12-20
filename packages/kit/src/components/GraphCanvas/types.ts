@@ -257,7 +257,8 @@ export type GraphCanvasReady = {
   /**
    * How the nodes are placed. Default `rings`. A graph drawn for the first time gets the same positions for the same input. A `rings` graph that then changes keeps what it has: the nodes that stay keep their places, new ones go beside the node they hang from, and nodes that left leave a gap; it is
    * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `flow` has ranks that advance in a
-   * `direction`, with the members of each frame kept together. It uses the initial viewport aspect to pack frames and wrap wide runs of siblings. A resize changes the fit, not the placement.
+   * `direction`, with the members of each frame kept together. It uses the initial viewport aspect to pack frames and wrap wide runs of siblings. Live changes keep surviving nodes in place. Nodes without room wait in the list.
+   * Tidy makes room and closes holes in the current order; Re-arrange lays out the flow again. Neither changes the camera. Fit shows the current drawing without rearranging it.
    */
   readonly layout?: GraphLayoutKind | 'flow' | undefined;
   /** `flow` only: the way the ranks advance. Default `right`. */
@@ -273,8 +274,9 @@ export type GraphCanvasReady = {
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
   readonly steps?: number | undefined;
   /**
-   * What makes the graph fit again, and lay out whole again. The part fits the graph to its box when it first has a size, when the centre or this key changes, and, while the person has not moved it, when the steps change (a fit by the tool counts as not moved). A `rings` graph is not fitted again
-   * when its nodes come or go; a `flow` is fitted again when its content bounds change while the person has not moved it. A caller that changes what the graph shows without changing its centre (the time) and wants a new picture changes the key.
+   * Change this key to start a new drawing, for example when switching to a different lens or grouping. The part fits a drawing when it first has a size and starts a new one when the centre or layout changes.
+   * A flow also starts anew for a different direction, spine, lane configuration or frame arrangement. A resize, live changes and opening or closing a frame never refit it.
+   * Rings fit again when the steps change while the person has not moved the view (a fit by the tool counts as not moved). A supplied `viewport` always takes precedence.
    */
   readonly fit?: string | undefined;
   /** The label of each ring, by step, in the caller's words. Without one the ring says "1 step", "2 steps". */

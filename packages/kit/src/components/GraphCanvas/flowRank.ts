@@ -71,8 +71,12 @@ function finishOrder(model: GraphModel, members: ReadonlyMap<string, Member>, sp
   return finished;
 }
 
-/** Reverse finish order is topological after reversing back edges. Earlier feasible pins take precedence. */
-function assignRanks(finished: readonly Member[], pinned: boolean): void {
+type FixedForest = Pick<FlowRanks, 'rank' | 'parent'>;
+
+/** Reverse finish order is topological after reversing back edges. Earlier feasible pins take precedence.
+ * In a live drawing only newcomers need a rank. Propagate from each survivor's actual rank,
+ * even when removing an incoming line made it a root or adding one crossed its existing band. */
+function assignRanks(finished: readonly Member[], pinned: boolean, fixed?: FixedForest): void {
   if (pinned) {
     // Even an extreme pin must leave an exact integer rank for every successor on the longest path.
     for (const member of finished) {
@@ -85,14 +89,21 @@ function assignRanks(finished: readonly Member[], pinned: boolean): void {
   for (let i = finished.length - 1; i >= 0; i -= 1) {
     const member = finished.at(i)!;
     const tier = member.tier;
-    if (pinned && tier !== undefined && Number.isInteger(tier) && tier > member.rank && tier <= member.ceiling) {
+    const held = fixed?.rank.get(member.id);
+    if (held !== undefined) {
+      member.rank = held;
+    } else if (pinned && tier !== undefined && Number.isInteger(tier) && tier > member.rank && tier <= member.ceiling) {
       member.rank = tier;
     }
 
+    // A previous leaf could already occupy the last representable tier.
+    const after = Math.min(member.rank + 1, Number.MAX_SAFE_INTEGER);
     for (const next of member.successors) {
-      next.rank = Math.max(next.rank, member.rank + 1);
+      next.rank = Math.max(next.rank, after);
       const parent = next.parent;
-      if (parent === undefined || member.rank < parent.rank || (member.rank === parent.rank && compare(member.id, parent.id) < 0)) {
+      const preferred = fixed?.parent.get(next.id);
+      if (parent === undefined || (parent.id !== preferred && (member.id === preferred
+        || member.rank < parent.rank || (member.rank === parent.rank && compare(member.id, parent.id) < 0)))) {
         next.parent = member;
       }
     }
@@ -163,7 +174,7 @@ function sweep(finished: readonly Member[], roots: Member[]): void {
   }
 }
 
-export function rankFlow(model: GraphModel, options: FlowOptions): FlowRanks {
+export function rankFlow(model: GraphModel, options: FlowOptions, fixed?: FixedForest): FlowRanks {
   const spine = options.spine ?? DEFAULT_SPINE;
   const pinned = (options.lanes?.length ?? 0) > 0;
   const members = new Map<string, Member>();
@@ -201,7 +212,7 @@ export function rankFlow(model: GraphModel, options: FlowOptions): FlowRanks {
     }
   }
 
-  assignRanks(finished, pinned);
+  assignRanks(finished, pinned, fixed);
   const rank = new Map<string, number>();
   const parent = new Map<string, string>();
   const children = new Map<string, string[]>();
@@ -222,14 +233,14 @@ export function rankFlow(model: GraphModel, options: FlowOptions): FlowRanks {
   }
 
   // Before the first sweep all centres coincide, so only tier hints can change the initial id order.
-  if (hasHints) {
+  if (fixed === undefined && hasHints) {
     roots.sort(byCentre);
     for (const member of finished) {
       member.children?.sort(byCentre);
     }
   }
 
-  if (spineEdges.length > parent.size) {
+  if (fixed === undefined && spineEdges.length > parent.size) {
     sweep(finished, roots);
   }
 

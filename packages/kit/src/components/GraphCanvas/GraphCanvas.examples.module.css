@@ -92,6 +92,88 @@
     font-weight: 600;
   }
 
+  .activate,
+  .watch {
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-18);
+    overflow-wrap: anywhere;
+  }
+
+  .activate {
+    display: grid;
+    justify-items: start;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-16);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-island);
+  }
+
+  .activate strong {
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+  }
+
+  .watchHeader {
+    container-type: inline-size;
+    font-size: var(--ov-fs-12);
+  }
+
+  /* Keep the toolbar's wrap points when the longer readiness command becomes “Instance recovers”. */
+  .readinessCommand {
+    display: grid;
+    flex: 0 0 calc(12 * var(--ov-fs-13) + 2 * var(--ov-spacing-20));
+  }
+
+  /* Reserve the badge, longest event and a disabled reason together. Let the words use the whole
+     line after the badge, and size the reservation to the pane and the reader's text scale. */
+  .watch {
+    min-block-size: calc(var(--_lines, 1) * var(--ov-lh-18) + 2 * var(--ov-spacing-2));
+    font-variant-numeric: tabular-nums;
+  }
+
+  @container (width < 72em) {
+    .watch {
+      --_lines: 2;
+    }
+  }
+
+  @container (width < 38em) {
+    .watch {
+      --_lines: 3;
+    }
+  }
+
+  @container (width < 26em) {
+    .watch {
+      --_lines: 4;
+    }
+  }
+
+  .watch strong {
+    display: inline-block;
+    margin-inline-end: var(--ov-spacing-12);
+    padding: var(--ov-spacing-2) var(--ov-spacing-6);
+    white-space: nowrap;
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-fg);
+    background-color: var(--ov-bg-inline);
+    font-weight: 600;
+  }
+
+  .watch strong[data-ov-activity='healthy'] {
+    color: var(--ov-success-fg);
+    background-color: var(--ov-success-bg);
+  }
+
+  .watch strong[data-ov-activity='attention'] {
+    color: var(--ov-warning-fg);
+    background-color: var(--ov-warning-bg);
+  }
+
   .hostDrawing {
     position: absolute;
     inset: 0;

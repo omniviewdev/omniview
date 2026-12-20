@@ -124,6 +124,34 @@ function Verdict({ activity, moving }: { readonly activity: Activity; readonly m
   );
 }
 
+/** Waiting is a placement, not a verdict. Keep the card's status glyph for urgent members,
+ * but put the action in screen space so even a parent drawn as a block has a readable button. */
+export function WaitingPill({ parent, count, activity, onTidy }: {
+  readonly parent?: { readonly id: string; readonly label: string; readonly x: number; readonly y: number };
+  readonly count: number;
+  readonly activity: 'attention' | 'error' | undefined;
+  readonly onTidy: () => void;
+}) {
+  const label = WORDS.showWaiting(count, parent?.label);
+  const status = activity === undefined ? undefined : WORDS.activity[activity];
+  return (
+    <button
+      type="button"
+      className={styles.waiting}
+      data-ov-waiting={parent?.id ?? ''}
+      data-ov-activity={activity}
+      aria-label={label}
+      aria-description={status}
+      {...dataAttributes(tip(status === undefined ? label : `${label} · ${status}`))}
+      style={{ '--_x': `${parent?.x ?? 0}px`, '--_y': `${parent?.y ?? 0}px` }}
+      onClick={onTidy}
+    >
+      {activity === undefined ? null : <Verdict activity={activity} moving={false} />}
+      {WORDS.waitingPill(count)}
+    </button>
+  );
+}
+
 function MemberGrid({ members }: { readonly members: readonly CanvasNode[] }) {
   const cells: ReactElement[] = [];
   const shown = Math.min(members.length, GRID_LIMIT);

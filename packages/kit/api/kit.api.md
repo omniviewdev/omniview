@@ -1579,6 +1579,9 @@ export type GraphControlsProps = {
     readonly onZoomOut: () => void;
     readonly onFit: () => void;
     readonly offered?: boolean | undefined;
+    readonly onTidy?: (() => void) | undefined;
+    readonly onRearrange?: (() => void) | undefined;
+    readonly score?: number | undefined;
     readonly compact?: boolean | undefined;
 } & Pick<GraphCanvasReady, 'layout' | 'onLayoutChange' | 'direction' | 'onDirectionChange' | 'view' | 'onViewChange' | 'openElsewhere'> & DataAttributes;
 
@@ -1864,6 +1867,7 @@ export type GraphRow = {
     readonly group?: string | undefined;
     readonly context?: string | undefined;
     readonly reduction?: string | undefined;
+    readonly waiting?: boolean | undefined;
     readonly connections: readonly GraphConnectionRow[];
 };
 

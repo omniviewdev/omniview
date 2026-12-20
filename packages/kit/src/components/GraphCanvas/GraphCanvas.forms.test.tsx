@@ -158,7 +158,7 @@ describe('GraphCanvas flow forms', () => {
     onViewportChange.mockClear();
     seen.length = 0;
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
     act(() => {
       vi.advanceTimersByTime(400);
     });
