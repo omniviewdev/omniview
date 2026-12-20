@@ -3,7 +3,7 @@ import { reserveCorridors, type FlowArrangement } from './flow';
 import { rankFlow } from './flowRank';
 import { dockPad, padded, reservedBox } from './flowFrames';
 import { flowBox } from './geometry';
-import type { FlowOptions, GraphLayout } from './layout';
+import type { FlowOptions, GraphLayout, PlacedNode } from './layout';
 import { compare, type GraphModel } from './model';
 import { drawFrames, enclose, flowAxes, framePath, obstruction, steadyFrames, type Frame } from './steadyFrames';
 import { footprint, steadySlots, type Slot } from './steadySlots';
@@ -74,6 +74,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   const homes = new Map<string, SteadyHole>();
   const pending: Addition[] = [];
   const resized: Array<{ frame: Frame; box: GraphRect }> = [];
+  const doubtful: Array<{ readonly old: PlacedNode; readonly frame: Frame; readonly room: GraphRect }> = [];
   const frameOf = (id: string | undefined) => id === undefined ? root : frames.get(id) ?? root;
 
   // A caller can keep the closed group in its group table. Only a protected member
@@ -162,15 +163,36 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
       changed.add(id);
     }
 
+    // A card that grew, or that is in another frame now, keeps its place only if the room it needs there is free and its frame can hold it.
+    // That is known once the others are recorded. A dot is the exception to growing: its footprint reserves room for a label on either
+    // side and it draws the label on one, so a reserve that grows into a neighbour's is not a drawing over it. Its label cannot move it.
+    if (frame.group?.id !== old.groupId
+      || (reshaped && node.form !== 'dot' && (x + size.x0 < box.x0 || x + size.x1 > box.x1 || y + size.y0 < box.y0 || y + size.y1 > box.y1))) {
+      doubtful.push({ old, frame, room: footprint(old, padded(size, pad)) });
+      continue;
+    }
+
     const slot: Slot = reshaped || pad > 0 ? { id, x, y, box: footprint(old, padded(size, pad)) } : old;
     record(frame, rank.get(id)!, parent.get(id), slot);
-    if (slot !== old || frame.group?.id !== old.groupId) {
+    if (slot !== old) {
       resized.push({ frame, box: slot.box });
     }
   }
 
   for (const { frame, box } of resized) {
     enclose(frame, axis, box);
+  }
+
+  // One that does not fit is not recorded. It is placed again like an arrival, which finds it another place or leaves it waiting, and
+  // is never drawn over a neighbour or attributed to a frame that does not contain it.
+  for (const { old, frame, room } of doubtful) {
+    const { id, x, y } = old;
+    if (obstruction(frame, axis, room, 0) === undefined && enclose(frame, axis, room)) {
+      record(frame, rank.get(id)!, parent.get(id), { id, x, y, box: room });
+    } else {
+      changed.add(id);
+      homes.set(id, { id, x, y, box: old.box, groupId: old.groupId, rank: rank.get(id)!, parent: parent.get(id) });
+    }
   }
 
   for (const hole of homes.values()) {

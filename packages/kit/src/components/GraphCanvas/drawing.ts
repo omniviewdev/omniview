@@ -125,8 +125,18 @@ function sameLine(a: CanvasEdge, b: CanvasEdge): boolean {
   return a.id === b.id && a.from === b.from && a.to === b.to && (a.role ?? 'reference') === (b.role ?? 'reference') && (a.directed === false) === (b.directed === false);
 }
 
+/** How a line looks is what puts it in a bundle with others, or not (`connectionCode` in `shape.ts`). */
+function sameLook(a: CanvasEdge, b: CanvasEdge): boolean {
+  return a.state === b.state && a.strength === b.strength && a.mark === b.mark && a.dimmed === b.dimmed;
+}
+
 function sameInk(a: CanvasEdge, b: CanvasEdge): boolean {
-  return sameLine(a, b) && a.label === b.label && a.state === b.state && a.strength === b.strength && a.mark === b.mark && a.dimmed === b.dimmed;
+  return sameLine(a, b) && a.label === b.label && sameLook(a, b);
+}
+
+/** A line that stops looking like the others of its bundle leaves it, and one that starts to may join another: only a new shape can say which. */
+function sameBundling(a: CanvasEdge, b: CanvasEdge): boolean {
+  return sameLine(a, b) && sameLook(a, b);
 }
 
 function sameFrame(a: GraphGroup, b: GraphGroup): boolean {
@@ -176,7 +186,7 @@ function keepsFolds(previous: Projection, model: GraphModel, input: ShapeInput):
     && sameInput(groups, input.groups ?? NO_GROUPS, groups.length > shaped.groups.length ? sameTitle : sameFrame)
     && sameInput(old.nodes, input.nodes, (a, b) => a.kind === b.kind && a.groupId === b.groupId && a.form === b.form && a.tier === b.tier
       && (!folded || (b.activity !== 'error' && b.activity !== 'attention') || model.byId.has(b.id)))
-    && sameInput(old.edges, input.edges, sameLine);
+    && sameInput(old.edges, input.edges, sameBundling);
 }
 
 /** Rebind the existing ownership index to the current observation, without another fold, sort or

@@ -59,6 +59,7 @@ describe('Bundled lines in a live flow', () => {
     const show = (edges: readonly CanvasEdge[]) => {
       hook.rerender({ canvas: shown(edges), laid: hook.result.current.drawing });
     };
+
     const lines = () => hook.result.current.drawing!.layout.edges.map(({ id, route }) => `${id} x${String(route.path.count ?? 1)}`);
 
     show([parallel('a'), parallel('b')]);
