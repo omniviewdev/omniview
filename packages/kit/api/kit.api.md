@@ -238,6 +238,9 @@ export type CanvasEdge = {
     readonly role?: GraphEdgeRole | undefined;
     readonly equivalent?: boolean | undefined;
     readonly state: GraphEdgeState;
+    readonly status?: {
+        readonly role: StatusRole;
+    };
     readonly mark?: GraphMark | undefined;
     readonly dimmed?: boolean | undefined;
     readonly directed?: boolean | undefined;
@@ -254,6 +257,10 @@ export type CanvasNode = {
     readonly state: GraphNodeState;
     readonly stateLabel?: string | undefined;
     readonly activity?: 'progress' | 'healthy' | 'attention' | 'error' | undefined;
+    readonly status?: {
+        readonly role?: StatusRole;
+        readonly label: string;
+    };
     readonly mark?: GraphMark | undefined;
     readonly dimmed?: boolean | undefined;
     readonly hiddenConnections?: number | undefined;
@@ -1845,6 +1852,10 @@ export type GraphPalette = {
     readonly successFill: string;
     readonly errorFill: string;
     readonly warningFill: string;
+    readonly status: Readonly<Record<StatusRole, {
+        readonly ink: string;
+        readonly tint: string;
+    }>>;
     readonly hues: Readonly<Record<DataColor, {
         readonly ink: string;
         readonly tint: string;
@@ -1947,6 +1958,7 @@ export type GraphSceneEdge = {
     readonly labelAt: GraphPoint;
     readonly labelled: boolean;
     readonly state: GraphEdgeState;
+    readonly status?: NonNullable<CanvasEdge['status']>;
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
     readonly weak: boolean;
@@ -2000,6 +2012,16 @@ export type GraphSceneNode = {
     readonly hue: DataColor;
     readonly state: GraphNodeState;
     readonly activity?: CanvasNode['activity'];
+    readonly status?: NonNullable<CanvasNode['status']>;
+    readonly rollup?: {
+        readonly role: StatusRole;
+        readonly affected: number;
+        readonly total: number;
+    };
+    readonly failures?: {
+        readonly role: StatusRole;
+        readonly count: number;
+    };
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
     readonly hiddenConnections: number;
@@ -5850,6 +5872,9 @@ export type WorkspaceToolbarProps = {
     readonly end?: ReactNode;
     readonly endSizing?: 'natural' | 'remaining';
 } & DataAttributes;
+
+// @public
+export function worstStatusRole(roles: Iterable<StatusRole>): StatusRole | undefined;
 
 // @public
 export function ZoneToggle(input: ZoneToggleProps): JSX.Element;

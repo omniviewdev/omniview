@@ -1,5 +1,5 @@
 import { createGraphReads, ResourceClient } from '@omniviewdev/runtime/api';
-import { recordedConnections } from '../shell/settings/runtime';
+import { liveStatus, recordedConnections } from '../shell/settings/runtime';
 import { createKindsPort } from './kinds';
 import { createHistoryOffer } from './offer';
 import { createGraphPage } from './view/GraphPage';
@@ -23,6 +23,7 @@ export const graphPage = createGraphPage({
   }),
   // The list of the connections whose history is recorded, made when the first Graph page opens and shared by every Graph tab of the window.
   recorded: recordedConnections,
+  liveStatus,
   clock: { now: () => Date.now(), tick: () => performance.now() },
   timers: {
     after: (ms, run) => {

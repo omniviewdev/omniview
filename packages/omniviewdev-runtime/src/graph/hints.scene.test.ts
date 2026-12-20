@@ -1,4 +1,4 @@
-import { formatUnit } from '@omniviewdev/kit';
+import { formatUnit, isStatusRole } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 import { graphVisuals, pgoGraph, pgoKindName, pgoRead, pgoReadWith, pgoVisuals } from './hints.fixtures';
 import { graphHintAttributes, graphLensChoices, graphLenses, sceneOf, type GraphLens, type ReadNode, type Scene, type SceneOptions } from './index';
@@ -60,8 +60,9 @@ describe('the operator neighbourhood in the public graph scene', () => {
   });
 
   it('places the matched Pods and backup Jobs without influencing the unrelated Pod', () => {
-    const plain = sceneOf(pgoRead, flow);
-    const scene = sceneOf(pgoRead, { ...flow, graphVisuals: pgoVisuals() });
+    const recorded = { ...flow, recordedStatus: true };
+    const plain = sceneOf(pgoRead, recorded);
+    const scene = sceneOf(pgoRead, { ...recorded, graphVisuals: pgoVisuals() });
     const primary = nodeIn(scene, 'orders-0');
     const replica = nodeIn(scene, 'orders-1');
     const unrelated = nodeIn(scene, 'orders-2');
@@ -79,6 +80,7 @@ describe('the operator neighbourhood in the public graph scene', () => {
     expect(primary.chips?.[1]?.tone).not.toBe('warning');
     expect(replica.chips).toMatchObject([{ text: 'replica' }, { text: '1.3 s', tone: 'warning' }]);
     expect(replica.activity).toBe(nodeIn(plain, replica.label).activity);
+    expect(replica).not.toHaveProperty('status');
     const heldReplica = recordOf(replica.label);
     expect(scene.byId.get(replica.id)?.resource).toBe(heldReplica.resource);
     expect(scene.byId.get(replica.id)?.attributes).toEqual(heldReplica.attributes);
@@ -225,7 +227,7 @@ describe('the operator neighbourhood in the public graph scene', () => {
 describe('facts requested for the graph scene', () => {
   it('asks for operator facts on the re-read, but never draws a missing chip', () => {
     const visuals = pgoVisuals();
-    const optionsWithVisuals = { ...flow, graphVisuals: visuals };
+    const optionsWithVisuals = { ...flow, graphVisuals: visuals, liveStatus: true, isStatusRole };
     const initial = graphHintAttributes(undefined, true, undefined, visuals);
     expect(initial).toEqual(['status', 'statusRole']);
     const firstRead = pgoReadWith(initial);
@@ -238,6 +240,7 @@ describe('facts requested for the graph scene', () => {
     expect(nodeIn(partial, 'orders-1').chips?.map(({ text }) => text)).toEqual(['replica']);
     const complete = sceneOf(pgoReadWith(requested), optionsWithVisuals);
     expect(nodeIn(complete, 'orders-1').chips?.map(({ text }) => text)).toEqual(['replica', '1.3 s']);
+    expect(nodeIn(complete, 'orders-1').status).toEqual({ label: recordOf('orders-1').attributes?.['status'], role: 'healthy' });
   });
 
   it('deduplicates requested facts and keeps their priority and declaration order at the 16-fact limit', () => {
