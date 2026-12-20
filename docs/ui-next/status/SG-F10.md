@@ -30,7 +30,6 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join10` · `wip/smart-graph
 ## Not verified
 
 - The native WKWebView (`wkperf`) trace on the reference desktop, and the Kit's WebKit probes (`kit-probe.mjs`); Chromium and Playwright's WebKit were the only engines.
-- The host's `tsc -p tsconfig.app.json` and `tsconfig.test.json`: they fail in this worktree on `Cannot find module '@omniviewdev/runtime…'` (the runtime package has no types built here), with no error that names this change.
 - Known visual limits, kept from the old design: the exit art has no text, lines snap during Tidy and Re-arrange, the summary card scales its text while a frame closes or opens, and the destination card of a ghost is visible from the first frame.
 
 ## Review of #1427 (WebKit is the desktop engine)
@@ -41,3 +40,5 @@ Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join10` · `wip/smart-graph
 - The old picture of a card keeps `data-ov-size`, `data-ov-glyph` and `data-ov-status-glyph`; the `+N` and `+M` more pills fade in, move and leave with their card; the Live changes example asserts the transform values of the frame.
 - Gates on the fix commit: kit `verify` (337 files, 7956 tests, build, API report), the host graph and relationships tests (45 files, 1210 tests), React Compiler admission (14 tests) and the kit-docs build (116 script tests, 238 thumbnails), with a load average of 65 to 99. Contact sheets of every event in the dark theme and of three in the light theme, in Chromium and in WebKit, are in `chromium/` and `webkit/` of the artifacts.
 - Not verified: the held queue in a real engine (the tests use a clock-backed Web Animations double), the native WKWebView and `wkperf`.
+- 2026-12-20 — Rebased again onto `origin/main` (`8af58f1dc`, with F8 and G6). The two conflicts were additive: `GraphSnapshot` keeps F8's `queryProjection` beside `animate`, and `MIGRATING.md` keeps both entries. The Centre keeps F8's structure controls, with `animate={state.animate}` on the canvas of the neighbourhood.
+- Gates after that rebase: the kit suite (339 files, 7962 tests, run with a 30 s test timeout because the repository scan of `eslint/vocabulary.test.mjs` timed out at 5 s under a load average of 60 to 70), `api:check`, the host graph and relationships tests (49 files, 1238 tests), React Compiler admission (14), the kit-docs build (116 script tests, 238 thumbnails) and eslint of the changed files pass. `tsc -p tsconfig.app.json` and `tsconfig.test.json` pass with no error once the runtime package is built (`pnpm --filter @omniviewdev/runtime build`; before it, the stale `dist` of that package gave 21 and 38 errors in files this change does not touch).
