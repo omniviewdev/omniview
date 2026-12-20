@@ -88,6 +88,8 @@ export type CompiledField = {
   readonly restart: 'none' | 'app' | 'plugin';
   readonly keywords: readonly string[];
   readonly display: string;
+  /** A custom editor the view resolves by name (`theme-picker`, `host:<slot>`, `plugin:<id>`); empty for the kind's own control. */
+  readonly editor: string;
   readonly mono: boolean;
 };
 
@@ -490,6 +492,7 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
     sensitive: wantsSensitive,
     keywords: Object.freeze((Array.isArray(member(raw, 'keywords')) ? (member(raw, 'keywords') as readonly unknown[]) : []).map((word) => cleanText(word, 40)).filter((word) => word !== '').slice(0, LIMITS.keywords)),
     display: cleanText(member(raw, 'display'), 24),
+    editor: cleanText(member(raw, 'editor'), 64),
     mono: member(raw, 'mono') === true,
     visible: condition('visibleWhen'),
   };

@@ -37,6 +37,8 @@ export type EngineBehaviour = {
   readonly cursorBlink: boolean;
   /** Option is the Meta key (Option B sends ESC b) and types no character, on a Mac. */
   readonly optionIsMeta: boolean;
+  /** The characters a double click stops at. Absent: the emulator's own. */
+  readonly wordSeparators?: string | undefined;
 };
 
 export type EngineOptions = {
@@ -56,6 +58,8 @@ export type EngineOptions = {
   readonly cursorBlink?: boolean | undefined;
   /** Option is the Meta key. Default: it is not. */
   readonly optionIsMeta?: boolean | undefined;
+  /** The characters a double click stops at. Absent: the emulator's own. */
+  readonly wordSeparators?: string | undefined;
   /**
    * The most matches a find highlights and counts: `FIND_LIMIT` when it is absent. The emulator's search counts from the oldest line down and stops at the limit, so a find that has more matches than this is `capped`, and
    * the matches nearest the bottom are the ones that are not counted. A test gives a small one.

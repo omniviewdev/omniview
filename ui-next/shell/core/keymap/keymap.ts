@@ -5,11 +5,12 @@ import { DEFAULT_ROWS } from './defaults';
 // keeps what it had: its four DOM phases, its priority (terminal clear beats the palette; a panel session owns Close before the tab strip), its one guard (`ignoresChord`: the only IME, `defaultPrevented` and
 // AltGraph check) and its one listener for each phase. Each route's handler asks this keymap for the contexts of its route instead of matching a literal.
 //
-// Where the bindings come from. The host's defaults are one file, `internal/keymap/defaults.json`, that the native menu's Go code embeds and this module imports (`./defaults.ts`). A person's choices are the
-// settings category `keymap` (`internal/settings/keymap.go`), read and written by the window's store (`../../chords/bindings.ts`): a chord for a host command, or none, and the chords of the actions they
-// accepted. A choice for a command replaces every default row of that command (its alternates and its other platform's rows too) and keeps their contexts; a command with no default row is `global`.
+// Where the bindings come from. The host's defaults are the rows of a built-in scheme (`./schemes.ts`: `internal/keymap/schemes/<id>.json`, which the native menu's Go code embeds and this module imports); the root
+// scheme's rows are `./defaults.ts`. A person's choices are the settings category `keymap` (`internal/settings/keymap.go`), read and written by the window's store (`../../chords/bindings.ts`): the active scheme, the
+// schemes they made over a built-in one (each with the chords it chose for host commands, or none) and the chords of the actions they accepted. A choice for a command replaces every default row of that command (its
+// alternates and its other platform's rows too) and keeps their contexts unless it names its own; a command with no default row is `global`.
 //
-// What a person can bind. A host command is any command the palette registers (`plugins/host/palette.ts`); to make a new command bindable, give it a palette id. Add a row to `defaults.json` only if it
+// What a person can bind. A host command is any command the palette registers (`plugins/host/palette.ts`); to make a new command bindable, give it a palette id. Add a row to a built-in scheme (`internal/keymap/schemes/`) only if it
 // has a default chord. Commands a plugin contributes and extension command offers are not bindable. A host command takes any chord of the SDK's grammar that no overlapping binding holds and that is
 // not one the host keeps for editing, browsers, the platform and navigation (`isOwnersChord`): the host's own defaults are not reserved against the person. An action keeps the rule of the SDK and of
 // the action plan: it takes no chord that `isReservedChord` holds, and a plugin's suggestion does nothing until the person accepts it.
@@ -52,7 +53,7 @@ export type Binding = {
   readonly context: Context;
 };
 
-/** A row of `defaults.json`: a binding, and where it applies (see the header of `internal/keymap/keymap.go`). */
+/** A row of a built-in scheme file: a binding, and where it applies (see the header of `internal/keymap/keymap.go`). */
 export type DefaultRow = Binding & {
   readonly platform?: Platform;
   readonly window?: 'app' | 'browser';
@@ -65,13 +66,16 @@ export type DefaultRow = Binding & {
 /** The chord of an action a person accepted. The keymap holds it as a binding in each of the contexts the action runs in; what the command names is the store's to say. */
 export type ActionBinding = { readonly command: string; readonly chord: string; readonly contexts: readonly Context[] };
 
+/** What a person chose for a host command. */
+export type CommandChoice = { readonly chords: readonly string[]; readonly contexts?: readonly Context[] | undefined };
+
 export type KeymapInput = {
   readonly platform: Platform;
   /** The page is in the app's own window and not in a browser tab. */
   readonly nativeWindow: boolean;
   readonly defaults?: readonly DefaultRow[];
-  /** What a person chose for host commands: a chord, or `null` for none. A command that is absent is as the defaults have it. */
-  readonly commands?: ReadonlyMap<string, string | null>;
+  /** What a person's scheme chose for host commands: the chords that run it (none leaves it unbound) and, if it says, where. A command that is absent is as the defaults have it. */
+  readonly commands?: ReadonlyMap<string, CommandChoice>;
   readonly actions?: readonly ActionBinding[];
 };
 
@@ -211,14 +215,12 @@ function entriesOf(input: KeymapInput): { readonly entries: readonly Entry[]; re
     }
   }
 
-  for (const [command, chord] of input.commands ?? []) {
-    if (chord === null) {
-      continue;
-    }
-
-    const contexts = new Set((defaults.get(command) ?? [{ context: 'global' as const }]).map(({ context }) => context));
-    for (const context of contexts) {
-      entries.push({ chord, command, context });
+  for (const [command, choice] of input.commands ?? []) {
+    const contexts = new Set(choice.contexts ?? (defaults.get(command) ?? [{ context: 'global' as const }]).map(({ context }) => context));
+    for (const chord of choice.chords) {
+      for (const context of contexts) {
+        entries.push({ chord, command, context });
+      }
     }
   }
 
@@ -301,6 +303,11 @@ export function createKeymap(input: KeymapInput): Keymap {
   };
 
   const contextsOf = (command: string): readonly Context[] => {
+    const chosen = input.commands?.get(command)?.contexts;
+    if (chosen !== undefined) {
+      return chosen;
+    }
+
     const rows = defaults.get(command);
     return rows === undefined ? ['global'] : [...new Set(rows.map((row) => row.context))];
   };

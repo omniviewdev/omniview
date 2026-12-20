@@ -42,7 +42,7 @@ vi.mock('@omniviewdev/runtime/runtime', () => ({ Events: { On: host.On }, onEven
 
 /** What the host holds of the two documents at the start: nothing chosen, at revision 0. */
 const START = {
-  'keymap.bindings': '{"version":1,"revision":0,"bindings":[]}',
+  'keymap.bindings': '{"version":2,"revision":0,"active":"omniview","schemes":[]}',
   'layout.document': '{"version":1,"revision":0,"lists":{},"details":{},"chrome":{}}',
 } as const;
 
@@ -187,6 +187,9 @@ describe('the keymap follows its own category', () => {
     expect(registry).not.toHaveBeenCalled();
     expect(keymap.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+Shift+Y');
     expect(host.commit).toHaveBeenLastCalledWith({ kind: 'host' }, { 'keymap.bindings': expect.any(String) });
-    expect(JSON.parse(host.held.get('keymap.bindings') ?? 'null')).toEqual({ version: 1, revision: 1, bindings: [{ kind: 'command', command: 'host.panel.toggle', chord: 'Mod+Shift+Y' }] });
+    expect(JSON.parse(host.held.get('keymap.bindings') ?? 'null')).toEqual({
+      version: 2, revision: 1, active: 'user-1',
+      schemes: [{ id: 'user-1', title: 'Omniview copy', parent: 'omniview', bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] }], actions: [] }],
+    });
   });
 });

@@ -119,6 +119,7 @@ export function createXtermEngine(options: EngineOptions): Engine {
     cursorInactiveStyle: 'outline',
     // Option is the key that types characters on a Mac unless the person's setting makes it Meta (`macOptionIsMeta`, resolved by the screen: `auto` is a US layout).
     macOptionIsMeta: options.optionIsMeta === true,
+    ...(options.wordSeparators === undefined ? {} : { wordSeparator: options.wordSeparators }),
     scrollOnUserInput: true,
     // The kitty keyboard protocol is OFF (owner decision, #698 item 16): xterm 6.1 has it behind this option and its default is false; it is written down so that a change of the default is not ours. Programs that ask for it get the legacy keys.
     vtExtensions: { kittyKeyboard: false },
@@ -747,6 +748,10 @@ export function createXtermEngine(options: EngineOptions): Engine {
       wantsBlink = behaviour.cursorBlink;
       blinkWhenFocused();
       terminal.options.macOptionIsMeta = behaviour.optionIsMeta;
+      if (behaviour.wordSeparators !== undefined && terminal.options.wordSeparator !== behaviour.wordSeparators) {
+        terminal.options.wordSeparator = behaviour.wordSeparators;
+      }
+
       // The emulator trims the oldest lines when the number is smaller and keeps what it has when it is larger.
       if (terminal.options.scrollback !== behaviour.scrollback) {
         terminal.options.scrollback = behaviour.scrollback;

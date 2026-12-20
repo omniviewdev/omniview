@@ -379,8 +379,8 @@ describe('foreground actions in the Commands source', () => {
       expect(await bindings.removeAction(key, revision)).toBeUndefined();
       expect(rowTitled(w, descriptor.label).shortcut).toBeUndefined();
 
-      w.store.setQuery('Keyboard');
-      const shortcuts = rowTitled(w, 'Keyboard');
+      w.store.setQuery('Keymap');
+      const shortcuts = rowTitled(w, 'Keymap');
       expect(w.store.activate(shortcuts.id)).toMatchObject({ status: 'ran', outcome: 'done' });
       expect(w.store.getSnapshot().open).toBe(false);
       expect(openSettings).not.toHaveBeenCalled();

@@ -1,10 +1,10 @@
-import { DEFAULT_ROWS } from '../core/keymap/defaults';
-import { createKeymap, defaultKeymap, overlaps, type Context, type DefaultRow, type Keymap } from '../core/keymap/keymap';
+import { createKeymap, defaultKeymap, overlaps, type CommandChoice, type Context, type DefaultRow, type Keymap } from '../core/keymap/keymap';
 import {
-  actionBindingsOf, actionCommand, actionContexts, commandChoicesOf, decodeDocument, EMPTY_DOCUMENT, isActionCommand, sameAction,
-  withAction, withCommand, withoutAction, withoutCommand, withoutCollisions,
-  type ActionEntry, type ActionIdentity, type KeymapDocument, type KeymapEntry,
+  actionBindingsOf, actionCommand, actionContexts, decodeDocument, deleteScheme, duplicateScheme, EMPTY_DOCUMENT, exportScheme, importScheme, isActionCommand, renameScheme, sameAction,
+  withAction, withActive, withChords, withCommand, withoutAction, withoutChoices, withoutCommand, withoutCollisions,
+  type ActionEntry, type ActionIdentity, type Held, type KeymapDocument,
 } from '../core/keymap/document';
+import { builtinRows, resolveSchemes, type Resolution } from '../core/keymap/schemes';
 import { platformOf, resolveChord, type Platform } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import type { HostDocument, HostDocumentId, HostDocumentSnapshot } from '../settings/hostDocument';
@@ -14,6 +14,9 @@ import type { HostDocument, HostDocumentId, HostDocumentSnapshot } from '../sett
 // (`../settings/hostDocument.ts`: the same one the layout uses, which follows the commits that wrote to this category and no others), and keeps what P4 promised of an accepted action's chord: a stale editor
 // never overwrites a newer choice (`'changed'`), a chord is validated (`'invalid'`, `'reserved'`, `'collision'`), and a run can check that the binding it was started by is still the current one
 // (`snapshot().actions` and `subscribe`).
+//
+// The document is version 2 (`../core/keymap/document.ts`): schemes, and an active one. What the keymap holds is the active scheme's: the rows of the built-in scheme its chain ends in, the choices of the user schemes of
+// the chain (the nearest scheme's entry for a command decides), and the accepted actions of the chain. An edit made while a built-in scheme is active is made on a copy of it, which becomes the active scheme.
 
 /** Where the person's bindings are kept: the host's category `keymap`, its text setting `bindings` (`internal/settings/keymap.go`). */
 export const KEYMAP_DOCUMENT: HostDocumentId = { category: 'keymap', setting: 'bindings' };
@@ -27,8 +30,12 @@ export type KeymapSnapshot = {
   readonly keymap: Keymap;
   /** The accepted actions, with the revision each was given when it was accepted or last changed. */
   readonly actions: readonly AcceptedAction[];
-  /** The host commands the person chose a chord for, or none for. */
-  readonly commands: ReadonlyMap<string, string | null>;
+  /** The host commands the active scheme's chain chose chords for, or none for. */
+  readonly commands: ReadonlyMap<string, CommandChoice>;
+  /** The document this is of, as the window reads it. */
+  readonly document: KeymapDocument;
+  /** The built-in scheme the active scheme's chain ends in: its rows are the defaults of `keymap`. */
+  readonly base: string;
 };
 
 /** What accepting several suggestions came to: the ones that were saved, and each one left out with the reason. */
@@ -53,12 +60,26 @@ export type KeymapBindings = {
   /** What would refuse this chord for an action now, or `undefined`. */
   readonly validateAction: (identity: ActionIdentity, chord: string) => 'invalid' | 'reserved' | 'collision' | undefined;
   readonly setCommand: (command: string, chord: string) => Promise<KeymapProblem | undefined>;
+  /** Every chord that runs a host command, none leaving it without one. Each is held to what `validateCommand` refuses. */
+  readonly setChords: (command: string, chords: readonly string[]) => Promise<KeymapProblem | undefined>;
   /** Leaves a host command with no chord at all. */
   readonly clearCommand: (command: string) => Promise<KeymapProblem | undefined>;
-  /** Gives a host command its defaults back, unless another command holds one of them now (`'collision'`). */
+  /** Gives a host command what the scheme the active one is based on gives it, unless another command holds one of those chords now (`'collision'`). */
   readonly resetCommand: (command: string) => Promise<KeymapProblem | undefined>;
-  /** Every host command to its defaults, and every action without a chord. */
+  /** The active scheme gives what the scheme it is based on gives: none of its own choices, and no accepted action. A built-in scheme has none to take away. */
   readonly resetAll: () => Promise<KeymapProblem | undefined>;
+  /** Makes a scheme, built in or the person's, the active one. `'invalid'` for an id that is no scheme. */
+  readonly setScheme: (id: string) => Promise<KeymapProblem | undefined>;
+  /** Copies a scheme (built in: an empty one based on it) and makes the copy active. */
+  readonly duplicateScheme: (id: string) => Promise<KeymapProblem | undefined>;
+  /** `'invalid'` for a built-in scheme, a blank title or one that another scheme has. */
+  readonly renameScheme: (id: string, title: string) => Promise<KeymapProblem | undefined>;
+  /** The schemes based on it keep what it gave them. `'invalid'` for a built-in scheme. */
+  readonly deleteScheme: (id: string) => Promise<KeymapProblem | undefined>;
+  /** Adds a scheme written by `exportScheme` and makes it active. `'invalid'` for a text that is no such file. */
+  readonly importScheme: (text: string) => Promise<KeymapProblem | undefined>;
+  /** A scheme as a file, for another machine, or `undefined` for an id that is no scheme. */
+  readonly exportScheme: (id: string) => string | undefined;
   /** Compares the revision the editor observed (`undefined`: it was unassigned) with the latest. */
   readonly setAction: (identity: ActionIdentity, chord: string, expectedRevision: string | undefined) => Promise<KeymapProblem | undefined>;
   readonly removeAction: (identity: ActionIdentity, expectedRevision: string | undefined) => Promise<KeymapProblem | undefined>;
@@ -68,9 +89,31 @@ export type KeymapBindings = {
 
 type Env = { readonly platform: Platform; readonly nativeWindow: boolean };
 
-function contextsOfEntry(entry: KeymapEntry, env: Env): readonly Context[] {
-  return entry.kind === 'action' ? actionContexts(entry.scope) : defaultKeymap(env.platform, env.nativeWindow).contextsOf(entry.command);
+const BASES = new WeakMap<Env, Map<string, Keymap>>();
+
+/** The keymap of a built-in scheme's rows alone: what a choice of a command that has none of its own is run in. Made once for each scheme and window. */
+function baseKeymap(env: Env, base: string): Keymap {
+  let held = BASES.get(env);
+  if (held === undefined) {
+    held = new Map();
+    BASES.set(env, held);
+  }
+
+  let keymap = held.get(base);
+  if (keymap === undefined) {
+    keymap = base === 'omniview' ? defaultKeymap(env.platform, env.nativeWindow) : createKeymap({ ...env, defaults: builtinRows(base) });
+    held.set(base, keymap);
+  }
+
+  return keymap;
 }
+
+const contextsOfEntry = (entry: Held, base: Keymap): readonly Context[] =>
+  entry.kind === 'action' ? actionContexts(entry.scope) : entry.contexts ?? base.contextsOf(entry.command);
+
+/** What a scheme chain resolved to, as the entries that must not collide: a choice for each host command and the accepted actions. */
+const heldOf = ({ choices, actions }: Resolution): readonly Held[] =>
+  [...[...choices].map(([command, choice]): Held => ({ kind: 'command', command, ...choice })), ...actions];
 
 const SYSTEMS = ['mac', 'other'] as const;
 
@@ -87,10 +130,13 @@ function holds(row: DefaultRow, chord: string, contexts: readonly Context[]): bo
 }
 
 function derive(document: KeymapDocument, env: Env): KeymapSnapshot {
-  const entries = withoutCollisions(document.bindings, (entry) => contextsOfEntry(entry, env));
-  const commands = commandChoicesOf(entries);
+  const resolution = resolveSchemes(document);
+  const base = baseKeymap(env, resolution.base);
+  const entries = withoutCollisions(heldOf(resolution), (entry) => contextsOfEntry(entry, base));
+  const commands = new Map(entries.flatMap((entry): Array<[string, CommandChoice]> => (entry.kind === 'command' ? [[entry.command, entry]] : [])));
   const actions: AcceptedAction[] = entries.flatMap((entry) => (entry.kind === 'action' ? [entry] : []));
-  return { keymap: createKeymap({ ...env, commands, actions: actionBindingsOf(entries) }), actions, commands };
+  const keymap = createKeymap({ ...env, defaults: builtinRows(resolution.base), commands, actions: actionBindingsOf(entries) });
+  return { keymap, actions, commands, document, base: resolution.base };
 }
 
 /** The tries one edit makes when another window wrote first each time. */
@@ -160,7 +206,11 @@ export function createKeymapBindings(document: HostDocument | undefined, env: En
   };
 
   const actionOf = (latest: KeymapDocument, identity: ActionIdentity): ActionEntry | undefined =>
-    latest.bindings.find((entry): entry is ActionEntry => entry.kind === 'action' && sameAction(entry, identity));
+    resolveSchemes(latest).actions.find((entry) => sameAction(entry, identity));
+
+  /** A scheme edit that `undefined` refuses. */
+  const schemeEdit = async (change: (latest: KeymapDocument) => KeymapDocument | undefined): Promise<KeymapProblem | undefined> =>
+    edit((latest) => change(latest) ?? 'invalid');
 
   return {
     getSnapshot,
@@ -177,26 +227,51 @@ export function createKeymapBindings(document: HostDocument | undefined, env: En
 
       return keymap.validate(command, keymap.contextsOf(command), chord, 'command') ?? withCommand(latest, command, chord);
     }),
+    setChords: async (command, chords) => edit((latest, keymap) => {
+      if (isActionCommand(command)) {
+        return 'invalid';
+      }
+
+      for (const chord of chords) {
+        const problem = keymap.validate(command, keymap.contextsOf(command), chord, 'command');
+        if (problem !== undefined) {
+          return problem;
+        }
+      }
+
+      return withChords(latest, command, [...new Set(chords)]);
+    }),
     clearCommand: async (command) => edit((latest) => withCommand(latest, command, null)),
     resetCommand: async (command) => edit((latest) => {
-      if (!latest.bindings.some((entry) => entry.kind === 'command' && entry.command === command)) {
+      const active = latest.schemes.find((scheme) => scheme.id === latest.active);
+      if (!active?.bindings.some((entry) => entry.command === command)) {
         return latest;
       }
 
-      // The defaults come back as the defaults are, so a chord that a person gave another command since (this one was cleared, and its chord went to another) is not taken from that command.
-      const restored = DEFAULT_ROWS.filter((row) => row.command === command && (row.platform ?? env.platform) === env.platform && (row.window === undefined || (row.window === 'app') === env.nativeWindow));
-      const taken = latest.bindings.some((entry) => {
-        if (entry.chord === null || (entry.kind === 'command' && entry.command === command)) {
+      // What the scheme this one is based on gives comes back as it is, so a chord that a person gave another command since (this one was cleared, and its chord went to another) is not taken from that command.
+      const parent = resolveSchemes({ ...latest, active: active.parent });
+      const choice = parent.choices.get(command);
+      const restored: readonly DefaultRow[] = choice === undefined
+        ? builtinRows(parent.base).filter((row) => row.command === command && (row.platform ?? env.platform) === env.platform && (row.window === undefined || (row.window === 'app') === env.nativeWindow))
+        : choice.chords.flatMap((chord) => (choice.contexts ?? baseKeymap(env, parent.base).contextsOf(command)).map((context): DefaultRow => ({ chord, command, context })));
+      const base = baseKeymap(env, parent.base);
+      const taken = heldOf(resolveSchemes(latest)).some((entry) => {
+        if (entry.kind === 'command' && entry.command === command) {
           return false;
         }
 
-        const { chord } = entry;
-        const contexts = contextsOfEntry(entry, env);
-        return restored.some((row) => holds(row, chord, contexts));
+        const contexts = contextsOfEntry(entry, base);
+        return (entry.kind === 'command' ? entry.chords : [entry.chord]).some((chord) => restored.some((row) => holds(row, chord, contexts)));
       });
       return taken ? 'collision' : withoutCommand(latest, command);
     }),
-    resetAll: async () => edit((latest) => (latest.bindings.length === 0 ? latest : { ...latest, bindings: [] })),
+    resetAll: async () => edit((latest) => withoutChoices(latest)),
+    setScheme: async (id) => schemeEdit((latest) => withActive(latest, id)),
+    duplicateScheme: async (id) => schemeEdit((latest) => duplicateScheme(latest, id)),
+    renameScheme: async (id, title) => schemeEdit((latest) => renameScheme(latest, id, title)),
+    deleteScheme: async (id) => schemeEdit((latest) => deleteScheme(latest, id)),
+    importScheme: async (text) => schemeEdit((latest) => importScheme(latest, text)),
+    exportScheme: (id) => exportScheme(getSnapshot().document, id),
     setAction: async (identity, chord, expectedRevision) => edit((latest, keymap) => {
       const previous = actionOf(latest, identity);
       if (previous?.revision !== expectedRevision) {

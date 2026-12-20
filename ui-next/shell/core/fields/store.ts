@@ -194,7 +194,9 @@ function viewOf(spec: CompiledField): FieldSpecView {
     extensions: c.extensions,
     item: spec.kind === 'list' ? c.item : undefined,
     display: spec.display,
+    editor: spec.editor === '' ? undefined : spec.editor,
     mono: spec.mono,
+    keywords: spec.keywords.length > 0 ? spec.keywords : undefined,
     remote: spec.validate !== undefined,
   }));
 }
