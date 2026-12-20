@@ -108,6 +108,7 @@ func (w *world) probes() []probe {
 		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods"}},
 		{"catalog", map[string]any{"connections": connectionsArg(readable)}},
 		{"coverage", map[string]any{"connections": connectionsArg(readable), "types": []string{"pods"}}},
+		{"statement", map[string]any{"text": podStatement("web-0"), "connections": connectionsArg(readable)}},
 		{"action_runs", map[string]any{"target": podArg("web-0")}},
 	}
 }
@@ -217,6 +218,8 @@ func (w *world) benchHub(ctx context.Context, verb string, large bool) func() er
 			_, err = w.hub.Catalog(ctx, principal, graphquery.CatalogRequest{Target: connection})
 		case "coverage":
 			_, err = w.hub.Coverage(ctx, principal, coverage)
+		case "statement":
+			_, err = w.hub.Statement(ctx, principal, graphquery.StatementRequest{Target: connection, Text: podStatement("web-0"), MaxRows: graphquery.GuestStatementRows})
 		case "action_runs":
 			_, err = w.hub.ActionRuns(ctx, principal, graphquery.ActionRunsRequest{Target: pod, TrimRuns: true}, graphquery.DetailTrimmed)
 		default:
@@ -315,7 +318,7 @@ func TestAgentFindDistinguishesRecordedAndLiveMatches(t *testing.T) {
 // A connection that the session may not read is refused as one that does not exist, in the same words, before anything is read, whichever end of the call it is.
 func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 	w := newWorld(t, false)
-	for _, verb := range []string{"find", "catalog", "coverage", "changes", "action_runs"} {
+	for _, verb := range []string{"find", "catalog", "coverage", "changes", "action_runs", "statement"} {
 		with := func(id string) actions.MCPHostResult {
 			arguments := map[string]any{"connections": connectionsArg(id)}
 			switch verb {
@@ -323,6 +326,8 @@ func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 				arguments["type"] = "pods"
 			case "coverage":
 				arguments["types"] = []string{"pods"}
+			case "statement":
+				arguments["text"] = podStatement("web-0")
 			}
 			return w.call(verb, arguments)
 		}
@@ -591,7 +596,7 @@ func TestAgentGraphWithholdsBrokenAndOversizedChains(t *testing.T) {
 		if p.verb == "explain" {
 			chain = &explainResult{Related: true, Nodes: nodes}
 		}
-		text, cut, err := fitted(agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + p.verb}, chain)
+		text, cut, err := fitted(t.Context(), agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + p.verb}, chain)
 		require.NoError(t, err)
 		require.True(t, cut)
 		var got map[string]any

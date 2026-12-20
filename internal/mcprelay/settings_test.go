@@ -97,7 +97,7 @@ func TestGraphReadConsentAndPersistence(t *testing.T) {
 	require.Len(t, questions, 7)
 	for _, request := range questions {
 		require.Contains(t, request.Message, "Graph reads", request.MCPName)
-		require.Contains(t, request.Message, "resources, relationships, the facts recorded of them and counts of them, changes and trimmed action runs", request.MCPName)
+		require.Contains(t, request.Message, "resources, relationships, the facts recorded of them and counts of them, changes, trimmed action runs and the rows of read-only statements", request.MCPName)
 	}
 }
 

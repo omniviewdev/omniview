@@ -22,11 +22,14 @@ import (
 // The plan of every statement is asked for first, and reads nothing of the history: what it may cost is known from its text and the bounds of the request. A statement that is to run is
 // refused when its plan costs more than the budget of its caller allows (see [StatementBudget]), before anything of the history is read for it, and a run that costs more than its plan
 // said is the history's fault, which the seam says a run never does. A request that asks to explain a statement is answered with the plan, whatever it costs, so that a caller sees what
-// each of the four numbers is against its budget before it runs. A kind of caller that runs no statement is refused before the reach is computed.
+// each of the four numbers is against its budget before it runs. A kind of caller that runs no statement is refused before the reach is computed. An agent runs a statement only through the
+// tool of the relay that declares this operation, as it reads every other thing of the hub: its call is held to the operation it was admitted for ([owned]), and the relay's authority admits
+// the operation to that tool alone.
 //
 // A statement that follows links (see [StatementRequest.Links]) is planned and run with them, and its plan is the plan of that mode: the history joins the links that keys make of the recorded resources of
 // the reach. A named connection selects its own environments even with links on. The relationships of the answer that keys made say what joined their ends, in the host's terms, and
-// never the value of a key of a kind that the host stores as a hash.
+// never the value of a key of a kind that the host stores as a hash. Only the host and the person's own window follow links (see [Hub.FollowsLinks]): the statement of an agent is planned and run with none,
+// whatever its request says.
 func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, request StatementRequest, opts ...Option) (StatementResult, error) {
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
 		return StatementResult{}, err

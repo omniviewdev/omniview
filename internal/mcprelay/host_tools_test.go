@@ -105,16 +105,20 @@ func (f *fakeFamily) offer(on bool) {
 	listener()
 }
 
-func hostHarness(t *testing.T, family HostTools, plugins map[string]tools.PluginTools) *harness {
+func hostHarness(t *testing.T, family HostTools, plugins map[string]tools.PluginTools, configure ...func(*Options)) *harness {
 	t.Helper()
 	fakeTools := &fakeTools{plugins: plugins}
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
-	relay := New(Options{
+	options := Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Tools: fakeTools, Connections: &fakeConnections{},
 		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []HostTools{family},
 		Recorder: actions.NewAgentRecorder(activity, nil),
-	})
+	}
+	for _, apply := range configure {
+		apply(&options)
+	}
+	relay := New(options)
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
 	require.NoError(t, relay.loadConfig())

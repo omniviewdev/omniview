@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,14 +140,21 @@ func (p *pool) held() int {
 	return p.inside
 }
 
-// sources are the connections that the host has open: c1 observes the types of a cluster, and c2 another environment's pods.
-type sources struct{ env, other graphhistory.Environment }
+// sources are the connections that the host has open: c1 observes the types of a cluster, and c2 another environment's pods. A test that compares a world with and without the second
+// connection closes it before it reads.
+type sources struct {
+	env, other graphhistory.Environment
+	closed     atomic.Bool
+}
 
-func (sources) Connected() []access.Key {
+func (s *sources) Connected() []access.Key {
+	if s.closed.Load() {
+		return []access.Key{{Plugin: "kubernetes", Connection: readable}}
+	}
 	return []access.Key{{Plugin: "kubernetes", Connection: readable}, {Plugin: "kubernetes", Connection: hidden}}
 }
 
-func (s sources) Observe(_ context.Context, plugin, connection string) (access.Observation, error) {
+func (s *sources) Observe(_ context.Context, plugin, connection string) (access.Observation, error) {
 	if plugin != "kubernetes" {
 		return access.Observation{}, access.ErrNotConnected
 	}
@@ -158,6 +166,9 @@ func (s sources) Observe(_ context.Context, plugin, connection string) (access.O
 		}
 		return access.Observation{Provider: "kubernetes", Types: observed, Unobserved: nil}, nil
 	case hidden:
+		if s.closed.Load() {
+			return access.Observation{}, access.ErrNotConnected
+		}
 		return access.Observation{Provider: "kubernetes", Types: []access.Observed{{Type: "pods", Authority: "authority:c2", Environment: s.other, Scopes: []string{""}}}, Unobserved: nil}, nil
 	}
 	return access.Observation{}, access.ErrNotConnected
@@ -171,6 +182,7 @@ type world struct {
 	other  graphhistory.Environment
 	reader *countingReader
 	pool   *pool
+	open   *sources
 	clock  *stepClock
 	hub    *graphquery.Hub
 	upkeep *graphquery.Upkeep
@@ -303,8 +315,9 @@ func newWorldWith(t testing.TB, withOutside bool, admit func(context.Context, st
 	ref.Advance(time.Second)
 	listing(t, ref, population(other, "pods"), upsertOf(scope, "db-0", "1", "uid-db-0"))
 
-	w := &world{t: t, ref: ref, env: env, other: other, reader: &countingReader{Reader: ref, mu: sync.Mutex{}, infos: 0}, pool: &pool{}, clock: newStepClock(), failed: &failures{}, began: began}
-	policy := access.New(sources{env: env, other: other}, access.WithAgents(agents))
+	open := &sources{env: env, other: other}
+	w := &world{t: t, ref: ref, env: env, other: other, reader: &countingReader{Reader: ref, mu: sync.Mutex{}, infos: 0}, pool: &pool{}, open: open, clock: newStepClock(), failed: &failures{}, began: began}
+	policy := access.New(open, access.WithAgents(agents))
 	boundary := invocation.NewBoundary(authorizer{})
 	// The hub asks the boundary whether the caller reads every resource of a population before it counts one, as the host's does.
 	whole := func(ctx context.Context, operation string, location access.Location) bool {
@@ -478,5 +491,5 @@ func requireGolden(t *testing.T, name, got string) {
 // masked hides the members of an answer that differ from a run to the next, which a test compares around: the cursors are sealed with a key of the hub's own, the names of runs are keyed by the
 // host, and the instant an answer settled at is the history's clock.
 func masked(text string) string {
-	return regexp.MustCompile(`"(cursor|follow|run_id|of_run|settled)":"[^"]*"`).ReplaceAllString(text, `"$1":"MASKED"`)
+	return regexp.MustCompile(`"(cursor|follow|run_id|of_run|settled|as_of)":"[^"]*"`).ReplaceAllString(text, `"$1":"MASKED"`)
 }

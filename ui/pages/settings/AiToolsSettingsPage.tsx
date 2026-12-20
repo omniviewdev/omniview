@@ -389,7 +389,7 @@ const AiToolsSettingsPage: React.FC = () => {
                 >
                   Graph reads
                 </Switch>
-                <Text size='sm'>Agents can read resources, relationships, recorded facts and counts, changes and trimmed action runs on connections they may read.</Text>
+                <Text size='sm'>Agents can read resources, relationships, recorded facts and counts, changes, trimmed action runs and the rows of read-only statements on connections they may read.</Text>
               </>
             ) : (
               <Text size='sm'>

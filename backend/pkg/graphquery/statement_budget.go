@@ -98,6 +98,11 @@ func (h *Hub) openStatement(ctx context.Context, principal invocation.Principal,
 		return nil, budget, err
 	}
 	c := h.begin(OperationStatement, principal, target, optionsOf(opts))
+	// The gate comes first: a kind that is not admitted for a statement is refused before any link rule is looked at or the reach is computed. Only the host and the person's own window follow links, so
+	// the statement of an agent has none whatever its request says, and it keeps the guest budget that [Hub.budgetOf] chose above.
+	if !c.admitsOperation() {
+		return nil, GuestStatementBudget(), kindForbidden()
+	}
 	if mode != "" {
 		c.beginLinks(ctx, mode, nil)
 	}
@@ -111,9 +116,22 @@ func (h *Hub) openStatement(ctx context.Context, principal invocation.Principal,
 	return c, budget, nil
 }
 
+// The words of the refusal of a statement whose plan costs more than its caller's budget allows: the code of a request that goes past a limit of the host, and the hub's fixed sentence.
+const (
+	overBudgetCode     = "RESOURCE_LIMIT"
+	overBudgetSentence = "The statement costs more than this caller may run."
+)
+
 // overBudget is the answer to a statement whose plan costs more than its caller's budget allows. It says no number: a caller that wants them asks for the plan.
 func overBudget() error {
-	return resourcev2.NewError("RESOURCE_LIMIT", "The statement costs more than this caller may run.")
+	return resourcev2.NewError(overBudgetCode, overBudgetSentence)
+}
+
+// OverBudget says whether err is the refusal of a statement whose plan costs more than the budget of its caller allows, which the hub gives before anything of the history is read for the
+// statement. It says nothing else of the error: a caller that tells a refusal in words of its own can tell this one apart from every other limit.
+func OverBudget(err error) bool {
+	var refusal *resourcev2.ResourceOperationError
+	return errors.As(err, &refusal) && refusal.Code == overBudgetCode && refusal.Message == overBudgetSentence
 }
 
 // planBroken is the answer to a history that said a cost that no plan has.

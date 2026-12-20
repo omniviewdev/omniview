@@ -907,7 +907,7 @@ The graph family gains its tenth tool, and `omniview_graph_action_runs` gains a 
 
 ### Not offered yet
 
-`omniview_graph_statement`: its read is not on `main` yet. `omniview_graph_linked` came with G7 PR 7, below.
+`omniview_graph_statement`: it came with G7 PR 8, below. `omniview_graph_linked` came with G7 PR 7, below.
 
 ## G7 PR 7: agents read what resources are linked to, the facts recorded of them and counts of them
 
@@ -936,7 +936,43 @@ This change is the part of the agent's graph reads that needs no link mode and n
 - **A link mode on `omniview_graph_linked`, `via`, `weak`, stubs and the proof that rests on them.** The tool has no `links` argument. The hub's `Linked` has no link mode, and the hub follows the links that keys make for the host and its windows alone: an agent reads only the relationships that resources declare. `omniview_graph_linked` therefore does not answer what a resource of one plugin is joined to in another by a value both hold, and the proof of the plan, one call on the two-plugin Ingress fixture that answers the certificate of an Ingress with its `via`, is not here, nor is the hand-run script for it. The description of the tool says what it follows.
 - **`identifier` on `omniview_graph_find`.** `graphquery.FindRequest` has no identifier yet (G5b PR 8's find by identifier is not on `main`).
 - **Edge attributes on `omniview_graph_linked`.** The hub tells the facts recorded with an edge, such as the path a resource is mounted at (`Edge.Attributes`, G4 PR 12). No tool of the family tells them to an agent, and this one does not: an edge is its relationship, its sense and its origin, as in every other tool, and a test records an edge with facts and finds none of them in the answers.
-- **`omniview_graph_statement`.** It comes in its own change.
+- **`omniview_graph_statement`.** It came with G7 PR 8, below.
+
+## G7 PR 8: agents run read-only statements with `omniview_graph_statement`
+
+The graph family gains its twelfth and last tool, `omniview_graph_statement` (`omniview/graph.statement.v1`). An agent session now lists twelve tools. Nothing an agent could do is taken away, and no other caller is changed.
+
+### Added
+
+- **The tool.** It runs one bounded, read-only statement of the history's language over the connections the session may read. Its arguments are `text` (required, at most 16 KiB), `params` (a JSON object of at most 16 KiB), `at` (an RFC 3339 time, now when omitted), `explain` and `connections` (`{plugin, connection_id}` each, every connection the session may read when none is named, the first one refused when the session may not read it, a later one left out and named). The schema is closed: a member the tool does not name, such as `links`, `max_rows` or `budget`, is refused before anything is admitted or read. The request to the hub is built member by member and asks for no link that keys make.
+- **The answer** has `columns` (`name`, `type`, and `withheld` for a column that is named like a credential), `rows` (a cell for each column; a cell is null or has one member named for its type: `string`, `int`, `float`, `bool`, `time`, `json`, `list`, `map`, `node`, `edge`, `path` or `withheld`), `nodes` (the resources that the rows name, each with `plugin`, `connection_id`, `type`, `name` and the `reference` that the resource tools take) and `edges` (`from`, `to`, `relationship`, `label`, `sense`, `origin`, with the positions of `nodes`), `cost` and `budget` (`rounds`, `operations`, `anchors`, `rows`), `as_of`, `complete`, `limit_reached`, `bounded_instants`, `omitted` when the reply was cut, and the `coverage`, `truncation` and `settled` of the other tools. A node cell is `{"node": n}` and an edge cell `{"edge": n}`: positions in `nodes` and `edges`, numbered in the order the rows name them, so a reply that is cut keeps the first rows with the first nodes and the first edges.
+- **Host refusals.** Before admission or any hub read, the agent tool rejects `CALL`, `CREATE`, `MERGE`, `DELETE`, `DETACH`, `SET`, `REMOVE`, `DROP`, `LOAD` and `FOREACH` as bare words in any case. Write property and variable names that match these words in backticks. Rename matching parameters: they cannot be backticked. The tool rejects `PROFILE` and `EXPLAIN` prefixes, multiple statements and unterminated quotes. One trailing semicolon is fine. No comments are allowed: `//` and `/*` are refused outside strings and backtick-quoted names. Even in quotes, the tool rejects U+0085, U+2028, U+2029 and C0 controls other than tab, LF and CRLF. These refusals use one `INVALID_REQUEST` sentence. They do not affect the Graph page or its `CALL graph.catalog` queries.
+- **Provider refusals.** A language error can return a `diagnostic` (`message`, `code`, `line`, `column`, `end_line`, `end_column`, counted from one) and no rows. The audit and span mark it failed and record no diagnostic text. The provider must still reject writes. The kit currently checks only `CREATE`, `MATCH … DELETE` and `MATCH … SET` for that rule.
+- **The budget** of an agent is `GuestStatementBudget`: at most 2 rounds, 6 reads of the history, 50 starting resources and 500 rows. The tool requests 500 rows; use `LIMIT` for fewer. The hub refuses an over-budget plan **before running the statement**, with `RESOURCE_LIMIT`: "The statement costs more than this caller may run. Set explain to true to read its plan and its cost beside your budget." `explain: true` returns the plan, its `cost` and the `budget` without running it, even if over budget. `graphquery.OverBudget(err)` distinguishes this refusal from other limits. The hub checks the returned row count and reported ceilings against the plan; the provider must enforce the work limits during execution.
+- **Limits on replies.** The tool cuts a reply to 32 KiB by whole rows and reports `omitted` counts for the rows, nodes and edges dropped. A reply cut or any withholding makes `complete` false. A cell with more than 64 nested lists, maps or JSON containers is withheld whole. Integer tokens outside −(2⁵³−1) to 2⁵³−1 are decimal strings even inside JSON.
+- **What a call needs.** The hub already admitted an agent for `OperationStatement` and held its call to the operation it was admitted for (`owned`), and the relay's authority admits an operation only to the tool that declares it in `NativeOperations`: the statement tool is the one tool that declares `graphquery.Statement`, and `TestEachGraphToolIsAdmittedForItsOwnOperationsAndNoOther` pins it. `admitsOperation`, the hub's one statement of which kinds run the operations that not every kind runs, now names the statement: the host, a window and an agent run one, and a plugin, the UI of a plugin and an automation run none. The refusal of those three kinds is still the hub's words of `budgetOf`, which come first, so no answer of any kind changes. The relay certifies a whole population for that operation under the session's live grant, which the hub requires before it plans a statement. A statement that names no connection is expanded to the connections the session may read before its plan is asked for and before it runs.
+- **Consent.** The text of **Graph reads** (the confirmation, and `AiToolsSettingsPage`) names the rows of read-only statements.
+- **Telemetry.** The span `omniview/graph.statement.v1` records the outcome, the result bytes and whether the reply was cut, and no argument.
+
+### What an agent is not told
+
+- **Facts of an edge, and what a node holds.** A node of the answer is what the rows name: its resource and its reference. Its labels and its recorded facts are not told, and no fact recorded with a relationship is, as in every tool of the family. A statement returns the values it wants as cells.
+- **Links that keys make** (`via`, `weak`, stubs): the tool has no link mode. Its request to the hub names `StatementRequest.Links` as `off`, and the hub gives an agent no link whatever mode a request names, since only the host and the person's own window follow links (`TestAnAgentsStatementFollowsNoLinkWhateverItsRequestSays`). An envelope that holds a `via` for a statement that followed none is the history's fault, as for every caller.
+- **Credential-like values** are withheld after bounded percent decoding. The same key check protects `json` members, `map` entries and entire columns, including aliases. Withholding by column name is best-effort: an alias such as `n.attrs.tokenExpiry AS x` can rename a sensitive attribute. The original name is not available to the tool. A handle-shaped value fails the call whether or not that handle exists. A node that is not shown is left out with the relationships that reach it, and the cell or path that names it is `{"withheld": true}`.
+- **The statement, its parameters and the cells.** The audit of the relay records the session, the tool, the operation, the connections admitted and the outcome, as for every graph tool, and none of the text, a hash of it or its length: no record of a window's statement holds one either. The span has no argument.
+
+### Not changed
+
+The hub's budgets, the statement language, the envelope (version 3) and every other operation of `admitsOperation`. `ReadEnvelope` is the only reader of the answer.
+
+### Not offered
+
+`max_rows` and any other argument that would move a limit of the budget; the facts of an edge; the labels and the recorded facts of the nodes of an answer; statements for plugins (permissions Z4).
+
+### Carried to the next seam and provider pair
+
+- Add kit cases for `MERGE`, `REMOVE`, `DROP`, `LOAD`, `FOREACH` and multiple statements, checking the refusal location and unchanged history.
+- Add a query flag to turn procedures off before planning, with a kit case for a provider that supports `CALL`.
 
 ## G4 PR 7: the hub reads paths, explanations and diffs, and finds by labels, a key and a name (additive)
 
