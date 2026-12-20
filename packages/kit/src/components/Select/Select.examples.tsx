@@ -97,3 +97,21 @@ export const Mono = () => {
     </Field>
   );
 };
+
+const THEMES: readonly SelectOption[] = [
+  { value: 'system', label: 'Match system' },
+  { value: 'dark', label: 'Dark', group: 'Built in' },
+  { value: 'light', label: 'Light', group: 'Built in' },
+  { value: 'solarized', label: 'Solarized', group: 'Installed' },
+  { value: 'nord', label: 'Nord', group: 'Installed' },
+];
+
+/** Options under headings: the native select draws each run of a shared `group` as a group, and keeps its own popup and keys. */
+export const Grouped = () => {
+  const [value, setValue] = useState('dark');
+  return (
+    <Field label="Theme" layout="stacked" lane>
+      <Select value={value} options={THEMES} onValueChange={setValue} />
+    </Field>
+  );
+};

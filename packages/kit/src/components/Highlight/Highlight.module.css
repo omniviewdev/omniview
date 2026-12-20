@@ -1,0 +1,8 @@
+@layer ov.components {
+  /* A match is a tinted run inside the text of its row: it keeps the row's colour and weight so the row does not change width or contrast; only the fill says "found". */
+  .mark {
+    background: var(--ov-warning-bg);
+    color: inherit;
+    font: inherit;
+  }
+}

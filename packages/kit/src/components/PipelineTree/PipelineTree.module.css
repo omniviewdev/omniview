@@ -14,15 +14,16 @@
   }
 
   .row {
+    --_depth: 0;
+
     display: flex;
     box-sizing: border-box;
     align-items: center;
-    gap: var(--ov-spacing-6);
     inline-size: 100%;
     min-block-size: var(--ov-row-height);
     margin: 0;
     padding-block: var(--ov-spacing-2);
-    padding-inline: var(--ov-spacing-4) var(--ov-spacing-12);
+    padding-inline: var(--ov-row-inset) var(--ov-spacing-12);
     border: 0;
     background-color: transparent;
     color: inherit;
@@ -48,20 +49,27 @@
   .indent {
     flex: none;
     align-self: stretch;
-    inline-size: calc(var(--_depth, 0) * 16px);
-    background: repeating-linear-gradient(90deg, transparent 5px, var(--ov-border-popup) 5px 6px, transparent 6px 16px);
+    inline-size: calc(var(--_depth) * var(--ov-indent-step));
+    background: repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(var(--ov-disclosure-size) / 2 - 1px),
+      var(--ov-border-popup) calc(var(--ov-disclosure-size) / 2 - 1px) calc(var(--ov-disclosure-size) / 2),
+      transparent calc(var(--ov-disclosure-size) / 2) var(--ov-indent-step)
+    );
   }
 
   .arrow {
     display: inline-grid;
     flex: none;
     place-items: center;
-    inline-size: 12px;
+    inline-size: var(--ov-disclosure-size);
+    margin-inline-end: var(--ov-indent-gap);
     color: var(--ov-fg-muted);
   }
 
   .name {
     min-inline-size: 4ch;
+    margin-inline-start: var(--ov-indent-gap);
     margin-inline-end: auto;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -69,6 +77,12 @@
 
   .row[aria-level='1'] .name {
     font-weight: 600;
+  }
+
+  .status,
+  .time,
+  .issues {
+    margin-inline-start: var(--ov-spacing-6);
   }
 
   .status {

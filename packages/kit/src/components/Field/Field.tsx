@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Badge } from '../Badge';
+import { Highlight, type Matcher } from '../Highlight';
 import type { IconName } from '../Icon';
 import { FieldContext, type FieldContextValue } from '../FormControl/fieldContext';
 import { FieldLane } from './FieldLane';
@@ -49,6 +50,8 @@ export type FieldProps = {
   readonly disabledReason?: string | undefined;
   /** The value is a fact that cannot be changed: selectable, not dimmed (design 14 F-4). The lane says why in its message. */
   readonly readOnly?: boolean | undefined;
+  /** The matches of a search are marked in the label and the help. */
+  readonly matcher?: Matcher | undefined;
 } & DataAttributes &
   (
     | {
@@ -88,7 +91,7 @@ export type FieldProps = {
  * @category Inputs
  * @icon message-square
  */
-export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, info, mark, message, lane, onRetry, disabledReason, readOnly, ...rest }: FieldProps) {
+export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, info, mark, message, lane, onRetry, disabledReason, readOnly, matcher, ...rest }: FieldProps) {
   const base = useId();
   const reason = disabledReason === undefined || disabledReason.trim() === '' ? undefined : disabledReason;
   // A line has no lane: its control describes the reason itself, and nothing of the field is reserved.
@@ -120,7 +123,7 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
   const row = layout === 'row';
   const title = (
     <label id={context.labelId} htmlFor={context.controlId} className={styles.label} data-ov-part="label">
-      {label}
+      <Highlight text={label} matcher={matcher} />
       {required === true ? (
         <span className={styles.required} data-ov-part="required" aria-hidden="true">
           *
@@ -161,7 +164,7 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
     help === undefined || help === '' ? null : (
       // A row clamps its description to two lines, and the tooltip host shows all of it while it is cut.
       <div id={helpId} className={styles.help} data-ov-part="help" data-ov-clip={row ? '' : undefined}>
-        {help}
+        <Highlight text={help} matcher={matcher} />
       </div>
     );
   const messageLane = reserved ? <FieldLane id={laneId} message={shown} onRetry={onRetry} /> : null;

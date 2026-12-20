@@ -1,8 +1,16 @@
 import { useId, useRef, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { usePending } from '../../shared/pending';
+import { createMatcher, type MatchMode } from '../Highlight';
 import { Icon } from '../Icon';
 import styles from './SearchField.module.css';
+
+/** One of the ways a query can be read. */
+export type SearchFieldMode = keyof MatchMode;
+
+const MODE_LABELS: Readonly<Record<SearchFieldMode, readonly [name: string, face: string]>> = { caseSensitive: ['Match case', 'Aa'], wholeWord: ['Whole words', 'ab'], regex: ['Regex', '.*'] };
+const ALL_MODES: readonly SearchFieldMode[] = ['caseSensitive', 'wholeWord', 'regex'];
+const NO_MODES: MatchMode = { caseSensitive: false, wholeWord: false, regex: false };
 
 export type SearchFieldProps = {
   /** What it searches, as its accessible name ("Search items"). Required: a glyph names nothing (design 14 P4). */
@@ -30,21 +38,36 @@ export type SearchFieldProps = {
   readonly pending?: boolean | undefined;
   /** `standard` is the field of a toolbar, the control height. `row` is the field of a dense lane, such as the heading of a section beside its filter: the row target high (24 px, 22 px in compact density), a narrower start, never under 140 px. */
   readonly size?: 'standard' | 'row' | undefined;
+  /** How the query is read: the modes that are on. Missing modes are off. The caller owns them and applies them (`createMatcher(value, modes)`). */
+  readonly modes?: Partial<MatchMode> | undefined;
+  /**
+   * Called with every mode, whole, when one is toggled in the menu of the mode button. Giving it is what draws the toggle buttons inside the end of the field. Absent: no buttons, and `modes` only decides `invalid`.
+   */
+  readonly onModesChange?: ((modes: MatchMode) => void) | undefined;
+  /** Which toggles the field offers, in this order. Absent: case, whole word and regex. */
+  readonly modeOptions?: readonly SearchFieldMode[] | undefined;
 } & DataAttributes;
 
 /**
  * The field of a toolbar that searches (design 12 TB1, 13 N3, 14 P4): a native search input with the search glyph inside its start,
  * a clear button inside its end while it holds text, and, when it is given a count, the count lane. Escape clears the text and Enter
- * submits it. It is one tab stop: the clear button is for the pointer, Escape is the keyboard's way. Props are closed: no `className`,
+ * submits it. It is one tab stop: the clear button is for the pointer, Escape is the keyboard's way. With `onModesChange` it also draws, inside its end, toggle buttons (Aa, ab, .*; each a tab stop)
+ * for case, whole word and regex; a regular expression that does not compile marks the field invalid. Props are closed: no `className`,
  * no `style`, no `title`; `data-*` passes through to the input.
  * @category Inputs
  * @icon search
  */
-export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, pending: ownPending, size = 'standard', ...rest }: SearchFieldProps) {
+export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid: ownInvalid, pending: ownPending, size = 'standard', modes, onModesChange, modeOptions = ALL_MODES, ...rest }: SearchFieldProps) {
   const pending = usePending(ownPending);
   const input = useRef<HTMLInputElement>(null);
   const laneId = useId();
   const counted = count !== undefined;
+  const mode: MatchMode = { ...NO_MODES, ...modes };
+  const { caseSensitive, wholeWord, regex } = mode;
+  // A pattern that does not compile is the field's to say: the caller states `invalid` only to overrule it.
+  const malformed = regex && 'error' in createMatcher(value, { caseSensitive, wholeWord, regex });
+  const invalid = ownInvalid ?? malformed;
+  const switched = onModesChange !== undefined;
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // WebKit can send the composition-ending key with isComposing already false.
@@ -63,7 +86,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   };
 
   return (
-    <div className={styles.root} data-ov-size={size === 'row' ? 'row' : undefined} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined}>
+    <div className={styles.root} data-ov-size={size === 'row' ? 'row' : undefined} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined} data-ov-modes={switched ? '' : undefined}> 
       <Icon name="search" />
       <input
         {...dataAttributes(rest)}
@@ -71,7 +94,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         className={styles.input}
         type="search"
         aria-label={label}
-        aria-invalid={invalid === true ? 'true' : undefined}
+        aria-invalid={invalid ? 'true' : undefined}
         aria-busy={pending ? 'true' : undefined}
         aria-describedby={counted ? laneId : undefined}
         placeholder={placeholder ?? label}
@@ -107,6 +130,24 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
           <Icon name="close" />
         </button>
       )}
+      {switched ? (
+        <span className={styles.modes} role="group" aria-label="Match options">
+          {modeOptions.map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={styles.mode}
+              aria-pressed={mode[key]}
+              aria-label={MODE_LABELS[key][0]}
+              onClick={() => {
+                onModesChange({ ...mode, [key]: !mode[key] });
+              }}
+            >
+              {MODE_LABELS[key][1]}
+            </button>
+          ))}
+        </span>
+      ) : null}
     </div>
   );
 }

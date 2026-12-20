@@ -1,6 +1,6 @@
 export const GAP = 4;
 export const MARGIN = 4;
-const OVERLAP = 2;
+const OVERLAP = 4;
 
 type Side = 'top' | 'bottom' | 'left' | 'right';
 type Box = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;

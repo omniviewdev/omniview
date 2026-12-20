@@ -27,6 +27,6 @@ describe('menu placement', () => {
 
   it('flips a branch and keeps long submenu content in the viewport', () => {
     expect(placeMenu({ kind: 'branch', panel: { left: 620, right: 796, top: 260, bottom: 380 }, rowTop: 300, lead: 9, side: 'right' }, { width: 180, height: 1000 }, viewport, false))
-      .toEqual({ side: 'left', left: 442, top: 4, maxWidth: 792, maxHeight: 592 });
+      .toEqual({ side: 'left', left: 444, top: 4, maxWidth: 792, maxHeight: 592 });
   });
 });

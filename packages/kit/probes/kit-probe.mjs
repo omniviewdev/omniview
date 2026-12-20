@@ -1473,7 +1473,7 @@ async function containerPartsV2(page, where) {
   if (rowsOfMeters.length < 2) fail(where, 'LevelMeter/InRows: expected two or more meters');
   else if (rowsOfMeters.some((meter) => !near(meter.pips[0].left, rowsOfMeters[0].pips[0].left, 0.5))) fail(where, 'LevelMeter/InRows: the pips of the rows do not start at one place');
 
-  // PathTree: a line for each segment (rows that tile, 16 px of indent, guides as high as the row), the name first and the type after it, cells that line up in their columns whatever the depth, words on one baseline.
+  // PathTree: a line for each segment (rows that tile, one indent step (20 px) for each level, guides as high as the row), the name first and the type after it, cells that line up in their columns whatever the depth, words on one baseline.
   if (read.trees.length === 0) fail(where, 'PathTree: no tree on the parts page');
   for (const tree of read.trees) {
     const stacked = tree.example === 'PathTree/Narrow' || tree.example === 'PathTree/LongNames';
@@ -1483,9 +1483,9 @@ async function containerPartsV2(page, where) {
       if (!stacked && !near(row.box.height, 24, 0.5)) fail(where, `${at}: ${row.box.height} px high, expected the 24 px of a row`);
       const above = tree.rows[index - 1];
       if (!stacked && above !== undefined && !near(row.box.top, above.box.bottom, 0.5)) fail(where, `${at}: starts at ${row.box.top}, the row above ends at ${above.box.bottom}: the guides are not one line`);
-      const wanted = row.box.left + 8 + 16 * row.depth + 16;
+      const wanted = row.box.left + 8 + 20 * row.depth + 16 + 4;
       if (!near(row.label.left, wanted, 0.75)) fail(where, `${at}: the name starts at ${row.label.left}, expected ${wanted} (depth ${row.depth}, after the toggle's place)`);
-      if (!near(row.guides.width, 16 * row.depth, 0.5) || !near(row.guides.height, row.box.height, 0.5)) fail(where, `${at}: the guides are ${row.guides.width} x ${row.guides.height}, expected ${16 * row.depth} x ${row.box.height}`);
+      if (!near(row.guides.width, 20 * row.depth, 0.5) || !near(row.guides.height, row.box.height, 0.5)) fail(where, `${at}: the guides are ${row.guides.width} x ${row.guides.height}, expected ${20 * row.depth} x ${row.box.height}`);
       if (row.type !== null && row.type.left < row.label.right - 0.5) fail(where, `${at}: the type starts at ${row.type.left}, before the name ends at ${row.label.right}`);
       for (const cell of row.cells) {
         if (!stacked) {

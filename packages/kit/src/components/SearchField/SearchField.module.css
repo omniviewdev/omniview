@@ -180,4 +180,105 @@
     width: calc(var(--ov-row-target) - 4px);
     height: calc(var(--ov-row-target) - 4px);
   }
+
+  /* Mode toggles: the field is a flex row whose box is the root, so the input flexes between the glyph and the toggles and no padding has to reserve room for them. */
+  .root[data-ov-modes] {
+    display: flex;
+    align-items: center;
+    min-height: var(--ov-control-height);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .root[data-ov-modes]:focus-within {
+    border-color: var(--ov-focus-ring-inner);
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 0;
+  }
+
+  .root[data-ov-modes]:has(.input[aria-invalid='true']) {
+    border-color: var(--ov-error-control-inactive);
+  }
+
+  .root[data-ov-modes]:has(.input[aria-invalid='true']):focus-within {
+    border-color: var(--ov-bg-island);
+    outline-color: var(--ov-error-control);
+  }
+
+  .root[data-ov-modes][data-ov-pending] {
+    border-color: var(--ov-border-disabled);
+  }
+
+  .root[data-ov-modes] .input {
+    flex: 1 1 0;
+    min-height: 0;
+    padding-inline-end: var(--ov-spacing-4);
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    outline: 0;
+  }
+
+  .root[data-ov-modes] .lane,
+  .root[data-ov-modes] .clear {
+    position: static;
+    flex: none;
+    transform: none;
+  }
+
+  /* The lane gives way before the input does: in a narrow box the count is cut, the text stays. */
+  .root[data-ov-modes] .lane {
+    --_lane: calc(48px * var(--ov-text-scale));
+
+    flex: 0 1 var(--_lane);
+    width: auto;
+    min-width: 0;
+  }
+
+  .root[data-ov-modes] .input {
+    min-width: var(--ov-row-target);
+  }
+
+  .modes {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    padding-inline: var(--ov-spacing-2);
+  }
+
+  .mode {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    width: var(--ov-row-target);
+    height: var(--ov-row-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-icon);
+    cursor: pointer;
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .mode:hover {
+    background-color: var(--ov-hover-toolbar);
+    color: var(--ov-fg);
+  }
+
+  .mode:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 0;
+  }
+
+  .mode[aria-pressed='true'] {
+    background-color: var(--ov-selection-inactive);
+    color: var(--ov-accent);
+  }
 }

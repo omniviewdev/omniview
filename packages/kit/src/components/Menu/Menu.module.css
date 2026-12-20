@@ -46,7 +46,7 @@
     outline: 0;
   }
 
-  /* All entries, including groups, align on the same tracks: inset, mark, icon, label, metadata, shortcut, arrow, inset. */
+  /* All entries, including groups, align on the same tracks: inset, mark, icon, label, metadata, shortcut, arrow, inset. The body insets the pills 4 px from the panel; the inset tracks put the content 8 px (the row inset) from the pill's edge. */
   .body {
     --_mark: 0px;
     --_icon: 0px;
@@ -55,29 +55,29 @@
 
     display: grid;
     flex: 1 1 auto;
-    grid-template-columns: var(--ov-spacing-8) var(--_mark) var(--_icon) minmax(var(--_label-floor), 1fr) fit-content(200px) minmax(0, max-content) var(--_arrow) var(--ov-spacing-8);
+    grid-template-columns: var(--ov-row-inset) var(--_mark) var(--_icon) minmax(var(--_label-floor), 1fr) fit-content(200px) minmax(0, max-content) var(--_arrow) var(--ov-row-inset);
     align-content: start;
     min-height: 0;
-    padding: var(--ov-spacing-8);
+    padding: var(--ov-spacing-4);
     overflow: hidden auto;
     overscroll-behavior: contain;
-    scroll-padding-block: var(--ov-spacing-8);
+    scroll-padding-block: var(--ov-spacing-4);
   }
 
   .root[data-ov-menu-profile='context'] .body {
-    padding-block: var(--ov-spacing-6);
+    padding-block: var(--ov-spacing-4);
   }
 
   .body[data-ov-mark] {
-    --_mark: var(--ov-spacing-20);
+    --_mark: calc(var(--ov-glyph-size) + var(--ov-indent-gap));
   }
 
   .body[data-ov-icon] {
-    --_icon: var(--ov-spacing-20);
+    --_icon: calc(var(--ov-glyph-size) + var(--ov-indent-gap));
   }
 
   .body[data-ov-arrow] {
-    --_arrow: 22px;
+    --_arrow: calc(var(--ov-glyph-size) + var(--ov-indent-gap));
   }
 
   .body:has(.metadata) {
@@ -90,6 +90,11 @@
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
     min-width: 0;
+  }
+
+  /* A group inside a group stands one indent step in, header and rows together. */
+  .group .group {
+    margin-inline-start: var(--ov-indent-step);
   }
 
   .item {
@@ -226,7 +231,7 @@
   }
 
   .body[data-ov-metadata-icon] .metadata:not([data-ov-metadata-icon])::before {
-    flex: 0 0 16px;
+    flex: 0 0 var(--ov-glyph-size);
     content: '';
   }
 
@@ -266,6 +271,7 @@
     grid-column: 1 / -1;
     height: 0;
     margin-block: var(--ov-spacing-4);
+    margin-inline: var(--ov-spacing-4);
     border-block-start: 1px solid var(--ov-border-popup);
   }
 

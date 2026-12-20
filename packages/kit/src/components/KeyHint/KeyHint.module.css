@@ -39,6 +39,40 @@
     white-space: nowrap;
   }
 
+  /* The caps variant is a row's trailing slot, not a line of text: the keys are centred on the row and 20 px high (the one scale's 20 line less the two edges), 4 px apart. */
+  .chord[data-ov-variant='caps'] {
+    align-items: center;
+  }
+
+  .chord[data-ov-variant='caps']::before {
+    content: none;
+  }
+
+  .chord[data-ov-variant='caps'] .caps {
+    gap: var(--ov-spacing-4);
+  }
+
+  .chord[data-ov-variant='caps'] .cap {
+    min-inline-size: var(--ov-lh-20);
+    box-sizing: border-box;
+    padding-inline: var(--ov-spacing-4);
+    border-color: var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the box inside the 1 px edges: one 20 line less the two edges */
+    line-height: calc(var(--ov-lh-20) - 2px);
+  }
+
+  .chords {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    white-space: nowrap;
+  }
+
+  .chords[data-ov-variant='caps'] {
+    align-items: center;
+  }
+
   .spoken {
     position: absolute;
     inline-size: 1px;

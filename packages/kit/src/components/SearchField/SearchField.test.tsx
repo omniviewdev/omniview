@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { DataView } from '../DataView';
 import { SearchField, type SearchFieldProps } from './SearchField';
+import type { MatchMode } from '../Highlight';
 import * as examples from './SearchField.examples';
 
 const field = (props: Partial<SearchFieldProps> = {}) => <SearchField label="Search items" value="" onValueChange={() => undefined} {...props} />;
@@ -278,11 +279,102 @@ describe('a pending SearchField', () => {
   });
 });
 
+const OFF: MatchMode = { caseSensitive: false, wholeWord: false, regex: false };
+const withModes = (props: Partial<SearchFieldProps> = {}) => field({ modes: OFF, onModesChange: () => undefined, ...props });
+const toggle = (name: string) => screen.getByRole('button', { name });
+
+describe('a SearchField with match modes', () => {
+  it('has no toggles unless it is given a way to hear about a change', () => {
+    render(field({ modes: OFF }));
+    expect(screen.queryByRole('group', { name: 'Match options' })).toBeNull();
+  });
+
+  it('draws case, whole word and regex toggles inside the field, each a tab stop with its pressed state', () => {
+    render(withModes({ modes: { wholeWord: true } }));
+    const group = screen.getByRole('group', { name: 'Match options' });
+    expect(within(group).getAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.textContent, b.getAttribute('aria-pressed'), b.hasAttribute('tabindex')])).toEqual([
+      ['Match case', 'Aa', 'false', false],
+      ['Whole words', 'ab', 'true', false],
+      ['Regex', '.*', 'false', false],
+    ]);
+  });
+
+  it('offers only the modes it is asked to', () => {
+    render(withModes({ modeOptions: ['caseSensitive', 'regex'] }));
+    expect(within(screen.getByRole('group')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Aa', '.*']);
+  });
+
+  it('reports every mode, whole, when one is toggled, and changes nothing itself', () => {
+    const onModesChange = vi.fn();
+    render(withModes({ modes: { wholeWord: true }, onModesChange }));
+    fireEvent.click(toggle('Match case'));
+    expect(onModesChange).toHaveBeenCalledExactlyOnceWith({ caseSensitive: true, wholeWord: true, regex: false });
+    expect(toggle('Match case').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('works without any menu host', () => {
+    expect(() => render(withModes())).not.toThrow();
+  });
+
+  it('is invalid while the regular expression does not compile, and valid when regex is off or the pattern is sound', () => {
+    const { rerender } = render(withModes({ value: '(', modes: { regex: true } }));
+    expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+    rerender(withModes({ value: '(', modes: { regex: false } }));
+    expect(screen.getByRole('searchbox').hasAttribute('aria-invalid')).toBe(false);
+    rerender(withModes({ value: 'a(b)', modes: { regex: true } }));
+    expect(screen.getByRole('searchbox').hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('lets the caller\'s `invalid` stand over what it works out', () => {
+    render(withModes({ value: '(', modes: { regex: true }, invalid: false }));
+    expect(screen.getByRole('searchbox').hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('keeps the count lane, and colours it for an invalid pattern', () => {
+    render(withModes({ value: '(', modes: { regex: true }, count: 'Invalid pattern' }));
+    expect(document.querySelector('[data-ov-lane]')?.textContent).toBe('Invalid pattern');
+    expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('keeps Escape, Enter and the clear button as they were', () => {
+    const onValueChange = vi.fn();
+    const onSubmit = vi.fn();
+    render(withModes({ value: 'abc', onValueChange, onSubmit }));
+    const input = screen.getByRole('searchbox');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('');
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
+  });
+
+  it('has a typed list of modes', () => {
+    // @ts-expect-error there is no such mode
+    const odd: SearchFieldProps = { label: 'Search items', value: '', onValueChange: () => undefined, modeOptions: ['fuzzy'] };
+    expect(odd).toBeDefined();
+  });
+
+  it('marks the invalid regex example and lets its modes be toggled', () => {
+    render(<examples.InvalidRegex />);
+    expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+    expect(document.querySelector('[data-ov-lane]')?.textContent).toBe('Invalid pattern');
+  });
+
+  it('counts the matches of the example under the modes it is in', () => {
+    render(<examples.MatchModes />);
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'KEY' } });
+    const first = document.querySelector('[data-ov-lane]')?.textContent;
+    fireEvent.click(toggle('Match case'));
+    expect(document.querySelector('[data-ov-lane]')?.textContent).not.toBe(first);
+  });
+});
+
 describe('the examples of SearchField', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for the empty field, a typed one, the count lane and the invalid state', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'Invalid', 'Pending', 'Row', 'WithCount', 'WithText'].sort());
+    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'Invalid', 'InvalidRegex', 'MatchModes', 'Pending', 'Row', 'WithCount', 'WithText'].sort());
   });
 
   for (const [name, Example] of entries) {
@@ -306,6 +398,12 @@ const css = await readFile(path.join(import.meta.dirname, 'SearchField.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SearchField stylesheet', () => {
+  it('is one box when it has toggles: the root carries the edge, the input flexes inside it, no literal sizes', () => {
+    expect(rule('.root[data-ov-modes]').display).toBe('flex');
+    expect(rule('.root[data-ov-modes] .input')).toMatchObject({ border: '0' });
+    expect(css.slice(css.indexOf('.root[data-ov-modes] {'))).not.toContain('stylelint-disable');
+  });
+
   it('sits in the components layer, and only there', () => {
     expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
     for (const entry of cssRules(css)) {

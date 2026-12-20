@@ -1,0 +1,16 @@
+@layer ov.components {
+  /* A pane that pads its content by the page padding, as a settings page does; a row is a line of text with a divider after it. */
+  .pane {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 640px;
+    padding: var(--ov-spacing-8) var(--ov-page-pad);
+    border: 1px solid var(--ov-border-control);
+    color: var(--ov-fg);
+  }
+
+  .row {
+    padding-block: var(--ov-spacing-8);
+  }
+}

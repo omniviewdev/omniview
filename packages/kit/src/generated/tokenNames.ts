@@ -390,6 +390,14 @@ export type TokenName =
   | '--ov-field-width-short'
   | '--ov-field-width-normal'
   | '--ov-field-width-wide'
+  | '--ov-indent-step'
+  | '--ov-disclosure-size'
+  | '--ov-indent-gap'
+  | '--ov-row-inset'
+  | '--ov-glyph-size'
+  | '--ov-settings-label-col'
+  | '--ov-settings-control-max'
+  | '--ov-page-pad'
   | '--ov-duration-short'
   | '--ov-easing-standard'
   | '--ov-shadow-tooltip'
@@ -576,6 +584,14 @@ export const TOKEN_NAMES = [
   '--ov-field-width-short',
   '--ov-field-width-normal',
   '--ov-field-width-wide',
+  '--ov-indent-step',
+  '--ov-disclosure-size',
+  '--ov-indent-gap',
+  '--ov-row-inset',
+  '--ov-glyph-size',
+  '--ov-settings-label-col',
+  '--ov-settings-control-max',
+  '--ov-page-pad',
   '--ov-duration-short',
   '--ov-easing-standard',
   '--ov-shadow-tooltip',

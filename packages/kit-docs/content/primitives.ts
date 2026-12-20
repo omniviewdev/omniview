@@ -189,6 +189,27 @@ export const entries = {
       'lead and aside are controls beside the trigger, such as a select-all checkbox or a Remove button. They are siblings of the heading and their own Tab stops.',
     ],
   },
+  Divider: {
+    summary: 'A one-pixel line in the subtle border colour that can run to the edge of a padded pane.',
+    guidance: [
+      'Use bleed end between the rows of a settings page: the line stops at the row start and reaches the pane edge, past the container padding (--ov-page-pad). The container that pads owns that padding.',
+      'Use inset 1 or 2 for the rows of a nested group; the start moves by that many steps of the indentation scale. Use orientation vertical only between items of one line.',
+    ],
+  },
+  GroupHeader: {
+    summary: 'A titled separator over the rows of a group: a title, a line to the pane edge, and optionally a fold.',
+    guidance: [
+      'Give it a Title Case title of four words at most. Set collapsible for a group that folds: the title is the trigger, the chevron sits in the disclosure slot, and the body is mounted only while open. Pass count to show how many rows changed while it is folded.',
+      'Nest a group inside its parent and say its depth (1 or 2): its header and rows start that many indentation steps in. The line runs to the pane edge unless bleed is none.',
+    ],
+  },
+  SettingsRow: {
+    summary: 'One row of a settings page: label, control, help, message, modified marker and reset, with an optional divider to the pane edge.',
+    guidance: [
+      'Use aligned (the default) for a text, select, number or path control: the label has its own column and the control is capped, with the help and the message under it, and only while there are any. A switch stands in the same column. Use stacked for a list or a wide editor.',
+      'Pass modified and onReset when the value differs from its default: a bar marks the row start and the reset button fills a 24 px slot that is held either way. Say depth for a setting that depends on another, and divider on every row of a group but the last.',
+    ],
+  },
   ToolHeader: {
     summary: 'The compact header of a side tool: a title and a cluster of icon buttons.',
     guidance: [

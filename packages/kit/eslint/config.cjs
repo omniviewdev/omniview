@@ -11,14 +11,14 @@ const oldLibraryPattern = {
     'The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen.',
 };
 const kitInternalsPattern = {
-  group: ['@omniviewdev/kit/*', '!@omniviewdev/kit/styles.css', '!@omniviewdev/kit/theme', '**/packages/kit/**'],
+  group: ['@omniviewdev/kit/*', '!@omniviewdev/kit/styles.css', '!@omniviewdev/kit/theme', '!@omniviewdev/kit/tree', '**/packages/kit/**'],
   message:
     'Use the public kit, styles.css or theme entry. The examples entry is for ui-next/parts and the workshop.',
 };
 // The examples entry is development and documentation only: the parts page, the kit's own tests and the future workshop render it.
 // It is never in the root entry (plugins share that one at run time) and no product code loads it.
 const kitInternalsPatternForParts = {
-  group: ['@omniviewdev/kit/*', '!@omniviewdev/kit/styles.css', '!@omniviewdev/kit/theme', '!@omniviewdev/kit/examples', '**/packages/kit/**'],
+  group: ['@omniviewdev/kit/*', '!@omniviewdev/kit/styles.css', '!@omniviewdev/kit/theme', '!@omniviewdev/kit/tree', '!@omniviewdev/kit/examples', '**/packages/kit/**'],
   message: 'Use the public kit, styles.css, theme or examples entry on the parts page.',
 };
 const examplesPattern = {

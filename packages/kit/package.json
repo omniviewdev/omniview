@@ -38,6 +38,10 @@
       "types": "./dist/types/src/themeCompiler.d.ts",
       "import": "./dist/theme.js"
     },
+    "./tree": {
+      "types": "./dist/types/src/tree/index.d.ts",
+      "import": "./dist/tree.js"
+    },
     "./styles.css": "./dist/styles.css"
   },
   "types": "./dist/types/src/index.d.ts",
@@ -58,6 +62,10 @@
         "types": "./dist/types/src/themeCompiler.d.ts",
         "import": "./dist/theme.js"
       },
+      "./tree": {
+        "types": "./dist/types/src/tree/index.d.ts",
+        "import": "./dist/tree.js"
+      },
       "./styles.css": "./dist/styles.css"
     }
   },
@@ -69,8 +77,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint:css": "stylelint --config stylelint.config.mjs \"src/**/*.css\" \"../../ui-next/**/*.css\"",
     "test": "vitest run",
-    "api:check": "api-extractor run && api-extractor run --config api-extractor.examples.json && api-extractor run --config api-extractor.theme.json",
-    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.examples.json && api-extractor run --local --config api-extractor.theme.json",
+    "api:check": "api-extractor run && api-extractor run --config api-extractor.examples.json && api-extractor run --config api-extractor.theme.json && api-extractor run --config api-extractor.tree.json",
+    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.examples.json && api-extractor run --local --config api-extractor.theme.json && api-extractor run --local --config api-extractor.tree.json",
     "refresh": "pnpm run generate && pnpm run build && pnpm run api:update",
     "verify": "pnpm run generate:check && pnpm run typecheck && pnpm run lint:css && pnpm run test && pnpm run build && pnpm run api:check"
   },
