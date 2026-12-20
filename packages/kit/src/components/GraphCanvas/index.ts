@@ -39,6 +39,7 @@ export type {
   GraphBoundaryKind,
   GraphCanvasProps,
   GraphCanvasReady,
+  GraphChip,
   GraphEdgeRole,
   GraphEdgeState,
   GraphFlowDirection,

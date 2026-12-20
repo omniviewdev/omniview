@@ -44,7 +44,7 @@ export type ShapedGraph = {
   readonly groupForSummary: ReadonlyMap<string, string>;
 };
 
-const STACK_MIN = 4;
+const DEFAULT_STACK_AT = 4;
 export const DRAW_LIMIT = 250;
 export const NODE_LIMIT = 4096;
 export const EDGE_LIMIT = 16384;
@@ -62,11 +62,15 @@ const markCode: Readonly<Record<NonNullable<CanvasEdge['mark']>, 1 | 2 | 3>> = {
 const byId = (a: { readonly id: string }, b: { readonly id: string }): number => compare(a.id, b.id);
 
 // The low two bits of a link give the role, the next byte its appearance and
-// direction relative to this end. The remaining bits identify the opposite node.
+// direction relative to this end, and the bit above them whether the connection
+// is an equivalent pair. Equivalence is not part of a connection's appearance:
+// connections that differ only in it still merge. The remaining bits identify
+// the opposite node.
 const CONNECTION_CODES = 256;
-const LINK_CODES = 4 * CONNECTION_CODES;
+const LINK_CODES = 8 * CONNECTION_CODES;
 const OUTGOING = 16 << 2;
 const UNDIRECTED = 32 << 2;
+const EQUIVALENT = CONNECTION_CODES << 2;
 function connectionCode(edge: CanvasEdge): number {
   const mark = edge.mark === undefined ? 0 : markCode[edge.mark];
   return stateCode[edge.state] | (mark << 2) | (edge.directed === false ? 32 : 0)
@@ -322,7 +326,7 @@ function indexEdges(input: ShapeInput, items: readonly Item[], originals: Readon
     const style = connectionCode(edge);
     styles[i] = style;
     const role = roleOrder[edge.role ?? 'reference'];
-    const traits = role | (style << 2);
+    const traits = role | (style << 2) | (edge.equivalent === true ? EQUIVALENT : 0);
     const directed = (traits & UNDIRECTED) === 0;
     if (pathIds !== undefined) {
       pathIds[from.end] = edge.id;
@@ -411,8 +415,8 @@ function protectPaths(centre: Item, items: readonly Item[], links: Uint32Array, 
 
 function dock(items: readonly Item[], links: Uint32Array): void {
   for (const leaf of items) {
-    const { form } = leaf.sample;
-    if (leaf.parent !== NO_PARENT || leaf.pinned || leaf.opened || (form !== undefined && form !== 'pill') || leaf.degree === 0) {
+    const { fold, form } = leaf.sample;
+    if (leaf.parent !== NO_PARENT || leaf.pinned || leaf.opened || fold?.dock === false || (form !== undefined && form !== 'pill') || leaf.degree === 0) {
       continue;
     }
 
@@ -420,7 +424,7 @@ function dock(items: readonly Item[], links: Uint32Array): void {
     let i = leaf.start;
     while (i < leaf.end) {
       const link = links[i]!;
-      if ((link & (OUTGOING | UNDIRECTED | 3)) !== roleOrder.reference || otherSlot(link) !== from) {
+      if ((link & (OUTGOING | UNDIRECTED | EQUIVALENT | 3)) !== roleOrder.reference || otherSlot(link) !== from) {
         break;
       }
 
@@ -452,9 +456,21 @@ function parentId(items: readonly Item[], parent: number): string {
   return entry.quotedId;
 }
 
+function stackAtOf(leaf: Item): number {
+  const stackAt = leaf.sample.fold?.stackAt;
+  return stackAt === undefined || Number.isNaN(stackAt) ? DEFAULT_STACK_AT : stackAt;
+}
+
+// Keep default stack ids stable: only a different threshold joins the key.
 function familyKey(items: readonly Item[], leaf: Item): string {
   const parent = `[${leaf.parent & 1},${parentId(items, leaf.parent)}]`;
-  return JSON.stringify([leaf.sample.kind, leaf.frame?.group.id, leaf.sample.tier, parent]);
+  const stackAt = stackAtOf(leaf);
+  const structure = [leaf.sample.kind, leaf.frame?.group.id, leaf.sample.tier, parent];
+  if (stackAt !== DEFAULT_STACK_AT) {
+    structure.push(stackAt);
+  }
+
+  return JSON.stringify(structure);
 }
 
 function tierOf(leaf: Item): number {
@@ -475,7 +491,17 @@ function byFamily(a: Item, b: Item): number {
     return compare(a.sample.kind, b.sample.kind);
   }
 
-  return a.sample.tier === b.sample.tier ? 0 : tierOf(a) - tierOf(b) || 0;
+  if (a.sample.tier !== b.sample.tier) {
+    const tier = tierOf(a) - tierOf(b);
+    if (tier) {
+      return tier;
+    }
+  }
+
+  // Different thresholds must not pool siblings, even under budget pressure.
+  const stackAt = stackAtOf(a);
+  const other = stackAtOf(b);
+  return stackAt === other ? 0 : stackAt < other ? -1 : 1;
 }
 
 function byLinks(a: Item, b: Item, links: Uint32Array): number {
@@ -588,8 +614,8 @@ function stack(items: Item[], id: string, leaves: readonly Item[], first: Item):
   card.stack = { id, size: card.size - card.docked };
 }
 
-function canStack(leaves: readonly Item[], start: number, end: number): boolean {
-  if (end - start >= STACK_MIN) {
+function canStack(leaves: readonly Item[], start: number, end: number, stackAt: number): boolean {
+  if (end - start >= stackAt) {
     let healthy = 0;
     for (let i = start; i < end; i += 1) {
       const leaf = leaves[i]!;
@@ -638,7 +664,8 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
 
     const check = first.frame?.outer === undefined && (openFamilies || openStacks.size > 0);
     const mayFold = items.length > limit && end - start > 1;
-    if (!check && !mayFold && end - start < STACK_MIN) {
+    const stackAt = stackAtOf(first);
+    if (!check && !mayFold && end - start < stackAt) {
       continue;
     }
 
@@ -651,14 +678,14 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
     const name = key === undefined ? undefined : fingerprint(key);
     const checkStack = name !== undefined && openStacks.has(name);
     let cohorts: Cohort[] | undefined;
-    for (let i = family.start; i < end && (checkStack || end - i >= STACK_MIN);) {
+    for (let i = family.start; i < end && (checkStack || end - i >= stackAt);) {
       const leaf = leaves[i]!;
       let next = i + 1;
       while (next < end && byLinks(leaf, leaves[next]!, links) === 0) {
         next += 1;
       }
 
-      const stackable = canStack(leaves, i, next);
+      const stackable = canStack(leaves, i, next, stackAt);
       if (stackable || checkStack) {
         (cohorts ??= []).push({ id: signature(items, leaf, links), start: i, end: next, stackable });
       }
@@ -720,7 +747,7 @@ function collapse(items: Item[], reserved: Set<string>): void {
   }
 }
 
-type Bundle = { edge: CanvasEdge; from: Item; to: Item; readonly ids: string[] };
+type Bundle = { edge: CanvasEdge; from: Item; to: Item; equivalent: boolean; readonly ids: string[] };
 
 function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, style: number, from: Item, to: Item): void {
   if (from.outside === true || to.outside === true || (from === to && edge.from !== edge.to)) {
@@ -733,11 +760,12 @@ function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, styl
   const key = pair * CONNECTION_CODES + style;
   const bundle = lines.get(key);
   if (bundle === undefined) {
-    lines.set(key, { edge, from, to, ids: [edge.id] });
+    lines.set(key, { edge, from, to, equivalent: edge.equivalent === true, ids: [edge.id] });
     return;
   }
 
   bundle.ids.push(edge.id);
+  bundle.equivalent &&= edge.equivalent === true;
   const role = roleOrder[edge.role ?? 'reference'];
   const best = roleOrder[bundle.edge.role ?? 'reference'];
   if (role < best || (role === best && edge.id < bundle.edge.id)) {
@@ -807,7 +835,7 @@ function budgetSample(items: readonly Item[], leaves: readonly Item[], links: Ui
   return first;
 }
 
-/** Relax matching side connections only within the same kind, tier, frame and spine parent. */
+/** Relax matching side connections only within the same kind, tier, frame, spine parent and fold threshold. */
 function budgetStacks(items: Item[], grouped: Siblings, reserved: Set<string>, excess: number): number {
   const candidates = [];
   for (const family of grouped.families) {
@@ -974,7 +1002,7 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
       bundles.set(line.edge.id, line.ids);
     }
   } else {
-    projected = [...lines.values()].sort((a, b) => byId(a.edge, b.edge)).map(({ edge, from, to, ids }) => {
+    projected = [...lines.values()].sort((a, b) => byId(a.edge, b.edge)).map(({ edge, from, to, equivalent, ids }) => {
       if (!sorted && ids.length > 1) {
         ids.sort();
       }
@@ -986,7 +1014,9 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
 
       reductions.merged += ids.length - 1;
       const label = `${edge.label ? `${edge.label} ` : ''}×${ids.length}`;
-      return { ...edge, from: from.id, to: to.id, label };
+      const merged = { ...edge, from: from.id, to: to.id, label };
+      // A line is double only when every connection on it is.
+      return equivalent || edge.equivalent !== true ? merged : { ...merged, equivalent };
     });
   }
 

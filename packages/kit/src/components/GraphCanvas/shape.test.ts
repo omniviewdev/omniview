@@ -102,6 +102,17 @@ describe('flow shaping', () => {
     expectAccounting(input, open);
   });
 
+  it('keeps an opted-out reference and its edge while docking the other leaves', () => {
+    const leaves = [node('visible', { fold: { dock: false } }), node('ordinary'), node('enabled', { fold: { dock: true } })];
+    const input = { nodes: [node('owner'), ...leaves], edges: leaves.map(({ id }) => edge(`read:${id}`, 'owner', id)) };
+    const shaped = shapeGraph(input);
+    expect(ids(shaped.nodes)).toEqual(['owner', 'visible']);
+    expect(shaped.edges).toEqual([edge('read:visible', 'owner', 'visible')]);
+    expect(shaped.docked.get('owner')).toEqual(['enabled', 'ordinary']);
+    expectAccounting(input, shaped);
+    expectListParity(input);
+  });
+
   it('keeps a leaf with two distinct reference owners', () => {
     const input = {
       nodes: [node('reader'), node('writer'), node('shared')],
@@ -209,6 +220,57 @@ describe('flow shaping', () => {
     expect(ids(shaped.nodes)).toEqual(ids(nodes));
     expect(shaped.edges.map(({ to }) => to).sort()).toEqual(ids(siblings));
     expectAccounting({ nodes, edges }, shaped);
+  });
+
+  it.each([2, 50])('stacks siblings at %i members but not one member sooner', (stackAt) => {
+    const peers = Array.from({ length: stackAt }, (_, index) => node(`peer-${index}`, { fold: { stackAt } }));
+    const edges = peers.map(({ id }) => owns('owner', id));
+    const fewer = { nodes: [node('owner'), ...peers.slice(1)], edges: edges.slice(1) };
+    expect(ids(shapeGraph(fewer).nodes)).toEqual(ids(fewer.nodes));
+
+    const input = { nodes: [node('owner'), ...peers], edges };
+    const shaped = shapeGraph(input);
+    const stack = onlyForm(shaped, 'stack');
+    expect(shaped.members.get(stack.id)).toEqual(ids(peers));
+    expect(shaped.bundles.get(shaped.edges.at(0)!.id)).toEqual(ids(edges));
+    expectAccounting(input, shaped);
+  });
+
+  it('never pools siblings of different fold thresholds into one stack, even over budget', () => {
+    const early = ['a', 'b', 'c'].map((id) => node(id, { fold: { stackAt: 50 } }));
+    const ordinary = ['d', 'e', 'f'].map((id) => node(id));
+    const input = { nodes: [node('owner'), ...early, ...ordinary], edges: [...early, ...ordinary].map(({ id }) => owns('owner', id)), centreId: 'owner', budget: 3 };
+    const shaped = shapeGraph(input);
+    const stacks = shaped.nodes.filter(({ form }) => form === 'stack');
+    expect(stacks.map(({ id }) => shaped.members.get(id)).sort()).toEqual([ids(early), ids(ordinary)]);
+    expectAccounting(input, shaped);
+    expect(shapeGraph({ ...input, nodes: shuffle(input.nodes), edges: shuffle(input.edges) })).toEqual(shaped);
+  });
+
+  it('counts and opens each fold threshold separately without hiding a protected sibling', () => {
+    const ordinary = [node('a'), node('b'), node('c', { fold: { dock: false } }), node('d', { fold: { stackAt: 4 } })];
+    const early = ['e', 'f', 'selected'].map((id) => node(id, { fold: { stackAt: 2 } }));
+    const late = ['g', 'h'].map((id) => node(id, { fold: { stackAt: 50 } }));
+    const siblings = [...ordinary, ...early, ...late];
+    const input = {
+      nodes: [node('owner'), ...siblings],
+      edges: siblings.map(({ id }) => owns('owner', id)),
+      centreId: 'owner',
+      selectedId: 'selected',
+    };
+    const shaped = shapeGraph(input);
+    const normalId = shaped.holder.get('a')!;
+    const earlyId = shaped.holder.get('e')!;
+    expect(shaped.members.get(normalId)).toEqual(ids(ordinary));
+    expect(shaped.members.get(earlyId)).toEqual(['e', 'f']);
+    expect(ids(shaped.nodes)).toEqual([normalId, earlyId, 'g', 'h', 'owner', 'selected'].sort());
+    expectAccounting(input, shaped);
+
+    const opened = shapeGraph({ ...input, nodes: shuffle(input.nodes), edges: shuffle(input.edges), expanded: new Set([earlyId]) });
+    expect(opened.members.get(normalId)).toEqual(ids(ordinary));
+    expect(ids(opened.nodes)).toEqual([normalId, 'e', 'f', 'g', 'h', 'owner', 'selected'].sort());
+    expectAccounting(input, opened);
+    expectListParity(input);
   });
 
   it('does not dock selection, trouble or a node explicitly marked for protection', () => {
@@ -408,6 +470,43 @@ describe('flow shaping', () => {
     expect(shaped.reductions.merged).toBe(3);
     expect(shapeGraph({ ...input, edges: shuffle(input.edges) })).toEqual(shaped);
     expectListParity(input);
+  });
+
+  it('keeps a private equivalent pair connected by a double line instead of docking one end', () => {
+    const shaped = shapeGraph({
+      nodes: [node('a'), node('b')],
+      edges: [edge('link', 'a', 'b', { equivalent: true })],
+    });
+    expect(shaped.edges).toEqual([expect.objectContaining({ from: 'a', to: 'b', equivalent: true })]);
+  });
+
+  it.each([
+    { second: true, double: true },
+    { second: false, double: false },
+    { second: undefined, double: false },
+  ])('draws a double line across a closed frame only when every link agrees: %j', ({ second, double }) => {
+    const shaped = shapeGraph({
+      nodes: [node('outside'), node('a', { groupId: 'frame' }), node('b', { groupId: 'frame' })],
+      edges: [
+        edge('first', 'outside', 'a', { directed: false, equivalent: true }),
+        edge('second', 'b', 'outside', { directed: false, equivalent: second }),
+      ],
+      groups: [{ id: 'frame', label: 'Frame', collapsed: true }],
+    });
+    const summary = onlyForm(shaped, 'summary');
+    expect(shaped.bundles.get('first')).toEqual(['first', 'second']);
+    expect(shaped.edges).toEqual([expect.objectContaining({ from: 'outside', to: summary.id, equivalent: double })]);
+  });
+
+  it('keeps a distinct sibling out of a stack of equivalent peers', () => {
+    const peers = ['a', 'b', 'c', 'd', 'other'].map((id) => node(id));
+    const shaped = shapeGraph({
+      nodes: [node('owner'), node('target'), ...peers],
+      edges: peers.flatMap(({ id }) => [owns('owner', id), edge(id, id, 'target', { equivalent: id !== 'other' })]),
+    });
+    const stack = onlyForm(shaped, 'stack');
+    expect(shaped.members.get(stack.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(shaped.edges.find(({ from }) => from === stack.id)?.equivalent).toBe(true);
   });
 
   it('merges directed self-loops in flow, lists each from both ends, and still omits them in rings', () => {

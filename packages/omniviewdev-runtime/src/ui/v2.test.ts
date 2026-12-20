@@ -18,6 +18,10 @@ const VALUES = [
   'folderVisualKey',
   'gapSpansOf',
   'ghostOf',
+  'graphAttributes',
+  'graphHintAttributes',
+  'graphLensChoices',
+  'graphLenses',
   'hueOf',
   'idOfEdge',
   'instantOfVersionRow',
@@ -36,6 +40,7 @@ const VALUES = [
   'populationOf',
   'recordedOfVersion',
   'resourceVisualKey',
+  'roleOf',
   'sameNeighbourhood',
   'sceneOf',
   'scopeKeyOf',
@@ -68,8 +73,8 @@ const VALUES = [
 
 // These names belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
 const ONLY_HERE: readonly string[] = [
-  'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions', 'membersOf', 'notedGroups', 'recordedOfVersion', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf',
-  'versionsCompare', 'visualOf', 'withGhost',
+  'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
+  'membersOf', 'notedGroups', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost',
   'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf',
   'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];

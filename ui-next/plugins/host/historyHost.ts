@@ -193,11 +193,24 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
       return read.actionRuns({ target, ...pick(request, VERSIONS), trimRuns: true });
     }, options)),
     neighbourhood: async (request: HistoryNeighbourhoodRequestV1, options?: HistoryReadOptionsV1) => {
-      // The window may follow cross-connection links and read an edge's facts.
-      // The plugin's history handle is confined to this connection and offers neither.
-      const answer = await ended(() => read.neighbourhood({ target: about(request.reference), ...pick(request, NEIGHBOURHOOD), links: 'off' }), options);
+      // Snapshot the names before resolving authority. Only these node facts may reach the page;
+      // cross-connection links and the facts recorded on edges remain the window's alone.
+      const names = request.attributes;
+      const attributes = names === undefined || names.length === 0 ? undefined : [...names];
+      const answer = await ended(() => read.neighbourhood({
+        target: about(request.reference), ...pick(request, NEIGHBOURHOOD), links: 'off',
+        ...(attributes === undefined ? {} : { attributes }),
+      }), options);
       return {
-        ...pick(answer, ['nodes', 'counts', 'linkCuts', 'coverage', 'truncation', 'settled']),
+        ...pick(answer, ['counts', 'linkCuts', 'coverage', 'truncation', 'settled']),
+        nodes: answer.nodes.map((node) => {
+          const shown = pick(node, ['resource', 'depth', 'state', 'unresolved', 'stub']);
+          if (attributes === undefined || node.attributes === undefined || node.stub !== undefined || node.unresolved) {
+            return shown;
+          }
+
+          return { ...shown, attributes: Object.fromEntries(Object.entries(node.attributes).filter(([name]) => attributes.includes(name))) };
+        }),
         edges: answer.edges.map((edge) => pick(edge, ['source', 'target', 'type', 'label', 'from', 'to', 'sense', 'origin', 'via', 'conflict'])),
       };
     },

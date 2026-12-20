@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
 import type { VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
+import type { ChipTone } from '../Chip';
 import type { IconName } from '../Icon';
 import type { GraphEngine } from './engine';
 
@@ -96,6 +97,16 @@ export type GraphKind = {
   readonly glyph: IconName;
 };
 
+/** One fact on a node card. The text carries the meaning even without the tone or icon. Not drawn yet: the card shows chips from F11. */
+export type GraphChip = {
+  readonly id: string;
+  /** Full text, before the card's 14-character cut. */
+  readonly text: string;
+  readonly tone?: ChipTone;
+  readonly icon?: IconName;
+  readonly tip?: string;
+};
+
 /** One node. The part draws it, never fetches it. */
 export type CanvasNode = {
   /** Unique in the graph. A node whose id was already used is ignored. */
@@ -138,6 +149,15 @@ export type CanvasNode = {
   readonly tier?: number | undefined;
   /** The caller's choice of form instead of the one chosen when shaping a flow. */
   readonly form?: GraphNodeForm | undefined;
+  /** `flow` only: how this node may fold before layout. */
+  readonly fold?: {
+    /** Dock this leaf on its sole reference owner. Default `true`. */
+    readonly dock?: boolean;
+    /** Stack matching siblings that share this threshold once there are this many. Default 4. */
+    readonly stackAt?: number;
+  } | undefined;
+  /** Facts for the card, in priority order. Not drawn yet: the card shows them from F11. */
+  readonly chips?: readonly GraphChip[] | undefined;
 };
 
 /** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. Missing endpoints are ignored. A flow keeps self-loops for ranking and the list; rings ignore them. */
@@ -150,6 +170,8 @@ export type CanvasEdge = {
   readonly label?: string | undefined;
   /** How the connection participates in shaping a flow. Default `reference`; never inferred from the label. */
   readonly role?: GraphEdgeRole | undefined;
+  /** Show equivalent ends with a double line. A bundle uses it only when every connection does. The Kit carries and bundles the flag and does not draw the double line yet: it is drawn from F11. */
+  readonly equivalent?: boolean | undefined;
   readonly state: GraphEdgeState;
   readonly mark?: GraphMark | undefined;
   readonly dimmed?: boolean | undefined;

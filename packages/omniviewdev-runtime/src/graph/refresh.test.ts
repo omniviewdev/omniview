@@ -1,6 +1,6 @@
 import { parseInstant } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
-import type { ReadChanges, ReadNeighbourhood, ReadNode, ReadVersion } from './read';
+import type { ReadChanges, ReadEdge, ReadNeighbourhood, ReadNode, ReadVersion } from './read';
 import { axisChangesOf, joinTail, joinVersions, membersOf, sameNeighbourhood, settledMillis } from './refresh';
 
 // What a read made again does with what a page holds. Instants are the host's: a count of microseconds, as text. The kit's function that reads one is the caller's, as a window and a plugin hand it over.
@@ -46,8 +46,40 @@ describe('whether an answer says anything the last one did not', () => {
     const held = read([node('a'), node('b', 1)]);
 
     expect(sameNeighbourhood(held, { ...held, settled: '2000' })).toBe(true);
-    expect(sameNeighbourhood(held, { ...held, settled: undefined })).toBe(true);
+    expect(sameNeighbourhood(held, { nodes: held.nodes, edges: held.edges, coverage: held.coverage, truncation: held.truncation })).toBe(true);
     expect(sameNeighbourhood(held, held)).toBe(true);
+  });
+
+  it('ignores object field order, including nested facts, but not a changed status, group or list order', () => {
+    const withFacts = (attributes: ReadNode['attributes']): ReadNeighbourhood => read([attributes === undefined ? node('a') : { ...node('a'), attributes }]);
+    const facts = { status: 'Ready', zone: 'north', details: { active: true, steps: [1, 2] } };
+    const held = withFacts(facts);
+
+    expect(sameNeighbourhood(held, withFacts({ details: { steps: [1, 2], active: true }, zone: 'north', status: 'Ready' }))).toBe(true);
+    expect(sameNeighbourhood(held, withFacts({ ...facts, status: 'Stopped' }))).toBe(false);
+    expect(sameNeighbourhood(held, withFacts({ ...facts, zone: 'south' }))).toBe(false);
+    expect(sameNeighbourhood(held, withFacts({ ...facts, details: { active: true, steps: [2, 1] } }))).toBe(false);
+    expect(sameNeighbourhood(held, withFacts(undefined))).toBe(false);
+    expect(sameNeighbourhood(withFacts({}), withFacts({ zone: 'north' }))).toBe(false);
+    expect(membersOf(held)).toBe(membersOf(withFacts(undefined)));
+  });
+
+  it('notices a change to an edge fact or its provenance even when both ends and the interval stay the same', () => {
+    const via = { kind: 'account', value: '', rule: 'shared', strength: 'weak', with: { kind: 'region', value: 'north' } };
+    const edge: ReadEdge = { source: 0, target: 1, type: 'uses', from: '1', to: '', sense: 'forward', origin: 'stored', attributes: { path: '/data', mode: 'read' } };
+    const withEdge = (value: ReadEdge): ReadNeighbourhood => read([node('a'), node('b', 1)], { edges: [value] });
+    const held = withEdge(edge);
+
+    expect(sameNeighbourhood(held, withEdge({ ...edge, attributes: { mode: 'read', path: '/data' } }))).toBe(true);
+    expect(sameNeighbourhood(held, withEdge({ ...edge, attributes: { mode: 'write', path: '/data' } }))).toBe(false);
+    expect(sameNeighbourhood(held, withEdge({ ...edge, sense: 'inverse' }))).toBe(false);
+    expect(sameNeighbourhood(held, withEdge({ ...edge, origin: 'live' }))).toBe(false);
+
+    const linked: ReadEdge = { source: 0, target: 1, type: 'same_resource', from: '1', to: '', sense: 'symmetric', origin: 'keys', via };
+    expect(sameNeighbourhood(withEdge(linked), withEdge({ ...linked, via: { ...via, with: { value: 'north', kind: 'region' } } }))).toBe(true);
+    expect(sameNeighbourhood(withEdge(linked), withEdge({ ...linked, via: { ...via, strength: 'strong' } }))).toBe(false);
+    expect(sameNeighbourhood(withEdge(linked), withEdge({ ...linked, via: { ...via, with: { kind: 'region', value: 'south' } } }))).toBe(false);
+    expect(sameNeighbourhood(withEdge(linked), withEdge({ ...linked, conflict: true }))).toBe(false);
   });
 
   it('says an answer with another resource, relationship, coverage or truncation says something else', () => {

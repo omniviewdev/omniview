@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { graphLenses, type GraphLens } from './lenses';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadPopulation, ReadResource } from './read';
 import { ghostOf, hueOf, idOfEdge, sceneOf, withGhost, type Scene, type SceneOptions, type SceneWords } from './scene';
 
@@ -185,7 +186,7 @@ describe('a resource the caller may not read', () => {
   });
 
   it('names no resource when its node has no reference, stub or not', () => {
-    const nameless: ReadNode = { ...STUB, stub: undefined };
+    const nameless: ReadNode = { resource: STUB.resource, depth: STUB.depth, state: STUB.state, unresolved: STUB.unresolved };
     expect(sceneOf(neighbourhood([CENTRE, nameless]), options()).read).toEqual({ resources: 1, relationships: 0 });
   });
 });
@@ -223,6 +224,66 @@ describe('the filters', () => {
   });
 });
 
+describe('a lens over a neighbourhood', () => {
+  const source = CENTRE.resource.addressKey;
+  const target = OWNER.resource.addressKey;
+  const placement: ReadEdge = { ...edge(0, 1, 'runs_on'), sense: 'inverse', origin: 'stored' };
+  const id = idOfEdge(placement, source, target);
+  const read = neighbourhood([CENTRE, OWNER], [placement]);
+  const marks = { nodes: new Map([[target, 'added' as const]]), edges: new Map([[id, 'changed' as const]]) };
+
+  it('reverses only the drawing, once, keeping the signed step, comparison marks and original inspector records', () => {
+    const rings = sceneOf(read, options({ marks }));
+    const flow = sceneOf(read, options({ marks, lens: graphLenses.placement }));
+
+    expect(rings.nodes.find((item) => item.id === target)?.step).toBe(1);
+    expect(rings.edges).toEqual([{ id, from: source, to: target, label: 'runs on', state: 'present', mark: 'changed' }]);
+    expect(flow.nodes.find((item) => item.id === target)).toMatchObject({ step: -1, mark: 'added' });
+    expect(flow.edges).toEqual([{ id, from: target, to: source, role: 'placement', label: 'runs on', state: 'present', mark: 'changed' }]);
+    expect(flow.edgeById.get(id)).toEqual({ id, source, target, edge: placement });
+    expect(flow.edgeById.get(id)?.edge).toBe(placement);
+    expect(flow.byId.get(target)?.resource).toBe(OWNER.resource);
+  });
+
+  it('limits lines, not reach, by lens; user filters still remove dangling ends and their frames', () => {
+    const data = neighbourhood([CENTRE, OWNER, LIVE, GONE, FAR], [edge(1, 0), edge(2, 1, 'runs_on'), edge(0, 3), edge(4, 3, 'runs_on')]);
+    const lens: GraphLens = { ...graphLenses.placement, groupBy: [{ by: 'relation', type: 'runs_on' }], relations: ['runs_on'] };
+    const rings = sceneOf(data, options({ showRemoved: false }));
+    const flow = sceneOf(data, options({ showRemoved: false, lens }));
+
+    expect(flow.centreId).toBe(source);
+    expect(flow.read).toEqual({ resources: 5, relationships: 4 });
+    expect(flow.shown).toEqual({ resources: 3, relationships: 1 });
+    expect(flow.kindFacets).toEqual(rings.kindFacets);
+    expect(flow.relationshipFacets).toEqual(rings.relationshipFacets);
+    expect(flow.nodes.map((item) => item.id)).toEqual([source, target, LIVE.resource.addressKey].sort());
+    expect(flow.edges[0]).toMatchObject({ from: target, to: LIVE.resource.addressKey });
+    expect(flow.groups.map((group) => group.id)).toContain(flow.nodes.find((item) => item.id === LIVE.resource.addressKey)?.groupId);
+
+    const hidden = sceneOf(data, options({ lens, hiddenRelationships: new Set(['owns']) }));
+    expect(hidden.nodes.map((item) => item.id)).toEqual([source]);
+    expect(hidden.edges).toEqual([]);
+    expect(hidden.groups).toEqual([]);
+    expect(hidden.edgeById.size).toBe(4);
+    expect(hidden.relationshipFacets.find((facet) => facet.id === 'owns')).toMatchObject({ checked: false, count: 2 });
+  });
+
+  it('keeps a ghost’s signed position without resurrecting its mark or a frame the read lost', () => {
+    const lens: GraphLens = { ...graphLenses.ownership, groupBy: [{ by: 'kind' }] };
+    const before = sceneOf(read, options({ lens, marks }));
+    const ghost = ghostOf(before, target);
+    expect(before.groups.map((group) => group.id)).toContain(ghost?.canvas.groupId);
+    const after = sceneOf(neighbourhood([CENTRE]), options({ lens }));
+    const held = ghost === undefined ? undefined : withGhost(after, ghost, WORDS);
+    const gone = held?.nodes.find((item) => item.id === target);
+    expect(gone).toMatchObject({ step: -1, state: 'removed', live: false });
+    expect(gone?.mark).toBeUndefined();
+    expect(gone?.groupId).toBeUndefined();
+    expect(held?.byId.get(target)).toMatchObject({ state: 'removed', depth: -1 });
+    expect(held?.shown).toEqual({ resources: 1, relationships: 0 });
+  });
+});
+
 describe('a read with nothing in it', () => {
   it('is no centre and nothing drawn, and counts nothing', () => {
     const scene = sceneOf(neighbourhood([]), options());
@@ -255,6 +316,11 @@ describe('the scene of a fixed neighbourhood', () => {
         nodes: scene.nodes,
         edges: scene.edges,
         kinds: scene.kinds,
+        groups: scene.groups,
+        boundaries: scene.boundaries,
+        lanes: scene.lanes,
+        direction: scene.direction,
+        spine: scene.spine,
         centreId: scene.centreId,
         steps: scene.steps,
         kindFacets: scene.kindFacets,
@@ -262,7 +328,7 @@ describe('the scene of a fixed neighbourhood', () => {
         read: scene.read,
         shown: scene.shown,
         byId: [...scene.byId].map(([id, held]) => [id, { depth: held.depth, state: held.state, unobserved: held.unobserved, unresolved: held.unresolved, addressKey: held.resource.addressKey }]),
-        edgeById: [...scene.edgeById].map(([id, line]) => [id, { source: line.source, target: line.target, type: line.edge.type, from: line.edge.from, to: line.edge.to }]),
+        edgeById: [...scene.edgeById].map(([id, line]) => [id, { source: line.source, target: line.target, type: line.edge.type, from: line.edge.from, to: line.edge.to, sense: line.edge.sense, origin: line.edge.origin, via: line.edge.via }]),
         centreUnobserved: scene.centreUnobserved,
       }),
     );

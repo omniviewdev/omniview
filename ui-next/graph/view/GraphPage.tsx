@@ -1,4 +1,5 @@
 import { useGraphBinding } from '@omniviewdev/runtime/api';
+import { visualSource, type VisualReader } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
@@ -26,6 +27,8 @@ import { VersionPane } from './VersionPane';
 /** What the page needs of the window besides the tab: the reads of the history, the names of the kinds, the setting that turns history on, and the clocks. The real ones are `index.ts`. */
 export type GraphPageDeps = {
   readonly history: HistoryPort;
+  /** Defaults to the same window store that draws resource glyphs. */
+  readonly graphVisuals?: VisualReader;
   readonly kinds: KindsPort;
   /** The window's list of the connections whose history is recorded. Made when the first page opens. */
   readonly recorded: () => RecordedStore;
@@ -70,6 +73,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
     createGraphModel(
       {
         history: deps.history,
+        graphVisuals: deps.graphVisuals ?? visualSource,
         kinds: deps.kinds,
         connections: connections?.store,
         recorded: deps.recorded(),

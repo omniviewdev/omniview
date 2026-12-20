@@ -262,6 +262,7 @@ describe('a read is about the plugin and the connection the handle was made for'
       from: '10', to: '20', limit: 7, cursor: 'opaque', trimRuns: true,
     });
     expect(requests.neighbourhood).toMatchObject({ at: '30', up: 1, down: 2, relationships: ['owns'], maxNodes: 9 });
+    expect(requests.neighbourhood).not.toHaveProperty('attributes');
     expect(requests.changes).toMatchObject({ up: 1, down: 1, relationships: ['owns'], from: '1', to: '2', limit: 3, cursor: 'd' });
     expect(requests.coverage).toMatchObject({ units: [{ type: 'widgets', scope: [{ dimension: 'bay', value: 'one' }] }], from: '5', to: '6' });
     expect(requests.find).toMatchObject({ type: 'widgets', scope: [{ dimension: 'bay', value: 'one' }], prefix: 'w', at: '7', limit: 8, cursor: 'e', includeRemoved: true });
@@ -365,23 +366,55 @@ describe('a read of a resource', () => {
     expect(window.asked[0]?.answer.cancelled()).toBe(true);
   });
 
-  it('never follows cross-connection links or passes edge facts to a plugin page', async () => {
+  it('projects only the node facts named at call time, never cross-connection links, counts or edge facts', async () => {
     const window = made();
-    const read = must(window.handle()).neighbourhood({ reference: reference(), ...{ links: 'all' } });
+    const attributes = ['status', 'remaining', 'missing'];
+    const read = must(window.handle()).neighbourhood({
+      reference: reference(), attributes,
+      ...{ links: 'all', counts: true, countBy: 'private', target: { pluginID: 'other-plugin', route: { connection: 'south' } } },
+    });
+    attributes.push('private');
     await flush();
 
     const call = window.asked[0];
-    expect(call?.request).toHaveProperty('links', 'off');
-    const page = { nodes: [], coverage: NOTHING, truncation: COMPLETE, settled: '2' };
+    expect(call?.request).toStrictEqual({
+      target: { pluginID: PLUGIN, route: { connection: NORTH }, reference: { address: { ...reference().address, authority: 'current-authority' } } },
+      attributes: ['status', 'remaining', 'missing'], links: 'off',
+    });
+    const page = { coverage: NOTHING, truncation: COMPLETE, settled: '2' };
+    const resource = { pluginID: PLUGIN, route: { connection: NORTH }, reference: reference(), addressKey: 'w1' };
+    const node = { resource, depth: 0, state: 'live', unresolved: false };
     const edge = { source: 0, target: 0, type: 'uses', label: 'attached', from: '1', to: '', sense: 'inverse', origin: 'stored' };
-    call?.answer.resolve({ ...page, edges: [{ ...edge, attributes: { private: 'classified' } }] } as never);
+    call?.answer.resolve({
+      ...page, private: 'classified',
+      nodes: [{ ...node, attributes: { status: 'Ready', remaining: 0, private: 'classified' }, extra: 'private' }],
+      edges: [{ ...edge, attributes: { status: 'private' } }],
+    } as never);
 
-    await expect(read).resolves.toStrictEqual({ ...page, edges: [edge] });
+    await expect(read).resolves.toStrictEqual({ ...page, nodes: [{ ...node, attributes: { status: 'Ready', remaining: 0 } }], edges: [edge] });
+  });
+
+  it('omits unrequested node facts and distinguishes an empty projection result from an unavailable one', async () => {
+    const window = made();
+    const handle = must(window.handle());
+    const plain = handle.neighbourhood({ reference: reference() });
+    const projected = handle.neighbourhood({ reference: reference(), attributes: ['zone'] });
+    await flush();
+
+    const resource = { pluginID: PLUGIN, route: { connection: NORTH }, reference: reference(), addressKey: 'w1' };
+    const node = { resource, depth: 0, state: 'live', unresolved: false };
+    const page = { edges: [], coverage: NOTHING, truncation: COMPLETE };
+    const reply = { ...page, nodes: [{ ...node, attributes: { status: 'Ready' } }] };
+    window.asked[0]?.answer.resolve(reply as never);
+    window.asked[1]?.answer.resolve({ ...reply, nodes: [...reply.nodes, { ...node, depth: 1, unresolved: true }] } as never);
+
+    await expect(plain).resolves.toStrictEqual({ ...page, nodes: [node] });
+    await expect(projected).resolves.toStrictEqual({ ...page, nodes: [{ ...node, attributes: {} }, { ...node, depth: 1, unresolved: true }] });
   });
 
   it('never requests or forwards action runs through the changes handle', async () => {
     const window = made();
-    const read = must(window.handle()).changes({ reference: reference(), from: '1', ...{ runs: true, trimRuns: false } });
+    const read = must(window.handle()).changes({ reference: reference(), from: '1', ...{ runs: true, trimRuns: false, attributes: ['status'] } });
     await flush();
 
     const call = window.asked[0];
@@ -389,6 +422,7 @@ describe('a read of a resource', () => {
     expect(call?.request).toHaveProperty('links', 'off');
     expect(call?.request).not.toHaveProperty('runs');
     expect(call?.request).not.toHaveProperty('trimRuns');
+    expect(call?.request).not.toHaveProperty('attributes');
     const changes = { nodes: [], edges: [], coverage: NOTHING, truncation: COMPLETE, next: 'next', settled: '2' };
     call?.answer.resolve({
       ...changes,

@@ -1,11 +1,15 @@
-import type { DataColor, CanvasEdge, GraphEdgeState, GraphKind, GraphMark, CanvasNode, GraphNodeState, VisualRef } from '@omniviewdev/kit';
+import type { CanvasEdge, CanvasNode, DataColor, GraphBoundary, GraphEdgeRole, GraphEdgeState, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphMark, GraphNodeState, VisualRef, formatUnit } from '@omniviewdev/kit';
 import { unobservedSet } from '../ui/historyScope';
 import { resourceVisualKey, typeVisualKey } from '../visuals/keys';
+import type { GraphHints, GraphRelationHint, VisualReader } from '../visuals/types';
+import { groupingOf } from './grouping';
+import { nodeHint, type NodeHint } from './hints';
+import { flowPolicy, type GraphLens } from './lenses';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadReference, ReadResource } from './read';
+import { isCoreRelation, isEquivalence, roleOf } from './roles';
 
-// A neighbourhood the host read, as the canvas draws it. The host answers with resources and relationships in its own terms (nodes with a signed depth and a state, edges that read from a source to a target in the sense of their relationship); the canvas wants a
-// node for each, on the ring of its distance, with the state in a ring and in words. The filters of the page (kinds, relationships, removed resources) are applied here, on what was read: counts are of the whole read, and what a filter leaves out is counted, never
-// lost. Pure: the same read, options and words give the same scene. The words are the caller's: this module says none.
+// The filters apply to the read. A lens then changes how the remaining resources are drawn, not their identities or what the inspector holds.
+// Pure: the same read, options and words give the same scene. The words are the caller's: this module says none.
 
 /** What a scene says in words. A person's words are the host's and each plugin's own, never this package's. */
 export type SceneWords = {
@@ -22,6 +26,16 @@ export type SceneOptions = {
   /** The name of a type in the person's words: the plugin's catalog says it, and the type's own token stands in until it has. */
   readonly kindName: (type: string) => string;
   readonly words: SceneWords;
+  /** Without an explicit layout, a lens draws a flow and no lens draws rings. Select flow without a lens for the types' own defaults. */
+  readonly layout?: 'rings' | 'flow' | undefined;
+  readonly lens?: GraphLens | undefined;
+  /** Personal choices take priority over the selected lens. An empty list explicitly turns grouping off. */
+  readonly groupBy?: GraphLens['groupBy'] | undefined;
+  readonly fold?: GraphLens['fold'] | undefined;
+  /** The window's resolved type visuals. Only reachable, recorded nodes of a flow contribute hints. */
+  readonly graphVisuals?: Pick<VisualReader, 'get'> | undefined;
+  /** The host's Kit formatter for declared fact units. */
+  readonly formatUnit?: typeof formatUnit | undefined;
   /** The marks of a comparison, by the id of the node or of the relationship: what is drawn as added, removed or changed. Without them nothing is marked. */
   readonly marks?: { readonly nodes: ReadonlyMap<string, GraphMark>; readonly edges: ReadonlyMap<string, GraphMark> } | undefined;
 };
@@ -33,6 +47,8 @@ export type NamedResource<Resource extends ReadResource> = Resource & { readonly
 export type SceneNode<Resource extends ReadResource = ReadResource> = {
   readonly id: string;
   readonly resource: NamedResource<Resource>;
+  /** Facts the host supplied for this resource, including any requested by the lens. */
+  readonly attributes?: ReadNode['attributes'];
   /** Signed: negative for what is reached by following relationships up, positive down. */
   readonly depth: number;
   readonly state: ReadNodeState;
@@ -59,6 +75,12 @@ export type Scene<Resource extends ReadResource = ReadResource> = {
   readonly nodes: readonly CanvasNode[];
   readonly edges: readonly CanvasEdge[];
   readonly kinds: Readonly<Record<string, GraphKind>>;
+  /** Structure for a flow. Rings have no frames, boundaries, lanes or spine. */
+  readonly groups: readonly GraphGroup[];
+  readonly boundaries: readonly GraphBoundary[];
+  readonly lanes: readonly GraphLane[];
+  readonly direction: GraphFlowDirection;
+  readonly spine: readonly GraphEdgeRole[];
   readonly centreId: string;
   /** How many rings have a node on them. */
   readonly steps: number;
@@ -109,10 +131,53 @@ export const idOfEdge = (edge: Pick<ReadEdge, 'type' | 'from'>, source: string, 
 /** Whether a node stands for a resource that is drawn: a stub does not. It names a plugin and a type, and nothing in it makes an id, a name or a place. */
 const isDrawn = <Resource extends ReadResource>(node: ReadNode<Resource>): node is ReadNode<NamedResource<Resource>> => (node.stub === undefined || node.stub === null) && node.resource.reference !== undefined && node.resource.reference !== null;
 
+const byIdentity = (a: { readonly id: string }, b: { readonly id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const NONE: readonly never[] = [];
+
+// A plugin's relation can join two other types. Collect declarations from the visible types only, once per type in stable node order.
+// A conditional type hint, in contrast, must be matched against each resource's own recorded facts.
+function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>, formatUnit: SceneOptions['formatUnit']) {
+  const types = new Map<string, GraphHints | null>();
+  let hints: Map<string, NodeHint> | undefined;
+  let roles: Map<string, GraphRelationHint> | undefined;
+  let hasTiers = false;
+  for (const node of nodes) {
+    if (node.unresolved) {
+      continue;
+    }
+    const { provider, type } = node.resource.reference.address;
+    const key = typeVisualKey(provider, type);
+    let graph = types.get(key);
+    if (graph === undefined) {
+      graph = visuals.get(key)?.graph ?? null;
+      types.set(key, graph);
+      if (graph?.relations?.length) {
+        roles ??= new Map();
+        for (const relation of graph.relations) {
+          if (!roles.has(relation.type) && !isCoreRelation(relation.type)) {
+            roles.set(relation.type, relation);
+          }
+        }
+      }
+    }
+    if (graph?.types?.length) {
+      const hint = nodeHint(graph, node.attributes, formatUnit);
+      if (hint !== undefined) {
+        hints ??= new Map();
+        hints.set(node.id, hint);
+        hasTiers ||= hint.tier !== undefined;
+      }
+    }
+  }
+  return { hints, roles, hasTiers };
+}
+
 /** The scene of a read. A node that is a stub is not in it, and neither is a relationship that reaches one. */
 export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<Resource>, options: SceneOptions): Scene<Resource> {
+  const lens = flowPolicy(options);
   const missing = unobservedSet(read.coverage.unobserved);
   const all: SceneNode<Resource>[] = [];
+  const byId = new Map<string, SceneNode<Resource>>();
   const ids: Array<string | undefined> = [];
   for (const node of read.nodes) {
     if (!isDrawn(node)) {
@@ -122,12 +187,21 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
 
     const id = node.resource.addressKey;
     ids.push(id);
-    all.push({ id, resource: node.resource, depth: node.depth, state: node.state === '' ? 'removed' : node.state, unobserved: missing.holds(node.resource.reference.address), unresolved: node.unresolved });
+    const held: SceneNode<Resource> = {
+      id,
+      resource: node.resource,
+      depth: node.depth,
+      state: node.state === '' ? 'removed' : node.state,
+      unobserved: missing.holds(node.resource.reference.address),
+      unresolved: node.unresolved,
+      ...(node.unresolved || node.attributes === undefined ? {} : { attributes: node.attributes }),
+    };
+    all.push(held);
+    byId.set(id, held);
   }
 
   const centre = all[0];
-  const allEdges: SceneEdge[] = [];
-  const seenEdges = new Set<string>();
+  const edgeById = new Map<string, SceneEdge>();
   for (const edge of read.edges) {
     const source = ids[edge.source];
     const target = ids[edge.target];
@@ -136,9 +210,8 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     }
 
     const id = idOfEdge(edge, source, target);
-    if (!seenEdges.has(id)) {
-      seenEdges.add(id);
-      allEdges.push({ id, edge, source, target });
+    if (!edgeById.has(id)) {
+      edgeById.set(id, { id, edge, source, target });
     }
   }
 
@@ -150,7 +223,7 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
   }
 
   const relationshipCounts = new Map<string, number>();
-  for (const { edge } of allEdges) {
+  for (const { edge } of edgeById.values()) {
     relationshipCounts.set(edge.type, (relationshipCounts.get(edge.type) ?? 0) + 1);
   }
 
@@ -158,45 +231,103 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
   const relationshipFacets = [...relationshipCounts].map(([id, count]): SceneRelationshipFacet => ({ id, label: options.words.relationship(id), count, checked: !options.hiddenRelationships.has(id) })).sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
 
   // What the filters leave: a node of a kind that is turned off, a removed one when those are turned off, and what only a turned off relationship joined to the centre. The centre itself is never left out.
-  const wanted = new Set(all.filter((node) => node === centre || (!options.hiddenKinds.has(node.resource.reference.address.type) && (options.showRemoved || node.state === 'live'))).map((node) => node.id));
-  const open = allEdges.filter((edge) => !options.hiddenRelationships.has(edge.edge.type) && wanted.has(edge.source) && wanted.has(edge.target));
   const adjacent = new Map<string, string[]>();
-  for (const edge of open) {
-    adjacent.set(edge.source, [...(adjacent.get(edge.source) ?? []), edge.target]);
-    adjacent.set(edge.target, [...(adjacent.get(edge.target) ?? []), edge.source]);
+  for (const node of all) {
+    if (node === centre || (!options.hiddenKinds.has(node.resource.reference.address.type) && (options.showRemoved || node.state === 'live'))) {
+      adjacent.set(node.id, []);
+    }
   }
 
-  const reached = new Set<string>();
-  const queue = centre === undefined ? [] : [centre.id];
-  while (queue.length > 0) {
-    const next = queue.pop();
-    if (next === undefined || reached.has(next)) {
+  const open: SceneEdge[] = [];
+  for (const edge of edgeById.values()) {
+    const source = adjacent.get(edge.source);
+    const target = adjacent.get(edge.target);
+    if (source === undefined || target === undefined || options.hiddenRelationships.has(edge.edge.type)) {
       continue;
     }
 
-    reached.add(next);
-    queue.push(...(adjacent.get(next) ?? []));
+    source.push(edge.target);
+    target.push(edge.source);
+    open.push(edge);
+  }
+
+  // A Set visits newly added neighbours once, including those reached through more than one path.
+  const reached = new Set(centre === undefined ? [] : [centre.id]);
+  for (const id of reached) {
+    for (const next of adjacent.get(id) ?? NONE) {
+      reached.add(next);
+    }
   }
 
   const nodes = all.filter((node) => reached.has(node.id));
-  const byId = new Map(all.map((node) => [node.id, node] as const));
-  const shownEdges = open.filter((edge) => reached.has(edge.source) && reached.has(edge.target));
+  const connections = open.filter((edge) => reached.has(edge.source) && reached.has(edge.target));
+  if (lens !== undefined) {
+    nodes.sort(byIdentity);
+    connections.sort(byIdentity);
+  }
+
+  const advice = lens !== undefined && options.graphVisuals !== undefined ? hintsOf(nodes, options.graphVisuals, options.formatUnit) : undefined;
   const kinds: Record<string, GraphKind> = {};
   for (const node of nodes) {
     const type = node.resource.reference.address.type;
     kinds[type] ??= { label: options.kindName(type), hue: hueOf(type), glyph: 'box' };
   }
 
+  const relations = lens === undefined || lens.relations === 'all' ? undefined : new Set(lens.relations);
+  const canvasEdges: CanvasEdge[] = [];
+  let constrainTiers = advice?.hasTiers ?? false;
+  for (const line of connections) {
+    const { id, source, target, edge } = line;
+    if (relations !== undefined && !relations.has(edge.type)) {
+      continue;
+    }
+
+    // The host already oriented source and target by sense. Only the role may turn the drawing around; IDs and marks stay on the original relationship.
+    const declared = advice?.roles?.get(edge.type);
+    const drawing = lens !== undefined && declared === undefined ? roleOf(edge.type) : undefined;
+    const reverse = declared === undefined ? drawing?.reverse : declared.first === 'target';
+    const role = declared?.role ?? drawing?.role;
+    if (declared !== undefined && lens?.spine.includes(declared.role)) {
+      constrainTiers = true;
+    }
+    const equivalent = lens !== undefined && isEquivalence(edge.type);
+    const strength = lens === undefined ? undefined : edge.via?.strength;
+    const mark = options.marks?.edges.get(id);
+    canvasEdges.push({
+      id,
+      from: reverse ? target : source,
+      to: reverse ? source : target,
+      label: options.words.relationship(edge.type),
+      state: edgeStateOf(line, byId),
+      ...(role === undefined ? {} : { role }),
+      ...(equivalent ? { equivalent: true } : {}),
+      ...(equivalent || (lens !== undefined && edge.sense === 'symmetric') ? { directed: false } : {}),
+      ...(strength === 'weak' || strength === 'strong' ? { strength } : {}),
+      ...(mark === undefined ? {} : { mark }),
+    });
+  }
+
+  // Frames use the read's orientation, including relationships the lens doesn't draw. Tier constraints use only the drawn spine.
+  const grouping = lens === undefined ? undefined : groupingOf(lens, nodes, connections, options.kindName, hueOf, advice?.hints, constrainTiers ? canvasEdges : undefined);
   const canvasNodes = nodes.map((node): CanvasNode => {
     const state = stateOf(node);
     const place = placeOf(node.resource);
     const mark = options.marks?.nodes.get(node.id);
+    const groupId = grouping?.groupIds.get(node.id);
+    const tier = grouping?.tiers.get(node.id);
+    const hint = advice?.hints?.get(node.id);
+    const fold = lens?.fold ?? (hint?.fold === undefined ? undefined : { stackAt: hint.fold.atLeast });
     return {
       id: node.id,
       kind: node.resource.reference.address.type,
       label: node.resource.reference.address.id,
       sublabel: place === '' ? undefined : place,
-      step: Math.abs(node.depth),
+      step: lens === undefined ? Math.abs(node.depth) : node.depth,
+      ...(groupId === undefined ? {} : { groupId }),
+      ...(tier === undefined ? {} : { tier }),
+      ...(fold === undefined ? {} : { fold }),
+      ...(hint?.form === undefined ? {} : { form: hint.form }),
+      ...(hint?.chips === undefined ? {} : { chips: hint.chips }),
       state,
       stateLabel: state === 'present' ? undefined : options.words.stateLabel(node.state, node.unobserved, node.unresolved),
       live: node.state === 'live',
@@ -204,23 +335,24 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
       ...(mark === undefined ? {} : { mark }),
     };
   });
-  const canvasEdges = shownEdges.map((edge): CanvasEdge => {
-    const mark = options.marks?.edges.get(edge.id);
-    return { id: edge.id, from: edge.source, to: edge.target, label: options.words.relationship(edge.edge.type), state: edgeStateOf(edge, byId), ...(mark === undefined ? {} : { mark }) };
-  });
   const rings = nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1);
   return {
     nodes: canvasNodes,
     edges: canvasEdges,
     kinds,
+    groups: grouping?.groups ?? NONE,
+    boundaries: grouping?.boundaries ?? NONE,
+    lanes: grouping?.lanes ?? NONE,
+    direction: lens?.direction ?? 'right',
+    spine: lens?.spine ?? NONE,
     centreId: centre?.id ?? '',
     steps: rings,
     kindFacets,
     relationshipFacets,
-    read: { resources: all.length, relationships: allEdges.length },
+    read: { resources: all.length, relationships: edgeById.size },
     shown: { resources: canvasNodes.length, relationships: canvasEdges.length },
     byId,
-    edgeById: new Map(allEdges.map((edge) => [edge.id, edge] as const)),
+    edgeById,
     centreUnobserved: Boolean(centre?.unobserved),
   };
 }
@@ -244,7 +376,9 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
     return scene;
   }
 
-  const gone: CanvasNode = { ...ghost.canvas, state: 'removed', stateLabel: words.stateLabel('removed', false, false), live: false, mark: undefined };
+  const groupId = ghost.canvas.groupId;
+  const lostGroup = groupId !== undefined && !scene.groups.some((group) => group.id === groupId);
+  const gone: CanvasNode = { ...ghost.canvas, ...(lostGroup ? { groupId: undefined } : {}), state: 'removed', stateLabel: words.stateLabel('removed', false, false), live: false, mark: undefined };
   const kinds = ghost.kind === undefined || scene.kinds[gone.kind] !== undefined ? scene.kinds : { ...scene.kinds, [gone.kind]: ghost.kind };
   return { ...scene, nodes: [...scene.nodes, gone], kinds, byId: new Map([...scene.byId, [ghost.id, { ...ghost.node, state: 'removed', unobserved: false, unresolved: false }]]) };
 }

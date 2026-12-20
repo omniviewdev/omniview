@@ -51,12 +51,14 @@ type TypeStyle struct {
 // Pack is a parsed, validated visual pack. Rule ids are full ("<packId>/<id>");
 // style assets name the pack's own assets.
 type Pack struct {
-	ID          string
-	Plugin      string
-	Assets      []PackAsset
-	Types       []TypeStyle
-	Connections []Rule
-	Rules       []Rule
+	ID            string
+	Plugin        string
+	Assets        []PackAsset
+	Types         []TypeStyle
+	Connections   []Rule
+	Rules         []Rule
+	Graph         *GraphHints
+	GraphWarnings []string
 }
 
 type packDocument struct {
@@ -66,6 +68,7 @@ type packDocument struct {
 	Types       []packTypeJSON    `json:"types"`
 	Connections []packConnJSON    `json:"connections"`
 	Rules       []json.RawMessage `json:"rules"`
+	Graph       graphSection      `json:"graph"`
 	// Provenance is the author's record (sources, digests, licenses); the host ignores it.
 	Provenance json.RawMessage `json:"provenance"`
 }
@@ -113,6 +116,10 @@ func parsePack(pluginID, file string, read func(string, int) ([]byte, error), st
 	}
 	var doc packDocument
 	if err = strictDecode(data, &doc); err != nil {
+		var problem *GraphHintError
+		if errors.As(err, &problem) {
+			return Pack{}, fmt.Errorf("pack %s: %w", file, problem)
+		}
 		return Pack{}, fmt.Errorf("pack %s is not well formed: %s", file, jsonProblem(err))
 	}
 	pack, err := doc.parse(pluginID, path.Dir(file), read, strictPaths)
@@ -134,6 +141,10 @@ func (doc *packDocument) parse(pluginID, dir string, read func(string, int) ([]b
 	if err := doc.checkCounts(); err != nil {
 		return Pack{}, err
 	}
+	warnings, err := doc.Graph.hints.validate(pluginID)
+	if err != nil {
+		return Pack{}, err
+	}
 	assets, modes, err := doc.readAssets(dir, read, strictPaths)
 	if err != nil {
 		return Pack{}, err
@@ -152,7 +163,10 @@ func (doc *packDocument) parse(pluginID, dir string, read func(string, int) ([]b
 	if err != nil {
 		return Pack{}, err
 	}
-	return Pack{ID: doc.ID, Plugin: pluginID, Assets: assets, Types: types, Connections: connections, Rules: rules}, nil
+	return Pack{
+		ID: doc.ID, Plugin: pluginID, Assets: assets, Types: types, Connections: connections, Rules: rules,
+		Graph: doc.Graph.hints, GraphWarnings: warnings,
+	}, nil
 }
 
 func (doc *packDocument) checkCounts() error {

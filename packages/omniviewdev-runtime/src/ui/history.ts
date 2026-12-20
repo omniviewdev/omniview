@@ -42,6 +42,8 @@ export type HistoryNeighbourhoodRequestV1 = {
   readonly down?: number | undefined;
   /** At most 64 relationship types. Empty means all. */
   readonly relationships?: readonly string[] | undefined;
+  /** The recorded facts to return on each node, at most 16 names. Empty asks for none. */
+  readonly attributes?: readonly string[] | undefined;
   readonly maxNodes?: number | undefined;
 };
 
@@ -389,8 +391,7 @@ export type GraphHistoryNode = {
   /** Set on a node that stands for a resource that a link reaches and the caller may not read: the plugin and the type, and nothing else. Its `resource` holds the plugin alone, and the node stands for no resource of the caller's. */
   readonly stub?: GraphHistoryStub;
   /**
-   * The recorded facts that the request named, as they were recorded in the state that was read: a fact the resource does not hold is absent, never null, and a resource that holds none of them holds an empty object. Left out when the request
-   * named none, and from the answer of a connection that has no recorded history, which is walked live.
+   * The facts the request named, from the state that was read. A missing fact is absent, never null. A resource holding none of the facts has an empty object. Left out when the request named none.
    */
   readonly attributes?: GraphHistoryFacts;
 };
@@ -411,6 +412,8 @@ export type GraphHistoryEdge = {
   readonly via?: GraphHistoryVia;
   /** True on an edge that a rule of holders made between two resources that disagree on another exclusive key: neither is hidden. Left out of every other edge. */
   readonly conflict?: boolean;
+  /** Facts recorded with this relationship. The connection-bound history handle withholds them, even when the request names node facts. */
+  readonly attributes?: GraphHistoryFacts;
 };
 
 /** The resources around one resource and the edges between them. The first node is the resource that was asked about. */

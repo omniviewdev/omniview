@@ -3,6 +3,39 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Add drawing hints to a visual pack (F12)
+
+No migration is needed. To advise the graph, add `graph` to a declared `omniview.visuals/v1` pack. For example, a `pgo` pack can describe its own relation and only the Pods it marks:
+
+```json
+{
+  "graph": {
+    "relations": [{ "type": "pgo.replicates", "role": "flow", "first": "source" }],
+    "types": [{
+      "target": { "provider": "kubernetes", "type": "core::v1::Pod" },
+      "when": [{ "field": "pgo.cluster", "op": "present" }],
+      "tier": 2,
+      "groupBy": { "fact": "pgo.role" },
+      "chips": [{ "fact": "pgo.lagMs", "format": "duration", "attentionAbove": 1000 }]
+    }]
+  }
+}
+```
+
+Use `omniview-dev plugin verify --path <plugin-directory>` to check declared visual packs and assets. A tier outside 0–15 or a fold threshold outside 2–50 produces a warning and is clamped. Unknown fields and attempts to change a core relationship are errors. Custom roles belong in the pack, not the relationship descriptor. Drawing code and arbitrary styling are not supported.
+
+A personal choice wins over a lens, which wins over the pack. Use at most four chips per type and fourteen distinct chip facts per pack. A duration is in milliseconds; other formats use the Kit unit registry. Missing facts are not zero. Supply the window’s visual reader to `sceneOf` and use `graphHintAttributes` for the next neighbourhood read after the first answer identifies the types. `graphLensChoices` includes the centre provider’s presets.
+
+`CanvasNode.chips` carries the facts a pack asks to show. The Kit does not draw them on cards yet: they are drawn from F11, and until then a node that carries them is drawn as before.
+
+## Project a neighbourhood through a lens (F7)
+
+Import `sceneOf`, `graphLenses`, `sameNeighbourhood` and `settledMillis` from `@omniviewdev/runtime/ui/v2` instead of copying them into a plugin. Give `sceneOf` your names and state labels, filters and a `lens` such as `graphLenses.ownership`. The scene supplies the structural roles, drawing direction, groups, lanes and boundaries. With no lens, the distance used by rings remains absolute. A flow can distinguish upstream and downstream nodes.
+
+Pass `graphAttributes(lens, status)` as `attributes` on the neighbourhood request. Read only the returned facts. An omitted fact is not an empty or healthy value. Changing the lens can change the facts needed by the drawing.
+
+`CanvasEdge.equivalent` marks the two ends of an equivalent pair, and a bundle keeps it only when every connection in it does. The Kit does not draw the double line yet: it is drawn from F11.
+
 ## Connection paths in a custom engine (F3)
 
 Read `edge.path` instead of the old endpoint and bend fields. Use `graphPathData(edge.path)` for an SVG path, or draw the straight, rounded orthogonal or cubic segments in your renderer. Use the scene’s arrow and label placement. Do not estimate picking geometry from the endpoints. Flow routes can share a trunk and keep a count of the original connections. Open a bundle and choose its original before inspecting the relationship. See the Kit site’s host engine example.

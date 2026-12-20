@@ -222,6 +222,8 @@ type resolved struct {
 	asset    *assetRef
 	tone     Tone
 	identity string
+	// Only a type binding carries graph advice, never an entity or its parts.
+	graph *GraphHints
 	// above reports a property set by a tier above the type default.
 	above bool
 

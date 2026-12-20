@@ -8,12 +8,13 @@ import (
 // VisualStyle is a resolved, interned style. One value exists per distinct
 // style; ID is stable for the host process, so the UI interns by it.
 type VisualStyle struct {
-	ID       uint32 `json:"id"`
-	Icon     string `json:"icon,omitempty"`
-	Src      string `json:"src,omitempty"`
-	Mode     Mode   `json:"mode,omitempty"`
-	Tone     Tone   `json:"tone,omitempty"`
-	Identity string `json:"identity,omitempty"`
+	ID       uint32      `json:"id"`
+	Icon     string      `json:"icon,omitempty"`
+	Src      string      `json:"src,omitempty"`
+	Mode     Mode        `json:"mode,omitempty"`
+	Tone     Tone        `json:"tone,omitempty"`
+	Identity string      `json:"identity,omitempty"`
+	Graph    *GraphHints `json:"graph,omitempty"`
 }
 
 // Visuals are an entity's non-default bindings as a source view record carries
@@ -29,6 +30,7 @@ type styleKey struct {
 	mode     Mode
 	tone     Tone
 	identity string
+	graph    *GraphHints
 }
 
 type internedStyle struct {
@@ -48,7 +50,7 @@ func (s *styles) key(value resolved) styleKey {
 	if value.asset != nil {
 		src, mode = value.asset.url, value.asset.mode
 	}
-	return styleKey{icon: value.glyph, src: src, mode: mode, tone: value.tone, identity: value.identity}
+	return styleKey{icon: value.glyph, src: src, mode: mode, tone: value.tone, identity: value.identity, graph: value.graph}
 }
 
 // acquire returns the interned style of value and holds a reference.
@@ -62,18 +64,18 @@ func (s *styles) acquire(value resolved) *VisualStyle {
 		s.byKey = make(map[styleKey]*internedStyle)
 	}
 	s.next++
-	style := &VisualStyle{ID: s.next, Icon: key.icon, Src: key.src, Mode: key.mode, Tone: key.tone, Identity: key.identity}
+	style := &VisualStyle{ID: s.next, Icon: key.icon, Src: key.src, Mode: key.mode, Tone: key.tone, Identity: key.identity, Graph: key.graph}
 	s.byKey[key] = &internedStyle{style: style, refs: 1}
 	return style
 }
 
+func (style *VisualStyle) key() styleKey {
+	return styleKey{icon: style.Icon, src: style.Src, mode: style.Mode, tone: style.Tone, identity: style.Identity, graph: style.Graph}
+}
+
 // matches reports whether style is value's interned style.
 func (s *styles) matches(style *VisualStyle, value resolved) bool {
-	if style == nil {
-		return false
-	}
-	key := s.key(value)
-	return style.Icon == key.icon && style.Src == key.src && style.Mode == key.mode && style.Tone == key.tone && style.Identity == key.identity
+	return style != nil && style.key() == s.key(value)
 }
 
 // release drops one reference to style.
@@ -81,7 +83,7 @@ func (s *styles) release(style *VisualStyle) {
 	if style == nil {
 		return
 	}
-	key := styleKey{icon: style.Icon, src: style.Src, mode: style.Mode, tone: style.Tone, identity: style.Identity}
+	key := style.key()
 	held := s.byKey[key]
 	if held == nil || held.style != style {
 		return

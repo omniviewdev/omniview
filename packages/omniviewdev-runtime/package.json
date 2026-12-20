@@ -71,6 +71,7 @@
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "api:check": "api-extractor run && api-extractor run --config api-extractor.pages-v1.json && api-extractor run --config api-extractor.testing.json",
     "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.pages-v1.json && api-extractor run --local --config api-extractor.testing.json",
+    "contract:update": "node scripts/update-surface.ts",
     "check:pages-v1": "node scripts/check-pages-v1.ts",
     "lint": "eslint --cache --ext .js,.jsx,.ts,.tsx ./src",
     "lint:fix": "pnpm lint -- --fix"

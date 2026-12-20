@@ -59,6 +59,17 @@ export type ApplyOptions = {
 
 type Link = { readonly source: string; readonly target: string; readonly edge: GraphEdge };
 
+/** Whether a change at `at` is after what a read is complete up to (`after`), so that the read does not hold it. Without the instant every change is. */
+const isUnseen = (at: string, after: bigint | undefined): boolean => {
+  const instant = parseInstant(at);
+  return after === undefined || instant === undefined || instant > after;
+};
+
+/** Whether a page of changes holds more than the read does: a change after the instant the read is complete up to, or what says that the page cannot be trusted (a reset, a cut, more pages). */
+export function holdsChange(page: Changes, after: bigint | undefined): boolean {
+  return page.reset !== undefined || page.truncation.truncated || (page.next ?? '') !== '' || page.nodes.some(({ at }) => isUnseen(at, after)) || page.edges.some(({ at }) => isUnseen(at, after));
+}
+
 const AGAIN: Applied = { kind: 'again' };
 
 /** A stub stands for a resource that the host does not tell of: it has no address key of its own, so its place in the read names it. */
@@ -86,19 +97,13 @@ export function applyChanges(read: GraphNeighbourhood, changes: readonly Changes
   // What came and has no place yet: a resource that a relationship will say where it stands, in the order it came.
   const arrivals = new Map<string, GraphResource>();
   let changed = false;
-  /** Whether a change is after what the read is complete up to, so that the read does not hold it. */
-  const unseen = (at: string): boolean => {
-    const instant = parseInstant(at);
-    return after === undefined || instant === undefined || instant > after;
-  };
-
   for (const page of changes) {
     if (page.reset !== undefined || page.truncation.truncated || (page.next ?? '') !== '') {
       return AGAIN;
     }
 
     for (const change of page.nodes) {
-      if (!unseen(change.at)) {
+      if (!isUnseen(change.at, after)) {
         continue;
       }
 
@@ -129,7 +134,7 @@ export function applyChanges(read: GraphNeighbourhood, changes: readonly Changes
     }
 
     for (const change of page.edges) {
-      if (!unseen(change.at)) {
+      if (!isUnseen(change.at, after)) {
         continue;
       }
 
