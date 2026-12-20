@@ -32,6 +32,17 @@ export type Words = {
   readonly more: (count: number) => string;
   /** The label of a ring when the caller gives none: "1 step", "2 steps". */
   readonly ring: (step: number) => string;
+  /** Generic names when a group cannot disclose metadata about all its members. */
+  readonly frame: string;
+  readonly frameToggle: (label: string, collapsed: boolean) => string;
+  readonly frameMembers: (count: number) => string;
+  readonly inFrame: (path: string) => string;
+  readonly boundary: string;
+  readonly boundaries: string;
+  readonly boundaryLimit: string;
+  readonly hiddenBoundary: (label: string) => string;
+  /** A split boundary names the number of separate outlines in every tag. */
+  readonly boundaryTag: (label: string, parts: number) => string;
   /**
    * A connection of a node, read from that node: `direction` is `out` when the node is where it starts and `in` when it is where it ends, `other` is the kind and name of the node at the other end. It puts the node
    * first for `out` ("Owns Service checkout") and the other node first for `in` ("Service checkout owns"), so the node being read is the one the sentence is about in both. A connection that is not `directed` has no sense to read it by: it says the same from either end ("Connected to Service checkout, owns").
@@ -45,6 +56,13 @@ export type Words = {
   readonly listResource: string;
   readonly listKind: string;
   readonly listGroup: string;
+  readonly listParents: (labels: readonly string[]) => string;
+  readonly listLane: (label: string) => string;
+  readonly listBoundaries: (labels: readonly string[]) => string;
+  readonly collapsedGroup: (path: string, count: number) => string;
+  readonly stackOf: (count: number) => string;
+  readonly dockedTo: (label: string | undefined) => string;
+  readonly notDrawn: string;
   readonly listState: string;
   readonly listWaiting: string;
   readonly listConnections: string;
@@ -120,6 +138,15 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   centre: 'centre',
   selected: 'Selected',
   ring: (step) => `${String(step)} ${plural(step, 'step', 'steps')}`,
+  frame: 'Frame',
+  frameToggle: (label, collapsed) => `${collapsed ? 'Expand' : 'Collapse'} ${label}`,
+  frameMembers: (count) => `${String(count)} ${plural(count, 'member', 'members')}`,
+  inFrame: (path) => `in ${path}`,
+  boundary: 'Boundary',
+  boundaries: 'Boundaries',
+  boundaryLimit: 'Hide a boundary to show another. Up to three can be shown.',
+  hiddenBoundary: (label) => `${label} (hidden)`,
+  boundaryTag: (label, parts) => parts > 1 ? `${label} · ${String(parts)} parts` : label,
   connection: (label, direction, other, directed, weak) => {
     const said = sentence(label, direction, other, directed);
     return weak ? `${said}, ${WEAK}` : said;
@@ -128,6 +155,13 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   open: 'Open',
   listKind: 'Kind',
   listGroup: 'Group',
+  listParents: (labels) => `${plural(labels.length, 'Parent', 'Parents')}: ${labels.join(', ')}`,
+  listLane: (label) => `Lane: ${label}`,
+  listBoundaries: (labels) => `${plural(labels.length, WORDS.boundary, WORDS.boundaries)}: ${labels.join(', ')}`,
+  collapsedGroup: (path, count) => `Collapsed group: ${path} (${WORDS.frameMembers(count)})`,
+  stackOf: (count) => `Stack of ${String(count)}`,
+  dockedTo: (label) => label === undefined ? 'Docked' : `Docked to ${label}`,
+  notDrawn: 'Not drawn: graph limit',
   listState: 'State',
   listWaiting: 'Waiting for space',
   firstPage: 'First page',

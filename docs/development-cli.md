@@ -788,7 +788,7 @@ that token, as installing a plugin does.
 | `credentials create` | `--type TYPE --label LABEL --material-file FILE` | Store a credential |
 | `credentials replace` | `--credential ID --material-file FILE` | Replace its material; a connection that runs on it reads the replacement without a restart |
 | `credentials rename` | `--credential ID --label LABEL` | Give it another label |
-| `credentials delete` | `--credential ID` | Delete it. A credential that was entered is not revoked at the service that issued it; the lease of a recipe whose issuer revokes is revoked by the host |
+| `credentials delete` | `--credential ID` | Delete it. A credential that was entered is not revoked at the service that issued it; the lease of a recipe whose issuer revokes is revoked by the host, and so are the leases that were made with a credential that such an issuer signs in with, before that credential is deleted |
 | `credentials issuers` | none | The issuers that running plugins declare, the typed parameters and the inputs that each declares, and whether the host serves each, and why not |
 | `credentials candidates` | `--issuer-plugin ID --issuer NAME` | What an issuer offers to make a credential of; nothing is issued |
 | `credentials create-issued` | `--issuer-plugin ID --issuer NAME --label LABEL --parameters-file FILE [--issuer-parameters-file FILE] [--input NAME=ID]...` | Keep a recipe of a credential that an issuer makes |
@@ -961,6 +961,34 @@ is the name that the service requires of every caller (anything else is refused 
 command's own confirmation, a flag because the CLI never prompts. Nothing is
 stopped: a connection that runs on a stored credential keeps what its plugin holds,
 and finds nothing bound at its next start.
+
+Before it erases anything the reset ends every lease of the issuers that revoke
+their leases and asks each issuer to revoke it, while the logins that the issuers sign
+in with and the journal that records the leases still exist, for at most fifteen
+seconds; no recipe is issued meanwhile. What an issuer did not confirm by then is lost
+with the store, since the journal is in it, and the command says so: `N leases of
+issuers that revoke could not be confirmed revoked before the store was erased, and
+nothing records them any more; the last can be valid until TIME` (`unrevoked` and
+`unrevokedUntil` of the answer, which are empty when every lease was revoked or
+there was none). A store that cannot be read gives no login to sign in with, so a
+lease that is revoked by one is among them.
+
+The count is of the revocations that the reset lost, so a lease that could never be
+revoked is not in it: one whose issuer states that it cannot revoke it, and one that
+the host gave up on (`unknown`, or `failed` in `credentials revocations`). Such a lease
+can be valid until it expires all the same, so the command says them apart, even when
+no revocation was lost: `N leases that could never be revoked (the issuer cannot
+revoke them, or the host gave up on them) are not counted as lost, and can be valid
+until they expire; the last can be valid until TIME` (`unrevocable` and
+`unrevocableUntil` of the answer). They are counted from the journal, while it is
+there, and a journal that cannot be read tells none.
+
+`credentials delete` of a credential that an issuer signs in with does the same for
+that credential, for at most ten seconds, before it deletes it: the leases that were
+made with it are ended and revoked while it still exists. What the issuer did not
+confirm by then stays in `credentials revocations` as a lease that could not be
+revoked because the login was deleted (`failed`, `login-deleted`), with the instant
+that it can be valid until.
 
 ```sh
 "$DEV" credentials status --workspace W

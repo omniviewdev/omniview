@@ -1666,6 +1666,18 @@ export class CredentialStoreStatus {
      */
     "recovery": StoreRecovery;
 
+    /**
+     * Unrevoked and UnrevokedUntil are told only by the answer of ResetCredentialStore, and are empty in every other status: how many leases of
+     * issuers that revoke the host could not confirm revoked before it erased the store, which are no longer recorded and which nothing asks
+     * the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known). Unrevocable and
+     * UnrevocableUntil are the same of the leases that could never be revoked (the issuer states that it cannot revoke them, or the host gave
+     * up on them), which Unrevoked does not count: they can be valid until they expire all the same.
+     */
+    "unrevoked"?: number;
+    "unrevokedUntil"?: string | null;
+    "unrevocable"?: number;
+    "unrevocableUntil"?: string | null;
+
     /** Creates a new CredentialStoreStatus instance. */
     constructor($$source: Partial<CredentialStoreStatus> = {}) {
         if (!("usable" in $$source)) {

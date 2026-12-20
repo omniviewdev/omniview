@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import type * as WailsRuntime from '@wailsio/runtime';
 
 // The real readiness store, registry, schema view and hook: only the transport is a stand-in. What the host tells the window comes through the one topic, as it does.
-const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn() }));
+const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn() }));
 vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof WailsRuntime>()), Events: { On: mocks.on } }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: mocks.check, StartConnection: vi.fn(), StopConnection: vi.fn(),
 }));
 vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn() }));
-vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Close: mocks.close }));
+vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn(), release: vi.fn() } }));
 
 import { resetConnectionReadinessForTests } from '../connection/connectionReadiness';
@@ -52,6 +52,7 @@ beforeEach(() => {
   mocks.open.mockReset().mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
   mocks.sync.mockReset().mockResolvedValue(undefined);
   mocks.refresh.mockReset().mockResolvedValue(undefined);
+  mocks.visible.mockReset().mockResolvedValue(undefined);
   mocks.close.mockReset().mockResolvedValue(undefined);
   mocks.catalog.mockReset().mockResolvedValue({ provider: 'provider', revision: 'catalog-1', types: [{ type: 'widgets', displayName: 'Widgets' }] });
   mocks.resolveTarget.mockReset().mockResolvedValue({ targetId: 'target', target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1' });

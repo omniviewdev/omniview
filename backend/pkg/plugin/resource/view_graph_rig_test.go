@@ -152,7 +152,7 @@ func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 	// The delivery asks the arm what the controller's coordinator asks it (view_owner_hooks.go).
 	rig.delivery = viewdata.NewDelivery(func(owner string) { rig.arm.ResyncOwner(owner) }, func(owner string) { rig.arm.AnnounceOwner(owner) })
 	rig.delivery.SetWindows(rig.windows)
-	rig.arm = newGraphViewArm(rig.queries, rig.delivery, rig.ingest.watchFeed().windows, time.Now)
+	rig.arm = newGraphViewArm(rig.queries, rig.delivery, rig.ingest.watchFeed().windows, time.Now, viewdata.AfterFunc)
 	// What a test leaves open is closed with it, so that no worker of a view outlives the bubble of the test.
 	t.Cleanup(func() {
 		rig.mu.Lock()

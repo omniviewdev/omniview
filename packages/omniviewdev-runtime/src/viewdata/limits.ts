@@ -1,5 +1,11 @@
 // Tuning for source views. Internal to the runtime: this module is not part of the package's public exports.
 
+/** The host closes a hidden view after `viewdata.HiddenPause`. Only a pull or a returning reader needs to check the clock. */
+const HIDDEN_PAUSE_MS = 5_000;
+export function hiddenPausePassed(hiddenAt: number | undefined): boolean {
+  return hiddenAt !== undefined && performance.now() - hiddenAt >= HIDDEN_PAUSE_MS;
+}
+
 /**
  * How long a collection's source view stays open after its last observer leaves, so a quick return reuses it. Connection readiness
  * lingers as long (`READINESS_LINGER_MS`), so the generation that keys a returning page's catalog, target and view is still current.

@@ -158,7 +158,8 @@ function connectionCount(rows: readonly GraphRow[]): number {
  */
 export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReason, focusedId, focusedEdgeId, revealId, revealEdgeId, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
   const words = wordsFor(nouns);
-  const listId = useId();
+  const prefix = useId();
+  const groupHeading = `${prefix}-group`;
   const connections = useMemo(() => connectionCount(rows), [rows]);
   const grouped = useMemo(() => rows.some((row) => row.group !== undefined), [rows]);
   const paged = pagedReason !== undefined;
@@ -267,7 +268,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
             <tr>
               <th scope="col">{words.listResource}</th>
               <th scope="col">{words.listKind}</th>
-              {grouped ? <th scope="col">{words.listGroup}</th> : null}
+              {grouped ? <th scope="col" id={groupHeading}>{words.listGroup}</th> : null}
               <th scope="col">{words.listState}</th>
               <th scope="col">{words.listConnections}</th>
             </tr>
@@ -296,7 +297,11 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
               const split = page !== undefined && row.connections.length > PAGE_CONNECTIONS;
               const offset = page?.offset ?? 0;
               const links = split ? row.connections.slice(offset, offset + PAGE_CONNECTIONS) : row.connections;
-              const waitingId = row.waiting === true ? `${listId}-waiting-${String(index)}` : undefined;
+              // Roving focus lands on the button, not the table cells. Reference the same visible words in either mode.
+              const waitingId = row.waiting === true ? `${prefix}-waiting-${String(index)}` : undefined;
+              const groupId = row.group === undefined ? undefined : `${prefix}-group-${String(index)}`;
+              const detailId = row.reduction === undefined && row.context === undefined ? undefined : `${prefix}-detail-${String(index)}`;
+              const description = [groupId === undefined ? undefined : `${groupHeading} ${groupId}`, waitingId, detailId].filter((id) => id !== undefined).join(' ') || undefined;
               const kind = kindOf(kinds, node.kind);
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
               const canExpand = row.hidden !== 0 && onExpand !== undefined;
@@ -312,7 +317,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                       className={styles.select}
                       data-ov-target={nameTarget ? 'true' : undefined}
                       aria-pressed={node.id === selectedId}
-                      aria-describedby={waitingId}
+                      aria-describedby={description}
                       onClick={() => {
                         onSelect(node.id);
                       }}
@@ -322,11 +327,15 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                     </button>
                     {row.centre ? <span className={styles.note}>{words.centre}</span> : null}
                     {waitingId === undefined ? null : <span id={waitingId} className={styles.note}>{words.listWaiting}</span>}
-                    {row.reduction === undefined ? null : <span className={styles.detail}>{row.reduction}</span>}
-                    {row.context === undefined ? null : <span className={styles.detail}>{row.context}</span>}
+                    {detailId === undefined ? null : (
+                      <span id={detailId}>
+                        {row.reduction === undefined ? null : <span className={styles.detail}>{row.reduction}</span>}
+                        {row.context === undefined ? null : <span className={styles.detail}>{row.context}</span>}
+                      </span>
+                    )}
                   </th>
                   <td>{row.kind}</td>
-                  {grouped ? <td>{row.group ?? ''}</td> : null}
+                  {grouped ? <td id={groupId}>{row.group ?? ''}</td> : null}
                   <td>
                     {node.activity === undefined ? row.state : (
                       <Status role={node.activity} motion={time === 'live' && node.state === 'present' && index <= limit ? 'auto' : 'still'}>

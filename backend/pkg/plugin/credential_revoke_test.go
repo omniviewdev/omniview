@@ -1127,6 +1127,11 @@ func newLoginRig(t *testing.T) (*revokeRig, *chainedFixture, credentialhost.Cred
 
 // readsLogin makes the issuer read its input as an issuer does, and say what it read in the answer of the test.
 func (rig *revokeRig) readsLogin(cf *chainedFixture, answer func(login string) (credential.Observation, error)) {
+	rig.readsLoginFor(cf, func(_ revokeCall, login string) (credential.Observation, error) { return answer(login) })
+}
+
+// readsLoginFor is readsLogin for a test whose answer is of the call as well: the handle that the issuer is asked with, say.
+func (rig *revokeRig) readsLoginFor(cf *chainedFixture, answer func(call revokeCall, login string) (credential.Observation, error)) {
 	rig.answering(func(call revokeCall) (credential.Observation, error) {
 		if len(call.op.Inputs) != 1 || call.op.Inputs[0].Slot != "session" {
 			return credential.Observation{}, errors.New("not the input that the issuer declares")
@@ -1137,7 +1142,7 @@ func (rig *revokeRig) readsLogin(cf *chainedFixture, answer func(login string) (
 		}
 		login := string(lease.Material["token"])
 		cf.generation.ReleaseLease(lease)
-		return answer(login)
+		return answer(call, login)
 	})
 }
 

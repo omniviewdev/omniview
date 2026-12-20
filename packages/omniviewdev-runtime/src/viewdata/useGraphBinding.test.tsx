@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { useEffect } from 'react';
+import { createElement, useEffect, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
 import type { GraphBinding } from './binding';
 import type { GraphSnapshot, GraphViewClient } from './graph';
 import { loadingState, type DataState } from './state';
@@ -36,6 +37,7 @@ function fakeClient(initial: GraphSnapshot = { data: undefined, state: loadingSt
       };
     },
     getSnapshot: () => snapshot,
+    visible: vi.fn().mockResolvedValue(undefined),
     refresh: async () => {
       refreshed += 1;
     },
@@ -99,6 +101,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   Reflect.deleteProperty(document, 'hidden');
 });
 
@@ -266,6 +269,27 @@ describe('a view that could not be opened', () => {
       expect(graph.open).toHaveBeenCalledTimes(2);
     });
   });
+});
+
+it('keeps the mounted graph view and follows its panel from an initially hidden mount', async () => {
+  vi.useFakeTimers();
+  let visible = false;
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(PanelVisibility, { visible }, children);
+  const client = fakeClient({ data: { available: true }, state: READY });
+  const opening = Promise.withResolvers<void>();
+  graph.open.mockImplementationOnce(async () => { opening.resolve(); return client; });
+  const view = renderHook(() => useGraphBinding(INFO), { wrapper });
+  await act(async () => { await opening.promise; });
+  expect(client.visible).toHaveBeenCalledExactlyOnceWith(false);
+  visible = true;
+  view.rerender();
+  expect(client.visible).toHaveBeenLastCalledWith(true);
+  visible = false;
+  view.rerender();
+  expect(client.visible).toHaveBeenLastCalledWith(false);
+  expect(view.result.current.data).toEqual({ available: true });
+  expect(graph.open).toHaveBeenCalledTimes(1);
+  expect(client.closed()).toBe(0);
 });
 
 describe('a window that is hidden', () => {

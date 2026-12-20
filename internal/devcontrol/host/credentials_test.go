@@ -40,7 +40,13 @@ type credentialManager struct {
 	bindErr      error
 	resetErr     error
 	resets       int
-	applied      []plugin.BindingApply
+	// unrevoked and unrevokedUntil are what a reset says that it could not revoke, and unrevocable and unrevocableUntil what it says of the leases
+	// that could never be revoked.
+	unrevoked        int
+	unrevokedUntil   time.Time
+	unrevocable      int
+	unrevocableUntil time.Time
+	applied          []plugin.BindingApply
 	// bindings is what the manager lists for any plugin. A plugin that has a binding that names a credential has a grant of it on record, so
 	// that a bind of it is not put to a person, which this host has no one to ask: the tests that bind say which they have.
 	bindings []plugin.CredentialBinding
@@ -80,11 +86,11 @@ func (m *credentialManager) ClearCredentialBinding(_ context.Context, _, _, _ st
 	return m.outcome, m.bindErr
 }
 
-func (m *credentialManager) ResetCredentialStore(context.Context) (bool, error) {
+func (m *credentialManager) ResetCredentialStore(context.Context) (plugin.CredentialStoreReset, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.resets++
-	return true, m.resetErr
+	return plugin.CredentialStoreReset{Began: true, Unrevoked: m.unrevoked, UnrevokedUntil: m.unrevokedUntil, Unrevocable: m.unrevocable, UnrevocableUntil: m.unrevocableUntil}, m.resetErr
 }
 
 type recordingEmitter struct {
@@ -347,6 +353,36 @@ func TestTheResetIsTheServicesWithItsConfirmation(t *testing.T) {
 	strictDecode(t, done.Result, &status)
 	if manager.resets != 1 || !reflect.DeepEqual(emitter.told(), []string{plugin.EventCredentialStoreReset}) {
 		t.Fatalf("a confirmed reset: resets %d, events %v", manager.resets, emitter.told())
+	}
+}
+
+// What the reset could not revoke is told as the service tells it, in the answer of the reset and in no other: a client that reads the status
+// afterwards is told nothing of it.
+func TestTheResetTellsWhatItCouldNotRevokeInItsAnswerAlone(t *testing.T) {
+	manager, _, _, client := newCredentialFixture(t)
+	until := time.Date(2031, time.April, 5, 6, 7, 8, 0, time.UTC)
+	later := until.Add(time.Hour)
+	manager.unrevoked, manager.unrevokedUntil = 2, until
+	manager.unrevocable, manager.unrevocableUntil = 3, later
+
+	done, err := call(t, client, "credentials.reset", devcontrol.CredentialResetParams{Erase: devcontrol.CredentialEraseEverything})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status devcontrol.CredentialStoreStatus
+	strictDecode(t, done.Result, &status)
+	if status.Unrevoked != 2 || status.UnrevokedUntil == nil || !status.UnrevokedUntil.Equal(until) ||
+		status.Unrevocable != 3 || status.UnrevocableUntil == nil || !status.UnrevocableUntil.Equal(later) {
+		t.Fatalf("the answer of the reset: %+v", status)
+	}
+	read, err := call(t, client, "credentials.status", devcontrol.EmptyParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after devcontrol.CredentialStoreStatus
+	strictDecode(t, read.Result, &after)
+	if after.Unrevoked != 0 || after.UnrevokedUntil != nil || after.Unrevocable != 0 || after.UnrevocableUntil != nil {
+		t.Fatalf("the status that is read afterwards: %+v", after)
 	}
 }
 

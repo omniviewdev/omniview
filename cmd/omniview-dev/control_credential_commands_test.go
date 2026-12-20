@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devcontrol"
@@ -531,6 +532,62 @@ func TestCredentialResetNeedsBothConfirmations(t *testing.T) {
 	sent := credentialRequests(*requests)
 	if len(sent) != 2 || string(sent[0].Params) != `{"erase":""}` || string(sent[1].Params) != `{"erase":"every-stored-credential-and-binding-of-every-plugin"}` {
 		t.Fatalf("the name is forwarded as given: %+v", sent)
+	}
+}
+
+// A reset says what it could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and until
+// when the last can be valid. Apart from them it says the leases that could never be revoked, which it does not count as lost, so that a reset
+// that lost no revocation is not read as one that left nothing that can be valid. It says nothing when there was none of either.
+func TestCredentialResetSaysWhatItCouldNotRevoke(t *testing.T) {
+	until := time.Date(2031, time.April, 5, 6, 7, 8, 0, time.UTC)
+	for name, tt := range map[string]struct {
+		status devcontrol.CredentialStoreStatus
+		said   string
+	}{
+		"nothing to say": {devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none"}, ""},
+		"one lease": {
+			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevoked: 1, UnrevokedUntil: &until},
+			"1 lease of an issuer that revokes could not be confirmed revoked before the store was erased, and nothing records it any more; the last can be valid until 2031-04-05T06:07:08Z\n",
+		},
+		"two leases": {
+			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevoked: 2, UnrevokedUntil: &until},
+			"2 leases of issuers that revoke could not be confirmed revoked before the store was erased, and nothing records them any more; the last can be valid until 2031-04-05T06:07:08Z\n",
+		},
+		"no instant known": {
+			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevoked: 3, UnrevokedUntil: nil},
+			"3 leases of issuers that revoke could not be confirmed revoked before the store was erased, and nothing records them any more\n",
+		},
+		"one lease that could never be revoked, and none lost": {
+			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevocable: 1, UnrevocableUntil: &until},
+			"1 lease that could never be revoked (the issuer cannot revoke it, or the host gave up on it) is not counted as lost, and can be valid until it expires; the last can be valid until 2031-04-05T06:07:08Z\n",
+		},
+		"leases that could never be revoked, and no instant known": {
+			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevocable: 2, UnrevocableUntil: nil},
+			"2 leases that could never be revoked (the issuer cannot revoke them, or the host gave up on them) are not counted as lost, and can be valid until they expire\n",
+		},
+		"both": {
+			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevoked: 1, UnrevokedUntil: &until, Unrevocable: 2, UnrevocableUntil: &until},
+			"1 lease of an issuer that revokes could not be confirmed revoked before the store was erased, and nothing records it any more; the last can be valid until 2031-04-05T06:07:08Z\n" +
+				"2 leases that could never be revoked (the issuer cannot revoke them, or the host gave up on them) are not counted as lost, and can be valid until they expire; the last can be valid until 2031-04-05T06:07:08Z\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			route := newCredentialRoute()
+			route.results["credentials.reset"] = tt.status
+			root, _ := controlFixture(t, nil, route.handle)
+
+			stdout, stderr, code := runCredentialCommand(t, root, "", "credentials", "reset", "--yes", "--erase", devcontrol.CredentialEraseEverything)
+
+			if code != 0 || stderr != "" || !strings.Contains(stdout, "credential store reset: every stored credential and binding of every plugin was erased\n") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			}
+			if tt.said == "" && (strings.Contains(stdout, "could not be confirmed revoked") || strings.Contains(stdout, "could never be revoked")) {
+				t.Fatalf("it says what there was not: %q", stdout)
+			}
+			if tt.said != "" && !strings.Contains(stdout, tt.said) {
+				t.Fatalf("it does not say what it lost: %q", stdout)
+			}
+		})
 	}
 }
 

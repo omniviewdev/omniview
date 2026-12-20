@@ -1,9 +1,11 @@
-import { buildRows, type GraphRow, type RowPosition } from './describe';
-import { frameNames } from './frameDepth';
+import { boundaryChoices, boundaryRuns } from './boundaryRuns';
+import { buildRows, type GraphRow, type RowDecoration, type RowPosition } from './describe';
+import { frameLabels, restrictedMember } from './frameLabels';
 import { checkLayout, layoutGraph, type GraphLayout } from './layout';
-import { buildModel, compare, type GraphModel } from './model';
-import { isOverloaded, orderedGroups, shapeGraph, type ShapedGraph } from './shape';
+import { buildModel, compare } from './model';
+import { isOverloaded, shapeGraph, type ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphBoundary, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphLayoutKind, GraphSlot } from './types';
+import { WORDS } from './words';
 
 export type GraphRowsInput = {
   readonly nodes: readonly CanvasNode[];
@@ -29,82 +31,29 @@ export type GraphRowsInput = {
   readonly slots?: readonly GraphSlot[] | undefined;
 };
 
-/** A boundary may cross frames and a node can be in more than one. */
-function boundaryNames(boundaries: readonly GraphBoundary[]): Map<string, string[]> {
-  const names = new Map<string, string[]>();
-  for (const boundary of [...boundaries].sort((a, b) => compare(a.id, b.id))) {
-    for (const id of new Set(boundary.memberIds)) {
-      const labels = names.get(id);
-      if (labels === undefined) {
-        names.set(id, [boundary.label]);
-      } else {
-        labels.push(boundary.label);
-      }
-    }
-  }
-
-  return names;
-}
-
-function contextOf(model: GraphModel, node: CanvasNode, lane: string | undefined, boundaries: readonly string[] | undefined): string | undefined {
-  const parts: string[] = [];
-  let parents: Set<string> | undefined;
-  for (const edge of model.incoming.get(node.id) ?? []) {
-    if (edge.role === 'hierarchy' && edge.directed !== false && edge.from !== node.id) {
-      parents ??= new Set();
-      parents.add(edge.from);
-    }
-  }
-
-  if (parents !== undefined) {
-    const names = Array.from(parents, (id) => model.byId.get(id)!.label);
-    parts.push(`${names.length === 1 ? 'Parent' : 'Parents'}: ${names.join(', ')}`);
-  }
-
-  if (lane !== undefined) {
-    parts.push(`Lane: ${lane}`);
-  }
-
-  if (boundaries !== undefined) {
-    parts.push(`${boundaries.length === 1 ? 'Boundary' : 'Boundaries'}: ${boundaries.join(', ')}`);
-  }
-
-  return parts.length === 0 ? undefined : parts.join(' · ');
-}
-
 /** Expand the drawing's reading order, not its connections. A stack or summary contributes its members in place of a row of its own. */
-export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined): GraphRow[] {
+export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined, decoration?: RowDecoration): GraphRow[] {
   const model = buildModel(input.nodes, input.edges, input.centreId, false, 'list');
-  const frameName = frameNames(orderedGroups(input.groups ?? []));
-  const lanes = new Map<number, string>();
-  for (const lane of input.lanes ?? []) {
-    lanes.set(lane.tier, lane.label);
-  }
-
-  const ranks = lanes.size === 0 ? undefined : layout?.flow?.rank;
-  const boundaries = boundaryNames(input.boundaries ?? []);
+  const labels = decoration ?? frameLabels(layout, model, input.groups ?? [], input.lanes, shaped);
+  const boundaries = input.boundaries ?? [];
+  const outlines = decoration ?? (layout === undefined || boundaries.length === 0 ? undefined : boundaryRuns(layout, boundaries, { model, direction: input.direction }));
+  // The menu excludes the members that have no card of their own: folded, omitted, docked on another card or still waiting for room. Only reuse it when every original has one.
+  const drawn = outlines !== undefined && layout !== undefined && shaped?.members.size === 0 && shaped.overflow.length === 0 && shaped.docked.size === 0 && layout.nodes.length === shaped.nodes.length;
+  const choices = boundaries.length === 0 ? boundaries : drawn ? outlines.choices : boundaryChoices(boundaries, model);
   const order: RowPosition[] = [];
+  const bundleSizes = new Map<string, number>();
+  const flow = { order, bundleSizes, byId: labels.byId, choices, runs: outlines?.runs };
   const place = (node: CanvasNode, reduction: string | undefined, waiting: boolean) => {
-    // Keep requested tiers even on a conflict. Otherwise read the rank of the card representing this original.
-    const tier = node.tier ?? ranks?.get(shaped?.holder.get(node.id) ?? node.id);
-    order.push({
-      id: node.id,
-      centre: model.centre === node,
-      group: node.groupId === undefined ? undefined : frameName(node.groupId),
-      context: contextOf(model, node, tier === undefined ? undefined : lanes.get(tier), boundaries.get(node.id)),
-      reduction,
-      waiting,
-    });
+    order.push({ id: node.id, centre: model.centre === node, reduction: restrictedMember(node) ? undefined : reduction, waiting });
   };
 
-  const bundleSizes = new Map<string, number>();
   if (shaped === undefined) {
     // Raw input limits bypass shape as well as layout. Keep the original model's stable order.
     for (const node of model.nodes) {
       place(node, undefined, false);
     }
 
-    return buildRows(model, layout, input.kinds, input.slots, { order, bundleSizes });
+    return buildRows(model, layout, input.kinds, input.slots, flow);
   }
 
   // Docking happens first. Even if its owner was then folded or left outside the drawing, a pill belongs immediately below that owner.
@@ -132,7 +81,8 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
     place(owner, reduction, waiting);
     const docked = shaped.docked.get(id);
     if (docked !== undefined) {
-      const note = `Docked to ${owner.label}${reduction === undefined ? '' : ` · ${reduction}`}`;
+      const dockedTo = WORDS.dockedTo(restrictedMember(owner) ? undefined : owner.label);
+      const note = reduction === undefined ? dockedTo : `${dockedTo} · ${reduction}`;
       for (const child of docked) {
         place(model.byId.get(child)!, note, waiting);
       }
@@ -147,17 +97,15 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
 
     const members = shaped.members.get(card)!;
     const heads = families(members);
-    const group = shaped.groupForSummary.get(card);
-    const note = group === undefined
-      ? `Stack of ${String(heads.length)}`
-      : `Collapsed group: ${frameName(group)!} (${String(members.length)} ${members.length === 1 ? 'member' : 'members'})`;
+    const path = labels.summaryPaths.get(card);
+    const note = path === undefined ? WORDS.stackOf(heads.length) : WORDS.collapsedGroup(path, members.length);
     let previousStack: string | undefined;
     let familyNote = note;
     for (const id of heads) {
       const stack = nestedStacks.get(id);
       if (stack?.id !== previousStack) {
         previousStack = stack?.id;
-        familyNote = stack === undefined ? note : `Stack of ${String(stack.size)} · ${note}`;
+        familyNote = stack === undefined ? note : `${WORDS.stackOf(stack.size)} · ${note}`;
       }
 
       placeFamily(id, waiting, familyNote);
@@ -179,7 +127,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
   }
 
   for (const id of families(shaped.overflow)) {
-    placeFamily(id, false, 'Not drawn: graph limit');
+    placeFamily(id, false, WORDS.notDrawn);
   }
 
   for (const ids of shaped.bundles.values()) {
@@ -190,7 +138,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
     }
   }
 
-  return buildRows(model, layout, input.kinds, input.slots, { order, bundleSizes });
+  return buildRows(model, layout, input.kinds, input.slots, flow);
 }
 
 /**

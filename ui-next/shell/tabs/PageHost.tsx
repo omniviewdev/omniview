@@ -1,3 +1,4 @@
+import { PanelVisibility } from '@omniviewdev/runtime/api';
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { keepScroll, keptScroll } from '../../page/kept';
 import type { Location, TabId, TabsStore } from '../core/tabs';
@@ -232,25 +233,28 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
 
   // React hides what is not on screen: its effects are released, so a hidden page holds no timer and no subscription, its renders wait for idle time, and the browser does no layout and
   // no paint for it (`display: none`). Its state and its DOM stay, so it comes back as it was. The key is the page's own (`pageKey`, by default its place): another page, or a reload, draws it from scratch, and a page whose key did not change is given the new location.
+  // The bindings that the page reads are told whether its tab is on screen (`PanelVisibility`): the host closes the view of a tab that stays in the background for 5 s, and its upstream with its last view.
   return (
-    <Activity mode={visible ? 'visible' : 'hidden'}>
-      <div
-        ref={root}
-        className={styles.content}
-        data-layout={shown}
-        data-page-slot=""
-        data-tab-id={id}
-        data-holding={held === null ? undefined : ''}
-        onScrollCapture={(event) => {
-          if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
-            remember(event.currentTarget, event.target, memory);
-          }
-        }}
-      >
-        {held === null ? null : <Layer key={held.key} layer="held" drawnKey={held.key} id={id} location={held.location} keyNow={keyNow} renderPage={renderPage} release={release} />}
-        <Layer key={key} layer={held === null ? 'shown' : 'staged'} drawnKey={key} id={id} location={location} layout={held === null ? undefined : layout} keyNow={keyNow} renderPage={renderPage} release={release} />
-      </div>
-    </Activity>
+    <PanelVisibility visible={visible}>
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <div
+          ref={root}
+          className={styles.content}
+          data-layout={shown}
+          data-page-slot=""
+          data-tab-id={id}
+          data-holding={held === null ? undefined : ''}
+          onScrollCapture={(event) => {
+            if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
+              remember(event.currentTarget, event.target, memory);
+            }
+          }}
+        >
+          {held === null ? null : <Layer key={held.key} layer="held" drawnKey={held.key} id={id} location={held.location} keyNow={keyNow} renderPage={renderPage} release={release} />}
+          <Layer key={key} layer={held === null ? 'shown' : 'staged'} drawnKey={key} id={id} location={location} layout={held === null ? undefined : layout} keyNow={keyNow} renderPage={renderPage} release={release} />
+        </div>
+      </Activity>
+    </PanelVisibility>
   );
 }
 

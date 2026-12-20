@@ -45,9 +45,12 @@ export type GraphBoundaryKind = 'scope' | 'placement' | 'network' | 'ownership' 
 
 /** A named set of nodes, independent of the frames they sit in. A node may belong to several boundaries. */
 export type GraphBoundary = {
+  /** Unique among the boundaries. Only the first occurrence is used. */
   readonly id: string;
+  /** Shown on each outline and in the toolbar. A set that includes an unknown or unavailable node gets a generic label. */
   readonly label: string;
   readonly kind: GraphBoundaryKind;
+  /** Original node ids. Only drawn, observed members get an outline; the list retains membership through a fold. */
   readonly memberIds: readonly string[];
   readonly hue?: DataColor | undefined;
 };
@@ -291,7 +294,7 @@ export type GraphCanvasReady = {
   readonly lanes?: readonly GraphLane[] | undefined;
   /** `flow` only: connection roles that set ranks. Default `hierarchy` and `flow`. */
   readonly spine?: readonly GraphEdgeRole[] | undefined;
-  /** `flow` only: sets of nodes that can overlap or cross frames without changing placement. */
+  /** `flow` only: sets of nodes that can overlap or cross frames without changing placement. The built-in drawing starts with the first three drawable sets by id. The toolbar lets the person hide one and show another. */
   readonly boundaries?: readonly GraphBoundary[] | undefined;
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
   readonly steps?: number | undefined;
@@ -329,7 +332,7 @@ export type GraphCanvasReady = {
   readonly onActivate?: ((id: string) => void) | undefined;
   /** The "+N" pill of a node was pressed (or `+` on the focused node, or its button in the list): show what was left out. */
   readonly onExpand?: ((id: string) => void) | undefined;
-  /** `flow` only: the person asked to close or open a frame. Set the group's `collapsed` to the requested value. */
+  /** `flow` only: offer controls on frames and summaries. A press requests a change; set the group's `collapsed` to the requested value to accept it. */
   readonly onCollapse?: ((groupId: string, collapsed: boolean) => void) | undefined;
   /** Offer the choice of rings or flow in the toolbar. The caller sets `layout` to the requested value. */
   readonly onLayoutChange?: ((layout: GraphLayoutKind | 'flow') => void) | undefined;

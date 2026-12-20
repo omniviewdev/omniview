@@ -88,6 +88,19 @@
 // they are told at once, in order with what waits ahead of them and within the window's budget. The type [Delivery] states the order, the budget, the hand-off and the lock
 // order.
 //
+// # Visibility
+//
+// A reader tells the host that its panel is hidden or shown ([Service.Visible]), and a panel is shown until it says it is hidden. A panel that stays hidden for [HiddenPause] (5 s) has its view
+// closed by the host, in every arm, as the reader's own close does: the reader is told nothing (a panel that is hidden gets no delta, no status and no word of the close), the view's place in
+// its window is given back, and the upstream goes with its last view. A panel that is shown again within the pause loses nothing: the pause is cancelled. A reader that is shown after the
+// pause asks for a view again, and the view it held answers not found (as every call on a view that is gone does, so the runtime opens another and shows the rows it held, as stale, until the
+// new snapshot arrives): it is told the upstream's current snapshot, whatever the upstream did while the panel was hidden, a reset included. A source session closes with its last reader after
+// the linger it has for a reader that returns (30 s), so a list whose page left is held for about 35 s, and holds no plugin watch after that. The runtime keeps the rows of a view that its page
+// released for its own linger (300 s) and counts the released view as hidden; that is its own clock and this package does not change it.
+//
+// The pause is one timer for each view whose panel is hidden, on the clock of the arm, and none for a view whose panel is shown ([Hidden]): a host with 1,000 idle bindings holds no timer. A
+// timer ends with its view on every path that closes it (the reader's close, a retirement, a refusal, the window's end), so none outlives its subject.
+//
 // # The service
 //
 // [Service] is the one Wails service through which a window opens data: Open, Sync, Refresh, Close, Visible and Pull. It decodes the binding and the projection strictly

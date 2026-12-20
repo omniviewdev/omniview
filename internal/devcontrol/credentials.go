@@ -168,11 +168,18 @@ type CredentialResetRecipeParams struct {
 // The answers of the service as a client reads them, with the fields that a client prints. A test of the host adapter holds each of them to
 // the type of the service that it stands for.
 
-// CredentialStoreStatus is whether a credential can be entered now.
+// CredentialStoreStatus is whether a credential can be entered now. The answer of a reset also says how many leases of issuers that revoke
+// the host could not confirm revoked before it erased the store, which nothing records after it, and until when the last can be valid, and,
+// apart from them, how many leases could never be revoked (the issuer cannot revoke them, or the host gave up on them) and until when the last
+// of those can be valid.
 type CredentialStoreStatus struct {
-	Usable   bool   `json:"usable"`
-	Reason   string `json:"reason"`
-	Recovery string `json:"recovery"`
+	Usable           bool       `json:"usable"`
+	Reason           string     `json:"reason"`
+	Recovery         string     `json:"recovery"`
+	Unrevoked        int        `json:"unrevoked,omitempty"`
+	UnrevokedUntil   *time.Time `json:"unrevokedUntil,omitempty"`
+	Unrevocable      int        `json:"unrevocable,omitempty"`
+	UnrevocableUntil *time.Time `json:"unrevocableUntil,omitempty"`
 }
 
 // CredentialInfo is a credential of the host, entered or issued by a plugin, without its material. Kind says which, and Issued is there

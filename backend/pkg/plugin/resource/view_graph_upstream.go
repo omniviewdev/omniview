@@ -141,7 +141,6 @@ type graphUpstream struct {
 
 	mu     sync.Mutex
 	views  map[string]*graphView
-	shown  int
 	closed bool
 	// reading says that a read is in flight (a goroutine is running the loop), and owed that one more is due when it ends: however many nudges come meanwhile, it is one.
 	reading, owed bool
@@ -180,7 +179,7 @@ func newGraphUpstream(
 	ctx, cancel := context.WithCancel(context.WithoutCancel(reader))
 	u := &graphUpstream{
 		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, targets: read.targets(), feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
-		mu: sync.Mutex{}, views: make(map[string]*graphView), shown: 0, closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, heard: 0, unwatched: false, current: read,
+		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, heard: 0, unwatched: false, current: read,
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "", reason: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
@@ -202,61 +201,19 @@ func emptyPicture() graphPicture {
 	return picture
 }
 
-// attach adds a reader, whose panel is shown. The arm's lock is held.
+// attach adds a reader. The arm's lock is held.
 func (u *graphUpstream) attach(v *graphView) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	paused := u.pausedLocked()
 	u.views[v.id] = v
-	u.shown++
-	u.visibilityLocked(paused)
 }
 
 // detach takes a reader out, and says that the upstream has none left. The arm's lock is held.
 func (u *graphUpstream) detach(v *graphView) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if _, held := u.views[v.id]; held {
-		paused := u.pausedLocked()
-		delete(u.views, v.id)
-		if v.isVisible() {
-			u.shown--
-		}
-		u.visibilityLocked(paused)
-	}
+	delete(u.views, v.id)
 	return len(u.views) == 0
-}
-
-// pausedLocked says that every panel that reads the upstream is hidden: nothing is read for it until one is shown.
-func (u *graphUpstream) pausedLocked() bool { return len(u.views) > 0 && u.shown == 0 }
-
-// setVisible records that the panel of a reader is shown or hidden. An upstream whose panels are all hidden reads nothing for the nudges that come, and reads once for all of them when one
-// is shown.
-func (u *graphUpstream) setVisible(v *graphView, visible bool) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if _, held := u.views[v.id]; !held || !v.markVisible(visible) {
-		return
-	}
-	paused := u.pausedLocked()
-	if visible {
-		u.shown++
-	} else {
-		u.shown--
-	}
-	u.visibilityLocked(paused)
-}
-
-// Attaching or detaching the only visible view has the same effect as showing or hiding its panel.
-func (u *graphUpstream) visibilityLocked(wasPaused bool) {
-	if len(u.views) == 0 || wasPaused == u.pausedLocked() {
-		return
-	}
-	u.setStateLocked(false)
-	u.startLocked()
-	for _, v := range u.views {
-		v.signal()
-	}
 }
 
 // anyView is one of the readers, and nil when there is none: they are all the window's, which reads through one principal.
@@ -367,9 +324,9 @@ func (u *graphUpstream) wake() {
 	u.startLocked()
 }
 
-// startLocked starts the loop when a read is due and none runs, unless every panel is hidden.
+// startLocked starts the loop when a read is due and none runs.
 func (u *graphUpstream) startLocked() {
-	if u.closed || !u.owed || u.reading || u.pausedLocked() {
+	if u.closed || !u.owed || u.reading {
 		return
 	}
 	u.reading = true
@@ -380,7 +337,7 @@ func (u *graphUpstream) startLocked() {
 func (u *graphUpstream) loop() {
 	for {
 		u.mu.Lock()
-		if u.closed || !u.owed || u.pausedLocked() {
+		if u.closed || !u.owed {
 			u.reading = false
 			u.mu.Unlock()
 			return
@@ -843,7 +800,7 @@ func (u *graphUpstream) fail(err error) {
 func (u *graphUpstream) observationLocked() viewdata.GraphObservation {
 	marks := u.first.merged(u.since)
 	var o viewdata.GraphObservation
-	o.Answered, o.Followed, o.Unavailable, o.Paused = u.answered, u.watch.token != "", u.unavailable, u.pausedLocked()
+	o.Answered, o.Followed, o.Unavailable = u.answered, u.watch.token != "", u.unavailable
 	o.Coverage, o.Truncation, o.Settled, o.ReadAt = marks.coverage, marks.truncation, marks.settled, u.readAt
 	o.Code, o.Reason = u.code, u.reason
 	return o

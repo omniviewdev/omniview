@@ -219,7 +219,7 @@ func (a *ViewArm) Close(ctx context.Context, id string) error {
 	return a.c.closeView(ctx, pluginID, id)
 }
 
-// Visible records that the view's panel is shown or hidden.
+// Visible tells the host that the view's panel is shown or hidden: a panel that stays hidden for viewdata.HiddenPause has its view closed (visibleView).
 func (a *ViewArm) Visible(ctx context.Context, id string, visible bool) error {
 	pluginID, ok := a.pluginOf(id)
 	if !ok {

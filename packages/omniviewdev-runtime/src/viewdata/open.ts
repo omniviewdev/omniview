@@ -37,6 +37,6 @@ export function bindingOpenOf(binding: Binding, projection?: BindingProjection):
     case 'object':
       return { request, pluginID: binding.plugin, resourceType: binding.subject.reference.address.type, connection: binding.subject.route.connection };
     case 'read':
-      return { request, pluginID: binding.plugin, resourceType: binding.target.reference?.address.type ?? binding.target.typeTarget?.type ?? '', connection: binding.target.route?.connection };
+      return { request, pluginID: binding.plugin, resourceType: binding.target.reference?.address.type ?? binding.target.typeTarget?.type ?? '', connection: binding.target.route?.connection, readAction: true };
   }
 }

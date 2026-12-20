@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bodyOf, type Body, type BodyFacts } from './body';
 import { rowsOf } from './model';
 import { bindingsOf, credentialsOf } from './read';
+import { stampOf } from './text';
 import type { PluginFacts, Row, StorePanel } from './types';
 
 // What the main area is: the list, its skeleton, or ONE panel in place of the list. A panel is never a banner over a list: a store that cannot be used, a read that waits, nothing yet and every read failed each take the main area.
@@ -15,7 +16,7 @@ const locked: StorePanel = { tone: 'warning', title: 'Keychain locked', line: 'U
 const damaged: StorePanel = { tone: 'error', title: 'Store damaged', line: 'It can\'t be used until it is reset.', recovery: 'person', reason: 'damaged', resettable: true };
 const noKeychain: StorePanel = { tone: 'info', title: 'No keychain', line: 'This build can\'t keep credentials.', recovery: 'build', reason: 'no-custody', resettable: true };
 
-const facts = (over: Partial<BodyFacts> = {}): BodyFacts => ({ loaded: true, inventory: 'ready', plugins: 1, store: undefined, statusFailed: false, waiting: false, cancelled: false, reset: undefined, rows: rowsFor(plugin()), ...over });
+const facts = (over: Partial<BodyFacts> = {}): BodyFacts => ({ loaded: true, inventory: 'ready', plugins: 1, store: undefined, statusFailed: false, waiting: false, cancelled: false, reset: undefined, resetLoss: undefined, rows: rowsFor(plugin()), ...over });
 
 describe('bodyOf', () => {
   it('is the list when there are credentials, and the skeleton until the first read has ended', () => {
@@ -42,6 +43,36 @@ describe('bodyOf', () => {
     // A credential that is there says more than the reset did, and a status that could not be read after it is the page's panel of that, with its way to read again.
     expect(bodyOf(facts({ reset: 'done' }))).toEqual({ kind: 'list' });
     expect(bodyOf(facts({ reset: 'done', statusFailed: true, rows: [] }))).toMatchObject({ kind: 'panel', panel: { id: 'unreachable', action: 'retry' } });
+  });
+
+  it('says in the panel of a reset what it could not revoke, as a warning, and keeps the panel as it was where it says none', () => {
+    const lost = { count: 2, until: Date.UTC(2031, 3, 5, 6, 7, 8), unrevocable: 0, unrevocableUntil: undefined };
+    expect(bodyOf(facts({ reset: 'done', resetLoss: lost, rows: [] }))).toEqual({
+      kind: 'panel',
+      panel: {
+        id: 'reset',
+        tone: 'warning',
+        title: 'Store reset',
+        line: `Every stored credential is erased. 2 leases could not be confirmed revoked before the store was erased, and nothing records them any more. They may stay valid until ${stampOf(lost.until)} at the latest.`,
+        action: undefined,
+        reason: '',
+        recovery: 'none',
+        commands: true,
+      },
+    });
+    expect(bodyOf(facts({ reset: 'done', resetLoss: undefined, rows: [] }))).toMatchObject({ kind: 'panel', panel: { id: 'reset', tone: 'info', line: 'Every stored credential is erased.' } });
+    // A reset that lost no revocation says the leases that could never be revoked all the same.
+    expect(bodyOf(facts({ reset: 'done', resetLoss: { count: 0, until: undefined, unrevocable: 1, unrevocableUntil: undefined }, rows: [] }))).toMatchObject({
+      kind: 'panel',
+      panel: {
+        id: 'reset',
+        tone: 'warning',
+        line: 'Every stored credential is erased. 1 lease that could never be revoked (the issuer cannot revoke it, or Omniview gave up on it) is not counted as lost, and may stay valid until it expires.',
+      },
+    });
+    // Said of a reset that is done: what a credential that is there, or the store's own state, says takes the place of the panel.
+    expect(bodyOf(facts({ reset: 'done', resetLoss: lost }))).toEqual({ kind: 'list' });
+    expect(bodyOf(facts({ reset: 'failed', resetLoss: lost, store: damaged, rows: [] }))).toMatchObject({ kind: 'panel', panel: { id: 'resetFailed' } });
   });
 
   it('says a reset that failed, with the way to make it again whatever the status says now: a failed reset may be owed still, though the store reads as usable', () => {

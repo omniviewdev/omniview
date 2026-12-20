@@ -277,11 +277,31 @@ describe('flow frames', () => {
     expect(dock.y1).toBeLessThanOrEqual(pill.y0);
   });
 
-  it('never draws a frame heading past a budget under six characters', () => {
+  it('never draws a frame heading past a budget under six characters, in a frame as narrow as one short pill flowing right', () => {
     const nodes = [node('i', { form: 'pill', groupId: 'g' })];
-    const layout = flow({ nodes, edges: [], groups: [{ id: 'g', label: 'production' }] }, 'down');
-    const label = layout.groups!.at(0)!.label;
+    const label = flow({ nodes, edges: [], groups: [{ id: 'g', label: 'production' }] }, 'right').groups!.at(0)!.label;
     expect(Array.from(label).length).toBeLessThanOrEqual(5);
     expect(label.startsWith('prod')).toBe(true);
+  });
+
+  it.each(['right', 'down'] as const)('never draws the heading of a frame that a live update made past that budget either, flowing %s', (direction) => {
+    // A frame made by an update is as wide as its first member, and not as wide as the card it would close into.
+    const groups = [{ id: 'g', label: 'production' }];
+    const options = { direction, groups };
+    const before = layoutGraph(buildModel([node('i', { form: 'pill' }), node('other', { form: 'pill' })], [], undefined, false), 'flow', 0, undefined, options);
+    const update = layoutGraph(buildModel([node('i', { form: 'pill', groupId: 'g' }), node('other', { form: 'pill' })], [], undefined, false), 'flow', 0, before, options);
+    const frame = update.groups!.at(0)!;
+    expect(frame.id).toBe('g');
+    expect(frame.box.x1 - frame.box.x0).toBeLessThan(70);
+    expect(Array.from(frame.label).length).toBeLessThanOrEqual(5);
+    expect(frame.label.startsWith('prod')).toBe(true);
+  });
+
+  it('never draws a frame narrower than the card it closes into, so that its neighbours stay clear when it closes in place', () => {
+    // Two frames side by side with one pill each, flowing down: they stand 16 apart and neither can grow into the other.
+    const nodes = [node('i', { form: 'pill', groupId: 'g' }), node('j', { form: 'pill', groupId: 'h' })];
+    const layout = flow({ nodes, edges: [], groups: [{ id: 'g', label: 'production' }, { id: 'h', label: 'staging' }] }, 'down');
+    expect(layout.groups!.map(({ box }) => box.x1 - box.x0)).toEqual([184, 184]);
+    expect(layout.groups!.map(({ label }) => label)).toEqual(['production', 'staging']);
   });
 });

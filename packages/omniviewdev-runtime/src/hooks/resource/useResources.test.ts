@@ -145,6 +145,7 @@ function source() {
       };
     },
     refresh: vi.fn().mockResolvedValue(undefined),
+    visible: vi.fn(),
     close: vi.fn(),
     publish(nextSnapshot: typeof snapshot) {
       snapshot = nextSnapshot;
@@ -525,8 +526,8 @@ it('renders the rows a released view still holds in the first commit of a remoun
   expect(commits[0].resources.isSuccess).toBe(true);
   expect(commits[0].acquired?.page.records).toBe(records);
   expect(second.result.current.acquired?.page.records).toBe(records);
-  // The first commit is live already (it reports the view's status), so waiting for that waits for nothing. The refetch below needs the view the effect publishes, and the query that comes with it replaces the rows
-  // the first commit had on loan: wait for them to be the query's own.
+  expect(commits[0]).toMatchObject({ isLive: false, isSynced: false, isSyncing: true });
+  // The refetch below needs the view the effect publishes, and the query that comes with it replaces the rows the first commit had on loan.
   await waitFor(() => expect(second.result.current.resources.isPlaceholderData).toBe(false));
   expect(second.result.current.isLive).toBe(true);
   expect(native.open).toHaveBeenCalledTimes(1);

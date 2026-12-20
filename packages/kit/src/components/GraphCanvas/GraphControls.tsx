@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { IconButton } from '../IconButton';
 import { RovingGroup } from '../RovingGroup';
@@ -43,10 +44,19 @@ const DIRECTIONS = graphChoices([
  * One toolbar for the graph and its text alternative. Tab reaches each offered choice and the commands as a group. Arrows choose a radio option or move between commands.
  * The caller owns each value. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function GraphControls({
-  label, zoomInLabel, zoomOutLabel, fitLabel, onZoomIn, onZoomOut, onFit, offered = false, onTidy, onRearrange, score = 0, openElsewhere, compact = false,
-  layout = 'rings', onLayoutChange, direction = 'right', onDirectionChange, view = 'graph', onViewChange, ...rest
-}: GraphControlsProps) {
+export function GraphControls(props: GraphControlsProps) {
+  return <GraphToolbar controls={props} />;
+}
+
+/** Only the canvas has a drawing to choose outlines from. Keep that command in the same keyboard group. */
+export function GraphToolbar({ controls, boundaryPicker }: {
+  readonly controls: GraphControlsProps;
+  readonly boundaryPicker?: ReactElement | undefined;
+}) {
+  const {
+    label, zoomInLabel, zoomOutLabel, fitLabel, onZoomIn, onZoomOut, onFit, offered = false, onTidy, onRearrange, score = 0, openElsewhere, compact = false,
+    layout = 'rings', onLayoutChange, direction = 'right', onDirectionChange, view = 'graph', onViewChange, ...rest
+  } = controls;
   const graph = view === 'graph';
   const flow = graph && layout === 'flow';
   if (!graph && onViewChange === undefined && openElsewhere === undefined) {
@@ -59,6 +69,7 @@ export function GraphControls({
         {graph && onLayoutChange !== undefined ? (
           <SegmentedControl label={WORDS.layout} value={layout} onValueChange={onLayoutChange} options={compact ? LAYOUTS.compact : LAYOUTS.full} />
         ) : null}
+        {boundaryPicker}
         {flow && onDirectionChange !== undefined ? (
           <SegmentedControl label={WORDS.direction} value={direction} onValueChange={onDirectionChange} options={compact ? DIRECTIONS.compact : DIRECTIONS.full} />
         ) : null}

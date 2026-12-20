@@ -8,6 +8,8 @@ import {
   Select,
   VisualSourceProvider,
   graphPathData,
+  type CanvasEdge,
+  type GraphCanvasReady,
   type GraphEngine,
   type GraphEngineFrame,
   type GraphFlowDirection,
@@ -153,24 +155,66 @@ function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, over
 /** The graph around one application, two steps out: select a node, move with the arrow keys, press `N` for its next connection, `L` for the list. */
 export const Live = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api. 2 steps. Showing now." legend={KEY} />;
 
+type FlowSample = SampleGraph & Pick<GraphCanvasReady, 'groups' | 'lanes' | 'boundaries'>;
+
+/** One team works in two places. Pass the four order stores individually so the stack can open and the list can name each one. */
+function groupedCheckout(): FlowSample {
+  const stores = ['orders-db-1', 'orders-db-2', 'orders-db-3', 'orders-db-4'];
+  return {
+    groups: [
+      { id: 'shop', label: 'Shop', kind: 'scope', hue: 'blue', arrange: 'aligned' },
+      { id: 'billing', label: 'Billing', kind: 'network', hue: 'green', arrange: 'aligned' },
+    ],
+    lanes: [
+      { tier: 0, label: 'Entry' },
+      { tier: 1, label: 'Services' },
+      { tier: 2, label: 'Stores' },
+    ],
+    boundaries: [
+      { id: 'access', label: 'Store access', kind: 'network', hue: 'amber', memberIds: [...stores, 'ledger-db'] },
+      { id: 'checkout', label: 'Team Checkout', kind: 'ownership', hue: 'purple', memberIds: ['checkout', 'payments'] },
+      { id: 'edge', label: 'Public HTTPS', kind: 'scope', hue: 'cyan', memberIds: ['cart'] },
+      { id: 'region', label: 'East zone', kind: 'placement', hue: 'blue', memberIds: ['checkout', ...stores] },
+      { id: 'review', label: 'Audit trail', kind: 'custom', hue: 'green', memberIds: ['payments', 'ledger-db'] },
+    ],
+    nodes: [
+      { id: 'cart', kind: 'gateway', label: 'cart', sublabel: 'HTTPS', step: 0, tier: 0, state: 'present' },
+      { id: 'checkout', kind: 'service', label: 'checkout', groupId: 'shop', step: 1, tier: 1, state: 'present', activity: 'healthy' },
+      { id: 'payments', kind: 'service', label: 'payments', groupId: 'billing', step: 1, tier: 1, state: 'present', activity: 'healthy' },
+      { id: 'ledger-db', kind: 'store', label: 'ledger-db', groupId: 'billing', step: 2, tier: 2, state: 'present', activity: 'progress', stateLabel: 'Reconciling charges' },
+      ...stores.map((id): CanvasNode => ({ id, kind: 'store', label: id, groupId: 'shop', step: 2, tier: 2, state: 'present', activity: 'healthy' })),
+    ],
+    edges: [
+      { id: 'order', from: 'cart', to: 'checkout', role: 'flow', label: 'sends orders to', state: 'present' },
+      { id: 'charge', from: 'cart', to: 'payments', role: 'flow', label: 'sends charges to', state: 'present' },
+      { id: 'record', from: 'payments', to: 'ledger-db', role: 'flow', label: 'writes to', state: 'present' },
+      ...stores.map((id): CanvasEdge => ({ id: `read-${id}`, from: 'checkout', to: id, role: 'flow', label: 'reads from', state: 'present' })),
+    ],
+  };
+}
+
+const SCENARIO_GRAPHS = { ...graphScenarios, grouping: groupedCheckout };
+type Scenario = { readonly value: keyof typeof SCENARIO_GRAPHS; readonly label: string; readonly hint?: string };
+
 const SCENARIOS = [
   { value: 'dependencies', label: 'Dependency cycle' },
   { value: 'release', label: 'Release tree' },
   { value: 'networkPath', label: 'Network path' },
+  { value: 'grouping', label: 'Grouping', hint: 'Team Checkout owns both services. Collapse Shop, then choose List to find all four order stores.' },
   { value: 'cluster60', label: 'Cluster · 60' },
   { value: 'cluster250', label: 'Cluster · 250' },
   { value: 'release4096', label: 'Release · 4,096' },
-] as const satisfies ReadonlyArray<{ value: keyof typeof graphScenarios; label: string }>;
+] as const satisfies readonly Scenario[];
 
 /**
- * Trace a cycle, follow a network path or inspect a release. Change direction without changing the data. Open a stack or summary with Enter, or choose a count to see the original members and connections in the list. Large inputs load only when selected.
+ * Trace a cycle, follow a network path or inspect a release. In Grouping, follow Team Checkout across two frames and change the boundaries without moving the cards. Open a stack or summary with Enter, or choose a count to see the original members and connections in the list. Large inputs load only when selected.
  * @layout fill
  * @height 620
  */
 export const SmartGraph = () => {
-  const [scenario, setScenario] = useState<typeof SCENARIOS[number]>(SCENARIOS[0]);
+  const [scenario, setScenario] = useState<Scenario>(SCENARIOS[0]);
   const [direction, setDirection] = useState<GraphFlowDirection>('right');
-  const graph = useMemo(() => graphScenarios[scenario.value](), [scenario]);
+  const graph = useMemo(() => SCENARIO_GRAPHS[scenario.value](), [scenario]);
   const summary = `${graph.nodes.length.toLocaleString('en-US')} resources · ${graph.edges.length.toLocaleString('en-US')} connections`;
   return (
     <div className={styles.playground}>
@@ -192,11 +236,10 @@ export const SmartGraph = () => {
       <Flow
         key={scenario.value}
         graph={graph}
-        groups={graph.groups}
         label={`${scenario.label}: ${summary}`}
         direction={direction}
         onDirectionChange={setDirection}
-        hint={graph.groups.length > 0 ? 'Focus a member to collapse its group. Press Enter on a summary to reopen it.' : 'Select a resource or connection to inspect it. Choose a bundle count to see the individual connections.'}
+        hint={scenario.hint ?? ((graph.groups?.length ?? 0) > 0 ? 'Collapse a frame by its name. Press Enter on a summary to reopen it.' : 'Select a resource or connection to inspect it. Choose a bundle count to see the individual connections.')}
       />
     </div>
   );
@@ -219,7 +262,6 @@ export const FormsAndZoom = () => {
     <div className={styles.playground}>
       <Flow
         graph={graph}
-        groups={graph.groups}
         label="Checkout release, revision 42"
         direction="right"
         centreId="checkout"
@@ -386,8 +428,8 @@ function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
 }
 
 /** A flow on a stage. Start fitted and leave the camera to the canvas until someone asks for a particular scale. */
-function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups, hint, presets = false }: {
-  readonly graph: SampleGraph;
+function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups = graph.groups, hint, presets = false }: {
+  readonly graph: FlowSample;
   readonly label: string;
   readonly kinds?: Readonly<Record<string, GraphKind>>;
   readonly status?: string;
@@ -482,6 +524,8 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
           direction={direction}
           onDirectionChange={onDirectionChange}
           groups={groups}
+          lanes={graph.lanes}
+          boundaries={graph.boundaries}
           onCollapse={groups === undefined ? undefined : (id, collapsed) => {
             setGroups(groups.map((group) => group.id === id ? { ...group, collapsed } : group));
           }}
@@ -803,7 +847,7 @@ const NETWORK = networkGraph();
 /** A flow from the internet down, in frames: the network, its zones as columns through the tiers of subnets, and the subnets with what runs in them. The ranks are given; the frames nest by `parentId`. */
 export const NetworkFlow = () => (
   <OnRequest what="the network">
-    <Flow graph={NETWORK} groups={NETWORK.groups} direction="down" label="Graph of network prod-main, 2 zones and 6 subnets, from the internet down." />
+    <Flow graph={NETWORK} direction="down" label="Graph of network prod-main, 2 zones and 6 subnets, from the internet down." />
   </OnRequest>
 );
 

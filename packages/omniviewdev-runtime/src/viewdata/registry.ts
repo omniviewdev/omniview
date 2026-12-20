@@ -1,5 +1,7 @@
+import React from 'react';
 import { CancelledError, type QueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
+import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import type { Binding } from './binding';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from './limits';
 import type { SourceViewClient } from './store';
@@ -20,6 +22,11 @@ export interface ViewSpec {
 export type ViewAttempt = { client: Promise<SourceViewClient>; state: 'pending' | 'opened' | 'failed'; view?: SourceViewClient };
 export type ViewEntry = {
   refs: number;
+  /** The view is hidden when every observer's panel is hidden, and when there are no observers. */
+  hiddenRefs: number;
+  /** Monotonic time when we hid the client, so a returning reader can mark its first commit stale before effects run. */
+  hiddenAt?: number;
+  syncQueued?: boolean;
   attempt: ViewAttempt;
   listeners: Set<(attempt: ViewAttempt) => void>;
   /** Where the view was opened: it is never asked for again once the connection generation has moved on. */
@@ -54,6 +61,9 @@ function openViewAttempt(registry: ViewRegistry, key: string, spec: ViewSpec): V
   void attempt.client.then((client) => {
     attempt.state = 'opened';
     attempt.view = client;
+    // The host opens every view shown: one whose readers left or hid while it opened is told so now.
+    const held = registry.views.get(key);
+    if (held?.attempt === attempt) syncShown(held);
     const entry = registry.lingering.get(key);
     if (entry?.attempt === attempt) watchLinger(registry, key, entry);
   }, () => {
@@ -65,7 +75,28 @@ function openViewAttempt(registry: ViewRegistry, key: string, spec: ViewSpec): V
   return attempt;
 }
 
-export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec, generation: number, speculative: boolean): ViewEntry {
+interface ViewObserver {
+  shown: boolean;
+  entry?: ViewEntry;
+}
+
+/** Track the panel independently of the effect that owns its view. A visibility change neither releases the reader nor restarts its subscription. */
+export function useViewObserver() {
+  const shown = usePanelVisible();
+  const observer = React.useRef<ViewObserver>({ shown });
+  React.useEffect(() => {
+    const panel = observer.current;
+    if (panel.shown === shown) return;
+    panel.shown = shown;
+    if (panel.entry) {
+      panel.entry.hiddenRefs += shown ? -1 : 1;
+      syncShown(panel.entry);
+    }
+  }, [shown]);
+  return observer;
+}
+
+export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec, generation: number, speculative: boolean, panel: ViewObserver): ViewEntry {
   let entry = registry.views.get(key);
   // A released view whose source went down while it lingered has nothing to return to: close it and open afresh.
   if (entry && registry.lingering.get(key) === entry && isSourceDown(entry)) {
@@ -74,14 +105,31 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
   }
   if (!entry) {
     entry = {
-      refs: 0, attempt: openViewAttempt(registry, key, spec), listeners: new Set(),
+      refs: 0, hiddenRefs: 0, attempt: openViewAttempt(registry, key, spec), listeners: new Set(),
       pluginID: spec.pluginID, connectionID: spec.connectionID, generation, speculative,
     };
     registry.views.set(key, entry);
   } else stopLingering(registry, key, entry);
   if (!speculative) entry.speculative = false;
+  panel.entry = entry;
   entry.refs++;
+  if (!panel.shown) entry.hiddenRefs++;
+  syncShown(entry);
   return entry;
+}
+
+/** Apply the final count after all releases and acquisitions in this commit. A same-commit handoff never starts or interrupts the host's pause. */
+function syncShown(entry: ViewEntry) {
+  if (!entry.attempt.view || entry.syncQueued || (entry.refs > entry.hiddenRefs) === (entry.hiddenAt === undefined)) return;
+  entry.syncQueued = true;
+  queueMicrotask(() => {
+    if (!entry.syncQueued) return;
+    entry.syncQueued = false;
+    const shown = entry.refs > entry.hiddenRefs;
+    if (shown === (entry.hiddenAt === undefined)) return;
+    void entry.attempt.view?.visible(shown);
+    entry.hiddenAt = shown ? undefined : performance.now();
+  });
 }
 
 function stopLingering(registry: ViewRegistry, key: string, entry: ViewEntry) {
@@ -94,6 +142,7 @@ function stopLingering(registry: ViewRegistry, key: string, entry: ViewEntry) {
 
 /** Retire a view nobody observes. Its client closes exactly once, however late its open settles. */
 function closeView(registry: ViewRegistry, key: string, entry: ViewEntry) {
+  entry.syncQueued = false;
   stopLingering(registry, key, entry);
   if (registry.views.get(key) === entry) registry.views.delete(key);
   if (entry.attempt.view) void entry.attempt.view.close();
@@ -120,8 +169,14 @@ function watchLinger(registry: ViewRegistry, key: string, entry: ViewEntry) {
   check();
 }
 
-export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntry, source: Binding['source']) {
-  if (--entry.refs !== 0) return;
+export function releaseView(registry: ViewRegistry, key: string, panel: ViewObserver, source: Binding['source']) {
+  const entry = panel.entry!;
+  panel.entry = undefined;
+  if (!panel.shown) entry.hiddenRefs--;
+  if (--entry.refs !== 0) {
+    syncShown(entry);
+    return;
+  }
   // An action keeps a host slot and may keep running while open. Release it
   // before the next page asks for that window's share, even if Open is pending.
   if (source === 'read') {
@@ -139,6 +194,8 @@ export function releaseView(registry: ViewRegistry, key: string, entry: ViewEntr
     closeView(registry, key, entry);
     return;
   }
+  // A released view counts as hidden: the host closes its upstream about 35 s after the page left (5 s of pause, then the upstream's own 30 s linger), while the runtime keeps the rows for its own linger.
+  syncShown(entry);
   // Keep applying source updates while released, so a quick remount can use the current snapshot.
   registry.lingering.set(key, entry);
   entry.lingerTimer = setTimeout(() => {

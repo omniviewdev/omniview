@@ -36,7 +36,7 @@ type graphView struct {
 	admission    *graphAdmission
 	closed       bool
 	unsubscribed bool
-	visible      bool
+	hidden       *viewdata.Hidden
 	synced       bool
 	again        bool
 	refused      bool
@@ -66,7 +66,7 @@ func newGraphView(ctx context.Context, arm *GraphViewArm, up *graphUpstream, ope
 	v := &graphView{
 		id: id, owner: opener.Principal().Owner(), arm: arm, up: up, opener: opener, ctx: ctx, cursors: viewdata.Cursors{Current: cursor, Next: ""},
 		detached: atomic.Bool{}, wake: make(chan struct{}, 1), done: make(chan struct{}),
-		mu: sync.Mutex{}, admission: nil, closed: false, unsubscribed: false, visible: true, synced: false, again: false, refused: false, begun: false, revision: 0, generation: "", sequence: 0,
+		mu: sync.Mutex{}, admission: nil, closed: false, unsubscribed: false, hidden: new(viewdata.Hidden), synced: false, again: false, refused: false, begun: false, revision: 0, generation: "", sequence: 0,
 		seenAnswer: 0, seenEpoch: 0, seenDeltas: 0, seenState: 0, seenDegraded: false,
 	}
 	go v.run()
@@ -107,22 +107,6 @@ func (v *graphView) signal() {
 	}
 }
 
-// markVisible records that the reader's panel is shown or hidden, and says whether that is a change.
-func (v *graphView) markVisible(visible bool) bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	changed := v.visible != visible
-	v.visible = visible
-	return changed
-}
-
-// isVisible says that the reader's panel is shown.
-func (v *graphView) isVisible() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.visible
-}
-
 // revoke makes what the view has queued for its window and not told stale: the upstream took back what it was given to tell. The view is built again by its worker, which tells the window
 // what the picture holds now.
 func (v *graphView) revoke() {
@@ -158,6 +142,8 @@ func (v *graphView) refuse() {
 // close ends the view. What it has not told is let go of with it, except for a denial that the host refused the reader with (see denied). A reader that closed the view itself will never pull
 // what is left to tell, and says so (unsubscribe): a view that the host retired is one whose page is still there, and is told why.
 func (v *graphView) close(unsubscribe bool) {
+	// The pause of the reader's panel ends with its view, on every path that closes it.
+	v.hidden.Stop()
 	v.mu.Lock()
 	if v.closed {
 		v.unsubscribed = v.unsubscribed || unsubscribe

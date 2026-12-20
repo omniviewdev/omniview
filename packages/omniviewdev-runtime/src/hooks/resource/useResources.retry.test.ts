@@ -2,6 +2,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PanelVisibility } from '../../context/visibility/PanelVisibilityContext';
 import { parseAppError } from '../../errors/parseAppError';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
 import type { OpenRequest } from '../../viewdata/client';
@@ -12,14 +13,14 @@ import { jsonToValue, valueToJSONText } from '../../resource/v2/value';
 
 const native = vi.hoisted(() => ({
   enumerate: vi.fn(), open: vi.fn<(request: OpenRequest) => Promise<ViewDataOpened>>(),
-  sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), on: vi.fn(),
+  sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), on: vi.fn(),
 }));
 vi.mock('@wailsio/runtime', async importOriginal => {
   const actual = await importOriginal<typeof import('@wailsio/runtime')>();
   return { ...actual, Events: { ...actual.Events, On: native.on } };
 });
 vi.mock('../../resource/v2/client', () => ({ Enumerate: native.enumerate }));
-vi.mock('../../viewdata/client', () => ({ Open: native.open, Sync: native.sync, Refresh: native.refresh, Close: native.close }));
+vi.mock('../../viewdata/client', () => ({ Open: native.open, Sync: native.sync, Refresh: native.refresh, Visible: native.visible, Close: native.close }));
 vi.mock('../useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) => id ?? 'provider' }));
 vi.mock('../connection/useConnectionReadiness', () => ({
   useConnectionReadiness: () => ({ phase: 'connected' }),
@@ -119,6 +120,7 @@ beforeEach(() => {
     } });
   });
   native.refresh.mockResolvedValue(undefined);
+  native.visible.mockResolvedValue(undefined);
   native.close.mockResolvedValue(undefined);
 });
 afterEach(async () => {
@@ -542,7 +544,73 @@ it('keeps a shared pending Retry alive when its initiating observer unmounts', a
   expect(native.close).toHaveBeenCalledWith('view');
 });
 
-it('renders the rows of a view kept open in the first commit of a remount, without streaming them again', async () => {
+it('hides a shared collection only when all mounted readers are hidden and does not show it on hidden release', async () => {
+  let visible = false;
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client },
+    React.createElement(PanelVisibility, { visible }, children));
+  const useCollection = () => useResources({ pluginID: 'provider', request, collection: true });
+  const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const first = renderHook(useCollection, { wrapper });
+  await flush();
+  expect(native.visible.mock.calls).toEqual([['view', false]]);
+  const other = renderHook(useCollection, { wrapper });
+  await flush();
+  visible = true;
+  first.rerender();
+  await flush();
+  expect(native.visible.mock.calls).toEqual([['view', false], ['view', true]]);
+  first.unmount();
+  await flush();
+  other.unmount();
+  await flush();
+  expect(native.visible.mock.calls).toEqual([['view', false], ['view', true], ['view', false]]);
+  expect(native.open).toHaveBeenCalledTimes(1);
+});
+
+it('marks a mounted collection stale on the first visible commit after a pause, until the replacement snapshot ends', async () => {
+  let visible = true;
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client },
+    React.createElement(PanelVisibility, { visible }, children));
+  const commits: Array<{ isLive: boolean; isSynced: boolean; acquired?: { page: ResourceView } }> = [];
+  const panel = renderHook(() => {
+    const value = useResources({ pluginID: 'provider', request, collection: true });
+    React.useLayoutEffect(() => { commits.push(value); });
+    return value;
+  }, { wrapper });
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await advance(20);
+  expect(panel.result.current.isLive).toBe(true);
+  visible = false;
+  panel.rerender();
+  await advance(0);
+  await advance(5_000);
+  const sync = Promise.withResolvers<void>();
+  native.open.mockResolvedValueOnce({ ...opened, viewId: 'new', pullCursor: 'new-cursor' });
+  native.sync.mockReturnValueOnce(sync.promise);
+  commits.length = 0;
+  visible = true;
+  panel.rerender();
+  expect(commits[0]).toMatchObject({ isLive: false, isSynced: false, isSyncing: true, source: { state: 'snapshotting' } });
+  expect(commits[0].acquired?.page.records).toEqual([row]);
+  await advance(20);
+  expect(native.visible.mock.calls).toEqual([['view', false]]);
+  expect(native.sync).toHaveBeenLastCalledWith('new');
+  await act(async () => {
+    sync.resolve();
+    emit({ data: { viewId: 'new', viewGeneration: 'g2', sequence: '1', kind: 'snapshot', records: [] } });
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  expect(commits.every(value => !value.isLive && !value.isSynced)).toBe(true);
+  expect(panel.result.current.acquired?.page.records).toEqual([row]);
+  await act(async () => {
+    emit({ data: { viewId: 'new', viewGeneration: 'g2', sequence: '2', kind: 'snapshotEnd', status: following } });
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  expect(panel.result.current.acquired?.page.records).toEqual([]);
+  expect(panel.result.current.isLive).toBe(true);
+});
+
+it('renders rows as stale on a late remount and removes them on denial, even after a query reset', async () => {
   const mounted = render(React.createElement(QueryClientProvider, { client }, React.createElement(Collection)));
   expect((await screen.findByRole('listitem')).textContent).toBe(bodyText);
   mounted.unmount();
@@ -554,11 +622,12 @@ it('renders the rows of a view kept open in the first commit of a remount, witho
 
   render(React.createElement(QueryClientProvider, { client }, React.createElement(Collection)));
   expect(screen.getByRole('listitem').textContent).toBe(bodyText);
-  await act(async () => {});
+  expect(screen.getByRole('status').textContent).toBe('snapshotting');
+  await act(async () => { await vi.advanceTimersByTimeAsync(20); });
   expect(screen.getByRole('status').textContent).toBe('following');
-  expect(native.open).toHaveBeenCalledTimes(1);
-  expect(native.sync).toHaveBeenCalledTimes(1);
-  expect(native.close).not.toHaveBeenCalled();
+  expect(native.open).toHaveBeenCalledTimes(2);
+  expect(native.sync).toHaveBeenCalledTimes(2);
+  expect(native.close).toHaveBeenCalledTimes(1);
 
   act(() => {
     emit({ data: {

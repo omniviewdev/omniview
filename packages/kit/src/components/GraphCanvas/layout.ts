@@ -19,6 +19,7 @@ import {
   type Route,
 } from './geometry';
 import { arrangeFlow, type FlowMetadata } from './flow';
+import { withLaneBands } from './laneBands';
 import { compare, type GraphModel } from './model';
 import { pathArrow, pathPoint } from './path';
 import type { RoutingResult } from './route';
@@ -79,7 +80,7 @@ export type GraphLayout = {
   readonly edges: readonly PlacedEdge[];
   /** One for each step from 1 to `steps` (or to the outermost ring a node is on, if that is more). A flow draws no rings. */
   readonly rings: readonly PlacedRing[];
-  /** What the graph draws: nodes, labels, frames, routes and rings. */
+  /** What the graph draws: nodes, labels, frames, routes, lane headers and rings. */
   readonly bounds: GraphRect;
   /** The nodes with their labels, frames and routes, without the rings. */
   readonly content: GraphRect;
@@ -949,10 +950,10 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
   }
 
   const content = flowBounds(routed.nodes, groups, edges);
-  return {
+  return withLaneBands({
     nodes: routed.nodes, byId: routing.byId, edges, rings: [], bounds: content, content,
     memory: previous?.memory ?? new Map(), drift: 0, flow, routing, groups, groupPaths: arranged.paths, steady,
-  };
+  }, options.lanes, options.direction);
 }
 
 /** How far each ring connection bends: 0 for the only one between a pair, else spread either side of the straight line, so that connections between one pair do not lie on each other and each can be picked. A pair with many has them packed within `MAX_SPREAD`. */

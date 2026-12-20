@@ -110,7 +110,7 @@ describe('the examples of the graph canvas', () => {
       render(<examples.SmartGraph />);
       const scenario = screen.getByRole('combobox', { name: 'Graph scenario' });
       expect(within(scenario).getAllByRole('option').map((item) => item.textContent)).toEqual([
-        'Dependency cycle', 'Release tree', 'Network path', 'Cluster · 60', 'Cluster · 250', 'Release · 4,096',
+        'Dependency cycle', 'Release tree', 'Network path', 'Grouping', 'Cluster · 60', 'Cluster · 250', 'Release · 4,096',
       ]);
       expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Zoom out' })).toBeNull();
@@ -229,6 +229,87 @@ describe('the examples of the graph canvas', () => {
     press('Reschedule');
     expect(within(table).getByText('api-7d9f-b002').closest('tr')?.textContent).toContain('host-b');
     expect(within(table).getByText('Standby account').closest('tr')?.textContent).toContain('1 of 1 ready');
+  });
+
+  it.each([375, 960])('keeps both halves of Team Checkout and every closed Shop member reachable at %i px', (paneWidth) => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(paneWidth);
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(440);
+    try {
+      render(<examples.SmartGraph />);
+      fireEvent.change(screen.getByRole('combobox', { name: 'Graph scenario' }), { target: { value: 'grouping' } });
+      if (paneWidth === 375) {
+        fireEvent.click(screen.getByRole('radio', { name: 'Down' }));
+      }
+
+      const graph = () => screen.getByRole('group', { name: /^Grouping:/ });
+      expect([...graph().querySelectorAll('[data-ov-part="lane"] text')].map((label) => label.textContent)).toEqual(['Entry', 'Services', 'Stores']);
+      for (const kind of ['scope', 'network']) {
+        expect(graph().querySelector(`[data-ov-part="crossing"][data-ov-kind="${kind}"]`)).not.toBeNull();
+      }
+
+      expect(graph().querySelector('[data-ov-form="stack"]')).not.toBeNull();
+      expect(within(graph()).getAllByText('Team Checkout · 2 parts')).toHaveLength(2);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Boundaries' }));
+      const choices = screen.getByRole('dialog', { name: 'Boundaries' });
+      expect(within(choices).getAllByRole('checkbox', { checked: true })).toHaveLength(3);
+      expect(within(choices).getByRole('checkbox', { name: 'East zone', checked: false })).toBeDefined();
+      expect(within(choices).getByRole('checkbox', { name: 'Audit trail', checked: false })).toBeDefined();
+      fireEvent.keyDown(choices, { key: 'Escape' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse Shop' }));
+      expect(graph().querySelector('[data-ov-form="summary"]')?.textContent).toContain('Shop');
+      expect(graph().querySelector('[data-ov-form="stack"]')).toBeNull();
+      fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+      const table = screen.getByRole('table');
+      const ids = [...table.querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-ov-id'));
+      expect(ids.sort()).toEqual(['cart', 'checkout', 'ledger-db', 'orders-db-1', 'orders-db-2', 'orders-db-3', 'orders-db-4', 'payments']);
+      const store = within(table).getByText('orders-db-4').closest('tr')!;
+      for (const name of ['Shop', 'Stores', 'Store access', 'East zone']) {
+        expect(store.textContent).toContain(name);
+      }
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Shop' }));
+      expect(graph().querySelector('[data-ov-form="stack"]')).not.toBeNull();
+      expect(within(graph()).getAllByText('Team Checkout · 2 parts')).toHaveLength(2);
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
+  it.each(['Right', 'Down'])('draws the grouping example with and without its boundaries on the same places, flowing %s', (direction) => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(960);
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(440);
+    try {
+      render(<examples.SmartGraph />);
+      fireEvent.change(screen.getByRole('combobox', { name: 'Graph scenario' }), { target: { value: 'grouping' } });
+      fireEvent.click(screen.getByRole('radio', { name: direction }));
+      const graph = screen.getByRole('group', { name: /^Grouping:/ });
+      // Every card and every frame: where it is and how big it is.
+      const places = () => [
+        ...[...graph.querySelectorAll<HTMLElement>('[data-ov-form]')].map((card) => [card.dataset.ovId, card.style.getPropertyValue('--_x'), card.style.getPropertyValue('--_y'), card.style.getPropertyValue('--_width')]),
+        ...[...graph.querySelectorAll('[data-ov-part="group"] rect')].map((rect) => [rect.getAttribute('x'), rect.getAttribute('y'), rect.getAttribute('width'), rect.getAttribute('height')]),
+        ...[...graph.querySelectorAll('[data-ov-part="lane"] rect')].map((rect) => [rect.getAttribute('x'), rect.getAttribute('y'), rect.getAttribute('width'), rect.getAttribute('height')]),
+      ];
+      const outlines = () => graph.querySelectorAll('[data-ov-part="boundary"]').length;
+      const with3 = places();
+      expect(with3.length).toBeGreaterThan(8);
+      expect(outlines()).toBeGreaterThan(0);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Boundaries' }));
+      const choices = screen.getByRole('dialog', { name: 'Boundaries' });
+      for (const checkbox of within(choices).getAllByRole('checkbox', { checked: true })) {
+        fireEvent.click(checkbox);
+      }
+
+      expect(outlines()).toBe(0);
+      expect(places()).toEqual(with3);
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
   });
 
   it('the host engine draws rounded branches, a curve and straight lines from the same connections', () => {

@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,7 +17,7 @@ import (
 )
 
 // What an upstream follows, and what it does when the hub will not let it follow: a read of a fixed instant, a watch the hub refuses or lets go of, the connections that the links of an
-// answer reach, a window that is hidden, and a reader that the host or the hub no longer lets read.
+// answer reach, a panel that stays hidden, and a reader that the host or the hub no longer lets read.
 
 // viewOf is the view that the arm holds under the id.
 func (r *graphArmRig) viewOf(opened viewdata.Opened) *graphView {
@@ -325,88 +326,119 @@ func TestTheConnectionsTheLinksOfAnAnswerReachAreFollowedAndReadAgainWhenTheyCha
 	})
 }
 
-// A window that is hidden reads nothing for what changes, says that its data is paused, and is read once for all of it when a panel is shown. A refresh that is asked for while it is
-// hidden is held until then, and is the same read.
-func TestAHiddenWindowReadsNothingAndReadsOnceWhenAPanelIsShown(t *testing.T) {
+// viewsHeld is how many views the arm holds, and upstreamsHeld how many upstreams: asked under the arm's lock, because the pause of a panel closes a view from a timer.
+func (r *graphArmRig) viewsHeld() int {
+	r.arm.mu.Lock()
+	defer r.arm.mu.Unlock()
+	return len(r.arm.views)
+}
+
+func (r *graphArmRig) upstreamsHeld() int {
+	r.arm.mu.Lock()
+	defer r.arm.mu.Unlock()
+	return len(r.arm.upstreams)
+}
+
+func (r *graphArmRig) holdsView(id string) bool {
+	r.arm.mu.Lock()
+	defer r.arm.mu.Unlock()
+	_, held := r.arm.views[id]
+	return held
+}
+
+// A panel that stays hidden for the hidden pause has its view closed and is told nothing of it: the upstream, and the watch of the hub that it holds, go with its last view, and the window gets back
+// the place that the view took. Until the pause ends the panel is read for as any other is.
+func TestAPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLastView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newGraphArmRig(t)
 		reader := rig.reader(11)
 		opened := rig.open(reader, rig.findPods("busy"))
+		up := rig.upstreamOf(reader)
 		require.Equal(t, 1, rig.reads(graphquery.OperationFind))
+		require.Equal(t, 1, rig.slotsHeld(reader.owner))
 
 		require.NoError(t, rig.arm.Visible(reader.ctx, opened.ViewID, false))
-		synctest.Wait()
-		paused := lastTold(reader, opened)
-		require.Equal(t, viewdata.KindStatus, paused.Kind)
-		assert.Equal(t, viewdata.FreshnessPaused, paused.State.Freshness, "the data is not kept while no panel is shown")
-
+		time.Sleep(viewdata.HiddenPause - time.Nanosecond)
 		rig.addPod("busy", rig.busy, "pod-busy-2")
 		rig.settle()
-		rig.changePod(t, "busy", rig.busy)
-		rig.tick()
-		require.NoError(t, rig.arm.Refresh(reader.ctx, opened.ViewID))
-		synctest.Wait()
-		assert.Equal(t, 1, rig.reads(graphquery.OperationFind), "nothing was read for the nudges that came, and the refresh was held")
+		assert.Equal(t, 2, rig.reads(graphquery.OperationFind), "a panel that has been hidden for less than the pause is read for, as any other is")
+		assert.Contains(t, viewAnswerOf(t, lastTold(reader, opened)), "pod-busy-2")
 
-		require.NoError(t, rig.arm.Visible(reader.ctx, opened.ViewID, true))
+		time.Sleep(time.Nanosecond)
 		synctest.Wait()
-		assert.Equal(t, 2, rig.reads(graphquery.OperationFind), "one read for all of it")
-		told := reader.window.told(opened.ViewID)
-		assert.Contains(t, viewAnswerOf(t, told[len(told)-1]), "pod-busy-2", "what changed while it was hidden is told")
-		assert.Equal(t, viewdata.FreshnessLive, lastTold(reader, opened).State.Freshness)
+		assert.Zero(t, rig.viewsHeld(), "the pause ended: the view is closed")
+		assert.Zero(t, rig.upstreamsHeld(), "and its upstream with it, which was its last view")
+		up.mu.Lock()
+		closed := up.closed
+		up.mu.Unlock()
+		assert.True(t, closed, "the watch of the hub is let go of, and nothing is read for the nudges that come")
+		assert.Zero(t, rig.slotsHeld(reader.owner), "and the window gets back its place")
+
+		told := len(reader.window.told(opened.ViewID))
+		rig.addPod("busy", rig.busy, "pod-busy-3")
+		rig.settle()
+		assert.Equal(t, 2, rig.reads(graphquery.OperationFind))
+		assert.Len(t, reader.window.told(opened.ViewID), told, "a view that was closed for its hidden panel is told nothing, and is told no word of its close")
+		for name, err := range map[string]error{
+			"visible": rig.arm.Visible(reader.ctx, opened.ViewID, true),
+			"sync":    rig.arm.Sync(reader.ctx, opened.ViewID),
+			"refresh": rig.arm.Refresh(reader.ctx, opened.ViewID),
+		} {
+			assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err), "%s finds no view, which tells the reader to ask for one again", name)
+		}
+		require.NoError(t, rig.arm.Close(reader.ctx, opened.ViewID), "and its close, which the reader may still ask for, closes nothing twice")
+		assert.Zero(t, rig.slotsHeld(reader.owner))
+
+		again := rig.open(reader, rig.findPods("busy"))
+		assert.Contains(t, viewAnswerOf(t, lastTold(reader, again)), "pod-busy-3", "a reader that is shown again asks for a view, and is told what the hub holds now")
 	})
 }
 
-func TestGraphViewAttachingAndDetachingTheOnlyVisibleReader(t *testing.T) {
+// A reader whose panel is shown keeps the upstream that a hidden one leaves: only the view of the hidden panel is closed.
+func TestAHiddenReaderLeavesTheUpstreamToTheReadersThatAreShown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newGraphArmRig(t)
 		reader := rig.reader(11)
-		binding := rig.findPods("busy")
-		hidden := rig.open(reader, binding)
+		hidden := rig.open(reader, rig.findPods("busy"))
+		shown := rig.open(reader, rig.findPods("busy"))
+
 		require.NoError(t, rig.arm.Visible(reader.ctx, hidden.ViewID, false))
-		rig.addPod("busy", rig.busy, "while-hidden")
-		rig.settle()
-		require.Equal(t, 1, rig.reads(graphquery.OperationFind))
-
-		shown := rig.open(reader, binding)
-		require.Equal(t, 2, rig.reads(graphquery.OperationFind), "attaching the visible reader starts the owed read")
-		assert.Contains(t, viewAnswerOf(t, lastTold(reader, shown)), "while-hidden")
-		assert.Equal(t, viewdata.FreshnessLive, lastTold(reader, hidden).State.Freshness)
-
-		require.NoError(t, rig.arm.Close(reader.ctx, shown.ViewID))
+		time.Sleep(10 * viewdata.HiddenPause)
 		synctest.Wait()
-		assert.Equal(t, viewdata.FreshnessPaused, lastTold(reader, hidden).State.Freshness)
-		rig.addPod("busy", rig.busy, "after-close")
-		rig.settle()
-		assert.Equal(t, 2, rig.reads(graphquery.OperationFind), "the hidden reader alone owes a read but does not start it")
-		require.NoError(t, rig.arm.Visible(reader.ctx, hidden.ViewID, true))
-		synctest.Wait()
-		assert.Contains(t, viewAnswerOf(t, lastTold(reader, hidden)), "after-close")
-	})
-}
-
-// A panel of one of the window's views being shown is enough to read: the upstream is paused only while every panel that reads it is hidden.
-func TestAnUpstreamIsPausedOnlyWhileEveryPanelThatReadsItIsHidden(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newGraphArmRig(t)
-		reader := rig.reader(11)
-		a := rig.open(reader, rig.findPods("busy"))
-		b := rig.open(reader, rig.findPods("busy"))
-		require.NoError(t, rig.arm.Visible(reader.ctx, a.ViewID, false))
-		synctest.Wait()
-		assert.Equal(t, viewdata.FreshnessLive, lastTold(reader, b).State.Freshness, "the other panel is shown")
+		assert.Equal(t, 1, rig.viewsHeld(), "the view of the hidden panel is closed")
+		assert.True(t, rig.holdsView(shown.ViewID), "and the one that is shown is not")
+		assert.Equal(t, 1, rig.upstreamsHeld())
 
 		reads := rig.reads(graphquery.OperationFind)
 		rig.addPod("busy", rig.busy, "pod-busy-2")
 		rig.settle()
-		assert.Greater(t, rig.reads(graphquery.OperationFind), reads, "and reads what changes")
+		assert.Greater(t, rig.reads(graphquery.OperationFind), reads, "the upstream reads what changes")
+		assert.Contains(t, viewAnswerOf(t, lastTold(reader, shown)), "pod-busy-2")
+		assert.Equal(t, 1, rig.slotsHeld(reader.owner))
+	})
+}
 
-		require.NoError(t, rig.arm.Visible(reader.ctx, b.ViewID, false))
+// A panel that is shown again within the pause loses nothing, and the next time it is hidden the pause runs from the start.
+func TestAPanelThatIsShownAgainWithinThePauseKeepsItsView(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		opened := rig.open(reader, rig.findPods("busy"))
+
+		require.NoError(t, rig.arm.Visible(reader.ctx, opened.ViewID, false))
+		time.Sleep(viewdata.HiddenPause - time.Nanosecond)
+		require.NoError(t, rig.arm.Visible(reader.ctx, opened.ViewID, true))
+		time.Sleep(10 * viewdata.HiddenPause)
 		synctest.Wait()
-		assert.Equal(t, viewdata.FreshnessPaused, lastTold(reader, b).State.Freshness)
-		require.NoError(t, rig.arm.Close(reader.ctx, a.ViewID))
+		assert.Equal(t, 1, rig.viewsHeld(), "the pause that was ended by showing the panel closes nothing")
+
+		require.NoError(t, rig.arm.Visible(reader.ctx, opened.ViewID, false))
+		time.Sleep(viewdata.HiddenPause - time.Nanosecond)
 		synctest.Wait()
-		assert.Equal(t, viewdata.FreshnessPaused, lastTold(reader, b).State.Freshness, "closing the hidden one leaves the one that is hidden")
+		assert.Equal(t, 1, rig.viewsHeld())
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.Zero(t, rig.viewsHeld())
 	})
 }
 

@@ -1585,7 +1585,7 @@ export type GraphConnectionRow = {
 };
 
 // @public
-export function GraphControls(input: GraphControlsProps): JSX.Element | null;
+export function GraphControls(props: GraphControlsProps): JSX.Element;
 
 // @public (undocumented)
 export type GraphControlsProps = {
