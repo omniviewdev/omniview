@@ -110,7 +110,7 @@ type Keymap struct {
 
 // New joins the rows of the root scheme and a person's choices.
 func New(bound Bound) Keymap {
-	return NewSelection(Selection{Scheme: RootScheme, Bound: bound})
+	return NewSelection(Selection{Scheme: RootScheme, Bound: bound}) //nolint:exhaustruct // optional fields stay at their zero value
 }
 
 // NewSelection joins the effective rows of a built-in scheme and a person's choices over them. A scheme that is not built in is the root scheme.
