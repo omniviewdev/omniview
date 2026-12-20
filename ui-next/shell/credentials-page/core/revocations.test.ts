@@ -184,6 +184,15 @@ describe('what the page says is not revoked yet', () => {
   });
 });
 
+describe('a lease that cannot be revoked by design', () => {
+  it('is said as what it is, with no word of a failure, for both reasons the host gives (the issuer cannot end it, or gave nothing to end it by), and a real failure keeps its words', () => {
+    const said = (...entries: Parameters<typeof stakesOf>[0]) => deleteRevocationsSaid(false, stakesOf(entries, NOW)).map(({ text }) => text);
+    expect(said(lease({ id: 'a', state: 'unknown', reason: 'issuer-cannot' }), lease({ id: 'b', state: 'unknown', reason: 'no-state' }))).toEqual(['2 leases can\'t be revoked: this kind of lease ends at their expiry.']);
+    expect(said(lease({ id: 'a', state: 'failed', reason: 'refused' }))).toEqual(['1 lease could not be revoked.']);
+    expect(said(lease({ id: 'a', state: 'unknown', reason: 'unreachable' }))).toEqual(['1 lease could not be revoked.']);
+  });
+});
+
 describe('what a delete and a reset leave', () => {
   const entries = [
     lease({ id: 'a', state: 'serving', notAfter: at(47) }),
@@ -197,8 +206,8 @@ describe('what a delete and a reset leave', () => {
   ];
 
   it('counts what waits, what is in use and what could not be revoked and can still be valid, with the last instant of each', () => {
-    expect(stakesOf(entries, NOW)).toEqual({ waiting: 1, waitingUntil: at(54), inUse: 2, inUseUntil: at(60), unrevoked: 2, unrevokedUntil: at(95), until: at(95) });
-    expect(stakesOf([], NOW)).toEqual({ waiting: 0, waitingUntil: undefined, inUse: 0, inUseUntil: undefined, unrevoked: 0, unrevokedUntil: undefined, until: undefined });
+    expect(stakesOf(entries, NOW)).toEqual({ waiting: 1, waitingUntil: at(54), inUse: 2, inUseUntil: at(60), unrevoked: 1, unrevokedUntil: at(30), unrevocable: 1, unrevocableUntil: at(95), until: at(95) });
+    expect(stakesOf([], NOW)).toEqual({ waiting: 0, waitingUntil: undefined, inUse: 0, inUseUntil: undefined, unrevoked: 0, unrevokedUntil: undefined, unrevocable: 0, unrevocableUntil: undefined, until: undefined });
     // A lease whose last instant has passed is over, and is nothing to say.
     expect(stakesOf([lease({ id: 'a', state: 'failed', notAfter: at(-1) })], NOW).unrevoked).toBe(0);
   });
@@ -218,7 +227,8 @@ describe('what a delete and a reset leave', () => {
         tone: 'info',
         text: `Before it is deleted, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can't be once it is gone. They stay valid until ${stampOf(at(60))} at the latest.`,
       },
-      { tone: 'warning', text: `2 leases could not be revoked. They stay valid until ${stampOf(at(95))} at the latest.` },
+      { tone: 'warning', text: `1 lease could not be revoked. It stays valid until ${stampOf(at(30))} at the latest.` },
+      { tone: 'info', text: `1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(at(95))} at the latest.` },
     ]);
     expect(deleteRevocationsSaid(false, stakesOf([lease({ id: 'a', state: 'serving', notAfter: at(5) })], NOW))).toEqual([
       {
@@ -242,7 +252,8 @@ describe('what a delete and a reset leave', () => {
         tone: 'info',
         text: `Before the store is erased, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 15 seconds. What is not revoked by then can't be once the store is erased. They stay valid until ${stampOf(at(60))} at the latest.`,
       },
-      { tone: 'warning', text: `2 leases could not be revoked. They stay valid until ${stampOf(at(95))} at the latest.` },
+      { tone: 'warning', text: `1 lease could not be revoked. It stays valid until ${stampOf(at(30))} at the latest.` },
+      { tone: 'info', text: `1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(at(95))} at the latest.` },
     ]);
     expect(resetRevocationsSaid(stakesOf([], NOW), true)).toEqual([]);
   });
@@ -260,6 +271,7 @@ describe('what a delete and a reset leave', () => {
       { tone: 'info', text: 'Before the store is erased, Omniview ends 1 lease that is in use or waiting to be revoked and asks the issuers to revoke it, for up to 15 seconds. What is not revoked by then can\'t be once the store is erased.' },
     ]);
     expect(deleteRevocationsSaid(false, stakesOf([lease({ id: 'a', state: 'unknown' })], NOW))).toEqual([{ tone: 'warning', text: '1 lease could not be revoked.' }]);
+    expect(deleteRevocationsSaid(false, stakesOf([lease({ id: 'a', state: 'unknown', reason: 'issuer-cannot' })], NOW))).toEqual([{ tone: 'info', text: '1 lease can\'t be revoked: this kind of lease ends at its expiry.' }]);
   });
 });
 
