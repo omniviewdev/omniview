@@ -52,18 +52,23 @@ describe('the generated token files', () => {
     const css = renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID);
     for (const { id, colors } of THEME_DEFINITIONS) {
       const block = css.split(`[data-ov-theme='${id}'] {`)[1]?.split('}')[0];
-      const rest = block?.match(/--_ov-border-rest: (#[\da-f]+);/i)?.[1];
-      if (!rest) throw new Error(`${id}: missing resting outline`);
+      const rest = /--_ov-border-rest: (#[\da-f]+);/i.exec(block ?? '')?.[1];
+      if (!rest) {
+        throw new Error(`${id}: missing resting outline`);
+      }
+
       if (id.startsWith('high-contrast-')) {
         expect(rest).toBe(colors['border-control']);
         continue;
       }
+
       // Visual budget around the 1.73:1 reference, not a WCAG threshold.
       for (const plane of ['bg-island', 'bg-inline', 'bg-dialog', 'bg-popup'] as const) {
         const ratio = contrastRatio(rest, colors[plane]);
         expect(ratio, `${id} ${plane}`).toBeGreaterThanOrEqual(1.5);
         expect(ratio, `${id} ${plane}`).toBeLessThanOrEqual(2);
       }
+
       const island = colors['bg-island'];
       expect(contrastRatio(colors['border-popup'], island), id).toBeLessThan(contrastRatio(rest, island));
     }
