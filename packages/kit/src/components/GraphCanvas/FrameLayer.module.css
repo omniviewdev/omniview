@@ -136,18 +136,23 @@
     text-anchor: middle;
   }
 
-  [data-ov-zoom='overview'] .outline {
-    fill: var(--_frame-tint);
-    fill-opacity: 0.4;
-  }
-
   [data-ov-zoom='overview'] .name {
     font-size: var(--ov-fs-18);
   }
 
-  .boundary {
+  /* The tints lie under the lines and the cards, in a layer of their own. The outlines, names and tags are over the lines. */
+  .fill {
+    fill: var(--_frame-tint);
+    fill-opacity: 0.4;
+  }
+
+  .boundaryFill {
     fill: var(--_frame-tint);
     fill-opacity: 0.24;
+  }
+
+  .boundary {
+    fill: none;
     stroke: var(--_frame-ink);
     stroke-width: 1.5;
     stroke-dasharray: 4 3;
@@ -162,6 +167,7 @@
   .tagName {
     fill: var(--ov-fg);
     font-weight: 600;
+    text-anchor: middle;
   }
 
   .crossing {

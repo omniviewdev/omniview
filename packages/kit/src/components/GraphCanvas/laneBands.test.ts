@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { frameLabels } from './frameLabels';
+import { BOLD_CHAR_WIDTH, lengthOf, overlaps } from './geometry';
 import { laneBands } from './laneBands';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
@@ -26,8 +27,12 @@ describe('lane bands', () => {
     const before = structuredClone(inputs);
     const bands = laneBands(layout, lanes, direction);
     expect(bands.map(({ tier, label }) => [tier, label])).toEqual([[2, 'Start'], [3, 'Middle'], [4, 'End']]);
-    for (const { tier, box, labelAt } of bands) {
+    for (const { tier, box, heading, labelAt } of bands) {
       const { start, end } = layout.flow!.bands.find(({ rank }) => rank === tier)!;
+      // The heading is all that is drawn at the start of a band: round the label's centre, inside the band and over no card.
+      expect([(heading.x0 + heading.x1) / 2, (heading.y0 + heading.y1) / 2]).toEqual([labelAt.x, labelAt.y]);
+      expect(heading.x0 >= box.x0 && heading.y0 >= box.y0 && heading.x1 <= box.x1 && heading.y1 <= box.y1).toBe(true);
+      expect(overlaps(heading, layout.content)).toBe(false);
       if (direction === 'right') {
         expect([box.x0, labelAt.x, box.x1]).toEqual([start, (start + end) / 2, end]);
         expect(labelAt.y).toBeLessThan(layout.content.y0);
@@ -59,8 +64,10 @@ describe('lane bands', () => {
     expect(short.layout.nodes.map(({ id, x, y, box }) => [id, x, y, box])).toEqual(named.layout.nodes.map(({ id, x, y, box }) => [id, x, y, box]));
     expect(short.layout.groups).toEqual(named.layout.groups);
     expect(short.layout.bounds).toEqual(named.layout.bounds);
-    const long = laneBands(named.layout, [{ tier: 1, label: 'A name far longer than any header could hold' }], direction);
-    expect(long.at(0)!.label).toContain('…');
+    const long = laneBands(named.layout, [{ tier: 1, label: 'A name far longer than any header could hold' }], direction).at(0)!;
+    expect(long.label).toContain('…');
+    // The name is drawn as long as it is, in the semibold face: the budget is the room of the heading at that face's width.
+    expect(lengthOf(long.label) * BOLD_CHAR_WIDTH).toBeLessThanOrEqual(long.heading.x1 - long.heading.x0 - 16);
   });
 
   it('never draws a band for a ring or a flow without named tiers', () => {

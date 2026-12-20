@@ -7,6 +7,7 @@ import { layoutGraph } from './layout';
 import { buildModel } from './model';
 import { flowRows, graphRows, type GraphRowsInput } from './rows';
 import { DRAW_LIMIT, NODE_LIMIT, shapeGraph } from './shape';
+import { boxedFamily, card, withChildren } from './steadyFixtures';
 import type { CanvasEdge, CanvasNode, GraphBoundary } from './types';
 import { wordsFor } from './words';
 
@@ -370,4 +371,28 @@ it.each([false, true])('rejects an unsupported layout before choosing rings, wit
   // @ts-expect-error A prebuilt caller can pass a layout outside the current type.
   expect(() => graphRows({ layout: 'layers', kinds: FLOW_KINDS, nodes, edges: [] })).toThrow(TypeError);
   expect(graphRows({ kinds: FLOW_KINDS, nodes, edges: [] })).toHaveLength(nodes.length);
+});
+
+it('names the boundaries of an original that waits for room, though its set has no outline over it', () => {
+  // A boxed family: two cards of another kind than their siblings arrive where the frame has no room, so nothing folds, and
+  // the drawing has a layout that does not cover its shaped nodes.
+  const base = boxedFamily(true);
+  const drawn = (graph: typeof base, seed?: ReturnType<typeof layoutGraph>) => {
+    const shaped = shapeGraph({ nodes: graph.nodes, edges: graph.edges, groups: graph.groups });
+    const model = buildModel(shaped.nodes, shaped.edges, undefined, false);
+    return { graph, shaped, layout: layoutGraph(model, 'flow', 0, seed, { direction: 'right', groups: shaped.groups, bundles: shaped.bundles, spareSlots: 0 }) };
+  };
+
+  const initial = drawn(base);
+  const arrivals = ['queued-a', 'queued-b'].map((id) => card(id, { groupId: 'room', kind: 'extra' }));
+  const next = drawn(withChildren(base, 'room-0', ...arrivals), initial.layout);
+  expect([...(next.layout.steady?.waiting.values() ?? [])].flat()).toEqual(['queued-a', 'queued-b']);
+  expect(next.shaped.members.size).toBe(0);
+
+  const boundaries: GraphBoundary[] = [{ id: 'q', kind: 'custom', label: 'Queue', memberIds: ['room-1', 'queued-a'] }];
+  const rows = flowRows({ layout: 'flow', kinds: FLOW_KINDS, nodes: next.graph.nodes, edges: next.graph.edges, groups: next.graph.groups, boundaries }, next.shaped, next.layout);
+  const context = (id: string) => rows.find(({ node }) => node.id === id)?.context;
+  expect(context('room-1')).toBe('Parent: room-0 · Boundary: Queue');
+  expect(rows.find(({ node }) => node.id === 'queued-a')).toMatchObject({ waiting: true, context: 'Parent: room-0 · Boundary: Queue' });
+  expect(context('queued-b')).toBe('Parent: room-0');
 });

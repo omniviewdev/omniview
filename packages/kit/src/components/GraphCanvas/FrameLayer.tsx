@@ -8,39 +8,67 @@ import { FRAME_RADIUS } from './frameCrossings';
 import type { FrameDecoration } from './frameDecoration';
 import type { FrameLabel } from './frameLabels';
 import styles from './FrameLayer.module.css';
-import { CHAR_WIDTH, lengthOf, truncateMiddle } from './geometry';
+import { BOLD_CHAR_WIDTH, CHAR_WIDTH, lengthOf, truncateMiddle } from './geometry';
 import { GlyphPaths } from './GlyphPaths';
 import shapes from './GraphShapes.module.css';
 import { compare } from './model';
 import { WORDS } from './words';
 
 /** The layout reserves a common strip above columns or left of rows. These are already world coordinates in either direction. */
-export const FrameBands = memo(function FrameBands({ bands, direction }: Pick<FrameDecoration, 'bands' | 'direction'>) {
-  const down = direction === 'down';
+export const FrameBands = memo(function FrameBands({ bands }: Pick<FrameDecoration, 'bands'>) {
   return (
     <g>
-      {bands.map(({ tier, label, box, labelAt }) => {
-        const width = box.x1 - box.x0;
-        const height = box.y1 - box.y0;
-        const headWidth = down ? 2 * (labelAt.x - box.x0) : width;
-        const headHeight = down ? Math.min(24, height) : 2 * (labelAt.y - box.y0);
-        return (
-          <g key={tier} className={styles.lane} data-ov-part="lane" data-ov-tier={tier}>
-            <rect className={styles.band} x={box.x0} y={box.y0} width={width} height={height} rx={4} />
-            <rect className={styles.heading} x={box.x0} y={labelAt.y - headHeight / 2} width={headWidth} height={headHeight} rx={4} />
-            <text className={styles.laneName} x={labelAt.x} y={labelAt.y} textLength={Math.min(headWidth - 8, lengthOf(label) * CHAR_WIDTH)} lengthAdjust="spacingAndGlyphs">{label}</text>
-          </g>
-        );
-      })}
+      {bands.map(({ tier, label, box, heading, labelAt }) => (
+        <g key={tier} className={styles.lane} data-ov-part="lane" data-ov-tier={tier}>
+          <rect className={styles.band} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={4} />
+          <rect className={styles.heading} x={heading.x0} y={heading.y0} width={heading.x1 - heading.x0} height={heading.y1 - heading.y0} rx={4} />
+          <text className={styles.laneName} x={labelAt.x} y={labelAt.y}>{label}</text>
+        </g>
+      ))}
     </g>
   );
 });
 
-/** Reserve the count, verdict and disclosure target before shortening a label. A larger overview face must fit the same outline. */
+const HUES = ['blue', 'purple', 'cyan'] as const;
+
+/** The same boundary keeps its hue across toolbar choices: the fallback is by its place among the choices, which the toolbar does not change. */
+function useHues(choices: FrameDecoration['choices']): ReadonlyMap<string, string> {
+  return useMemo(() => {
+    const result = new Map<string, string>();
+    for (const [index, choice] of choices.entries()) {
+      result.set(choice.id, choice.hue ?? HUES.at(index % HUES.length)!);
+    }
+
+    return result;
+  }, [choices]);
+}
+
+type FillProps = Pick<FrameDecoration, 'groups' | 'choices' | 'runs'> & { readonly overview: boolean };
+
+/** The tint of a frame, in the overview, and of each outline of a boundary. It lies under the lines and the cards, so that a line is never dimmed by the frame or the boundary it crosses. */
+export const FrameFills = memo(function FrameFills({ groups, choices, runs, overview }: FillProps) {
+  const hues = useHues(choices);
+  return (
+    <>
+      {overview ? groups.map(({ id, box, hue }) => (
+        <g key={id} className={styles.region} data-ov-part="frame-fill" data-ov-hue={hue}>
+          <rect className={styles.fill} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={FRAME_RADIUS} />
+        </g>
+      )) : null}
+      {runs.map(({ id, part, box }) => (
+        <g key={`${id}:${String(part)}`} className={styles.region} data-ov-part="boundary-fill" data-ov-hue={hues.get(id)}>
+          <rect className={styles.boundaryFill} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={FRAME_RADIUS} />
+        </g>
+      ))}
+    </>
+  );
+});
+
+/** Reserve the count, verdict and disclosure target before shortening a label. A larger overview face must fit the same outline. The words are drawn as long as they are: the estimate only places what follows them. */
 function Frame({ frame, overview, interactive }: { readonly frame: FrameLabel; readonly overview: boolean; readonly interactive: boolean }) {
   const { box, labelAt, activity, sublabel } = frame;
   const x = interactive ? box.x0 + 28 : labelAt.x;
-  const unit = overview ? CHAR_WIDTH * 1.5 : CHAR_WIDTH;
+  const unit = overview ? BOLD_CHAR_WIDTH * 1.5 : BOLD_CHAR_WIDTH;
   const count = String(frame.count);
   const countWidth = 10 + count.length * 7;
   const room = box.x1 - x - countWidth - 16 - (activity === undefined ? 0 : 20);
@@ -52,10 +80,10 @@ function Frame({ frame, overview, interactive }: { readonly frame: FrameLabel; r
   return (
     <g className={styles.region} data-ov-part="group" data-ov-kind={frame.kind} data-ov-hue={frame.hue} data-ov-nested={frame.depth > 0 ? 'true' : undefined} data-ov-activity={activity}>
       <rect className={styles.outline} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={FRAME_RADIUS} />
-      <text className={styles.name} x={x} y={labelAt.y} textLength={labelWidth} lengthAdjust="spacingAndGlyphs">{label}</text>
-      {note ? <text className={styles.note} x={x + labelWidth + 8} y={labelAt.y} textLength={noteWidth} lengthAdjust="spacingAndGlyphs">{sublabel}</text> : null}
+      <text className={styles.name} x={x} y={labelAt.y}>{label}</text>
+      {note ? <text className={styles.note} x={x + labelWidth + 8} y={labelAt.y}>{sublabel}</text> : null}
       <rect className={styles.badge} x={countX} y={labelAt.y - 12} width={countWidth} height={16} rx={4} />
-      <text className={styles.count} x={countX + countWidth / 2} y={labelAt.y} textLength={countWidth - 10} lengthAdjust="spacingAndGlyphs">{count}</text>
+      <text className={styles.count} x={countX + countWidth / 2} y={labelAt.y}>{count}</text>
       {activity === undefined ? null : (
         <g className={shapes.glyph} data-ov-part="frame-activity" data-ov-role={activity} data-ov-glyph={STATUS_GLYPHS[activity]} transform={`translate(${String(countX + countWidth + 12)} ${String(labelAt.y - 4)})`}>
           <GlyphPaths name={STATUS_GLYPHS[activity]} size={16} />
@@ -65,30 +93,18 @@ function Frame({ frame, overview, interactive }: { readonly frame: FrameLabel; r
   );
 }
 
-const HUES = ['blue', 'purple', 'cyan'] as const;
-
-/** The tag anchor and multipart wording are both from the obstacle-aware, redacted run. The same boundary keeps its hue across toolbar choices. */
+/** The tag anchor and multipart wording are both from the obstacle-aware, redacted run. */
 const Boundaries = memo(function Boundaries({ choices, runs }: Pick<FrameDecoration, 'choices' | 'runs'>) {
-  const hues = useMemo(() => {
-    const result = new Map<string, string>();
-    for (const [index, choice] of choices.entries()) {
-      result.set(choice.id, choice.hue ?? HUES.at(index % HUES.length)!);
-    }
-
-    return result;
-  }, [choices]);
+  const hues = useHues(choices);
   return (
     <g>
-      {runs.map(({ box, labelAt, id, part, parts, label, kind }) => {
-        const width = Math.min(Math.ceil(lengthOf(label) * CHAR_WIDTH), box.x1 - labelAt.x - 3);
-        return (
-          <g key={`${id}:${String(part)}`} className={styles.region} data-ov-part="boundary" data-ov-kind={kind} data-ov-hue={hues.get(id)} data-ov-parts={parts}>
-            <rect className={styles.boundary} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={FRAME_RADIUS} />
-            <rect className={styles.tag} x={labelAt.x - 3} y={labelAt.y - 10} width={width + 6} height={14} rx={3} />
-            <text className={styles.tagName} x={labelAt.x} y={labelAt.y} textLength={width} lengthAdjust="spacingAndGlyphs">{label}</text>
-          </g>
-        );
-      })}
+      {runs.map(({ box, tag, labelAt, id, part, parts, label, kind }) => (
+        <g key={`${id}:${String(part)}`} className={styles.region} data-ov-part="boundary" data-ov-kind={kind} data-ov-hue={hues.get(id)} data-ov-parts={parts}>
+          <rect className={styles.boundary} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={FRAME_RADIUS} />
+          <rect className={styles.tag} x={tag.x0} y={tag.y0} width={tag.x1 - tag.x0} height={tag.y1 - tag.y0} rx={3} />
+          <text className={styles.tagName} x={labelAt.x} y={labelAt.y}>{label}</text>
+        </g>
+      ))}
     </g>
   );
 });
@@ -98,7 +114,7 @@ type LayerProps = Pick<FrameDecoration, 'groups' | 'choices' | 'runs' | 'crossin
   readonly interactive: boolean;
 };
 
-/** Above the routes, below the cards. Crossing marks sit on the painted border, including the arcs at the four corners. */
+/** Above the routes, below the cards: the outlines and the words. Crossing marks sit on the painted border, including the arcs at the four corners. */
 export const FrameLayer = memo(function FrameLayer({ groups, choices, runs, crossings, overview, interactive }: LayerProps) {
   return (
     <>

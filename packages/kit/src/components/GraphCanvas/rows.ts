@@ -37,10 +37,9 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
   const labels = decoration ?? frameLabels(layout, model, input.groups ?? [], input.lanes, shaped);
   const boundaries = input.boundaries ?? [];
   const outlines = decoration ?? (layout === undefined || boundaries.length === 0 ? undefined : boundaryRuns(layout, boundaries, { model, direction: input.direction }));
-  // The menu excludes folded and omitted members. Only reuse it when every original has its own drawn card.
-  const choices = boundaries.length === 0 || (outlines !== undefined && shaped?.members.size === 0 && shaped.overflow.length === 0)
-    ? outlines?.choices ?? boundaries
-    : boundaryChoices(boundaries, model);
+  // The menu excludes the members that have no card of their own: folded, omitted, docked on another card or still waiting for room. Only reuse it when every original has one.
+  const drawn = outlines !== undefined && layout !== undefined && shaped?.members.size === 0 && shaped.overflow.length === 0 && shaped.docked.size === 0 && layout.nodes.length === shaped.nodes.length;
+  const choices = boundaries.length === 0 ? boundaries : drawn ? outlines.choices : boundaryChoices(boundaries, model);
   const order: RowPosition[] = [];
   const bundleSizes = new Map<string, number>();
   const flow = { order, bundleSizes, byId: labels.byId, choices, runs: outlines?.runs };

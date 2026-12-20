@@ -878,12 +878,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     return nodes.find((node) => node.id === member)?.groupId;
   }, [view, groupIndex, shaped, focusId, nodes]);
   const names = decoration?.names;
-  const controls = engineOn ? undefined : decoration?.controls;
+  // A frame's button is a part of the drawing, so it is as small as the drawing is. Below the full level it is under 15 pixels, which no pointer can press.
+  const controls = engineOn || zoom !== 'full' ? undefined : decoration?.controls;
   const focusedGroups = useMemo(() => {
     const path: GraphGroup[] = [];
     let group = groupId === undefined ? undefined : groupIndex?.get(groupId);
     while (group !== undefined) {
-      // Only deeper, undrawn frames and host engines need a second route to the command.
+      // Only deeper, undrawn frames, host engines and a drawing too small to press need a second route to the command.
       const name = names?.get(group.id);
       if (name !== undefined && !controls?.has(group.id)) {
         path.push({ id: group.id, label: name, collapsed: group.collapsed });

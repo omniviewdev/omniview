@@ -2,7 +2,7 @@ import { memo, useId, useMemo, type ReactElement } from 'react';
 import type { GraphEngineFrame, GraphScene, GraphSize } from './engine';
 import { FlowCard } from './FlowCard';
 import type { FrameDecoration } from './frameDecoration';
-import { FrameBands, FrameControls, FrameLayer } from './FrameLayer';
+import { FrameBands, FrameControls, FrameFills, FrameLayer } from './FrameLayer';
 import { GraphDefs } from './GraphDefs';
 import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape';
 import { ForegroundLabel, GraphNodeShape } from './GraphNodeShape';
@@ -177,7 +177,10 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
     <>
       <svg className={styles.scene} data-ov-time={time} data-ov-summary-control={decoration !== undefined && decoration.controls.size > decoration.groups.length ? 'true' : undefined} aria-hidden="true" focusable="false">
         <GraphDefs hatchId={hatchId} masks={maskList} />
-        {decoration !== undefined && decoration.bands.length > 0 ? <FrameBands bands={decoration.bands} direction={decoration.direction} /> : null}
+        {decoration !== undefined && decoration.bands.length > 0 ? <FrameBands bands={decoration.bands} /> : null}
+        {decoration !== undefined && (decoration.runs.length > 0 || (overview && decoration.groups.length > 0)) ? (
+          <FrameFills groups={decoration.groups} choices={decoration.choices} runs={decoration.runs} overview={overview} />
+        ) : null}
         {scene.rings.length > 0 && <g>{scene.rings.map((ring) => <GraphRingShape key={ring.step} ring={ring} />)}</g>}
         <EdgeLayers edges={scene.edges} highlight={highlight} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeLabels={edgeLabels} detail={detail} zoom={zoom} />
         {decoration !== undefined && (decoration.groups.length > 0 || decoration.runs.length > 0) ? (

@@ -93,11 +93,11 @@ export function useFrameDecoration({ layout, model, groups, lanes, shaped, direc
     const drawn = new Set(labels.groups.map((frame) => frame.id));
     return intersections.filter(({ groupId }) => drawn.has(groupId));
   }, [intersections, drawing, labels]);
-  const outlines = useMemo(() => drawing === undefined || model === undefined || boundaries === undefined
-    ? NO_BOUNDARIES
-    : boundaryRuns(drawing, boundaries, { model, direction, visibleIds }), [drawing, model, boundaries, direction, visibleIds]);
   // The names are the caller's current words. The layout holds only where a band is.
   const bands = useMemo(() => drawing === undefined ? NO_BANDS : laneBands(drawing, lanes ?? [], direction), [drawing, lanes, direction]);
+  const outlines = useMemo(() => drawing === undefined || model === undefined || boundaries === undefined
+    ? NO_BOUNDARIES
+    : boundaryRuns(drawing, boundaries, { model, direction, visibleIds, bands }), [drawing, model, boundaries, direction, visibleIds, bands]);
   return useMemo(() => labels === undefined || drawing === undefined ? undefined : {
     ...labels, ...outlines, bands, direction, crossings, controls, onCollapse,
   }, [labels, drawing, outlines, bands, direction, crossings, controls, onCollapse]);

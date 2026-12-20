@@ -268,3 +268,87 @@ describe('GraphCanvas regions', () => {
     }
   });
 });
+
+describe('GraphCanvas regions: reach and paint', () => {
+  beforeEach(() => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440);
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(900);
+    return () => {
+      width.mockRestore();
+      height.mockRestore();
+    };
+  });
+
+  const rectangle = (element: Element | null | undefined) => {
+    const read = (name: string) => Number(element?.getAttribute(name));
+    return { x0: read('x'), y0: read('y'), x1: read('x') + read('width'), y1: read('y') + read('height') };
+  };
+
+  const apart = (a: ReturnType<typeof rectangle>, b: ReturnType<typeof rectangle>) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
+  const follows = (first: Element | null, second: Element | null) => first !== null && second !== null && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it('keeps the frame of the focused card among the commands under the drawing while its own button is too small to press', () => {
+    const nodes = [dot('sender', 'Sender'), node('relay', 'Relay', { groupId: POOL.id }), node('filter', 'Filter', { groupId: POOL.id })];
+    const edges = [line('sender', 'relay', 'sends'), line('relay', 'filter', 'passes')];
+    const onCollapse = vi.fn();
+    const props = { ...FLOW, nodes, edges, groups: [POOL], onCollapse, selectedId: 'relay' };
+    const commands = () => document.querySelector<HTMLElement>('[data-ov-part="reductions"]');
+    const { rerender } = render(<GraphCanvas {...props} viewport={{ x: 0, y: 0, k: 1 }} />);
+    expect(drawing().queryByRole('button', { name: 'Collapse Relay pool' })).not.toBeNull();
+    expect(commands()).toBeNull();
+
+    // At 0.4 the button is 10 pixels wide and at 0.2 it is 5: the command under the drawing is the one a pointer can press.
+    for (const k of [0.4, 0.2]) {
+      rerender(<GraphCanvas {...props} viewport={{ x: 0, y: 0, k }} />);
+      fireEvent.click(within(commands()!).getByRole('button', { name: 'Collapse Relay pool' }));
+    }
+
+    expect(onCollapse.mock.calls).toEqual([[POOL.id, true], [POOL.id, true]]);
+    rerender(<GraphCanvas {...props} viewport={{ x: 0, y: 0, k: 1 }} />);
+    expect(commands()).toBeNull();
+  });
+
+  it('stretches no name, tag or lane header to a measured length', () => {
+    const nodes = [dot('source', 'Source', 0), node('relay', 'Relay', { groupId: POOL.id, tier: 1 })];
+    render(<GraphCanvas {...FLOW} nodes={nodes} edges={[line('source', 'relay', 'sends')]} groups={[{ ...POOL, sublabel: 'Region' }]} lanes={[{ tier: 0, label: 'Entry' }, { tier: 1, label: 'Work' }]}
+      boundaries={[boundary('shared', 'Shared', ['source', 'relay'])]} onCollapse={vi.fn()} />);
+    const texts = [...graph().querySelectorAll('[data-ov-part="group"] text, [data-ov-part="boundary"] text, [data-ov-part="lane"] text')].map((text) => text.textContent);
+    expect(texts).toEqual(expect.arrayContaining(['Relay pool', 'Region', 'Shared · 2 parts', 'Entry', 'Work']));
+    expect(graph().querySelectorAll('text[textLength], text[lengthAdjust]')).toHaveLength(0);
+  });
+
+  it('paints the tint of a frame or a boundary under the lines, and its outline, name and tag over them', () => {
+    const nodes = [dot('sender', 'Sender'), node('relay', 'Relay', { groupId: POOL.id }), node('filter', 'Filter', { groupId: POOL.id })];
+    const edges = [line('sender', 'relay', 'sends'), line('relay', 'filter', 'passes')];
+    const props = { ...FLOW, nodes, edges, groups: [POOL], boundaries: [boundary('pair', 'Pair', ['relay', 'filter'])] };
+    // The overview tints the frame as well, and is where a tint hid a line most.
+    const { rerender } = render(<GraphCanvas {...props} viewport={{ x: 0, y: 0, k: 0.2 }} />);
+    const scene = () => graph().querySelector('svg')!;
+    const route = () => scene().querySelector('g[data-ov-id="sender:relay"]');
+    expect(scene().querySelector('[data-ov-part="frame-fill"]')).not.toBeNull();
+    for (const [tint, ink] of [['frame-fill', 'group'], ['boundary-fill', 'boundary']] as const) {
+      expect(follows(scene().querySelector(`[data-ov-part="${tint}"]`), route()), `${tint} under the line`).toBe(true);
+      expect(follows(route(), scene().querySelector(`[data-ov-part="${ink}"]`)), `${ink} over the line`).toBe(true);
+    }
+
+    // Below the overview only the boundary is tinted.
+    rerender(<GraphCanvas {...props} viewport={{ x: 0, y: 0, k: 1 }} />);
+    expect(scene().querySelector('[data-ov-part="frame-fill"]')).toBeNull();
+    expect(follows(scene().querySelector('[data-ov-part="boundary-fill"]'), route())).toBe(true);
+  });
+
+  it('keeps the tag of a boundary on the top row clear of the lane headers', () => {
+    const nodes = [dot('top', 'Top', 0), dot('next', 'Next', 1)];
+    render(<GraphCanvas {...FLOW} nodes={nodes} edges={[line('top', 'next', 'feeds')]} lanes={[{ tier: 0, label: 'Entry' }, { tier: 1, label: 'Work' }]}
+      boundaries={[boundary('pair', 'Pair', ['top', 'next'])]} />);
+    const tags = [...graph().querySelectorAll('[data-ov-part="boundary"] rect:nth-of-type(2)')].map(rectangle);
+    const headings = [...graph().querySelectorAll('[data-ov-part="lane"] rect:nth-of-type(2)')].map(rectangle);
+    expect(tags).toHaveLength(2);
+    expect(headings).toHaveLength(2);
+    for (const tag of tags) {
+      for (const heading of headings) {
+        expect(apart(tag, heading)).toBe(true);
+      }
+    }
+  });
+});

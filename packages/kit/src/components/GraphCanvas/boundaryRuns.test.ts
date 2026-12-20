@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { boundaryChoices, boundaryRuns, type BoundaryRun } from './boundaryRuns';
 import type { GraphRect } from './engine';
 import { overlaps } from './geometry';
+import { laneBands } from './laneBands';
 import { layoutGraph, type GraphLayout } from './layout';
 import { buildModel } from './model';
 import { shapeGraph } from './shape';
@@ -29,6 +30,8 @@ function expectOnlyMembers(layout: GraphLayout, runs: readonly BoundaryRun[]) {
 
       const { x, y } = run.labelAt;
       expect(x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1, `tag on ${id}`).toBe(false);
+      expect(overlaps(run.tag, box), `tag room over ${id}`).toBe(false);
+      expect((run.tag.x0 + run.tag.x1) / 2 === x && run.tag.y1 - 4 === y, `text off the middle of the tag of ${run.id}`).toBe(true);
     }
   }
 }
@@ -157,4 +160,74 @@ it('uses neutral tags without state metadata and leaves rings without overlays',
   expect(boundaryRuns(layout, input).runs.map(({ label }) => label)).toEqual(['Boundary']);
   const model = buildModel([node('a')], [], 'a');
   expect(boundaryRuns(layoutGraph(model, 'rings', 1), input, { model })).toEqual({ choices: [], runs: [] });
+});
+
+describe('boundary tags and the lane headers', () => {
+  const lanes = [{ tier: 0, label: 'Entry' }, { tier: 1, label: 'Work' }];
+
+  function drawWithLanes(direction: GraphFlowDirection) {
+    const nodes = [node('a', { tier: 0 }), node('b', { tier: 1 })];
+    const model = buildModel(nodes, [edge('a', 'b')], undefined, false);
+    const layout = layoutGraph(model, 'flow', 0, undefined, { direction, groups: [], lanes });
+    return { model, layout, bands: laneBands(layout, lanes, direction) };
+  }
+
+  it('would put the tag of a top-row boundary into the header strip if the strip were not an obstacle', () => {
+    const { layout, model, bands } = drawWithLanes('right');
+    const tags = boundaryRuns(layout, [boundary('pair', ['a', 'b'])], { model, direction: 'right' }).runs.map(({ tag }) => tag);
+    expect(tags.some((tag) => bands.some(({ heading }) => overlaps(heading, tag)))).toBe(true);
+  });
+
+  it.each(['right', 'down'] as const)('keeps every tag clear of the headers when the lanes are given, flowing %s', (direction) => {
+    const { layout, model, bands } = drawWithLanes(direction);
+    const { runs } = boundaryRuns(layout, [boundary('pair', ['a', 'b'])], { model, direction, bands });
+    expect(runs.length).toBeGreaterThan(0);
+    for (const { tag, id } of runs) {
+      for (const { heading, label } of bands) {
+        expect(overlaps(heading, tag), `${id} over the header of ${label}`).toBe(false);
+      }
+    }
+
+    // The outline and the members are what they were: only a tag looks for another place.
+    const bare = boundaryRuns(layout, [boundary('pair', ['a', 'b'])], { model, direction });
+    expect(runs.map(({ box, memberIds, parts }) => [box, memberIds, parts])).toEqual(bare.runs.map(({ box, memberIds, parts }) => [box, memberIds, parts]));
+  });
+});
+
+describe('a join in the corners beside a narrower member', () => {
+  // The cards of a row are not the same size across it, and a join is the box of both outlines: it takes in what lies beside the smaller card.
+  // One footprint is exact here, so that a card can stand in each corner without touching either outline.
+  const right = { a: { x0: 0, y0: 0, x1: 40, y1: 20 }, b: { x0: -30, y0: 30, x1: 70, y1: 50 } };
+  const down = { a: { x0: 0, y0: 0, x1: 20, y1: 40 }, b: { x0: 30, y0: -30, x1: 50, y1: 70 } };
+
+  function onFootprints(direction: GraphFlowDirection, footprints: Readonly<Record<string, GraphRect>>) {
+    const boxes = new Map(Object.entries(footprints));
+    const ids = [...boxes.keys()];
+    const { model, layout } = draw(ids.map((id) => node(id)), direction);
+    const nodes = layout.nodes.map((placed) => {
+      const box = boxes.get(placed.id)!;
+      // Every card is of one rank and on one line across the flow, as the members of a row are.
+      return { ...placed, box, x: direction === 'right' ? 0 : (box.x0 + box.x1) / 2, y: direction === 'right' ? (box.y0 + box.y1) / 2 : 0 };
+    });
+    const flow = { ...layout.flow!, rank: new Map(ids.map((id) => [id, 0])) };
+    return { model, layout: { ...layout, nodes, byId: new Map(nodes.map((placed) => [placed.id, placed])), flow } };
+  }
+
+  it.each([
+    ['right', right, 'left of the narrow card', { x0: -36, y0: 0, x1: -20, y1: 20 }],
+    ['right', right, 'right of the narrow card', { x0: 50, y0: 0, x1: 66, y1: 20 }],
+    ['down', down, 'above the short card', { x0: -6, y0: -36, x1: 10, y1: -20 }],
+    ['down', down, 'below the short card', { x0: -6, y0: 52, x1: 10, y1: 70 }],
+  ] as const)('does not join across a card that stands in a corner, flowing %s, %s', (direction, members, _where, corner) => {
+    const choice = boundary('pair', ['a', 'b']);
+    const free = onFootprints(direction, members);
+    expect(boundaryRuns(free.layout, [choice], { model: free.model, direction }).runs.map(({ memberIds }) => memberIds)).toEqual([['a', 'b']]);
+
+    const crowded = onFootprints(direction, { ...members, c: corner });
+    const { runs } = boundaryRuns(crowded.layout, [choice], { model: crowded.model, direction });
+    expect(runs.map(({ memberIds }) => memberIds)).toEqual([['a'], ['b']]);
+    for (const { box } of runs) {
+      expect(overlaps(box, corner)).toBe(false);
+    }
+  });
 });
