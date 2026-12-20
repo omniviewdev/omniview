@@ -1,0 +1,43 @@
+import { dataAttributes } from '../../shared/dataAttributes';
+import type { StatusRole } from '../Status/roles';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
+import { tip } from '../TooltipHost';
+import type { GraphSceneNode } from './engine';
+import styles from './FlowCard.module.css';
+import { nodeStatusLabel, statusFailuresLabel, statusRoleLabel, statusRollupLabel } from './words';
+
+function failureDescription({ count, role }: NonNullable<GraphSceneNode['failures']>): string {
+  return `${statusFailuresLabel(count)} (${statusRoleLabel(role)})`;
+}
+
+/** The ancestor's own observation and the failures below it are independent. */
+export function statusDescription(status: GraphSceneNode['status'], rollup: GraphSceneNode['rollup'], failures: GraphSceneNode['failures']): string | undefined {
+  const own = rollup !== undefined
+    ? `${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total)}`
+    : status === undefined ? undefined : nodeStatusLabel(status);
+  if (failures === undefined) {
+    return own;
+  }
+
+  const below = failureDescription(failures);
+  return own === undefined ? below : `${own}, ${below}`;
+}
+
+/** At compact zoom, and on a pill, the glyph stands alone. Without a role there is only the caller's word. */
+export function GraphStatus({ role, word, full }: { readonly role: StatusRole | undefined; readonly word: string; readonly full: boolean }) {
+  return (
+    <span className={statusPaintClass(styles.status, role)} data-ov-part="status" data-ov-role={role} {...dataAttributes(tip(word))}>
+      {role === undefined ? null : <StatusGlyph role={role} size={12} />}
+      {full || role === undefined ? <span className={styles.statusWord} data-ov-part="status-word">{word}</span> : null}
+    </span>
+  );
+}
+
+export function FailurePip({ failures }: { readonly failures: NonNullable<GraphSceneNode['failures']> }) {
+  return (
+    <span className={statusPaintClass(styles.pip, failures.role, true)} data-ov-part="status-failures" data-ov-role={failures.role} {...dataAttributes(tip(failureDescription(failures)))}>
+      <StatusGlyph role={failures.role} size={12} />
+      {String(failures.count)}
+    </span>
+  );
+}

@@ -23,6 +23,14 @@
 // no link that keys make is followed. Agents get no output schema: the validator of the SDK refuses a value of more than a few hundred members for any schema, and an
 // answer of 32 KiB holds thousands.
 //
+// A call names the recorded facts it wants. Sensitive keys withhold their values even inside a fact, and cannot be used to group a count. Counts are exact or marked at_least.
+// Without proof of whole-population access, recorded find and neighbourhood counts say notCounted. Linked gives a lower bound for each found start: the members admitted
+// among the first hundred candidates, before the requested list limit.
+//
+// Linked lists one hop of declared relationships for up to fifty starts in one connection. Two connections or a connection the session may not read refuse the call.
+// A missing start has found false. An unobserved start also has a lower bound and a coverage entry. The tool follows no link that keys make and tells no stub.
+// No tool of the family returns the facts of an edge.
+//
 // # Following changes
 //
 // The changes tool reads a window of changes, and follows what changes after it, in calls that are turns apart. The last page of a window that ends now gives a cursor to follow from, which

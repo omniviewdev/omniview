@@ -349,13 +349,14 @@ func newAgentFixture(t *testing.T, withOutside bool) *fixture {
 	return f
 }
 
-// recordOutside records the population of the secret that the second pod mounts.
+// recordOutside records the population of the secret that the second pod mounts. The secret holds a relationship of its own, into the first pod: a holder that the caller may not read, of a
+// resource that it may.
 func (f *fixture) recordOutside(t *testing.T) {
 	t.Helper()
 	population := graphhistory.Population{Environment: f.env, Type: "secrets", Scope: ""}
 	secret := graphhistory.Ref{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}
 	f.ref.Advance(time.Second)
-	listing(t, f.ref, population, upsertOf(namespaceDefault, "token", "1", "uid-token"))
+	listing(t, f.ref, population, upsertOf(namespaceDefault, "token", "1", "uid-token", edgeOf(podRef(f.env, "web-0"), "protects", graphhistory.SenseForward)))
 	// A run of an action touched the secret and nothing the caller may read: no read of runs tells of it.
 	f.ref.Advance(time.Second)
 	stamp, digest := f.ref.Clock(), strings.Repeat("a", 64)
@@ -543,9 +544,11 @@ func (f *fixture) answers() map[string]string {
 	}
 	catalog, err := f.hub.Catalog(ctx(OperationCatalog), p, CatalogRequest{Target: f.connection()})
 	put("catalog", catalog, err)
-	if p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow {
+	if p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow || p.Kind() == invocation.KindAgent {
 		linked, linkedErr := f.hub.Linked(ctx(OperationLinked), p, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"nodes", "pods", "replicasets", "secrets"}, Attributes: []string{"ready", "replicas"}})
 		put("linked", linked, linkedErr)
+	}
+	if p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow {
 		dependents, depsErr := f.hub.Dependents(ctx(OperationDependents), p, DependentsRequest{Target: f.node()})
 		put("dependents", dependents, depsErr)
 	}

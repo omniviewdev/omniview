@@ -21,6 +21,22 @@ export const STATUS_ROLES: readonly StatusRole[] = ['healthy', 'running', 'progr
 /** Whether a name that came from outside (a plugin's contribution) is a role of the design: checked before it is drawn, as `isIconName` checks a glyph. */
 export const isStatusRole = (name: string): name is StatusRole => (STATUS_ROLES as readonly string[]).includes(name);
 
+const SEVERITY: Readonly<Record<StatusRole, number>> = {
+  healthy: 0, running: 1, info: 2, stopped: 3, progress: 4, attention: 5, error: 6,
+};
+
+/** The worst known verdict, without turning an empty observation into a healthy one. */
+export function worstStatusRole(roles: Iterable<StatusRole>): StatusRole | undefined {
+  let worst: StatusRole | undefined;
+  for (const role of roles) {
+    if (worst === undefined || SEVERITY[role] > SEVERITY[worst]) {
+      worst = role;
+    }
+  }
+
+  return worst;
+}
+
 /** The glyph of each role. A refinement never changes this table. */
 export const STATUS_GLYPHS: Readonly<Record<StatusRole, IconName>> = {
   healthy: 'status-success',

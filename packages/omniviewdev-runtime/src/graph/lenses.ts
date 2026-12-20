@@ -114,12 +114,16 @@ export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' 
 
 export const ATTRIBUTE_LIMIT = 16;
 
+// Only the live-status preference can request these facts. Neither a lens nor a visual pack can opt in.
+const statusFacts: readonly string[] = ['status', 'statusRole'];
+export const isStatusFact = (name: string): boolean => statusFacts.includes(name);
+
 function addFacts(names: string[], groups: readonly GraphGroupBy[]): void {
   for (const group of groups) {
     if (names.length === ATTRIBUTE_LIMIT) {
       break;
     }
-    if (group.by === 'fact' && group.name !== '' && !names.includes(group.name)) {
+    if (group.by === 'fact' && group.name !== '' && !isStatusFact(group.name) && !names.includes(group.name)) {
       names.push(group.name);
     }
   }
@@ -127,7 +131,7 @@ function addFacts(names: string[], groups: readonly GraphGroupBy[]): void {
 
 /** The history projection, in priority order up to the read limit: status when enabled, then distinct frame and boundary facts in lens order. */
 export function graphAttributes(lens: GraphLens | undefined, status: boolean): readonly string[] {
-  const names = status ? ['status', 'statusRole'] : [];
+  const names = status ? [...statusFacts] : [];
   if (lens) {
     addFacts(names, lens.groupBy);
     if (lens.boundaries) {
