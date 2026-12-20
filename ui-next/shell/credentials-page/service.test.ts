@@ -6,6 +6,8 @@ import { credentialsClient } from './service';
 
 // The page's calls that change the store go out as the host accepts them: the generated constant of the reset, the host's two words for when a change of a binding applies, and nothing a person typed. The binding is replaced, so that no call leaves the test; the Go source is read, so that the values are the host's.
 
+vi.unmock('./service');
+
 const reset = vi.hoisted(() => vi.fn());
 const set = vi.hoisted(() => vi.fn());
 const clear = vi.hoisted(() => vi.fn());
@@ -21,9 +23,11 @@ const plain = vi.hoisted(() => vi.fn());
 const create = vi.hoisted(() => vi.fn());
 const replace = vi.hoisted(() => vi.fn());
 const rename = vi.hoisted(() => vi.fn());
+const listBindings = vi.hoisted(() => vi.fn());
+const listPlugins = vi.hoisted(() => vi.fn());
 
-vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear, ListCredentialIssuers: issuers, ListCredentialCandidates: offered, CreateIssuedCredential: makeIssued, ResetIssuedCredential: resetRecipe, ListCredentials: listAll, ListCredentialRevocations: revocations, GetCredentialDeclarations: declared, DeleteCredential: remove, GetCredentialPlainFields: plain, CreateCredential: create, ReplaceCredentialMaterial: replace, RenameCredential: rename }));
-vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: {} }));
+vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear, ListCredentialIssuers: issuers, ListCredentialCandidates: offered, CreateIssuedCredential: makeIssued, ResetIssuedCredential: resetRecipe, ListCredentials: listAll, ListCredentialRevocations: revocations, GetCredentialDeclarations: declared, DeleteCredential: remove, GetCredentialPlainFields: plain, CreateCredential: create, ReplaceCredentialMaterial: replace, RenameCredential: rename, ListCredentialBindings: listBindings }));
+vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: { ListPlugins: listPlugins } }));
 const handlers = vi.hoisted(() => new Map<string, Set<(event: { readonly data?: unknown }) => void>>());
 vi.mock('@omniviewdev/runtime/runtime', () => ({
   Events: {
@@ -147,6 +151,42 @@ describe('the calls that keep a credential', () => {
     await expect(credentialsClient.credentials('atlas', (() => {
       const ended = new AbortController(); ended.abort(); return ended.signal; 
     })())).rejects.toThrow();
+  });
+});
+
+describe('the host\'s credentials, all at once', () => {
+  it('are one call of the host\'s list, with no declarations and no issuers asked, and a signal that has ended starts none', async () => {
+    declared.mockClear();
+    issuers.mockClear();
+    listAll.mockClear();
+    listAll.mockResolvedValue([{ id: 'a', type: '' }, { id: 'b', type: 'core.bearer/v1' }]);
+    expect((await credentialsClient.allCredentials(new AbortController().signal))?.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(listAll).toHaveBeenCalledTimes(1);
+    expect(declared).not.toHaveBeenCalled();
+    expect(issuers).not.toHaveBeenCalled();
+    const ended = new AbortController();
+    ended.abort();
+    await expect(credentialsClient.allCredentials(ended.signal)).rejects.toBeDefined();
+    expect(listAll).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the bindings of every plugin, all at once', () => {
+  it('are one list for each plugin that declares the capability (and none of a plugin that does not), each binding with its plugin, and a signal that has ended starts none', async () => {
+    listPlugins.mockResolvedValue([
+      { id: 'atlas', enabled: true, phase: 'Running', metadata: { name: 'Atlas', capabilities: ['credential'] } },
+      { id: 'plain', enabled: true, phase: 'Running', metadata: { name: 'Plain', capabilities: ['resource'] } },
+      { id: 'borealis', enabled: true, phase: 'Running', metadata: { name: 'Borealis', capabilities: ['credential'] } },
+    ]);
+    listBindings.mockImplementation(async (plugin: string) => (plugin === 'atlas' ? [{ connection: 'a', slot: 'api', credential: 'c', exists: false, damaged: false }] : null));
+    const all = await credentialsClient.allBindings(new AbortController().signal);
+    expect(listBindings.mock.calls).toEqual([['atlas', ''], ['borealis', '']]);
+    expect(all).toEqual([{ connection: 'a', slot: 'api', credential: 'c', exists: false, damaged: false, plugin: 'atlas' }]);
+    const ended = new AbortController();
+    ended.abort();
+    listBindings.mockClear();
+    await expect(credentialsClient.allBindings(ended.signal)).rejects.toBeDefined();
+    expect(listBindings).not.toHaveBeenCalled();
   });
 });
 

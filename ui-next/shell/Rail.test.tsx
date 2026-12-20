@@ -167,6 +167,17 @@ describe('the bottom group', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('says how many things behind a page need a person: a count in the corner of its mark, up to 9+, and in its name and tip, and nothing for a page with none', () => {
+    const badged = [entry('x', { label: 'Page x', badge: { count: 3, label: '3 need your action' } }), entry('y', { label: 'Page y', badge: { count: 12, label: '12 need your action' } }), entry('z', { label: 'Page z' })];
+    mount(railOf(FIVE, { footer: { label: 'Pages', entries: badged, current: undefined } }));
+    expect(within(foot()).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['Page x, 3 need your action', 'Page y, 12 need your action', 'Page z']);
+    const counts = (name: string) => footButton(name).querySelector('[data-ov-part="rail-count"]')?.textContent;
+    expect(counts('Page x, 3 need your action')).toBe('3');
+    expect(counts('Page y, 12 need your action')).toBe('9+');
+    expect(counts('Page z')).toBeUndefined();
+    expect(group().querySelector('[data-ov-part="rail-count"]')).toBeNull();
+  });
+
   it('marks the page on screen with aria-current, and F6 lands on it and on no entry above', () => {
     mount(footerOf(FOOT, 'y'));
     expect(footButton('Page y').getAttribute('aria-current')).toBe('true');

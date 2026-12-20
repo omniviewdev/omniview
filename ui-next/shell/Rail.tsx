@@ -183,6 +183,7 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
                 brand={entry.brand}
                 image={entry.image}
                 status={entry.status}
+                badge={entry.badge}
                 label={entry.label}
                 problem={entry.problem}
                 current={entry.id === footerCurrent}

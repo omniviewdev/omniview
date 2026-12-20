@@ -38,3 +38,13 @@ export const WithProblem = () => (
     </RovingGroup>
   </div>
 );
+
+/** How many things behind an item need a person to act: a number in the corner of its mark (up to 9, then 9+), which the item's name and tip say in words. Work under way is never counted. */
+export const WithCount = () => (
+  <div className={styles.rail}>
+    <RovingGroup label="Pages" kind="column">
+      <RailItem icon="key-round" label="Credentials" badge={{ count: 3, label: '3 need your action' }} />
+      <RailItem icon="key-round" label="Credentials" badge={{ count: 12, label: '12 need your action' }} current />
+    </RovingGroup>
+  </div>
+);

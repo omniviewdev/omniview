@@ -36,6 +36,8 @@ import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './route';
 
+
+
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
 const VIEWPORT = { width: 1117, height: 600 };
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {

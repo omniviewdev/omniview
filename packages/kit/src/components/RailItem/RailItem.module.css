@@ -2,6 +2,7 @@
   /* The whole cell is the target and the paint: as wide as the rail it stands in and 40 px high, the glyph in the middle of it (equal room on both sides). The focus ring is drawn inside
      the cell, over the fill, so that it is never cut off by the rail's edge. */
   .root {
+    position: relative;
     box-sizing: border-box;
     display: grid;
     flex: 0 0 40px;
@@ -51,6 +52,18 @@
   /* On the accent fill the ring is the glyph's colour. */
   .root[aria-current='true']:focus-visible {
     outline-color: currentcolor;
+  }
+
+  /* How many things need a person: the kit's count box in the corner of the mark, ringed in the colour of what asks for a look and over the window's own fill, so that it reads on the neutral, hover and accent fills alike. It never takes the pointer. */
+  .count {
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-end: 3px;
+    display: flex;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-window);
+    outline: 1px solid var(--ov-status-attention);
+    pointer-events: none;
   }
 
   /* The item a drag has hold of (useSortable): it follows the pointer, over the others, and shows it. */

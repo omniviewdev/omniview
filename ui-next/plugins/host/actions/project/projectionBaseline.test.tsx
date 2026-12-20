@@ -24,6 +24,8 @@ import { projectOperationRetry } from './operations';
 import { projectPalette } from './palette';
 import { problemProposal, projectProblemFixes } from './problems';
 
+
+
 const native = vi.hoisted(() => ({
   service: 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.',
   catalogs: new Map<string, string>(),

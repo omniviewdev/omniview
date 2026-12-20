@@ -71,6 +71,15 @@ export const credentialsClient: CredentialsClient = {
     ]);
     return shownBy(plugin, credentials ?? [], accepted);
   },
+  allBindings: async (signal) => {
+    const plugins = await credentialsClient.plugins(signal);
+    const lists = await Promise.all((plugins ?? []).map(async ({ id }) => credentialsClient.bindings(id, '', signal)));
+    return (plugins ?? []).flatMap(({ id }, at) => (lists[at] ?? []).map((binding) => ({ ...binding, plugin: id })));
+  },
+  allCredentials: async (signal) => {
+    signal.throwIfAborted();
+    return abortable(CredentialService.ListCredentials(), signal);
+  },
   // The calls that keep a credential name no plugin: a credential is the host's, and the plugin that the page makes the call from is the page's own bookkeeping.
   // The deletion a person confirmed in the dialog: it asks the host to remove the credential, and a failed one rejects with the host's error alone.
   remove: async (_plugin, id) => CredentialService.DeleteCredential(id),

@@ -124,10 +124,10 @@
 //   rail.back         the same key, pressed while the page is on its Connections side, takes the page back to the credentials (the tab does not move, so the page is told through its memory)
 //   a11y.axe          axe-core finds no violation in the page, in every scene, nor with the sheet that binds a credential open, with the confirmation that it is bound, on the connections' side, and with the sheet that makes an issued credential open
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
-//   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
+//   idle.listeners    while the page is on screen the service has two listeners of its events and of the connection coming back (the page's and the rail badge's) and one of the inventory (the page's)
 //   idle.calls        the service is asked nothing in 3 s of an idle page
 //   idle.focus        nor when the window gets and loses focus, becomes hidden or comes online (THE RULE: the page reads when somebody has a reason, and a focus is none: a window takes it as often as a person moves between windows)
-//   idle.hidden       a page that is off the screen holds no listener and reads nothing of what the host tells meanwhile
+//   idle.hidden       a page that is off the screen holds no listener but the rail badge's and reads nothing of what the host tells meanwhile (the badge's own reads are not the page's)
 //   idle.shown        shown again, it listens again and reads
 //   idle.visible      but the window shown again after it was hidden is a reason (the ruling beside the rule above: a hidden webview may be told nothing, and what the host said meanwhile is not replayed): one read, the status once and each plugin's credentials once, with their bindings, however many times the window says it; visibility is not focus
 //   live.lease        the host says a lease moved: the credential says it in the next second, with one read of that plugin's credentials and nothing else; 20 events in a burst are one read
@@ -728,6 +728,12 @@ const VAULT_ICON = { file: 'shell/probes/vault-icon.svg', svg: '<svg xmlns="http
 const fixtureUrl = (origin, scene, query = '', hash = '#/host/credentials') => `${origin}/shell/probes/credentials-fixture.html?scene=${scene}${query}${hash}`;
 
 /** The service's calls, as `name:plugin:connection`. */
+/**
+ * What the PAGE asked of the service: the window's rail badge reads the status, the host's credentials in one call, the journal of the revoked leases and the bindings of the plugins whenever the host says something moved, whatever page is on screen
+ * (`railBadge.ts`). The reads that name the host's credentials or bindings, and the status and the journal beside the credentials, are the badge's and not counted. The page's own rules (no listener and no read while it is off the screen, one read of what moved) are about the rest.
+ */
+const withoutBadge = (calls) => calls.filter((call, at) => !(call.startsWith('allCredentials:') || call.startsWith('allBindings:') || (call.startsWith('status:') && calls[at + 1]?.startsWith('allCredentials:')) || (call.startsWith('revocations:') && calls[at - 1]?.startsWith('allCredentials:'))));
+const pageCallsOf = async (page) => withoutBadge(await callsOf(page));
 const callsOf = async (page) => page.evaluate(() => window.__twin.calls.map((call) => [call.name, call.plugin ?? '', call.connection ?? ''].join(':')));
 
 /** Waits until the page has read what it reads when it is shown: the calls stop coming and none is pending, as far as the window's own frames go. */
@@ -927,14 +933,14 @@ async function idleSection(browser, engine, viewportName, viewport, origin, plan
   const { page, context } = await scenePage(browser, origin, viewport, 'filled');
   try {
     const listening = async () => page.evaluate(() => window.__twin.listeners());
-    const count = async () => page.evaluate(() => window.__twin.calls.length);
+    const count = async () => (await pageCallsOf(page)).length;
     const on = await listening();
-    if (on.events !== 1 || on.inventory !== 1 || on.reconnect !== 1) fail('idle.listeners', `on screen the service has ${JSON.stringify(on)}, wanted one of each`);
+    if (on.events !== 2 || on.inventory !== 1 || on.reconnect !== 2) fail('idle.listeners', `on screen the service has ${JSON.stringify(on)}, wanted the page's and the rail badge's listeners of its events and of the connection coming back, and one of the inventory`);
     if (plant !== undefined) await plant(page);
     const first = await count();
     await sleep(IDLE_MS);
     const second = await count();
-    if (second !== first) fail('idle.calls', `${second - first} calls in ${IDLE_MS} ms of an idle page (${(await callsOf(page)).slice(first).join(', ')}), wanted none`);
+    if (second !== first) fail('idle.calls', `${second - first} calls in ${IDLE_MS} ms of an idle page (${(await pageCallsOf(page)).slice(first).join(', ')}), wanted none`);
     await page.evaluate(() => {
       window.dispatchEvent(new Event('focus'));
       window.dispatchEvent(new Event('blur'));
@@ -946,7 +952,7 @@ async function idleSection(browser, engine, viewportName, viewport, origin, plan
     });
     await sleep(500);
     const third = await count();
-    if (third !== second) fail('idle.focus', `${third - second} calls after focus, blur and online events and the window becoming hidden (${(await callsOf(page)).slice(second).join(', ')}), wanted none`);
+    if (third !== second) fail('idle.focus', `${third - second} calls after focus, blur and online events and the window becoming hidden (${(await pageCallsOf(page)).slice(second).join(', ')}), wanted none`);
     // The window is shown again after it was hidden: what the host said meanwhile may never have been heard, so the page reads once what it reads when it is shown but the list of plugins (the status, then each plugin's credentials and bindings), however many times the window says so, and nothing else.
     await page.evaluate(() => {
       Reflect.deleteProperty(document, 'visibilityState');
@@ -954,7 +960,7 @@ async function idleSection(browser, engine, viewportName, viewport, origin, plan
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await sleep(900);
-    const shownAgain = (await callsOf(page)).slice(third);
+    const shownAgain = (await pageCallsOf(page)).slice(third);
     const kinds = shownAgain.map((call) => call.split(':')[0]);
     const listed = shownAgain.filter((call) => call.startsWith('credentials:'));
     if (kinds.filter((kind) => kind === 'status').length !== 1 || kinds.filter((kind) => kind === 'revocations').length !== 1 || listed.length === 0 || new Set(listed).size !== listed.length || kinds.some((kind) => !['status', 'credentials', 'bindings', 'revocations'].includes(kind))) fail('idle.visible', `shown again after it was hidden the page made ${shownAgain.length} calls (${shownAgain.join(', ')}), wanted one read: the status once, each plugin's credentials once, their bindings, and the leases that are revoked once`);
@@ -965,7 +971,7 @@ async function idleSection(browser, engine, viewportName, viewport, origin, plan
     await page.waitForSelector('[data-fixture="blank"]');
     await sleep(300);
     const away = await listening();
-    if (away.events !== 0 || away.inventory !== 0 || away.reconnect !== 0) fail('idle.hidden', `off the screen the service has ${JSON.stringify(away)}, wanted none`);
+    if (away.events !== 1 || away.inventory !== 0 || away.reconnect !== 1) fail('idle.hidden', `off the screen the service has ${JSON.stringify(away)}, wanted only the rail badge's listeners of the events and of the connection coming back`);
     const before = await count();
     await page.evaluate(() => {
       window.__twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
@@ -974,7 +980,7 @@ async function idleSection(browser, engine, viewportName, viewport, origin, plan
     });
     await sleep(600);
     const after = await count();
-    if (after !== before) fail('idle.hidden', `${after - before} calls for what the host said while the page was off the screen (${(await callsOf(page)).slice(before).join(', ')}), wanted none`);
+    if (after !== before) fail('idle.hidden', `${after - before} calls for what the host said while the page was off the screen (${(await pageCallsOf(page)).slice(before).join(', ')}), wanted none`);
     await page.evaluate(() => {
       window.location.hash = '#/host/credentials';
     });
@@ -982,7 +988,7 @@ async function idleSection(browser, engine, viewportName, viewport, origin, plan
     await quiet(page);
     const back = await listening();
     const reread = (await count()) - after;
-    if (back.events !== 1 || back.inventory !== 1 || back.reconnect !== 1 || reread === 0) fail('idle.shown', `shown again the service has ${JSON.stringify(back)} and ${reread} calls were made (wanted one of each and a read)`);
+    if (back.events !== 2 || back.inventory !== 1 || back.reconnect !== 2 || reread === 0) fail('idle.shown', `shown again the service has ${JSON.stringify(back)} and ${reread} calls were made (wanted the page's listeners again and a read)`);
   } finally {
     await context.close();
   }
@@ -1223,7 +1229,7 @@ async function liveSection(browser, engine, viewportName, viewport, origin) {
   const { page, context } = await scenePage(browser, origin, viewport, 'filled');
   try {
     const rowText = async (label) => page.evaluate((name) => document.querySelector(`button[aria-label="Show details of ${name}"]`)?.closest('tr')?.innerText.replace(/\s+/g, ' ').trim() ?? '', label);
-    const before = (await callsOf(page)).length;
+    const before = (await pageCallsOf(page)).length;
     await page.evaluate(() => {
       window.__lease('atlas', 'cr-active', { state: 'renewing' });
       window.__twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
@@ -1234,14 +1240,14 @@ async function liveSection(browser, engine, viewportName, viewport, origin) {
       told = (await rowText('deploy token')).includes('Renewing');
     }
     await sleep(300);
-    const reads = (await callsOf(page)).slice(before);
+    const reads = (await pageCallsOf(page)).slice(before);
     if (!told || JSON.stringify(reads) !== JSON.stringify(['credentials:atlas:'])) fail('live.lease', `the host said a lease moved: the row ${told ? 'says Renewing' : `still says "${await rowText('deploy token')}"`}, the reads were ${JSON.stringify(reads)} (wanted only credentials:atlas:)`);
-    const burst = (await callsOf(page)).length;
+    const burst = (await pageCallsOf(page)).length;
     await page.evaluate(() => {
       for (let event = 0; event < 20; event += 1) window.__twin.emit({ kind: 'lease', plugin: 'borealis', credential: `c${event}` });
     });
     await sleep(700);
-    const bursted = (await callsOf(page)).slice(burst);
+    const bursted = (await pageCallsOf(page)).slice(burst);
     if (JSON.stringify(bursted) !== JSON.stringify(['credentials:borealis:'])) fail('live.lease', `20 events in a burst were read as ${JSON.stringify(bursted)} (wanted one read of credentials:borealis:)`);
   } finally {
     await context.close();
@@ -1761,6 +1767,9 @@ const TOASTS_READ = () => {
  * A change ended: the list, the header and, where a credential is shown, the detail stay as they were, no panel takes the main area, and a short confirmation (a toast of the window's notices) says how it ended. What is wrong with it is said
  * as `confirm.stays` (what the main area is) and `confirm.toast` (what the window says), each with what it was and what was wanted. `side` is the list that is on screen: the credentials, or the connections.
  */
+/** The name of the page's entry in the rail: its own, and after it the count of what needs a person when there is one (`Credentials, 9 need your action`). */
+const ENTRY_NAME = /^Credentials(?:, \d+ needs? your action)?$/;
+
 async function ended(page, fail, what, words, detail, side = 'Credentials') {
   let toasts = [];
   for (let turn = 0; turn < 40 && !toasts.some((toast) => words.every((word) => toast.includes(word))); turn += 1) {
@@ -2775,7 +2784,7 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
     await sleep(150);
     const at = await page.evaluate(RAIL_READ);
     const [one] = at.pages;
-    if (!at.after || at.pages.length !== 1 || one.name !== 'Credentials' || at.plugins.length === 0) {
+    if (!at.after || at.pages.length !== 1 || !ENTRY_NAME.test(one.name) || at.plugins.length === 0) {
       fail('rail.entry', `${at.plugins.length} plugin entries, then ${at.after ? 'a' : 'no'} group Pages of ${JSON.stringify(at.pages.map((entry) => entry.name))} (wanted the plugins' group, then a group Pages with one entry, Credentials)`);
     } else {
       const track = at.track;
@@ -2795,7 +2804,7 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
         fail('rail.current', `with the page on screen the entry is aria-current "${one.current}" with the fill ${one.fill} (the accent is ${at.accent}), and ${at.plugins.filter((entry) => entry.current !== null).length} plugin entries are current (wanted: it is current with the accent fill, no plugin entry is)`);
       }
 
-      if (one.tip !== 'Credentials' || one.delay !== '0') fail('rail.tip', `the tip is "${one.tip}" after "${one.delay}" (wanted "Credentials", at once)`);
+      if (!ENTRY_NAME.test(one.tip) || one.delay !== '0') fail('rail.tip', `the tip is "${one.tip}" after "${one.delay}" (wanted "Credentials", at once)`);
     }
 
     await shot('rail-current');
@@ -2808,7 +2817,7 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
     const inFooter = await page.evaluate((selector) => document.activeElement?.matches(selector) ?? false, FOOTER_CELL);
     await page.keyboard.press(shiftTab);
     const back = await page.evaluate(() => document.activeElement?.closest('[role="group"]')?.getAttribute('aria-label') ?? '');
-    if (!inFooter || reached !== 'Credentials' || back !== 'Plugins') fail('rail.keys', `Tab from the plugins' tab stop reached "${reached}" (in the bottom group: ${String(inFooter)}), Shift+Tab went back to the group "${back}" (wanted Credentials, then the group Plugins)`);
+    if (!inFooter || !ENTRY_NAME.test(reached) || back !== 'Plugins') fail('rail.keys', `Tab from the plugins' tab stop reached "${reached}" (in the bottom group: ${String(inFooter)}), Shift+Tab went back to the group "${back}" (wanted Credentials, then the group Plugins)`);
 
     // Choosing: from another page the entry opens the page in the tab, and again opens no second tab.
     await page.evaluate(() => { window.location.hash = '#/host/blank'; });

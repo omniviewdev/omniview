@@ -3866,6 +3866,10 @@ export type RailItemProps = {
     readonly brand?: string | undefined;
     readonly image?: string | undefined;
     readonly status?: PluginIconProps['status'];
+    readonly badge?: {
+        readonly count: number;
+        readonly label: string;
+    } | undefined;
     readonly current?: boolean | undefined;
     readonly problem?: string | undefined;
     readonly 'aria-haspopup'?: 'menu' | undefined;
