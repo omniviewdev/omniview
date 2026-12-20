@@ -1006,6 +1006,14 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	// Each window that reads the session keeps a search store of its own: a window that joins a session another reads is given the rows the session holds.
 	attached := sc.attachSearchActorLocked(ctx, s, owner, searchAllowed)
 	sc.mu.Unlock()
+	// A reader that asked for the early first page is told the page the session holds, or the session reads one: only while the session has no snapshot to tell it at once.
+	if v.firstPage && !s.hasSnapshot {
+		if s.page != nil {
+			v.pageLocked(s.page)
+		} else {
+			s.startPageLocked()
+		}
+	}
 	if attached != nil && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
 		c.pluginsMu.RLock()
 		s.publishSearchSnapshotLocked(s.ctx, readerSet{owner: {}}, false, attached)
@@ -1023,6 +1031,9 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	id := uuid.NewString()
 	v := newSourceView(s, id, interest.owner, request.TargetID)
 	v.projection, v.fields = request.projection, sourceFields(request.projection.Fields)
+	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
+		v.firstPage = resources.First == viewdata.FirstPage
+	}
 	cursor := rand.Text()
 	v.cursors.Current = cursor
 	sc.views[id] = v

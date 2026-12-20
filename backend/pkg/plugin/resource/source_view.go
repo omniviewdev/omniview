@@ -100,6 +100,10 @@ type sourceView struct {
 	hidden *viewdata.Hidden
 	// quiet says that the host closes the view for a reader whose panel is hidden (hiddenView): the reader is told nothing, not even that the view closed. The mu guards it.
 	quiet bool
+	// firstPage says that the reader asked for the early first page (the binding's first member is page), and is set when the view is published. paged says that the view was told it, and the mu
+	// guards it: a view is told at most one page, and none once it has been built from a snapshot.
+	firstPage bool
+	paged     bool
 }
 
 // A window shares its slice of the session's scratch among all of its views.

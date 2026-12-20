@@ -137,6 +137,12 @@ type sourceSession struct {
 	// list while holding its own session or the coordinator (source_tap.go).
 	tapsMu sync.Mutex
 	taps   map[*sourceTap]struct{}
+
+	// page is the early first page that the views which asked for one are told while the session reads its first snapshot (source_first_page.go). It is read once, and let go with the snapshot.
+	// The session's lock guards the fields.
+	page        *sourcePage
+	pageStarted bool
+	pageCancel  context.CancelFunc
 }
 
 func (s *sourceSession) updateCount() {
@@ -178,6 +184,7 @@ func (s *sourceSession) retireMembersLocked() {
 	s.hasSnapshot = false
 	s.warm.Store(false)
 	s.confirmed.Store(0)
+	s.dropPageLocked()
 	s.admission = nil
 	s.admissionContext = nil
 	s.status.Coverage = nil
@@ -1178,6 +1185,8 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	s.stagingBytes = 0
 	s.hasSnapshot = true
 	s.warm.Store(true)
+	// The snapshot replaces the early page whole: a page that was not told is never told after it, and a read that is still on its way is ended.
+	s.dropPageLocked()
 	s.confirmed.Store(s.coordinator.now().UnixNano())
 	s.autoReopening = false
 }

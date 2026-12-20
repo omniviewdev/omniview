@@ -2245,6 +2245,8 @@ export interface ResourcesBinding {
     // (undocumented)
     readonly connection: string;
     // (undocumented)
+    readonly first?: 'none' | 'page';
+    // (undocumented)
     readonly plugin: string;
     // (undocumented)
     readonly representation?: string;

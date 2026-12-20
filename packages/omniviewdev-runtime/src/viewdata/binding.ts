@@ -11,6 +11,10 @@ export const BINDING_VERSION = 'omniview.binding/v1';
 /**
  * A collection of resources of one type of one connection. The host resolves the plugin's target itself, so the binding names neither a provider nor an authority. A dimension that `scope` leaves out means any
  * value of it; `representation` left out asks for the plugin's catalog default; `updates` left out is `ifSupported`, which follows the source when the plugin can and reads one snapshot when it cannot.
+ * `first` left out is `none`: the rows come with the snapshot. `page` asks for the first rows of the source while the snapshot is still being read: one page of at most 256 records, read once for every reader of the
+ * binding, in the order the source answered them. While the page is what the reader holds, the binding is `loading` and its `coverage` is `partial` (`truncated` is `limit` when the source offered more); the snapshot replaces
+ * the page whole when it ends. A reader is never told a page after the snapshot, and one whose page could not be read is told what it would be told without one. The page carries no display name, no fact and no visual.
+ * It is a choice of the reader and never changes which upstream the binding shares.
  */
 export interface ResourcesBinding {
   readonly source: 'resources';
@@ -20,6 +24,7 @@ export interface ResourcesBinding {
   readonly scope?: QueryScope;
   readonly representation?: string;
   readonly updates?: 'ifSupported' | 'none';
+  readonly first?: 'none' | 'page';
 }
 
 /**

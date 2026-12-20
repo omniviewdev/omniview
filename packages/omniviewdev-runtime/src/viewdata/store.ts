@@ -530,6 +530,8 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   let rejectedGeneration: string | undefined;
   let sequence = BigInt(0);
   let awaitingGeneration = true;
+  /** The view shows the early first page the host told it, and no snapshot has replaced it: the rows are some of the source's, and the state says so. */
+  let paged = false;
   let closed = false;
   let closing: Promise<void> | undefined;
   let failed = false;
@@ -572,7 +574,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     const held = hostState ?? loadingState;
     const state = membershipFailure ? failedState(membershipFailure.statusError.code, held)
       : status?.state === 'closed' ? ownState('idle', held)
-        : awaitingGeneration ? ownState('loading', held) : held;
+        : paged ? held : awaitingGeneration ? ownState('loading', held) : held;
     return Object.freeze(replaceEqualDeep(snapshot.state, state));
   }
 
@@ -621,6 +623,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   function fail(message: string, cause: unknown = new Error('source view sync failed'), code = sourceSyncFailure) {
     if (closed || failed) return;
     failed = true;
+    paged = false;
     staging = undefined;
     endSync(cause);
     update({ status: {
@@ -733,11 +736,39 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     return draft ?? snapshot.records;
   }
 
+  /**
+   * The early first page: the first rows of the source, told while its snapshot is still being read. It is the view's first event, in a generation of its own, and the snapshot that follows (a new generation, from
+   * its first sequence) replaces its rows whole: a record that both hold is one object, and one that only the page holds is let go. A page is never shown after a snapshot began, after the view failed or lost its
+   * access, or twice, so the rows of a complete snapshot never step back to the rows of a page.
+   */
+  function acceptPage(event: NativeSourceViewEvent) {
+    if (!awaitingGeneration || generation !== undefined || staging !== undefined || snapshot.complete || paged || membershipFailure) return;
+    if (event.sequence !== '1' || !event.viewGeneration || !event.status || !event.state) return;
+    const rows = new Map<string, HostRecord>();
+    for (const wire of event.records ?? []) {
+      const record = restoreRecord(wire);
+      const held = snapshot.records.get(record.key);
+      const shared = shareRecord(record, held, undefined);
+      rows.set(record.key, shared);
+      shareVisuals(shared, held);
+    }
+    releaseAbsent(rows);
+    writable = rows;
+    paged = true;
+    hostState = replaceEqualDeep(hostState, event.state);
+    update({ records: rows, complete: false, status: replaceEqualDeep(snapshot.status, event.status) });
+  }
+
   function accept(event: NativeSourceViewEvent) {
     if (closed || failed || !unsubscribe || event.viewId !== opened.viewId) return;
+    if (event.kind === 'page') {
+      acceptPage(event);
+      return;
+    }
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
       staging = undefined;
+      paged = false;
       awaitingGeneration = true;
       if (event.reset?.reason !== 'closed' && !pending) {
         beginSync('reset', event.reset?.reason === 'overflow' || event.reset?.reason === 'sourceReset' ? 'reset_required' : 'other');
@@ -818,6 +849,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         const recordCount = staging.size;
         const records = staging;
         staging = undefined;
+        paged = false;
         const read = stagingRead === undefined ? undefined : replaceEqualDeep(snapshot.read, stagingRead);
         stagingRead = undefined;
         if (event.viewSyncFailed === true) awaitingGeneration = true;
@@ -879,6 +911,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     void stopView();
     if (staging) releaseAbsent(snapshot.records);
     staging = undefined;
+    paged = false;
     generation = rejectedGeneration = witnessedGeneration = undefined;
     awaitingGeneration = true;
     failed = false;
