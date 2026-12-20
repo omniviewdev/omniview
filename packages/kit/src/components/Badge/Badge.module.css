@@ -2,15 +2,15 @@
   /* A mark with no text: one line of 12/16 type high, the glyph and the number side by side. Without a tone it is the glyph or the number alone in the muted colour; a tone gives it the edge and the fill of a chip, painted by the
      same three private properties the chip's tones set.
 
-     The badge is a line of the text it stands in: its box is one line of that text's type (its font size is the context's, and its line is the box's height inside the 1 px edge), so its baseline is the baseline of the words
-     around it whether it holds a number or a glyph alone, and the line it stands in keeps its height. The number is 12 px on that baseline, and the glyph is centred on the capitals of the line. A box whose glyph came first had
-     the glyph's bottom edge for a baseline, and one whose number was 12 px stood a pixel above the 13 px words beside it. */
+     As in a static Chip, an empty line in the surrounding type supplies the baseline even when there is no count. The glyph centres on the box, independent of the count's type. */
   .root {
     --_border: transparent;
     --_bg: transparent;
     --_fg: var(--ov-fg-muted);
 
-    display: inline-block;
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
     flex: none;
     box-sizing: border-box;
     height: var(--ov-lh-16);
@@ -28,19 +28,23 @@
     letter-spacing: normal;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the line is the box inside its 1 px edge: one line of the scale less the two edges */
     line-height: calc(var(--ov-lh-16) - 2px);
-    text-align: center;
     white-space: nowrap;
     cursor: default;
   }
 
-  /* The number, the tilde of a time known only as a range, and the glyph are the badge's 12 px type on the line: the glyph (an Icon) centres itself on the capitals of that type, and a glyph alone on those of the line's own
-     type, so it is centred in the box. The second of two sits 4 px after the first. */
-  .root > * {
-    font-size: var(--ov-fs-12);
+  .root::before {
+    content: '\200b';
+    content: '\200b' / '';
   }
 
-  .root > svg:only-child {
-    font-size: inherit;
+  .root > svg {
+    align-self: center;
+    flex: none;
+  }
+
+  .root > b,
+  .range {
+    font-size: var(--ov-fs-12);
   }
 
   .root > b {
