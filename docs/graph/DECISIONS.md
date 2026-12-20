@@ -633,16 +633,44 @@ value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair th
   link when none was asked for, a far end outside the list, cuts and dangling counts of a rule that is not in force, and links beyond the reach that were not asked for or that no rule makes are the history's fault: the call fails with `INTERNAL` and
   shows nothing of the answer.
 
-What is not here, and why. `Path`, `Linked`, `Explain` and `Diff` are not hub reads on main (G4 PRs 7, 9 and 14 have not merged), so the hub joins `Neighbourhood` and `Changes` alone. Waiting for G4: `Diff` with links and `Path`, `Linked` and `Explain`
-(G4 PR 7 and PR 9: the reads themselves, and the key reasons of `Explain`); `Find` by identifier (G4 PR 7: the hub's find by key and by name, whose request and result the identifier arm extends); `StatementRequest.Links` (G4 PR 10, the explain-first
-check; PR 11, envelope version 3, did not turn it on: the hub refuses a relationship of a statement that carries a `via`, and links stay off until `via` is typed in the runtime's reader and the joiner's rule for sensitive kinds (`viaOf` in `links_join.go`) is applied to what a statement tells).
+## The other reads follow links, and a find reads an identifier: decided (G5b, PRs 7 and 8)
+
+`Path`, `Diff` and `Explain` take the link mode of `Neighbourhood` and `Changes`: `strong` when left out, `off`, or `all` to include weak links. `Statement` takes the same modes but defaults to `off`. Any other mode is `INVALID_REQUEST`.
+Only the host and a window it created **and authenticated on this call** follow links. `Hub.FollowsLinks` and execution apply the same rule. Browser pages and audit sessions can have `KindWindow` but get the plain answer, as do plugins, their pages, agents and automations.
+A hub with no matching rule follows none. The view arm also forces path, explain, diff and identifier find off until it can readmit the far resources and coverage and watch the far connections.
+
+- **One conversion of a link.** A link that the history made is held to the rules the read follows and read in the sense of its rule by one function (`call.keyedEdge`), which the neighbourhood's joiner uses too; `Via.Value` is empty for a kind that the host stores as a hash
+  (`linkCall.viaOf`), whichever read tells it. A link of a rule that is not in force, of a kind its rule does not join, with a second key where the rule has none, or when none was asked for is the history's fault: `INTERNAL`, nothing of the answer shown.
+- **Path and Explain.** Two connections are invalid unless this call can follow links. Check both ends against the caller's reach before either catalog lookup; a hidden destination is indistinguishable from a missing one.
+  Every added reader needs a whole-population grant before it consumes a connection or population slot. With member restrictions locally, search one hop at a time, admitting each member before it can provide a shortcut.
+  The chain crosses only recorded resources. `coverage.left` names live-only types. Withhold unverified holder counts and cuts, not independent declared-edge limits. Incomplete or prehistory coverage on the translated path means `notRecorded`, not `unrelated`.
+- **Diff.** Use the two admitted neighbourhoods independently, as for changes. Restrict the history to populations with an admitted member before it limits the differences. Use visible distances and never a denied bridge.
+  For a partial grant the answer is partial, without a completeness watermark or a count of unseen cuts (see the carried items below).
+- **Statement.** Key links are opt-in. A named connection selects its own environments for the whole statement, even with links on. For example, omit the target and set `links: "strong"` to run
+  `MATCH (g:gadgets)-[x:uses]->(w:widgets) RETURN g.name, x, w.name` across connections. A targetless linked statement checks each reader of each population before union, bounds and planning, even when two readers share an environment.
+  An unlocatable or refused population contributes nothing. A stalled connection appears in `skipped`. The run and plan use the same reach and mode. `via` key values take the key limit (2048 bytes), not the 512-byte text limit.
+- **Explain says what the keys say.** `Explanation.keys` is told only to a call that follows links: `matched` (the kind, the rule, its strength, and the value when the host may tell it) for each link of the chain, and, for two resources that are not related and a read of now, why:
+  `noKey` (the resource at `end` holds no key a rule joins, or its type bears none), `noMatch` (no reference of one holds a value that the other holds, with the kind of the reference), `noRule` (both hold a value of a kind that no rule the read follows joins) and `cold` (the index has not
+  listed the type of `end`: its links are not known, which is not that it has none). They come from the live key index, which holds what is now, and from the two resources alone, which the caller may read both: a resource out of reach is `outOfReach`, as before, and an answer about it holds no key reason.
+  A read of another instant tells the chain's `matched` and no more. A resource that is live only is out of reach to the history, so an explanation of one says `outOfReach` as it did.
+- **Find by identifier.** Parse against the core and readable catalogs. Never look up a sensitive candidate, even for the host: a guess must not reveal a match, cut or metadata. A text no kind recognizes finds nothing.
+  `identifier` takes a type, scope or prefix, not a name, labels, key, count or cursor. Admit members before selecting rows. Merge distinct recorded holders in history order, then live holders at now, including typed live-only populations and current holders with `includeRemoved`.
+  Bound and cancel the work, visiting only admitted live connections. Return at most `limit` results, `rows` only for a visible successor, and `scan` when the history scan bound stops the search.
+
+What is left out, and why. **`Linked` takes no link mode.** The seam's `LinkedQuery` follows declared relationships alone: a pair of two recorded resources is the history's (G5b-1), and the history cannot join it for a linked read. It needs `LinkedQuery.Links`, `LinkedQuery.Weak` and `LinkedQuery.Beyond`, the
+joined link of each far end in `LinkedRoot.Links` carrying its `Via` (the type already has it), and `LinkedResult.LinkCuts` and `Coverage.Dangling` for the cap; the hub's joiner is ready for them. A hub that joined the pairs with a live end alone would answer a linked read with the links to one backend and no word of the other. A stub is told
+by a neighbourhood alone: the seam's `Beyond` is on `NeighbourhoodQuery`, so a path, an explanation, a diff and a statement name no resource beyond the reach and no stub.
 
 ## Not done in this change
+
+- A **named statement** cannot keep named nodes local while letting other nodes cross connections. That needs a named-node environment selector on `StatementQuery`, separate from `Allow`.
+- `DiffQuery.Allow` restricts populations, not members. `DiffQuery` has neither a member predicate before fan-out and row caps nor a continuation cursor. A denied member of a partly admitted population can therefore displace a visible difference; such a result is not exact.
+- **P3: cross-connection Path and Explain check reach twice.** The window service checks both ends before looking up either catalog, then the hub builds the linked reach again for the read. Sharing that work would require binding the first check to the same invocation and keeping the execution-time eligibility check.
 
 The seam carries no field for the direction of a catalog entry: the `inverse` column of the
 statement catalog facet is the provider's, and the store that replaces the file changes its source.
 
 Keys v3 (G5b) leaves three things to the phases that have their first use. `Beyond` is on a neighbourhood alone, and `Coverage.Dangling` is told by a neighbourhood that crosses links alone: the hub builds the
-stub and the dangling count of a neighbourhood (decided above), and those of the reads it adds on those (`Linked`, `Explain`, which are not on main) when they land, and says what it does not tell for a path, the changes and a diff. The table of kinds, and so the kinds that a rule of holders
+stub and the dangling count of a neighbourhood (decided above), and tells none for a path, an explanation, the changes, a diff or a statement (decided above); a linked read takes no link mode until the seam's `LinkedQuery` can join them (see above). The table of kinds, and so the kinds that a rule of holders
 compares on, is the host's: the history is told them in `Agree`, and the host derives them from the SDK's table when it admits a catalog. The live ends, which no history holds, are joined by the hub from the live key
 index, never by the seam.

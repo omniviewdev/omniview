@@ -5,12 +5,99 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+// liveHolders reads only admitted live shards. Postings are unordered, so keep the first limit
+// distinct admitted resources in index order, including the caller's one lookahead slot.
+func (c *call) liveHolders(ctx context.Context, request *FindRequest, unit graphhistory.Unit, keys []graphhistory.Key, limit int) ([]Match, bool, error) {
+	var result holderPage
+	result.limit = limit
+	for _, connection := range c.reach.Connections() {
+		if !c.link.liveUnit(connection, unit) {
+			continue
+		}
+		for _, key := range keys {
+			digest := links.DigestOf(key.Kind, key.Value)
+			if err := result.collect(ctx, c, connection.Key, unit, request.Prefix, digest); err != nil {
+				return nil, false, err
+			}
+		}
+	}
+	return result.matches, result.scan, ctx.Err()
+}
+
+// Postings are not ordered. Keep just the first limit distinct, admitted members in
+// index order, reusing one bounded read buffer across the admitted connections.
+type holderPage struct {
+	limit   int
+	scan    bool
+	page    []links.Resource
+	held    []links.Resource
+	matches []Match
+}
+
+func (p *holderPage) collect(ctx context.Context, c *call, key access.Key, unit graphhistory.Unit, prefix string, digest links.Digest) error {
+	if p.page == nil {
+		p.page = make([]links.Resource, max(p.limit, graphhistory.DefaultFindResults))
+	}
+	offset := 0
+	for range maxFeedReads {
+		n, next, err := c.link.src.Holders(ctx, key.Plugin, key.Connection, digest, offset, p.page)
+		if err != nil {
+			return err
+		}
+		for _, far := range p.page[:n] {
+			if err = ctx.Err(); err != nil {
+				return err
+			}
+			p.add(ctx, c, key, unit, prefix, far)
+		}
+		if next == 0 {
+			return nil
+		}
+		offset = next
+	}
+	p.scan = true
+	return nil
+}
+
+func (p *holderPage) add(ctx context.Context, c *call, key access.Key, unit graphhistory.Unit, prefix string, far links.Resource) {
+	if unit.Type != "" && far.Type != unit.Type || unit.Scope != "" && far.Scope != unit.Scope || !strings.HasPrefix(far.Name, prefix) {
+		return
+	}
+	if !c.link.listed(key, far.Type, far.Scope) || !c.link.current(key, far.Type) {
+		return
+	}
+	i, exists := slices.BinarySearchFunc(p.held, far, compareResources)
+	if exists || i >= p.limit {
+		return
+	}
+	named, _ := c.readHolder(ctx, far, true)
+	if named.Reference == nil {
+		return
+	}
+	if len(p.held) == p.limit {
+		p.held, p.matches = p.held[:p.limit-1], p.matches[:p.limit-1]
+	}
+	p.held = slices.Insert(p.held, i, far)
+	p.matches = slices.Insert(p.matches, i, Match{Resource: named, State: NodeLive, Removed: false, RemovedAt: "", RemovedGap: "", Attributes: nil})
+}
+
+func (l *linkCall) liveUnit(connection access.Connection, unit graphhistory.Unit) bool {
+	if connection.Reason != access.Reads && connection.Reason != access.NeverRecorded || !l.hasLive(connection.Key) {
+		return false
+	}
+	if unit.Type == "" {
+		return true
+	}
+	return len(l.live[connection.Key][unit.Type]) != 0 && (unit.Scope == "" || l.listed(connection.Key, unit.Type, unit.Scope))
+}
 
 // nodeID names a resource of an answer by what the history and the live index both know of it.
 type nodeID struct{ plugin, connection, key string }
@@ -127,38 +214,16 @@ func (j *joiner) start(hood *Neighbourhood) {
 
 // seamEdge holds a link that the history made to the rules, and makes the edge a window reads. A reference that the history joined is a reference that is not dangling.
 func (j *joiner) seamEdge(link *graphhistory.Link, held, target int) (Edge, error) {
-	rule, err := j.l.rules.check(link)
+	edge, rule, err := j.c.keyedEdge(link, held, target)
 	if err != nil {
 		return Edge{}, err
 	}
-	via := link.Via
-	digest := links.DigestOf(via.Kind, via.Value)
+	digest := links.DigestOf(link.Via.Kind, link.Via.Value)
 	j.matched[groupKey(held, rule, digest)]++
 	if rule.Join != graphhistory.JoinReference {
 		j.matched[groupKey(target, rule, digest)]++
 	}
-	sense, _ := edgeSense(link.Sense)
-	source, end := edgeEnds(sense, held, target)
-	return Edge{
-		Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginKeys, Via: j.viaOf(rule, via.Value, via.With),
-		Conflict: link.Conflict, From: Instant(link.From), To: Instant(link.To),
-	}, nil
-}
-
-// viaOf says what made a link, in the terms of a window: a value of a kind that the host stores as a hash is never told.
-func (j *joiner) viaOf(rule *graphhistory.KeyLinkRule, value string, with *graphhistory.LinkKey) *Via {
-	if j.l.src.Sensitive(rule.Kind) {
-		value = ""
-	}
-	via := &Via{Kind: rule.Kind, Value: value, Rule: rule.Name, Strength: string(rule.Strength), With: nil}
-	if with != nil {
-		secondary := with.Value
-		if j.l.src.Sensitive(with.Kind) {
-			secondary = ""
-		}
-		via.With = &ViaKey{Kind: with.Kind, Value: secondary}
-	}
-	return via
+	return edge, nil
 }
 
 // checkSeam validates the history's aggregates but never publishes them. They include resources the hub cannot
@@ -389,7 +454,7 @@ func (j *joiner) partition(ctx context.Context, self links.Resource, key links.K
 		}
 		end, known := j.ends[far]
 		if !known {
-			end.named, end.refused = j.reads(ctx, far)
+			end.named, end.refused = j.c.readHolder(ctx, far, j.seam)
 			if j.ends == nil {
 				j.ends = make(map[links.Resource]endAdmission)
 			}
@@ -405,8 +470,8 @@ func (j *joiner) partition(ctx context.Context, self links.Resource, key links.K
 	return j.visible, j.hidden, nil
 }
 
-// reads checks the population before asking the plugin for a binding. A missing recording does not imply a live listing.
-func (j *joiner) reads(ctx context.Context, far links.Resource) (Resource, bool) {
+// readHolder checks the population before asking the plugin for a binding. A missing recording does not imply a live listing.
+func (c *call) readHolder(ctx context.Context, far links.Resource, seam bool) (Resource, bool) {
 	var none Resource
 	connection := access.Key{Plugin: far.Plugin, Connection: far.Connection}
 	scope, err := graphhistory.ParseScopeKey(far.Scope)
@@ -419,14 +484,14 @@ func (j *joiner) reads(ctx context.Context, far links.Resource) (Resource, bool)
 	}
 	route := resourcev2.AccessRoute{Connection: far.Connection}
 	reference := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "", Authority: "", Type: far.Type, Scope: entries, ID: far.Name}, Incarnation: nil}
-	_, why := j.c.reach.Ref(far.Plugin, route, reference)
+	_, why := c.reach.Ref(far.Plugin, route, reference)
 	switch why {
 	case access.Reads:
-		if j.seam {
+		if seam {
 			return none, false // Both ends are recorded; only the history joins this pair.
 		}
 	case access.NeverRecorded:
-		if !j.l.listed(connection, far.Type, far.Scope) {
+		if !c.link.listed(connection, far.Type, far.Scope) {
 			return none, false
 		}
 	case access.NotPermitted, access.Unlisted:
@@ -436,21 +501,21 @@ func (j *joiner) reads(ctx context.Context, far links.Resource) (Resource, bool)
 	}
 	var named Resource
 	var refused bool
-	j.l.walk.Check(ctx, connection, func(part context.Context) {
-		provider, authority, bound := j.l.src.Binding(part, far.Plugin, far.Connection, far.Type)
+	c.link.walk.Check(ctx, connection, func(part context.Context) {
+		provider, authority, bound := c.link.src.Binding(part, far.Plugin, far.Connection, far.Type)
 		if !bound {
 			return
 		}
 		reference.Address.Provider, reference.Address.Authority = provider, authority
 		location := access.Location{PluginID: far.Plugin, Route: route, Reference: reference}
-		if j.c.hub.admit(part, j.c.operation, location) != nil {
+		if c.hub.admit(part, c.operation, location) != nil {
 			// A refusal inside a recorded population is silent, as it is for a recorded root.
 			refused = why == access.NeverRecorded
 			return
 		}
 		named, err = namedResource(location)
 	})
-	if err != nil || j.l.walk.Stalled(connection) {
+	if err != nil || c.link.walk.Stalled(connection) {
 		return none, false
 	}
 	return named, refused
@@ -485,7 +550,7 @@ func (j *joiner) link(node int, self links.Resource, far farEnd, key links.Key, 
 	}
 	sense, _ := edgeSense(rule.Sense)
 	source, last := edgeEnds(sense, held, target)
-	via := j.viaOf(rule, j.valueOf(node, key), nil)
+	via := j.l.viaOf(rule, j.valueOf(node, key), nil)
 	if rule.Join == graphhistory.JoinPair {
 		via = j.pairVia(node, far.res, rule)
 	}
@@ -503,7 +568,7 @@ func (j *joiner) pairVia(node int, far links.Resource, rule *graphhistory.KeyLin
 	if !told {
 		primary, secondary = "", ""
 	}
-	return j.viaOf(rule, primary, &graphhistory.LinkKey{Kind: rule.With, Value: secondary})
+	return j.l.viaOf(rule, primary, &graphhistory.LinkKey{Kind: rule.With, Value: secondary})
 }
 
 // pairValues is the least shared value of each kind of a rule of a pair, from the keys that the live walk read of the near node, and false when there are none or when they share nothing of a kind

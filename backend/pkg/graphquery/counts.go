@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
@@ -20,14 +21,9 @@ func (c *call) wholeReach(ctx context.Context) bool {
 	if c.hub.wholePopulation == nil {
 		return false
 	}
-	locate := c.reach.Locator()
-	for _, pop := range c.reach.Allow() {
-		location, ok := locate(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""})
-		if !ok || !c.hub.wholePopulation(ctx, c.operation, location) {
-			return false
-		}
-	}
-	return true
+	return c.reach.EveryPopulation(func(location access.Location) bool {
+		return c.hub.wholePopulation(ctx, c.operation, location)
+	})
 }
 
 // checkCount refuses a count over the bound the history was asked to keep it to.

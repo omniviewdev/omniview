@@ -656,6 +656,19 @@ Every detail page has a Relationships section in its Overview, from the hub: `ui
 - **Runtime types (additive).** `GraphHistoryEdge` gains the optional `sense`, `origin` and `via`; `GraphHistoryCoverage` gains the optional `unread` (`GraphHistoryUnread`); `GraphHistoryOrigin` gains `live`. The hub always sent them; the hand-written types did not name them. `graph-query-client.test.ts` reads the hub's golden answers against them.
 - **Not here.** Links across plugins, "Why linked" and stubs (G5b); opening the resource of another plugin from a row, which waits for G9's `openResource`; the plugin's own Used by, Ingresses and Selected Pods cards stay (question O).
 
+## G5b PRs 7 and 8: a path, an explanation, a diff and a statement follow links, and a find reads an identifier (additive)
+
+- `PathRequest.links`, `ExplainRequest.links` and `DiffRequest.links` default to `strong`; `off` follows declared edges only and `all` includes weak links. `StatementRequest.links` defaults to `off`. Other modes are `INVALID_REQUEST`.
+- Only the host and authenticated windows created by it can follow links. Browser and audit callers get the plain read. Path and explain can name two connections only when following links. Hidden and missing destinations look the same.
+  The view arm keeps path, explain, diff and identifier find local. `Linked` takes no mode.
+- Omit the statement target and opt in with `links: "strong"` or `"all"` to cross connections. A named statement stays on its connection. Only populations admitted whole enter the linked plan; `skipped` reports stalled connections.
+- `Explanation.keys` gives `matched`, `noKey`, `noMatch`, `noRule` or `cold` for linked reads. Incomplete coverage does not prove two resources unrelated. `origin: "keys"` edges carry `via`; a non-sensitive key value may be up to 2048 bytes.
+  `coverage.left` reports live-only types. A diff over partly admitted populations is partial and does not promise a complete watermark.
+- `FindRequest.identifier` searches non-sensitive kinds only. It can include type, scope and prefix, but not name, labels, key, count or cursor. The single page orders recorded matches before live matches.
+  Current live holders are eligible even with a type or `includeRemoved`. A past instant never returns a live holder.
+- Runtime request and answer fields are optional. No bound method or event is added. Implementations of the host's `links.Reader` must supply bounded, cancellable `Holders` pages for one connection.
+- **For a test.** The goldens `pathLinks.json`, `explainLinks.json`, `explainKeys.json` and `findIdentifier.json` are what a window gets; `graph-query-client.test.ts` reads them as the hand-written types, and `src/graph/model.test.ts` holds `Explanation` and `KeyReason` to the generated classes.
+
 ## G5b PR 7: the hub follows links (additive)
 
 Nothing is removed. A neighbourhood follows the links that keys make when the host has a rule that joins keys (a plugin declares one), and no plugin declares one yet, so every answer on main is as it was.

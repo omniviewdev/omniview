@@ -134,17 +134,17 @@ func TestStatementBudgetFailsClosed(t *testing.T) {
 
 	f := newFixture(t, false)
 	other := invocation.NewScope(invocation.KindWindow)
-	_, budget, err := f.hub.openStatement(f.ctx, other.Principal(), f.connection(), nil)
+	_, budget, err := f.hub.openStatement(f.ctx, other.Principal(), f.connection(), "", nil)
 	require.Error(t, err)
 	assert.Equal(t, GuestStatementBudget(), budget)
 
 	plugin := invocation.ForPlugin("kubernetes")
-	_, budget, err = f.hub.openStatement(admitted(t.Context(), t, plugin), plugin.Principal(), f.connection(), nil)
+	_, budget, err = f.hub.openStatement(admitted(t.Context(), t, plugin), plugin.Principal(), f.connection(), "", nil)
 	require.Error(t, err)
 	assert.Equal(t, GuestStatementBudget(), budget)
 
 	f.gate.set(func(g *scriptedGate) { g.off = true })
-	_, budget, err = f.hub.openStatement(f.statementCtx(), f.principal, f.connection(), nil)
+	_, budget, err = f.hub.openStatement(f.statementCtx(), f.principal, f.connection(), "", nil)
 	require.Error(t, err)
 	assert.Equal(t, GuestStatementBudget(), budget)
 }

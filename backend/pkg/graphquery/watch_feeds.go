@@ -81,7 +81,7 @@ func (h *Hub) watch(ctx context.Context, principal invocation.Principal, request
 		return Watch{}, err
 	}
 	n := newWatchFor{
-		principal: principal, request: &request, state: nil, detail: h.actionDetail(ctx, principal, detail), reach: access.Reach{}, admission: nil,
+		principal: principal, request: &request, state: nil, detail: h.actionDetail(ctx, principal, detail), reach: access.Reach{}, admission: nil, linking: h.linkCaller(ctx, principal),
 		base: 0, gen: 0, agentGen: 0, start: "", cleared: "", resumed: false, swap: false,
 	}
 	if err := h.watches.reserve(&n); err != nil {
@@ -176,7 +176,7 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 			return nil, err
 		}
 	}
-	if linksFor(principal.Kind()) {
+	if windowOrHost(principal.Kind()) {
 		request, _ := invocation.FromContext(ctx)
 		n.admission = &request
 		if !permitsRoot(ctx, n.admission, changes.Root) {
@@ -363,6 +363,9 @@ func (h *Hub) next(ctx context.Context, principal invocation.Principal, token, c
 	w, err := h.watches.find(principal, token)
 	if err != nil {
 		return Delta{}, err
+	}
+	if w.entry != nil && w.entry.changes.Root != nil && w.entry.linking && !h.linkCaller(ctx, principal) {
+		return Delta{}, unknownWatch()
 	}
 	reads.detail = h.actionDetail(ctx, principal, min(w.detail, reads.detail))
 	if wait == 0 && !reads.follow {
@@ -951,7 +954,7 @@ func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *wa
 		}
 		if entry.linking && !resetting {
 			c.root, c.target, query.To = ref, root.Target, position.end
-			c.beginLinks(LinksStrong, root.Relationships)
+			c.beginLinks(ctx, LinksStrong, root.Relationships)
 			out, err := c.changePage(ctx, query, nil)
 			return out, true, err
 		}

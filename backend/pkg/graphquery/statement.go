@@ -23,6 +23,10 @@ import (
 // refused when its plan costs more than the budget of its caller allows (see [StatementBudget]), before anything of the history is read for it, and a run that costs more than its plan
 // said is the history's fault, which the seam says a run never does. A request that asks to explain a statement is answered with the plan, whatever it costs, so that a caller sees what
 // each of the four numbers is against its budget before it runs. A kind of caller that runs no statement is refused before the reach is computed.
+//
+// A statement that follows links (see [StatementRequest.Links]) is planned and run with them, and its plan is the plan of that mode: the history joins the links that keys make of the recorded resources of
+// the reach. A named connection selects its own environments even with links on. The relationships of the answer that keys made say what joined their ends, in the host's terms, and
+// never the value of a key of a kind that the host stores as a hash.
 func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, request StatementRequest, opts ...Option) (StatementResult, error) {
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
 		return StatementResult{}, err
@@ -30,7 +34,7 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 	if err := validateStatement(request); err != nil {
 		return StatementResult{}, err
 	}
-	c, budget, err := h.openStatement(ctx, principal, request.Target, opts)
+	c, budget, err := h.openStatement(ctx, principal, request.Target, request.Links, opts)
 	if err != nil {
 		return StatementResult{}, err
 	}
@@ -65,7 +69,7 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 // was asked for first and costs no more than the budget allows. It returns the answer, or the diagnostic of a refusal that may be shown, or the error that tells why there is none.
 func (c *call) explainedThenRun(ctx context.Context, request *StatementRequest, budget StatementBudget) (graphhistory.StatementResult, *Diagnostic, error) {
 	query := graphhistory.StatementQuery{
-		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Weak: false, Explain: true, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
+		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: c.link != nil, Weak: c.link.weak(), Explain: true, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
 	}
 	plan, diagnostic, err := c.askStatement(ctx, query, request.Text)
 	if err != nil || diagnostic != nil || request.Explain {

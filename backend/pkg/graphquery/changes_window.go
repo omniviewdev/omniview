@@ -117,6 +117,9 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 	if request.populations() {
 		chosen.targets = append(chosen.targets, (&WatchChanges{Connections: request.Connections, Root: nil}).targets()...)
 	}
+	if !request.populations() && !h.linkCaller(ctx, principal) {
+		request.Links = LinksOff
+	}
 	c := h.begin(OperationChanges, principal, request.Target, chosen)
 	c.bound = request.bindChanges(c.request()).digest()
 	position := positionAfter(graphhistory.Instant(request.From), 0)
@@ -151,7 +154,7 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 		return nil, c.words(ctx, graphhistory.Unavailable(graphhistory.ReasonOff))
 	}
 	if !request.populations() {
-		c.beginLinks(request.Links, request.Relationships)
+		c.beginLinks(ctx, request.Links, request.Relationships)
 		if c.link != nil {
 			if err := c.reachLinked(ctx); err != nil {
 				return nil, err

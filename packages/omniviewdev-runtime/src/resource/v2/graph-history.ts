@@ -447,6 +447,12 @@ export type GraphFindRequest = {
   readonly labels?: Readonly<Record<string, string>>;
   /** Matches resources that hold this key or refer to it under the given relationship. The host normalizes the value and hashes it for sensitive kinds. */
   readonly key?: GraphFindKey;
+  /**
+   * Finds holders of a value (an ARN, a DNS name, an address) in every non-sensitive kind that recognizes it.
+   * Returns one page of admitted matches. An authenticated host window may also find current live holders on other connections.
+   * Accepts a type, scope or prefix, but no name, labels, key, count or cursor.
+   */
+  readonly identifier?: string;
   /** The recorded facts to return on each match, at most 16 names. Empty asks for none. */
   readonly attributes?: readonly string[];
   /**
@@ -463,8 +469,8 @@ export type GraphFindKey = { readonly kind: string; readonly value: string; read
 export type GraphPathDirection = 'down' | 'any';
 
 /**
- * The shortest chain of relationships between two resources, as of an instant: the fewest relationships that lead from one to the other, which the resources declared (no link that keys make). The two resources are read through one
- * connection: they name the same plugin and the same connection.
+ * The shortest chain of relationships between two resources, as of an instant: the fewest relationships that lead from one to the other, which the resources declared and, for a window of the host, the links that keys make (`links`). The two
+ * resources are read through one connection: they name the same plugin and the same connection, unless the read follows links, when the second may be of another connection that the caller may read.
  */
 export type GraphPathRequest = {
   /** The two resources: each names its plugin, its connection and the resource. */
@@ -478,6 +484,8 @@ export type GraphPathRequest = {
   readonly hops?: number;
   /** At most 64 relationships. Empty means all. */
   readonly relationships?: readonly string[];
+  /** Which of the links that keys make the path crosses, besides the relationships that resources declare: the strong ones when it is left out, none for `off`, and the weak ones as well for `all`. Only a window of the host follows them. */
+  readonly links?: GraphLinkMode;
 };
 
 /**
@@ -503,6 +511,11 @@ export type GraphExplainRequest = {
   readonly at?: GraphHistoryInstant;
   /** How many relationships the chain may cross, at most 6. One when it is zero: whether the two are related directly. */
   readonly hops?: number;
+  /**
+   * Which of the links that keys make the chain crosses, as `GraphPathRequest.links` says it; a read that follows them answers `keys`, and the second resource may be of another connection that the caller may read. The strong ones when it is left out,
+   * none for `off`, and the weak ones as well for `all`.
+   */
+  readonly links?: GraphLinkMode;
 };
 
 /**
@@ -512,6 +525,26 @@ export type GraphExplainRequest = {
  */
 export type GraphExplainReason = 'outOfReach' | 'notRecorded' | 'unrelated';
 
+/** What an explanation that follows links found of the keys of two resources: `matched`, a rule joined them by a key; `noKey`, the resource at `end` holds no key that a rule joins; `noMatch`, no reference of one holds a value that the other holds; `noRule`, both hold a value of `kind` that no rule joins; `cold`, the index does not know the keys of the type of `end` yet, which is not that it has none. */
+export type GraphKeyReasonKind = 'matched' | 'noKey' | 'noMatch' | 'noRule' | 'cold';
+
+/** Which of the two resources of an explanation a reason is about. */
+export type GraphKeyEnd = 'from' | 'to';
+
+/** One thing that the keys say of two resources that an explanation follows links between. It names no resource, and holds no value of a kind that the host stores as a hash. */
+export type GraphKeyReason = {
+  readonly reason: GraphKeyReasonKind;
+  /** The resource the reason is about, left out when it is about both. */
+  readonly end?: GraphKeyEnd;
+  /** The kind of key the reason is about, left out when it is about none. */
+  readonly kind?: string;
+  /** For a match: the rule that joined the two and how sure it is. */
+  readonly rule?: string;
+  readonly strength?: string;
+  /** For a match of a kind whose values a window may be told: the value that both hold. */
+  readonly value?: string;
+};
+
 /** Whether two resources are related. When they are, `nodes` and `edges` are the chain, as a path holds it; when they are not, `reason` says why and both lists are empty. */
 export type GraphExplanation = {
   readonly related: boolean;
@@ -519,6 +552,8 @@ export type GraphExplanation = {
   readonly reason?: GraphExplainReason;
   readonly nodes: readonly GraphNode[];
   readonly edges: readonly GraphEdge[];
+  /** What the keys of the two resources say, for a read that follows links: the keys that joined the links of the chain and, when the two are not related and the read is of now, why no key links them. Left out for every other read. */
+  readonly keys?: readonly GraphKeyReason[];
   readonly coverage: GraphCoverage;
   readonly truncation: GraphTruncation;
   /** The instant this answer is complete up to, when the history can say. Left out when the answer is `outOfReach`. */
@@ -542,6 +577,8 @@ export type GraphDiffRequest = {
   readonly from: GraphHistoryInstant;
   /** The later instant. Empty means now. */
   readonly to?: GraphHistoryInstant;
+  /** Which of the links that keys make the diff follows: the strong ones when it is left out, none for `off`, and the weak ones as well for `all`. A link is added or removed as an edge is, and a resource that is live only has no history, so `coverage.left` names the types whose links were left out. */
+  readonly links?: GraphLinkMode;
   /** Include runs that touched the resource or an admitted neighbour. Off by default. */
   readonly runs?: boolean;
   /** Require keyed run names and omit private details, even in a host window. */
@@ -644,6 +681,8 @@ export type GraphStatementRequest = {
   readonly explain?: boolean;
   /** At most 10000. 1000 when zero. It is part of what the plan costs: a caller whose budget allows fewer rows asks for no more than that. */
   readonly maxRows?: number;
+  /** Opt in to strong key links (`strong`) or weak ones too (`all`). Defaults to `off`. A named connection limits the plan and run to that connection. Omit it to cross connections. Only authenticated host windows can opt in, over populations they may read whole. */
+  readonly links?: GraphLinkMode;
 };
 
 /** What the history of a connection holds. */
