@@ -221,6 +221,32 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
     expect(reach(second)).toBeGreaterThan(reach(first));
   });
 
+  it('keeps every endpoint of five nested self-loops on the card face', () => {
+    const item = node('item');
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const layout = layOut([item], ids.map((id) => line(item.id, item.id, 'flow', id)), { direction, groups: [] });
+    const { box } = layout.byId.get(item.id)!;
+    const paths = ids.map((id) => pathOf(layout, id));
+    for (const path of paths) {
+      expectPort(path.points.at(0)!, box);
+      expectPort(path.points.at(-1)!, box);
+    }
+
+    const reach = paths.map((path) => Math.max(...pathPolyline(path).map((point) => point[main])));
+    expect(new Set(reach.map((value) => value.toFixed(3))).size).toBe(ids.length);
+  });
+
+  it('attaches a dot self-loop to its circle, not to the label room', () => {
+    const dot = node('dot', { form: 'dot', label: 'a-long-dot-label-of-26-chars' });
+    const layout = layOut([dot], [line(dot.id, dot.id)], { direction, groups: [] });
+    const placed = layout.byId.get(dot.id)!;
+    expect(placed.box.x1 - placed.x).toBeGreaterThan(100);
+    const path = pathOf(layout, 'dot>dot');
+    for (const point of [path.points.at(0)!, path.points.at(-1)!]) {
+      expect(Math.hypot(point.x - placed.x, point.y - placed.y)).toBeCloseTo(18, 6);
+    }
+  });
+
   it('routes a reference around a whole row of cards when each single-side detour hits a sibling', () => {
     const nodes = ['a', 'b1', 'b2', 'b3', 't'].map((id) => node(id));
     const edges = [line('a', 'b1', 'flow', 'a1'), line('a', 'b2', 'flow', 'a2'), line('a', 'b3', 'flow', 'a3'), line('b2', 't', 'flow', 'z'), line('a', 't', 'reference', 'm')];

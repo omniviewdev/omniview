@@ -4,6 +4,7 @@ import type { GraphEngine } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import * as layouts from './layout';
+import { shapeGraph } from './shape';
 import type { CanvasEdge, CanvasNode } from './types';
 
 const LABEL = 'Routing graph';
@@ -205,15 +206,77 @@ describe('GraphCanvas dense bundles', () => {
     expect(statusText()).not.toEqual(expect.arrayContaining([expect.stringContaining(LIMIT_PREFIX)]));
   });
 
-  it('keeps the focus in a paged list when a count opens it on another page than its target', () => {
+  it('opens the list on the original connection a count of merged lines stands for, not on the page of the selected one', () => {
     const props = { ...bundle(451), selectedEdgeId: 'route-00250' };
     const { container } = render(<GraphCanvas {...props} />);
     fireEvent.click(screen.getByRole('button', { name: '450 connections merged' }));
 
-    expect(screen.getByText('Page 2 of 6')).toBeTruthy();
+    expect(screen.getByText('Page 1 of 6')).toBeTruthy();
     expect(container.querySelectorAll('li[data-ov-edge]').length).toBeLessThanOrEqual(200);
     expect(statusText()).not.toEqual(expect.arrayContaining([expect.stringContaining(LIMIT_PREFIX)]));
-    expect(document.activeElement).toBe(table().getByRole('button', { name: 'Hub' }));
+    expect(document.activeElement).toBe(container.querySelector('li[data-ov-edge="route-00001"] button'));
+    expect(props.onSelectEdge).not.toHaveBeenCalled();
+  });
+});
+
+describe('GraphCanvas counts of what the drawing left out', () => {
+  // The budget draws 250 of 300 isolated cards and leaves out the last 50, which the list reads after the others: on its last page.
+  const cards = Array.from({ length: 300 }, (_, index): CanvasNode => ({ ...endpoint(index), form: 'card' }));
+  const props = (selectedId: string) => ({ ...FLOW, centreId: undefined, nodes: cards, edges: [], selectedId, onSelect: vi.fn() });
+  const rowOf = (node: CanvasNode) => table().getByRole('rowheader', { name: new RegExp(`^${node.label}`) });
+  const over = (selectedId: string) => {
+    const left = shapeGraph({ nodes: cards, edges: [], selectedId }).overflow;
+    expect(left).toHaveLength(50);
+    return cards.find(({ id }) => id === left.at(0))!;
+  };
+
+  it('opens the list on the originals the count stands for, not on the page of the selection, and selects nothing', () => {
+    const selected = cards.at(10)!;
+    const canvas = props(selected.id);
+    render(<GraphCanvas {...canvas} />);
+    fireEvent.click(screen.getByRole('button', { name: '50 resources over budget' }));
+
+    expect(screen.getByText('Page 6 of 6')).toBeTruthy();
+    expect(rowOf(over(selected.id)).contains(document.activeElement)).toBe(true);
+    expect(table().queryByRole('button', { name: selected.label })).toBeNull();
+    expect(canvas.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('opens an ordinary switch to the list on the page of the selection, also after a count asked for another', () => {
+    const selected = cards.at(120)!;
+    render(<GraphCanvas {...props(selected.id)} />);
+    fireEvent.click(screen.getByRole('button', { name: '50 resources over budget' }));
+    expect(screen.getByText('Page 6 of 6')).toBeTruthy();
+
+    fireEvent.keyDown(document.activeElement!, { key: 'l' });
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.keyDown(graph(), { key: 'l' });
+    expect(screen.getByText('Page 3 of 6')).toBeTruthy();
+    expect(document.activeElement).toBe(table().getByRole('button', { name: selected.label, pressed: true }));
+  });
+
+  it('opens a list its host asks for on the page of the selection, though a count it answered earlier opened another', () => {
+    const selected = cards.at(120)!;
+    const canvas = { ...props(selected.id), onViewChange: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...canvas} view="graph" />);
+    fireEvent.click(screen.getByRole('button', { name: '50 resources over budget' }));
+    expect(canvas.onViewChange).toHaveBeenCalledExactlyOnceWith('list');
+    rerender(<GraphCanvas {...canvas} view="list" />);
+    expect(screen.getByText('Page 6 of 6')).toBeTruthy();
+
+    rerender(<GraphCanvas {...canvas} view="graph" />);
+    rerender(<GraphCanvas {...canvas} view="list" />);
+    expect(screen.getByText('Page 3 of 6')).toBeTruthy();
+  });
+
+  it('keeps the focus on the selection when the list opens on its page and the keyboard was on another', () => {
+    const selected = cards.at(120)!;
+    render(<GraphCanvas {...props(selected.id)} />);
+    fireEvent.keyDown(graph(), { key: 'Home' });
+    fireEvent.keyDown(graph(), { key: 'l' });
+
+    expect(screen.getByText('Page 3 of 6')).toBeTruthy();
+    expect(document.activeElement).toBe(table().getByRole('button', { name: selected.label, pressed: true }));
   });
 });
 

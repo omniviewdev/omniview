@@ -1,7 +1,7 @@
 import { curve, elbow, obstructionChanged, type Probes } from './detours';
 import type { GraphPoint, GraphScenePath } from './engine';
 import type { FlowMetadata } from './flow';
-import type { Route } from './geometry';
+import { lineRadius, type Route } from './geometry';
 import type { FlowOptions, PlacedNode } from './layout';
 import { compare } from './model';
 import { pathArrow, pathPoint } from './path';
@@ -31,14 +31,28 @@ export type RoutingResult = {
 };
 
 const LOOP_STEP = 12;
+/** A dot's loop spans from this angle below its trailing axis to the same angle short of its cross axis. */
+const LOOP_ANGLE = Math.PI / 9;
 
 /** A quarter turn out of the trailing corner and back into the adjacent face.
  * The controls overshoot the loop; the painted line stays in the card's margin.
- * Further loops of the same card enclose the ones before, so each can be picked. */
-function loop({ box }: PlacedNode, down: boolean, slot: number): readonly GraphPoint[] {
-  const { x1: x, y1: y } = box;
+ * A dot's loop leaves and returns on its visible circle, not its label room.
+ * Both ends stay put for every loop of a node; further loops push their
+ * controls out so that they enclose the ones before and each can be picked. */
+function loop({ box, form, x: cx, y: cy, centre }: PlacedNode, down: boolean, slot: number): readonly GraphPoint[] {
+  let from: GraphPoint;
+  let to: GraphPoint;
+  if (form === 'dot') {
+    const reach = lineRadius(centre);
+    from = { x: cx + reach * Math.cos(LOOP_ANGLE), y: cy + reach * Math.sin(LOOP_ANGLE) };
+    to = { x: cx + reach * Math.sin(LOOP_ANGLE), y: cy + reach * Math.cos(LOOP_ANGLE) };
+  } else {
+    from = { x: box.x1, y: box.y1 - 8 };
+    to = { x: box.x1 - 8, y: box.y1 };
+  }
+
   const grow = LOOP_STEP * slot;
-  const points = [{ x, y: y - 8 - grow }, { x: x + 24 + grow, y: y - 8 - grow }, { x: x - 8 - grow, y: y + 24 + grow }, { x: x - 8 - grow, y }];
+  const points = [from, { x: from.x + 24 + grow, y: from.y - grow }, { x: to.x - grow, y: to.y + 24 + grow }, to];
   return down ? points.reverse() : points;
 }
 

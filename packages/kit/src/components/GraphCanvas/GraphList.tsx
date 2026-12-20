@@ -28,6 +28,9 @@ export type GraphListProps = {
   /** The original node and connection the keyboard reached, for entering a paged list without a selection. */
   readonly focusedId?: string | undefined;
   readonly focusedEdgeId?: string | undefined;
+  /** An original node, and one of its connections, to open the list on ahead of the selection and the keyboard: a request from outside the list, such as the count of what a picture left out. It selects nothing. The list takes it as the person's place, so it may go once the list has opened there. */
+  readonly revealId?: string | undefined;
+  readonly revealEdgeId?: string | undefined;
   readonly kinds: Readonly<Record<string, GraphKind>>;
   /** What the nodes and the connections are called: the summary line and two of the headings. */
   readonly nouns: GraphNouns;
@@ -128,6 +131,8 @@ type Visit = {
   readonly edgeId: string | undefined;
   readonly direction: GraphRow['connections'][number]['direction'] | undefined;
   readonly action: RowAction | undefined;
+  /** Not the person's: a request to reveal the original (`revealId`), whose control is not under their focus yet. */
+  readonly asked?: boolean | undefined;
   readonly requestedId: string | undefined;
   readonly requestedEdgeId: string | undefined;
 };
@@ -151,7 +156,7 @@ function connectionCount(rows: readonly GraphRow[]): number {
  * connections left out has a command that asks for them: what the picture does by pointer is here by button. The buttons are one Tab stop (the arrows move between them). Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  */
-export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReason, focusedId, focusedEdgeId, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
+export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReason, focusedId, focusedEdgeId, revealId, revealEdgeId, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
   const words = wordsFor(nouns);
   const connections = useMemo(() => connectionCount(rows), [rows]);
   const grouped = useMemo(() => rows.some((row) => row.group !== undefined), [rows]);
@@ -166,6 +171,16 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
   const requestedEdgeId = selectedEdgeId ?? (selectedId === undefined ? focusedEdgeId : undefined);
   const [visit, setVisit] = useState<Visit>();
 
+  // A request from outside to open on an original is a visit the person did not make. The list takes it as their place, so that the request may go once it has been seen.
+  const request = revealId === undefined ? undefined : JSON.stringify([revealId, revealEdgeId]);
+  const [seen, setSeen] = useState<string>();
+  if (request !== seen) {
+    setSeen(request);
+    if (revealId !== undefined) {
+      setVisit({ page: undefined, index: 0, nodeId: revealId, edgeId: revealEdgeId, direction: undefined, action: undefined, asked: true, requestedId, requestedEdgeId });
+    }
+  }
+
   // Paging away from the selection is intentional. Follow a new selection, but don't jump to the
   // opposite end of a link when the user selects the one that already has focus here.
   if (visit !== undefined && (visit.requestedId !== requestedId || visit.requestedEdgeId !== requestedEdgeId)) {
@@ -178,17 +193,18 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
       return 0;
     }
 
+    const end = selectedEdgeId === undefined ? selectedId : selectedId ?? focusedId;
+    const hinted = () => pageOf(rows, pages, end, selectedEdgeId) ?? pageOf(rows, pages, focusedId, focusedEdgeId) ?? 0;
     if (visit === undefined) {
-      const end = selectedEdgeId === undefined ? selectedId : selectedId ?? focusedId;
-      return pageOf(rows, pages, end, selectedEdgeId) ?? pageOf(rows, pages, focusedId, focusedEdgeId) ?? 0;
+      return hinted();
     }
 
     if (visit.page !== undefined && pages.at(visit.index) === visit.page) {
       return visit.index;
     }
 
-    // Live inserts may move the active control across a page break; stay with its original id.
-    return pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page?.offset, visit.direction) ?? Math.min(visit.index, pages.length - 1);
+    // Live inserts may move the active control across a page break; stay with its original id. A visit without a page has no place to stay at.
+    return pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page?.offset, visit.direction) ?? (visit.page === undefined ? hinted() : Math.min(visit.index, pages.length - 1));
   }, [rows, pages, visit, selectedId, selectedEdgeId, focusedId, focusedEdgeId]);
   const page = pages.at(current);
   const visible = useMemo(() => page === undefined ? rows : rows.slice(page.start, page.end), [rows, page]);
@@ -211,7 +227,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
 
     const previous = active.current;
     const lost = previous !== null && !previous.isConnected && table.ownerDocument.activeElement === table.ownerDocument.body;
-    if (lost || visit === undefined) {
+    if (lost || visit === undefined || visit.asked === true) {
       const target = table.querySelector<HTMLElement>('[data-ov-target]') ?? table.querySelector<HTMLElement>('[aria-pressed="true"]');
       if (lost) {
         const button = target?.matches('button') === true ? target : target?.querySelector('button');

@@ -983,6 +983,21 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const highlight = useMemo(() => trace ? flowHighlight(basis, toward, activeNode, activeLine) : undefined, [trace, basis, toward, activeNode, activeLine]);
 
   const requested = useRef<GraphView | keyof GraphReductions | undefined>(undefined);
+  // A count a person pressed asks the list to open on the originals it stands for, ahead of the selection. The request waits for the list, whoever answers, and is
+  // settled into the first of those originals as the list opens: a later change of the graph does not move the list, and a later switch to it is an ordinary one.
+  const [asked, setAsked] = useState<keyof GraphReductions>();
+  const [revealed, setRevealed] = useState<{ readonly id: string; readonly edgeId: string | undefined }>();
+  if (view === 'list') {
+    if (asked !== undefined) {
+      setAsked(undefined);
+      const at = overloaded || shaped === undefined ? undefined : listTarget(rows, shaped, asked);
+      const row = at === undefined || at.row < 0 ? undefined : rows.at(at.row);
+      setRevealed(row === undefined ? undefined : { id: row.node.id, edgeId: at?.connection === undefined ? undefined : row.connections.at(at.connection)?.edge.id });
+    }
+  } else if (revealed !== undefined) {
+    setRevealed(undefined);
+  }
+
   const wasOverloaded = useRef(overloaded);
   const focusWithin = useRef(false);
   const revealRequest = useRef<string | true | undefined>(undefined);
@@ -992,6 +1007,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     requested.current = reduction ?? next;
+    setAsked(reduction);
     if (localView) {
       setInspecting(next === 'list');
     }
@@ -2032,6 +2048,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             pagedReason={overloaded ? listReason(canvas, shaped) : undefined}
             focusedId={focusState}
             focusedEdgeId={focusEdge?.id}
+            revealId={revealed?.id}
+            revealEdgeId={revealed?.edgeId}
             selectedId={selectedId}
             selectedEdgeId={selectedEdgeId}
             onSelect={select}
@@ -2263,7 +2281,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
  * (`view="list"`), a key, and room for the banners a host draws over it. It owns the picture and what the person does to it (viewport, focus, hover), and nothing else: the data, the selection (a node or a connection), the view
  * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
  *
- * A flow draws a reduced graph. Choose a count to reach the original members and connections in the list, even without a host view switch. Click a stack or summary, or press Enter, to open it. With `onCollapse`, the caller
+ * A flow draws a reduced graph. Choose a count to reach the original members and connections in the list, even without a host view switch: the list opens on the first of them, whatever is selected, and selects nothing. Click a stack or summary, or press Enter, to open it. With `onCollapse`, the caller
  * controls which frames are closed through `groups`; selecting a member in the list keeps it in the drawing. Picking a merged line opens its original connections, a page at a time when there are many. Choose one with the arrows and Enter, or Escape to return without changing the selection.
  * After selecting a connection in the list, Enter or Space on the graph selects that same original. A long list is shown in pages, on the page of the selection or of the original the keyboard reached. If the input exceeds the drawing limits, or a flow cannot fold
  * enough nodes safely, the canvas shows the full list instead and explains why. The requested view resumes when the graph fits again.

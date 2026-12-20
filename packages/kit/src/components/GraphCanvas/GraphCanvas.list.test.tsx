@@ -111,6 +111,74 @@ describe('GraphList live pages', () => {
   });
 });
 
+describe('GraphList reveal', () => {
+  const { pagedReason: _, ...plain } = props;
+  // Four pages of rows: 0-49, 50-99, 100-149 and 150.
+  const many = Array.from({ length: 151 }, (_, i) => row(`Item ${String(i)}`));
+  const list = (reveal?: string) => <GraphList {...plain} onSelect={vi.fn()} rows={many} selectedId="Item 3" revealId={reveal} />;
+
+  it('opens on the page of the original it is asked to reveal ahead of the selection, and selects nothing', () => {
+    const onSelect = vi.fn();
+    render(<GraphList {...plain} onSelect={onSelect} rows={many} selectedId="Item 3" revealId="Item 120" />);
+    expect(screen.getByText('Page 3 of 4')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Item 120' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Item 3', pressed: true })).toBeNull();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('scrolls the original it is asked to reveal into view, not the selected one', () => {
+    const scrolled: Array<string | undefined> = [];
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: Element) {
+        scrolled.push(this.closest('tr')?.getAttribute('data-ov-id') ?? undefined);
+      },
+    });
+    try {
+      render(<GraphList {...plain} onSelect={vi.fn()} rows={many} selectedId="Item 3" revealId="Item 120" />);
+      expect(scrolled).toEqual(['Item 120']);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
+  it('keeps the page of the selection when it is asked for nothing', () => {
+    render(list());
+    expect(screen.getByText('Page 1 of 4')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Item 3', pressed: true })).toBeTruthy();
+  });
+
+  it('leaves the person where they go from there, whether the request stays or is withdrawn', () => {
+    const { rerender } = render(list('Item 120'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('Page 4 of 4')).toBeTruthy();
+    rerender(list('Item 120'));
+    expect(screen.getByText('Page 4 of 4')).toBeTruthy();
+    rerender(list());
+    expect(screen.getByText('Page 4 of 4')).toBeTruthy();
+  });
+
+  it('keeps the page it opened on when the request is withdrawn before the person moves', () => {
+    const { rerender } = render(list('Item 120'));
+    rerender(list());
+    expect(screen.getByText('Page 3 of 4')).toBeTruthy();
+  });
+
+  it('opens on the page of a connection it is asked to reveal, where the row continues', () => {
+    // One row of 250 connections goes on to a second page after the 200th.
+    const links = Array.from({ length: 250 }, (_, i): GraphRow['connections'][number] => ({ edge: { id: String(i).padStart(3, '0'), from: 'Hub', to: 'Spoke', state: 'present' }, direction: 'out', other: node('Spoke'), text: `link ${String(i)}` }));
+    const rows = [{ ...row('Hub'), connections: links }];
+    const { container, rerender } = render(<GraphList {...plain} onSelect={vi.fn()} onSelectEdge={vi.fn()} rows={rows} />);
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy();
+    expect(container.querySelector('li[data-ov-edge="230"]')).toBeNull();
+
+    rerender(<GraphList {...plain} onSelect={vi.fn()} onSelectEdge={vi.fn()} rows={rows} revealId="Hub" revealEdgeId="230" />);
+    expect(screen.getByText('Page 2 of 2')).toBeTruthy();
+    expect(container.querySelector('li[data-ov-edge="230"] button')).not.toBeNull();
+    expect(container.querySelector('li[data-ov-edge="050"]')).toBeNull();
+  });
+});
+
 it('rejects an unsupported layout before falling back to the list', () => {
   const nodes = Array.from({ length: NODE_LIMIT + 1 }, (_, i) => node(String(i)));
   // @ts-expect-error A prebuilt caller can still supply an obsolete layout.

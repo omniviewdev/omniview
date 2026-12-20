@@ -1727,6 +1727,8 @@ export type GraphListProps = {
     readonly pagedReason?: string | undefined;
     readonly focusedId?: string | undefined;
     readonly focusedEdgeId?: string | undefined;
+    readonly revealId?: string | undefined;
+    readonly revealEdgeId?: string | undefined;
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly nouns: GraphNouns;
     readonly selectedId?: string | undefined;
