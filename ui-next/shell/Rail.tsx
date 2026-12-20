@@ -24,9 +24,9 @@ const MORE = '\u0000more';
 const NO_FOOTER: readonly ShellRailEntry[] = [];
 
 /**
- * The rail (ch16 R5, ch12 section 4): a 40 px column of entries, each a kit `RailItem` as wide as the column and 40 px high with a 24 px mark in the middle of it (the plugin's own image, else its glyph, with what has happened to the place as a badge on it), so the room on both sides of the glyph is the
- * same and the whole cell is the target. It is one tab stop in the kit's roving group: the arrows move the focus and select nothing, Enter and Space choose. The entry whose sidebar is shown is `aria-current` and has the
- * accent fill whether or not the focus is in the rail. A tip names every entry and opens at once, as a stripe tool's does. F6 lands on the current entry.
+ * The rail (ch16 R5, ch12 section 4): a 40 px column of square `RailItem` targets with centred 28 px artwork or 24 px fallback glyphs.
+ * It is one tab stop in the kit's roving group: the arrows move the focus and select nothing, Enter and Space choose. The entry whose sidebar is shown is `aria-current` and keeps its
+ * accent bar whether or not the focus is in the rail. A tip names every entry and opens at once, as a stripe tool's does. F6 lands on the current entry.
  *
  * The order is the host's, and the person arranges it (`ShellProps.onMoveRail`): an entry is dragged along the column, with a line where it will land (the kit's `useSortable`), moved with Alt and Up or Down, or from its menu
  * (a right click or the Menu key); and it is taken off the rail from the same menu. The entries that were taken off, and the ones that do not fit the column (its height over an entry's, counted once and again only when the
