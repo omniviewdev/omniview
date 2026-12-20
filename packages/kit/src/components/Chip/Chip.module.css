@@ -90,7 +90,7 @@
 
   /* A toggle: the control height, the control edge and the pointer. */
   .root[data-ov-shape='action'] {
-    --_border: var(--ov-border-control);
+    --_border: var(--_ov-border-rest);
 
     justify-content: flex-start;
     min-height: var(--ov-control-height);
@@ -100,7 +100,7 @@
 
   /* A chip with a Remove button: the control height and edge, and no side of its own where the button sits. */
   .root[data-ov-shape='removable'] {
-    --_border: var(--ov-border-control);
+    --_border: var(--_ov-border-rest);
 
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8) 0;
@@ -136,9 +136,12 @@
     --_fg: var(--ov-fg-muted);
   }
 
-  /* No state: the control edge, which stays visible on the inline fill in every theme (the subtle edge is the fill's own colour in Light), and the text colour of whatever the chip is in. */
+  /* Neutral labels inherit their text colour. Only static labels use the quieter edge; actions keep their resting edge. */
+  .root[data-ov-shape='static'][data-ov-tone='neutral'] {
+    --_border: var(--ov-border-popup);
+  }
+
   .root[data-ov-tone='neutral'] {
-    --_border: var(--ov-border-control);
     --_bg: var(--ov-bg-inline);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the text colour of the context is the paint: inside a link the link's, inside a muted line the muted one */
     --_fg: currentcolor;

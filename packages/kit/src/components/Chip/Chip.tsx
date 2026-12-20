@@ -6,7 +6,7 @@ import { tip as tipAttributes } from '../TooltipHost';
 import styles from './Chip.module.css';
 
 /**
- * The state a chip carries, by the roles of the design: its border, fill and text take the role. A tone is never the only cue: the text names the state. `neutral` is no state: the control edge on the inline fill, and the text
+ * The state a chip carries, by the roles of the design: its border, fill and text take the role. A tone is never the only cue: the text names the state. `neutral` is no state: a quiet edge on the inline fill, and the text
  * colour of the context (so a chip inside a link is the link's colour, and one in a muted line is muted).
  */
 export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted' | 'neutral';

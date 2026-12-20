@@ -231,7 +231,7 @@
 
   /* The first row of a group draws a rule above itself in the cell's own box (a background, so it takes no height and leaves the pinned edges' shadows alone): the rows of one group read together. */
   .row[data-ov-group='start'] > .cell {
-    --_group-line: linear-gradient(to bottom, var(--ov-border-control) 1px, transparent 1px);
+    --_group-line: linear-gradient(to bottom, var(--ov-border-popup) 1px, transparent 1px);
     background-image: var(--_group-line);
   }
 

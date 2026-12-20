@@ -30,7 +30,7 @@ describe('AccessChip', () => {
     expect(drawn).toEqual({ 'read-only': true, 'write-only': false, 'read-write': false });
   });
 
-  it('is the small chip with the control edge and no tone of a state', () => {
+  it('is the small chip with the neutral edge and no tone of a state', () => {
     const { container } = render(<AccessChip mode="read-write" />);
     const chip = container.querySelector('[data-ov-shape="static"]');
     expect(chip?.getAttribute('data-ov-size')).toBe('small');

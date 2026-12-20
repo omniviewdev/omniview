@@ -40,7 +40,7 @@ const isGlyph = (name: string): name is IconName => Object.hasOwn(GLYPHS, name);
 const says = (whole: string, part: string): boolean => whole.toLowerCase().includes(part.toLowerCase());
 
 /**
- * A reference to a thing, as a small bordered chip: the glyph of its kind and its name. It is a `Chip` of the small size with the control edge, so it matches the chips around it. It is a link when it has somewhere to go (`to`), in the link colour and with the Tab stop, the address and the
+ * A reference to a thing, as a small bordered chip: the glyph of its kind and its name. It is a `Chip` of the small size with a quiet edge, so it matches the chips around it. It is a link when it has somewhere to go (`to`), in the link colour and with the Tab stop, the address and the
  * modifier clicks of the `Link` it is made of, and its name is underlined while the pointer is on it; it is plain text otherwise. The name is cut in the middle, so a generated name keeps its end, and a link gives way to the line like
  * the chip does. The kind is words for a screen reader and the start of the tip, never the glyph alone; the link is named with the tip's words, so the tooltip does not describe it a second time. The glyph is the one a person chose for the type or the thing (`type`, `visual`), else `icon`. The chip is exactly a line of text high (the border is inside the line), so several of them sit in
  * one cell of a 24 px row. Props are closed: no `className`, no `style`; `data-*` passes through, to the chip.

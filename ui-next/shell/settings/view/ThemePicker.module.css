@@ -34,7 +34,7 @@
     gap: var(--ov-spacing-4) var(--ov-spacing-8);
     min-inline-size: 0;
     padding: var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--_ov-border-rest);
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg);
   }
@@ -95,7 +95,7 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
     block-size: var(--ov-spacing-16);
     overflow: hidden;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-mark);
     background-color: var(--ov-bg-window);
     pointer-events: none;

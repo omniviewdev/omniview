@@ -505,7 +505,7 @@ describe('the NumberInput stylesheet', () => {
     expect(group.border).toBe('1px solid var(--_border)');
     expect(group['border-radius']).toBe('var(--ov-radius-control)');
     expect(group['background-color']).toBe('var(--_bg)');
-    expect(group['--_border']).toBe('var(--ov-border-control)');
+    expect(group['--_border']).toBe('var(--_ov-border-rest)');
   });
 
   it('takes the focus ring on the group when the field has the focus, and the error colours when the field is invalid', () => {

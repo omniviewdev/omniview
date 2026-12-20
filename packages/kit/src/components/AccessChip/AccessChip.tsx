@@ -18,7 +18,7 @@ export type AccessChipProps = {
 } & DataAttributes;
 
 /**
- * How a file, a mount or a handle is opened, as a small bordered chip: `RO` with a lock, `WO` or `RW`. It is a `Chip` of the small size with the control edge: the code is short and the words are whole (a screen
+ * How a file, a mount or a handle is opened, as a small bordered chip: `RO` with a lock, `WO` or `RW`. It is a `Chip` of the small size with a quiet edge: the code is short and the words are whole (a screen
  * reader reads "Read-only", and so does the tip). Read access alone is muted and drawn with the lock, so a thing that is safe to read is quiet; a thing that can be written is the plain text colour. The mode is never
  * colour alone: the code and the lock say it. Every mode is as wide as the widest, so a column of them has one edge. It is as tall as a line of text, so it never makes a table row taller. Props are closed: no
  * `className`, no `style`, no tone, no text of the caller's; `data-*` passes through.

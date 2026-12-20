@@ -29,6 +29,11 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* Select and RichSelect have a chevron. Plain text fields need the full edge to identify the editable area. */
+  .face:where(select, [role='combobox']) {
+    --_border: var(--_ov-border-rest);
+  }
+
   .face::placeholder {
     color: var(--ov-fg-muted);
     opacity: 1;

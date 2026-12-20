@@ -91,9 +91,9 @@
     --_fg: var(--ov-fg-muted);
   }
 
-  /* No state: the control edge, which stays visible on the inline fill in every theme, and the text colour of whatever the badge is in. */
+  /* No state: the same quiet edge as a neutral chip, and the text colour of whatever the badge is in. */
   .root[data-ov-tone='neutral'] {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-popup);
     --_bg: var(--ov-bg-inline);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the text colour of the context is the paint: inside a muted line the muted one */
     --_fg: currentcolor;

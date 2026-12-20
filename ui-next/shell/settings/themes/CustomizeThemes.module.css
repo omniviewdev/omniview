@@ -132,7 +132,7 @@
     inline-size: var(--ov-spacing-16);
     block-size: var(--ov-spacing-16);
     overflow: hidden;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-mark);
     background-color: var(--ov-bg-window);
     forced-color-adjust: none;
