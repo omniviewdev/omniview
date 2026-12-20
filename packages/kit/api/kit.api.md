@@ -109,11 +109,19 @@ export type BadgeProps = {
     readonly focusable?: boolean | undefined;
 } & DataAttributes & ({
     readonly status?: undefined;
+    readonly severity?: undefined;
     readonly tone?: ChipTone | undefined;
     readonly icon?: IconName | undefined;
     readonly range?: boolean | undefined;
 } | {
     readonly status: StatusRole | StatusRefinement;
+    readonly severity?: undefined;
+    readonly tone?: undefined;
+    readonly icon?: undefined;
+    readonly range?: false | undefined;
+} | {
+    readonly severity: Severity;
+    readonly status?: undefined;
     readonly tone?: undefined;
     readonly icon?: undefined;
     readonly range?: false | undefined;
@@ -1427,6 +1435,9 @@ export type FormActionsProps = {
 
 // @public
 export function formatElapsed(seconds: number): string;
+
+// @public
+export function formatSeverity(severity: Severity): string;
 
 // @public
 export function formatTime(at: number, style?: TimeStyle, zone?: string): string;
@@ -2835,7 +2846,7 @@ export type LogFeedStats = {
 };
 
 // @public
-export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
+export type LogLevel = LogFeedLevel;
 
 // @public (undocumented)
 export type LogOrigin = (typeof LOG_ORIGINS)[number];
@@ -4300,6 +4311,71 @@ export const SEVERITIES: readonly ['trace', 'debug', 'info', 'warning', 'error',
 
 // @public (undocumented)
 export type Severity = (typeof SEVERITIES)[number];
+
+// @public
+export const SEVERITY_PRESENTATION: {
+    readonly trace: {
+        readonly glyph: 'activity';
+        readonly word: 'Trace';
+        readonly role: undefined;
+        readonly ink: "var(--ov-fg-secondary)";
+        readonly fill: undefined;
+        readonly onFill: "var(--ov-fg-secondary)";
+    };
+    readonly debug: {
+        readonly glyph: 'bug';
+        readonly word: 'Debug';
+        readonly role: undefined;
+        readonly ink: "var(--ov-data-cyan)";
+        readonly fill: "var(--ov-tint-cyan)";
+        readonly onFill: "var(--ov-data-cyan)";
+    };
+    readonly info: {
+        readonly glyph: 'status-info';
+        readonly word: 'Info';
+        readonly role: 'info';
+        readonly ink: "var(--ov-status-info)";
+        readonly fill: "var(--ov-status-info-tint)";
+        readonly onFill: "var(--ov-status-info)";
+    };
+    readonly warning: {
+        readonly glyph: 'status-warning';
+        readonly word: 'Warning';
+        readonly role: 'attention';
+        readonly ink: "var(--ov-status-attention)";
+        readonly fill: "var(--ov-status-attention-tint)";
+        readonly onFill: "var(--ov-status-attention)";
+    };
+    readonly error: {
+        readonly glyph: 'status-error';
+        readonly word: 'Error';
+        readonly role: 'error';
+        readonly ink: "var(--ov-status-error)";
+        readonly fill: "var(--ov-status-error-tint)";
+        readonly onFill: "var(--ov-status-error)";
+    };
+    readonly fatal: {
+        readonly glyph: 'octagon-x';
+        readonly word: 'Fatal';
+        readonly role: 'error';
+        readonly ink: "var(--ov-error-fg)";
+        readonly fill: "var(--ov-error-control)";
+        readonly onFill: "var(--ov-fg-over-accent)";
+    };
+};
+
+// @public
+export const SEVERITY_RANK: Readonly<Record<Severity, number>>;
+
+// @public
+export type SeverityPresentation = {
+    readonly glyph: IconName;
+    readonly word: string;
+    readonly role: StatusRole | undefined;
+    readonly ink: `var(${TokenName})`;
+    readonly fill: `var(${TokenName})` | undefined;
+    readonly onFill: `var(${TokenName})`;
+};
 
 // @public
 export type ShapedGraph = {

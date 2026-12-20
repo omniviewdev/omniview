@@ -935,7 +935,7 @@ The kit named the nodes and the connections of its canvas `GraphNode` and `Graph
 | --- | --- |
 | kit `GraphNode` | kit `CanvasNode` |
 | kit `GraphEdge` | kit `CanvasEdge` |
-| runtime `LogLevel` (`@omniviewdev/runtime/ui/v2`: how serious a line is, as the backend says, `fatal` included) | `LogLineLevel`. The kit has a `LogLevel` of its own, the levels its log view tells apart, which has no `fatal`: one name for two types in the two packages |
+| runtime `LogLevel` (`@omniviewdev/runtime/ui/v2`: how serious a line is, as the backend says, `fatal` included) | `LogLineLevel`. The kit has a `LogLevel` of its own, the levels its log view tells apart (the same six, since the view stopped folding `fatal` into `error`): one name for two types in the two packages |
 
 The other types of the canvas keep their names: `GraphCanvasProps`, `GraphCanvasReady`, `GraphKind`, `GraphNodeState`, `GraphEdgeState`, `GraphMark`, `GraphLegend` and the rest. The runtime's `Scene` (`nodes`, `edges`), `SceneGhost` (`canvas`) and the scene that `sceneOf` returns have the
 same shapes under the new names. A plugin that types them by `Scene` changes nothing. A plugin that names the kit's types renames them.

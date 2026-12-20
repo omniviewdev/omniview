@@ -3,6 +3,7 @@
 // evicted, lines dropped) are arrays the model keeps for whoever shows them. The feed and the clock are the test's, as in the ordering tests.
 import { describe, expect, it } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
+import { LEVEL_RANK } from './level';
 import { LogViewModel, STATS_INTERVAL_MS, type ViewModelOptions } from './logViewModel';
 import type { LogFeedLevel, LogFeedLine, LogFeedSource } from './types';
 
@@ -244,7 +245,7 @@ describe('hiding a source', () => {
     feed.push([line('a', 2000, 'quiet one', 'debug'), line('b', 2001, 'loud', 'error'), line('a', 2002, 'quiet two', 'debug')]);
     clock.advance(600);
     expect(model.getStats().unseen).toBe(3);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     clock.advance(FRAME_MS);
     expect(model.getStats().unseen).toBe(1);
     model.setMinRank(0);
@@ -277,7 +278,7 @@ describe('hiding a source', () => {
     const { clock, feed, model } = setup();
     feed.push([line('a', 0, 'a0', 'error'), line('b', 1, 'b1', 'error'), line('a', 2, 'a2', 'debug')]);
     clock.advance(300);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     model.setHiddenSources(new Set(['b']));
     clock.advance(FRAME_MS);
     expect(shown(model)).toEqual(['a0']);
@@ -447,7 +448,7 @@ describe('what the model keeps to its own rules (LOGS-MS review finding 7)', () 
     const { clock, feed, model } = setup();
     feed.push([line('a', 0, 'a0', 'debug'), line('b', 1, 'b1', 'debug')]);
     clock.advance(300);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     model.setHiddenSources(new Set(['b']));
     clock.advance(FRAME_MS);
     expect(model.getSnapshot().count).toBe(0);

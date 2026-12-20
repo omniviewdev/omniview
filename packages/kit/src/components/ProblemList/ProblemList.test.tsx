@@ -39,7 +39,7 @@ describe('ProblemList', () => {
     );
     const rows = [...container.querySelectorAll('li')];
     expect(rows.map((row) => row.getAttribute('data-ov-severity'))).toEqual(['error', 'warning', 'info']);
-    expect(rows.map((row) => text(row, 'severity'))).toEqual(['Error: ', 'Warning: ', 'Information: ']);
+    expect(rows.map((row) => text(row, 'severity'))).toEqual(['Error: ', 'Warning: ', 'Info: ']);
     expect(rows.map((row) => row.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual(['status-error', 'status-warning', 'status-info']);
     for (const svg of container.querySelectorAll('svg')) {
       expect(svg.getAttribute('aria-hidden')).toBe('true');

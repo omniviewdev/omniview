@@ -209,7 +209,7 @@ describe('the Export button', () => {
     fireEvent.click(button('Export'));
     expect(screen.queryByRole('menu', { name: 'Export logs' })).toBeNull();
     lines(feed, 4);
-    fireEvent.click(screen.getByRole('radio', { name: 'Error' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Error+' }));
     frames(2);
     expect(button('Export').getAttribute('data-ov-tip')).toBe('Export\nNo lines match the filters');
     expect(files).toEqual([]);
@@ -250,7 +250,7 @@ describe('an export as text', () => {
       feed.lines([{ text: 'fine', level: 'info' }, { text: 'broke', level: 'error' }, { text: 'odd', level: 'warn' }]);
       vi.advanceTimersByTime(16);
     });
-    fireEvent.click(screen.getByRole('radio', { name: 'Error' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Error+' }));
     frames(2);
     await choose('Text');
     expect(files[0]?.parts.join('')).toBe('ERROR source/main  broke\n');

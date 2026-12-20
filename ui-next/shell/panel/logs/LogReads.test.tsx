@@ -574,11 +574,11 @@ describe('the log after it was read again', () => {
 
   it('keeps the level filter and the text of the find bar the reader had', () => {
     mount([running(), running()]);
-    fireEvent.click(screen.getByRole('radio', { name: 'Error' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Error+' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'timeout' } });
     fireEvent.click(previous());
     frames();
-    expect(screen.getByRole('radio', { name: 'Error' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Error+' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('timeout');
   });
 

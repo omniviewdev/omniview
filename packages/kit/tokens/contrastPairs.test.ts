@@ -51,6 +51,22 @@ describe('contrast pair coverage', () => {
     expect(highFindings).toContainEqual(expect.objectContaining({ foreground, background, level: highLevel, min: highMin }));
   });
 
+  it('audits the paints of the severity scale as advisory: debug\'s glyph and the solid fill of fatal on a plain surface, and the two quiet steps against the three status inks they share', () => {
+    for (const [foreground, background] of [['data-cyan', 'bg-island'], ['error-control', 'bg-island']] as const) {
+      expect(normalFindings).toContainEqual(expect.objectContaining({ foreground, background, kind: 'ratio', level: 'warning', min: 3 }));
+      expect(highFindings).toContainEqual(expect.objectContaining({ foreground, background, kind: 'ratio', level: 'warning', min: 4.5 }));
+    }
+
+    for (const quiet of ['fg-secondary', 'data-cyan'] as const) {
+      for (const loud of ['status-info', 'status-attention', 'status-error'] as const) {
+        expect(normalFindings, `${quiet} vs ${loud}`).toContainEqual(expect.objectContaining({ foreground: quiet, background: loud, kind: 'distance', level: 'warning', min: 10 }));
+      }
+    }
+
+    // Trace and debug are told apart by glyph and container, not by a distance their inks do not have for a reader who sees no red or green.
+    expect(normalFindings.some(({ foreground, background }) => foreground === 'fg-secondary' && background === 'data-cyan')).toBe(false);
+  });
+
   it('limits informational exemptions to inactive controls in normal contrast', () => {
     const inactive = ['bg-inline', 'bg-island', 'bg-popup'];
     const ids = (findings: typeof normalFindings) => findings.map(f => `${f.foreground}/${f.background}`).sort();

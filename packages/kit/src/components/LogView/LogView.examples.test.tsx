@@ -367,3 +367,17 @@ describe('the fixtures of the log parity probe', () => {
     expect(rows.at(-1)?.querySelector('[role="gridcell"]:last-child')?.textContent).toBe('worker 4 reconciled 89 objects');
   });
 });
+
+describe('AllLevels', () => {
+  it('shows the six levels, each with a glyph and a word of its own, and reads the level of the lines that say none from their text', () => {
+    const view = render(<examples.AllLevels />);
+    scrollToIt();
+    wait(1000);
+    const rows = [...view.container.querySelectorAll('[role="row"][data-n]')];
+    // The feed says the first six; the view reads trace, debug, warn and two fatals from the text of the next five, and the last line has none.
+    expect(rows.map((row) => row.getAttribute('data-ov-level'))).toEqual(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'trace', 'debug', 'warn', 'fatal', 'fatal', null]);
+    const levelCell = (row: Element) => row.querySelector('[role="gridcell"]:nth-child(2)');
+    expect(rows.slice(0, 6).map((row) => levelCell(row)?.textContent)).toEqual(['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL']);
+    expect(rows.slice(0, 6).map((row) => levelCell(row)?.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual(['activity', 'bug', 'status-info', 'status-warning', 'status-error', 'octagon-x']);
+  });
+});

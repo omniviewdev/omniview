@@ -1,6 +1,7 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { formatTime } from '../../signals/formatTime';
 import { formatUnit } from '../../signals/formatUnit';
+import { SEVERITY_PRESENTATION } from '../../signals/severity';
 import { ageTip, compactAge, elapsedSince, formatElapsed, useAge } from '../../table/age';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Chip } from '../Chip';
@@ -13,7 +14,7 @@ import { MiddleEllipsis } from '../MiddleEllipsis';
 import { MissingValue } from '../MissingValue';
 import { Sparkline } from '../Sparkline';
 import { StackBar } from '../StackBar';
-import { Status, type StatusRole } from '../Status';
+import { Status } from '../Status';
 import type { Cell, CellTag, FindingCell, MarkCell, RatioCell, RatioThreshold, RefCell, SparklineCell, StackBarCell, StatusCell, TagsCell } from './cell';
 import styles from './CellView.module.css';
 
@@ -26,12 +27,6 @@ export type CellViewProps = {
 const LONG_TEXT = 64;
 /** The tags a cell draws. The row measures each of them before it paints, so the cost of a column is bounded here, not by what a plugin sends. */
 const SHOWN_TAGS = 8;
-/** What a finding says of its worst severity: the glyph's role and the word that names it. */
-const FINDINGS: Readonly<Record<FindingCell['worst'], { readonly role: StatusRole; readonly word: string }>> = {
-  error: { role: 'error', word: 'Error' },
-  warning: { role: 'attention', word: 'Warning' },
-  info: { role: 'info', word: 'Info' },
-};
 const MARKS = { all: { icon: 'check', word: 'All' }, some: { icon: 'circle-dashed-check', word: 'Some' } } as const;
 
 // The kinds that need no hook are plain functions that return their part, not components: a cell is one fiber of `CellView` and its part, and a list of 50,000 of them does not hold a fiber for each step in between.
@@ -154,7 +149,8 @@ function tagsOf({ items }: TagsCell): ReactElement {
 }
 
 function findingOf(cell: FindingCell): ReactElement {
-  const { role, word } = FINDINGS[cell.worst];
+  // What a finding says of its worst severity: the role of the state it reports and the word that names it, as the severity scale gives them.
+  const { role, word } = SEVERITY_PRESENTATION[cell.worst];
   return (
     <span className={styles.finding}>
       <Status role={role}>{word}</Status>

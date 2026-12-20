@@ -52,7 +52,8 @@
     margin-inline-start: var(--ov-spacing-4);
   }
 
-  .root[data-ov-tone] {
+  .root[data-ov-tone],
+  .root[data-ov-severity] {
     padding: 0 var(--ov-spacing-4);
   }
 
@@ -94,9 +95,45 @@
     --_fg: currentcolor;
   }
 
-  /* The number is the plain text colour, so a tone paints the glyph and the edge and leaves the value readable. */
+  /* A step of the severity scale (`SEVERITY_PRESENTATION` names the same inks and fills). The quiet steps recede: trace is a faint glyph with no container, debug a cool tint. The three that ask for attention are the
+     status tints, whose glyphs carry their own colours. Fatal is the one solid fill, so that it stands over an error whose fill is soft. */
+  .root[data-ov-severity='trace'] {
+    --_fg: var(--ov-fg-secondary);
+  }
+
+  .root[data-ov-severity='debug'] {
+    --_bg: var(--ov-tint-cyan);
+    --_fg: var(--ov-data-cyan);
+  }
+
+  .root[data-ov-severity='info'] {
+    --_bg: var(--ov-status-info-tint);
+    --_fg: var(--ov-status-info);
+  }
+
+  .root[data-ov-severity='warning'] {
+    --_bg: var(--ov-status-attention-tint);
+    --_fg: var(--ov-status-attention);
+  }
+
+  .root[data-ov-severity='error'] {
+    --_bg: var(--ov-status-error-tint);
+    --_fg: var(--ov-status-error);
+  }
+
+  .root[data-ov-severity='fatal'] {
+    --_border: var(--ov-error-control);
+    --_bg: var(--ov-error-control);
+    --_fg: var(--ov-fg-over-accent);
+  }
+
+  /* The number is the plain text colour, so a tone paints the glyph and the edge and leaves the value readable; on the solid fill of a fatal it is the colour of text over an accent. */
   .root > b {
     color: var(--ov-fg);
+  }
+
+  .root[data-ov-severity='fatal'] > b {
+    color: var(--ov-fg-over-accent);
   }
 
   .root:focus-visible {

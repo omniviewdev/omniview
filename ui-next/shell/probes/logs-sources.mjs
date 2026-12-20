@@ -640,7 +640,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     // every source off: the list says so and offers the choice, whatever the level filter says, and the offer puts the keyboard on the chips.
     for (let pressed = await page.locator(`${CHIP}[aria-pressed="true"]`).count(); pressed > 0; pressed -= 1) await page.locator(`${CHIP}[aria-pressed="true"]`).first().click();
     ok(await until(page, () => [...document.querySelectorAll('[data-log-session] [role=status]')].some((one) => one.textContent?.includes('No lines from the shown sources')), undefined, 8000), 'every source off: the list never said that no line is from the shown sources');
-    await page.getByRole('radio', { name: 'Error' }).click();
+    await page.getByRole('radio', { name: 'Error+' }).click();
     await sleep(300);
     // The control `empty-level-only`: the list says only what the level says.
     const empty = await page.evaluate((plant) => {

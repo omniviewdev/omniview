@@ -1,12 +1,17 @@
 import type { KeyboardEvent } from 'react';
+import { LEVEL_RANK } from '../../log/level';
 import styles from './LogView.module.css';
 
-/** The mock's quick filter of the level: a minimum rank (`LEVEL_RANK`), each choice in the words of the user, not of a column. */
+/**
+ * The quick filter of the level: a minimum rank (`LEVEL_RANK`), each choice in the words of the user, not of a column. The mock's four choices (All, Info+, Warn+, Error) are five over the six levels: Debug+ is new, All
+ * is trace and above (nothing is below it, so trace needs no choice of its own), and Error+ keeps fatal with error (fatal ends the range and has none either).
+ */
 const CHOICES: ReadonlyArray<{ readonly rank: number; readonly label: string }> = [
   { rank: 0, label: 'All' },
-  { rank: 1, label: 'Info+' },
-  { rank: 2, label: 'Warn+' },
-  { rank: 3, label: 'Error' },
+  { rank: LEVEL_RANK.debug, label: 'Debug+' },
+  { rank: LEVEL_RANK.info, label: 'Info+' },
+  { rank: LEVEL_RANK.warn, label: 'Warn+' },
+  { rank: LEVEL_RANK.error, label: 'Error+' },
 ];
 
 type LevelFilterProps = {

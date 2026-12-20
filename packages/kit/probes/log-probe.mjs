@@ -119,6 +119,22 @@ const KNOWN_DEVIATIONS = [
     reason: 'The same 19 px. In WebKit (inferred from the numbers below, not measured separately) a flex group is as wide as the intrinsic width of its input (padding included) and not its flex basis, so the level choice that follows the find group stands as far right as the input\'s padding makes it. The mock has the same CSS and the same dependence (its level choice stands at x = 442.61 in WebKit and 432 in Chromium at 1440 x 900, mock-log.json, seg); its input has 19 px less padding at the end than the field\'s (the lane\'s own room, above), so the kit\'s stands 19 px further right in WebKit. In Chromium nothing moves.',
   },
   {
+    id: 'level-choice-of-six-levels',
+    match: /^geometry\.filters\.(segLabels|seg(\.|$))/,
+    // The labels are the five; a rectangle is on the same row and as high as the mock's, and differs in x and width only (a choice more, and `Error+` a character wider than `Error`).
+    when: ({ mock, kit }) => (typeof kit?.[0] === 'string' ? kit.join(',') === 'All,Debug+,Info+,Warn+,Error+' : mock != null && kit != null && Math.abs(kit[1] - mock[1]) <= TOL.y && Math.abs(kit[3] - mock[3]) <= TOL.h),
+    approval: 'the owner\'s order (2026-12-20): trace, debug and fatal are first-class severity levels, in the log viewer too',
+    reason: 'The mock\'s level choice has four choices (All, Info+, Warn+, Error) over five levels and no fatal. The view tells six levels apart, so its choice is All, Debug+, Info+, Warn+ and Error+ (the last keeps fatal with error): one choice more, which moves the ones after it right, and a `+` on the last. The row, the height and the order of the others are the mock\'s.',
+  },
+  {
+    id: 'debug-level-tone',
+    match: /^geometry\.level\.debug\.(glyphColor|wordColor)$/,
+    // The staged theme is `void`: the debug glyph is `--ov-data-cyan` and its word `--ov-fg-muted`, and nothing else of the row differs.
+    when: ({ kit }) => kit === 'rgb(87, 152, 141)' || kit === 'rgb(159, 162, 168)',
+    approval: 'the owner\'s order (2026-12-20): trace, debug and fatal are first-class severity levels, each with a glyph and a tone of its own',
+    reason: 'The mock draws DEBUG as a plain circle in the icon colour and the word in the text colour, the same as TRACE. The kit gives debug the `bug` glyph in a cool teal (`--ov-data-cyan`) and a muted word (`--ov-fg-muted`), and trace the `activity` glyph in `--ov-fg-secondary`, so that no two levels look alike.',
+  },
+  {
     id: 'mock-message-offset',
     match: /^geometry\.(row\d\.message\.textRect|ansi\.rect)$/,
     when: movedBy(1, 2, { x: 1, y: 0.5, w: 1, h: 1.5 }),
@@ -792,7 +808,7 @@ async function sectionKeys(page, where, m, size) {
   await page.focus('[data-probe-stage] [role="radiogroup"] [role="radio"][aria-checked="true"]');
   await page.keyboard.press('ArrowRight');
   await sleep(150);
-  checks.push(equal('keys.seg.ArrowRight', 'Info+', await page.evaluate(() => document.querySelector('[data-probe-stage] [role="radio"][aria-checked="true"]')?.textContent)));
+  checks.push(equal('keys.seg.ArrowRight', 'Debug+', await page.evaluate(() => document.querySelector('[data-probe-stage] [role="radio"][aria-checked="true"]')?.textContent)));
   await page.click('[data-probe-stage] [role="radio"]:first-child');
   await sleep(150);
 

@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
+import { LEVEL_RANK } from './level';
 import { LogViewModel, type LogViewRows } from './logViewModel';
 import { HOLD_MS } from './orderStage';
 import type { LogFeedLine, LogFeedSource } from './types';
@@ -190,7 +191,7 @@ describe('the rows of a log, for a file', () => {
 describe('the rows that are the list\'s', () => {
   it('are the lines the level filter lets through, as Copy writes them', () => {
     const { clock, model } = logged();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     clock.advance(FRAME_MS);
     const rows = rowsOf(model);
     expect(rows.read(0, rows.length).map((row) => row.text)).toEqual(['b one', 'a two']);
@@ -229,7 +230,7 @@ describe('the rows once they were asked for', () => {
     const lines = rows.read(0, rows.length);
     feed.push([line('b', 400, 'b two', { level: 'error' })]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     clock.advance(FRAME_MS);
     model.clear();
     expect(rows.length).toBe(3);

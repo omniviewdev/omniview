@@ -213,13 +213,23 @@
     background-color: var(--ov-hover-row);
   }
 
-  /* A warning and an error mark the start of their row with a 2 px edge, as the mock's first cell does. */
+  /* A warning and an error mark the start of their row with a 2 px edge, as the mock's first cell does. A fatal line stands over an error: a 4 px edge in the same red and the error tint across the whole row.
+     The tint is a fill, so a hover is layered over it as a gradient (as a chip's is) and a selection, which comes after, replaces it. */
   .row[data-ov-level='warn'] {
     box-shadow: inset 2px 0 0 var(--ov-warning-fg);
   }
 
   .row[data-ov-level='error'] {
     box-shadow: inset 2px 0 0 var(--ov-error-fg);
+  }
+
+  .row[data-ov-level='fatal'] {
+    background-color: var(--ov-error-bg);
+    box-shadow: inset 4px 0 0 var(--ov-error-fg);
+  }
+
+  .row[data-ov-level='fatal']:not([aria-selected='true']):hover {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
   .row[aria-selected='true'] {
@@ -264,6 +274,33 @@
 
   .level > svg {
     color: var(--ov-icon);
+  }
+
+  /* Each level says itself in its own colour as well as its own glyph and word (`SEVERITY_PRESENTATION` names the inks). Info, warning and error draw the status glyphs, which carry their colours; the other three are drawn in the ink of
+     their level: trace the faintest, in the colour of secondary text; debug a cool teal on a muted word; fatal the error red, the word in bold. */
+  .row[data-ov-level='trace'] .level {
+    color: var(--ov-fg-secondary);
+  }
+
+  .row[data-ov-level='trace'] .level > svg {
+    color: var(--ov-fg-secondary);
+  }
+
+  .row[data-ov-level='debug'] .level {
+    color: var(--ov-fg-muted);
+  }
+
+  .row[data-ov-level='debug'] .level > svg {
+    color: var(--ov-data-cyan);
+  }
+
+  .row[data-ov-level='fatal'] .level {
+    color: var(--ov-error-fg);
+    font-weight: 600;
+  }
+
+  .row[data-ov-level='fatal'] .level > svg {
+    color: var(--ov-error-fg);
   }
 
   /* The Source column of a log that follows more than one source (the mock's `.plog__table th:nth-child(3), td:nth-child(3) { width: 168px }`, shell-panel.css 103), between the level and the

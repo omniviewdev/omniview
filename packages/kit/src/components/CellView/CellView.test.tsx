@@ -1,6 +1,7 @@
 import { act, render } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatSeverity } from '../../signals/severity';
 import { ageTip, compactAge, useAge } from '../../table/age';
 import { Link, LinkProvider, type LinkHandler, type LinkTarget } from '../Link';
 import { MissingValue } from '../MissingValue';
@@ -216,6 +217,8 @@ describe('CellView', () => {
     for (const worst of ['error', 'warning', 'info'] as const) {
       const container = draw({ kind: 'finding', worst, count: 12 });
       expect(container.querySelector('[data-ov-role]')?.getAttribute('data-ov-role')).toBe(roles[worst]);
+      // The word is the severity scale's own, the one a log row, a problem and a badge say for the same step.
+      expect(container.querySelector('[data-ov-role]')?.textContent).toBe(formatSeverity(worst));
       expect(container.querySelector('[data-ov-part="count-box"]')?.textContent).toBe('12');
     }
   });

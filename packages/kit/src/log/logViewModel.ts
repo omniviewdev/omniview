@@ -219,7 +219,7 @@ export type LogViewCopy = { readonly text: string; readonly lines: number };
 export type LogViewRow = {
   /** When the line was written, as the RFC 3339 text the feed gave it; '' for a line that has no time and for a row that is no line. */
   readonly time: string;
-  /** The level of the line as the view tells it (a feed's `fatal` is an `error`; a line the feed gave none is read from its text); undefined for a line that says none and for a row that is no line. */
+  /** The level of the line: the feed's own, or read from its text when the feed gave none; undefined for a line that says none and for a row that is no line. */
   readonly level: LogLevel | undefined;
   /** The id of the source the row is about; '' when it names none. */
   readonly source: string;

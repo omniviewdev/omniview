@@ -1,0 +1,121 @@
+@layer ov.components {
+  /* The severity scale in two themes side by side: each panel is a theme region of its own (`data-ov-theme`), which paints its own ground and ink, so one frame shows the dark and the light draw of every step. */
+  .gallery {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .panel {
+    display: flex;
+    flex: 1 1 320px;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-width: 0;
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-popup);
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* The glyph, the word, the colour and the badges: four cells on a grid, so that the steps of a panel line up. */
+  .row {
+    display: grid;
+    grid-template-columns: 16px 64px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--ov-spacing-8);
+    min-height: var(--ov-row-height);
+  }
+
+  /* The ink of each step on a plain surface, the one `SEVERITY_PRESENTATION` names (a test holds the two together): the glyph is drawn in it and the swatch is filled with it. */
+  .glyph,
+  .swatch {
+    --_ink: var(--ov-fg-muted);
+  }
+
+  .glyph[data-ov-severity='trace'],
+  .swatch[data-ov-severity='trace'] {
+    --_ink: var(--ov-fg-secondary);
+  }
+
+  .glyph[data-ov-severity='debug'],
+  .swatch[data-ov-severity='debug'] {
+    --_ink: var(--ov-data-cyan);
+  }
+
+  .glyph[data-ov-severity='info'],
+  .swatch[data-ov-severity='info'] {
+    --_ink: var(--ov-status-info);
+  }
+
+  .glyph[data-ov-severity='warning'],
+  .swatch[data-ov-severity='warning'] {
+    --_ink: var(--ov-status-attention);
+  }
+
+  .glyph[data-ov-severity='error'],
+  .swatch[data-ov-severity='error'] {
+    --_ink: var(--ov-status-error);
+  }
+
+  .glyph[data-ov-severity='fatal'],
+  .swatch[data-ov-severity='fatal'] {
+    --_ink: var(--ov-error-fg);
+  }
+
+  .glyph {
+    display: flex;
+    color: var(--_ink);
+  }
+
+  .ink {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    min-width: 0;
+  }
+
+  .swatch {
+    flex: none;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_ink);
+  }
+
+  .token {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .badges {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* The parts page lays its examples out in cells of about 200 px: two panels need three of them. */
+  [data-example='Badge/SeverityScale'] {
+    grid-column: span 3;
+  }
+}

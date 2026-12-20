@@ -1772,7 +1772,7 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
   if (local.tools.timestamps?.pressed !== 'false' || local.clocks.some((clock) => clock.endsWith('Z'))) fail(where, `utc: pressed again the toggle is ${String(local.tools.timestamps?.pressed)} and the rows read ${JSON.stringify(local.clocks.slice(0, 2))}, wanted not pressed and the viewer's own clock`);
 
   // The level filter: Error shows the lines at or above it; Copy writes only those, and with none to show it says why.
-  await page.getByRole('radio', { name: 'Error' }).click();
+  await page.getByRole('radio', { name: 'Error+' }).click();
   await sleep(300);
   const filtered = await read();
   if (filtered.rows === 0) {
