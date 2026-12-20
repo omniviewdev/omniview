@@ -223,9 +223,9 @@ describe('Slider', () => {
 
   it('draws a disabled slider in the same disabled roles as the Toggle: track, thumb, edge and readout', () => {
     const css = readFileSync(path.join(import.meta.dirname, 'Slider.module.css'), 'utf8');
-    const root = declarationsOf(css, ".root[data-ov-disabled='true']");
+    const root = declarationsOf(css, '.root[data-ov-disabled=\'true\']');
     expect([root['--_track'], root['--_thumb'], root['--_edge'], root['--_fill']]).toEqual(['var(--ov-border-disabled)', 'var(--ov-icon-disabled)', 'var(--ov-border-disabled)', 'var(--ov-fg-disabled)']);
-    expect(declarationsOf(css, ".root[data-ov-disabled='true'] > .value").color).toBe('var(--ov-fg-disabled)');
+    expect(declarationsOf(css, '.root[data-ov-disabled=\'true\'] > .value').color).toBe('var(--ov-fg-disabled)');
   });
 
   it('marks a locked slider disabled for the kit treatment, and an editable one not', () => {

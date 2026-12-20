@@ -203,6 +203,35 @@ export const entries = {
       'Nest a group inside its parent and say its depth (1 or 2): its header and rows start that many indentation steps in. The line runs to the pane edge unless bleed is none.',
     ],
   },
+  Highlight: {
+    summary: 'Text with the matches of a search marked, drawn as plain text when there is nothing to mark.',
+    guidance: [
+      'Build a matcher with createMatcher from the query and its modes (case, whole word, regex), and pass it with the text. Each match becomes a mark; the rest stays plain text.',
+      'Without a matcher, with an empty query or with no match, it returns the text itself, so a list that mostly does not match draws no extra element.',
+    ],
+  },
+  ShortcutRecorder: {
+    summary: 'A field that records a keyboard shortcut from the keys pressed, shows it as keycaps, and says why it cannot be used.',
+    guidance: [
+      'Focus it and press the keys. A chord needs a modifier unless it is a function key; Escape cancels and Tab leaves the field. The value is written in the SDK grammar for the platform.',
+      'Pass validate to refuse a chord, such as one another command holds: the message is shown and Save is blocked. Use mode find to commit each chord as it is pressed, with no modifier rule and no validation, to search by shortcut.',
+    ],
+  },
+  Toolbar: {
+    summary: 'One command lane of a pane: controls at the start, free space, and controls at the end.',
+    guidance: [
+      'Put ToolbarToggle, IconButton, Button and ToolbarSeparator in it. It paints nothing and has no margin; the pane owns both.',
+      'Every control stays a Tab stop, and the arrow keys, Home and End move between its buttons as well. A field inside it keeps its own arrows.',
+    ],
+  },
+  Tree: {
+    summary: 'A tree you choose from: nested rows, one selected, one Tab stop, and the keys of the WAI-ARIA tree view.',
+    guidance: [
+      'Give it the rows, the open groups, the selection and the filter; it draws them and reports what the person did. Rows are fixed-height and only the ones in view are in the document, so ten thousand rows cost what sixty do.',
+      'A row can carry muted detail, a count, a status glyph, a modified dot and a trailing slot of yours after its label. A leaf label lines up with its siblings through the reserved chevron slot.',
+      'Down and Up, Home and End, Right and Left, a typed word, Enter and Space, and Shift+F10 for the row menu all work without wiring.',
+    ],
+  },
   SettingsRow: {
     summary: 'One row of a settings page: label, control, help, message, modified marker and reset, with an optional divider to the pane edge.',
     guidance: [

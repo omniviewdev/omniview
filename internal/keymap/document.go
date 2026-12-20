@@ -47,7 +47,7 @@ type Document struct {
 }
 
 // ParseDocument reads the structure of a version 2 document: the revision, the schemes and what they derive from, and the active one. It does not read the entries of a scheme.
-func ParseDocument(text string) (Document, error) {
+func ParseDocument(text string) (Document, error) { //nolint:gocognit // one pass that reports the first fault of an input
 	var document Document
 	var envelope map[string]json.RawMessage
 	if json.Unmarshal([]byte(text), &envelope) != nil {
@@ -140,7 +140,7 @@ func ParseSelection(text string) Selection {
 		Version int `json:"version"`
 	}
 	if json.Unmarshal([]byte(text), &head) != nil {
-		return Selection{Scheme: RootScheme}
+		return Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
 	}
 	switch head.Version {
 	case LegacyDocumentVersion:
@@ -148,18 +148,18 @@ func ParseSelection(text string) Selection {
 	case DocumentVersion:
 		document, err := ParseDocument(text)
 		if err != nil {
-			return Selection{Scheme: RootScheme}
+			return Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
 		}
 		return document.selection()
 	}
-	return Selection{Scheme: RootScheme}
+	return Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
 }
 
 func parseLegacy(text string) Selection {
 	var parsed struct {
 		Bindings []json.RawMessage `json:"bindings"`
 	}
-	selection := Selection{Scheme: RootScheme}
+	selection := Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
 	if json.Unmarshal([]byte(text), &parsed) != nil {
 		return selection
 	}
@@ -177,7 +177,7 @@ func parseLegacy(text string) Selection {
 func (d Document) selection() Selection {
 	chain, err := d.chain(d.Active)
 	if err != nil {
-		return Selection{Scheme: RootScheme}
+		return Selection{Scheme: RootScheme} //nolint:exhaustruct // optional fields stay at their zero value
 	}
 	base := d.Active
 	if len(chain) > 0 {
@@ -211,6 +211,6 @@ func ChordParses(chord string) bool {
 	if chord == "" {
 		return false
 	}
-	err := action.Validate(action.Descriptor{ID: "chord", Label: "Chord", Scope: action.ScopeInstance, Effect: action.EffectWrite, Streaming: true, Keybinding: chord})
+	err := action.Validate(action.Descriptor{ID: "chord", Label: "Chord", Scope: action.ScopeInstance, Effect: action.EffectWrite, Streaming: true, Keybinding: chord}) //nolint:exhaustruct // optional fields stay at their zero value
 	return err == nil || strings.Contains(err.Error(), "reserved by the host")
 }
