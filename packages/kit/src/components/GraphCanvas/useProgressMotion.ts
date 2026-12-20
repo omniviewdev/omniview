@@ -180,8 +180,8 @@ function progressController() {
         stop(target);
         target.until = until;
         // Even if the main thread is busy when the one alarm fires, the compositor stops on time.
-        // `add`: a badge drawn in a scene is placed by its own transform, which the turn must not replace.
-        target.animation = target.glyph.animate(turn, { duration: TURN_MS, iterations: (until - now) / TURN_MS, easing: 'linear', composite: 'add' });
+        // A glyph that a scene places by its own `transform` is turned by a group inside it, never by that element: an animated `transform` replaces the attribute.
+        target.animation = target.glyph.animate(turn, { duration: TURN_MS, iterations: (until - now) / TURN_MS, easing: 'linear' });
       }
     }
 

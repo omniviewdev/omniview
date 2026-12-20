@@ -1,5 +1,5 @@
 import { Component, useMemo, type ReactElement, type RefObject } from 'react';
-import { captureArt, GraphAnimations, stageEntrances, type Art } from './graphAnimations';
+import { captureArt, GraphAnimations, type Art } from './graphAnimations';
 import { coalesceIntent, MAX_MOTION_MS, planMotion, type MotionIntent, type MotionPlan, type MotionScene } from './motion';
 import type { ProgressMotion } from './useProgressMotion';
 
@@ -24,19 +24,28 @@ type Capture = {
   readonly intent: MotionIntent;
   readonly deadline: number;
 };
-type Active = {
+/** The animations of one batch, the scene they play to, and when the last of them ends. */
+type Run = {
   readonly scene: MotionScene;
   readonly run: GraphAnimations;
-  readonly timer: number;
+  readonly end: number;
   readonly progress: ProgressMotion | undefined;
 };
+type Active = Run & { readonly timer: number };
+type Queued = Run & Omit<Capture, 'plan'>;
 
 /** getSnapshotBeforeUpdate is the last point where the real outgoing shapes and
  * old glyphs still exist. Layout effects would already see React's new paths and
- * ink. No scene is cloned, and the live tree remains authoritative throughout. */
+ * ink. No scene is cloned, and the live tree remains authoritative throughout.
+ *
+ * A batch that arrives while a sequence plays is already in the tree: it is planned
+ * from the scene that is playing, and its animations are made at once, each held until
+ * the sequence in front of it ends. What leaves stays drawn, what changes keeps its old
+ * ink, what moves stays where it was and what arrives stays unseen, so nothing is shown
+ * in its final place and then taken back to be played. */
 export class GraphMotionFrame extends Component<FrameProps, unknown, Capture | null> {
   private active: Active | undefined;
-  private pending: (Omit<Capture, 'plan'> & { readonly staged: readonly Element[] }) | undefined;
+  private queued: Queued | undefined;
 
   override getSnapshotBeforeUpdate(previous: FrameProps): Capture | null {
     const { motion } = this.props;
@@ -51,9 +60,9 @@ export class GraphMotionFrame extends Component<FrameProps, unknown, Capture | n
     }
 
     // Rebase on the playing destination, not a chain of intermediate watch events.
-    const intent = coalesceIntent(this.pending?.intent, motion.intent);
+    const intent = coalesceIntent(this.queued?.intent, motion.intent);
     const plan = planMotion(this.active?.scene ?? prior.scene, motion.scene, intent, { enabled: true });
-    return { plan, intent, deadline: performance.now() + MAX_MOTION_MS, art: captureArt(world, plan, this.pending?.art) };
+    return { plan, intent, deadline: performance.now() + MAX_MOTION_MS, art: captureArt(world, plan, this.queued?.art) };
   }
 
   override componentDidUpdate(previous: FrameProps, _state: unknown, capture?: Capture | null) {
@@ -65,22 +74,37 @@ export class GraphMotionFrame extends Component<FrameProps, unknown, Capture | n
     }
 
     this.active?.run.releaseDetached(world);
+    this.queued?.run.releaseDetached(world);
     if (capture === null || capture === undefined) {
       return;
     }
 
-    // Returning to the active destination drops the pending batch, not the
+    // Returning to the active destination drops the queued batch, not the
     // sequence that's already playing. An over-limit change stops both above.
-    this.unstage();
+    this.dequeue();
     if (capture.plan.mode === 'instant') {
       return;
     }
 
+    const { art, intent, deadline } = capture;
     if (this.active === undefined) {
-      this.start(world, motion, capture.plan, capture.art);
-    } else {
-      const { art, intent, deadline, plan } = capture;
-      this.pending = { art, intent, deadline, staged: stageEntrances(world, plan, art) };
+      const run = this.create(world, motion, capture.plan, art, 0);
+      if (run !== undefined) {
+        this.begin(run);
+      }
+
+      return;
+    }
+
+    // Waiting for another sequence consumes this batch's budget. In particular a
+    // queued pulse must not append a second 600 ms to an almost finished one.
+    const wait = Math.max(0, this.active.end - performance.now());
+    const plan = planMotion(this.active.scene, motion.scene, intent, { enabled: true, budgetMs: deadline - performance.now() - wait });
+    if (plan.mode !== 'instant') {
+      const run = this.create(world, motion, plan, art, wait);
+      if (run !== undefined) {
+        this.queued = { ...run, art, intent, deadline };
+      }
     }
   }
 
@@ -92,65 +116,44 @@ export class GraphMotionFrame extends Component<FrameProps, unknown, Capture | n
     return this.props.children;
   }
 
-  private start(world: HTMLElement, motion: GraphMotion, plan: MotionPlan, art: Art) {
-    const run = new GraphAnimations();
-    motion.progress?.setPlaying(true);
-    const end = performance.now() + plan.duration;
-    try {
-      if (run.play(world, plan, art)) {
-        const timer = window.setTimeout(() => {
-          this.finish(); 
-        }, Math.max(0, end - performance.now()));
-        this.active = { run, timer, scene: motion.scene, progress: motion.progress };
-      }
-    } finally {
-      if (this.active === undefined) {
-        motion.progress?.setPlaying(false);
-      }
-    }
+  private create(world: HTMLElement, motion: GraphMotion, plan: MotionPlan, art: Art, wait: number): Run | undefined {
+    const run = new GraphAnimations(wait);
+    return run.play(world, plan, art) ? { run, scene: motion.scene, end: performance.now() + wait + plan.duration, progress: motion.progress } : undefined;
   }
 
+  private begin({ run, scene, end, progress }: Run) {
+    progress?.setPlaying(true);
+    this.active = { run, scene, end, progress, timer: window.setTimeout(() => {
+      this.finish();
+    }, Math.max(0, end - performance.now())) };
+  }
+
+  /** The sequence is over: the queued batch, whose animations are already running their delays, is the one that plays. */
   private finish() {
     const active = this.active!;
-    const pending = this.pending;
-    const { motion } = this.props;
-    const world = motion?.world.current;
-    if (pending === undefined || motion === undefined || world === null || world === undefined) {
-      this.stop();
-      return;
-    }
-
-    // Waiting for another batch consumes the new batch's budget. In particular a
-    // pending pulse must not append a second 600 ms to an almost finished one.
-    const budgetMs = pending.deadline - performance.now();
-    const plan = planMotion(active.scene, motion.scene, pending.intent, { enabled: true, budgetMs });
-    if (plan.mode === 'instant') {
-      this.stop();
-      return;
-    }
-
-    this.unstage();
+    const { queued } = this;
     active.run.cancel();
     this.active = undefined;
-    this.start(world, motion, plan, pending.art);
+    this.queued = undefined;
+    if (queued === undefined) {
+      active.progress?.setPlaying(false);
+    } else {
+      this.begin(queued);
+    }
   }
 
-  private unstage() {
-    if (this.pending !== undefined) {
-      for (const element of this.pending.staged) {
-        element.removeAttribute('data-ov-pending');
-      }
-
-      this.pending = undefined;
-    }
+  private dequeue() {
+    this.queued?.run.cancel();
+    this.queued = undefined;
   }
 
   private stop() {
-    this.unstage();
-    if (this.active !== undefined) {
-      window.clearTimeout(this.active.timer);
-      this.active.run.cancel();
-      this.active.progress?.setPlaying(false);
+    this.dequeue();
+    const { active } = this;
+    if (active !== undefined) {
+      window.clearTimeout(active.timer);
+      active.run.cancel();
+      active.progress?.setPlaying(false);
       this.active = undefined;
     }
   }

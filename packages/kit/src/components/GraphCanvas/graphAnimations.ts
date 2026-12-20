@@ -9,6 +9,9 @@ const classes = styles as Record<'outgoing' | 'wash' | 'pulse', string>;
 const bodyClass = (shapes as Record<'body', string>).body;
 export type Art = ReadonlyMap<string, Element>;
 
+/** The items a card has beside it in the scene: its `+N` connections and its `+M` more docked. They have no id of their own, and go where their card goes. */
+const PILLS = ['expand', 'dock-more'] as const;
+
 function key({ target, id }: MotionEffect): string {
   return `${target}:${id}`;
 }
@@ -39,10 +42,18 @@ function targets(world: HTMLElement): Art {
     }
   }
 
-  for (let card = svg.nextElementSibling; card !== null; card = card.nextElementSibling) {
-    const id = card.getAttribute('data-ov-id');
+  for (let item = svg.nextElementSibling; item !== null; item = item.nextElementSibling) {
+    const id = item.getAttribute('data-ov-id');
     if (id !== null) {
-      byId.set(`node:${id}`, card);
+      byId.set(`node:${id}`, item);
+      continue;
+    }
+
+    for (const pill of PILLS) {
+      const owner = item.getAttribute(`data-ov-${pill}`);
+      if (owner !== null) {
+        byId.set(`${pill}:${owner}`, item);
+      }
     }
   }
 
@@ -51,9 +62,10 @@ function targets(world: HTMLElement): Art {
 
 // A snapshot keeps the actual drawing, but never text, tips, identities, pictures,
 // external references, accessibility names or progress targets. Only the root card
-// has world coordinates in its style. No descendant's inline style is copied.
+// has world coordinates in its style. No descendant's inline style is copied. The size
+// and the name of a glyph stay: its stylesheet sizes and inks it by them.
 const SHAPE = /^(?:span|svg|g|rect|circle|ellipse|path|line|polygon|polyline)$/u;
-const PAINT = /^(?:class|viewBox|width|height|x|y|cx|cy|r|rx|ry|points|d|transform|opacity|fill|fill-rule|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|pathLength|data-ov-(?:form|hue|state|status|activity|role|block|mark|tone|fill|stroke|centre|dimmed|muted|strength|spine|nested|has-dock))$/u;
+const PAINT = /^(?:class|viewBox|width|height|x|y|cx|cy|r|rx|ry|points|d|transform|opacity|fill|fill-rule|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|pathLength|data-ov-(?:form|hue|state|status|status-glyph|activity|role|block|mark|tone|fill|stroke|centre|dimmed|muted|strength|spine|nested|has-dock|size|glyph))$/u;
 
 function copyPaint(source: Element, root: boolean): Element {
   const copy = source.cloneNode(false) as Element;
@@ -78,24 +90,20 @@ function copyPaint(source: Element, root: boolean): Element {
 }
 
 /** Called before React changes a route, swaps a glyph or removes a card. Keep the
- * first image of a pending change, never an intermediate update to the same ID. */
+ * first image of a pending change, never an intermediate update to the same ID. A
+ * card that leaves takes its pills with it. */
 export function captureArt(world: HTMLElement, plan: MotionPlan, prior?: Art): Art {
   const art = new Map<string, Element>();
   let mounted: Art | undefined;
-  for (const effect of plan.effects) {
-    if (effect.kind !== 'exit' && effect.kind !== 'join' && effect.kind !== 'ghost' && effect.kind !== 'status' && effect.kind !== 'fade-out') {
-      continue;
-    }
-
-    const id = key(effect);
+  function take(id: string) {
     if (art.has(id)) {
-      continue;
+      return;
     }
 
     const original = prior?.get(id);
     if (original !== undefined) {
       art.set(id, original);
-      continue;
+      return;
     }
 
     mounted ??= targets(world);
@@ -105,45 +113,62 @@ export function captureArt(world: HTMLElement, plan: MotionPlan, prior?: Art): A
     }
   }
 
-  return art;
-}
-
-/** Keep live semantics current, but don't flash a transient entrance while a batch
- * plays. A later projection can drop it without ever painting or animating it. */
-export function stageEntrances(world: HTMLElement, plan: MotionPlan, art: Art): Element[] {
-  let mounted: Art | undefined;
-  const staged: Element[] = [];
-  function hide(target: Element | undefined) {
-    if (target !== undefined) {
-      target.setAttribute('data-ov-pending', '');
-      staged.push(target);
-    }
-  }
-
   for (const effect of plan.effects) {
-    if (effect.kind === 'enter' || effect.kind === 'draw' || effect.kind === 'leave' || (effect.kind === 'fade-in' && !art.has(key(effect)))) {
-      mounted ??= targets(world);
-      hide(mounted.get(key(effect)));
-      hide(mounted.get(`${effect.target}-label:${effect.id}`));
+    const { kind } = effect;
+    if (kind !== 'exit' && kind !== 'join' && kind !== 'ghost' && kind !== 'status' && kind !== 'fade-out') {
+      continue;
+    }
+
+    take(key(effect));
+    if (effect.target === 'node' && (kind === 'exit' || kind === 'join' || kind === 'fade-out')) {
+      for (const pill of PILLS) {
+        take(`${pill}:${effect.id}`);
+      }
     }
   }
 
-  return staged;
+  return art;
 }
 
 function pose(x: number, y: number, sx: number, sy: number): string {
   return `translate(${String(x)}px, ${String(y)}px) scale(${String(sx)}, ${String(sy)})`;
 }
 
+const TRANSLATE = /^translate\(\s*(-?[\d.]+(?:e[+-]?\d+)?)[\s,]+(-?[\d.]+(?:e[+-]?\d+)?)\s*\)$/iu;
+
+/** The placement of an element that its own `transform` attribute puts in the scene (a dot), as the start of a CSS transform. An animated `transform` replaces that attribute, and
+ * `composite: 'add'` over it is not honoured by every engine, so the keyframes carry the placement themselves. Nothing for an element placed by its style. */
+function placement(target: Element): string {
+  const attribute = target.getAttribute('transform');
+  const match = attribute === null ? null : TRANSLATE.exec(attribute.trim());
+  if (match === null) {
+    return '';
+  }
+
+  const [, x = '0', y = '0'] = match;
+  return `translate(${x}px, ${y}px) `;
+}
+
+function placed(base: string, local: string): string {
+  return local === 'none' ? base === '' ? 'none' : base.trimEnd() : `${base}${local}`;
+}
+
 const STATUS_PARTS = `[data-ov-part="status"], [data-ov-part="status-rollup"], [data-ov-part="status-failures"], .${cards.count}, .${cards.sample}`;
 
 /** A run owns only the effects and inert paint it attached. It never cancels the
- * camera, a progress glyph or another canvas's animations. */
+ * camera, a progress glyph or another canvas's animations. A run that is `hold`
+ * milliseconds late holds the picture each effect starts from until its turn: an
+ * animation fills backwards, and an old picture is an overlay. */
 export class GraphAnimations {
   private readonly animations = new Map<Animation, Element>();
   private readonly overlays: Element[] = [];
   private readonly washes: Element[] = [];
   private readonly reveals: Element[] = [];
+  private readonly hold: number;
+
+  constructor(hold = 0) {
+    this.hold = hold;
+  }
 
   play(world: HTMLElement, plan: MotionPlan, art: Art): boolean {
     let mounted: Art | undefined;
@@ -156,6 +181,15 @@ export class GraphAnimations {
         if (kind === 'exit' || kind === 'join' || kind === 'ghost' || kind === 'fade-out') {
           if (old !== undefined) {
             this.outgoing(world, old, undefined, effect);
+          }
+
+          if (effect.target === 'node' && kind !== 'ghost') {
+            for (const pill of PILLS) {
+              const item = art.get(`${pill}:${effect.id}`);
+              if (item !== undefined) {
+                this.outgoing(world, item, undefined, effect);
+              }
+            }
           }
 
           continue;
@@ -194,6 +228,15 @@ export class GraphAnimations {
           if (label !== undefined) {
             this.fadeIn(label, effect);
           }
+
+          if (effect.target === 'node') {
+            for (const pill of PILLS) {
+              const item = mounted.get(`${pill}:${effect.id}`);
+              if (item !== undefined) {
+                this.follow(item, effect);
+              }
+            }
+          }
         }
       }
 
@@ -226,12 +269,15 @@ export class GraphAnimations {
       line.removeAttribute('pathLength');
     }
 
-    for (const card of this.washes) {
-      card.classList.remove(classes.wash);
-    }
-
     for (const overlay of this.overlays) {
       overlay.remove();
+    }
+
+    for (const card of this.washes) {
+      // A run that follows this one may already hold an old picture in the same card.
+      if (card.querySelector(`:scope > .${classes.outgoing}`) === null) {
+        card.classList.remove(classes.wash);
+      }
     }
 
     this.animations.clear();
@@ -241,7 +287,7 @@ export class GraphAnimations {
   }
 
   private animate(target: Element, frames: Keyframe[], { delay, duration }: MotionEffect, fill: FillMode = 'backwards', composite: CompositeOperation = 'replace'): Animation {
-    const animation = target.animate(frames, { delay, duration, fill, composite, easing: EASINGS.standard });
+    const animation = target.animate(frames, { delay: delay + this.hold, duration, fill, composite, easing: EASINGS.standard });
     this.animations.set(animation, target);
     return animation;
   }
@@ -252,26 +298,28 @@ export class GraphAnimations {
 
   private travel(target: Element, effect: MotionEffect, outgoing: boolean) {
     const { kind, dx, dy, scaleX, scaleY, fromX, fromY } = effect;
+    const base = placement(target);
     const displaced = pose(dx, dy, scaleX, scaleY);
     const start = kind === 'ghost' ? pose(fromX, fromY, 1, 1) : outgoing ? 'none' : displaced;
     const end = outgoing ? displaced : 'none';
     const frames: Keyframe[] = kind === 'ghost'
       ? [{ opacity: 0 }, { opacity: 0.7, offset: 0.15 }, { opacity: 0.7, offset: 0.8 }, { opacity: 0 }]
       : kind === 'move' ? [{}, {}] : outgoing ? [{}, { opacity: 0 }] : [{ opacity: 0 }, {}];
-    const fill = outgoing ? 'both' : 'backwards';
-    if (target.hasAttribute('transform')) {
-      // An SVG dot's own translate positions it in the world. Add the local motion
-      // without replacing that translate, or adding opacity to its resting ink.
-      this.animate(target, [{ transform: start }, { transform: end }], effect, fill, 'add');
-      if (kind === 'move') {
-        return;
-      }
-    } else {
-      frames.at(0)!.transform = start;
-      frames.at(-1)!.transform = end;
+    frames.at(0)!.transform = placed(base, start);
+    frames.at(-1)!.transform = placed(base, end);
+    this.animate(target, frames, effect, outgoing ? 'both' : 'backwards');
+  }
+
+  /** A pill goes where its card goes, by the same distance and at the same time; it does not take the card's change of size. */
+  private follow(pill: Element, effect: MotionEffect) {
+    const { kind, dx, dy } = effect;
+    const frames: Keyframe[] = [kind === 'move' ? {} : { opacity: 0 }, {}];
+    if (kind === 'move' || kind === 'leave') {
+      frames.at(0)!.transform = pose(dx, dy, 1, 1);
+      frames.at(-1)!.transform = 'none';
     }
 
-    this.animate(target, frames, effect, fill);
+    this.animate(pill, frames, effect);
   }
 
   private draw(target: Element, effect: MotionEffect) {
@@ -304,8 +352,8 @@ export class GraphAnimations {
   }
 
   private outgoing(world: HTMLElement, source: Element, live: Element | undefined, effect: MotionEffect) {
-    // A placement transfer uses a separate travelling copy and a fading original.
-    const copy = source.parentNode === null ? source : source.cloneNode(true) as Element;
+    // The art is a template: a placement transfer draws a travelling copy and a fading one from it, and a run that replaces this one draws its own.
+    const copy = source.cloneNode(true) as Element;
     copy.classList.remove(classes.wash);
     copy.classList.add(classes.outgoing);
     copy.setAttribute('data-ov-outgoing', effect.kind);

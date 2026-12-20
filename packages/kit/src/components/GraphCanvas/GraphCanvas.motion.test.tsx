@@ -313,7 +313,7 @@ describe('GraphCanvas motion', () => {
     expect(dom.calls.slice(interrupted.length).some(({ target }) => target.matches(`${EXIT}[data-ov-form="card"]`))).toBe(true);
   });
 
-  it('coalesces a queued batch to its final scene without playing or showing a transient card', async () => {
+  it('coalesces a queued batch to its final scene without ever showing a transient card', async () => {
     const { before, after } = liveBatch();
     const { rerender } = render(<GraphCanvas {...before} animate />);
     rerender(<GraphCanvas {...after} animate />);
@@ -322,20 +322,29 @@ describe('GraphCanvas motion', () => {
 
     await advance(40);
     rerender(<GraphCanvas {...addTask(after, 'transient')} animate />);
-    const transient = card('transient');
-    expect(transient?.closest('[data-ov-pending]') !== null).toBe(true);
+    // The tree has the card, and the animations that bring it in are made at once, held at their first keyframe behind the 560 ms that the first sequence has left.
+    const held = dom.calls.slice(first.length);
+    const entering = held.filter(({ id }) => id === 'transient');
+    expect(entering.length).toBeGreaterThan(0);
+    for (const call of entering) {
+      expect(call.delay).toBeGreaterThanOrEqual(560);
+      expect(call.fill).toBe('backwards');
+    }
+
     await advance(40);
     rerender(<GraphCanvas {...addTask(after, 'latest')} animate />);
-    expect(dom.calls).toHaveLength(first.length);
+    // The next batch replaces the queued one before a frame of it has played.
+    expect(card('transient')).toBeNull();
+    expectCancelled(held);
 
     await advance(521);
     expectCancelled(first);
-    const second = dom.calls.slice(first.length);
+    const second = dom.calls.slice(first.length + held.length);
     expect(second.filter((call) => call.id === 'latest' && shrinks(call))).toHaveLength(1);
     expect(second.some(({ id, target }) => id === 'transient' || target.closest(EXIT) !== null)).toBe(false);
     await advance(1000);
     expect(card('transient')).toBeNull();
-    expect(card('latest')?.closest('[data-ov-pending]')).toBeNull();
+    expect(card('latest')).not.toBeNull();
     expect(outgoing()).toHaveLength(0);
     expect(document.getAnimations()).toHaveLength(0);
   });
@@ -344,8 +353,11 @@ describe('GraphCanvas motion', () => {
     const { before, after } = liveBatch();
     const { rerender, unmount } = render(<GraphCanvas {...before} animate />);
     rerender(<GraphCanvas {...after} animate />);
-    const interrupted = dom.calls.slice();
+    await advance(40);
     rerender(<GraphCanvas {...addTask(after, 'latest')} animate />);
+    // The sequence that plays, and the batch that waits behind it with its animations already made.
+    const interrupted = dom.calls.slice();
+    expect(interrupted.some(({ id }) => id === 'latest')).toBe(true);
 
     if (action === 'hide') {
       await act(async () => {
@@ -362,7 +374,7 @@ describe('GraphCanvas motion', () => {
       await act(async () => {
         dom.hide(false); 
       });
-      expect(card('latest')?.closest('[data-ov-pending]')).toBeNull();
+      expect(card('latest')).not.toBeNull();
     }
 
     expect(dom.calls).toHaveLength(interrupted.length);
@@ -523,7 +535,6 @@ describe('GraphCanvas motion', () => {
     expect(dom.calls).toHaveLength(0);
     expect(document.getAnimations()).toHaveLength(0);
     expect(outgoing()).toHaveLength(0);
-    expect(drawing().querySelectorAll('[data-ov-pending]')).toHaveLength(0);
   });
 
   it('plays when the window says normal though the system asks for reduced motion, as every part\'s own CSS does', () => {
@@ -558,7 +569,7 @@ describe('GraphCanvas motion', () => {
 
   it('moves the cards that stay, over 200 to 300 ms, when Re-arrange makes a new layout', async () => {
     const input = ready(
-      ['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) => node(id)),
+      ['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) => node(id, id === 'gamma' ? { hiddenConnections: 2 } : {})),
       ['alpha', 'beta', 'gamma'].map(edge),
       { centreId: 'hub' },
     );
@@ -579,6 +590,13 @@ describe('GraphCanvas motion', () => {
       expect(move.duration).toBeLessThanOrEqual(300);
       expect(move.delay + move.duration).toBeLessThanOrEqual(600);
     }
+
+    // The `+2` pill beside a card goes where its card goes, at its pace.
+    const card_ = moved.find((call) => call.target === card('gamma'));
+    const along = dom.calls.slice(start).filter((call) => call.target.matches('[data-ov-expand="gamma"]') && new Set(values(call, 'transform')).size > 1);
+    expect(card_).toBeDefined();
+    expect(along).toHaveLength(1);
+    expect(along.at(0)).toMatchObject({ delay: card_!.delay, duration: card_!.duration });
 
     await advance(1000);
     expect(document.getAnimations()).toHaveLength(0);
@@ -627,22 +645,151 @@ describe('GraphCanvas motion', () => {
     expect(document.getAnimations()).toHaveLength(0);
   });
 
-  it('adds to the translate of a dot instead of replacing it, and leaves a copy of it as it goes', async () => {
+  it('carries the translate that places a dot in its own keyframes, and leaves a copy of it as it goes', async () => {
     const dot = (id: string) => node(id, { form: 'dot' });
     const before = ready([dot('hub'), dot('old')], [edge('old')], { centreId: 'hub' });
     const { rerender } = render(<GraphCanvas {...before} animate />);
     const body = (id: string) => drawing().querySelector(`g[data-ov-form="dot"][data-ov-id="${id}"]`);
+    // An animated `transform` replaces the attribute that places a dot, and not every engine adds to it: the keyframes name the place themselves.
+    const place = (element: Element | null) => {
+      const [, x = '', y = ''] = /^translate\((\S+)\s+(\S+)\)$/.exec(element?.getAttribute('transform') ?? '') ?? [];
+      return `translate(${x}px, ${y}px)`;
+    };
+
     expect(body('old')).not.toBeNull();
     rerender(<GraphCanvas {...before} animate nodes={[dot('hub'), dot('new')]} edges={[edge('new')]} />);
 
     expect(body('old')).toBeNull();
-    const entering = dom.calls.filter((call) => call.target === body('new'));
-    expect(entering.length).toBeGreaterThan(0);
-    expect(entering.some((call) => call.composite === 'add' && shrinks(call))).toBe(true);
-    // Its copy turns and fades in two animations of one element, and the turn adds to the translate that places it.
+    const arriving = body('new');
+    const entering = dom.calls.filter((call) => call.target === arriving);
+    expect(entering).toHaveLength(1);
+    const enter = entering.at(0)!;
+    const entry = values(enter, 'transform').map(String);
+    expect(enter.composite).toBe('replace');
+    expect(entry.at(0)?.startsWith(`${place(arriving)} `)).toBe(true);
+    expect(shrinks(enter)).toBe(true);
+    expect(entry.at(-1)).toBe(place(arriving));
+    expect(Number(values(enter, 'opacity').at(0))).toBe(0);
+    // Its copy is one animation of one element: it fades and shrinks from where the dot was.
     const leaving = dom.calls.filter(({ target }) => target.matches(`g${EXIT}`) && target.getAttribute('data-ov-form') === 'dot');
-    expect(new Set(leaving.map(({ target }) => target)).size).toBe(1);
-    expect(leaving.some((call) => call.composite === 'add' && shrinks(call))).toBe(true);
+    expect(leaving).toHaveLength(1);
+    const exit = leaving.at(0)!;
+    const exitFrames = values(exit, 'transform').map(String);
+    expect(exit.composite).toBe('replace');
+    expect(exitFrames.at(0)).toBe(place(exit.target));
+    expect(exitFrames.at(-1)?.startsWith(`${place(exit.target)} `)).toBe(true);
+    expect(shrinks(exit)).toBe(true);
+    await advance(1000);
+    expect(outgoing()).toHaveLength(0);
+    expect(document.getAnimations()).toHaveLength(0);
+  });
+
+  it('turns the glyph of a dot in a group inside the badge that places it, which keeps its transform', async () => {
+    const busy = node('busy', { form: 'dot', status: { role: 'progress', label: 'Starting' } });
+    render(<GraphCanvas {...ready([node('hub', { form: 'dot' }), busy], [edge('busy')], { centreId: 'hub' })} animate />);
+    const badge = drawing().querySelector('g[data-ov-id="busy"] [data-ov-part="status"]')!;
+    const turning = badge.firstElementChild!;
+    expect(badge.hasAttribute('transform')).toBe(true);
+    expect(turning.hasAttribute('transform')).toBe(false);
+    await act(async () => {
+      dom.intersect(turning, true);
+    });
+
+    const spins = dom.calls.filter(({ iterations }) => iterations > 1);
+    expect(spins).toHaveLength(1);
+    expect(spins.at(0)?.target).toBe(turning);
+    expect(spins.at(0)?.composite).toBe('replace');
+  });
+
+  it('holds what a queued batch removes, changes and moves until the sequence in front of it has played', async () => {
+    const hub = node('hub', { status: { role: 'healthy', label: 'Ready' } });
+    const stay = node('stay', { status: { role: 'healthy', label: 'Ready' } });
+    const ids = ['gone', 'alpha', 'beta', 'gamma'];
+    const start = ready([hub, stay, ...ids.map((id) => node(id))], ['stay', ...ids].map(edge), { centreId: 'hub' });
+    const { rerender } = render(<GraphCanvas {...start} animate />);
+    // One: the hub fails and a task arrives. It plays for 600 ms, with a pulse.
+    const failed = { ...hub, status: { role: 'error', label: 'Check failed' } } as const;
+    const first: Ready = { ...start, nodes: [failed, ...start.nodes.slice(1), node('arrival')], edges: [...start.edges, edge('arrival')] };
+    rerender(<GraphCanvas {...first} animate />);
+    await advance(100);
+
+    // Two, 100 ms in: a task leaves, a card changes its word, and the layout is arranged anew. The tree shows all of it at once.
+    const mark = dom.calls.length;
+    const second: Ready = {
+      ...first,
+      nodes: first.nodes.filter(({ id }) => id !== 'gone').map((entry) => entry.id === 'stay' ? { ...entry, status: { role: 'running' as const, label: 'Running' } } : entry),
+      edges: first.edges.filter(({ to }) => to !== 'gone'),
+    };
+    rerender(<GraphCanvas {...second} animate />);
+    fireEvent.click(screen.getByRole('button', { name: 'Re-arrange' }));
+    expect(card('gone')).toBeNull();
+    expect(card('stay')?.dataset.ovStatus).toBe('running');
+
+    // Nothing of it starts before the 500 ms that the first sequence has left, and it ends within the budget of its own batch.
+    const queued = dom.calls.slice(mark).filter(({ animation }) => animation.playState !== 'idle');
+    expect(queued.length).toBeGreaterThan(0);
+    for (const call of queued) {
+      expect(call.delay).toBeGreaterThanOrEqual(500);
+      expect(call.delay + call.duration).toBeLessThanOrEqual(600);
+    }
+
+    // The card that left is drawn from the moment it is gone, and the card that changed keeps its old ink under a new word that waits unseen.
+    const copies = () => drawing().querySelectorAll(`${EXIT}[data-ov-form="card"]`).length;
+    expect(copies()).toBe(1);
+    expect(card('stay')?.querySelector('[data-ov-outgoing="status"]')).not.toBeNull();
+    const words = queued.filter(({ target }) => target.matches('[data-ov-part="status"]') && target.closest('[data-ov-id="stay"]') === card('stay'));
+    expect(words.length).toBeGreaterThan(0);
+    for (const word of words) {
+      expect(Number(values(word, 'opacity').at(0))).toBe(0);
+    }
+
+    // The cards that move wait where they were: the first keyframe is the old place.
+    const moves = queued.filter((call) => call.target.matches('[data-ov-form="card"]:not([data-ov-outgoing])') && new Set(values(call, 'transform')).size > 1);
+    expect(moves.length).toBeGreaterThan(0);
+    for (const move of moves) {
+      expect(move.fill).toBe('backwards');
+      expect(values(move, 'transform').at(0)).not.toBe('none');
+    }
+
+    // At no moment between is the old picture gone and back.
+    for (let elapsed = 100; elapsed < 700; elapsed += 50) {
+      expect(copies(), `${String(elapsed)} ms`).toBe(1);
+      await advance(50);
+    }
+
+    expect(copies()).toBe(0);
+    expect(outgoing()).toHaveLength(0);
+    expect(document.getAnimations()).toHaveLength(0);
+  });
+
+  it('keeps the size and the name of a glyph in the old picture of a card, which its stylesheet sizes and inks it by', () => {
+    const { before, after } = liveBatch();
+    const { rerender } = render(<GraphCanvas {...before} animate />);
+    rerender(<GraphCanvas {...after} animate />);
+    const glyph = drawing().querySelector('[data-ov-outgoing="status"] svg[data-ov-status-glyph]');
+    expect(glyph).not.toBeNull();
+    expect(glyph?.getAttribute('data-ov-size')).not.toBeNull();
+    expect(glyph?.getAttribute('data-ov-glyph')).not.toBeNull();
+  });
+
+  it('fades the pills beside a card in and out with the card', async () => {
+    const withPill = (id: string) => node(id, { hiddenConnections: 3 });
+    const before = ready([node('hub'), withPill('leaving')], [edge('leaving')], { centreId: 'hub' });
+    const { rerender } = render(<GraphCanvas {...before} animate />);
+    const pill = (id: string) => drawing().querySelector<HTMLElement>(`[data-ov-expand="${id}"]`);
+    expect(pill('leaving')).not.toBeNull();
+    rerender(<GraphCanvas {...before} animate nodes={[node('hub'), withPill('arriving')]} edges={[edge('arriving')]} />);
+
+    // The pill of the card that left is drawn as a copy of its own, and fades as the card does.
+    expect(pill('leaving')).toBeNull();
+    const gone = dom.calls.filter(({ target }) => target.matches(EXIT) && !(target instanceof SVGElement) && !target.hasAttribute('data-ov-form'));
+    expect(gone).toHaveLength(1);
+    expect(gone.at(0)).toMatchObject({ delay: 0, duration: 120 });
+    // The pill of the card that arrived waits unseen, and comes in with it.
+    const arriving = dom.calls.filter(({ target }) => target === pill('arriving'));
+    expect(arriving).toHaveLength(1);
+    expect(arriving.at(0)).toMatchObject({ delay: 120, duration: 150 });
+    expect(Number(values(arriving.at(0)!, 'opacity').at(0))).toBe(0);
     await advance(1000);
     expect(outgoing()).toHaveLength(0);
     expect(document.getAnimations()).toHaveLength(0);
@@ -738,7 +885,7 @@ describe('the Live changes example', () => {
     await settle();
     mark = dom.calls.length;
     press('Expand host-b');
-    expect(since(mark).some(({ target }) => target.hasAttribute('data-ov-group-id') && new Set(values(Object.assign({}, { frames: null }) as never, 'transform')).size >= 0)).toBe(true);
+    expect(since(mark).some((call) => call.target.hasAttribute('data-ov-group-id') && new Set(values(call, 'transform')).size > 1)).toBe(true);
     await settle();
   });
 

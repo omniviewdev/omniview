@@ -258,9 +258,12 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
       ) : null}
       {role === undefined || bare ? null : (
         // The glyph is drawn into the scene, as every glyph of a dot is: a nested icon takes the size of the page and not of the dot.
-        <g ref={badgeTurn} className={`${styles.glyph} ${paint.badge}`} data-ov-role={role} data-ov-part="status" data-ov-glyph={STATUS_GLYPHS[role]} transform={`translate(${String(-corner.x)} ${String(corner.y)})`}>
-          <circle className={styles.badgeBg} r={7} />
-          <GlyphPaths name={STATUS_GLYPHS[role]} size={12} />
+        <g className={`${styles.glyph} ${paint.badge}`} data-ov-role={role} data-ov-part="status" data-ov-glyph={STATUS_GLYPHS[role]} transform={`translate(${String(-corner.x)} ${String(corner.y)})`}>
+          {/* The group inside turns. An animation of `transform` replaces the attribute that places the badge, and `composite: 'add'` over an attribute is not honoured by every engine. */}
+          <g ref={badgeTurn}>
+            <circle className={styles.badgeBg} r={7} />
+            <GlyphPaths name={STATUS_GLYPHS[role]} size={12} />
+          </g>
         </g>
       )}
       {failures === undefined || bare ? null : <DotFailures node={node} failures={failures} />}

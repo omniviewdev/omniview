@@ -27,12 +27,6 @@
     stroke-dasharray: 1 1;
   }
 
-  /* An entrance waits, unseen, while the sequence before it plays. The live tree stays current throughout. */
-  .scene [data-ov-pending],
-  .scene ~ [data-ov-pending] {
-    visibility: hidden;
-  }
-
   .outgoing[data-ov-outgoing],
   .outgoing[data-ov-outgoing] *,
   .pulse {
