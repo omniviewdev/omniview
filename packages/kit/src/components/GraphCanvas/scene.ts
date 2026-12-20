@@ -1,9 +1,10 @@
 import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon, GraphSceneNode, GraphScenePath, GraphSceneRing, GraphSceneSlot } from './engine';
 import { CHAR_WIDTH, DOCKED_LIMIT, EDGE_LABEL_MAX_CHARS, flowDockBoxes, flowLabel, flowPillBox, nodeSublabel, onEllipse, overlaps, truncateMiddle, unite } from './geometry';
 import type { GraphLayout, PlacedRing } from './layout';
-import type { GraphModel } from './model';
+import { sameNodeExceptStatus, sameStatus, type GraphModel } from './model';
 import { pathPoint } from './path';
 import type { ShapedGraph } from './shape';
+import { nodeStatus, stackLeaves, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphKind, GraphSlot } from './types';
 
 // The scene: the laid-out graph with every decision about how a node and a connection look already made, as plain data. The baseline draws it and an engine is given it, so both draw the same thing. It does not hold what
@@ -138,22 +139,6 @@ function secondLine(drawn: string | undefined, node: CanvasNode, form: GraphScen
   return nodeSublabel(node.sublabel, form);
 }
 
-/** Stacks count siblings, not their leaves. Summaries include both. The ownership index is already in id order. */
-function stackLeaves(shaped: ShapedGraph | undefined): ReadonlySet<string> | undefined {
-  if (shaped === undefined || shaped.docked.size === 0 || shaped.reductions.stacked === 0) {
-    return undefined;
-  }
-
-  const leaves = new Set<string>();
-  for (const ids of shaped.docked.values()) {
-    for (const id of ids) {
-      leaves.add(id);
-    }
-  }
-
-  return leaves;
-}
-
 /** Resolve the shape's ids once, retaining the original objects and unchanged arrays across paint updates. */
 function originalsOf(ids: readonly string[] | undefined, originals: ReadonlyMap<string, CanvasNode> | undefined, previous?: readonly CanvasNode[], omit?: ReadonlySet<string>): readonly CanvasNode[] | undefined {
   if (ids === undefined || originals === undefined) {
@@ -168,7 +153,8 @@ function originalsOf(ids: readonly string[] | undefined, originals: ReadonlyMap<
     }
 
     const original = originals.get(id)!;
-    if (changed === undefined && previous?.[count] !== original) {
+    const prior = previous?.[count];
+    if (changed === undefined && prior !== original && (prior === undefined || !sameStatus(prior.status, original.status) || !sameNodeExceptStatus(prior, original))) {
       changed = previous?.slice(0, count) ?? [];
     }
 
@@ -185,8 +171,8 @@ function iconOf(node: CanvasNode, kind: GraphKind, icons: ReadonlyMap<string, Gr
 }
 
 /** The same layout, kinds, icons, rings and slots. Only copy the nodes whose paint changed, never mutating a frame an engine can still hold. */
-export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: ShapedGraph, originals?: ReadonlyMap<string, CanvasNode>): GraphScene {
-  const leaves = stackLeaves(shaped);
+export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: ShapedGraph, originals?: ReadonlyMap<string, CanvasNode>, paint?: GraphStatus): GraphScene {
+  const leaves = paint === undefined ? stackLeaves(shaped) : paint.stackLeaves;
   let nodes: GraphSceneNode[] | undefined;
   for (let i = 0; i < scene.nodes.length; i += 1) {
     const drawn = scene.nodes.at(i)!;
@@ -197,12 +183,39 @@ export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: Shap
     const docked = form === 'card' ? originalsOf(shaped?.docked.get(node.id), originals, drawn.docked) : undefined;
     const sublabel = form !== undefined && drawn.fullSublabel === node.sublabel ? drawn.sublabel : secondLine(drawn.sublabel, node, form);
     const changed = form !== undefined && (drawn.fullLabel !== node.label || drawn.stateLabel !== node.stateLabel || drawn.fullSublabel !== node.sublabel || drawn.members !== members || drawn.docked !== docked);
-    if (changed || drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed || drawn.sublabel !== sublabel) {
+    const status = form === undefined ? undefined : nodeStatus(node);
+    const rollup = paint?.rollups.get(node.id);
+    const failures = paint?.failures.get(node.id);
+    const statusChanged = !sameStatus(drawn.status, status)
+      || drawn.rollup?.role !== rollup?.role || drawn.rollup?.affected !== rollup?.affected || drawn.rollup?.total !== rollup?.total
+      || drawn.failures?.role !== failures?.role || drawn.failures?.count !== failures?.count;
+    if (changed || statusChanged || drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed || drawn.sublabel !== sublabel) {
       nodes ??= scene.nodes.slice();
-      nodes[i] = {
+      const next = {
         ...drawn, sublabel, state: node.state, activity: node.activity, mark: node.mark, dimmed,
         ...(changed ? { label: flowLabel(node.label, form), fullLabel: node.label, stateLabel: node.stateLabel, fullSublabel: node.sublabel, members, docked } : undefined),
       };
+      if (statusChanged) {
+        if (status === undefined) {
+          delete next.status;
+        } else {
+          next.status = status;
+        }
+
+        if (rollup === undefined) {
+          delete next.rollup;
+        } else {
+          next.rollup = rollup;
+        }
+
+        if (failures === undefined) {
+          delete next.failures;
+        } else {
+          next.failures = failures;
+        }
+      }
+
+      nodes[i] = next;
     }
   }
 
@@ -215,8 +228,9 @@ function showsArrow(edge: CanvasEdge): boolean {
 }
 
 /** Both sequences are in edge-id order. Waiting endpoints can leave gaps in the scene. A change
- * of availability can restore an arrow, so read its original points from the retained route. */
-export function repaintEdges(scene: GraphScene, model: GraphModel, layout: GraphLayout): GraphScene {
+ * of availability can restore an arrow, so read its original points from the retained route. A change
+ * of status reuses the route, the arrow, the placed word and every other line, including a bundle's representative. */
+export function repaintEdges(scene: GraphScene, model: GraphModel, layout: GraphLayout, paint?: GraphStatus): GraphScene {
   let edges: GraphSceneEdge[] | undefined;
   let cursor = 0;
   for (let i = 0; i < scene.edges.length; i += 1) {
@@ -229,9 +243,17 @@ export function repaintEdges(scene: GraphScene, model: GraphModel, layout: Graph
     const arrow = showsArrow(edge) ? layout.edges.at(i)!.route.arrow : undefined;
     const dimmed = edge.dimmed === true;
     const weak = edge.strength === 'weak';
-    if (drawn.state !== edge.state || drawn.mark !== edge.mark || drawn.dimmed !== dimmed || drawn.weak !== weak || drawn.arrow !== arrow) {
+    const status = paint?.edges.get(edge.id);
+    if (drawn.state !== edge.state || drawn.mark !== edge.mark || drawn.dimmed !== dimmed || drawn.weak !== weak || drawn.arrow !== arrow || drawn.status?.role !== status?.role) {
       edges ??= scene.edges.slice();
-      edges[i] = { ...drawn, state: edge.state, mark: edge.mark, dimmed, weak, arrow };
+      const next = { ...drawn, state: edge.state, mark: edge.mark, dimmed, weak, arrow };
+      if (status === undefined) {
+        delete next.status;
+      } else {
+        next.status = status;
+      }
+
+      edges[i] = next;
     }
   }
 
@@ -244,7 +266,7 @@ export function repaintEdges(scene: GraphScene, model: GraphModel, layout: Graph
  */
 export function buildScene(
   model: GraphModel, layout: GraphLayout, kinds: Readonly<Record<string, GraphKind>>, icons: ReadonlyMap<string, GraphSceneIcon>,
-  ringLabel: (step: number) => string, slots: readonly GraphSlot[] = [], shaped?: ShapedGraph, originals?: ReadonlyMap<string, CanvasNode>,
+  ringLabel: (step: number) => string, slots: readonly GraphSlot[] = [], shaped?: ShapedGraph, originals?: ReadonlyMap<string, CanvasNode>, paint?: GraphStatus,
 ): GraphScene {
   const nodes: GraphSceneNode[] = [];
   const taken = layout.nodes.map((node) => node.box);
@@ -257,7 +279,7 @@ export function buildScene(
     bounds = next;
   }
 
-  const leaves = stackLeaves(shaped);
+  const leaves = paint === undefined ? stackLeaves(shaped) : paint.stackLeaves;
   for (const placed of layout.nodes) {
     const node = model.byId.get(placed.id);
     if (node === undefined) {
@@ -290,8 +312,14 @@ export function buildScene(
       reserve(flowPillBox(box, placed.hidden, docked !== undefined));
     }
 
+    const status = form === undefined ? undefined : nodeStatus(node);
+    const rollup = paint?.rollups.get(node.id);
+    const failures = paint?.failures.get(node.id);
     nodes.push({
       id: node.id,
+      ...(status === undefined ? undefined : { status }),
+      ...(rollup === undefined ? undefined : { rollup }),
+      ...(failures === undefined ? undefined : { failures }),
       x: placed.x,
       y: placed.y,
       radius: placed.radius,
@@ -351,8 +379,10 @@ export function buildScene(
       taken.push(wordBox(visible, labelAt));
     }
 
+    const status = paint?.edges.get(edge.id);
     edges.push({
       id: edge.id,
+      ...(status === undefined ? undefined : { status }),
       from: edge.from,
       to: edge.to,
       // Spine connections route as elbows, except self-loops, which the ranker marks reversed.

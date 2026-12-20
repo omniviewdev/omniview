@@ -7,10 +7,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
@@ -266,6 +268,85 @@ func (p *liveReadPair) compareWalks(t *testing.T, first, second, pool, owner gra
 		b, err := p.live.Find(ctx, caller, find)
 		require.NoError(t, err)
 		assert.Equal(t, a.Counts, b.Counts)
+	})
+}
+
+func TestGraphLiveStatusWordAndRoleThroughWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		history := graphhistorytest.NewReference()
+		t.Cleanup(func() { assert.NoError(t, history.Close(context.Background())) })
+		rig := newCapPathRig(t, history)
+		base := rig.provider.CatalogFunc
+		rig.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := base(ctx, request)
+			catalog.Types[0].Facts = []resourcev2.FactField{
+				{Name: "status", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackLatest},
+				{Name: "statusRole", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackChanges},
+			}
+			return catalog, err
+		}
+		rig.ingest.connectionReady("p1", "conn-1")
+		nodes, pods := rig.session(t, "conn-1", "nodes"), rig.session(t, "conn-1", "pods")
+		observe := func(revision, word, role string) resourcev2.SourceObservation {
+			row := ingestPod(pods, "item", nil, map[string]resourcev2.FactValue{
+				"status": resourcev2.StringFact(word), "statusRole": resourcev2.StringFact(role),
+			})
+			row.Record.SourceRevision = &revision
+			return row
+		}
+		first := observe("1", "Queued", "progress")
+		ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
+		ingestSnapshot(pods, resourcev2.EnumerationExhausted, first)
+		synctest.Wait()
+
+		scope, boundary := invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil)
+		admission := NewGraphHistoryAdmission(rig.ingest.ValidateReference, scope, boundary, rig.settings, rig.ingest, rig.ingest.log)
+		policy := access.New(rig.ingest)
+		live := NewGraphLive(rig.ingest.ctrl, boundary)
+		service := NewGraphQueryService(admission, NewGraphHub(history, admission, policy, live), policy)
+		window := newWatchWindow(1)
+		ctx := context.WithValue(t.Context(), application.WindowKey, window)
+		target := graphquery.Target{PluginID: "p1", Route: pods.request.Target.Route, Reference: &first.Record.Reference}
+		query := graphquery.NeighbourhoodRequest{Target: target, Attributes: []string{"status", "statusRole"}}
+		recorded := func() string {
+			t.Helper()
+			result, err := service.Neighbourhood(ctx, query)
+			require.NoError(t, err)
+			require.Len(t, result.Nodes, 1)
+			return string(result.Nodes[0].Attributes)
+		}
+		watched, err := service.Watch(ctx, GraphWatchRequest{Load: "status", Changes: &graphquery.WatchChanges{Root: &graphquery.WatchRoot{Target: target}}})
+		require.NoError(t, err)
+		require.NotEmpty(t, watched.Cursor)
+
+		// Wait for the source and ingest to settle before changing the role. The live
+		// read proves the word arrived even though no history change was published.
+		ingestChanged(pods, observe("2", "Retrying", "progress"))
+		synctest.Wait()
+		read, err := boundary.Admit(scope.Context(ctx), graphquery.OperationNeighbourhood, invocation.Target{Provider: "p1", Connection: target.Route.Connection})
+		require.NoError(t, err)
+		now, err := live.Neighbourhood(read, graphquery.LiveRequest{Operation: graphquery.OperationNeighbourhood, Target: target, Attributes: query.Attributes})
+		require.NoError(t, err)
+		require.Len(t, now.Nodes, 1)
+		assert.JSONEq(t, `{"status":"Retrying","statusRole":"progress"}`, string(now.Nodes[0].Attributes))
+		assert.JSONEq(t, `{"status":"Queued","statusRole":"progress"}`, recorded())
+		assert.Empty(t, window.nudges())
+		quiet, err := service.WatchNext(ctx, watched.Token, watched.Cursor)
+		require.NoError(t, err)
+		require.Nil(t, quiet.Reset)
+		assert.Empty(t, quiet.Nodes)
+
+		ingestChanged(pods, observe("3", "Retrying", "attention"))
+		synctest.Wait()
+		require.Equal(t, []graphquery.Nudge{{Token: watched.Token, Data: true}}, window.nudges())
+		delta, err := service.WatchNext(ctx, watched.Token, quiet.Cursor)
+		require.NoError(t, err)
+		require.Nil(t, delta.Reset)
+		require.Len(t, delta.Nodes, 1)
+		assert.Equal(t, graphquery.ChangeModified, delta.Nodes[0].Kind)
+		assert.Equal(t, "item", delta.Nodes[0].Resource.Reference.Address.ID)
+		assert.Empty(t, delta.Edges)
+		assert.JSONEq(t, `{"status":"Retrying","statusRole":"attention"}`, recorded())
 	})
 }
 

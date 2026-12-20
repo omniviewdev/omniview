@@ -136,6 +136,8 @@ export type Access =
 /** What was read of the neighbourhood, and when. */
 export type GraphData = {
   readonly read: GraphNeighbourhood;
+  /** This answer includes a current status projection. Never infer it from facts on a retained or historical read. */
+  readonly liveStatus?: boolean;
   /** The instant it was read as of, or `undefined` for now. */
   readonly at: string | undefined;
   /** How long the host took, in milliseconds. */

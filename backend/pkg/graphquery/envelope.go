@@ -25,7 +25,7 @@ func envelopeBroken() error {
 // caller through the reach and admitted again, once (see [translation.nameNode]), so that a statement's node is what an action, a link or an open takes, as a neighbourhood's is. Every relationship
 // is the hub's own: its two ends are positions among the nodes, in the order its type reads, and an end that the history did not list is a node that is only referred to (see
 // [EnvelopeNode.Unresolved]). Every population that was not observed names its connection, and no handle of an environment is passed on: the language names none, so a column or a cell of a row
-// that is one fails the call (see [reservedHandle]). The instants are the hub's. Whatever the hub does not read is not passed on: not the members of a node that it does not name, not the ids, not the
+// that is one fails the call (see [ReservedHandle]). The instants are the hub's. Whatever the hub does not read is not passed on: not the members of a node that it does not name, not the ids, not the
 // notices or the words of a bound, which are the history's own, and not a link that keys made, which a statement does not ask for (see [StatementRequest]).
 //
 // The names of the members are exact, as the host's check of the envelope holds them to be (see [graphhistory.EnvelopeObject.MisspellsMember]): an object that spells the name of a member that
@@ -880,7 +880,7 @@ func (c *call) statementHandles() handleGuard {
 		previous = pop.Environment
 		text := string(previous)
 		switch {
-		case reservedHandle(text):
+		case ReservedHandle(text):
 			continue
 		case providerID(text, '7'):
 			guard.legacyUUID = true
@@ -902,7 +902,7 @@ func rejectsHandle[S ~string | ~[]byte](g handleGuard, text S) bool {
 	if g.opaque == nil && len(text) < len("env-ref-1") {
 		return false
 	}
-	if reservedHandle(text) || g.legacyUUID && providerID(text, '7') {
+	if ReservedHandle(text) || g.legacyUUID && providerID(text, '7') {
 		return true
 	}
 	if g.opaque == nil {
@@ -912,9 +912,10 @@ func rejectsHandle[S ~string | ~[]byte](g handleGuard, text S) bool {
 	return known
 }
 
+// ReservedHandle reports whether the whole text has a reserved environment handle form.
 // The history provider's environment IDs use a reserved version nibble, not the UUIDv7
 // that identifies a node and that elementId returns. Match the canonical spelling only.
-func reservedHandle[S ~string | ~[]byte](text S) bool {
+func ReservedHandle[S ~string | ~[]byte](text S) bool {
 	const prefix = "env-ref-"
 	if len(text) > len(prefix) && string(text[:len(prefix)]) == prefix {
 		for i := len(prefix); i < len(text); i++ {

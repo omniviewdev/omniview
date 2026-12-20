@@ -4,6 +4,7 @@ type Layout = 'rings' | 'flow';
 
 /** What the page draws the neighbourhood through now: rings or a flow, the lens of a flow (none: the types' own defaults) and whether the status of the resources is shown. */
 export type GraphProjection = { readonly layout: 'rings' | 'flow'; readonly lens: GraphLens | undefined; readonly status: boolean };
+type Time = 'now' | 'fixed' | 'compare-live';
 type Interest = { readonly stop: () => void; graph: VisualStyle['graph']; seen: number };
 
 const sameFacts = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((name, index) => name === b[index]);
@@ -16,10 +17,15 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
   let chosen: string | undefined;
   let status = false;
   let active: GraphProjection = { layout, lens, status };
+  let recordedStatus = false;
+  let liveStatus: boolean | undefined;
+  let time: Time = 'now';
   let choices = graphLensChoices();
   let known: ReadNeighbourhood | undefined;
   let attributes: readonly string[] = [];
   let sent = attributes;
+  let earlier = attributes;
+  let sentEarlier = earlier;
   let requested = false;
   let replacing = false;
   let attached = false;
@@ -27,11 +33,21 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
   let revision = 0;
   const interests = new Map<VisualKey, Interest>();
 
+  /** The host's preference reads the status of the system as it is now, and only a flow draws it: rings would follow facts at a cost and show nothing of them. */
+  const preferred = (): boolean => liveStatus === true && layout === 'flow' && time !== 'fixed';
+
   const project = (ask: boolean): void => {
-    const next = graphHintAttributes(lens, status, known, layout === 'flow' ? source : undefined);
-    if (!sameFacts(next, attributes)) {
+    const reader = layout === 'flow' ? source : undefined;
+    // A projection may explicitly request recorded facts. The host can forbid them, and its live
+    // preference alone never adds them to an earlier instant, even in a comparison ending now.
+    recordedStatus = status && liveStatus !== false;
+    const current = recordedStatus || preferred();
+    const next = graphHintAttributes(lens, current, known, reader);
+    const before = time === 'compare-live' && current !== recordedStatus ? graphHintAttributes(lens, recordedStatus, known, reader) : next;
+    if (!sameFacts(next, attributes) || !sameFacts(before, earlier)) {
       attributes = next;
-      requested = ask && !sameFacts(next, sent);
+      earlier = before;
+      requested = ask && (!sameFacts(next, sent) || !sameFacts(before, sentEarlier));
     }
   };
 
@@ -132,6 +148,40 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
     get attributes() {
       return attributes; 
     },
+    get earlierAttributes() {
+      return earlier;
+    },
+    /** An explicit projection can already have requested the current facts before the host preference binds. */
+    get currentStatus() {
+      return liveStatus === undefined ? time !== 'fixed' && status : preferred();
+    },
+    get recordedStatus() {
+      return recordedStatus;
+    },
+    get liveStatus() {
+      return preferred();
+    },
+    setLiveStatus: (enabled: boolean) => {
+      if (liveStatus === enabled) {
+        return;
+      }
+
+      const was = liveStatus;
+      liveStatus = enabled;
+      if (!status && (layout !== 'flow' || time === 'fixed' || (was === undefined && !enabled))) {
+        return;
+      }
+
+      project(true);
+      changed();
+    },
+    // The route already starts a read when the time changes.
+    setTime: (next: Time) => {
+      if (time !== next) {
+        time = next;
+        project(false);
+      }
+    },
     get requested() {
       return requested; 
     },
@@ -140,6 +190,7 @@ export function createGraphVisuals(source: VisualReader | undefined, changed: ()
     },
     started: () => {
       sent = attributes;
+      sentEarlier = earlier;
       replacing = requested;
       requested = false;
     },

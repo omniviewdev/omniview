@@ -223,6 +223,7 @@ omniview/graph.diff.v1
 omniview/graph.explain.v1
 omniview/graph.find.v1
 omniview/graph.history.v1
+omniview/graph.linked.v1
 omniview/graph.neighbourhood.v1
 omniview/graph.path.v1
 plugin.Commit
