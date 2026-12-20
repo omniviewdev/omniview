@@ -1,6 +1,9 @@
 import { memo, useMemo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { STATUS_GLYPHS } from '../Status/roles';
 import type { GraphSceneEdge, GraphSceneRing } from './engine';
+import { GlyphPaths } from './GlyphPaths';
+import sceneStyles from './GraphSceneView.module.css';
 import styles from './GraphShapes.module.css';
 import { edgeWordVisible } from './hit';
 import { pathData } from './path';
@@ -23,12 +26,15 @@ export type GraphEdgeShapeProps = {
 function Edge({ edge, selected = false, picked = false, hovered = false, focused = false, showArrow = true, ...rest }: GraphEdgeShapeProps) {
   const path = useMemo(() => pathData(edge.path), [edge.path]);
   const arrow = useMemo(() => showArrow ? edge.arrow?.map((point) => `${String(point.x)},${String(point.y)}`).join(' ') : undefined, [edge.arrow, showArrow]);
+  const role = edge.status?.role;
+  const status = (role === 'error' || role === 'attention') && !edge.weak && edge.state === 'present' ? role : undefined;
   return (
     <g
       {...dataAttributes(rest)}
-      className={styles.edge}
+      className={status === undefined ? styles.edge : `${styles.edge} ${sceneStyles.statusEdge}`}
       data-ov-id={edge.id}
       data-ov-state={edge.state}
+      data-ov-status={status}
       data-ov-mark={edge.mark}
       data-ov-spine={edge.spine === true ? 'true' : undefined}
       data-ov-strength={edge.weak ? 'weak' : undefined}
@@ -41,6 +47,17 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
       {focused ? <path className={styles.focusLine} d={path} /> : null}
       <path className={styles.line} d={path} />
       {arrow === undefined ? null : <polygon className={styles.arrow} points={arrow} />}
+      {status === undefined ? null : (
+        <g
+          className={`${styles.glyph} ${sceneStyles.edgeBadge}`}
+          data-ov-part="edge-status"
+          data-ov-glyph={STATUS_GLYPHS[status]}
+          transform={`translate(${String(edge.labelAt.x)} ${String(edge.labelAt.y)})`}
+        >
+          <circle className={styles.badgeBg} r={8} />
+          <GlyphPaths name={STATUS_GLYPHS[status]} size={14} />
+        </g>
+      )}
     </g>
   );
 }
@@ -48,7 +65,8 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
 /**
  * One connection: a routed path with an optional arrowhead, solid when it exists, dashed when it was removed or is weak, dotted when it was last seen before a gap, and dotted with no head when it is not shown
  * yet; thicker, in the colour of a comparison mark when it carries one; in the selection ink when it is the selected connection or touches the selected node. A weak connection that is also removed, last seen, not shown yet or marked
- * removed or changed keeps that line style, and its ink is the one any connection of that state and mark has. Drawn in the units of an svg scene. Its word is `GraphEdgeLabel`'s. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * removed or changed keeps that line style. A present strong line with an error or attention status shows its glyph even when selection or a comparison takes the ink.
+ * Drawn in the units of an svg scene. Its word is `GraphEdgeLabel`'s. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export const GraphEdgeShape = memo(Edge);
 

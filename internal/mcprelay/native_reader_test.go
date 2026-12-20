@@ -3,6 +3,8 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -190,6 +192,60 @@ func TestGraphPopulationIsCertifiedForEachOperationAToolDeclares(t *testing.T) {
 	t.Fatal("no graph changes tool")
 }
 
+// Each tool of the graph family is admitted for the operations it declares and certified for a whole population in each, and for no other operation of the hub: the table is the whole of what an
+// agent may ask the hub through the relay. The linked list is the operation of one tool, and the dependents of a resource, a statement and the information of the history are the operation of none.
+// The hub requires the certificate of a whole population before it counts what a resource is linked to for an agent.
+func TestEachGraphToolIsAdmittedForItsOwnOperationsAndNoOther(t *testing.T) {
+	declared := map[string][]string{
+		"neighbourhood": {graphquery.OperationNeighbourhood},
+		"linked":        {graphquery.OperationLinked},
+		"path":          {graphquery.OperationPath},
+		"explain":       {graphquery.OperationExplain},
+		"diff":          {graphquery.OperationDiff},
+		"changes":       {graphquery.OperationChanges, graphquery.OperationWatch},
+		"history":       {graphquery.OperationHistory},
+		"find":          {graphquery.OperationFind},
+		"catalog":       {graphquery.OperationCatalog},
+		"coverage":      {graphquery.OperationCoverage},
+		"action_runs":   {graphquery.OperationActionRuns},
+	}
+	operations := []string{
+		graphquery.OperationInfo, graphquery.OperationHistory, graphquery.OperationActionRuns, graphquery.OperationNeighbourhood, graphquery.OperationFind, graphquery.OperationPath,
+		graphquery.OperationExplain, graphquery.OperationDiff, graphquery.OperationChanges, graphquery.OperationCoverage, graphquery.OperationStatement, graphquery.OperationCatalog,
+		graphquery.OperationLinked, graphquery.OperationDependents, graphquery.OperationWatch,
+	}
+	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
+	catalog, _ := hostCatalog([]HostTools{family})
+	a, _ := reachFixture(t)
+	a.UpdateCatalog(catalog)
+	session := openSession(t, a)
+	checked := 0
+	for _, tool := range catalog {
+		verb, isGraph := strings.CutPrefix(tool.MCPName, "omniview_graph_")
+		if !isGraph {
+			continue
+		}
+		checked++
+		ctx, err := a.Bind(session.ctx, tool, "", nil)
+		require.NoError(t, err, verb)
+		require.NoError(t, a.Dispatch(ctx, func(ctx context.Context) error {
+			boundary := invocation.NewBoundary(a)
+			population := invocation.Target{Provider: "kubernetes", Connection: "staging", ResourceType: "pods"}
+			for _, operation := range operations {
+				admitted, admitErr := boundary.Admit(ctx, operation, population)
+				if slices.Contains(declared[verb], operation) {
+					require.NoError(t, admitErr, "%s is admitted for %s", verb, operation)
+					require.True(t, boundary.CoversGraphPopulation(admitted, operation, population), "%s covers a population for %s", verb, operation)
+					continue
+				}
+				require.Error(t, admitErr, "%s is not admitted for %s", verb, operation)
+			}
+			return nil
+		}))
+	}
+	require.Len(t, declared, checked, "every tool of the family is in the table, and the table has no tool the family lacks")
+}
+
 // idleReads is a pool of the graph services that runs what it is given and holds nothing.
 type idleReads struct{}
 
@@ -212,7 +268,7 @@ func TestGraphToolsRequireAnExplicitSwitchOutsideEveryBuiltInPreset(t *testing.T
 	}
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	names := toolNames(t, session)
-	for _, verb := range []string{"neighbourhood", "path", "explain", "diff", "history", "find", "catalog", "coverage", "action_runs"} {
+	for _, verb := range []string{"neighbourhood", "linked", "path", "explain", "diff", "changes", "history", "find", "catalog", "coverage", "action_runs"} {
 		require.Contains(t, names, "omniview_graph_"+verb)
 	}
 	require.NotContains(t, names, "omniview_graph_related")

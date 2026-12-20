@@ -6,6 +6,7 @@ import { hiddenOf, layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } 
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import { buildScene, repaintEdges, repaintNodes } from './scene';
 import { isOverloaded, shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
+import { graphStatus, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphCanvasReady, GraphGroup } from './types';
 import { useNodeIcons } from './useNodeIcons';
 import { WORDS } from './words';
@@ -19,6 +20,10 @@ type Projection = {
 
 export type Drawing = {
   readonly graph: GraphObservation;
+  /** The originals as the caller gave them, read only while some node or line carries a live status. */
+  readonly observation: GraphObservation | undefined;
+  /** What the statuses of the originals say of each drawn card and line, or nothing while no status was given. */
+  readonly paint: GraphStatus | undefined;
   readonly projection: Projection | undefined;
   readonly docked: ShapedGraph['docked'] | undefined;
   readonly iconSource: Pick<GraphModel, 'nodes'>;
@@ -455,6 +460,14 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const originals = projection?.originals;
   const docked = retainMembers(laid?.docked, shaped?.docked);
   const lines = shaped === undefined ? edges : retain(laid?.graph.edges, shaped.edges, sameInk);
+  // Status is a paint of the originals and never a structural key. While no node and no line carries one, none of the next four runs.
+  const flowDrawing = shaped !== undefined;
+  const nodeFacts = useMemo(() => flowDrawing && nodes.some((node) => node.status !== undefined), [flowDrawing, nodes]);
+  const edgeFacts = useMemo(() => flowDrawing && edges.some((edge) => edge.status !== undefined), [flowDrawing, edges]);
+  const priorObservation = laid?.observation;
+  const observation = useMemo(() => nodeFacts || edgeFacts ? observeGraph(priorObservation, nodes, edges, centreId, false) : undefined,
+    [nodeFacts, edgeFacts, priorObservation, nodes, edges, centreId]);
+  const paint = useMemo(() => observation === undefined ? undefined : graphStatus(observation.model, shaped, flowSpine), [observation, shaped, flowSpine]);
   const frames = shaped === undefined ? groups ?? NO_GROUPS : retain(prior?.groups, shaped.groups, sameTitle);
   const listOnly = useMemo(() => overloaded ? observeGraph(undefined, [], [], undefined, false) : undefined, [overloaded]);
   const graph = listOnly ?? observeGraph(laid?.graph, shaped?.nodes ?? nodes, lines, centreId, rings);
@@ -475,25 +488,27 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const { icons, onImageError } = useNodeIcons(iconSource, kinds);
   const draw = (next: GraphLayout, arranged: FlowOptions = flow): Drawing => {
     const same = laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.docked === docked && laid.ringLabels === ringLabels && laid.slots === slots;
-    if (same && laid.graph === graph && laid.projection === projection && laid.flow === arranged) {
+    if (same && laid.graph === graph && laid.projection === projection && laid.flow === arranged && laid.paint === paint) {
       return laid;
     }
 
     let scene: GraphScene;
     let hitEdges: GraphScene['edges'];
     if (same && sameSequence(laid.graph.model.edges, model.edges, (a, b) => a.label === b.label)) {
-      scene = laid.graph.model === model && laid.projection === projection ? laid.scene : repaintNodes(laid.scene, model, shaped, originals);
-      if (laid.graph.edges !== graph.edges) {
-        scene = repaintEdges(scene, model, next);
+      // A status never moves a card or a route: it repaints the cards and lines it names and reuses every other.
+      const repainted = laid.paint !== paint;
+      scene = laid.graph.model === model && laid.projection === projection && !repainted ? laid.scene : repaintNodes(laid.scene, model, shaped, originals, paint);
+      if (laid.graph.edges !== graph.edges || repainted) {
+        scene = repaintEdges(scene, model, next, paint);
       }
 
       hitEdges = laid.hitEdges;
     } else {
-      scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals);
+      scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals, paint);
       hitEdges = scene.edges;
     }
 
-    return { graph, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow: arranged, kinds, icons, ringLabels, slots, scene, hitEdges };
+    return { graph, observation, paint, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow: arranged, kinds, icons, ringLabels, slots, scene, hitEdges };
   };
 
   const arrange = (command: 'tidy' | 'rearrange') => {
