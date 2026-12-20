@@ -329,6 +329,28 @@ describe('material reset', () => {
   });
 });
 
+describe('revert to what the window opened with', () => {
+  it('writes every changed setting back in one commit, and counts only the ones the host holds differently', async () => {
+    const { session, host, clock } = await rig({ 'appearance.density': 'comfortable' });
+    const ids = ['appearance.density', 'appearance.windowMaterial'];
+    expect(session.changedSinceOpen(ids)).toEqual([]);
+    const { form } = ready(session);
+    form.setValue('appearance.density', 'compact');
+    await clock.flush();
+    form.setValue('appearance.windowMaterial', 'translucent');
+    await clock.flush();
+    expect(session.changedSinceOpen(ids)).toEqual(ids);
+    const commits = host.calls.commit.length;
+    expect(await session.revertToOpen(ids)).toBe(true);
+    await clock.flush();
+    expect(host.calls.commit).toHaveLength(commits + 1);
+    expect(host.calls.commit.at(-1)).toEqual({ 'appearance.density': 'comfortable', 'appearance.windowMaterial': 'opaque' });
+    expect(session.changedSinceOpen(ids)).toEqual([]);
+    expect(await session.revertToOpen(ids)).toBe(false);
+    session.dispose();
+  });
+});
+
 describe('a setting that is typed', () => {
   it('is asked of the host when it is committed, and then sent', async () => {
     const { session, host, clock } = await rig();
@@ -343,7 +365,7 @@ describe('a setting that is typed', () => {
   });
 
   it('says the host\'s own words when it refuses the value, keeps what was typed, and sends nothing', async () => {
-    const { session, host, clock } = await rig();
+    const { session, host, clock } = await rig({ 'developer.pprof_enabled': true });
     host.next.validate = () => ({ valid: false, code: 'port_range', message: 'Enter a whole-number port from 0 to 65535.' });
     const { form } = ready(session);
     form.setValue('developer.pprof_port', '70000');
@@ -420,7 +442,7 @@ describe('refresh', () => {
 
 describe('what a screen reader is told', () => {
   it('is a new error raised on commit, once, as "Field: message" (S127), in the session\'s own live message', async () => {
-    const { session, host, clock } = await rig();
+    const { session, host, clock } = await rig({ 'developer.pprof_enabled': true });
     expect(session.announcements.getSnapshot()).toEqual({ text: '', serial: 0 });
     const heard: string[] = [];
     session.announcements.subscribe(() => heard.push(session.announcements.getSnapshot().text));
@@ -429,7 +451,7 @@ describe('what a screen reader is told', () => {
     form.setValue('developer.pprof_port', '70000');
     await form.commit('developer.pprof_port');
     await clock.flush();
-    expect(heard).toEqual(['Host profiling port: Enter a whole-number port from 0 to 65535.']);
+    expect(heard).toEqual(['Profiling port: Enter a whole-number port from 0 to 65535.']);
     expect(session.announcements.getSnapshot().serial).toBe(1);
   });
 });
@@ -489,7 +511,7 @@ describe('a change made elsewhere while the sheet is open', () => {
   });
 
   it('does not ask the host again for a commit that wrote only to categories it draws no setting of: the layout page is one command, and the layout document is the window\'s own', async () => {
-    const layout = category('layout', 'Layout', '', 'LuLayoutTemplate', [setting('document', 'text', 'Layout', '', '{"version":1,"revision":0}')]);
+    const layout = category('layout', 'Layout', '', 'LuLayoutTemplate', [setting('document', 'text', 'Layout', '', '{"version":1,"revision":0}', { editor: 'host:layout' })]);
     const host = fakeHost();
     const clock = manualClock();
     const client: SettingsClient = { ...host.client, snapshot: async (scope) => {
@@ -514,7 +536,7 @@ describe('a change made elsewhere while the sheet is open', () => {
   });
 
   it('does not ask the host again for a commit of the keyboard bindings, which the Keyboard page edits itself: the form draws no setting of that category', async () => {
-    const keymap = category('keymap', 'Keyboard', '', 'LuKeyboard', [setting('bindings', 'text', 'Keyboard bindings', '', '{"version":1,"revision":0,"bindings":[]}')]);
+    const keymap = category('keymap', 'Keyboard', '', 'LuKeyboard', [setting('bindings', 'text', 'Keyboard bindings', '', '{"version":2,"revision":0,"active":"omniview","schemes":[]}', { editor: 'host:keymap' })]);
     const host = fakeHost();
     const clock = manualClock();
     const client: SettingsClient = { ...host.client, snapshot: async (scope) => {
@@ -526,7 +548,7 @@ describe('a change made elsewhere while the sheet is open', () => {
     expect(ready(session).model.pages.find((page) => page.id === 'keymap')).toMatchObject({ title: 'Keyboard', fields: [] });
     expect(host.calls.snapshot).toBe(1);
 
-    host.change('keymap.bindings', '{"version":1,"revision":1,"bindings":[]}');
+    host.change('keymap.bindings', '{"version":2,"revision":1,"active":"omniview","schemes":[]}');
     await clock.flush();
     expect(host.calls.snapshot).toBe(1);
     host.change('editor.fontSize', 16);

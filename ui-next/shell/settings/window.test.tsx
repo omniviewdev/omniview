@@ -31,7 +31,7 @@ async function mountWindow(first?: SettingsRequest): Promise<{ readonly windows:
   return { windows, host };
 }
 
-const selectedPage = (): string | null => screen.getByRole('treeitem', { current: 'page' }).textContent;
+const selectedPage = (): string | null => screen.getByRole('treeitem', { selected: true }).textContent;
 
 describe('the window', () => {
   it('draws Settings and no shell: a caption named Settings with Close, the pages and a page, not a dialog', async () => {
@@ -45,7 +45,8 @@ describe('the window', () => {
   it('puts the page\'s heading one level under the window\'s own title, which is the document\'s h1', async () => {
     await mountWindow({ requestId: 1, target: '/settings?category=terminal', visible: true });
     expect(screen.getByRole('heading', { level: 2, name: 'Terminal' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Shell', 'Appearance', 'Cursor', 'Behavior', 'Performance']);
+    expect(screen.queryByRole('heading', { level: 4 })).toBeNull();
   });
 
   it('opens on the page the host\'s request names, and on the first page when the request names none', async () => {
@@ -72,7 +73,7 @@ describe('the window', () => {
     await act(async () => {
       windows.emit({ requestId: 2, target: '/settings?category=developer', visible: true });
     });
-    expect(selectedPage()).toBe('Developer Settings');
+    expect(selectedPage()).toBe('Advanced');
   });
 
   it('keeps a request that arrives while the first answer is on its way: the slower, older answer does not overwrite it', async () => {
@@ -182,7 +183,7 @@ describe('saying a request is drawn', () => {
     await settle();
     expect(atWord).toEqual([
       { requestId: 3, page: 'Terminal', shown: 'true' },
-      { requestId: 4, page: 'Developer Settings', shown: 'true' },
+      { requestId: 4, page: 'Advanced', shown: 'true' },
     ]);
   });
 
@@ -223,7 +224,7 @@ describe('saying a request is drawn', () => {
       fonts.resolve();
     });
     await settle();
-    expect(atWord).toEqual([{ requestId: 2, page: 'Developer Settings', shown: 'true' }]);
+    expect(atWord).toEqual([{ requestId: 2, page: 'Advanced', shown: 'true' }]);
   });
 
   it('draws on when the host cannot take the word, and asks nothing where no window waits for it', async () => {

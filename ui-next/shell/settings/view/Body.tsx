@@ -1,12 +1,14 @@
 import { Button, Text } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormStore } from '../../core/fields';
 import { SettingsJumpContext, type SettingsJump } from '../context';
 import type { PageMemory } from '../host';
 import type { SettingsModel } from '../model/adapter';
 import type { SessionState, SettingsSession } from '../model/session';
+import { SettingsSlots } from './coreSlots';
 import { Nav, type NavNotice } from './Nav';
 import { Page, type HeadingLevel, type PageView } from './Page';
+import { sectionsOfPage } from './sectionTree';
 import { focusSetting } from './SettingRow';
 import styles from './Body.module.css';
 
@@ -39,10 +41,23 @@ function clearSecrets(model: SettingsModel, form: FormStore): void {
   }
 }
 
+/** The page's revert: how many of its settings the host holds differently than when this window opened Settings, and the way back. Re-read whenever the page's form changes. */
+function PageWithRevert({ page, ...rest }: { readonly page: PageView; readonly pages: readonly PageView[]; readonly onSelect: (id: string) => void; readonly headingLevel: HeadingLevel }) {
+  const { form, session, fields } = page;
+  const key = useSyncExternalStore(form.subscribe, () => session.changedSinceOpen(fields).join('\n'));
+  const changes = key === '' ? 0 : key.split('\n').length;
+  return <Page page={page} {...rest} changes={changes} onRevert={() => {
+    void session.revertToOpen(fields); 
+  }} />;
+}
+
 function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
   const plugins = useSyncExternalStore(session.plugins.subscribe, session.plugins.getSnapshot);
+  // A plugin that was reloaded, updated, stopped or removed invalidates what its views held: the slots' resolvers move that plugin's epoch, and no other's.
+  const slots = useContext(SettingsSlots);
+  useEffect(() => session.plugins.onReloaded(slots.fence), [session, slots]);
   const { pages, notices, loading, unavailable } = useMemo(() => {
-    const pages: PageView[] = model.pages.map(page => ({ ...page, branch: 'core', form, session }));
+    const pages: PageView[] = model.pages.map(page => ({ ...page, branch: 'core', sections: sectionsOfPage(model.schema.sections, page.fields), form, session }));
     const notices: NavNotice[] = [];
     const unavailable = new Map<string, Exclude<SessionState, { phase: 'ready' }>>();
     let loading = plugins.phase === 'loading';
@@ -65,16 +80,28 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
         const message = state.warning ? `${plugin.title}: ${state.warning}` : `Couldn’t load settings for ${plugin.title}.`;
         notices.push({ id: `retry:${plugin.id}`, label: `${message} Retry`, retry: plugin.session.load });
       } else {
-        const declared = state.model.pages[0];
-        if (declared) {
+        // Every page the plugin declares: the root keeps the plugin's id and name, each other one nests under its declared parent.
+        const root = state.model.pages.find(candidate => candidate.parent === undefined) ?? state.model.pages[0];
+        const idOf = (declaredId: string): string => (declaredId === root?.id ? plugin.id : `${plugin.id}/${declaredId}`);
+        for (const declared of state.model.pages) {
+          const isRoot = declared === root;
           pages.push({
-            id: plugin.id,
-            title: plugin.title,
-            description: plugin.description,
-            icon: plugin.icon,
-            iconUrl: plugin.iconUrl,
+            id: idOf(declared.id),
+            ...(isRoot ? {} : { parent: declared.parent !== undefined && state.model.pages.some(candidate => candidate.id === declared.parent) ? idOf(declared.parent) : plugin.id }),
+            title: isRoot ? plugin.title : declared.title,
+            description: isRoot ? plugin.description : declared.description,
+            icon: isRoot ? plugin.icon : declared.icon,
+            ...(isRoot ? { iconUrl: plugin.iconUrl } : {}),
+            order: declared.order,
+            keywords: declared.keywords,
+            page: declared.page,
+            pageOnly: declared.pageOnly,
+            editors: declared.editors,
             fields: declared.fields,
+            sections: sectionsOfPage(state.model.schema.sections, declared.fields),
             branch: 'plugins',
+            pluginId: plugin.pluginId,
+            declaredId: declared.id,
             form: state.form,
             session: plugin.session,
           });
@@ -119,7 +146,7 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
     opening.current = false;
     // A search begun while discovery was running keeps the keyboard.
     if (!layout.current?.contains(document.activeElement)) {
-      layout.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+      layout.current?.querySelector<HTMLElement>('nav [role="treeitem"][aria-selected="true"]')?.focus();
     }
   }, [pageId]);
 
@@ -156,8 +183,8 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
       return;
     }
 
-    const pageItem = layout.current.querySelector<HTMLElement>('[data-settings-page][aria-current="page"]');
-    if (pageItem?.dataset.settingsPage !== jump.page) {
+    const pageItem = layout.current.querySelector<HTMLElement>('nav [role="treeitem"][aria-selected="true"]');
+    if (pageItem?.dataset.ovId !== jump.page) {
       return;
     }
 
@@ -190,16 +217,16 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
           notices={notices}
           selected={pageId}
           onSelect={select}
-          onResult={(id, field) => {
+          onResult={(id, field, matcher) => {
             select(id);
-            setJump({ page: id, field });
+            setJump({ page: id, field, matcher });
           }}
         />
         {/* Each page starts at its top, without moving the sidebar. */}
         <div key={pageId} className={styles.content} data-settings-part="content">
           {page ? (
             <SettingsJumpContext value={jump?.page === pageId ? jump : undefined}>
-              <Page page={page} headingLevel={headingLevel} />
+              <PageWithRevert page={page} pages={pages} onSelect={select} headingLevel={headingLevel} />
             </SettingsJumpContext>
           ) : (
             <div className={styles.state} role="status" data-settings-part="state" data-settings-state={pageState}>

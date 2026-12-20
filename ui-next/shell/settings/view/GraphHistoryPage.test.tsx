@@ -48,18 +48,20 @@ const clearing = (connection: string, rest: Partial<GraphHistoryConnectionClear>
 const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
   setting('enabled', 'toggle', 'Enabled', 'Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, connections are recorded as Record says, and Omniview keeps the watched kinds of each in memory for as long as the connection is open.', true),
   setting('record', 'text', 'Record', 'Which connections are recorded while they are connected: all of them, or only the ones chosen in the list. Managed with the control on this page.', 'all', {
+    editor: 'host:recorded-connections',
     options: [
       { value: 'all', label: 'All', description: 'Records every connection while it is connected, except the ones left out.' },
       { value: 'chosen', label: 'Chosen', description: 'Records only the connections turned on in the list.' },
     ],
   }),
-  setting('excluded', 'text', 'Left-out connections', 'The connections that are not recorded while Record is All. Managed with the list on this page.', '[]'),
-  setting('connections', 'text', 'Recorded connections', 'The connections that are recorded while Record is Chosen, none until turned on. Managed with the list on this page.', '[]'),
-  setting('noticed', 'toggle', 'Recording notice', 'Whether the notice that recording began was shown. Kept by the window, and not drawn on this page.', false),
+  setting('excluded', 'text', 'Left-out connections', 'The connections that are not recorded while Record is All. Managed with the list on this page.', '[]', { editor: 'host:recorded-connections' }),
+  setting('connections', 'text', 'Recorded connections', 'The connections that are recorded while Record is Chosen, none until turned on. Managed with the list on this page.', '[]', { editor: 'host:recorded-connections' }),
+  setting('noticed', 'toggle', 'Recording notice', 'Whether the notice that recording began was shown. Kept by the window, and not drawn on this page.', false, { editor: 'host:recorded-connections' }),
   setting('neighbourhoodDepth', 'integer', 'Graph depth', 'Steps around a resource shown when a graph opens, from 1 to 5. A view can go further or stay closer.', 2),
   setting('retentionDays', 'integer', 'Retention (days)', 'Days of history kept, from 1 to 3650. Older history is deleted a little at a time.', 365),
   setting('maxSizeMiB', 'integer', 'Limit per connection (MiB)', 'The most disk the history of one connection may use, from 64 to 1048576. Over it, the oldest history of that connection is deleted first, even if it is newer than the days it is kept for. Connections that read the same cluster or account share one history and one limit.', 2048),
   setting('promptness', 'text', 'Updates', 'How a change is recorded, and so how soon a graph can show it. Live records each change as it happens. Economy records the latest state at intervals: the history is smaller, and updates arrive later.', 'live', {
+    display: 'segmented',
     options: [
       { value: 'live', label: 'Live', description: 'Records each change as it happens.' },
       { value: 'economy', label: 'Economy', description: 'Records the latest state at intervals. Smaller history; updates arrive later.' },

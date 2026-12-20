@@ -18,10 +18,10 @@ const range = (name: string) => screen.getByRole<HTMLInputElement>('slider', { n
 const drag = { pointerId: 4, isPrimary: true, pointerType: 'mouse', button: 0 };
 const move = (input: HTMLInputElement, value: number) => fireEvent.input(input, { target: { value: String(value) } });
 
-describe('Colors', () => {
+describe('Theme', () => {
   it('shows a preview from each built-in palette and checks only the saved ID', async () => {
     const m = await mount({ values: { 'appearance.theme': 'solarized-light' } });
-    const group = screen.getByRole('radiogroup', { name: 'Theme' });
+    const group = screen.getByRole('radiogroup', { name: 'Color theme' });
     const builtIn = within(group).getByRole('group', { name: 'Built in' });
     expect(within(group).queryByRole('group', { name: 'Yours' })).not.toBeInTheDocument();
     const radios = within(builtIn).getAllByRole<HTMLInputElement>('radio');
@@ -41,7 +41,7 @@ describe('Colors', () => {
 
   it('writes the chosen ID, supports keyboard selection, and returns focus to the host default on reset', async () => {
     const m = await mount();
-    const group = within(screen.getByRole('radiogroup', { name: 'Theme' }));
+    const group = within(screen.getByRole('radiogroup', { name: 'Color theme' }));
     await m.user.click(group.getByRole('radio', { name: 'Carbon' }));
     await m.user.keyboard('{End}');
     await settle(m.clock);
@@ -49,19 +49,19 @@ describe('Colors', () => {
     expect(last).toBeChecked();
     expect(last).toHaveFocus();
     await m.user.click(last);
-    await m.user.click(screen.getByRole('button', { name: 'Reset Theme to default' }));
+    await m.user.click(screen.getByRole('button', { name: 'Reset Color theme to default' }));
     await settle(m.clock);
     const first = group.getByRole('radio', { name: 'Void' });
     expect(first).toBeChecked();
     expect(first).toHaveFocus();
-    expect(screen.queryByRole('button', { name: 'Reset Theme to default' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset Color theme to default' })).toBeNull();
     expect(m.host.calls.validate).toEqual([]);
     expect(m.host.calls.commit).toEqual([{ 'appearance.theme': 'carbon' }, { 'appearance.theme': 'high-contrast-light' }, { 'appearance.theme': 'void' }]);
   });
 
   it('keeps an unavailable saved theme visible until the host changes it or the user replaces it', async () => {
     const m = await mount({ values: { 'appearance.theme': 'extension/example' } });
-    const group = within(screen.getByRole('radiogroup', { name: 'Theme' }));
+    const group = within(screen.getByRole('radiogroup', { name: 'Color theme' }));
     const unavailable = group.getByRole('radio', { name: 'Unavailable: extension/example' });
     expect(unavailable).toBeChecked();
     expect(unavailable).toBeDisabled();
@@ -96,7 +96,7 @@ describe('Colors', () => {
       }]);
       const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider catalog={catalog}>{children}</ThemeProvider>;
       const m = await mount({ wrapper });
-      const group = within(screen.getByRole('radiogroup', { name: 'Theme' }));
+      const group = within(screen.getByRole('radiogroup', { name: 'Color theme' }));
       const installed = within(group.getByRole('group', { name: 'Installed' }));
       const family = within(installed.getByRole('group', { name: 'Ice & Snow' }));
       expect(family.getByRole('radio', { name: 'Dusk' })).toBeVisible();
@@ -118,7 +118,7 @@ describe('Colors', () => {
       act(() => {
         catalog.replace('test-pack', []);
       });
-      expect(screen.getByRole('radiogroup', { name: 'Theme' })).toHaveAccessibleDescription(`Unavailable: ${id}`);
+      expect(screen.getByRole('radiogroup', { name: 'Color theme' })).toHaveAccessibleDescription(`Unavailable: ${id}`);
       expect(screen.getByRole('radio', { name: `Unavailable: ${id}` })).toBeChecked();
       expect(screen.getByRole('radio', { name: 'Void' })).toHaveFocus();
       expect(restarted.host.calls.commit).toEqual([]);
@@ -151,7 +151,7 @@ describe('Colors', () => {
       catalog.replace('user', [family]);
       catalog.replace(user, [personal]);
       const m = await mount({ wrapper });
-      const group = within(screen.getByRole('radiogroup', { name: 'Theme' }));
+      const group = within(screen.getByRole('radiogroup', { name: 'Color theme' }));
       expect(within(group.getByRole('group', { name: 'Installed' })).getByRole('radio', { name: 'Night' })).toBeVisible();
       const choice = within(group.getByRole('group', { name: 'Yours' })).getByRole('radio', { name: 'My Night' });
       await m.user.click(choice);
@@ -183,18 +183,18 @@ describe('Colors', () => {
   it('keeps separate fixed and scheme choices when switching theme mode', async () => {
     const missing = 'plugin:ice/polar/night';
     const m = await mount({ values: { 'appearance.theme': 'carbon', 'appearance.themeDark': missing } });
-    const appearance = within(screen.getByRole('region', { name: 'Colors' }));
+    const appearance = within(screen.getByRole('region', { name: 'Theme' }));
     const mode = within(appearance.getByRole('radiogroup', { name: 'Theme mode' }));
     const pick = (name: string) => within(appearance.getByRole('radiogroup', { name }));
     expect(mode.getByRole('radio', { name: 'Fixed' })).toBeChecked();
-    expect(pick('Theme').getByRole('radio', { name: 'Carbon' })).toBeChecked();
+    expect(pick('Color theme').getByRole('radio', { name: 'Carbon' })).toBeChecked();
     expect(appearance.queryByRole('radiogroup', { name: 'Dark theme' })).not.toBeInTheDocument();
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Dark theme');
     expect(screen.getByText('No matching settings.')).toBeInTheDocument();
 
-    await m.user.click(mode.getByRole('radio', { name: 'Follow System' }));
+    await m.user.click(mode.getByRole('radio', { name: 'Follow system' }));
     await settle(m.clock);
-    expect(appearance.queryByRole('radiogroup', { name: 'Theme' })).not.toBeInTheDocument();
+    expect(appearance.queryByRole('radiogroup', { name: 'Color theme' })).not.toBeInTheDocument();
     const dark = pick('Dark theme');
     const light = pick('Light theme');
     expect(dark.getByRole('radio', { name: `Unavailable: ${missing}` })).toBeChecked();
@@ -211,7 +211,7 @@ describe('Colors', () => {
 
     await m.user.click(mode.getByRole('radio', { name: 'Fixed' }));
     await settle(m.clock);
-    expect(pick('Theme').getByRole('radio', { name: 'Carbon' })).toBeChecked();
+    expect(pick('Color theme').getByRole('radio', { name: 'Carbon' })).toBeChecked();
     expect(m.host.calls.commit).toEqual([
       { 'appearance.themeMode': 'system' },
       { 'appearance.themeDark': 'obsidian' },
@@ -226,7 +226,7 @@ describe('Colors', () => {
       throw new Error('disk unavailable');
     };
 
-    const group = screen.getByRole('radiogroup', { name: 'Theme' });
+    const group = screen.getByRole('radiogroup', { name: 'Color theme' });
     await m.user.click(within(group).getByRole('radio', { name: 'Dark' }));
     await settle(m.clock);
     expect(within(group).getByRole('radio', { name: 'Obsidian' })).toBeChecked();
@@ -244,9 +244,9 @@ describe('Colors', () => {
       throw new Error('disk unavailable');
     };
 
-    await m.user.click(screen.getByRole('button', { name: 'Reset Theme to default' }));
+    await m.user.click(screen.getByRole('button', { name: 'Reset Color theme to default' }));
     await settle(m.clock);
-    const group = screen.getByRole('radiogroup', { name: 'Theme' });
+    const group = screen.getByRole('radiogroup', { name: 'Color theme' });
     expect(within(group).getByRole('radio', { name: 'Light' })).toBeChecked();
     expect(group).toHaveAttribute('aria-invalid', 'true');
     const ready = m.session.getState();
@@ -264,69 +264,57 @@ describe('Colors', () => {
   });
 });
 
-describe('Layout and text', () => {
-  it('uses the host options and labels for both segmented choices and sends just the changed value', async () => {
+describe('Layout & Text', () => {
+  it('draws a segmented choice and a select as the host declares them, and sends just the changed value', async () => {
     const m = await mount();
-    const density = within(screen.getByRole('radiogroup', { name: 'UI Density' }));
-    const motion = within(screen.getByRole('radiogroup', { name: 'Motion' }));
+    const density = within(screen.getByRole('radiogroup', { name: 'Density' }));
+    const motion = screen.getByRole('combobox', { name: 'Motion' });
     expect(density.getByRole('radio', { name: 'Comfortable' })).toBeChecked();
-    expect(motion.getByRole('radio', { name: 'Follow System' })).toBeChecked();
+    expect(motion).toHaveValue('system');
+    expect(screen.getByRole('option', { name: 'Follow system' })).toBeInTheDocument();
     await m.user.click(density.getByRole('radio', { name: 'Compact' }));
-    await m.user.click(motion.getByRole('radio', { name: 'Normal' }));
-    await m.user.keyboard('{End}');
+    await m.user.selectOptions(motion, 'reduced');
     await settle(m.clock);
-    expect(motion.getByRole('radio', { name: 'Reduced' })).toBeChecked();
+    expect(motion).toHaveValue('reduced');
     await m.user.click(screen.getByRole('button', { name: 'Reset Motion to default' }));
     await settle(m.clock);
-    expect(motion.getByRole('radio', { name: 'Follow System' })).toHaveFocus();
-    expect(m.host.calls.commit).toEqual([
-      { 'appearance.density': 'compact' }, { 'appearance.motion': 'normal' }, { 'appearance.motion': 'reduced' }, { 'appearance.motion': 'system' },
-    ]);
+    expect(motion).toHaveValue('system');
+    expect(motion).toHaveFocus();
+    expect(m.host.calls.commit).toEqual([{ 'appearance.density': 'compact' }, { 'appearance.motion': 'reduced' }, { 'appearance.motion': 'system' }]);
   });
 
-  it('shows all five percentage stops, submits the selected host string on release, and resets independently', async () => {
+  it('offers the five sizes the host declares as one choice, sends the chosen host string, and resets independently', async () => {
     const m = await mount({ values: { 'appearance.textSize': '90' } });
-    const input = range('UI Text Size');
-    expect([input.min, input.max, input.step, input.valueAsNumber]).toEqual(['0', '4', '1', 1]);
-    expect(input).toHaveAttribute('aria-valuetext', '90%');
-    expect(input).toHaveAccessibleDescription(/Terminal and code editor fonts stay unchanged/);
-    expect([...input.closest('[data-ov-part=\"slider\"]')!.querySelectorAll('[data-ov-part=\"stops\"] > span')].map(mark => mark.textContent)).toEqual(['80%', '90%', '100%', '110%', '125%']);
-    fireEvent.pointerDown(input, drag);
-    move(input, 0);
-    move(input, 3);
-    move(input, 4);
-    expect(input).toHaveAttribute('aria-valuetext', '125%');
-    expect(m.host.calls.commit).toEqual([]);
-    fireEvent.pointerUp(input, drag);
+    const size = within(screen.getByRole('radiogroup', { name: 'Text size' }));
+    expect(size.getAllByRole('radio').map((radio) => radio.getAttribute('aria-label') ?? radio.closest('label')?.textContent)).toEqual(['80%', '90%', '100%', '110%', '125%']);
+    expect(size.getByRole('radio', { name: '90%' })).toBeChecked();
+    expect(screen.getByRole('radiogroup', { name: 'Text size' })).toHaveAccessibleDescription(/Terminal and code editor fonts stay unchanged/);
+    await m.user.click(size.getByRole('radio', { name: '125%' }));
     await settle(m.clock);
     expect(m.host.values.get('appearance.textSize')).toBe('125');
-    await m.user.click(screen.getByRole('button', { name: 'Reset UI Text Size to default' }));
+    await m.user.click(screen.getByRole('button', { name: 'Reset Text size to default' }));
     await settle(m.clock);
-    expect(input).toHaveFocus();
-    expect(input).toHaveAttribute('aria-valuetext', '100%');
+    expect(size.getByRole('radio', { name: '100%' })).toBeChecked();
+    expect(size.getByRole('radio', { name: '100%' })).toHaveFocus();
     expect(m.host.calls.commit).toEqual([{ 'appearance.textSize': '125' }, { 'appearance.textSize': '100' }]);
   });
 
-  it('does not change the saved size on a rejected adjustment or after a cancelled drag', async () => {
+  it('does not change the saved size when the host refuses the choice', async () => {
     const m = await mount();
-    const input = range('UI Text Size');
+    const size = within(screen.getByRole('radiogroup', { name: 'Text size' }));
     m.host.next.commit = () => {
       throw new Error('disk unavailable');
     };
 
-    move(input, 4);
+    await m.user.click(size.getByRole('radio', { name: '125%' }));
     await settle(m.clock);
-    expect(input).toHaveAttribute('aria-valuetext', '100%');
-    expect(input).toHaveAttribute('aria-invalid', 'true');
-    fireEvent.pointerDown(input, drag);
-    move(input, 0);
+    expect(size.getByRole('radio', { name: '100%' })).toBeChecked();
+    expect(screen.getByRole('radiogroup', { name: 'Text size' })).toHaveAttribute('aria-invalid', 'true');
     act(() => {
       m.host.change('appearance.textSize', '110');
     });
     await settle(m.clock);
-    fireEvent.keyDown(input, { key: 'Escape' });
-    fireEvent.pointerUp(input, drag);
-    expect(input).toHaveAttribute('aria-valuetext', '110%');
+    expect(size.getByRole('radio', { name: '110%' })).toBeChecked();
     expect(m.host.calls.commit).toEqual([{ 'appearance.textSize': '125' }]);
   });
 });
@@ -334,35 +322,47 @@ describe('Layout and text', () => {
 describe('Window material', () => {
   it('keeps unavailable saved choices visible without relabelling the requested material', async () => {
     const m = await mount({ values: { 'appearance.windowMaterial': 'glass', 'appearance.glassStyle': 'clear' } });
-    const material = screen.getByRole('combobox', { name: 'Material' });
+    const material = screen.getByRole('combobox', { name: 'Window material' });
     expect(material).toHaveValue('glass');
     expect(screen.getByRole('option', { name: 'Liquid Glass' })).toBeDisabled();
-    const style = screen.getByRole('combobox', { name: 'Glass style' });
-    expect(style).toHaveValue('clear');
-    expect(style).toHaveAttribute('aria-disabled', 'true');
+    expect(within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', { name: 'Clear' })).toBeChecked();
     expect(range('Content')).not.toHaveAttribute('aria-disabled');
     expect(m.host.calls.commit).toEqual([]);
   });
 
-  it('unlocks style for supported glass, locks opacity for opaque and preserves the four percentages', async () => {
+  it('shows the glass style only for glass, and keeps the four percentages through a change of material', async () => {
     capabilities.glass = true;
     const m = await mount();
-    const material = screen.getByRole('combobox', { name: 'Material' });
-    const style = screen.getByRole('combobox', { name: 'Glass style' });
-    const surfaces = within(screen.getByRole('region', { name: 'Surface opacity' }));
+    const material = screen.getByRole('combobox', { name: 'Window material' });
+    const surfaces = within(screen.getByRole('region', { name: 'Opacity' }));
     const percentages = () => surfaces.getAllByRole<HTMLInputElement>('slider').map((input) => input.valueAsNumber);
-    expect(surfaces.getAllByRole('slider').every((input) => input.getAttribute('aria-disabled') === 'true')).toBe(true);
+    expect(screen.queryByRole('radiogroup', { name: 'Glass style' })).not.toBeInTheDocument();
     expect(percentages()).toEqual([62, 94, 90, 96]);
     await m.user.selectOptions(material, 'glass');
     await settle(m.clock);
-    expect(style).not.toHaveAttribute('aria-disabled');
-    await m.user.selectOptions(style, 'clear');
+    await m.user.click(within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', { name: 'Clear' }));
     await m.user.selectOptions(material, 'opaque');
     await settle(m.clock);
-    expect(style).toHaveAttribute('aria-disabled', 'true');
-    expect(style).toHaveValue('clear');
+    expect(screen.queryByRole('radiogroup', { name: 'Glass style' })).not.toBeInTheDocument();
     expect(percentages()).toEqual([62, 94, 90, 96]);
     expect(m.host.calls.commit).toEqual([{ 'appearance.windowMaterial': 'glass' }, { 'appearance.glassStyle': 'clear' }, { 'appearance.windowMaterial': 'opaque' }]);
+  });
+
+  it('locks the opacity sliders while the window material is opaque, and frees them for translucent and glass', async () => {
+    const m = await mount();
+    for (const name of ['Window chrome', 'Content', 'Menus', 'Sheets and dialogs']) {
+      expect(range(name)).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    const input = range('Content');
+    move(input, 20);
+    expect(m.host.calls.commit).toEqual([]);
+    teardown();
+    for (const material of ['translucent', 'glass']) {
+      await mount({ values: { 'appearance.windowMaterial': material } });
+      expect(range('Content')).not.toHaveAttribute('aria-disabled', 'true');
+      teardown();
+    }
   });
 
   it('honors a system opacity override without a preference write', async () => {
@@ -402,7 +402,7 @@ describe('Window material', () => {
 
   it('takes the latest committed value on Escape during a drag, without closing Settings or sending a change', async () => {
     const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    const input = range('In-app menus');
+    const input = range('Menus');
     fireEvent.pointerDown(input, drag);
     move(input, 22);
     act(() => {
@@ -457,7 +457,6 @@ describe('Window material', () => {
   it('resets the six material preferences in one write, including inactive sliders, without resetting layout', async () => {
     const m = await mount({ values: { 'appearance.contentOpacity': 48, 'appearance.glassStyle': 'clear', 'appearance.density': 'compact' } });
     const reset = screen.getByRole('button', { name: 'Reset material settings' });
-    expect(range('Content')).toHaveAttribute('aria-disabled', 'true');
     await m.user.click(reset);
     await settle(m.clock);
     expect(m.host.calls.commit).toEqual([{

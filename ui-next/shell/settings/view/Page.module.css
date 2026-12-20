@@ -1,31 +1,137 @@
 /* Keep the same inset on both sides as the window grows. */
 @layer ov.shell {
   .page {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 100%;
     min-inline-size: 0;
-    padding: var(--ov-spacing-12);
+    padding-block: 0 var(--ov-spacing-16);
+    padding-inline: var(--ov-page-pad);
+  }
+
+  /* A page whose slot replaces its rows is exactly as high as the pane, so the list in the slot scrolls by itself; any other page grows with its rows and keeps its end inset below them. */
+  .page[data-settings-fill] {
+    block-size: 100%;
+    min-block-size: 0;
   }
 
   /* The title has a 28 px lane and the description starts 4 px under it (S124); the description is one line and ends in an ellipsis. */
   .header {
+    flex: none;
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-4);
-    margin-block-end: var(--ov-spacing-12);
+    padding-block: var(--ov-spacing-12);
   }
 
   .header > * {
     margin: 0;
   }
 
-  .header > :first-child {
+  /* The breadcrumb, the title (the last crumb), what a slot puts beside it, and "Revert changes" at the end. */
+  .titleLine {
     display: flex;
     align-items: center;
+    gap: var(--ov-spacing-8);
     min-block-size: 28px;
   }
 
-  /* The title of a page that has a guide: the heading and the info mark at its end. */
-  .header > .title {
+  .crumbs ol {
+    display: flex;
+    align-items: center;
     gap: var(--ov-spacing-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .crumbs li {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .crumb,
+  .revert,
+  .landingItem {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .crumb {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-16);
+    font-weight: 600;
+  }
+
+  .crumb:hover {
+    color: var(--ov-fg);
+  }
+
+  .sep {
+    color: var(--ov-fg-muted);
+  }
+
+  /* What a slot draws sits off the divider and the first group by one step. */
+  .slot {
+    padding-block: var(--ov-spacing-8);
+  }
+
+  /* A slot that replaces the page's rows owns the rest of the pane's height, so a list in it can fill it and scroll by itself. */
+  .fill {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  .aside {
+    display: flex;
+    align-items: center;
+  }
+
+  .revert {
+    margin-inline-start: auto;
+    color: var(--ov-link);
+    font-size: var(--ov-fs-13);
+  }
+
+  .revert:hover {
+    text-decoration: underline;
+  }
+
+  .crumb:focus-visible,
+  .revert:focus-visible,
+  .landingItem:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* The children of a group page, one row each: the title and what the page is for. */
+  .landing {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .landing li + li {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .landingItem {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    inline-size: 100%;
+    padding-block: var(--ov-spacing-8);
   }
 
   .header > p {
@@ -41,41 +147,11 @@
     min-inline-size: 0;
   }
 
-  .group + .group {
-    margin-block-start: var(--ov-spacing-12);
-  }
-
-  .group > [data-settings-part='section-title'] {
-    margin-block-end: var(--ov-spacing-8);
-  }
-
-  .rows [data-settings-concise='true'] [data-ov-layout='row'] {
-    align-items: center;
-  }
-
-  /* The dimmed control communicates availability visually; its field still describes the reason to assistive technology. */
-  .group [data-ov-unavailable='true'] [data-ov-part='lane'][data-ov-kind='info'] {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  /* A nested block (Privacy's Advanced, a theme group) keeps the page's column. Its body is inset 8 px on both sides, which would end the rows it holds
-     8 px before every other row of the page while their labels stay indented: the indent belongs to the block's heading and labels, not to the column,
-     so a body that holds a list of rows keeps its trailing edge where the page's rows end. */
-  [data-settings-part='page'] [data-ov-part='body']:has(> [data-settings-part='rows']) {
-    padding-inline-end: 0;
-  }
-
   .action {
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-8);
-    margin-block-start: var(--ov-spacing-8);
-    padding-inline-start: var(--ov-spacing-20);
+    padding-block-start: var(--ov-spacing-8);
   }
 
   .action > [role='alert'] {
@@ -85,12 +161,6 @@
 
   /* Below a two-column field's usable width, keep its label, control and reset in the pane. */
   @container settings-content (max-width: 460px) {
-    .page .rows [data-ov-layout='row'] {
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--ov-spacing-4);
-    }
-
     .rows [data-ov-part='control'] {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;

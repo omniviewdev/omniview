@@ -18,8 +18,9 @@ vi.mock('./view/words', async (importOriginal) => {
 
 afterEach(teardown);
 
-const treeItem = (name: string) => screen.getByRole('treeitem', { name });
-const pageItems = () => within(screen.getByRole('tree', { name: 'Settings pages' })).getAllByRole('treeitem').filter(item => item.hasAttribute('data-settings-page'));
+/** A page row's name is its title, then ', Modified' while a value differs from its default. */
+const treeItem = (name: string) => screen.getByRole('treeitem', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(, Modified)?$`) });
+const pageItems = () => within(screen.getByRole('navigation', { name: 'Settings pages' })).queryAllByRole('treeitem');
 const search = () => screen.getByRole('searchbox', { name: 'Search settings' });
 
 async function goTo(m: Mounted, title: string): Promise<void> {
@@ -28,8 +29,8 @@ async function goTo(m: Mounted, title: string): Promise<void> {
 
 /** The Privacy page, with its Advanced section open: the endpoint header, the host's one secret, is in it. A saved header opens it by itself. */
 async function goToAdvancedPrivacy(m: Mounted): Promise<void> {
-  await goTo(m, 'Privacy & diagnostics');
-  const advanced = screen.getByRole('button', { name: 'Advanced' });
+  await goTo(m, 'Privacy & Diagnostics');
+  const advanced = screen.getByRole('button', { name: 'Export Endpoint' });
   if (advanced.getAttribute('aria-expanded') !== 'true') {
     await m.user.click(advanced);
   }
@@ -59,54 +60,42 @@ describe('the sheet', () => {
 });
 
 describe('the pages, by the keyboard', () => {
-  it('follows focus on pages and uses the tree keys to cross, close and reopen branches', async () => {
+  it('follows focus on pages and moves between them with the tree keys', async () => {
     const m = await mount();
     expect(treeItem('Appearance')).toHaveFocus();
     await m.user.keyboard('{ArrowDown}');
     expect(treeItem('General')).toHaveFocus();
-    expect(treeItem('General')).toHaveAttribute('aria-current', 'page');
+    expect(treeItem('General')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('region', { name: 'General' })).toBeInTheDocument();
-    await m.user.keyboard('{ArrowLeft}{ArrowLeft}');
-    expect(treeItem('Core')).toHaveFocus();
-    expect(treeItem('Core')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('treeitem', { name: 'General' })).toBeNull();
-    expect(screen.getByRole('region', { name: 'General' })).toBeInTheDocument();
-    await m.user.keyboard('{ArrowDown}{Enter}');
-    expect(treeItem('Plugins')).toHaveFocus();
-    expect(treeItem('Plugins')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('No plugin settings available.')).toBeNull();
-    await m.user.keyboard('{Home}{ArrowRight}{ArrowRight}');
+    await m.user.keyboard('{End}');
+    expect(treeItem('Advanced')).toHaveFocus();
+    await m.user.keyboard('{Home}');
     expect(treeItem('Appearance')).toHaveFocus();
     expect(screen.getByRole('region', { name: 'Appearance' })).toBeInTheDocument();
     expect(m.page.last()).toBe('appearance');
-    await m.user.keyboard('{End}');
-    expect(treeItem('Plugins')).toHaveFocus();
-    await m.user.keyboard(' ');
-    expect(screen.getByText('No plugin settings available.')).toBeInTheDocument();
-    expect(screen.getAllByRole('treeitem').filter(item => item.tabIndex === 0)).toEqual([treeItem('Plugins')]);
+    expect(screen.getAllByRole('treeitem').filter(item => item.tabIndex === 0)).toEqual([treeItem('Appearance')]);
   });
 });
 
 describe('the pages', () => {
   it('lists the host’s categories in the design order, with the first page on screen', async () => {
     await mount();
-    expect(pageItems().map(item => item.textContent)).toEqual(['Appearance', 'General', 'Editor', 'Terminal', 'Privacy & diagnostics', 'Developer Settings']);
-    expect(treeItem('Appearance')).toHaveAttribute('aria-current', 'page');
+    expect(pageItems().map(item => item.textContent)).toEqual(['Appearance', 'General', 'Editor', 'Terminal', 'Privacy & Diagnostics', 'Advanced']);
+    expect(treeItem('Appearance')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('region', { name: 'Appearance' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Appearance' })).toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual(['Colors', 'Layout and text', 'Window material', 'Surface opacity']);
+    expect(screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual(['Theme', 'Layout & Text', 'Window Material', 'Opacity', 'Accessibility']);
     expect(screen.getByText('Customize the look and feel of the application')).toBeInTheDocument();
     expect(screen.queryByText(/Only backgrounds change|Active (here|in this window)/i)).toBeNull();
   });
 
-  it('draw the glyph the host names for each category, now that the kit has all six, in a column of their own', async () => {
+  it('has no Core node: core pages are top-level and semibold, and Plugins is a caption, not a row', async () => {
     await mount();
-    expect(pageItems().map(item => item.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual(['paintbrush', 'settings-2', 'code', 'square-terminal', 'activity', 'beaker']);
-    expect(pageItems().map(item => item.querySelectorAll('svg').length)).toEqual([1, 1, 1, 1, 1, 1]);
-    expect(treeItem('Core').querySelector('[data-ov-glyph="settings"]')).not.toBeNull();
-    expect(treeItem('Plugins').querySelector('[data-ov-glyph="puzzle"]')).not.toBeNull();
-    expect(treeItem('Plugins')).toHaveAttribute('aria-level', '1');
-    expect(treeItem('Terminal')).toHaveAttribute('aria-level', '2');
+    expect(screen.queryByRole('treeitem', { name: 'Core' })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Plugins' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Plugins' })).toBeInTheDocument();
+    expect(pageItems().map(item => item.getAttribute('aria-level'))).toEqual(['1', '1', '1', '1', '1', '1']);
+    expect(pageItems().map(item => item.getAttribute('data-ov-emphasis'))).toEqual(Array<string>(6).fill('strong'));
   });
 
   it('put the keyboard on the page that is on screen when the sheet is ready', async () => {
@@ -130,26 +119,26 @@ describe('the pages', () => {
   it('change by pressing one, show that page and remember it for the next opening', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    expect(treeItem('Terminal')).toHaveAttribute('aria-current', 'page');
+    expect(treeItem('Terminal')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('region', { name: 'Terminal' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Appearance' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 3, name: 'Appearance' })).toBeNull();
     expect(m.page.last()).toBe('terminal');
   });
 
   it('start on the page that was left, when it is still there', async () => {
     await mount({ page: 'editor' });
     expect(screen.getByRole('region', { name: 'Editor' })).toBeInTheDocument();
-    expect(treeItem('Editor')).toHaveAttribute('aria-current', 'page');
+    expect(treeItem('Editor')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('draws Appearance in design order and never offers a free-form theme ID', async () => {
     await mount();
-    expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Theme' })).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Color theme' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Color theme' })).toBeNull();
     const rows = document.querySelectorAll('[data-settings-row]');
     expect([...rows].map((row) => row.getAttribute('data-settings-row'))).toEqual([
-      'appearance.themeMode', 'appearance.theme', 'appearance.density', 'appearance.textSize', 'appearance.motion',
-      'appearance.windowMaterial', 'appearance.glassStyle', 'appearance.chromeOpacity', 'appearance.contentOpacity', 'appearance.menuOpacity', 'appearance.sheetOpacity',
+      'appearance.themeMode', 'appearance.theme', 'appearance.density', 'appearance.textSize', 'appearance.tabLabels',
+      'appearance.windowMaterial', 'appearance.chromeOpacity', 'appearance.contentOpacity', 'appearance.menuOpacity', 'appearance.sheetOpacity', 'appearance.motion', 'appearance.reduceTransparency',
     ]);
   });
 });
@@ -157,20 +146,18 @@ describe('the pages', () => {
 describe('searching settings', () => {
   it('disambiguates equal setting titles by page and goes directly to the chosen control', async () => {
     const m = await mount();
-    await m.user.click(treeItem('Core'));
     await m.user.type(search(), '  fOnT sIzE  ');
     const results = within(screen.getByRole('group', { name: 'Search results' })).getAllByRole('button');
     expect(results).toHaveLength(2);
-    expect(results[0]).toHaveAccessibleName(/Font Size.*Editor/);
-    expect(results[1]).toHaveAccessibleName(/Font Size.*Terminal/);
+    expect(results[0]).toHaveAccessibleName(/Font size.*Editor/);
+    expect(results[1]).toHaveAccessibleName(/Font size.*Terminal/);
     await m.user.keyboard('{ArrowDown}{ArrowDown}');
     expect(results[1]).toHaveFocus();
     expect(screen.getByRole('region', { name: 'Appearance' })).toBeInTheDocument();
     await m.user.keyboard('{Enter}');
     expect(search()).toHaveValue('');
-    expect(treeItem('Core')).toHaveAttribute('aria-expanded', 'true');
-    expect(treeItem('Terminal')).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('spinbutton', { name: 'Font Size' })).toHaveFocus();
+    expect(treeItem('Terminal')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('spinbutton', { name: 'Font size' })).toHaveFocus();
     expect(m.page.last()).toBe('terminal');
     expect(m.host.calls.commit).toEqual([]);
   });
@@ -195,7 +182,7 @@ describe('searching settings', () => {
   it('can choose the same setting twice on the current page, including a compound control', async () => {
     const m = await mount();
     for (let visit = 0; visit < 2; visit += 1) {
-      await m.user.type(search(), 'UI Density{Enter}');
+      await m.user.type(search(), 'Density{Enter}');
       expect(screen.getByRole('radio', { name: 'Comfortable' })).toHaveFocus();
       expect(search()).toHaveValue('');
     }
@@ -204,68 +191,35 @@ describe('searching settings', () => {
   });
 
   it('opens installed plugins with drawable settings, keeps opaque IDs scoped, and drops removed pages', async () => {
-    const field = setting('cursor.["blink"]', 'toggle', 'Cursor Blink', 'Blink the cursor.', false);
+    const field = setting('cursor.["blink"]', 'toggle', 'Blinking cursor', 'Blink the cursor.', false);
     const m = await mount({
       prepare: host => {
         host.plugin({ id: 'example', name: 'Example', description: 'Example preferences.', icon: 'LuCode' }, [field]);
         host.plugin({ id: 'empty', name: 'Empty plugin', description: '', icon: '' }, []);
       },
     });
-    expect(treeItem('Example')).toHaveAttribute('aria-level', '2');
+    expect(treeItem('Example')).toHaveAttribute('aria-level', '1');
     expect(screen.queryByRole('treeitem', { name: 'Empty plugin' })).toBeNull();
-    await m.user.click(treeItem('Plugins'));
-    await m.user.type(search(), 'Cursor Blink');
+    await m.user.type(search(), 'Blinking cursor');
     const group = within(screen.getByRole('group', { name: 'Search results' }));
     expect(group.getAllByRole('button')).toHaveLength(2);
-    await m.user.click(group.getByRole('button', { name: /Cursor Blink.*Plugins.*Example/ }));
-    const toggle = screen.getByRole('switch', { name: 'Cursor Blink' });
+    await m.user.click(group.getByRole('button', { name: /Blinking cursor.*Example/ }));
+    const toggle = screen.getByRole('switch', { name: 'Blinking cursor' });
     expect(toggle).toHaveFocus();
     expect(toggle).toHaveAttribute('aria-checked', 'false');
-    expect(treeItem('Plugins')).toHaveAttribute('aria-expanded', 'true');
     expect(m.page.last()).toBe('plugin/example');
     await m.user.click(toggle);
     await settle(m.clock);
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(m.host.calls.commit).toEqual([]);
     expect(m.host.pluginCalls.commit).toEqual([['example', { [field.id]: true }]]);
-    await m.user.click(treeItem('Core'));
-    expect(treeItem('Core')).toHaveAttribute('aria-expanded', 'false');
     act(() => {
       m.host.removePlugin('example');
     });
     await settle(m.clock);
     expect(screen.queryByRole('treeitem', { name: 'Example' })).toBeNull();
-    expect(treeItem('Appearance')).toHaveAttribute('aria-current', 'page');
+    expect(treeItem('Appearance')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('No plugin settings available.')).toBeInTheDocument();
-  });
-
-  it('draws a plugin by the image the host serves for it, and by its glyph (else the package) where it ships none or the image cannot be loaded', async () => {
-    const field = setting('enabled', 'toggle', 'Enabled', '', true);
-    await mount({
-      prepare: host => {
-        host.plugin({ id: 'example', name: 'Example', description: '', icon: 'LuVault', iconUrl: '/_/plugins/example/icon?v=1' }, [field]);
-        host.plugin({ id: 'plain', name: 'Plain', description: '', icon: 'LuCode' }, [field]);
-      },
-    });
-    expect(treeItem('Example').querySelector('img')).toHaveAttribute('src', '/_/plugins/example/icon?v=1');
-    expect(treeItem('Plain').querySelector('img')).toBeNull();
-    expect(treeItem('Plain').querySelector('svg')).toHaveAttribute('data-ov-glyph', 'code');
-    fireEvent.error(treeItem('Example').querySelector('img')!);
-    expect(treeItem('Example').querySelector('svg')).toHaveAttribute('data-ov-glyph', 'package');
-  });
-
-  it('draws the mark of the brand a plugin\'s manifest names where it ships no image, and the image where it ships one', async () => {
-    const field = setting('enabled', 'toggle', 'Enabled', '', true);
-    await mount({
-      prepare: host => {
-        host.plugin({ id: 'postgresql', name: 'PostgreSQL', description: '', icon: 'SiPostgresql' }, [field]);
-        host.plugin({ id: 'imaged', name: 'Imaged', description: '', icon: 'SiPostgresql', iconUrl: '/_/plugins/imaged/icon?v=1' }, [field]);
-      },
-    });
-    expect(treeItem('PostgreSQL').querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
-    expect(treeItem('PostgreSQL').querySelector('svg')).toBeNull();
-    expect(treeItem('Imaged').querySelector('[data-ov-brand]')).toBeNull();
-    expect(treeItem('Imaged').querySelector('img')).toHaveAttribute('src', '/_/plugins/imaged/icon?v=1');
   });
 
   it('shows an explicit empty plugin target instead of an unrelated core page', async () => {
@@ -276,7 +230,7 @@ describe('searching settings', () => {
       },
     });
     expect(await screen.findByText('This plugin has no settings to show.')).toBeInTheDocument();
-    expect(screen.queryByRole('treeitem', { name: 'Appearance', current: 'page' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'Appearance', selected: true })).not.toBeInTheDocument();
   });
 
   it('preserves a requested plugin page until discovery finishes', async () => {
@@ -303,10 +257,10 @@ describe('searching settings', () => {
         vi.spyOn(host.client, 'inventory').mockRejectedValueOnce(new Error('offline'));
       },
     });
-    expect(treeItem('Appearance')).toHaveAttribute('aria-current', 'page');
-    await m.user.click(treeItem('Couldn’t list plugins. Retry'));
+    expect(treeItem('Appearance')).toHaveAttribute('aria-selected', 'true');
+    await m.user.click(screen.getByRole('button', { name: 'Couldn’t list plugins. Retry' }));
     await settle(m.clock);
-    expect(treeItem('Plugins')).toHaveFocus();
+    expect(search()).toHaveFocus();
     expect(screen.getByText('No plugin settings available.')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Appearance' })).toBeInTheDocument();
   });
@@ -322,14 +276,19 @@ describe('searching settings', () => {
 });
 
 describe('each setting has the control its kind asks for', () => {
-  it('a choice is a select with the host\'s options, a switch is a switch, a whole number a spinbutton, a text a field', async () => {
+  it('a choice is a select (or, as the host declares, a segmented control) with the host\'s options, a switch is a switch, a whole number a spinbutton, a text a field', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    expect(screen.getByRole('switch', { name: 'Cursor Blink' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('combobox', { name: 'Cursor Style' })).toHaveValue('block');
-    expect(within(screen.getByRole('combobox', { name: 'Cursor Style' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Block', 'Underline', 'Bar']);
-    expect(screen.getByRole('spinbutton', { name: 'Font Size' })).toHaveValue('12');
-    expect(screen.getByRole('textbox', { name: 'Default Shell' })).toHaveValue('/bin/zsh');
+    expect(screen.getByRole('switch', { name: 'Shell integration' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('combobox', { name: 'Bell' })).toHaveValue('visual');
+    expect(within(screen.getByRole('combobox', { name: 'Bell' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Off', 'Visual']);
+    const cursor = within(screen.getByRole('radiogroup', { name: 'Cursor style' }));
+    expect(cursor.getAllByRole('radio')).toHaveLength(3);
+    expect(cursor.getByRole('radio', { name: 'Block' })).toBeChecked();
+    expect(cursor.getByRole('radio', { name: 'Underline' })).not.toBeChecked();
+    expect(cursor.getByRole('radio', { name: 'Bar' })).not.toBeChecked();
+    expect(screen.getByRole('spinbutton', { name: 'Font size' })).toHaveValue('12');
+    expect(screen.getByRole('textbox', { name: 'Startup shell' })).toHaveValue('/bin/zsh');
   });
 
   async function openPluginPaths(original: string[]) {
@@ -397,13 +356,13 @@ describe('each setting has the control its kind asks for', () => {
   it('says what the host says of each: the description is the control\'s description', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    expect(screen.getByRole('switch', { name: 'Cursor Blink' })).toHaveAccessibleDescription(/Whether the cursor should blink in the terminal/);
+    expect(screen.getByRole('switch', { name: 'Shell integration' })).toHaveAccessibleDescription(/Let the shell tell the terminal where each command starts/);
   });
 
   it('draws the opt-out of the shell integration in the Terminal page: a switch that is on, and says that it applies to terminals opened after the change and that no startup file is edited', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    const row = screen.getByRole('switch', { name: 'Shell Integration' });
+    const row = screen.getByRole('switch', { name: 'Shell integration' });
     expect(row).toHaveAttribute('aria-checked', 'true');
     expect(row).toHaveAccessibleDescription(/Applies to terminals opened after the change; the shell's startup files are never edited\./);
   });
@@ -411,12 +370,12 @@ describe('each setting has the control its kind asks for', () => {
   it('a secret says whether the host holds one, never what it is', async () => {
     const saved = await mount({ stored: { 'telemetry.endpoint_header': true } });
     await goToAdvancedPrivacy(saved);
-    expect(screen.getByLabelText('Endpoint header')).toHaveAttribute('placeholder', 'Saved · hidden');
-    expect(screen.getByLabelText('Endpoint header')).toHaveValue('');
+    expect(screen.getByLabelText('Auth header')).toHaveAttribute('placeholder', 'Saved · hidden');
+    expect(screen.getByLabelText('Auth header')).toHaveValue('');
     saved.unmount();
     const none = await mount();
     await goToAdvancedPrivacy(none);
-    expect(screen.getByLabelText('Endpoint header')).toHaveAttribute('placeholder', 'Not set');
+    expect(screen.getByLabelText('Auth header')).toHaveAttribute('placeholder', 'Not set');
   });
 });
 
@@ -425,34 +384,34 @@ describe('a change', () => {
     const m = await mount();
     await goTo(m, 'Terminal');
     expect(screen.queryByRole('button', { name: /^Reset / })).toBeNull();
-    await m.user.click(screen.getByRole('switch', { name: 'Cursor Blink' }));
+    await m.user.click(screen.getByRole('switch', { name: 'Shell integration' }));
     await settle(m.clock);
-    expect(m.host.calls.commit).toEqual([{ 'terminal.cursorBlink': false }]);
-    expect(screen.getByRole('switch', { name: 'Cursor Blink' })).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByRole('button', { name: 'Reset Cursor Blink to default' }).querySelector('svg')).toHaveAttribute('data-ov-glyph', 'rotate-ccw');
+    expect(m.host.calls.commit).toEqual([{ 'terminal.shellIntegration': false }]);
+    expect(screen.getByRole('switch', { name: 'Shell integration' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('button', { name: 'Reset Shell integration to default' }).querySelector('svg')).toHaveAttribute('data-ov-glyph', 'undo');
   });
 
   it('turns the shell integration off when its switch is pressed: the host is told the one setting', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    await m.user.click(screen.getByRole('switch', { name: 'Shell Integration' }));
+    await m.user.click(screen.getByRole('switch', { name: 'Shell integration' }));
     await settle(m.clock);
     expect(m.host.calls.commit).toEqual([{ 'terminal.shellIntegration': false }]);
-    expect(screen.getByRole('switch', { name: 'Shell Integration' })).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByRole('button', { name: 'Reset Shell Integration to default' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Shell integration' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('button', { name: 'Reset Shell integration to default' })).toBeInTheDocument();
   });
 
   it('is undone by Reset, which then goes, and the keyboard is on the row\'s control', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    await m.user.click(screen.getByRole('switch', { name: 'Cursor Blink' }));
+    await m.user.click(screen.getByRole('switch', { name: 'Shell integration' }));
     await settle(m.clock);
-    await m.user.click(screen.getByRole('button', { name: 'Reset Cursor Blink to default' }));
+    await m.user.click(screen.getByRole('button', { name: 'Reset Shell integration to default' }));
     await settle(m.clock);
-    expect(m.host.calls.commit).toEqual([{ 'terminal.cursorBlink': false }, { 'terminal.cursorBlink': true }]);
-    expect(screen.getByRole('switch', { name: 'Cursor Blink' })).toHaveAttribute('aria-checked', 'true');
+    expect(m.host.calls.commit).toEqual([{ 'terminal.shellIntegration': false }, { 'terminal.shellIntegration': true }]);
+    expect(screen.getByRole('switch', { name: 'Shell integration' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByRole('button', { name: /^Reset / })).toBeNull();
-    expect(screen.getByRole('switch', { name: 'Cursor Blink' })).toHaveFocus();
+    expect(screen.getByRole('switch', { name: 'Shell integration' })).toHaveFocus();
   });
 
   it('applies a choice at once and never asks the host about it first', async () => {
@@ -466,7 +425,7 @@ describe('a change', () => {
   it('is committed on Enter for a typed value, after the host has been asked about it, and says Saved', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    const field = screen.getByRole('textbox', { name: 'Default Shell' });
+    const field = screen.getByRole('textbox', { name: 'Startup shell' });
     await m.user.clear(field);
     await m.user.type(field, '/bin/fish');
     expect(m.host.calls.commit).toEqual([]);
@@ -482,10 +441,10 @@ describe('a change', () => {
   });
 
   it('is refused in the host\'s words, keeps what was typed, is announced once, and applies nothing', async () => {
-    const m = await mount();
-    await goTo(m, 'Developer Settings');
+    const m = await mount({ values: { 'developer.pprof_enabled': true } });
+    await goTo(m, 'Advanced');
     m.host.next.validate = () => ({ valid: false, code: 'port_range', message: 'Enter a whole-number port from 0 to 65535.' });
-    const field = screen.getByRole('spinbutton', { name: 'Host profiling port' });
+    const field = screen.getByRole('spinbutton', { name: 'Profiling port' });
     await m.user.clear(field);
     await m.user.type(field, '70000');
     await m.user.keyboard('{Enter}');
@@ -494,22 +453,22 @@ describe('a change', () => {
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAccessibleDescription(/Enter a whole-number port from 0 to 65535\./);
     expect(m.host.calls.commit).toEqual([]);
-    expect(screen.getAllByRole('status').some((region) => region.textContent === 'Host profiling port: Enter a whole-number port from 0 to 65535.')).toBe(true);
+    expect(screen.getAllByRole('status').some((region) => region.textContent === 'Profiling port: Enter a whole-number port from 0 to 65535.')).toBe(true);
   });
 
   it('does not keep a refused draft for the way back: the page is entered from what the host applied (S125, no draft outlives its field)', async () => {
-    const m = await mount();
-    await goTo(m, 'Developer Settings');
+    const m = await mount({ values: { 'developer.pprof_enabled': true } });
+    await goTo(m, 'Advanced');
     m.host.next.validate = () => ({ valid: false, code: 'port_range', message: 'Enter a whole-number port from 0 to 65535.' });
-    const refused = screen.getByRole('spinbutton', { name: 'Host profiling port' });
+    const refused = screen.getByRole('spinbutton', { name: 'Profiling port' });
     await m.user.clear(refused);
     await m.user.type(refused, '70000');
     await m.user.keyboard('{Enter}');
     await settle(m.clock);
     expect(refused).toHaveAttribute('aria-invalid', 'true');
     await goTo(m, 'Terminal');
-    await goTo(m, 'Developer Settings');
-    const back = screen.getByRole('spinbutton', { name: 'Host profiling port' });
+    await goTo(m, 'Advanced');
+    const back = screen.getByRole('spinbutton', { name: 'Profiling port' });
     expect(back).toHaveValue('6060');
     expect(back).not.toHaveAttribute('aria-invalid', 'true');
     expect(m.host.calls.commit).toEqual([]);
@@ -518,7 +477,7 @@ describe('a change', () => {
   it('puts the applied value back on Escape in a field that has a draft, and the sheet stays open', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    const field = screen.getByRole('spinbutton', { name: 'Font Size' });
+    const field = screen.getByRole('spinbutton', { name: 'Font size' });
     await m.user.clear(field);
     await m.user.type(field, '30');
     await m.user.keyboard('{Escape}');
@@ -527,9 +486,9 @@ describe('a change', () => {
   });
 
   it('keeps the characters a person types into a number: "1." stays "1." while it is being typed', async () => {
-    const m = await mount();
-    await goTo(m, 'Developer Settings');
-    const field = screen.getByRole('spinbutton', { name: 'Host profiling port' });
+    const m = await mount({ values: { 'developer.pprof_enabled': true } });
+    await goTo(m, 'Advanced');
+    const field = screen.getByRole('spinbutton', { name: 'Profiling port' });
     await m.user.clear(field);
     await m.user.type(field, '6061.');
     expect(field).toHaveValue('6061.');
@@ -538,8 +497,8 @@ describe('a change', () => {
 
 describe('the cost of a keystroke', () => {
   it('draws the one row that has it: a key typed in a field is one row\'s render and no other row\'s', async () => {
-    const m = await mount();
-    await goTo(m, 'Developer Settings');
+    const m = await mount({ values: { 'developer.pprof_enabled': true } });
+    await goTo(m, 'Advanced');
     const field = screen.getByRole('textbox', { name: 'Registry URL' });
     const laneOf = vi.mocked(words.laneOf);
     laneOf.mockClear();
@@ -557,13 +516,13 @@ describe('a change made elsewhere', () => {
       m.host.change('terminal.fontSize', 16);
     });
     await settle(m.clock);
-    expect(screen.getByRole('spinbutton', { name: 'Font Size' })).toHaveValue('16');
+    expect(screen.getByRole('spinbutton', { name: 'Font size' })).toHaveValue('16');
   });
 
   it('leaves what a person is typing and says so on the field; Escape takes the other value', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
-    const field = screen.getByRole('spinbutton', { name: 'Font Size' });
+    const field = screen.getByRole('spinbutton', { name: 'Font size' });
     await m.user.clear(field);
     await m.user.type(field, '18');
     act(() => {
@@ -582,13 +541,13 @@ describe('a secret', () => {
   it('is sent as typed, once, and then the row says one is saved; the typed value is in no node, attribute or message of the page', async () => {
     const m = await mount();
     await goToAdvancedPrivacy(m);
-    const field = screen.getByLabelText('Endpoint header');
+    const field = screen.getByLabelText('Auth header');
     await m.user.type(field, SENTINEL);
     await m.user.keyboard('{Enter}');
     await settle(m.clock);
     expect(m.host.calls.commit).toEqual([{ 'telemetry.endpoint_header': SENTINEL }]);
-    expect(screen.getByLabelText('Endpoint header')).toHaveAttribute('placeholder', 'Saved · hidden');
-    expect(screen.getByLabelText('Endpoint header')).toHaveValue('');
+    expect(screen.getByLabelText('Auth header')).toHaveAttribute('placeholder', 'Saved · hidden');
+    expect(screen.getByLabelText('Auth header')).toHaveValue('');
     expect(document.documentElement.outerHTML).not.toContain(SENTINEL);
     expect(m.session.announcements.getSnapshot().text).not.toContain(SENTINEL);
   });
@@ -623,7 +582,7 @@ describe('a page that was not looking', () => {
     });
     await settle(m.clock);
     expect(m.host.calls.snapshot).toBe(before + 1);
-    expect(screen.getByRole('spinbutton', { name: 'Font Size' })).toHaveValue('20');
+    expect(screen.getByRole('spinbutton', { name: 'Font size' })).toHaveValue('20');
   });
 
   it('does not ask while it is hidden, and holds no listener once it is gone', async () => {

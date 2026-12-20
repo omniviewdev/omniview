@@ -1,4 +1,4 @@
-/* The mock's fixed search, 24 px rows, 5 px selection clearance, and 26 px tree indent. */
+/* The settings navigation: fixed search over two kit trees (core pages, plugin pages) and the plugins caption between them. Rows, indent and selection are the Tree's. */
 @layer ov.shell {
   .nav {
     display: grid;
@@ -9,22 +9,8 @@
     overflow: hidden;
   }
 
-  .search,
-  .tree,
-  .results {
-    display: grid;
-    grid-template-columns: 5px minmax(0, 1fr) 5px;
-    align-content: start;
-  }
-
-  .search > *,
-  .tree > *,
-  .results > * {
-    grid-column: 2;
-  }
-
   .search {
-    padding-block: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-row-inset);
   }
 
   .scroll {
@@ -32,93 +18,46 @@
     overscroll-behavior: contain;
   }
 
-  .tree,
+  .browse,
   .results {
-    margin: 0;
-    padding: 0 0 var(--ov-spacing-12);
-    list-style: none;
+    display: grid;
+    align-content: start;
+    padding-block-end: var(--ov-spacing-12);
   }
 
-  .item,
-  .result {
-    color: var(--ov-fg);
+  .heading {
+    margin: 0;
+    padding: var(--ov-spacing-12) var(--ov-row-inset) var(--ov-spacing-4) calc(var(--ov-row-inset) + var(--ov-disclosure-size) + var(--ov-indent-gap));
+    color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
-    font-feature-settings: var(--ov-font-features);
-    font-size: var(--ov-fs-13);
-    font-synthesis: none;
+    font-size: var(--ov-fs-12);
     font-weight: 400;
     line-height: var(--ov-lh-16);
-    letter-spacing: normal;
-    border-radius: var(--ov-radius-control);
-    cursor: default;
   }
 
-  .item {
-    display: grid;
-    grid-template-columns: 7px 24px 16px minmax(0, 1fr) 7px;
-    align-items: center;
-    box-sizing: border-box;
-    min-block-size: 24px;
-    overflow: hidden;
-  }
-
-  .item[aria-level='2'] {
-    grid-template-columns: 33px 24px 16px minmax(0, 1fr) 7px;
-  }
-
-  .chevron {
-    display: grid;
-    grid-column: 2;
-    place-items: center;
-  }
-
-  .item[aria-expanded],
-  .item[data-settings-notice]:not([aria-disabled]) {
-    cursor: pointer;
-  }
-
-  .item[aria-expanded] .label {
-    font-weight: 600;
-  }
-
-  .glyph {
-    display: grid;
-    grid-column: 3;
-    place-items: center;
-    inline-size: 16px;
-    block-size: 16px;
-    color: var(--ov-icon);
-  }
-
-  .label {
-    grid-column: 4;
-    min-inline-size: 0;
-    margin-inline-start: var(--ov-spacing-8);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .item[data-settings-notice] .label {
-    grid-column: 2 / -2;
-    margin-inline-start: 0;
-    padding-block: var(--ov-spacing-4);
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .result {
+  .result,
+  .notice {
     display: grid;
     justify-items: start;
     box-sizing: border-box;
     inline-size: 100%;
     min-inline-size: 0;
-    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    padding: var(--ov-spacing-4) var(--ov-row-inset);
     border: 0;
     background: transparent;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
     text-align: start;
+    cursor: default;
+  }
+
+  .notice {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    cursor: pointer;
   }
 
   .result > * {
@@ -130,9 +69,10 @@
 
   .empty {
     margin: 0;
-    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    padding: var(--ov-spacing-4) var(--ov-row-inset) var(--ov-spacing-4) calc(var(--ov-row-inset) + var(--ov-disclosure-size) + var(--ov-indent-gap));
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
+    overflow-wrap: anywhere;
   }
 
   .live {
@@ -144,23 +84,27 @@
   }
 
   .result:hover,
-  .item:not([aria-disabled]):hover {
+  .notice:hover {
     background-color: var(--ov-hover-row);
   }
 
-  .item[aria-current='page'],
-  .item[aria-current='page']:hover {
+  /* A result is selected as a tree's row is: the filled bar, muted until the results hold the focus. */
+  .result[data-ov-selected='true'] {
     background-color: var(--ov-selection-inactive);
   }
-  .result:focus,
-  .item:focus,
-  .item[aria-current='page']:focus {
+
+  .results:focus-within .result[data-ov-selected='true'],
+  .notice:focus {
     background-color: var(--ov-selection-active);
-    background-image: var(--_ov-selection-indicator, none);
   }
 
-  .result:focus-visible,
-  .item:focus-visible {
+  .result:focus,
+  .notice:focus {
+    outline: 0;
+  }
+
+  .result:focus-visible:not([data-ov-selected='true']),
+  .notice:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
