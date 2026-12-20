@@ -168,7 +168,7 @@ func TestRedactSettingsSchemaCopiesTheNewFieldsWithoutAliasing(t *testing.T) {
 	*n.Min = 100
 	n.VisibleWhen.In[0] = "mutated"
 	assert.Equal(t, "a", source["n"].Keywords[0])
-	assert.Equal(t, 1.0, *source["n"].Min)
+	assert.InDelta(t, 1.0, *source["n"].Min, 0)
 	assert.Equal(t, "x", source["n"].VisibleWhen.In[0])
 	assert.Empty(t, out["pwd"].Placeholder, "a placeholder of a secret may be the secret")
 }
