@@ -1,3 +1,4 @@
+//nolint:exhaustruct,goconst,mnd // declaration tables: a row names only the fields it sets, and the page ids repeat as they are declared
 package categories
 
 import "github.com/omniviewdev/plugin-sdk/settings"
@@ -27,7 +28,7 @@ func arrange(fields map[string]settings.Setting, rows ...row) map[string]setting
 			continue
 		}
 		s.Group = r.group
-		s.Order = int32(i + 1) //nolint:gosec // declared lists are far below int32 range
+		s.Order = int32(i + 1)
 		s.Display = r.display
 		s.Editor = r.editor
 		s.Unit = r.unit

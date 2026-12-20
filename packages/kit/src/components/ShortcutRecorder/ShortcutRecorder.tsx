@@ -28,8 +28,8 @@ const MODIFIER_ALONE = /^(?:Alt|Control|Meta|Shift|AltGraph|OS)$/;
 
 /**
  * A field that records a keyboard shortcut: focus it and press the keys. It shows the chord as keycaps, says why a chord cannot be used, and writes the chord in the SDK's grammar. Tab leaves it; Escape cancels it.
- * @category Forms
- * @icon keyboard
+ * @category Inputs
+ * @icon key-round
  */
 export function ShortcutRecorder({ label, value, onCommit, onCancel, validate, platform, mode = 'record', ...rest }: ShortcutRecorderProps) {
   const written = platform ?? keyboardPlatform();

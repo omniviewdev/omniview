@@ -590,14 +590,14 @@ func declaredPages(
 		return nil
 	}
 	if pages[0].meta.ID != rootPageID {
-		pages = append([]declaredPage{{meta: pkgsettings.Category{ID: rootPageID}}}, pages...)
+		pages = append([]declaredPage{{meta: pkgsettings.Category{ID: rootPageID}}}, pages...) //nolint:exhaustruct // optional fields stay at their zero value
 	}
 	return pages
 }
 
 // Snapshot projects saved values through authoritative plugin schema onto the plugin's pages, in declared order.
 // Unknown persisted values remain secret, including when no plugin connection exists, and sit on the root page.
-func (c *controller) Snapshot(pluginID string) ([]pkgsettings.Category, error) {
+func (c *controller) Snapshot(pluginID string) ([]pkgsettings.Category, error) { //nolint:gocognit,funlen // one pass that reports the first fault of an input
 	c.tryHydrate(context.Background(), pluginID)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -639,7 +639,7 @@ func (c *controller) Snapshot(pluginID string) ([]pkgsettings.Category, error) {
 	}
 
 	if len(declared) == 0 {
-		declared = []declaredPage{{meta: pkgsettings.Category{ID: rootPageID}}}
+		declared = []declaredPage{{meta: pkgsettings.Category{ID: rootPageID}}} //nolint:exhaustruct // optional fields stay at their zero value
 	}
 	pageOf := make(map[string]int, len(projected))
 	for index := len(declared) - 1; index >= 0; index-- {

@@ -66,7 +66,7 @@ var Appearance = settings.Category{
 			Default:     "system",
 			Description: "Follow the system accessibility preference or choose animation behavior.",
 			Options: []settings.SettingOption{
-				{Value: "system", Label: "Follow system"},
+				{Value: "system", Label: "Follow system"}, //nolint:exhaustruct // optional fields stay at their zero value
 				{Value: "normal", Label: "Normal"},
 				{Value: "reduced", Label: "Reduced"},
 			},

@@ -29,8 +29,8 @@ var Layout = settings.Category{
 	Label:       "Layout",
 	Description: "",
 	Icon:        "LuLayoutTemplate",
-	Parent:      "appearance",
-	Order:       10,
+	Parent:      "appearance", //nolint:goconst // ids of the declaration
+	Order:       10,           //nolint:mnd // the bound of a percent setting
 	Settings: arrange(map[string]settings.Setting{
 		"document": {
 			ID:        "document",

@@ -501,5 +501,5 @@ func cloneGroups(groups []pkgsettings.Group) []pkgsettings.Group {
 	if groups == nil {
 		return nil
 	}
-	return pkgsettings.Category{Groups: groups}.Clone().Groups
+	return pkgsettings.Category{Groups: groups}.Clone().Groups //nolint:exhaustruct // optional fields stay at their zero value
 }
