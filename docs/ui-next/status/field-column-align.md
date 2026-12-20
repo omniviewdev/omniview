@@ -1,6 +1,6 @@
 # Field controls end in one column
 
-Status: in progress
+Status: in review — https://github.com/omniviewdev/omniview/pull/1391 (open against `main`, not merged)
 
 Started: 2026-12-19
 Branch: fix/ui-next-field-control-align
@@ -102,5 +102,6 @@ open 'http://127.0.0.1:<port>/?screen=parts&part=SecretInput'
 - 2026-12-19 — Measured every settings page and the parts page in the built channel (WebKit 1280x800): the secret box overshoots the page column by its buttons (312 px where the column is 280), and a folded block's rows end 8 px short of it. `SearchField`, `NumberInput`, `Select`, `Combobox`, `ListControl` and `TextArea` already size the box and flex what is inside it; `SecretInput` was the only part that measured its field by the scale, and its multiline variant disagreed with its single-line one.
 - 2026-12-19 — Width scale into `manifest.ts` and `render.ts`, regenerated; `SecretInput`'s single-line box rewritten to be the box; host rule so a disclosure body that holds rows keeps no trailing inset; stylelint rejects a bare width of the scale in both trees; `fieldBox.test.ts` pins which node takes the width.
 - 2026-12-19 — CI caught a step the kit's own `verify` does not cover: the documentation site refuses a token it does not know (`packages/kit-docs/scripts/foundations.ts`) and pins the totals (`scripts/{foundations,pages}.test.ts`), so the scale needed registering there and the counts repinning to 185 tokens in 30 groups. `pnpm --filter @omniviewdev/kit-docs build` green: generate, its own tests, `tsc`, vite, routes, thumbnails, storybook.
+- 2026-12-19 — #1391 open against `main`; CI green on the tip (`Changed paths`, `Repo guard`, `UI build, lint and contracts`, `UI component tests`, `UI checks`, `C02 error transport`, `Go checks`/`Go lint` skipped for no Go, `Kit documentation` → `publish`). CodeRabbit's two findings answered and fixed; no further comments.
 - 2026-12-19 — Review (CodeRabbit, #1391): the documented parts-page command named `serve.mjs` as a server, which it is not — it exports `serve`/`buildUiNext`; the recipe above is the one that prints a working address. The second finding, that a `short` saved secret leaves 12 px of field, is right about the arithmetic: the row answers it by taking `short` out of `SecretInputWidth` rather than by widening a box or moving buttons under the field, neither of which keeps the invariants (one declared width, a state that changes no size).
 - 2026-12-19 — Verification as above: kit verify 7325 tests, root suite 17949 tests, tsc clean, eslint clean, parts scan identical to before the change (22 known scan faults, no new), settings page probe 2544 checks 0 failures, its negative control trips only the new assertion, form probe 394 failures identical to `main`. Both guards planted and restored: the disclosure inset, and a token width on the field inside `SecretInput`.
