@@ -75,6 +75,7 @@ func newLightProvider(tp trace.TracerProvider, sampler sdktrace.Sampler, res *re
 	// The SDK merges the resource it is given with the one the environment describes
 	// (OTEL_RESOURCE_ATTRIBUTES, OTEL_SERVICE_NAME); a span reports the merged resource, so ask for it.
 	_, probe := scratch.Tracer("").Start(context.Background(), "resource")
+	defer probe.End() // The scratch provider has no processors: ending it reports nothing.
 	if ro, ok := probe.(sdktrace.ReadOnlySpan); ok {
 		p.res = ro.Resource()
 	} else {
@@ -96,7 +97,9 @@ func (p *lightProvider) tracer(name string, opts ...trace.TracerOption) *lightTr
 	shadow := p.scratch.Tracer(name, opts...)
 	// The scratch tracer knows the scope the SDK would report (default name, normalized attributes).
 	_, probe := shadow.Start(context.Background(), "scope")
-	t := &lightTracer{Tracer: nil, p: p, shadow: shadow, scope: scopeOf(probe)}
+	scope := scopeOf(probe)
+	probe.End() // The scratch provider has no processors: ending it reports nothing.
+	t := &lightTracer{Tracer: nil, p: p, shadow: shadow, scope: scope}
 	p.tracers[key] = t
 	return t
 }
