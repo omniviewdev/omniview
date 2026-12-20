@@ -153,7 +153,7 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
   }, [copying]);
 
   // A value that was read for another key, or for another name, is not shown, whether or not the cleanup above has run yet.
-  const shown = held !== null && held.key === resetKey && held.label === label ? held.read : undefined;
+  const shown = held?.label === label && held.key === resetKey ? held.read : undefined;
   const revealed = shown !== undefined;
   const reason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const sizeText = size !== undefined && Number.isFinite(size) && size >= 0 ? bytesText(size) : undefined;

@@ -52,7 +52,7 @@ describe('error occurrence reports', () => {
     let shouldFail = true;
     function Surface() {
       if (shouldFail) {
-        // eslint-disable-next-line @typescript-eslint/only-throw-error -- Exercise the boundary's non-Error contract.
+        // oxlint-disable-next-line typescript/only-throw-error -- Exercise the boundary's non-Error contract.
         throw 'plugin failed';
       }
 

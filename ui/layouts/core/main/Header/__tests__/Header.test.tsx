@@ -145,10 +145,10 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
     ResourceClient: {
       ...original.ResourceClient,
       ListPlugins: native.listPlugins,
-      // eslint-disable-next-line @typescript-eslint/promise-function-async -- Async wrapping discards the native cancel method.
+      // oxlint-disable-next-line typescript/promise-function-async -- Async wrapping discards the native cancel method.
       ListAllConnections: () => Object.assign(native.listAllConnections(), { cancel: vi.fn() }),
       LoadConnections: native.loadConnections,
-      // eslint-disable-next-line @typescript-eslint/promise-function-async -- Async wrapping discards the native cancel method.
+      // oxlint-disable-next-line typescript/promise-function-async -- Async wrapping discards the native cancel method.
       CheckConnection: () => Object.assign(native.checkConnection(), { cancel: vi.fn() }),
     },
     SettingsService: {

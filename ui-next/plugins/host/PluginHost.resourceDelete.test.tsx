@@ -48,7 +48,7 @@ const refused = {
 };
 
 function refuseNext(error: Error) {
-  // eslint-disable-next-line @typescript-eslint/promise-function-async -- The binding promise retains its own cancel method.
+  // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
   submit.mockImplementationOnce(() => CancellablePromise.reject(error));
 }
 
@@ -61,7 +61,7 @@ function pendingDelete(keepReply = false) {
     fail = reject;
   }, cancel);
   submit.mockReturnValueOnce(pending);
-  // eslint-disable-next-line @typescript-eslint/promise-function-async -- The withdrawal promise retains its own cancel method.
+  // oxlint-disable-next-line typescript/promise-function-async -- The withdrawal promise retains its own cancel method.
   withdraw.mockImplementationOnce(() => {
     if (!keepReply) {
       fail({
@@ -282,10 +282,10 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
 const nativeShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 
 beforeEach(() => {
-  // eslint-disable-next-line @typescript-eslint/promise-function-async -- The binding promise retains its own cancel method.
+  // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
   submit.mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve(accepted(request)));
   withdraw.mockReset();
-  // eslint-disable-next-line @typescript-eslint/promise-function-async -- Retain the binding promise's cancel method.
+  // oxlint-disable-next-line typescript/promise-function-async -- Retain the binding promise's cancel method.
   checkOrigin.mockReset().mockImplementation(() => CancellablePromise.resolve(''));
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(4000);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);

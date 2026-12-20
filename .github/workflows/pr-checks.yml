@@ -447,11 +447,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: task check:ui-typecheck
 
+      # Only file-local checks can reuse results across commits. Typed Oxlint runs in full.
+      - name: Restore UI syntax lint cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/ui-lint
+          key: ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-
       - name: Lint
         if: ${{ !cancelled() }}
-        # One eslint process reads every UI source in the repository, and its heap passes Node's default limit.
-        env:
-          NODE_OPTIONS: "--max-old-space-size=8192"
         run: task check:ui-lint
 
       # The kit's build, typecheck and stylelint already ran above (task packages, task check:ui-typecheck, task check:ui-lint).

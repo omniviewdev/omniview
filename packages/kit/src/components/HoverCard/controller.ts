@@ -371,7 +371,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
 
       clearGrace();
       const card = state;
-      if (card !== null && card.trigger === owner && card.key === key && card.attribute === attribute) {
+      if (card?.trigger === owner && card.key === key && card.attribute === attribute) {
         // The card is already showing: a keyboard arrival after a pointer one is how it is announced, and the arrow is how it is entered.
         if (RANK[entry] > RANK[card.entry]) {
           state = { ...card, entry };
