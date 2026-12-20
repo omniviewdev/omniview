@@ -39,7 +39,7 @@ export async function shotsSection(env) {
   // The window beside the original.
   const win = await openFixture(env, `case=window&plugins=installed&request=${enc({ requestId: 1, target: '/settings?category=general', visible: true })}`, { viewport: WINDOW_SIZES.preferred, fonts: 'none' });
   await win.page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]');
-  await win.page.locator('[data-settings-page="plugin/acme"]').waitFor();
+  await win.page.locator('[data-ov-id="plugin/acme"]').waitFor();
   await still(win.page);
   const windowPng = await win.page.screenshot({ path: out('probe-window.png') });
   await goToPage(win.page, 'appearance');
@@ -50,11 +50,11 @@ export async function shotsSection(env) {
   if (existsSync(OLD_PNG)) await beside(env, out('probe-window-vs-old.png'), [{ label: 'the original application (WebKit, 1060 x 639)', buffer: readFileSync(OLD_PNG) }, { label: 'the new Settings window at its preferred size (WebKit)', buffer: windowPng }]);
 
   // The sheet over the shell.
-  const values = enc({ 'terminal.cursorBlink': false });
+  const values = enc({ 'terminal.shellIntegration': false });
   const sheet = await openFixture(env, `case=sheet&plugins=installed&values=${values}`, { fonts: 'none' });
   await sheet.page.locator('[data-shell-part="settings"]').click();
   await sheet.page.waitForSelector('dialog[open] [data-settings-row]');
-  await sheet.page.locator('[data-settings-page="plugin/acme"]').waitFor();
+  await sheet.page.locator('[data-ov-id="plugin/acme"]').waitFor();
   await goToPage(sheet.page, 'terminal');
   await sleep(200);
   await still(sheet.page);

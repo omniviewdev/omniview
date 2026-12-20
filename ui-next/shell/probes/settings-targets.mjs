@@ -9,20 +9,21 @@
 /** The parts of the page. `mock` is relative to the whole document; the mock's Settings page is `.settings-page` in the island, its sidebar `.settings-nav`. */
 export const PARTS = [
   { name: 'nav', mock: '.settings-nav', shell: '[data-settings-part="nav"]' },
-  { name: 'navFirst', mock: '.settings-nav .tree__row[data-key="appearance"]', shell: '[data-settings-part="tree"] [data-settings-page="appearance"]' },
-  { name: 'navSecond', mock: '.settings-nav .tree__row[data-key="general"]', shell: '[data-settings-part="tree"] [data-settings-page="general"]' },
-  { name: 'navThird', mock: '.settings-nav .tree__row[data-key="editor"]', shell: '[data-settings-part="tree"] [data-settings-page="editor"]' },
-  { name: 'navSelected', mock: '.settings-nav .tree__row[aria-selected="true"]', shell: '[data-settings-part="tree"] [data-settings-page][aria-current="page"]' },
-  { name: 'navGroup', mock: '.settings-nav .tree__row[data-key="core"]', shell: '[data-settings-branch="core"]' },
-  { name: 'navGroupLabel', mock: '.settings-nav .tree__row[data-key="core"] .tree__label', shell: '[data-settings-branch="core"] [data-settings-part="tree-label"]' },
+  { name: 'navFirst', mock: '.settings-nav .tree__row[data-key="appearance"]', shell: '[data-settings-part="nav"] [data-ov-id="appearance"]' },
+  { name: 'navSecond', mock: '.settings-nav .tree__row[data-key="general"]', shell: '[data-settings-part="nav"] [data-ov-id="general"]' },
+  { name: 'navThird', mock: '.settings-nav .tree__row[data-key="editor"]', shell: '[data-settings-part="nav"] [data-ov-id="editor"]' },
+  { name: 'navSelected', mock: '.settings-nav .tree__row[aria-selected="true"]', shell: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"]' },
   { name: 'rowTitle', mock: '.settings-page .setting-row .setting-row__title', shell: '[data-settings-row] [data-ov-part="label"]' },
   { name: 'rowText', mock: '.settings-page .setting-row .setting-row__text', shell: '[data-settings-row] [data-ov-part="text"]' },
   { name: 'page', mock: '.settings-page', shell: '[data-settings-part="page"]' },
   { name: 'heading', mock: '.settings-page .heading', shell: '[data-settings-part="page"] > header' },
-  { name: 'title', mock: '.settings-page .heading h1', shell: '[data-settings-part="page"] > header > :first-child' },
+  { name: 'titleLine', mock: '.settings-page .heading h1', shell: '[data-settings-part="page"] > header > :first-child' },
+  { name: 'headerDivider', mock: '.settings-page .heading', shell: '[data-settings-part="header-divider"]' },
+  { name: 'content', mock: '.settings-page', shell: '[data-settings-part="content"]' },
+  { name: 'title', mock: '.settings-page .heading h1', shell: '[data-settings-part="page"] > header > :first-child > :is(h1, h2, h3)' },
   { name: 'subtitle', mock: '.settings-page .heading .subtitle', shell: '[data-settings-part="page"] > header > p' },
-  // Appearance has section headings; a flat host category such as Terminal starts its rows just below the page heading.
-  { name: 'sectionHead', mock: '.settings-page .form-section__head', shell: '[data-settings-part="section-title"]' },
+  // Every host page is grouped: a titled separator (the kit's GroupHeader) over its rows, which start one indentation step in from the title.
+  { name: 'sectionHead', mock: '.settings-page .form-section__head', shell: '[data-settings-group] > [data-ov-part="bar"]' },
   { name: 'list', mock: '.settings-page .setting-list', shell: '[data-settings-part="rows"]' },
   { name: 'row', all: true, mock: '.settings-page .setting-row', shell: '[data-settings-row]' },
   // The mock's states sit under its unchanged header. In the shell, loading and failure replace the body; an empty inventory keeps the sidebar and reports the state in the content pane.
@@ -39,8 +40,6 @@ export const PARTS = [
 export const STYLES = [
   { name: 'navFirst', props: ['color', 'backgroundColor', 'borderTopLeftRadius', 'fontSize', 'fontWeight', 'lineHeight', 'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom'] },
   { name: 'navSelected', props: ['color', 'backgroundColor', 'borderTopLeftRadius', 'fontSize', 'fontWeight', 'lineHeight'] },
-  { name: 'navGroup', props: ['color', 'fontSize', 'fontWeight', 'lineHeight'] },
-  { name: 'navGroupLabel', props: ['color', 'fontSize', 'fontWeight', 'lineHeight'] },
   { name: 'title', props: ['color', 'fontSize', 'fontWeight', 'lineHeight', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom'] },
   { name: 'subtitle', props: ['color', 'fontSize', 'fontWeight', 'lineHeight', 'marginTop', 'marginBottom', 'whiteSpace', 'overflowX', 'textOverflow'] },
   { name: 'heading', props: ['marginBottom'] },
@@ -55,8 +54,8 @@ export const STYLES = [
 /** The rows of the navigation whose paint is read in each state: one that is another page, and the one that is on screen. The Core group's rows. */
 export const NAV_STATES = [
   // Measure the selected row first: focusing the other page can make it current.
-  { name: 'selected', mock: '.settings-nav .tree__row[aria-selected="true"]', shell: '[data-settings-part="tree"] [data-settings-page][aria-current="page"]' },
-  { name: 'other', mock: '.settings-nav .tree__row[data-key="general"]', shell: '[data-settings-part="tree"] [data-settings-page="general"]' },
+  { name: 'selected', mock: '.settings-nav .tree__row[aria-selected="true"]', shell: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"]' },
+  { name: 'other', mock: '.settings-nav .tree__row[data-key="general"]', shell: '[data-settings-part="nav"] [data-ov-id="general"]' },
 ];
 
 /** Reads every part of `parts` from the page on one `side` ('mock' or 'shell'): `{ [name]: [[x, y, w, h], ...] }` in viewport px, to 0.01, `[]` for a part that is not there. */

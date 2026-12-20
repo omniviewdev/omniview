@@ -19,7 +19,7 @@ import { check, chordOf, fail, goToPage, near, note, openFixture, openSheet, pla
 
 const GEAR = '[data-shell-part="settings"]';
 const enc = (value) => encodeURIComponent(JSON.stringify(value));
-const MODIFIED = `case=sheet&values=${enc({ 'terminal.cursorBlink': false })}`;
+const MODIFIED = `case=sheet&values=${enc({ 'terminal.shellIntegration': false })}`;
 
 /** What the page says now: the dialogs, the one that is open and modal, where the focus is. Runs in the page. */
 const READ = () => {
@@ -39,8 +39,8 @@ const READ = () => {
     onOpener: active === opener,
     onBody: active === document.body || active === null,
     active: (active?.getAttribute?.('aria-label') ?? (active?.labels?.[0]?.textContent ?? active?.textContent ?? '')).replace(/\s+/g, ' ').trim().slice(0, 48) || active?.tagName.toLowerCase(),
-    focusedPage: active?.getAttribute('data-settings-page') ?? null,
-    page: dialog?.querySelector('[data-settings-part="tree"] [aria-current="page"]')?.getAttribute('data-settings-page') ?? null,
+    focusedPage: active?.getAttribute('data-ov-id') ?? null,
+    page: dialog?.querySelector('[data-settings-part="tree"] [aria-selected="true"]')?.getAttribute('data-ov-id') ?? null,
     parts: document.querySelectorAll('[data-settings-part]').length,
   };
 };
@@ -192,7 +192,7 @@ async function framePart(env) {
     check(near(f.nav.x, f.body.x + 5) && near(f.nav.y, f.body.y) && near(f.nav.w, 244) && near(f.nav.h, f.body.h - 5), where, 'sheet.frame', `sidebar ${JSON.stringify(f.nav)} does not fit the body's 5 px tracks at 244 px wide`);
     check(near(f.content.x, f.nav.x + f.nav.w + 5) && near(f.content.x + f.content.w, f.body.x + f.body.w - 5) && near(f.content.h, f.nav.h) && near(f.content.y, f.nav.y), where, 'sheet.frame', `content pane ${JSON.stringify(f.content)} does not fill the remaining space between 5 px tracks`);
     check(f.radius.every((radius) => radius === '10px'), where, 'sheet.frame', `the pane radii are ${f.radius.join(', ')}, not the mock's 10 px`);
-    check(near(f.form.x, f.content.x + 12) && near(f.form.y, f.content.y + 12) && near(f.form.w, f.contentWidth - 24), where, 'sheet.frame', `the form must fill its pane with 12 px padding; found ${JSON.stringify(f.form)}`);
+    check(near(f.form.x, f.content.x + 24) && near(f.form.y, f.content.y) && near(f.form.w, f.contentWidth - 48), where, 'sheet.frame', `the form must fill its pane with the page's 24 px padding at its sides and none over its heading; found ${JSON.stringify(f.form)}`);
   } finally {
     await context.close();
   }
@@ -212,7 +212,7 @@ async function clampPart(env) {
     check(near(f.frame.x, want.x) && near(f.frame.y, want.y), where, 'sheet.clamp', `the frame is at ${f.frame.x},${f.frame.y}, wanted ${want.x},${want.y}`);
     check(f.close.x >= 0 && f.close.x + f.close.w <= size.width && f.close.y >= 0, where, 'sheet.clamp', `Close is ${JSON.stringify(f.close)}, outside the window`);
     check(near(f.nav.w, 244), where, 'sheet.clamp', `the navigation is ${f.nav.w} px wide at ${size.width}, wanted 244`);
-    check(near(f.form.w, f.contentWidth - 24), where, 'sheet.clamp', `the constrained form is ${f.form.w} px wide, wanted 12 px of padding at both ends of ${f.contentWidth}`);
+    check(near(f.form.w, f.contentWidth - 48), where, 'sheet.clamp', `the constrained form is ${f.form.w} px wide, wanted 24 px of padding at both ends of ${f.contentWidth}`);
     check(f.contentOverflowX <= 0, where, 'sheet.clamp', `the page's pane overflows sideways by ${f.contentOverflowX} px in a window of ${size.width} px`);
     check(f.controls.every((control, index) => control.right <= f.rowEnds[index] + 0.5), where, 'sheet.clamp', 'a row\'s control column goes past the end of its row');
     // Resize the same open sheet. Navigation moves above the page without pushing controls past the frame.
@@ -224,7 +224,8 @@ async function clampPart(env) {
     const reach = await page.evaluate(() => {
       const content = document.querySelector('dialog [data-settings-part="content"]');
       content.scrollTop = content.scrollHeight;
-      const last = content.querySelector('[data-settings-part="reset-material"]').getBoundingClientRect();
+      const rows = content.querySelectorAll('[data-settings-row]');
+      const last = rows[rows.length - 1].getBoundingClientRect();
       const pane = content.getBoundingClientRect();
       const tree = document.querySelector('[data-settings-part="tree-scroll"]');
       const search = document.querySelector('input[data-settings-part="search"]');
@@ -238,7 +239,7 @@ async function clampPart(env) {
         independent: search.getBoundingClientRect().top === searchY && content.scrollTop === contentTop,
       };
     });
-    check(reach.page, where, 'sheet.clamp', '390 x 640: scrolling the Appearance pane did not bring its last action into view');
+    check(reach.page, where, 'sheet.clamp', '390 x 640: scrolling the Appearance pane did not bring its last row into view');
     check(reach.tree && reach.independent, where, 'sheet.clamp', '390 x 640: the expanded tree must scroll without moving search or the page');
   } finally {
     await context.close();
@@ -302,7 +303,7 @@ const MARK_STOPS = () => {
   window.__tabStops = stops;
   return stops.map((element) => {
     if (element.matches('input[data-settings-part="search"]')) return 'search';
-    if (element.matches('[role="treeitem"]')) return `tree:${element.dataset.settingsPage ?? element.dataset.settingsBranch}`;
+    if (element.matches('[role="treeitem"]')) return `tree:${element.dataset.ovId}`;
     return (element.getAttribute('aria-label') ?? element.labels?.[0]?.textContent ?? element.textContent ?? element.tagName).replace(/\s+/g, ' ').trim().slice(0, 40);
   });
 };
@@ -380,15 +381,15 @@ async function closePart(env) {
     await page.locator(GEAR).click();
     await page.waitForSelector('dialog[open] [data-settings-row]');
     await goToPage(page, 'terminal');
-    await field('Default Shell').click();
-    const applied = await field('Default Shell').inputValue();
+    await field('Startup shell').click();
+    const applied = await field('Startup shell').inputValue();
     await page.keyboard.type('x');
-    const typed = await field('Default Shell').inputValue();
+    const typed = await field('Startup shell').inputValue();
     check(typed === `${applied}x`, where, 'sheet.draft', `the draft is ${typed}, not ${applied}x`);
     await page.keyboard.press('Escape');
     await sleep(150);
     const reverted = await page.evaluate(READ);
-    const holds = await field('Default Shell').inputValue({ timeout: 1000 }).catch(() => null);
+    const holds = await field('Startup shell').inputValue({ timeout: 1000 }).catch(() => null);
     check(reverted.open === 1 && holds === applied, where, 'sheet.draft', `after the first Escape: ${reverted.open} dialogs open, the field holds ${holds}, not ${applied}`);
     if (reverted.open === 1) {
       await page.keyboard.press('Escape');
@@ -439,9 +440,9 @@ async function keepPart(env) {
     await plant(env, page);
     await openSheet(page);
     await goToPage(page, 'terminal');
-    await page.getByRole('switch', { name: 'Cursor Blink' }).click();
+    await page.getByRole('switch', { name: 'Shell integration' }).click();
     await sleep(200);
-    await page.getByRole('textbox', { name: 'Default Shell' }).click();
+    await page.getByRole('textbox', { name: 'Startup shell' }).click();
     await page.keyboard.type('x');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -450,16 +451,16 @@ async function keepPart(env) {
     const r = await page.evaluate(READ);
     check(r.page === 'terminal', where, 'sheet.keep', `the sheet reopened on ${r.page}, wanted Terminal, where it was left`);
     if (r.page !== 'terminal') return;
-    check((await page.getByRole('switch', { name: 'Cursor Blink' }).getAttribute('aria-checked', { timeout: 1500 }).catch(() => null)) === 'false', where, 'sheet.keep', 'a value that was applied is not what the reopened sheet shows');
-    check((await page.getByRole('textbox', { name: 'Default Shell' }).inputValue({ timeout: 1500 }).catch(() => null)) === '/bin/zsh', where, 'sheet.keep', 'a draft that was reverted came back');
+    check((await page.getByRole('switch', { name: 'Shell integration' }).getAttribute('aria-checked', { timeout: 1500 }).catch(() => null)) === 'false', where, 'sheet.keep', 'a value that was applied is not what the reopened sheet shows');
+    check((await page.getByRole('textbox', { name: 'Startup shell' }).inputValue({ timeout: 1500 }).catch(() => null)) === '/bin/zsh', where, 'sheet.keep', 'a draft that was reverted came back');
     // What was typed and not applied is gone with the sheet, which keeps no draft: a second opening starts from what the host holds.
-    await page.getByRole('textbox', { name: 'Default Shell' }).click();
+    await page.getByRole('textbox', { name: 'Startup shell' }).click();
     await page.keyboard.press((await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta+a' : 'Control+a');
     await page.keyboard.type('/bin/fish');
     await page.locator('dialog [data-ov-part="close"]').click();
     await closed(page);
     await openSheet(page);
-    const typed = await page.getByRole('textbox', { name: 'Default Shell' }).inputValue({ timeout: 1500 }).catch(() => null);
+    const typed = await page.getByRole('textbox', { name: 'Startup shell' }).inputValue({ timeout: 1500 }).catch(() => null);
     const held = await page.evaluate(() => window.__host.values.get('terminal.defaultShell') ?? '/bin/zsh');
     check(typed === held, where, 'sheet.keep', `the reopened sheet shows ${JSON.stringify(typed)} for the shell, the host holds ${JSON.stringify(held)}`);
   } finally {
@@ -474,7 +475,7 @@ async function tipPart(env) {
     await openSheet(page);
     await goToPage(page, 'terminal');
     await plant(env, page);
-    const reset_ = page.getByRole('button', { name: 'Reset Cursor Blink to default' });
+    const reset_ = page.getByRole('button', { name: 'Reset Shell integration to default' });
     await reset_.hover();
     await page.waitForFunction(() => document.querySelector('[role="tooltip"]')?.matches(':popover-open'), null, { timeout: 5000 }).catch(() => undefined);
     const tip = await page.evaluate(() => {
@@ -496,7 +497,7 @@ async function tipPart(env) {
         dialogModal: dialog.matches(':modal'),
       };
     });
-    check(tip !== null && tip.open && tip.text === 'Reset Cursor Blink to default', where, 'sheet.tip', `the tooltip over Reset is ${JSON.stringify(tip)}, wanted it open and saying Reset Cursor Blink to default`);
+    check(tip !== null && tip.open && tip.text === 'Reset Shell integration to default', where, 'sheet.tip', `the tooltip over Reset is ${JSON.stringify(tip)}, wanted it open and saying Reset Shell integration to default`);
     check(tip !== null && tip.outside && tip.overFrame && tip.drawn && !tip.inert && tip.size[0] > 40, where, 'sheet.tip', `the tooltip is ${JSON.stringify(tip)}: wanted it in the top layer after the modal dialog, over the frame (it may reach past its edge, by the Reset at the end of a row) and inside the window, drawn and not inert`);
   } finally {
     await context.close();

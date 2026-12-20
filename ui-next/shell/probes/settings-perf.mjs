@@ -48,16 +48,18 @@ const OPEN_SAMPLE = async ([settle, rowsSelector]) => {
   await Promise.race([arrived, new Promise((resolve) => setTimeout(resolve, 8000))]);
   const rows = document.querySelectorAll(rowsSelector).length;
   const painted = await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now()))));
-  const atPaint = commits.length - from;
+  // What is counted is the commits that drew rows: the navigation's own tree measures itself after it mounts, which is not the answer's cost.
+  const drawn = () => commits.slice(from).filter((commit) => commit.rows.length > 0).length;
+  const atPaint = drawn();
   await new Promise((resolve) => setTimeout(resolve, settle));
   cancelAnimationFrame(window.__beating);
-  return { ms: painted - started, atPaint, settled: commits.length - from, rows };
+  return { ms: painted - started, atPaint, settled: drawn(), rows };
 };
 
 async function openPart(env) {
   const where = `${env.engine}@${env.viewportName}`;
   const load = os.loadavg()[0];
-  const { page, context, errors } = await openFixture(env, 'case=sheet', { init: [script(commitCounter)], fonts: 'none' });
+  const { page, context, errors } = await openFixture(env, 'case=sheet', { init: [script(commitWalker)], fonts: 'none' });
   try {
     await sleep(500);
     await plant(env, page, 'start');
@@ -100,7 +102,7 @@ async function openWindowPart(env) {
   const where = `${env.engine}@preferred window`;
   const samples = [];
   for (let index = 0; index < 5; index += 1) {
-    const { page, context } = await openFixture(env, `case=window&host=held&request=${enc({ requestId: 1, target: '/settings?category=appearance', visible: true })}`, { viewport: WINDOW_SIZES.preferred, init: [script(commitCounter)], fonts: 'none' });
+    const { page, context } = await openFixture(env, `case=window&host=held&request=${enc({ requestId: 1, target: '/settings?category=appearance', visible: true })}`, { viewport: WINDOW_SIZES.preferred, init: [script(commitWalker)], fonts: 'none' });
     try {
       await page.waitForSelector('[data-settings-part="window"] [data-settings-state="loading"]', { timeout: WAIT });
       await sleep(200);
@@ -180,7 +182,7 @@ const COMMITS_SINCE = (from) => window.__commits.slice(from).map((commit) => ({ 
 
 async function keyPart(env) {
   const where = `${env.engine}@${env.viewportName}`;
-  const { page, context } = await openFixture(env, 'case=sheet', { init: [script(commitWalker)], fonts: 'none' });
+  const { page, context } = await openFixture(env, `case=sheet&values=${encodeURIComponent(JSON.stringify({ 'developer.pprof_enabled': true }))}`, { init: [script(commitWalker)], fonts: 'none' });
   try {
     await sleep(300);
     await openSheet(page);
@@ -190,7 +192,7 @@ async function keyPart(env) {
     const selectAll = (await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta+a' : 'Control+a';
     const fields = [
       ['a text', page.getByRole('textbox', { name: 'Registry URL' }), 'developer.registry_url', ['x', 'y', 'Backspace']],
-      ['a number', page.getByRole('spinbutton', { name: 'Host profiling port' }), 'developer.pprof_port', ['7', '1', 'Backspace']],
+      ['a number', page.getByRole('spinbutton', { name: 'Profiling port' }), 'developer.pprof_port', ['7', '1', 'Backspace']],
     ];
     const seen = {};
     for (const [label, field, id, keys] of fields) {
@@ -214,8 +216,8 @@ async function keyPart(env) {
     // A secret, which has the same cost and a secret's own rules: nothing but the typed row renders.
     await goToPage(page, 'telemetry');
     await sleep(200);
-    // The endpoint header, the host's one secret, is under Advanced on the Privacy & diagnostics page.
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    // The endpoint header, the host's one secret, is under the Export Endpoint group on the Privacy & diagnostics page.
+    await page.getByRole('button', { name: 'Export Endpoint' }).click();
     const secret = page.locator('[data-settings-row="telemetry.endpoint_header"] input');
     await secret.click();
     const secretKeys = [];
@@ -320,8 +322,8 @@ async function closedPart(env) {
     for (let cycle = 0; cycle < 3; cycle += 1) {
       await openSheet(page);
       await goToPage(page, 'terminal');
-      await page.getByRole('switch', { name: 'Cursor Blink' }).click();
-      await page.getByRole('textbox', { name: 'Default Shell' }).click();
+      await page.getByRole('switch', { name: 'Shell integration' }).click();
+      await page.getByRole('textbox', { name: 'Startup shell' }).click();
       await page.keyboard.type('x');
       await sleep(250);
       if (cycle === 0) heldWhileOpen = (await page.evaluate(TAKE)).watch.held.length;
