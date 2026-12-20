@@ -212,10 +212,10 @@ function search(root: RouteIndex, x0: number, y0: number, x1: number, y1: number
 }
 
 export function onLeg(index: RouteIndex, a: GraphPoint, b: GraphPoint, all?: PlacedNode[]): PlacedNode | undefined {
-  const x0 = Math.min(a.x, b.x);
-  const y0 = Math.min(a.y, b.y);
-  const x1 = Math.max(a.x, b.x);
-  const y1 = Math.max(a.y, b.y);
+  const x0 = a.x < b.x ? a.x : b.x;
+  const y0 = a.y < b.y ? a.y : b.y;
+  const x1 = a.x < b.x ? b.x : a.x;
+  const y1 = a.y < b.y ? b.y : a.y;
   const node = candidate(index, x0, y0, x1, y1) ? narrow(index, x0, y0, x1, y1) : undefined;
   return node === undefined ? undefined : search(node, x0, y0, x1, y1, undefined, undefined, all)?.item;
 }
@@ -227,8 +227,8 @@ function crosses(box: GraphRect, ax: number, ay: number, dx: number, dy: number,
 
   return (ax > left && ax < right && ay > top && ay < bottom)
     || (dx > left && dx < right && dy > top && dy < bottom)
-    || (x0 > left && x1 < right && Math.min(ay, dy) < bottom && Math.max(ay, dy) > top)
-    || (y0 > top && y1 < bottom && Math.min(ax, dx) < right && Math.max(ax, dx) > left);
+    || (x0 > left && x1 < right && (ay < dy ? ay : dy) < bottom && (ay < dy ? dy : ay) > top)
+    || (y0 > top && y1 < bottom && (ax < dx ? ax : dx) < right && (ax < dx ? dx : ax) > left);
 }
 
 /** Project onto the chord normal. Both ends project to zero, so the controls
@@ -240,22 +240,35 @@ function offChord(box: GraphRect, ax: number, ay: number, bx: number, by: number
   const ny = ax - dx;
   const b = nx * (bx - ax) + ny * (by - ay);
   const c = nx * (cx - ax) + ny * (cy - ay);
-  const reach = CURVE_PAD + Math.max(TERMINAL, 3 * span / (1 << depth));
+  const scaled = 3 * span / (1 << depth);
+  const reach = CURVE_PAD + (scaled > TERMINAL ? scaled : TERMINAL);
   const margin = reach * (Math.abs(nx) + Math.abs(ny));
   const low = nx * ((nx < 0 ? box.x1 : box.x0) - ax) + ny * ((ny < 0 ? box.y1 : box.y0) - ay);
   const high = nx * ((nx < 0 ? box.x0 : box.x1) - ax) + ny * ((ny < 0 ? box.y0 : box.y1) - ay);
 
-  return low > Math.max(0, b, c) + margin || high < Math.min(0, b, c) - margin;
+  const most = b > c ? (b > 0 ? b : 0) : (c > 0 ? c : 0);
+  const least = b < c ? (b < 0 ? b : 0) : (c < 0 ? c : 0);
+  return low > most + margin || high < least - margin;
 }
 
 /** Bisect in travel order, passing only the subtree still in reach of the hull.
  * Only the original route needs the first obstacle; trials and invalidation
  * can stop at any proven crossing. */
 function visit(root: RouteIndex, witness: Leaf | undefined, ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number, depth: number, from: string, to: string, mode: 'first' | 'any'): Leaf | undefined {
-  const x0 = Math.min(ax, bx, cx, dx);
-  const y0 = Math.min(ay, by, cy, dy);
-  const x1 = Math.max(ax, bx, cx, dx);
-  const y1 = Math.max(ay, by, cy, dy);
+  // The bounds of the controls, compared in pairs: a variadic Math.min or Math.max is a call that costs more than
+  // the rest of the visit until the function is optimised, and a first call makes eight of them at each of 14,000 visits.
+  const xab0 = ax < bx ? ax : bx;
+  const xab1 = ax < bx ? bx : ax;
+  const xcd0 = cx < dx ? cx : dx;
+  const xcd1 = cx < dx ? dx : cx;
+  const yab0 = ay < by ? ay : by;
+  const yab1 = ay < by ? by : ay;
+  const ycd0 = cy < dy ? cy : dy;
+  const ycd1 = cy < dy ? dy : cy;
+  const x0 = xab0 < xcd0 ? xab0 : xcd0;
+  const x1 = xab1 > xcd1 ? xab1 : xcd1;
+  const y0 = yab0 < ycd0 ? yab0 : ycd0;
+  const y1 = yab1 > ycd1 ? yab1 : ycd1;
   const node = overlaps(root, x0, y0, x1, y1) ? narrow(root, x0, y0, x1, y1, from, to) : undefined;
   if (node === undefined) {
     return undefined;
@@ -287,7 +300,7 @@ function visit(root: RouteIndex, witness: Leaf | undefined, ax: number, ay: numb
       return node;
     }
 
-    if (width > TERMINAL && height > TERMINAL && offChord(node.item.box, ax, ay, bx, by, cx, cy, dx, dy, Math.max(width, height), depth)) {
+    if (width > TERMINAL && height > TERMINAL && offChord(node.item.box, ax, ay, bx, by, cx, cy, dx, dy, width > height ? width : height, depth)) {
       return undefined;
     }
   }

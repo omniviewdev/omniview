@@ -235,7 +235,7 @@ export function overlaps(a: GraphRect, b: GraphRect, pad = 0): boolean {
 }
 
 export function unite(a: GraphRect | undefined, b: GraphRect): GraphRect {
-  return a === undefined ? b : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
+  return a === undefined ? b : { x0: a.x0 < b.x0 ? a.x0 : b.x0, y0: a.y0 < b.y0 ? a.y0 : b.y0, x1: a.x1 > b.x1 ? a.x1 : b.x1, y1: a.y1 > b.y1 ? a.y1 : b.y1 };
 }
 
 /** Geometry shared by the renderer, hit testing and label placement. */

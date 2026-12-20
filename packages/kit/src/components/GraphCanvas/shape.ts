@@ -250,7 +250,7 @@ function absorb(owner: Item, child: Item): void {
   child.into = owner;
   owner.size += child.size;
   owner.docked += child.docked;
-  owner.distance = Math.min(owner.distance, child.distance);
+  owner.distance = child.distance < owner.distance ? child.distance : owner.distance;
 }
 
 function drawn(original: Item): Item {
@@ -884,7 +884,7 @@ function cardNode(card: Item, originals: ReadonlyMap<string, Item>): CanvasNode 
   for (const id of card.hidden!) {
     const member = originals.get(id)!.sample;
     if (group !== undefined) {
-      step = Math.min(step, member.step);
+      step = member.step < step ? member.step : step;
       if (member.tier !== undefined && (tier === undefined || member.tier < tier)) {
         tier = member.tier;
       }
