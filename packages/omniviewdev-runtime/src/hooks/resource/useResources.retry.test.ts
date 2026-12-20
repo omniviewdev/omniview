@@ -585,7 +585,7 @@ it('marks a mounted collection stale on the first visible commit after a pause, 
   await advance(0);
   await advance(5_000);
   const sync = Promise.withResolvers<void>();
-  native.open.mockResolvedValueOnce({ viewId: 'new', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.request.target });
+  native.open.mockResolvedValueOnce({ ...opened, viewId: 'new', pullCursor: 'new-cursor' });
   native.sync.mockReturnValueOnce(sync.promise);
   commits.length = 0;
   visible = true;
