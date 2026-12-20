@@ -273,6 +273,12 @@ export type GraphHistoryFindRequest = {
   readonly labels?: Readonly<Record<string, string>>;
   /** Matches resources that hold this key or refer to it under the given relationship. The host normalizes the value and hashes it for sensitive kinds. */
   readonly key?: GraphHistoryFindKey;
+  /**
+   * Matches the resources that hold the value a person typed (an ARN, a DNS name, an address), read as every kind of key that accepts it: the host asks for the holders of each candidate across the connections that bear keys that the caller may read,
+   * and merges them, each once. A resource of a connection that the caller may not read is absent, as one that does not exist is. A text that no kind accepts finds nothing. It is one page, at most `limit` matches, that says when more were cut
+   * (`truncation`), and it has no `cursor`. It is not combined with `key`, and it follows no links for a caller that is not a window of the host.
+   */
+  readonly identifier?: string;
   /** The recorded facts to return on each match, at most 16 names. Empty asks for none. */
   readonly attributes?: readonly string[];
   /**

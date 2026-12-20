@@ -127,38 +127,16 @@ func (j *joiner) start(hood *Neighbourhood) {
 
 // seamEdge holds a link that the history made to the rules, and makes the edge a window reads. A reference that the history joined is a reference that is not dangling.
 func (j *joiner) seamEdge(link *graphhistory.Link, held, target int) (Edge, error) {
-	rule, err := j.l.rules.check(link)
+	edge, rule, err := j.c.keyedEdge(link, held, target)
 	if err != nil {
 		return Edge{}, err
 	}
-	via := link.Via
-	digest := links.DigestOf(via.Kind, via.Value)
+	digest := links.DigestOf(link.Via.Kind, link.Via.Value)
 	j.matched[groupKey(held, rule, digest)]++
 	if rule.Join != graphhistory.JoinReference {
 		j.matched[groupKey(target, rule, digest)]++
 	}
-	sense, _ := edgeSense(link.Sense)
-	source, end := edgeEnds(sense, held, target)
-	return Edge{
-		Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginKeys, Via: j.viaOf(rule, via.Value, via.With),
-		Conflict: link.Conflict, From: Instant(link.From), To: Instant(link.To),
-	}, nil
-}
-
-// viaOf says what made a link, in the terms of a window: a value of a kind that the host stores as a hash is never told.
-func (j *joiner) viaOf(rule *graphhistory.KeyLinkRule, value string, with *graphhistory.LinkKey) *Via {
-	if j.l.src.Sensitive(rule.Kind) {
-		value = ""
-	}
-	via := &Via{Kind: rule.Kind, Value: value, Rule: rule.Name, Strength: string(rule.Strength), With: nil}
-	if with != nil {
-		secondary := with.Value
-		if j.l.src.Sensitive(with.Kind) {
-			secondary = ""
-		}
-		via.With = &ViaKey{Kind: with.Kind, Value: secondary}
-	}
-	return via
+	return edge, nil
 }
 
 // checkSeam validates the history's aggregates but never publishes them. They include resources the hub cannot
@@ -485,7 +463,7 @@ func (j *joiner) link(node int, self links.Resource, far farEnd, key links.Key, 
 	}
 	sense, _ := edgeSense(rule.Sense)
 	source, last := edgeEnds(sense, held, target)
-	via := j.viaOf(rule, j.valueOf(node, key), nil)
+	via := j.l.viaOf(rule, j.valueOf(node, key), nil)
 	if rule.Join == graphhistory.JoinPair {
 		via = j.pairVia(node, far.res, rule)
 	}
@@ -503,7 +481,7 @@ func (j *joiner) pairVia(node int, far links.Resource, rule *graphhistory.KeyLin
 	if !told {
 		primary, secondary = "", ""
 	}
-	return j.viaOf(rule, primary, &graphhistory.LinkKey{Kind: rule.With, Value: secondary})
+	return j.l.viaOf(rule, primary, &graphhistory.LinkKey{Kind: rule.With, Value: secondary})
 }
 
 // pairValues is the least shared value of each kind of a rule of a pair, from the keys that the live walk read of the near node, and false when there are none or when they share nothing of a kind

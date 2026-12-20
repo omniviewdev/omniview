@@ -21,6 +21,9 @@ type DiffRequest struct {
 	// From is the earlier instant, and is required. To is the later, and now when empty. From is before To.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
+	// Links says which of the links that keys make the diff follows: see [LinkMode] and [ChangesRequest.Links]. The default is strong. A link is in the diff as an edge is, added or removed by the same measure,
+	// and says what made it; a resource that is live only has no history, so its links are left out and the coverage says which types were (see [Coverage.Left]). Only a window or the host follows links.
+	Links LinkMode `json:"links,omitempty"`
 	// Runs includes action runs that touched the resource or an admitted neighbour. Off by default.
 	Runs bool `json:"runs,omitempty"`
 	// TrimRuns requires keyed names and no private details even in a host window.
@@ -32,7 +35,9 @@ type DiffRequest struct {
 // and modified when it exists at both and differs; a relationship is added or removed by the same measure. A resource, or a relationship, that began and ended between the two instants is in
 // no entry, and nor is one that changed and changed back. The neighbours are those of the resource at either instant, as for a read of changes. The entries hold the first of the differences in order of time,
 // at most MaxChangeEntries, and the truncation says when more were left out. Every resource of the answer is admitted again for the caller before it is returned, and the answer is held
-// to what was asked: an entry outside the window, or further from the resource than the request goes, or the change of a link that keys made, fails the whole call.
+// to what was asked: an entry outside the window, or further from the resource than the request goes, or the change of a link that keys made that no rule in force makes or that was not asked for,
+// fails the whole call. A request that follows links is answered as [Hub.Changes] answers one: the reach is widened to the connections that bear keys that the caller may read, each end of a link is admitted
+// for the caller again (a refused difference is left out), the history's counts of the holders it cut are withheld, and the coverage names the types that are live only, whose links were left out.
 //
 // If requested, the answer carries up to MaxActionRuns recorded between the two instants, oldest first.
 // RunTruncation reports any cuts of those runs or their links, separately from the differences.
@@ -44,6 +49,11 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	if err != nil {
 		return Changes{}, err
 	}
+	if c.beginLinks(request.Links, request.Relationships); c.link != nil {
+		if err = c.reachLinked(ctx); err != nil {
+			return Changes{}, err
+		}
+	}
 	var guard runGuard
 	if request.Runs {
 		if guard, err = c.beginRunRead(); err != nil {
@@ -51,7 +61,7 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 		}
 	}
 	query := graphhistory.DiffQuery{
-		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false, Weak: false,
+		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(),
 		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Allow: c.reach.Allow(),
 	}
 	out, err := h.reader.Diff(ctx, query)
@@ -70,10 +80,10 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	withRuns := request.Runs && !emptyWindow(query.From, end)
 	scope := c.changeScope(nil)
 	changes := graphhistory.ChangesResult{
-		Nodes: out.Nodes, Links: out.Links, Keys: nil, Next: "", Coverage: out.Coverage, Truncation: out.Truncation, LinkCuts: nil, Settled: out.Settled,
+		Nodes: out.Nodes, Links: out.Links, Keys: nil, Next: "", Coverage: out.Coverage, Truncation: out.Truncation, LinkCuts: out.LinkCuts, Settled: out.Settled,
 	}
 	walk := graphhistory.ChangesQuery{
-		Root: query.Root, Up: query.Up, Down: query.Down, Relationships: query.Relationships, Links: false, Weak: false,
+		Root: query.Root, Up: query.Up, Down: query.Down, Relationships: query.Relationships, Links: query.Links, Weak: query.Weak,
 		From: query.From, To: end, Limit: 0, Cursor: "", Allow: query.Allow,
 	}
 	if err = scope.prepare(ctx, &walk, &changes, withRuns); err != nil {
@@ -86,11 +96,14 @@ func (h *Hub) Diff(ctx context.Context, principal invocation.Principal, request 
 	if answer.Nodes, err = c.nodeChangesOf(ctx, changes.Nodes); err != nil {
 		return Changes{}, err
 	}
-	if answer.Edges, err = c.edgeChangesOf(ctx, changes.Links, false); err != nil {
+	if answer.Edges, err = c.edgeChangesOf(ctx, changes.Links, c.link != nil); err != nil {
 		return Changes{}, err
 	}
 	if answer.Page, err = c.pageOf("", changes.Coverage, changes.Truncation, changes.Settled); err != nil {
 		return Changes{}, err
+	}
+	if c.link != nil {
+		c.linkCoverage(&answer.Coverage, false, true)
 	}
 	if withRuns {
 		feed, readErr := scope.runPage(ctx, graphhistory.PopulationActionRunsQuery{
@@ -120,6 +133,9 @@ func validateDiff(request *DiffRequest) error {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return err
 	}
+	if !request.Links.Valid() {
+		return Invalid("A diff follows links in the mode off, strong or all.")
+	}
 	if err := validateWalk(request.Up, request.Down, request.Relationships); err != nil {
 		return err
 	}
@@ -136,7 +152,7 @@ func checkDiff(asked *graphhistory.DiffQuery, out *graphhistory.DiffResult) erro
 	if err := checkBounds(len(out.Nodes)+len(out.Links)+len(out.Keys), MaxChangeEntries, out.Coverage, asked.Allow); err != nil {
 		return err
 	}
-	if len(out.LinkCuts) != 0 {
+	if !asked.Links && len(out.LinkCuts) != 0 {
 		return answeredWrongly("Graph history counted links that were not asked for.")
 	}
 	from, _ := asked.From.Micros()

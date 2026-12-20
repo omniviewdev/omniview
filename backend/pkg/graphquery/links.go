@@ -139,6 +139,88 @@ func (l *linkCall) weak() bool { return l != nil && l.mode == LinksAll }
 // stubsTold says whether the call asks the history for the links to what lies outside its reach.
 func (l *linkCall) stubsTold() bool { return l != nil && l.stubs }
 
+// viaOf says what made a link, in the terms of a window: a value of a kind that the host stores as a hash is never told.
+func (l *linkCall) viaOf(rule *graphhistory.KeyLinkRule, value string, with *graphhistory.LinkKey) *Via {
+	if l.src.Sensitive(rule.Kind) {
+		value = ""
+	}
+	via := &Via{Kind: rule.Kind, Value: value, Rule: rule.Name, Strength: string(rule.Strength), With: nil}
+	if with != nil {
+		secondary := with.Value
+		if l.src.Sensitive(with.Kind) {
+			secondary = ""
+		}
+		via.With = &ViaKey{Kind: with.Kind, Value: secondary}
+	}
+	return via
+}
+
+// keyedEdge makes the edge of a link that the history made from keys, once it has held the link to the rules that the read follows: what the history returns that no rule makes is its fault, and so is
+// a link of keys in a read that asked for none. held and target are the positions of the two ends as the history stored the link; the edge reads in the sense of its rule.
+func (c *call) keyedEdge(link *graphhistory.Link, held, target int) (Edge, *graphhistory.KeyLinkRule, error) {
+	if c.link == nil {
+		return Edge{}, nil, answeredWrongly("Graph history returned a link that keys made when none was asked for.")
+	}
+	rule, err := c.link.rules.check(link)
+	if err != nil {
+		return Edge{}, nil, err
+	}
+	sense, _ := edgeSense(link.Sense)
+	source, end := edgeEnds(sense, held, target)
+	return Edge{
+		Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginKeys, Via: c.link.viaOf(rule, link.Via.Value, link.Via.With),
+		Conflict: link.Conflict, Attributes: nil, From: Instant(link.From), To: Instant(link.To),
+	}, rule, nil
+}
+
+// checkLinkCuts holds what the history counted of the holders it left out of the links of a read to the rules the read follows. It counts resources that the hub cannot check, so no read that
+// does not admit by member tells the count; a count of a rule that is not in force, or of none, is the history's fault.
+func (c *call) checkLinkCuts(cuts []graphhistory.LinkCut) error {
+	for _, cut := range cuts {
+		if cut.Count <= 0 || c.link == nil || c.link.rules.byName[cut.Rule] == nil {
+			return resourcev2.NewError("INTERNAL", "Graph history counted links that no rule in force makes.")
+		}
+	}
+	return nil
+}
+
+// withholdFanOut takes the bound on how many holders one reference joins out of what a read that follows links says it was cut by: the bound counts holders that the hub cannot check, so its presence
+// would change with a resource that the caller may not read.
+func withholdFanOut(truncation *graphhistory.Truncation) {
+	truncation.Causes = slices.DeleteFunc(truncation.Causes, func(cause graphhistory.Cause) bool { return cause == graphhistory.CauseFanOut })
+	truncation.Truncated = len(truncation.Causes) > 0
+}
+
+// reachWhole narrows the reach of a read that follows links and cannot leave a resource out of what it reads, as a path, an explanation and a statement cannot: a population of a connection that
+// the call added for the far ends of links stays in it only when the host proves that the caller may read every resource of it, as a statement requires of every population it reads. A read that looked
+// inside a population and left a resource out would tell what the caller may not read by the answer it gives.
+func (c *call) reachWhole(ctx context.Context) {
+	type population struct {
+		key        access.Key
+		typ, scope string
+	}
+	refused := make(map[population]struct{})
+	locate := c.reach.Locator()
+	for _, pop := range c.reach.Allow() {
+		location, found := locate(graphhistory.Ref{Environment: pop.Environment, Type: pop.Type, Scope: pop.Scope, Name: ""})
+		if !found {
+			continue
+		}
+		key := access.Key{Plugin: location.PluginID, Connection: location.Route.Connection}
+		if c.link.linkedOnly(key) && (c.hub.wholePopulation == nil || !c.hub.wholePopulation(ctx, c.operation, location)) {
+			refused[population{key: key, typ: pop.Type, scope: pop.Scope}] = struct{}{}
+		}
+	}
+	if len(refused) == 0 {
+		return
+	}
+	c.reach = c.reach.Narrow(func(key access.Key, typ, scope string) bool {
+		_, no := refused[population{key: key, typ: typ, scope: scope}]
+		return !no
+	})
+	c.isLaid = false
+}
+
 // linksFor gates the join itself, not the underlying neighbourhood read.
 func linksFor(kind invocation.Kind) bool {
 	switch kind {
@@ -148,6 +230,20 @@ func linksFor(kind invocation.Kind) bool {
 		return false
 	}
 	return false
+}
+
+// followsLinks says whether a call of a kind of caller, in a mode and over the relationships it names, follows links: what beginLinks decides, before the reach of the call is computed. A read that is
+// told of two resources needs it to know whether they may be of two connections.
+func (h *Hub) followsLinks(kind invocation.Kind, mode LinkMode, relationships []string) bool {
+	src := h.links
+	if src == nil || mode == LinksOff || !linksFor(kind) || !h.gate.Active() {
+		return false
+	}
+	if mode == "" {
+		mode = LinksStrong
+	}
+	rules := src.Rules()
+	return slices.ContainsFunc(rules, func(rule graphhistory.KeyLinkRule) bool { return followed(&rule, mode, relationships) })
 }
 
 // beginLinks decides whether the call follows links, and keeps what it needs for them when it does: a hub with no source follows none, a request that says off follows none, and with no rule

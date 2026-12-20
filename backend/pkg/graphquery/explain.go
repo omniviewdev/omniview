@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 )
 
 // ExplainReason says why two resources are not shown to be related: the word a window chooses its sentence from.
@@ -36,6 +38,10 @@ type ExplainRequest struct {
 	At Instant `json:"at"`
 	// Hops is how many relationships the chain may cross, from zero to MaxPathHops: DefaultExplainHops when zero, which asks whether the two are related directly.
 	Hops int `json:"hops"`
+	// Links says which of the links that keys make the chain crosses, besides the relationships that resources declare, as [PathRequest.Links] says it of a path: strong ones when it is empty, none for
+	// [LinksOff], and the weak ones as well for [LinksAll]. A call that follows them tells, in [Explanation.Keys], what the keys of the two resources say, and a window or the host may name the second
+	// resource in another connection that it may read and that bears keys.
+	Links LinkMode `json:"links,omitempty"`
 }
 
 // Explanation says whether two resources are related and, when they are, by which chain of relationships; when they are not, it says why not.
@@ -49,21 +55,28 @@ type Explanation struct {
 	// and the interval it held for. They are empty, never null, when the two are not related.
 	Nodes []Node `json:"nodes"`
 	Edges []Edge `json:"edges"`
+	// Keys is what the keys of the two resources say, for a call that follows links: the keys that joined the links of the chain, and, when the two are not related and the read is of now, why no key
+	// links them (see [KeyReason]). It is left out for every other call, and for two resources of which the caller may not read both.
+	Keys []KeyReason `json:"keys,omitempty"`
 }
 
 // Explain says whether two resources are related as of an instant, or now, and how: the shortest chain of the relationships that resources declared that crosses at most the hops that
 // were asked for, in either direction, with the origin, the relationship, the sense and the interval of each relationship. When they are not related it says why: that one of the two is
 // out of the caller's reach or was never recorded, which is one answer; that the history cannot say, because a population the answer rests on was not observed then; or that both were
 // observed and are not related within the hops. A resource the caller may not read changes nothing in the answer: it is never a link of a chain, and it is told as a resource that was
-// never recorded. Only a plugin UI explaining its page anchor against its own plugin can name a second connection.
+// never recorded. Only a plugin UI explaining its page anchor against its own plugin, and a window or the host that follows links, can name a second connection.
+//
+// A call that follows links (see [ExplainRequest.Links]) crosses the links that the history joins from the keys of recorded resources, as [Hub.Path] does, and says what the keys of the two resources
+// say: the key, the rule and its strength for each link of the chain, and, for two resources that are not related, whether a key is missing on one end, no reference of one holds a value that the other holds,
+// a kind of key that both hold has no rule, or the index does not know the keys of a type yet. A resource that is live only is out of reach to this read, as it is to every read of the history.
 func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, request ExplainRequest, opts ...Option) (Explanation, error) {
-	if err := validateExplain(principal, &request); err != nil {
+	if err := h.validateExplain(principal, &request); err != nil {
 		return Explanation{}, err
 	}
 	if access.Anchors(principal.Kind()) && request.To.PluginID != principal.Plugin() && !h.approved(principal, &request.To) {
 		return Explanation{}, historyForbidden()
 	}
-	c, ends, err := h.openEnds(ctx, OperationExplain, principal, &request.From, &request.To, anchoring(OperationExplain, principal, &request.From, opts))
+	c, ends, err := h.openEnds(ctx, OperationExplain, principal, &request.From, &request.To, request.Links, nil, anchoring(OperationExplain, principal, &request.From, opts))
 	live, err := c.useLive(request.At, err)
 	if err != nil {
 		return Explanation{}, err
@@ -83,7 +96,7 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 	}
 	query := graphhistory.PathQuery{
 		From: ends[0].ref, To: ends[1].ref, Direction: graphhistory.PathAny, At: graphhistory.Instant(request.At), MaxHops: cmp.Or(request.Hops, DefaultExplainHops),
-		Relationships: nil, Links: false, Weak: false, Allow: c.allow(),
+		Relationships: nil, Links: c.link != nil, Weak: c.link.weak(), Allow: c.allow(),
 	}
 	out, err := h.reader.Path(ctx, query)
 	if errors.Is(err, graphhistory.ErrNotFound) {
@@ -105,7 +118,10 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return Explanation{}, err
 	}
-	explained := Explanation{Page: path.Page, Related: path.Found, Reason: "", Nodes: path.Nodes, Edges: path.Edges}
+	explained := Explanation{Page: path.Page, Related: path.Found, Reason: "", Nodes: path.Nodes, Edges: path.Edges, Keys: nil}
+	if c.link != nil {
+		explained.Keys = c.explainKeys(&request, &path)
+	}
 	if !path.Found {
 		explained.Reason = ExplainUnrelated
 		if out.Coverage.Partial || out.Coverage.BeforeHistoryStart {
@@ -116,7 +132,10 @@ func (h *Hub) Explain(ctx context.Context, principal invocation.Principal, reque
 }
 
 // validateExplain checks what an explanation asks before the host is asked about it.
-func validateExplain(principal invocation.Principal, request *ExplainRequest) error {
+func (h *Hub) validateExplain(principal invocation.Principal, request *ExplainRequest) error {
+	if !request.Links.Valid() {
+		return Invalid("An explanation follows links in the mode off, strong or all.")
+	}
 	if access.Anchors(principal.Kind()) && request.From.PluginID != principal.Plugin() && request.To.PluginID == principal.Plugin() {
 		if err := ValidateTarget(request.From, TargetResource); err != nil {
 			return err
@@ -124,7 +143,7 @@ func validateExplain(principal invocation.Principal, request *ExplainRequest) er
 		if err := ValidateTarget(request.To, TargetResource); err != nil {
 			return err
 		}
-	} else if err := ValidateEnds(request.From, request.To); err != nil {
+	} else if err := h.validateEndsOf(principal, request.From, request.To, request.Links, nil); err != nil {
 		return err
 	}
 	if err := validateInstant(request.At); err != nil {
@@ -159,6 +178,100 @@ func (c *call) unreadEnds(ctx context.Context, request *ExplainRequest, ends [2]
 		}
 	}
 	return reason, pending, nil
+}
+
+// explainKeys says what the keys of the two resources of an explanation that follows links say: the key, the rule and its strength of each link of the chain, and, for two resources that are not related
+// by a read of now, why no key links them. Both resources are ones the caller may read, so it says nothing of what lies outside the reach, and it reads the live key index, which holds what is now: a read of
+// another instant says what the chain says and no more.
+func (c *call) explainKeys(request *ExplainRequest, path *Path) []KeyReason {
+	var reasons []KeyReason
+	for i := range path.Edges {
+		if via := path.Edges[i].Via; path.Edges[i].Origin == OriginKeys && via != nil {
+			reasons = append(reasons, KeyReason{Reason: KeyReasonMatched, End: "", Kind: via.Kind, Rule: via.Rule, Strength: via.Strength, Value: via.Value})
+		}
+	}
+	if path.Found || request.At != "" {
+		return reasons
+	}
+	var held [2][]links.Key
+	ready := true
+	for i, target := range [...]*Target{&request.From, &request.To} {
+		end, address := KeyEndFrom, &target.Reference.Address
+		if i == 1 {
+			end = KeyEndTo
+		}
+		connection := access.Key{Plugin: target.PluginID, Connection: target.Route.Connection}
+		switch {
+		case !slices.ContainsFunc(c.link.indexed[connection], func(state links.TypeState) bool { return state.Type == address.Type }):
+			reasons, ready = append(reasons, reasonOf(KeyReasonNoKey, end, "")), false
+		case !c.link.current(connection, address.Type):
+			reasons, ready = append(reasons, reasonOf(KeyReasonCold, end, "")), false
+		default:
+			resource := links.Resource{Plugin: target.PluginID, Connection: target.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID}
+			if held[i], _ = c.link.src.Keys(resource, nil); len(held[i]) == 0 {
+				reasons, ready = append(reasons, reasonOf(KeyReasonNoKey, end, "")), false
+			}
+		}
+	}
+	if !ready {
+		return reasons
+	}
+	return append(reasons, c.link.unmatched(held)...)
+}
+
+// unmatched says why the keys of two resources, which both hold some, do not link them: a value of a kind that both hold that no rule in force joins, or no reference of one that holds a value that the
+// other holds.
+func (l *linkCall) unmatched(held [2][]links.Key) []KeyReason {
+	slices.SortFunc(held[0], compareKeys)
+	slices.SortFunc(held[1], compareKeys)
+	if reasons, shared := l.unruled(held); shared {
+		return reasons
+	}
+	var reasons []KeyReason
+	for i, keys := range held {
+		for _, key := range keys {
+			if reason := reasonOf(KeyReasonNoMatch, [...]KeyEnd{KeyEndFrom, KeyEndTo}[i], key.Kind); key.Relationship != "" && l.joins(key.Kind, key.Relationship) && !slices.Contains(reasons, reason) {
+				reasons = append(reasons, reason)
+			}
+		}
+	}
+	if len(reasons) == 0 {
+		reasons = append(reasons, reasonOf(KeyReasonNoMatch, "", ""))
+	}
+	return reasons
+}
+
+// unruled says which kinds of the values that both resources hold no rule that the read follows joins, and whether they hold any value in common at all.
+func (l *linkCall) unruled(held [2][]links.Key) ([]KeyReason, bool) {
+	var reasons []KeyReason
+	shared := false
+	for _, a := range held[0] {
+		for _, b := range held[1] {
+			if a.Kind != b.Kind || a.Digest != b.Digest || a.Relationship != "" && b.Relationship != "" {
+				continue
+			}
+			shared = true
+			if reason := reasonOf(KeyReasonNoRule, "", a.Kind); !l.joins(a.Kind, a.Relationship+b.Relationship) && !slices.Contains(reasons, reason) {
+				reasons = append(reasons, reason)
+			}
+		}
+	}
+	return reasons, shared
+}
+
+// reasonOf is a reason that names no rule, no strength and no value.
+func reasonOf(reason KeyReasonKind, end KeyEnd, kind string) KeyReason {
+	return KeyReason{Reason: reason, End: end, Kind: kind, Rule: "", Strength: "", Value: ""}
+}
+
+// joins says whether a rule that the read follows joins the keys of a kind: a rule of holders when the keys are held, and a rule of references of the relationship when one refers.
+func (l *linkCall) joins(kind, relationship string) bool {
+	return slices.ContainsFunc(l.rules.byKind[kind], func(rule *graphhistory.KeyLinkRule) bool {
+		if relationship == "" {
+			return rule.Join == graphhistory.JoinHolders
+		}
+		return rule.Join == graphhistory.JoinReference && rule.Relationship == relationship
+	})
 }
 
 func containsPopulation(populations []Population, population Population) bool {

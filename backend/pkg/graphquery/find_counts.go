@@ -21,7 +21,7 @@ func validateFindCount(request *FindRequest) ([]string, string, error) {
 	if err := ValidateTarget(request.Target, TargetConnection); err != nil {
 		return nil, "", err
 	}
-	if request.Type != "" || request.Prefix != "" || request.Name != "" || len(request.Labels) > 0 || request.Key != nil || request.Cursor != "" || request.Limit != 0 ||
+	if request.Type != "" || request.Prefix != "" || request.Name != "" || request.Identifier != "" || len(request.Labels) > 0 || request.Key != nil || request.Cursor != "" || request.Limit != 0 ||
 		request.IncludeRemoved || len(request.Attributes) > 0 {
 		return nil, "", Invalid("A find that counts names the types to count, a scope and an instant, and nothing else.")
 	}

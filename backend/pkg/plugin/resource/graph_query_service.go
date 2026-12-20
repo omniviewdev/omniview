@@ -63,8 +63,12 @@ func (s *GraphQueryService) read(
 func (s *GraphQueryService) readEnds(
 	ctx context.Context, operation string, from, to graphquery.Target, run func(context.Context, invocation.Principal) error,
 ) error {
-	if err := graphquery.ValidateEnds(from, to); err != nil {
-		return err
+	// Each end names a resource. Whether the two may be of two connections is for the hub to say, for the caller that makes the call: a window or the host that follows links may name two, and every
+	// other call names one (see [graphquery.ValidateEnds]). The boundary admits each end by its own connection either way.
+	for _, end := range [...]graphquery.Target{from, to} {
+		if err := graphquery.ValidateTarget(end, graphquery.TargetResource); err != nil {
+			return err
+		}
 	}
 	return s.serve(ctx, operation, from, []graphquery.Target{to}, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
 }
@@ -180,7 +184,7 @@ func (s *GraphQueryService) Neighbourhood(ctx context.Context, request graphquer
 	return result, err
 }
 
-// Path returns the shortest chain of relationships between two resources of one connection, as of an instant or now. See [graphquery.Hub.Path].
+// Path returns the shortest chain of relationships between two resources, as of an instant or now: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Path].
 func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathRequest) (graphquery.Path, error) {
 	var result graphquery.Path
 	err := s.readEnds(ctx, graphquery.OperationPath, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
@@ -191,7 +195,7 @@ func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathReq
 	return result, err
 }
 
-// Explain says whether two resources of one connection are related as of an instant or now, how, and why not when they are not. See [graphquery.Hub.Explain].
+// Explain says whether two resources are related as of an instant or now, how, and why not when they are not: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Explain].
 func (s *GraphQueryService) Explain(ctx context.Context, request graphquery.ExplainRequest) (graphquery.Explanation, error) {
 	var result graphquery.Explanation
 	err := s.readEnds(ctx, graphquery.OperationExplain, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
@@ -214,7 +218,7 @@ func (s *GraphQueryService) Diff(ctx context.Context, request graphquery.DiffReq
 	return result, err
 }
 
-// Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
+// Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or an identifier or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
 func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindRequest) (graphquery.Matches, error) {
 	var result graphquery.Matches
 	err := s.read(ctx, graphquery.OperationFind, request.Target, graphquery.TargetConnection, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {

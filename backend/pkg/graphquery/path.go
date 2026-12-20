@@ -38,6 +38,10 @@ type PathRequest struct {
 	Hops int `json:"hops"`
 	// Relationships limits the edges crossed. Empty crosses every relationship.
 	Relationships []string `json:"relationships"`
+	// Links says which of the links that keys make the path crosses, besides the relationships that resources declare: strong ones when it is empty, none for [LinksOff], and the weak ones as well
+	// for [LinksAll]. A link is crossed in the sense its rule gives it, is limited by Relationships like an edge, and reads as an edge of the origin [OriginKeys]. Only a window or the host crosses
+	// links, and then the second resource may be of another connection than the first: of a connection the caller may read that bears keys, whole.
+	Links LinkMode `json:"links,omitempty"`
 }
 
 // Path is the shortest chain of relationships between two resources, or the news that the search found none.
@@ -60,16 +64,18 @@ type pathEnd struct {
 }
 
 // Path returns the shortest chain of relationships between two resources as of an instant, or now, that crosses at most the hops that were asked for, each in the sense it reads in or,
-// when the request asks for [PathAny], either way. It crosses the relationships that resources declared and no link that keys make. Both resources are read through one connection,
-// and a resource that the caller may not read, or that was never recorded, is answered as one that was never recorded: the answer is the same, and a chain never crosses what the caller
-// may not read. Every resource of the answer is admitted again for the caller before it is returned, and the answer is held to what was asked: a chain that does not begin at the first
-// resource and end at the second, that is longer than the hops, that crosses a relationship against its sense when it was asked to go down, or that crosses one that was not asked for,
-// fails the whole call.
+// when the request asks for [PathAny], either way. It crosses the relationships that resources declared and, for a request that follows links, the links that the history joins from the keys of
+// recorded resources (see [PathRequest.Links]); it crosses a link only within the history, and the coverage names the types that are live only, whose links it left out. Both resources are read through one
+// connection, unless the call follows links: a window or the host that does may name the second in another connection that it may read and that bears keys, and the connections that the call added
+// are read only in the populations the caller may read whole, so that a chain never has to leave out a resource that the caller may not read. A resource that the caller may not read, or that
+// was never recorded, is answered as one that was never recorded: the answer is the same, and a chain never crosses what the caller may not read. Every resource of the answer is admitted again for the
+// caller before it is returned, and the answer is held to what was asked: a chain that does not begin at the first resource and end at the second, that is longer than the hops, that crosses a
+// relationship against its sense when it was asked to go down, that crosses one that was not asked for, or that holds a link that no rule in force makes, fails the whole call.
 func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request PathRequest, opts ...Option) (Path, error) {
-	if err := validatePath(&request); err != nil {
+	if err := h.validatePath(principal, &request); err != nil {
 		return Path{}, err
 	}
-	c, ends, err := h.openEnds(ctx, OperationPath, principal, &request.From, &request.To, opts)
+	c, ends, err := h.openEnds(ctx, OperationPath, principal, &request.From, &request.To, request.Links, request.Relationships, opts)
 	live, err := c.useLive(request.At, err)
 	if err != nil {
 		return Path{}, err
@@ -87,7 +93,7 @@ func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request 
 	}
 	query := graphhistory.PathQuery{
 		From: ends[0].ref, To: ends[1].ref, Direction: graphhistory.PathDirection(request.Direction), At: graphhistory.Instant(request.At), MaxHops: request.Hops,
-		Relationships: request.Relationships, Links: false, Weak: false, Allow: c.reach.Allow(),
+		Relationships: request.Relationships, Links: c.link != nil, Weak: c.link.weak(), Allow: c.reach.Allow(),
 	}
 	out, err := h.reader.Path(ctx, query)
 	if err != nil {
@@ -97,14 +103,23 @@ func (h *Hub) Path(ctx context.Context, principal invocation.Principal, request 
 }
 
 // openEnds opens a read about two resources: the call is the caller's, each connection is one the caller may read and the history can serve, and what the caller may
-// read of it is computed before the history is asked anything. It then names each of the two in the history's terms, or says why it cannot: that is for the read to answer, because what
+// read of it is computed before the history is asked anything. A call that follows links (a window or the host, with a mode that is not off, once the host has rules) reads the connections that bear
+// keys, whole, as well, and the second resource may be of one of them. It then names each of the two in the history's terms, or says why it cannot: that is for the read to answer, because what
 // the caller is told of a resource it may not read is the one thing that a read about two resources must keep the same for a resource that does not exist.
-func (h *Hub) openEnds(ctx context.Context, operation string, principal invocation.Principal, from, to *Target, opts []Option) (*call, [2]pathEnd, error) {
+func (h *Hub) openEnds(
+	ctx context.Context, operation string, principal invocation.Principal, from, to *Target, mode LinkMode, relationships []string, opts []Option,
+) (*call, [2]pathEnd, error) {
 	c, err := h.openFor(ctx, operation, principal, Target{PluginID: from.PluginID, Route: from.Route, Reference: nil, page: nil}, opts)
 	if err != nil {
 		return c, [2]pathEnd{}, err
 	}
 	var ends [2]pathEnd
+	if c.beginLinks(mode, relationships); c.link != nil {
+		if err = c.reachLinked(ctx); err != nil {
+			return nil, ends, err
+		}
+		c.reachWhole(ctx)
+	}
 	for i, end := range [...]*Target{from, to} {
 		ends[i].ref, ends[i].why, err = c.resolveRef(c.reach, end)
 		if err != nil {
@@ -128,9 +143,24 @@ func ValidateEnds(from, to Target) error {
 	return nil
 }
 
+// validateEndsOf checks the two targets of a read about how two resources are related for the caller that makes it: a call that follows links (a window or the host, in a mode that is not off, once
+// the host has rules that join keys) names two resources, which may be of two connections; every other call names them in one (see [ValidateEnds]).
+func (h *Hub) validateEndsOf(principal invocation.Principal, from, to Target, mode LinkMode, relationships []string) error {
+	if !h.followsLinks(principal.Kind(), mode, relationships) {
+		return ValidateEnds(from, to)
+	}
+	if err := ValidateTarget(from, TargetResource); err != nil {
+		return err
+	}
+	return ValidateTarget(to, TargetResource)
+}
+
 // validatePath checks what a path asks before the host is asked about it.
-func validatePath(request *PathRequest) error {
-	if err := ValidateEnds(request.From, request.To); err != nil {
+func (h *Hub) validatePath(principal invocation.Principal, request *PathRequest) error {
+	if !request.Links.Valid() {
+		return Invalid("A path follows links in the mode off, strong or all.")
+	}
+	if err := h.validateEndsOf(principal, request.From, request.To, request.Links, request.Relationships); err != nil {
 		return err
 	}
 	if request.Direction != PathDown && request.Direction != PathAny {
@@ -152,6 +182,13 @@ func answeredWrongly(sentence string) error { return resourcev2.NewError("INTERN
 func (c *call) pathOf(ctx context.Context, asked *graphhistory.PathQuery, out graphhistory.PathResult, from, to *Target) (Path, error) {
 	if err := checkPath(asked, &out); err != nil {
 		return Path{}, err
+	}
+	if asked.Links {
+		// The history counts holders that the hub cannot check: no count is told, and the bound on holders is not either, as its presence would change with a resource the caller may not read.
+		if err := c.checkLinkCuts(out.LinkCuts); err != nil {
+			return Path{}, err
+		}
+		withholdFanOut(&out.Truncation)
 	}
 	if out.Found {
 		if staleIncarnation(from.Reference, out.Nodes[0].Incarnation) || staleIncarnation(to.Reference, out.Nodes[len(out.Nodes)-1].Incarnation) {
@@ -178,17 +215,22 @@ func (c *call) pathOf(ctx context.Context, asked *graphhistory.PathQuery, out gr
 	if err != nil {
 		return Path{}, err
 	}
+	if c.link != nil {
+		// The history holds no end that is live only, so a chain never crosses one: the coverage names the types that were left out.
+		c.linkCoverage(&page.Coverage, false, true)
+	}
 	return Path{Page: page, Found: out.Found, Nodes: nodes, Edges: edges}, nil
 }
 
 // checkPath refuses an answer to a path that holds what was not asked: a chain that is not from the first resource to the second, that crosses more relationships than the hops, that
-// crosses a relationship against its sense when the path was to go down, that crosses one the request did not name, that visits a resource twice, or that holds a link that keys made.
+// crosses a relationship against its sense when the path was to go down, that crosses one the request did not name, that visits a resource twice, or that holds a link that keys made when none
+// was asked for.
 // The history is not trusted to have kept to what it was asked. A resource outside the list is refused where it is named.
 func checkPath(asked *graphhistory.PathQuery, out *graphhistory.PathResult) error {
 	if err := checkBounds(len(out.Nodes), MaxPathHops+1, out.Coverage, asked.Allow); err != nil {
 		return err
 	}
-	if len(out.LinkCuts) != 0 {
+	if !asked.Links && len(out.LinkCuts) != 0 {
 		return answeredWrongly("Graph history counted links that were not asked for.")
 	}
 	if !out.Found {
