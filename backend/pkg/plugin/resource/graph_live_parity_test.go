@@ -415,8 +415,25 @@ func TestGraphLiveKubernetesOwners(t *testing.T) {
 	const namespaced = 31
 	kinds, refs := liveKubernetesOwners(t, rig, namespaced, maxGraphPopulations-namespaced-1, "")
 	rig.ingest.connectionReady("p1", reachFull)
-	rig.waitFrames(t, "every declared endpoint listed", func(sink *ingestSink) bool {
-		return !slices.ContainsFunc(kinds, func(typ string) bool { return len(sink.of("end", typ)) == 0 })
+	// If the Service is listed before the Pods, its selector edges arrive in an update
+	// after both snapshots end. Wait for those edges before replaying the frames once.
+	rig.waitFrames(t, "every declared endpoint listed and web-svc's selector recorded", func(sink *ingestSink) bool {
+		listed := make(map[string]bool, len(kinds))
+		var selected []string
+		for _, frame := range sink.all() {
+			if frame.kind == "end" {
+				listed[frame.population.Type] = true
+			}
+			if frame.population.Type != k8sServices {
+				continue
+			}
+			for _, service := range frame.upserts {
+				if service.Name == "web-svc" {
+					selected = selectedOf(service)
+				}
+			}
+		}
+		return len(selected) > 0 && !slices.ContainsFunc(kinds, func(typ string) bool { return !listed[typ] })
 	})
 	kit := graphhistorytest.NewReference()
 	t.Cleanup(func() { assert.NoError(t, kit.Close(context.Background())) })

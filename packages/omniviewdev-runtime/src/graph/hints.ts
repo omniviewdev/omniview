@@ -1,7 +1,7 @@
 import type { formatUnit, GraphChip } from '@omniviewdev/kit';
 import { typeVisualKey } from '../visuals/keys';
 import type { GraphChipHint, GraphHints, GraphSelector, GraphTypeHint, VisualReader } from '../visuals/types';
-import { ATTRIBUTE_LIMIT, graphAttributes, graphLenses, type GraphLens } from './lenses';
+import { ATTRIBUTE_LIMIT, graphAttributes, graphLenses, isStatusFact, type GraphLens } from './lenses';
 import type { ReadNeighbourhood, ReadNode } from './read';
 
 const CHIP_LIMIT = 4;
@@ -13,7 +13,7 @@ type Facts = ReadNode['attributes'];
 /** Only the fields that matched this node. A chip holds its display value, never a declaration or a missing mark. */
 export type NodeHint = Pick<GraphTypeHint, 'tier' | 'fold' | 'form' | 'groupBy'> & { readonly chips?: readonly GraphChip[] };
 
-const fact = (facts: Facts, name: string): unknown => facts !== undefined && Object.hasOwn(facts, name) ? facts[name] : undefined;
+export const fact = (facts: Facts, name: string): unknown => facts !== undefined && Object.hasOwn(facts, name) ? facts[name] : undefined;
 
 function accepts(selector: GraphSelector, value: string | number | boolean): boolean {
   switch (selector.op) {
@@ -173,7 +173,7 @@ export function graphHintAttributes(lens: GraphLens | undefined, status: boolean
 
   const names = [...base];
   function fullAfter(name: string): boolean {
-    if (!names.includes(name)) {
+    if (!isStatusFact(name) && !names.includes(name)) {
       names.push(name);
     }
     return names.length === ATTRIBUTE_LIMIT;

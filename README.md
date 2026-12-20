@@ -110,10 +110,14 @@ The `health` operation can return `null` when the provider has no assessment.
 Omniview's own tools are listed as `omniview_<area>_<verb>`. Plugin IDs cannot be `omniview`
 or start with `omniview_`. These names stay reserved even when no host tools are available.
 
-The recorded graph of your resources is read with ten tools: `omniview_graph_neighbourhood`,
-`omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`, `omniview_graph_changes`,
-`omniview_graph_history`, `omniview_graph_find`, `omniview_graph_catalog`, `omniview_graph_coverage`
-and `omniview_graph_action_runs`. `omniview_graph_changes` reads what changed over a window and
+The recorded graph of your resources is read with eleven tools: `omniview_graph_neighbourhood`,
+`omniview_graph_linked`, `omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`,
+`omniview_graph_changes`, `omniview_graph_history`, `omniview_graph_find`, `omniview_graph_catalog`,
+`omniview_graph_coverage` and `omniview_graph_action_runs`. `omniview_graph_linked` lists, for up
+to 50 resources of one connection, the resources of the kinds you name that they are related to,
+and how many there are in all. The neighbourhood, history, find and linked tools can return the
+recorded facts you name, and the neighbourhood, history and find tools can count instead of list.
+`omniview_graph_changes` reads what changed over a window and
 follows changes. The last page of a window ending now gives a `follow` cursor. Pass it with
 the same target or connections. Call again immediately only when `more` is true; otherwise
 wait for the next change (`wait_seconds` defaults to 20, maximum 30). A cut follow includes
@@ -125,7 +129,7 @@ For `omniview_graph_changes`, both windows and follows read the permitted connec
 a list, regardless of order. The answer says if some were left out, not why. If none is
 readable, the call is refused. Blocked, unknown and disconnected connections look alike.
 Answers are trimmed for agents: no relationship that is made by a
-key, and only action runs with proven readable targets, without who ran them or with what.
+key, no facts recorded with a relationship, and only action runs with proven readable targets, without who ran them or with what.
 An answer fits one reply of 32 KiB and says when entries were withheld. The audit records the
 session, tool and admitted connections, never arguments or answers. A resource whose
 name looks like a credential is left out of an answer with its relationships. The tools declare no

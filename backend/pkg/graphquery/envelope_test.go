@@ -1482,14 +1482,14 @@ func requireNoReservedText(t *testing.T, value any) {
 	t.Helper()
 	switch held := value.(type) {
 	case string:
-		require.False(t, reservedHandle(held), "reserved text %q", held)
+		require.False(t, ReservedHandle(held), "reserved text %q", held)
 	case []any:
 		for _, item := range held {
 			requireNoReservedText(t, item)
 		}
 	case map[string]any:
 		for key, item := range held {
-			require.False(t, reservedHandle(key), "reserved key %q", key)
+			require.False(t, ReservedHandle(key), "reserved key %q", key)
 			requireNoReservedText(t, item)
 		}
 	}

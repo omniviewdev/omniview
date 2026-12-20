@@ -21,6 +21,7 @@ import type { GraphKind } from '@omniviewdev/kit';
 import type { GraphLane } from '@omniviewdev/kit';
 import type { GraphMark } from '@omniviewdev/kit';
 import type { HistoryRow } from '@omniviewdev/kit';
+import type { isStatusRole } from '@omniviewdev/kit';
 import type { justBefore } from '@omniviewdev/kit';
 import type { LinkActivation } from '@omniviewdev/kit';
 import type { LinkedResource } from '@omniviewdev/kit';
@@ -1048,6 +1049,7 @@ export type GraphKit = {
     readonly parseInstant: typeof parseInstant;
     readonly justBefore: typeof justBefore;
     readonly diffRecords: typeof diffRecords;
+    readonly isStatusRole?: typeof isStatusRole | undefined;
 };
 
 // @public
@@ -2386,9 +2388,13 @@ export type SceneOptions = {
     readonly fold?: GraphLens['fold'] | undefined;
     readonly graphVisuals?: Pick<VisualReader, 'get'> | undefined;
     readonly formatUnit?: typeof formatUnit | undefined;
+    readonly liveStatus?: boolean | undefined;
+    readonly recordedStatus?: boolean | undefined;
+    readonly isStatusRole?: GraphKit['isStatusRole'];
     readonly marks?: {
         readonly nodes: ReadonlyMap<string, GraphMark>;
         readonly edges: ReadonlyMap<string, GraphMark>;
+        readonly unknown?: ReadonlySet<string> | undefined;
     } | undefined;
 };
 
