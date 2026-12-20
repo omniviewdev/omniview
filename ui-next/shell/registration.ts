@@ -45,6 +45,8 @@ export type ShellRailEntry = {
   readonly brand?: string | undefined;
   /** What has happened to the place, as a badge on its mark: it is never replaced by one (the plugin that did not load is still drawn as itself). Absent: nothing to say. */
   readonly status?: StatusRole | undefined;
+  /** How many things behind the place need a person to act, as a number in the corner of its mark and in its name (a count and the words that say it). Absent: nothing to say. */
+  readonly badge?: { readonly count: number; readonly label: string } | undefined;
   /** What is wrong with the place, in a sentence of its own (a plugin that did not load): the tip says it under the name, so the problem is found from the rail by hover, by focus and by a screen reader. */
   readonly problem?: string | undefined;
   /** The person took the entry off the rail: it is not drawn on the rail, and the rail's overflow menu lists it (where it can be chosen, and put back). It keeps its place in `entries`. Absent: it is on the rail. */

@@ -36,10 +36,29 @@ export type HostPageProps = {
   readonly openSettings?: ((target: string) => void) | undefined;
 };
 
+/** What a page says of the things behind its rail entry that only a person can end: how many, and in words (`3 need your action`), which the entry's name and tip carry. Never for work under way. */
+export type RailBadge = { readonly count: number; readonly label: string };
+
+/** Where an entry reads its badge, as `useSyncExternalStore` reads a store: the same object while the badge says the same, and `undefined` while there is nothing to say. */
+export type RailBadgeSource = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly getSnapshot: () => RailBadge | undefined;
+};
+
+/** What a page may make its badge from: the window's own services, the ones a page it draws is given (`HostPageProps`). */
+export type HostPageWindow = {
+  readonly connections?: HostConnections | undefined;
+};
+
 /** Where a host page stands in the rail's bottom group (`HostPageDefinition.rail`). */
 export type HostPageRail = {
   /** The place among the pages that have an entry, lowest first; pages that tie are told apart by their id. */
   readonly order: number;
+  /**
+   * What the entry says of what needs a person behind it: made once for the window, and listened to for as long as the window lives, because the rail is on screen when the page is not. It is the window's own source and never the page's store, which reads nothing
+   * while the page is off the screen. Absent: the entry carries no badge.
+   */
+  readonly badge?: ((window: HostPageWindow) => RailBadgeSource) | undefined;
 };
 
 export type HostPageDefinition = {
@@ -112,4 +131,44 @@ export function openHostPage(tabs: TabsStore, page: HostPageDefinition, source: 
   }
 
   return opened;
+}
+
+/** The badges of the rail's entries of the host pages: one store, as `useSyncExternalStore` reads one, over the sources of the pages that ask for one. A badge is listened to for as long as somebody listens to this, which is the window's rail. */
+export type RailBadges = {
+  readonly subscribe: (listener: () => void) => () => void;
+  /** The badge of each page that has something to say, by the page's id. The same map while no badge changed. */
+  readonly getSnapshot: () => ReadonlyMap<string, RailBadge>;
+};
+
+const NO_BADGES: ReadonlyMap<string, RailBadge> = new Map();
+
+/** The badges of this window's rail, over every registered page that asks for one (`HostPageRail.badge`). */
+export function railBadgesOf(window: HostPageWindow): RailBadges {
+  const sources = allHostPages().flatMap((page): Array<readonly [string, RailBadgeSource]> => {
+    const make = page.rail?.badge;
+    return make === undefined ? [] : [[page.id, make(window)]];
+  });
+  let held = NO_BADGES;
+  return {
+    subscribe: (listener) => {
+      const stops = sources.map(([, source]) => source.subscribe(listener));
+      return () => {
+        for (const stop of stops) {
+          stop();
+        }
+      };
+    },
+    getSnapshot: () => {
+      const read = sources.flatMap(([id, source]): Array<readonly [string, RailBadge]> => {
+        const badge = source.getSnapshot();
+        return badge === undefined ? [] : [[id, badge]];
+      });
+      if (read.length === held.size && read.every(([id, badge]) => held.get(id) === badge)) {
+        return held;
+      }
+
+      held = read.length === 0 ? NO_BADGES : new Map(read);
+      return held;
+    },
+  };
 }
