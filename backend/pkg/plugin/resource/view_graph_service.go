@@ -109,10 +109,14 @@ func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 }
 
 func newGraphViewArm(queries *GraphQueryService, delivery *viewdata.Delivery, taps graphNudgeTaps, now func() time.Time, after func(time.Duration, func()) func() bool) *GraphViewArm {
-	return &GraphViewArm{
+	arm := &GraphViewArm{
 		queries: queries, delivery: delivery, taps: taps, now: now, after: after,
 		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView),
 	}
+	if queries.ingest != nil {
+		queries.ingest.views.Store(arm)
+	}
+	return arm
 }
 
 // Sources are the sources of bindings that the arm reads.
@@ -203,6 +207,11 @@ func (a *GraphViewArm) attach(
 ) (viewdata.Opened, error) {
 	owner := opener.Principal().Owner()
 	a.mu.Lock()
+	// A removal can commit while the boundary checks the reader. Close that gap at publication, under the same lock as connectionRemoved, never on delivery.
+	if changes, ok := read.(changesRead); ok && slices.ContainsFunc(changes.request.Connections, a.unlistedConnection) {
+		a.mu.Unlock()
+		return viewdata.Opened{}, noGraphHistoryError()
+	}
 	if err := a.delivery.TakeView(owner); err != nil {
 		a.mu.Unlock()
 		return viewdata.Opened{}, err
@@ -262,19 +271,25 @@ func (g *graphAdmission) admits(v *graphView) bool {
 	return true
 }
 
-// admitConnections checks the controller's inventory at open, not the ingest's live sessions. A watch follows a configured connection across stops and starts; only loss of permission
-// ends delivery. Decode gave this open its own slice, so it can put the set in one order for every reader of the window.
+// admitConnections checks the controller's inventory at open, not the ingest's live sessions. A watch follows a configured connection across stops and starts, until removal or loss of
+// permission. Decode gave this open its own slice, so it can put the set in one order for every reader of the window.
 func (a *GraphViewArm) admitConnections(ctx context.Context, opener invocation.Request, named []graphquery.WatchConnection) []graphquery.WatchConnection {
+	for i := range named {
+		slices.Sort(named[i].Types)
+		named[i].Types = slices.Compact(named[i].Types)
+	}
 	slices.SortFunc(named, compareChangeConnections)
 	named = slices.CompactFunc(named, func(a, b graphquery.WatchConnection) bool { return compareChangeConnections(a, b) == 0 })
-	ingest := a.queries.ingest
 	return slices.DeleteFunc(named, func(c graphquery.WatchConnection) bool {
 		key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
-		if key != access.HostKey() && (ingest == nil || !ingest.ctrl.connectionListed(key.Plugin, key.Connection)) {
-			return true
-		}
-		return !a.permitsConnection(ctx, opener, graphquery.OperationChanges, key)
+		return a.unlistedConnection(c) || !a.permitsConnection(ctx, opener, graphquery.OperationChanges, key)
 	})
+}
+
+func (a *GraphViewArm) unlistedConnection(c graphquery.WatchConnection) bool {
+	ingest := a.queries.ingest
+	key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
+	return key != access.HostKey() && (ingest == nil || !ingest.ctrl.connectionListed(key.Plugin, key.Connection))
 }
 
 // Filters are part of an entry: two slices of the same connection need not follow the same populations.
@@ -371,7 +386,7 @@ func (a *GraphViewArm) Visible(ctx context.Context, id string, visible bool) err
 // retire retires a reader whose access lapsed, with its view: it is told that it was denied, once, and what it was told stays no longer than that. The host closed the view, not the reader,
 // so what is left to tell is still pulled.
 func (a *GraphViewArm) retire(v *graphView) {
-	v.denied()
+	v.terminal(forbiddenCode)
 	a.detach(v, false)
 }
 
@@ -396,6 +411,52 @@ func (a *GraphViewArm) detach(v *graphView, unsubscribe bool) {
 	if last {
 		up.close()
 	}
+}
+
+// connectionRemoved ends every upstream that explicitly names the removed connection. A connection reached only through a link, or followed by a global info view, just changes the answer.
+// Unpublish all the readers together so that a later connection with this ID cannot join the old watch. Only the final delivery still needs the upstream's readers, for admission.
+func (a *GraphViewArm) connectionRemoved(plugin, connection string) {
+	var ended []*graphUpstream
+	a.mu.Lock()
+	for key, up := range a.upstreams {
+		if !up.namesConnection(plugin, connection) {
+			continue
+		}
+		delete(a.upstreams, key)
+		ended = append(ended, up)
+		up.mu.Lock()
+		for id, v := range up.views {
+			delete(a.views, id)
+			v.mu.Lock()
+			// Withdraw any queued answer. Its sequence may never have reached the page, so the status starts a fresh generation.
+			v.removed, v.begun = true, false
+			v.revision++
+			v.mu.Unlock()
+		}
+		up.mu.Unlock()
+	}
+	a.mu.Unlock()
+	for _, up := range ended {
+		up.close()
+		for _, v := range up.views {
+			a.delivery.ReleaseView(v.owner)
+			v.hidden.Stop()
+			a.delivery.Cancel(v)
+			v.signal()
+		}
+	}
+}
+
+func (u *graphUpstream) namesConnection(plugin, connection string) bool {
+	for _, target := range u.targets {
+		if target.PluginID == plugin && target.Route.Connection == connection {
+			return true
+		}
+	}
+	changes, ok := u.read.(changesRead)
+	return ok && slices.ContainsFunc(changes.request.Connections, func(c graphquery.WatchConnection) bool {
+		return c.PluginID == plugin && c.Connection == connection
+	})
 }
 
 // RetireOwner closes every view of a window that was retired, and keeps it from opening another: the delivery fences the window (Delivery.Retire), so that a view that was being opened is

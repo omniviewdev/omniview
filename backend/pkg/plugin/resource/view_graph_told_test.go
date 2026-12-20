@@ -249,6 +249,63 @@ func TestGraphConnectionChangesSurviveDisconnectAndOpenBeforeConnect(t *testing.
 	}
 }
 
+// Only a committed removal, never a stopped connection or a removal that failed, ends the views. A later connection can reuse the name but never the watch.
+func TestGraphConnectionChangesEndWhenTheConnectionIsRemoved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		native, page := rig.reader(11), rig.reader(12)
+		rig.windows.windows[page.owner] = &watchPage{watchWindow: newWatchWindow(12), client: "page"}
+		one, two := rig.open(native, changesInBoth), rig.open(native, changesInBoth)
+		pending := rig.open(page, changesInBoth)
+		first, last := rig.viewOf(one), rig.viewOf(pending)
+		up, other := rig.upstreamOf(native), rig.upstreamOf(page)
+		remaining := rig.open(native, graphBindingText("changes", map[string]any{"connections": []map[string]string{{"pluginID": "p1", "connection": "quiet"}}}))
+		require.NotEmpty(t, up.token())
+		require.NotEmpty(t, other.token())
+
+		rig.ingest.connectionRemoving("p1", "busy")
+		rig.ingest.connectionKept("p1", "busy")
+		rig.changePod(t, "busy", rig.busy)
+		rig.settle()
+		require.Equal(t, viewdata.KindDelta, lastTold(native, one).Kind)
+
+		rig.ingest.connectionRemoving("p1", "busy")
+		rig.ingest.connectionRemoved("p1", "busy", "Busy")
+		rig.settle()
+		checkEnd := func(event viewdata.Event) {
+			t.Helper()
+			require.Equal(t, viewdata.KindStatus, event.Kind)
+			require.NotNil(t, event.State)
+			assert.Equal(t, viewdata.PhaseNotFound, event.State.Phase)
+			assert.Nil(t, event.Graph)
+		}
+		for _, opened := range []viewdata.Opened{one, two} {
+			checkEnd(lastTold(native, opened))
+			require.Equal(t, "NOT_FOUND", graphErrorCode(rig.arm.Sync(native.ctx, opened.ViewID)))
+		}
+		require.Empty(t, up.token())
+		require.Empty(t, other.token())
+		assert.Equal(t, 1, rig.slotsHeld(native.owner))
+		assert.Zero(t, rig.slotsHeld(page.owner))
+		pulled := rig.delivery.Pull(page.owner, []string{pending.ViewID}, map[string]string{pending.ViewID: pending.PullCursor})
+		require.Len(t, pulled.Events, 1, "the old page and deltas are withdrawn before the final status")
+		checkEnd(pulled.Events[0])
+		assert.Equal(t, "1", pulled.Events[0].Sequence, "the page never received the earlier generation")
+		assert.True(t, first.Standing().Closed)
+		retry := rig.delivery.Pull(page.owner, []string{pending.ViewID}, map[string]string{pending.ViewID: pending.PullCursor})
+		assert.Equal(t, pulled, retry)
+		rig.delivery.Pull(page.owner, []string{pending.ViewID}, pulled.Cursors)
+		synctest.Wait()
+		assert.True(t, last.Standing().Closed, "once acknowledged, a terminal view needs no further delivery")
+
+		rig.ingest.connectionReady("p1", "busy")
+		rig.changePod(t, "quiet", rig.quiet)
+		rig.settle()
+		checkEnd(lastTold(native, one))
+		assert.Equal(t, viewdata.KindDelta, lastTold(native, remaining).Kind)
+	})
+}
+
 func TestGraphConnectionChangesShareOneWatchPerEffectiveSet(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newGraphArmRig(t)
@@ -274,6 +331,9 @@ func TestGraphConnectionChangesShareOneWatchPerEffectiveSet(t *testing.T) {
 		page := viewAnswerOf(t, firstTold(reader, typed))
 		assert.Contains(t, page, "pod-busy")
 		assert.Contains(t, page, "node-1")
+		open(map[string]any{"pluginID": "p1", "connection": "busy", "types": []string{"nodes", "pods"}})
+		open(map[string]any{"pluginID": "p1", "connection": "busy", "types": []string{"pods", "nodes"}})
+		require.Len(t, rig.upstreamsOf(reader), 4, "the order of the types does not change the watch")
 		rig.changePod(t, "quiet", rig.quiet)
 		rig.settle()
 		for _, opened := range []viewdata.Opened{one, two, three} {
