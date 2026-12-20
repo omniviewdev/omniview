@@ -2,7 +2,7 @@ import type { GraphLabelSide, GraphPoint, GraphRect, GraphSceneGroup } from './e
 import { reserveCorridors, type FlowArrangement } from './flow';
 import { rankFlow } from './flowRank';
 import { dockPad, padded, reservedBox, ROW_GAP } from './flowFrames';
-import { bodyBox, flowBox, flowDockBoxes, flowPillBox, overlaps, unite } from './geometry';
+import { bodyBox, flowBox, flowDockBoxes, flowLabel, flowPillBox, labelRect, nodeSublabel, overlaps, unite } from './geometry';
 import type { FlowOptions, GraphLayout, PlacedNode } from './layout';
 import { compare, type GraphModel } from './model';
 import { drawFrames, enclose, flowAxes, framePath, obstruction, steadyFrames, type Frame } from './steadyFrames';
@@ -53,15 +53,13 @@ type Doubt = {
  * below, and its count pill, above when there is a row and below when there is not. `reservedBox` holds only part of what a docked card draws past its
  * body, because neighbours share the room between them, so two cards can be reserved apart and still draw over each other. */
 function drawnBox(node: CanvasNode, at: GraphPoint, leaves: number): GraphRect {
-  const size = flowBox(node);
   const count = node.hiddenConnections ?? 0;
   const hidden = Number.isFinite(count) ? Math.floor(count) : 0;
   if (node.form === 'dot') {
-    const ring = bodyBox(0, 0, true, hidden);
-    return { x0: at.x + ring.x0, y0: at.y + size.y0, x1: at.x + size.x1, y1: at.y + size.y1 };
+    return unite(bodyBox(at.x, at.y, false, hidden), labelRect(at.x, at.y, false, 'right', flowLabel(node.label, 'dot'), nodeSublabel(node.sublabel, 'dot'), hidden));
   }
 
-  const body = footprint(at, size);
+  const body = footprint(at, flowBox(node));
   const row = leaves === 0 ? body : unite(body, flowDockBoxes(body, leaves).at(0)!);
   return hidden === 0 ? row : unite(row, flowPillBox(body, hidden, leaves > 0));
 }
