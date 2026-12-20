@@ -139,6 +139,39 @@ describe('flow shaping', () => {
     expect(ids(shapeGraph({ ...grown, expanded: new Set([stack.id]) }).nodes)).toEqual(ids(grown.nodes));
   });
 
+  it.each(['reference', 'placement', 'hierarchy', 'flow'] as const)('matches parallel undirected %s links from either end', (role) => {
+    const siblings = ['a', 'b', 'c', 'd'];
+    const nodes = [node('owner'), node('peer'), ...siblings.map((id) => node(id))];
+    const parents = siblings.map((id) => owns('owner', id));
+    const links = siblings.flatMap((id) => [
+      edge(`first:${id}`, 'peer', id, { role, directed: false }),
+      edge(`second:${id}`, 'peer', id, { role, directed: false }),
+    ]);
+    const stack = onlyForm(shapeGraph({ nodes, edges: [...parents, ...links] }), 'stack');
+
+    const mixed = links.map((link) => link.to === 'a' ? { ...link, from: link.to, to: link.from } : link);
+    const shaped = shapeGraph({ nodes: shuffle(nodes), edges: shuffle([...parents, ...mixed]) });
+    expect(shaped.members.get(stack.id)).toEqual(siblings);
+    expect(shaped.bundles.get('first:a')).toEqual(ids(links));
+    expect(shaped.edges.find(({ id }) => id === 'first:a')).toMatchObject({ from: stack.id, to: 'peer', label: '×8' });
+
+    const unequal = shapeGraph({ nodes, edges: [...parents, ...links.slice(1)] });
+    expect(ids(unequal.nodes)).toEqual(ids(nodes));
+  });
+
+  it('distinguishes incoming, outgoing and undirected links when matching siblings', () => {
+    const siblings = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const nodes = [node('owner'), node('peer'), ...siblings.map((id) => node(id))];
+    const edges = [
+      ...siblings.map((id) => owns('owner', id)),
+      edge('in-a', 'peer', 'a'), edge('in-b', 'peer', 'b', { directed: true }),
+      edge('out-c', 'c', 'peer'), edge('out-d', 'd', 'peer', { directed: true }),
+      edge('both-e', 'e', 'peer', { directed: false }), edge('both-f', 'peer', 'f', { directed: false }),
+    ];
+    // Combining any two pairs would reach the four-member stack threshold.
+    expect(ids(shapeGraph({ nodes, edges }).nodes)).toEqual(ids(nodes));
+  });
+
   it('keeps a compact, reorder-stable stack and every original connection across many parallel relationships', () => {
     const siblings = ['a', 'b', 'c', 'd'].map((id) => node(id));
     const nodes = [node('owner'), ...siblings];

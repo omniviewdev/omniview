@@ -11,7 +11,7 @@ Read `edge.path` instead of the old endpoint and bend fields. Use `graphPathData
 
 `flow` follows `hierarchy` and `flow` connections by default. Give each structural connection a `role`. An edge without one is a reference: its label cannot make it structural. To follow a different set, give `GraphCanvas` and `graphRows` the same `spine`.
 
-Use `tier` to order peers. To pin tiers, pass `lanes`. Set `arrange` on a group to choose between shared ranks (`aligned`) and independent frames (`packed`). Without an explicit choice, the layout considers how many structural connections cross frames.
+Use `tier` to order peers. To pin tiers, pass `lanes`. Set `arrange` on a top-level group to choose between shared ranks (`aligned`) and independent frames (`packed`). A nested group follows its parent and ignores `arrange`. Without an explicit choice, the layout considers how many structural connections cross frames.
 
 ## Flow nodes and connections (F1)
 

@@ -354,3 +354,26 @@ describe('a layout made from the one before it', () => {
     expect(moved.every((id) => id === 's0l0')).toBe(true);
   });
 });
+
+describe('connections between one pair of rings', () => {
+  const nodes = [
+    { id: 'hub', kind: 'host', label: 'hub', step: 0, state: 'present' },
+    { id: 'api', kind: 'host', label: 'api', step: 1, state: 'present' },
+    { id: 'db', kind: 'host', label: 'db', step: 1, state: 'present' },
+  ] as const;
+  const link = (id: string, to: string) => ({ id, from: 'hub', to, state: 'present' }) as const;
+  const place = (edges: Array<ReturnType<typeof link>>) => layoutGraph(buildModel(nodes, edges, 'hub'), 'rings', 1);
+
+  it('keeps a single connection straight and gives repeated ones their own bends, so each can be picked', () => {
+    const single = place([link('one', 'api'), link('other', 'db')]);
+    expect(single.edges.map((edge) => edge.route.path.kind)).toEqual(['straight', 'straight']);
+
+    const layout = place([link('x', 'api'), link('y', 'api'), link('z', 'api')]);
+    expect(layout.edges.map((edge) => edge.route.path.kind)).toEqual(['curve', 'straight', 'curve']);
+    const scene = layout.edges.map((edge) => ({ ...edge, path: edge.route.path, arrow: edge.route.arrow, labelAt: edge.route.labelAt, labelled: false, state: 'present' as const, spine: undefined, mark: undefined, dimmed: false, weak: false }));
+    const index = buildHitIndex(layout.nodes, scene);
+    for (const edge of layout.edges) {
+      expect(index.at(edge.route.labelAt.x, edge.route.labelAt.y, 1)).toEqual({ kind: 'edge', id: edge.id });
+    }
+  });
+});

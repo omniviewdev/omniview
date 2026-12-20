@@ -1,4 +1,5 @@
-import type { GraphPoint } from './engine';
+import type { GraphPoint, GraphRect } from './engine';
+import { lineRadius } from './geometry';
 import type { PlacedNode } from './layout';
 import { compare } from './model';
 import type { RoutingInput } from './route';
@@ -73,9 +74,21 @@ function joinFans(fans: ReadonlyMap<string, Pin[]>): void {
   }
 }
 
+/** Cards attach on their faces. A dot's footprint holds room for a label on
+ * either side, but it draws only the circle, so its lines meet the circle. */
+function attachment({ box, form, x, y, centre }: PlacedNode): GraphRect {
+  if (form !== 'dot') {
+    return box;
+  }
+
+  const reach = lineRadius(centre);
+  return { x0: x - reach, y0: y - reach, x1: x + reach, y1: y + reach };
+}
+
 /** A trunk occupies one position, ordered by the centre of its branch span. */
 function distribute(faces: Faces, trailing: boolean, down: boolean): void {
-  for (const [{ box }, pins] of faces) {
+  for (const [node, pins] of faces) {
+    const box = attachment(node);
     let count = 0;
     for (const pin of pins) {
       if (pin.joined === undefined) {

@@ -25,15 +25,20 @@ export type RoutingResult = {
   readonly assignment: Rails;
   readonly byId: RoutingInput['byId'];
   readonly down: boolean;
+  /** Each self-loop's node and its place among that node's loops. */
   readonly loops: ReadonlyMap<string, string>;
   readonly probes: ReadonlyMap<string, Probes>;
 };
 
+const LOOP_STEP = 12;
+
 /** A quarter turn out of the trailing corner and back into the adjacent face.
- * The controls overshoot the loop; the painted line stays in the card's margin. */
-function loop({ box }: PlacedNode, down: boolean): readonly GraphPoint[] {
+ * The controls overshoot the loop; the painted line stays in the card's margin.
+ * Further loops of the same card enclose the ones before, so each can be picked. */
+function loop({ box }: PlacedNode, down: boolean, slot: number): readonly GraphPoint[] {
   const { x1: x, y1: y } = box;
-  const points = [{ x, y: y - 8 }, { x: x + 24, y: y - 8 }, { x: x - 8, y: y + 24 }, { x: x - 8, y }];
+  const grow = LOOP_STEP * slot;
+  const points = [{ x, y: y - 8 - grow }, { x: x + 24 + grow, y: y - 8 - grow }, { x: x - 8 - grow, y: y + 24 + grow }, { x: x - 8 - grow, y }];
   return down ? points.reverse() : points;
 }
 
@@ -96,12 +101,16 @@ export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed
   const routes = new Map<string, Route>();
   const loops = new Map<string, string>();
   const probes = new Map<string, Probes>();
+  const slots = new Map<string, number>();
   let obstacles: RouteIndex | undefined;
   for (const edge of drawing.edges) {
     const { id, from, to } = edge;
     const self = from === to;
+    let slot = 0;
     if (self) {
-      loops.set(id, from);
+      slot = slots.get(from) ?? 0;
+      slots.set(from, slot + 1);
+      loops.set(id, `${from}/${String(slot)}`);
     }
 
     const size = options.bundles?.get(id)?.length ?? 1;
@@ -109,7 +118,7 @@ export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed
     const old = prior?.routes.get(id);
     if (old !== undefined && old.path.count === count && !moved?.has(from) && !moved?.has(to)) {
       const trials = prior?.probes.get(id);
-      const stable = self ? prior?.loops.get(id) === from : !assignment.dirty.has(id) && (changes === undefined || !obstructionChanged(changes, edge, old.path, trials));
+      const stable = self ? prior?.loops.get(id) === loops.get(id) : !assignment.dirty.has(id) && (changes === undefined || !obstructionChanged(changes, edge, old.path, trials));
       if (stable) {
         routes.set(id, old);
         if (trials !== undefined) {
@@ -122,7 +131,7 @@ export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed
 
     let path: GraphScenePath;
     if (self) {
-      path = { kind: 'curve', points: loop(byId.get(from)!, down), count };
+      path = { kind: 'curve', points: loop(byId.get(from)!, down, slot), count };
     } else {
       obstacles ??= routeIndex(byId.values())!;
       const pins = ends.get(id)!;

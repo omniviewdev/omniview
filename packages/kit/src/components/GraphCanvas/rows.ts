@@ -1,6 +1,6 @@
 import { buildRows, type GraphRow, type RowPosition } from './describe';
 import { frameNames } from './frameDepth';
-import { layoutGraph, type GraphLayout } from './layout';
+import { checkLayout, layoutGraph, type GraphLayout } from './layout';
 import { buildModel, compare, type GraphModel } from './model';
 import { isOverloaded, orderedGroups, shapeGraph, type ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphBoundary, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphLayoutKind, GraphSlot } from './types';
@@ -23,6 +23,8 @@ export type GraphRowsInput = {
   readonly selectedEdgeId?: string | undefined;
   /** Default 2, as the canvas's `steps`. */
   readonly steps?: number | undefined;
+  /** A flow packs its frames for a pane of this width over height. Pass the canvas's first measured aspect to read in its order; default 1.6, for a list without a canvas. */
+  readonly aspect?: number | undefined;
   /** The canvas's slots: each is a note on the row of its node. */
   readonly slots?: readonly GraphSlot[] | undefined;
 };
@@ -182,6 +184,7 @@ export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined,
  */
 export function graphRows(input: GraphRowsInput): GraphRow[] {
   const { nodes, edges, kinds, centreId, steps = 2, slots } = input;
+  checkLayout(input.layout ?? 'rings');
   const listOnly = isOverloaded(input);
   if (input.layout === 'flow') {
     if (listOnly) {
@@ -200,6 +203,7 @@ export function graphRows(input: GraphRowsInput): GraphRow[] {
       bundles: shaped.bundles,
       spine: input.spine,
       lanes: input.lanes,
+      aspect: input.aspect,
     });
     return flowRows(input, shaped, layout);
   }

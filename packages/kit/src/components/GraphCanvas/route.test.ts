@@ -209,6 +209,41 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
     expect(points.some((b, i) => i > 0 && cutsBox(points.at(i - 1)!, b, placed.box))).toBe(false);
   });
 
+  it('gives each of several self-loops on one card its own enclosing path', () => {
+    const item = node('item');
+    const alone = pathOf(layOut([item], [line(item.id, item.id, 'flow', 'a')], { direction, groups: [] }), 'a');
+    const layout = layOut([item], [line(item.id, item.id, 'flow', 'a'), { ...line(item.id, item.id, 'flow', 'b'), state: 'removed' }], { direction, groups: [] });
+    const first = pathOf(layout, 'a');
+    const second = pathOf(layout, 'b');
+    expect(first).toEqual(alone);
+    expect(second.points).not.toEqual(first.points);
+    const reach = (path: GraphScenePath) => Math.max(...pathPolyline(path).map((point) => point[main]));
+    expect(reach(second)).toBeGreaterThan(reach(first));
+  });
+
+  it('routes a reference around a whole row of cards when each single-side detour hits a sibling', () => {
+    const nodes = ['a', 'b1', 'b2', 'b3', 't'].map((id) => node(id));
+    const edges = [line('a', 'b1', 'flow', 'a1'), line('a', 'b2', 'flow', 'a2'), line('a', 'b3', 'flow', 'a3'), line('b2', 't', 'flow', 'z'), line('a', 't', 'reference', 'm')];
+    const layout = layOut(nodes, edges, { direction, groups: [], aspect: 4 });
+    const row = ['b1', 'b2', 'b3'].map((id) => layout.byId.get(id)!);
+    expect(new Set(row.map((card) => card[main])).size).toBe(1);
+    const points = pathPolyline(pathOf(layout, 'm'));
+    for (const card of row) {
+      expect(points.some((b, i) => i > 0 && cutsBox(points.at(i - 1)!, b, card.box))).toBe(false);
+    }
+  });
+
+  it('meets a dot at its circle, not at the label room around it', () => {
+    const nodes = [node('start'), node('dot', { form: 'dot', label: 'a-long-dot-label-of-26-chars' })];
+    const layout = layOut(nodes, [line('start', 'dot')], { direction, groups: [] });
+    const placed = layout.byId.get('dot')!;
+    const path = pathOf(layout, 'start>dot');
+    const end = path.points.at(-1)!;
+    expect(placed.box.x0).toBeLessThan(placed.x - 100);
+    expect(end[main]).toBeCloseTo(placed[main] - 18, 6);
+    expect(Math.abs(end[cross] - placed[cross])).toBeLessThanOrEqual(18);
+  });
+
   it('keeps reciprocal connections distinguishable with arrowheads on opposite cards', () => {
     const nodes = [node('a'), node('b')];
     const edges = [line('a', 'b'), line('b', 'a')];

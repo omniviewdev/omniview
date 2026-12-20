@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphPoint, GraphRect } from './engine';
 import { graphScenarios, networkGraph, trustGraph, type FlowGraph } from './exampleGraphs';
+import { flowDockBoxes, flowPillBox } from './geometry';
 import { layoutGraph, type GraphLayout, type PlacedNode } from './layout';
 import { buildModel } from './model';
 import { shapeGraph } from './shape';
@@ -258,5 +259,27 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
         return from !== undefined && spans(from, to, band.start, band.end) && obstructions.every(({ box }) => from[cross] < box[low] || from[cross] > box[high]);
       }), `clear track across rank ${band.rank}`).toBe(true);
     }
+  });
+
+});
+
+describe('flow frames', () => {
+  it('keeps a docked row and the count pill below it apart without resizing the body', () => {
+    const nodes = [node('upper'), node('lower', { hiddenConnections: 99 })];
+    const docked = new Map([['upper', ['leaf-a']], ['lower', ['leaf-b']]]);
+    const placed = layoutGraph(buildModel(nodes, [], undefined, false), 'flow', 0, undefined, { direction: 'right', groups: [], docked }).nodes;
+    const [upper, lower] = [...placed].sort((a, b) => a.y - b.y);
+    expect(upper.box.y1 - upper.box.y0).toBe(44);
+    const dock = flowDockBoxes(upper.box, 1).at(0)!;
+    const pill = flowPillBox(lower.box, 99, true);
+    expect(dock.y1).toBeLessThanOrEqual(pill.y0);
+  });
+
+  it('never draws a frame heading past a budget under six characters', () => {
+    const nodes = [node('i', { form: 'pill', groupId: 'g' })];
+    const layout = flow({ nodes, edges: [], groups: [{ id: 'g', label: 'production' }] }, 'down');
+    const label = layout.groups!.at(0)!.label;
+    expect(Array.from(label).length).toBeLessThanOrEqual(5);
+    expect(label.startsWith('prod')).toBe(true);
   });
 });

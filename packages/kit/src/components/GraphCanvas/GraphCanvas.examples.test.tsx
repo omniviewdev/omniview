@@ -80,6 +80,27 @@ describe('the examples of the graph canvas', () => {
     expect(canary('canary-b').getAttribute('data-ov-selected')).toBe('true');
   });
 
+  it('centres a zoom preset in the drawing area, also when it is chosen from the list', () => {
+    // The stage includes the tools and the reduction counts; the camera only has the drawing area between them.
+    const size = (element: Element, stage: number, drawing: number) => element.getAttribute('aria-roledescription') === 'graph' ? drawing : stage;
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+      return size(this, 1000, 600);
+    });
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+      return size(this, 900, 400);
+    });
+    try {
+      const { container } = render(<examples.FormsAndZoom />);
+      fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Full/ }));
+      expect(screen.getByRole('radio', { name: 'Graph', checked: true })).toBeDefined();
+      expect(container.querySelector<HTMLElement>('[data-ov-camera]')!.style.transform).toBe('matrix(1, 0, 0, 1, 0, -36)');
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
   it('keeps the scenario, direction, fit and list available in a narrow pane without a second set of tools', () => {
     const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
     const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(440);

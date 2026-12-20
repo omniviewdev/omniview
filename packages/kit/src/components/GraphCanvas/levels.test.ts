@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphScene, GraphSceneEdge, GraphSceneNode, GraphScenePath } from './engine';
+import { flowDockBoxes, flowPillBox } from './geometry';
 import { graphZoom, previewViewport, visibleScene } from './levels';
 import { toWorld, zoomAt } from './viewport';
 
@@ -146,5 +147,19 @@ describe('mounted flow scene', () => {
     expect(overview.nodes).toBe(input.nodes);
     expect(overview.edges).toEqual([spine]);
     expect(input.edges).toEqual([spine, other]);
+  });
+
+  it('keeps a card whose docked row or count pill is mounted while its body is not', () => {
+    // The body ends at y = -61, above the mounted rectangle [-60, 120]. Its controls reach 8 and 14 units past it.
+    const docked = card('docked', 0, -83);
+    const counted = { ...card('counted', 0, -83), hiddenConnections: 9 };
+    const gone = card('gone', 0, -84);
+    const input = scene([
+      { ...docked, docked: [], dockedBoxes: flowDockBoxes(docked.box!, 1) },
+      counted,
+      gone,
+    ]);
+    expect(flowPillBox(counted.box!, 9, false).y1).toBeGreaterThanOrEqual(-60);
+    expect(visibleScene(input, identity, size).nodes.map((node) => node.id)).toEqual(['docked', 'counted']);
   });
 });

@@ -18,7 +18,8 @@ import {
   type Route,
 } from './geometry';
 import { arrangeFlow, widenFlow, type FlowMetadata } from './flow';
-import type { GraphModel } from './model';
+import { compare, type GraphModel } from './model';
+import { pathArrow, pathPoint } from './path';
 import { routeFlow, type RoutingResult } from './route';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphLane, GraphLayoutKind, GraphNodeForm } from './types';
 
@@ -99,6 +100,8 @@ export type FlowOptions = {
   readonly spine?: readonly GraphEdgeRole[] | undefined;
   /** Original edge ids drawn together, keyed by the id of the drawn edge. */
   readonly bundles?: ReadonlyMap<string, readonly string[]> | undefined;
+  /** The ids docked on each drawn card. They are not in the model, but their row hangs below the card and needs room. */
+  readonly docked?: ReadonlyMap<string, readonly string[]> | undefined;
   /** Initial viewport width divided by height. */
   readonly aspect?: number | undefined;
 };
@@ -137,6 +140,7 @@ const SLOT_OUTS = 10;
 const SLOT_LIMIT = 400;
 /** The most places of nodes that left that a layout keeps. */
 const MEMORY_LIMIT = 400;
+const BEND = 30;
 
 type Ellipse = { readonly rx: number; readonly ry: number };
 
@@ -887,8 +891,58 @@ function layoutFlow(model: GraphModel, options: FlowOptions): GraphLayout {
   };
 }
 
+/** How far each ring connection bends: 0 for the only one between a pair, else spread either side of the straight line, so that connections between one pair do not lie on each other and each can be picked. */
+function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
+  // The common case is a single straight line. Only record bends for repeated pairs.
+  const groups = new Map<string, CanvasEdge | CanvasEdge[]>();
+  const parallel: CanvasEdge[][] = [];
+  for (const edge of edges) {
+    const key = compare(edge.from, edge.to) < 0 ? `${edge.from}\u0000${edge.to}` : `${edge.to}\u0000${edge.from}`;
+    const group = groups.get(key);
+    if (group === undefined) {
+      groups.set(key, edge);
+    } else if (Array.isArray(group)) {
+      group.push(edge);
+    } else {
+      const list = [group, edge];
+      groups.set(key, list);
+      parallel.push(list);
+    }
+  }
+
+  const bends = new Map<string, number>();
+  for (const group of parallel) {
+    group.forEach((edge, index) => {
+      const sign = compare(edge.from, edge.to) < 0 ? 1 : -1;
+      bends.set(edge.id, sign * (index - (group.length - 1) / 2) * BEND);
+    });
+  }
+
+  return bends;
+}
+
+/** Bow a straight route sideways by `bend`: the cubic that matches the quadratic through the midpoint offset by `bend`. */
+function bentRoute(route: Route, bend: number): Route {
+  const [start, end] = route.path.points;
+  if (bend === 0 || start === undefined || end === undefined) {
+    return route;
+  }
+
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) {
+    return route;
+  }
+
+  const ox = (-dy / length) * bend * (2 / 3);
+  const oy = (dx / length) * bend * (2 / 3);
+  const path = { kind: 'curve', points: [start, { x: start.x + dx / 3 + ox, y: start.y + dy / 3 + oy }, { x: start.x + (2 * dx) / 3 + ox, y: start.y + (2 * dy) / 3 + oy }, end] } as const;
+  return { path, arrow: pathArrow(path), labelAt: pathPoint(path, 0.5) };
+}
+
 // A prebuilt caller can supply a value outside the current TypeScript contract.
-function checkLayout(kind: unknown): void {
+export function checkLayout(kind: unknown): void {
   if (kind !== 'rings' && kind !== 'flow') {
     throw new TypeError('Unsupported GraphCanvas layout. Use "rings" for a graph with a centre or "flow" for a ranked graph.');
   }
@@ -955,6 +1009,7 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
     byId.set(id, placed);
   }
 
+  const bends = bendsOf(model.edges);
   const edges: PlacedEdge[] = [];
   for (const edge of model.edges) {
     const from = byId.get(edge.from);
@@ -963,10 +1018,10 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
       continue;
     }
 
-    const route = routeBetween(from, from.centre, to, to.centre);
+    const route = bentRoute(routeBetween(from, from.centre, to, to.centre), bends.get(edge.id) ?? 0);
     const [tip, left, right] = route.arrow;
     edges.push(placedEdge(edge, {
-      path: { kind: 'straight', points: route.path.points.map(roundPoint) },
+      path: { kind: route.path.kind, points: route.path.points.map(roundPoint) },
       arrow: [roundPoint(tip), roundPoint(left), roundPoint(right)],
       labelAt: roundPoint(route.labelAt),
     }));

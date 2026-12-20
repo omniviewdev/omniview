@@ -65,7 +65,7 @@ export type GraphGroup = {
   readonly kind?: GraphBoundaryKind | undefined;
   /** Show a summary instead of the members. The caller owns this choice; see `onCollapse`. */
   readonly collapsed?: boolean | undefined;
-  /** The preferred arrangement: shared ranks across frames, or frames packed as separate units. */
+  /** The preferred arrangement: shared ranks across frames, or frames packed as separate units. Only a top-level group's choice is read; a nested frame stays inside its parent. */
   readonly arrange?: 'aligned' | 'packed' | undefined;
   /** The hue of the frame and its label, when the group is drawn in one elsewhere on the page. Default: the colour of a border. */
   readonly hue?: DataColor | undefined;

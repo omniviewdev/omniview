@@ -1,4 +1,5 @@
 import type { GraphPoint, GraphRect, GraphScenePath } from './engine';
+import { unite } from './geometry';
 import type { PlacedNode } from './layout';
 import type { Ports } from './ports';
 import type { RoutingInput } from './route';
@@ -163,6 +164,12 @@ function repair(index: RouteIndex, raw: Line, firstBlocked: number, pins: Ports,
   return result;
 }
 
+/** The stub starts at the footprint face, which a dot's visible port can
+ * undercut, so that the check clears the node's own label space. */
+function stub({ box }: PlacedNode, trailing: boolean, down: boolean): number {
+  return trailing ? (down ? box.y1 : box.x1) + CLEARANCE : (down ? box.y0 : box.x0) - CLEARANCE;
+}
+
 /** Tracks are in edge order. The reserved cross coordinate runs straight
  * between the two gap rails, in either direction, over all intervening ranks. */
 export function elbow(input: RoutingInput, edge: CanvasEdge, pins: Ports, tracks: readonly number[], index: RouteIndex, probes: Map<string, Probes>): Line {
@@ -171,8 +178,8 @@ export function elbow(input: RoutingInput, edge: CanvasEdge, pins: Ports, tracks
   const cross = down ? 'x' : 'y';
   const from = input.byId.get(edge.from)!;
   const to = input.byId.get(edge.to)!;
-  const out = pins.from[main] + (pins.from[main] > from[main] ? CLEARANCE : -CLEARANCE);
-  const into = pins.to[main] + (pins.to[main] > to[main] ? CLEARANCE : -CLEARANCE);
+  const out = stub(from, pins.from[main] > from[main], down);
+  const into = stub(to, pins.to[main] > to[main], down);
   const start = tracks.at(0)!;
   const end = tracks.at(-1)!;
   const departure = point(down, out, pins.from[cross]);
@@ -243,62 +250,80 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
     return points;
   }
 
-  const { box } = hit;
-  const near = down ? box.y0 : box.x0;
-  const far = down ? box.y1 : box.x1;
-  const trials = [points];
+  const trials: Line[] = [points];
   probes.set(edge.id, trials);
-  if (bow && wrapped === undefined) {
-    for (let i = 0; i < 2; i += 1) {
-      const track = i === 0 ? near - CLEARANCE : Math.max(control + CLEARANCE, outer + 2 * (far + CLEARANCE - outer));
-      if (track <= outer) {
-        continue;
-      }
-
-      const attempt = [pins.from, point(down, track, u), point(down, track, v), pins.to];
-      trials.push(attempt);
-      if (onCurve(index, attempt, edge.from, edge.to, 'any') === undefined) {
-        return attempt;
-      }
+  // A row of siblings can fill both sides of the first obstruction. Each
+  // failed attempt widens the span to the blocker it found, until a track
+  // clears the whole span or no new card joins it.
+  let span = hit.box;
+  let grown = span;
+  const blocked = (attempt: Line): boolean => {
+    trials.push(attempt);
+    const blocker = onCurve(index, attempt, edge.from, edge.to, 'any');
+    if (blocker !== undefined) {
+      grown = unite(grown, blocker.box);
     }
-  } else {
-    // Controls at thirds make main position linear in t. For a wrapped
-    // return, leave the rear slowly and swing out past the front port first.
-    const span = Math.abs(b - a);
-    let first: number;
-    let second: number;
-    let enter: number;
-    let exit: number;
-    if (wrapped !== undefined) {
-      const turn = Math.min(a, b) + separation / 4;
-      const reach = outer + span / 2;
-      first = a < b ? turn : reach;
-      second = a < b ? reach : turn;
-      enter = Math.min(0.25, Math.sqrt(separation / (8 * span)));
-      exit = 1 - enter;
+
+    return blocker !== undefined;
+  };
+
+  for (;;) {
+    const near = down ? span.y0 : span.x0;
+    const far = down ? span.y1 : span.x1;
+    if (bow && wrapped === undefined) {
+      for (let i = 0; i < 2; i += 1) {
+        const track = i === 0 ? near - CLEARANCE : Math.max(control + CLEARANCE, outer + 2 * (far + CLEARANCE - outer));
+        if (track > outer) {
+          const attempt = [pins.from, point(down, track, u), point(down, track, v), pins.to];
+          if (!blocked(attempt)) {
+            return attempt;
+          }
+        }
+      }
     } else {
-      const step = (b - a) / 3;
-      first = a + step;
-      second = b - step;
-      enter = Math.max(1 / 8, Math.min(7 / 8, (a < b ? near - a : a - far) / span));
-      exit = Math.max(1 / 8, Math.min(7 / 8, (a < b ? far - a : a - near) / span));
-    }
+      // Controls at thirds make main position linear in t. For a wrapped
+      // return, leave the rear slowly and swing out past the front port first.
+      const run = Math.abs(b - a);
+      let first: number;
+      let second: number;
+      let enter: number;
+      let exit: number;
+      if (wrapped !== undefined) {
+        const turn = Math.min(a, b) + separation / 4;
+        const reach = outer + run / 2;
+        first = a < b ? turn : reach;
+        second = a < b ? reach : turn;
+        enter = Math.min(0.25, Math.sqrt(separation / (8 * run)));
+        exit = 1 - enter;
+      } else {
+        const step = (b - a) / 3;
+        first = a + step;
+        second = b - step;
+        enter = Math.max(1 / 8, Math.min(7 / 8, (a < b ? near - a : a - far) / run));
+        exit = Math.max(1 / 8, Math.min(7 / 8, (a < b ? far - a : a - near) / run));
+      }
 
-    const low = (down ? box.x0 : box.y0) - CLEARANCE;
-    const high = (down ? box.x1 : box.y1) + CLEARANCE;
-    const nearLow = u + v <= low + high;
-    for (let i = 0; i < 2; i += 1) {
-      const useLow = nearLow === (i === 0);
-      const face = useLow ? low : high;
-      const atEntry = trackAt(enter, face, u, v);
-      const atExit = exit === enter ? atEntry : trackAt(exit, face, u, v);
-      const track = useLow ? Math.min(face, atEntry, atExit) : Math.max(face, atEntry, atExit);
-      const attempt = [pins.from, point(down, first, track), point(down, second, track), pins.to];
-      trials.push(attempt);
-      if (onCurve(index, attempt, edge.from, edge.to, 'any') === undefined) {
-        return attempt;
+      const low = (down ? span.x0 : span.y0) - CLEARANCE;
+      const high = (down ? span.x1 : span.y1) + CLEARANCE;
+      const nearLow = u + v <= low + high;
+      for (let i = 0; i < 2; i += 1) {
+        const useLow = nearLow === (i === 0);
+        const face = useLow ? low : high;
+        const atEntry = trackAt(enter, face, u, v);
+        const atExit = exit === enter ? atEntry : trackAt(exit, face, u, v);
+        const track = useLow ? Math.min(face, atEntry, atExit) : Math.max(face, atEntry, atExit);
+        const attempt = [pins.from, point(down, first, track), point(down, second, track), pins.to];
+        if (!blocked(attempt)) {
+          return attempt;
+        }
       }
     }
+
+    if (grown.x0 === span.x0 && grown.y0 === span.y0 && grown.x1 === span.x1 && grown.y1 === span.y1) {
+      break;
+    }
+
+    span = grown;
   }
 
   return wrapped === undefined ? points : trials.at(1)!;

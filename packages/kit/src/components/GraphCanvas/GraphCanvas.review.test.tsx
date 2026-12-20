@@ -86,6 +86,17 @@ describe('GraphCanvas drawing limits', () => {
     expect(props.onSelect.mock.calls).toEqual([[selected.id], [selected.id]]);
   });
 
+  it('keeps the host command to open the graph elsewhere in the fallback list, with no way back to the graph', () => {
+    const onOpen = vi.fn();
+    const protectedNodes = Array.from({ length: 250 }, (_, index): CanvasNode => ({ ...endpoint(index), activity: 'error' }));
+    render(<GraphCanvas {...FLOW} edges={[]} nodes={[HUB, ...protectedNodes]} openElsewhere={{ label: 'Open in the graph page', onOpen }} onViewChange={vi.fn()} onSelect={vi.fn()} />);
+
+    expectFallback('251 resources exceed the drawing limit of 250');
+    expect(screen.queryByRole('radio', { name: 'Graph' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open in the graph page' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it.each(LAYOUTS)('accepts 4,096 originals and rejects one more before %s layout', (layout) => {
     const layoutGraph = vi.spyOn(layouts, 'layoutGraph');
     const pool = { id: 'pool', label: 'Relay pool', collapsed: true };
@@ -133,6 +144,64 @@ describe('GraphCanvas drawing limits', () => {
   });
 });
 
+describe('GraphCanvas dense bundles', () => {
+  // One line stands for all of these. A chooser page holds 50 originals, and a list page 200 connections of a row.
+  const parallel = (count: number): CanvasEdge[] => Array.from({ length: count }, (_, index) => ({ ...route(HUB, RELAY), id: `route-${String(index).padStart(5, '0')}` }));
+  const bundle = (count: number) => ({ ...FLOW, nodes: [HUB, RELAY], edges: parallel(count), onSelect: vi.fn(), onSelectEdge: vi.fn() });
+  const members = (count: number) => within(screen.getByRole('group', { name: `${String(count)} merged connections` }));
+
+  it('mounts one page of a merged line chooser, opened on the page of the selected original', () => {
+    const props = { ...bundle(51), selectedEdgeId: 'route-00050' };
+    render(<GraphCanvas {...props} />);
+    fireEvent.keyDown(graph(), { key: 'c' });
+    fireEvent.keyDown(graph(), { key: 'Enter' });
+
+    expect(screen.getByText('Page 2 of 2')).toBeTruthy();
+    expect(members(51).getAllByRole('button')).toHaveLength(1);
+    expect(document.activeElement).toBe(members(51).getByRole('button', { name: /^51\. /, pressed: true }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy();
+    const page = members(51).getAllByRole('button');
+    expect(page).toHaveLength(50);
+    expect(page.at(0)?.textContent).toMatch(/^1\. /);
+    fireEvent.click(page.at(1)!);
+    expect(props.onSelectEdge).toHaveBeenCalledExactlyOnceWith('route-00001');
+    expect(screen.queryByRole('group', { name: '51 merged connections' })).toBeNull();
+  });
+
+  it('pages the list of a dense bundle below the drawing limit and opens it on the original chosen in the chooser', () => {
+    const props = bundle(201);
+    const { container } = render(<GraphCanvas {...props} />);
+    fireEvent.keyDown(graph(), { key: 'c' });
+    fireEvent.keyDown(graph(), { key: 'Enter' });
+    for (let page = 1; page < 5; page += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    }
+
+    fireEvent.click(members(201).getByRole('button', { name: /^201\. / }));
+    expect(props.onSelectEdge).toHaveBeenCalledExactlyOnceWith('route-00200');
+
+    // The host selected nothing and no limit is crossed: the list opens where the keyboard went.
+    fireEvent.keyDown(graph(), { key: 'l' });
+    expect(screen.getByText('Page 2 of 4')).toBeTruthy();
+    expect(container.querySelectorAll('li[data-ov-edge]').length).toBeLessThanOrEqual(200);
+    expect(container.querySelector('li[data-ov-edge="route-00200"] button')).not.toBeNull();
+    expect(statusText()).not.toEqual(expect.arrayContaining([expect.stringContaining(LIMIT_PREFIX)]));
+  });
+
+  it('keeps the focus in a paged list when a count opens it on another page than its target', () => {
+    const props = { ...bundle(451), selectedEdgeId: 'route-00250' };
+    const { container } = render(<GraphCanvas {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: '450 connections merged' }));
+
+    expect(screen.getByText('Page 2 of 6')).toBeTruthy();
+    expect(container.querySelectorAll('li[data-ov-edge]').length).toBeLessThanOrEqual(200);
+    expect(statusText()).not.toEqual(expect.arrayContaining([expect.stringContaining(LIMIT_PREFIX)]));
+    expect(document.activeElement).toBe(table().getByRole('button', { name: 'Hub' }));
+  });
+});
+
 describe('GraphCanvas flow identity', () => {
   it('reselects the original connection with Enter after leaving the merged list', () => {
     const a = { ...route(HUB, RELAY), id: 'a', label: 'routes' };
@@ -145,6 +214,23 @@ describe('GraphCanvas flow identity', () => {
     fireEvent.click(table().getByRole('button', { name: original }));
     rerender(<GraphCanvas {...props} selectedEdgeId={b.id} />);
     fireEvent.keyDown(table().getByRole('button', { name: original, pressed: true }), { key: 'l' });
+
+    const surface = graph();
+    expect(document.activeElement).toBe(surface);
+    fireEvent.keyDown(surface, { key: 'Enter' });
+    expect(props.onSelectEdge.mock.calls).toEqual([[b.id], [b.id]]);
+  });
+
+  it('keeps Enter on the original chosen in the list while the host still holds another original of that line', () => {
+    const a = { ...route(HUB, RELAY), id: 'a', label: 'routes' };
+    const b = { ...a, id: 'b', label: 'relays' };
+    const props = { ...FLOW, nodes: [HUB, RELAY], edges: [a, b], selectedEdgeId: a.id, onSelect: vi.fn(), onSelectEdge: vi.fn() };
+    render(<GraphCanvas {...props} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '1 connection merged' }));
+    const original = /^Relays Host Relay\b.*one of 2 merged$/;
+    fireEvent.click(table().getByRole('button', { name: original }));
+    fireEvent.keyDown(table().getByRole('button', { name: original }), { key: 'l' });
 
     const surface = graph();
     expect(document.activeElement).toBe(surface);

@@ -81,18 +81,24 @@ function listPages(rows: readonly GraphRow[]): Page[] {
 }
 
 /** Prefer the end the user was reading. An edge selected outside the list may have no known end. */
-function pageOf(rows: readonly GraphRow[], pages: readonly Page[], id: string | undefined, edgeId: string | undefined, offset = 0): number | undefined {
+function pageOf(rows: readonly GraphRow[], pages: readonly Page[], id: string | undefined, edgeId: string | undefined, offset = 0, direction?: GraphRow['connections'][number]['direction']): number | undefined {
   let at = id === undefined ? -1 : rows.findIndex((row) => row.node.id === id);
   let index = -1;
   if (edgeId !== undefined) {
+    // A loop is listed at both of its ends in one row. Stay with the end that had focus.
+    const find = (row: GraphRow) => {
+      const end = direction === undefined ? -1 : row.connections.findIndex((entry) => entry.edge.id === edgeId && entry.direction === direction);
+      return end >= 0 ? end : row.connections.findIndex((entry) => entry.edge.id === edgeId);
+    };
+
     if (at >= 0) {
-      index = rows.at(at)!.connections.findIndex((entry) => entry.edge.id === edgeId);
+      index = find(rows.at(at)!);
     }
 
     if (index < 0) {
       for (const [i, row] of rows.entries()) {
         if (i !== at) {
-          index = row.connections.findIndex((entry) => entry.edge.id === edgeId);
+          index = find(row);
           if (index >= 0) {
             at = i;
             break;
@@ -111,11 +117,16 @@ function pageOf(rows: readonly GraphRow[], pages: readonly Page[], id: string | 
   return first + Math.floor(position / PAGE_CONNECTIONS);
 }
 
+/** A row's command buttons. The name and the connections are found by their ids. */
+type RowAction = 'open' | 'expand';
+
 type Visit = {
   readonly page: Page;
   readonly index: number;
   readonly nodeId: string;
   readonly edgeId: string | undefined;
+  readonly direction: GraphRow['connections'][number]['direction'] | undefined;
+  readonly action: RowAction | undefined;
   readonly requestedId: string | undefined;
   readonly requestedEdgeId: string | undefined;
 };
@@ -144,16 +155,21 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
   const connections = useMemo(() => connectionCount(rows), [rows]);
   const grouped = useMemo(() => rows.some((row) => row.group !== undefined), [rows]);
   const paged = pagedReason !== undefined;
-  const pages = useMemo(() => paged ? listPages(rows) : [], [paged, rows]);
+  // Rows and connections are paged by count even when the graph fits the drawing: a list that fits one page, and has no limit to explain, is a plain table.
+  const pages = useMemo(() => {
+    const byCount = listPages(rows);
+    return paged || byCount.length > 1 ? byCount : [];
+  }, [paged, rows]);
+  const tracked = pages.length > 0;
   const requestedId = selectedId ?? focusedId;
   const requestedEdgeId = selectedEdgeId ?? (selectedId === undefined ? focusedEdgeId : undefined);
   const [visit, setVisit] = useState<Visit>();
 
   // Paging away from the selection is intentional. Follow a new selection, but don't jump to the
   // opposite end of a link when the user selects the one that already has focus here.
-  if (visit !== undefined && (!paged || visit.requestedId !== requestedId || visit.requestedEdgeId !== requestedEdgeId)) {
+  if (visit !== undefined && (!tracked || visit.requestedId !== requestedId || visit.requestedEdgeId !== requestedEdgeId)) {
     const here = requestedEdgeId === undefined ? visit.nodeId === requestedId : visit.edgeId === requestedEdgeId;
-    setVisit(paged && here ? { ...visit, requestedId, requestedEdgeId } : undefined);
+    setVisit(tracked && here ? { ...visit, requestedId, requestedEdgeId } : undefined);
   }
 
   const current = useMemo(() => {
@@ -171,20 +187,21 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
     }
 
     // Live inserts may move the active control across a page break; stay with its original id.
-    return pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page.offset) ?? Math.min(visit.index, pages.length - 1);
+    return pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page.offset, visit.direction) ?? Math.min(visit.index, pages.length - 1);
   }, [rows, pages, visit, selectedId, selectedEdgeId, focusedId, focusedEdgeId]);
   const page = pages.at(current);
   const visible = useMemo(() => page === undefined ? rows : rows.slice(page.start, page.end), [rows, page]);
   const limit = progressLimit(visible, (row) => row.node);
   const goTo = (index: number) => {
     const next = pages.at(index)!;
-    setVisit({ page: next, index, nodeId: rows.at(next.start)!.node.id, edgeId: undefined, requestedId, requestedEdgeId });
+    setVisit({ page: next, index, nodeId: rows.at(next.start)!.node.id, edgeId: undefined, direction: undefined, action: undefined, requestedId, requestedEdgeId });
   };
 
   const body = useRef<HTMLTableSectionElement>(null);
   const active = useRef<HTMLElement | null>(null);
   const targetId = visit?.nodeId ?? requestedId;
   const targetEdgeId = visit === undefined ? requestedEdgeId : visit.edgeId;
+  const targetAction = visit?.action;
   useLayoutEffect(() => {
     const table = body.current;
     if (page === undefined || table === null) {
@@ -202,7 +219,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
         target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       }
     }
-  }, [page, visit, targetId, targetEdgeId]);
+  }, [page, visit, targetId, targetEdgeId, targetAction]);
 
   const last = pages.length - 1;
   return (
@@ -243,12 +260,14 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
               const nodeId = event.target.closest('tr')?.dataset.ovId;
               if (nodeId !== undefined) {
                 active.current = event.target;
-                const edgeId = event.target.closest('li')?.dataset.ovEdge;
-                setVisit({ page, index: current, nodeId, edgeId, requestedId, requestedEdgeId });
+                const link = event.target.closest('li');
+                const action = event.target.dataset.ovAction as RowAction | undefined;
+                setVisit({ page, index: current, nodeId, edgeId: link?.dataset.ovEdge, direction: link?.dataset.ovDirection as Visit['direction'], action, requestedId, requestedEdgeId });
               }
             }}
             onBlur={page === undefined ? undefined : (event) => {
-              if (event.relatedTarget !== null) {
+              // The control that had focus lost it while it was in the page: the user left it, so a later update must not take focus back.
+              if (event.target === active.current) {
                 active.current = null;
               }
             }}
@@ -260,13 +279,18 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
               const links = split ? row.connections.slice(offset, offset + PAGE_CONNECTIONS) : row.connections;
               const kind = kindOf(kinds, node.kind);
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
+              const canExpand = row.hidden !== 0 && onExpand !== undefined;
+              const canOpen = node.live === true && onActivate !== undefined;
+              // The focused command if the row still has it; its name otherwise.
+              const here = tracked && targetEdgeId === undefined && node.id === targetId;
+              const nameTarget = here && (targetAction === undefined || (targetAction === 'open' ? !canOpen : !canExpand));
               return (
                 <tr key={node.id} data-ov-id={node.id} data-ov-centre={row.centre ? 'true' : undefined}>
                   <th scope="row" className={styles.name} data-ov-reduced={row.reduction === undefined ? undefined : 'true'}>
                     <button
                       type="button"
                       className={styles.select}
-                      data-ov-target={paged && targetEdgeId === undefined && node.id === targetId ? 'true' : undefined}
+                      data-ov-target={nameTarget ? 'true' : undefined}
                       aria-pressed={node.id === selectedId}
                       onClick={() => {
                         onSelect(node.id);
@@ -300,7 +324,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                             key={`${connection.direction}:${connection.edge.id}`}
                             data-ov-edge={connection.edge.id}
                             data-ov-direction={connection.direction}
-                            data-ov-target={paged && connection.edge.id === targetEdgeId && (visit === undefined || node.id === targetId) ? 'true' : undefined}
+                            data-ov-target={tracked && connection.edge.id === targetEdgeId && (visit === undefined || (node.id === targetId && (visit.direction === undefined || connection.direction === visit.direction))) ? 'true' : undefined}
                           >
                             {onSelectEdge === undefined ? (
                               connection.text
@@ -331,6 +355,8 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                       <button
                         type="button"
                         className={styles.action}
+                        data-ov-action="expand"
+                        data-ov-target={here && targetAction === 'expand' ? 'true' : undefined}
                         onClick={() => {
                           onExpand(node.id);
                         }}
@@ -338,10 +364,12 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                         {words.more(row.hidden)}
                       </button>
                     )}
-                    {node.live === true && onActivate !== undefined ? (
+                    {canOpen ? (
                       <button
                         type="button"
                         className={styles.action}
+                        data-ov-action="open"
+                        data-ov-target={here && targetAction === 'open' ? 'true' : undefined}
                         aria-label={`${words.open} ${node.label}`}
                         onClick={() => {
                           onActivate(node.id);

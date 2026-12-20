@@ -149,3 +149,24 @@ it('follows the hierarchy when lane pins conflict, retaining the requested lane 
     [['retry', 'out'], ['send', 'out'], ['parent', 'in'], ['loop', 'out'], ['loop', 'in']],
   ]);
 });
+
+it('reads packed frames in the order of the canvas pane when given its aspect', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  const input: GraphRowsInput = {
+    layout: 'flow',
+    kinds: FLOW_KINDS,
+    nodes: ids.map((id) => member(id, `frame-${id}`)),
+    edges: [],
+    groups: ids.map((id) => ({ id: `frame-${id}`, label: id })),
+  };
+  const order = (aspect?: number) => graphRows({ ...input, aspect }).map(({ node }) => node.id);
+  expect(order()).toEqual(['a', 'c', 'b', 'd']);
+  expect(order(400 / 800)).toEqual(['a', 'b', 'c', 'd']);
+});
+
+it.each([false, true])('rejects an unsupported layout before choosing rings, with the graph over the drawing limit: %s', (overloaded) => {
+  const nodes = [member('a'), member('b'), ...(overloaded ? Array.from({ length: NODE_LIMIT }, (_, i) => member(`extra-${i}`)) : [])];
+  // @ts-expect-error A prebuilt caller can pass a layout outside the current type.
+  expect(() => graphRows({ layout: 'layers', kinds: FLOW_KINDS, nodes, edges: [] })).toThrow(TypeError);
+  expect(graphRows({ kinds: FLOW_KINDS, nodes, edges: [] })).toHaveLength(nodes.length);
+});

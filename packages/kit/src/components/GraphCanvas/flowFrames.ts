@@ -1,7 +1,7 @@
 import { packForest, type Branch, type Span } from './contours';
 import type { GraphSceneGroup } from './engine';
 import type { FlowRanks } from './flowRank';
-import { flowBox, lengthOf, truncateMiddle } from './geometry';
+import { flowBox, flowDockBoxes, lengthOf, truncateMiddle } from './geometry';
 import type { FlowOptions } from './layout';
 import type { GraphModel } from './model';
 import { orderedGroups } from './shape';
@@ -111,7 +111,7 @@ function makeFrame(group: GraphGroup | undefined): Frame {
 }
 
 /** Cut only at frame boundaries, retaining the ranker's subtree order on both sides of each cut. */
-function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphModel, ranks: FlowRanks, down: boolean): Map<string, Member> {
+function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphModel, ranks: FlowRanks, down: boolean, docked: FlowOptions['docked']): Map<string, Member> {
   const members = new Map<string, Member>();
   const pending = [...ranks.roots].reverse();
   while (pending.length > 0) {
@@ -121,8 +121,13 @@ function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphM
     const rank = ranks.rank.get(id)!;
     // Use the same fractional footprint as the ports so a label change cannot add padding to the rank gap.
     const box = flowBox(node);
+    const leaves = docked?.get(id)?.length ?? 0;
+    // The dock row and the count pill beside it hang past the body vertically. Neighbours stand ROW_GAP apart, so give
+    // each side half of that gap and pad the rest. The body box itself stays what routing and drawing use.
+    const reach = leaves === 0 ? 0 : flowDockBoxes(box, leaves).at(0)!.y1 - box.y1;
+    const pad = 2 * Math.max(0, reach - ROW_GAP / 2);
     const width = box.x1 - box.x0;
-    const height = box.y1 - box.y0;
+    const height = box.y1 - box.y0 + pad;
     const member: Member = { node, frame, rank, width: down ? width : height, length: down ? height : width, children: [], cross: 0, row: 0, main: 0 };
     members.set(id, member);
     frame.members.push(member);
@@ -300,6 +305,16 @@ function measureIsland(frames: readonly Frame[], down: boolean, aspect: number):
   return flat.width > 3 * target ? measure(frames, down, Math.sqrt(target / flat.width)) : flat;
 }
 
+/** `truncateMiddle` keeps at least a one-character head, an ellipsis and a four-character tail. A narrower budget keeps only the head. */
+function heading(label: string, room: number): string {
+  if (room >= 6) {
+    return truncateMiddle(label, room);
+  }
+
+  const characters = Array.from(label);
+  return characters.length <= room ? label : `${characters.slice(0, room - 1).join('')}…`;
+}
+
 function drawFrame(frame: Frame, start: number, end: number, down: boolean): GraphSceneGroup {
   const group = frame.group!;
   const low = frame.offset;
@@ -309,7 +324,7 @@ function drawFrame(frame: Frame, start: number, end: number, down: boolean): Gra
   const { label, sublabel } = group;
   const whole = sublabel !== undefined && sublabel !== '' && lengthOf(label) + 2 + lengthOf(sublabel) <= room;
   return {
-    id: group.id, depth: frame.depth, hue: group.hue, box, label: truncateMiddle(label, room), sublabel: whole ? sublabel : undefined,
+    id: group.id, depth: frame.depth, hue: group.hue, box, label: heading(label, room), sublabel: whole ? sublabel : undefined,
     labelAt: { x: box.x0 + FRAME_PAD, y: box.y0 + LABEL_BASELINE },
   };
 }
@@ -392,7 +407,7 @@ function place(islands: readonly Island[], members: ReadonlyMap<string, Member>,
   return { members, order, groups, paths, width, bands: [...bands.values()].sort((a, b) => a.rank - b.rank) };
 }
 
-/** Partition only at the top level. Nested frames share their island's axis and keep the same outer-to-inner ancestry in either arrangement. */
+/** Partition only at the top level, so `GraphGroup.arrange` is read on top-level groups only. Nested frames share their island's axis and keep the same outer-to-inner ancestry in either arrangement. */
 export function layoutFrames(model: GraphModel, ranks: FlowRanks, options: FlowOptions): FrameLayout {
   const down = options.direction === 'down';
   const viewport = options.aspect !== undefined && Number.isFinite(options.aspect) && options.aspect > 0 ? options.aspect : 1.6;
@@ -422,7 +437,7 @@ export function layoutFrames(model: GraphModel, ranks: FlowRanks, options: FlowO
     }
   }
 
-  const members = populate(root, frames, model, ranks, down);
+  const members = populate(root, frames, model, ranks, down, options.docked);
   for (let i = all.length - 1; i > 0; i -= 1) {
     measureSpan(all.at(i)!, down);
   }

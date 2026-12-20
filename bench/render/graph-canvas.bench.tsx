@@ -73,8 +73,10 @@ function updateBench(name: string, graph: FlowGraph, pending: ReadonlySet<string
     flushSync(() => mounted.root.render(changed ? next : first));
     // Measure commit and browser layout without a refresh-interval floor on small updates.
     forceLayout();
+  };
+  const checkProgress = (expectedCount: number) => {
     const active = mounted.container.querySelectorAll<HTMLElement>(`${card}[data-ov-activity="progress"]`);
-    if (active.length !== (changed ? pending.size : 0)) throw new Error(`Unexpected in-progress card count: ${active.length}`);
+    if (active.length !== expectedCount) throw new Error(`Unexpected in-progress card count: ${active.length}`);
     for (const node of active) {
       if (!pending.has(node.dataset.ovId ?? '')) throw new Error(`Unexpected in-progress card: ${node.dataset.ovId}`);
     }
@@ -84,8 +86,11 @@ function updateBench(name: string, graph: FlowGraph, pending: ReadonlySet<string
       changed = false;
       mounted = mount(first);
       await firstPaint(mounted);
+      // Verify both directions outside the timed samples, ending on the original observation.
       update();
-      update(); // Verify both directions and start each run on the original observation.
+      checkProgress(pending.size);
+      update();
+      checkProgress(0);
     },
     teardown: () => mounted.unmount(),
   });

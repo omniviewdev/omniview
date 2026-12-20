@@ -322,23 +322,24 @@ function indexEdges(input: ShapeInput, items: readonly Item[], originals: Readon
     styles[i] = style;
     const role = roleOrder[edge.role ?? 'reference'];
     const traits = role | (style << 2);
+    const directed = (traits & UNDIRECTED) === 0;
     if (pathIds !== undefined) {
       pathIds[from.end] = edge.id;
       pathIds[to.end] = edge.id;
     }
 
-    links[from.end++] = to.slot * LINK_CODES + traits + OUTGOING;
+    links[from.end++] = to.slot * LINK_CODES + traits + (directed ? OUTGOING : 0);
     if (from === to) {
       from.parent = NOT_LEAF;
       continue;
     }
 
     links[to.end++] = from.slot * LINK_CODES + traits;
-    // A loop or outgoing spine excludes a leaf regardless of later incoming links.
-    if (role === roleOrder.hierarchy || role === roleOrder.flow) {
+    // Only a directed spine distinguishes a parent from a potential leaf.
+    if (directed && (role === roleOrder.hierarchy || role === roleOrder.flow)) {
       from.parent = NOT_LEAF;
       const parent = to.parent;
-      if (parent !== NOT_LEAF && edge.directed !== false) {
+      if (parent !== NOT_LEAF) {
         const next = from.slot * 2 + role;
         if (parent === NO_PARENT || role < (parent & 1) || (next !== parent && role === (parent & 1) && parentId(items, next) < parentId(items, parent))) {
           to.parent = next;

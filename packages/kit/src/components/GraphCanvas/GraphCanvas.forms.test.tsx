@@ -131,6 +131,43 @@ describe('GraphCanvas flow forms', () => {
     expect(centreOf(card(last.id)!, poseOf(camera)).clientX).toBeCloseTo(start.clientX);
   });
 
+  it('reports an animated Fit only when the camera is at its pose, though the last frame could paint only a preview of it', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    const nodes = trustGraph().nodes.slice(0, 12);
+    const first = nodes.at(0)!;
+    const last = nodes.at(-1)!;
+    const edges = nodes.slice(1).map((node, index): CanvasEdge => {
+      const from = nodes.at(index)!.id;
+      return { id: `${from}>${node.id}`, from, to: node.id, role: 'flow', state: 'present' };
+    });
+    const cameraNow = () => screen.getByRole('group', { name: LABEL }).querySelector<HTMLElement>('[data-ov-camera]')!;
+    const seen: GraphViewport[] = [];
+    const onViewportChange = vi.fn(() => {
+      seen.push(poseOf(cameraNow()));
+    });
+    render(<GraphCanvas {...FLOW} nodes={nodes} edges={edges} centreId={first.id} kinds={FLOW_KINDS} animate onSelect={vi.fn()} onViewportChange={onViewportChange} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    const card = (id: string) => graph.querySelector<HTMLElement>(`${CARD}[data-ov-id="${id}"]`);
+
+    // Zoom in until the far end of the route is more than a screen away and not mounted.
+    fireEvent.wheel(graph, { ...centreOf(card(first.id)!, poseOf(cameraNow())), deltaY: -1000 });
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(card(last.id)).toBeNull();
+    onViewportChange.mockClear();
+    seen.length = 0;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+    const [[reported]] = onViewportChange.mock.calls as unknown as [[GraphViewport]];
+    expect(card(last.id)).not.toBeNull();
+    expect(seen).toEqual([{ x: expect.closeTo(reported.x, 2), y: expect.closeTo(reported.y, 2), k: expect.closeTo(reported.k, 5) }]);
+  });
+
   it('uses hysteresis to change painted detail without changing card boxes or accessible names', () => {
     const input = basicGraph();
     const centre = input.nodes.at(0)!;

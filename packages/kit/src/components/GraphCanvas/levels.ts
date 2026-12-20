@@ -1,4 +1,5 @@
-import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphScenePath, GraphSize } from './engine';
+import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneNode, GraphScenePath, GraphSize } from './engine';
+import { flowPillBox } from './geometry';
 import { pathPolyline } from './path';
 import type { GraphViewport } from './types';
 
@@ -110,13 +111,31 @@ function retain<T>(items: readonly T[], keep: (item: T) => boolean): readonly T[
   return kept ?? items;
 }
 
+function touches(box: GraphRect, window: GraphRect): boolean {
+  return box.x0 <= window.x1 && box.x1 >= window.x0 && box.y0 <= window.y1 && box.y1 >= window.y0;
+}
+
+/** The body, its docked row and its count pill: everything the owner paints, not only `box`. A node without a box is always kept. */
+function painted(node: GraphSceneNode, window: GraphRect): boolean {
+  const { box } = node;
+  if (box === undefined || touches(box, window)) {
+    return true;
+  }
+
+  if (node.dockedBoxes?.some((dock) => touches(dock, window)) === true) {
+    return true;
+  }
+
+  return node.form !== 'dot' && node.hiddenConnections > 0 && touches(flowPillBox(box, node.hiddenConnections, node.docked !== undefined), window);
+}
+
 /** The flow renderer's slice only. Keep the full scene for the engine, navigation, list and fit. */
 export function visibleScene(scene: GraphScene, viewport: GraphViewport, { width, height }: GraphSize, zoom: GraphZoom = graphZoom(viewport.k)): GraphScene {
   const { x, y, k } = viewport;
   const window = { x0: (-width - x) / k, y0: (-height - y) / k, x1: (2 * width - x) / k, y1: (2 * height - y) / k };
   const { bounds } = scene;
   const whole = width === 0 || height === 0 || (window.x0 <= bounds.x0 && bounds.x1 <= window.x1 && window.y0 <= bounds.y0 && bounds.y1 <= window.y1);
-  const nodes = whole ? scene.nodes : retain(scene.nodes, ({ box }) => box === undefined || (box.x0 <= window.x1 && box.x1 >= window.x0 && box.y0 <= window.y1 && box.y1 >= window.y0));
+  const nodes = whole ? scene.nodes : retain(scene.nodes, (node) => painted(node, window));
   let edges = scene.edges;
   if (nodes !== scene.nodes && edges.length > 0) {
     const mounted = new Set<string>();

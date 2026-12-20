@@ -1863,6 +1863,7 @@ export type GraphRowsInput = {
     readonly selectedId?: string | undefined;
     readonly selectedEdgeId?: string | undefined;
     readonly steps?: number | undefined;
+    readonly aspect?: number | undefined;
     readonly slots?: readonly GraphSlot[] | undefined;
 };
 

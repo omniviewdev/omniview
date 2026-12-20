@@ -401,12 +401,15 @@ function Flow({ graph, label, centreId, direction, onDirectionChange, groups: in
   const [groups, setGroups] = useState(initialGroups);
   const stage = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<GraphViewport>();
+  const [requested, setRequested] = useState<number>();
   const controlled = viewport !== undefined;
+  // The camera works in the drawing area between the tools and the reduction counts, which is not the stage, and only the graph view has one.
+  const drawingArea = '[aria-roledescription="graph"]';
 
-  // Keep the same point in view when the preview pane changes width after a preset or pan.
+  // Keep the same point in view when the drawing area changes size after a preset or pan, or when the counts wrap.
   useEffect(() => {
-    const pane = stage.current;
-    if (!controlled || pane === null || typeof ResizeObserver === 'undefined') {
+    const pane = view === 'graph' ? stage.current?.querySelector<HTMLElement>(drawingArea) : null;
+    if (!controlled || pane === null || pane === undefined || typeof ResizeObserver === 'undefined') {
       return undefined;
     }
 
@@ -425,7 +428,17 @@ function Flow({ graph, label, centreId, direction, onDirectionChange, groups: in
     return () => {
       observer.disconnect();
     };
-  }, [controlled]);
+  }, [controlled, view]);
+
+  // A preset asked for in the list waits for the graph to mount, so that there is a drawing area to measure.
+  useEffect(() => {
+    const pane = requested === undefined || view !== 'graph' ? null : stage.current?.querySelector<HTMLElement>(drawingArea);
+    if (requested !== undefined && pane !== null && pane !== undefined) {
+      // Frame the checkout branch in world units, leaving room for the tools and reduction counts.
+      setViewport({ x: pane.clientWidth / 2 - 300 * requested, y: pane.clientHeight / 2 - 236 * requested, k: requested });
+      setRequested(undefined);
+    }
+  }, [requested, view]);
 
   return (
     <>
@@ -439,9 +452,7 @@ function Flow({ graph, label, centreId, direction, onDirectionChange, groups: in
                 pressed={view === 'graph' && viewport?.k === scale}
                 description={`${Math.round(scale * 100)}% · ${detail}`}
                 onClick={() => {
-                  const pane = stage.current!;
-                  // Frame the checkout branch in world units, leaving room for the tools and reduction counts.
-                  setViewport({ x: pane.clientWidth / 2 - 300 * scale, y: pane.clientHeight / 2 - 236 * scale, k: scale });
+                  setRequested(scale);
                   setView('graph');
                 }}
               >

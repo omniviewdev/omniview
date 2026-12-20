@@ -275,6 +275,34 @@ describe('GraphCanvas', () => {
     expect(document.activeElement).toBe(canvasOf(container));
   });
 
+  it.each([
+    { from: 'graph', to: 'list' },
+    { from: 'list', to: 'graph' },
+  ] as const)('leaves the focus where the person went when the host answers an L from $from late', ({ from, to }) => {
+    const props = { ...ready(), ...small(), onViewChange: vi.fn() };
+    const page = (view: 'graph' | 'list') => (
+      <>
+        <GraphCanvas {...props} view={view} />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    const { container, rerender } = render(page(from));
+    const asking = from === 'graph' ? canvasOf(container) : screen.getByRole('table').querySelector('button')!;
+    act(() => {
+      asking.focus();
+    });
+    fireEvent.keyDown(asking, { key: 'l' });
+    expect(props.onViewChange).toHaveBeenCalledExactlyOnceWith(to);
+
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    act(() => {
+      elsewhere.focus();
+    });
+    rerender(page(to));
+    expect(screen.queryByRole('table') !== null).toBe(to === 'list');
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it('does not take Escape when nothing is selected, so a dialog round it can close', () => {
     const { nodes, edges } = small();
     const props = ready();
@@ -672,6 +700,7 @@ describe('GraphCanvas', () => {
   });
 
   it('moves the viewport at once when reduced motion is asked for, and over frames otherwise', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
     vi.stubGlobal('cancelAnimationFrame', () => undefined);
@@ -685,6 +714,8 @@ describe('GraphCanvas', () => {
     act(() => {
       frames.shift()?.(1000);
     });
+    expect(onViewportChange).not.toHaveBeenCalled();
+    advanceTime(0);
     expect(onViewportChange).toHaveBeenCalledTimes(1);
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
     rerender(<GraphCanvas {...ready()} animate onViewportChange={onViewportChange} />);
@@ -694,6 +725,7 @@ describe('GraphCanvas', () => {
   });
 
   it('lets the window override the system motion preference in either direction when zooming', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const root = document.documentElement;
     const previous = root.dataset.ovMotion;
     const frames: FrameRequestCallback[] = [];
@@ -715,6 +747,8 @@ describe('GraphCanvas', () => {
         frames.shift()?.(0);
         frames.shift()?.(1000);
       });
+      expect(onViewportChange).toHaveBeenCalledTimes(1);
+      advanceTime(0);
       expect(onViewportChange).toHaveBeenCalledTimes(2);
     } finally {
       if (previous === undefined) {
@@ -723,6 +757,35 @@ describe('GraphCanvas', () => {
         root.dataset.ovMotion = previous;
       }
 
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    { handover: 'the list', change: { view: 'list' } },
+    { handover: 'an engine', change: { engine: { name: 'test', input: 'engine', mount: () => ({ render: () => undefined, destroy: () => undefined }) } satisfies GraphEngine } },
+  ] as const)('reports once a glide that arrived and was handed to $handover before it settled', ({ change }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const props = { ...ready(), ...small(), animate: true, onViewportChange: vi.fn() };
+    try {
+      const { rerender } = render(<GraphCanvas {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+      act(() => {
+        frames.shift()?.(0);
+      });
+      act(() => {
+        frames.shift()?.(1000);
+      });
+      expect(props.onViewportChange).not.toHaveBeenCalled();
+
+      rerender(<GraphCanvas {...props} {...change} />);
+      expect(props.onViewportChange).toHaveBeenCalledTimes(1);
+      advanceTime(0);
+      expect(props.onViewportChange).toHaveBeenCalledTimes(1);
+    } finally {
       vi.unstubAllGlobals();
     }
   });

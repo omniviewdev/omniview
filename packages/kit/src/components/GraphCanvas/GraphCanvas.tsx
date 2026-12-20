@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
@@ -95,8 +96,8 @@ const sameTarget = (a: GraphTarget | undefined, b: GraphTarget | undefined): boo
 
 type GlideStep = (next: GraphViewport, phase: 'frame' | 'arrived' | 'settle') => void;
 
-/** Paint in the frame that owns each pose, including the last. Report arrival then, but commit
- * the new membership and detail outside the frame. An interruption cancels both pending jobs. */
+/** Paint in the frame that owns each pose, including the last. Commit the new membership and
+ * detail outside the frame, and report the pose with that commit. An interruption cancels both pending jobs. */
 function glideBetween(from: GraphViewport, to: GraphViewport, apply: GlideStep): () => void {
   let frame: number | undefined;
   let finish: number | undefined;
@@ -662,6 +663,21 @@ function FlowTools({ reductions, nouns, groups, onCollapse, openList }: {
   );
 }
 
+/** A merged line can hold thousands of originals. The chooser mounts one page of them at a time. */
+const CHOICE_PAGE = 50;
+
+/** The page of the chooser that holds the original the person already has: the first of `held` that is one of its choices. */
+function choiceStart(choices: readonly string[], ...held: ReadonlyArray<string | undefined>): number {
+  for (const id of held) {
+    const at = id === undefined ? -1 : choices.indexOf(id);
+    if (at >= 0) {
+      return Math.floor(at / CHOICE_PAGE);
+    }
+  }
+
+  return 0;
+}
+
 /** Use the same words as the list, once per original even for loops and for lines between folded cards. */
 function memberLabels(rows: readonly GraphRow[], ids: readonly string[]) {
   const wanted = new Set(ids);
@@ -709,7 +725,7 @@ function useDrawing(canvas: ReadyProps, size: GraphSize, reduction: ShapedGraph 
   const flowSpine = shaped === undefined || spine === undefined ? undefined : retainSequence(laid?.flow.spine, spine, Object.is);
   const priorBundles = laid?.flow.bundles;
   const bundles = useMemo(() => routeBundles(priorBundles, shaped), [priorBundles, shaped]);
-  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: frames ?? [], lanes: flowLanes, spine: flowSpine, bundles, aspect }), [direction, frames, flowLanes, flowSpine, bundles, aspect]);
+  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: frames ?? [], lanes: flowLanes, spine: flowSpine, bundles, docked, aspect }), [direction, frames, flowLanes, flowSpine, bundles, docked, aspect]);
   const seed = laid?.key === layoutKey ? laid.layout : undefined;
   const placed = overloaded ? undefined : seed !== undefined && laid?.graph.basis === basis && laid.flow === flow ? seed : layoutGraph(model, layout, steps, seed, flow);
   const iconSource = visibleIcons(laid, basis, docked, originals);
@@ -822,6 +838,10 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const rowAt = useMemo(() => placed === undefined ? undefined : keyboardRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
   const [focusState, setFocusState] = useState<string | undefined>(undefined);
   const [focusEdge, setFocusEdge] = useState<EdgeFocus>();
+  // The person's page stays while the same chooser is open. A chooser opens on the page of the original they already have, selected or reached.
+  const [choiceAt, setChoiceAt] = useState<{ readonly of: readonly string[]; readonly page: number }>();
+  const choicePages = choices === undefined ? 0 : Math.ceil(choices.length / CHOICE_PAGE);
+  const choicePage = choices === undefined ? 0 : choiceAt?.of === choices ? choiceAt.page : choiceStart(choices, selectedEdgeId, focusEdge?.id);
 
   // The box, its size, and the viewport: fitted when the box first has a size and when the centre or the layout changes, then what the person made of it (or the caller's).
   const box = useRef<HTMLDivElement>(null);
@@ -905,7 +925,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   }, [edgesSelectable, placed, view]);
   const connectionFocus = focusEdge === undefined ? undefined : focusableLines?.get(aliases?.get(focusEdge.id) ?? focusEdge.id);
   const focusedEdge = connectionFocus?.id;
-  const focusedOriginal = focusEdge?.target === 'original' && focusedEdge !== undefined ? (focusedEdge === selectedLine ? selectedEdgeId : focusEdge.id) : undefined;
+  // The recorded original is the one chosen. Other originals on its line, selected or not, only share the drawing.
+  const focusedOriginal = focusEdge?.target === 'original' && focusedEdge !== undefined ? focusEdge.id : undefined;
   // A line picked from the list need not touch the previous keyboard focus. Start
   // connection travel at its source unless we already have one of its ends.
   const focusId = connectionFocus && connectionFocus.to !== nodeFocus ? connectionFocus.from : nodeFocus;
@@ -995,6 +1016,13 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     requested.current = undefined;
+    // The person asked from inside the canvas. A host that answers late must not pull the focus from something outside it.
+    // The transition itself can leave the focus on the body, and that still belongs to the request.
+    const root = (box.current ?? list.current)?.parentElement;
+    if (document.activeElement !== document.body && root?.contains(document.activeElement) !== true) {
+      return;
+    }
+
     if (target === 'graph') {
       box.current?.focus();
       return;
@@ -1005,10 +1033,16 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       ? { row: Math.max(0, rows.findIndex((row) => row.node.id === id)), connection: undefined }
       : listTarget(rows, shaped, target);
     if (at !== undefined) {
-      const row = list.current?.querySelector('tbody')?.rows[at.row];
-      const member = at.connection === undefined ? undefined : row?.querySelectorAll('li[data-ov-edge]')[at.connection];
+      // A long list shows one page of its rows and of a row's connections. Find the target by what it is, not by its place among all of them.
+      const wanted = at.row < 0 ? undefined : rows.at(at.row);
+      const wantedLine = at.connection === undefined ? undefined : wanted?.connections.at(at.connection);
+      const row = wanted === undefined ? undefined : Array.from(list.current?.querySelector('tbody')?.rows ?? []).find((candidate) => candidate.dataset.ovId === wanted.node.id);
+      const member = wantedLine === undefined ? undefined : Array.from(row?.querySelectorAll<HTMLElement>('li[data-ov-edge]') ?? []).find((item) => item.dataset.ovEdge === wantedLine.edge.id && item.dataset.ovDirection === wantedLine.direction);
       const button = member?.querySelector('button');
-      if (member instanceof HTMLElement && !button) {
+      if (wanted !== undefined && row === undefined) {
+        // The page the list opened on is not the target's: it shows the selected original, else the one the keyboard reached.
+        focusListItem(list.current, wanted.node.id, wantedLine?.edge.id);
+      } else if (member !== undefined && !button) {
         member.tabIndex = -1;
         member.focus();
       } else {
@@ -1217,7 +1251,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const settle = useRef<number | undefined>(undefined);
   const wheelPending = useRef(false);
   const cancelGlide = useRef<(() => void) | undefined>(undefined);
-  const gliding = useRef<{ readonly moved: boolean; reported: boolean } | undefined>(undefined);
+  const gliding = useRef<{ readonly moved: boolean; arrived: boolean } | undefined>(undefined);
   const gesture = useRef<Gesture | undefined>(undefined);
   const pointers = useRef(new Map<number, GraphPoint>());
   const pinchBase = useRef<GraphViewport | undefined>(undefined);
@@ -1315,7 +1349,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
     const next = desired.current;
     if (next !== undefined) {
-      setView(next, !gliding.current?.reported, gliding.current?.moved ?? true);
+      setView(next, true, gliding.current?.moved ?? true);
     } else {
       stopMotion();
     }
@@ -1339,7 +1373,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     if (keep && next !== undefined) {
       // The list settles a gesture. Handing input to the host reports a pending wheel,
       // but cancels a drag without losing the position already on screen.
-      setView(next, !gliding.current?.reported && (view === 'list' || wheelPending.current), gliding.current?.moved ?? true);
+      setView(next, gliding.current?.arrived === true || view === 'list' || wheelPending.current, gliding.current?.moved ?? true);
     } else {
       stopMotion();
     }
@@ -1461,21 +1495,23 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         if (controlled) {
           stopMotion();
         } else {
-          setView(next, false, active.moved);
+          // The last frame paints only a preview of a pose beyond the mounted overscan. The camera is at the pose when this commit is done, and the caller hears of it then.
+          flushSync(() => {
+            setView(next, false, active.moved);
+          });
+          onViewportChange?.(next);
         }
 
         return;
       }
 
       wheelPending.current = false;
-      if (!controlled) {
+      active.arrived = phase === 'arrived';
+      if (controlled) {
+        onViewportChange?.(next);
+      } else {
         desired.current = next;
         paintCamera();
-      }
-
-      active.reported = phase === 'arrived';
-      if (active.reported || controlled) {
-        onViewportChange?.(next);
       }
     };
   });
@@ -1489,7 +1525,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     stopFrame();
     stopWheelTimer();
     cancelGlide.current?.();
-    gliding.current = { moved, reported: false };
+    gliding.current = { moved, arrived: false };
     cancelGlide.current = glideBetween(from, to, (next, phase) => {
       applyGlide.current?.(next, phase);
     });
@@ -1935,7 +1971,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const tools = (
     <div className={styles.tools}>
       {canvas.overlay && canvas.overlayAt !== 'bottom' ? <div className={styles.banner} data-ov-at="top">{canvas.overlay}</div> : null}
-      {view === 'graph' || canChangeView ? (
+      {view === 'graph' || canChangeView || openElsewhere !== undefined ? (
         <GraphControls
           label={WORDS.tools}
           zoomInLabel={WORDS.zoomIn}
@@ -1989,8 +2025,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             kinds={kinds}
             nouns={nouns}
             pagedReason={overloaded ? listReason(canvas, shaped) : undefined}
-            focusedId={overloaded ? focusState : undefined}
-            focusedEdgeId={overloaded ? focusEdge?.id : undefined}
+            focusedId={focusState}
+            focusedEdgeId={focusEdge?.id}
             selectedId={selectedId}
             selectedEdgeId={selectedEdgeId}
             onSelect={select}
@@ -2117,21 +2153,21 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
         )}
       </div>
       {tools}
+      {legend === undefined ? null : (
+        <div className={styles.key}>
+          {keyOpen ? <GraphKey title={legend.title} entries={legend.entries} time={time} /> : null}
+          <Button
+            size="compact"
+            aria-expanded={keyOpen}
+            onClick={() => {
+              setKeyChoice(!keyOpen);
+            }}
+          >
+            {legend.title}
+          </Button>
+        </div>
+      )}
       <div className={styles.footer}>
-        {legend === undefined ? null : (
-          <div className={styles.key}>
-            {keyOpen ? <GraphKey title={legend.title} entries={legend.entries} time={time} /> : null}
-            <Button
-              size="compact"
-              aria-expanded={keyOpen}
-              onClick={() => {
-                setKeyChoice(!keyOpen);
-              }}
-            >
-              {legend.title}
-            </Button>
-          </div>
-        )}
         {shaped === undefined ? null : (
           <FlowTools
             reductions={shaped.reductions}
@@ -2174,8 +2210,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             }
           }}
         >
-          <RovingGroup label={`${countText(choices.length)} merged ${edgePlural}`} kind="column" gap={4}>
-            {choices.map((id, index) => (
+          <RovingGroup key={choicePage} label={`${countText(choices.length)} merged ${edgePlural}`} kind="column" gap={4}>
+            {choices.slice(choicePage * CHOICE_PAGE, (choicePage + 1) * CHOICE_PAGE).map((id, index) => (
               <button
                 key={id}
                 type="button"
@@ -2187,10 +2223,21 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
                   selectEdge(id, 'line');
                 }}
               >
-                {`${String(index + 1)}. ${choiceLabels!.get(id)!}`}
+                {`${String(choicePage * CHOICE_PAGE + index + 1)}. ${choiceLabels!.get(id)!}`}
               </button>
             ))}
           </RovingGroup>
+          {choicePages > 1 ? (
+            <div className={styles.choicePages}>
+              <Button size="row" disabledReason={choicePage === 0 ? words.atStart : undefined} onClick={() => {
+                setChoiceAt({ of: choices, page: choicePage - 1 });
+              }}>{words.previousPage}</Button>
+              <span aria-live="polite" aria-atomic="true">{words.listPage(choicePage + 1, choicePages)}</span>
+              <Button size="row" disabledReason={choicePage === choicePages - 1 ? words.atEnd : undefined} onClick={() => {
+                setChoiceAt({ of: choices, page: choicePage + 1 });
+              }}>{words.nextPage}</Button>
+            </div>
+          ) : null}
           <Button size="row" onClick={() => {
             setOpenLine(undefined);
           }}>Cancel</Button>
@@ -2212,9 +2259,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
  * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
  *
  * A flow draws a reduced graph. Choose a count to reach the original members and connections in the list, even without a host view switch. Click a stack or summary, or press Enter, to open it. With `onCollapse`, the caller
- * controls which frames are closed through `groups`; selecting a member in the list keeps it in the drawing. Picking a merged line opens its original connections. Choose one with the arrows and Enter, or Escape to return without changing the selection.
- * After selecting a connection in the list, Enter or Space on the graph selects that same original. If the input exceeds the drawing limits, or a flow cannot fold enough nodes safely, the canvas shows the full list in pages
- * instead and explains why. The requested view resumes when the graph fits again.
+ * controls which frames are closed through `groups`; selecting a member in the list keeps it in the drawing. Picking a merged line opens its original connections, a page at a time when there are many. Choose one with the arrows and Enter, or Escape to return without changing the selection.
+ * After selecting a connection in the list, Enter or Space on the graph selects that same original. A long list is shown in pages, on the page of the selection or of the original the keyboard reached. If the input exceeds the drawing limits, or a flow cannot fold
+ * enough nodes safely, the canvas shows the full list instead and explains why. The requested view resumes when the graph fits again.
  *
  * The part is in one of four states (`state`): `loading`, `empty`, `failed` or `ready`. A host may supply another drawing engine (`engine`) for very large graphs; it draws the scene the part makes, and when it cannot, the
  * part draws the graph itself. Props are closed: no `className`, no `style`; `data-*` passes through.
