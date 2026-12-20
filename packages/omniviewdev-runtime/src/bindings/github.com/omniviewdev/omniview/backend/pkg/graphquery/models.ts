@@ -4103,6 +4103,12 @@ export enum ResetCause {
     ResetLinks = "links",
 
     /**
+     * ResetLive means a population that the history does not record, and that the watch follows in the source the host keeps open for it, changed there: no history holds what, so the
+     * watcher reads again what it follows. It is told for a change of the source and for nothing else: a source that sends no updates gives none.
+     */
+    ResetLive = "live",
+
+    /**
      * ResetUnavailable means the history became unavailable, or became available again: off, closed, or failed.
      */
     ResetUnavailable = "unavailable",

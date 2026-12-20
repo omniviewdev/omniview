@@ -661,6 +661,28 @@ What is left out, and why. **`Linked` takes no link mode.** The seam's `LinkedQu
 joined link of each far end in `LinkedRoot.Links` carrying its `Via` (the type already has it), and `LinkedResult.LinkCuts` and `Coverage.Dangling` for the cap; the hub's joiner is ready for them. A hub that joined the pairs with a live end alone would answer a linked read with the links to one backend and no word of the other. A stub is told
 by a neighbourhood alone: the seam's `Beyond` is on `NeighbourhoodQuery`, so a path, an explanation, a diff and a statement name no resource beyond the reach and no stub.
 
+## A watch follows the source of a population the history does not record: decided (G6 PR 4)
+
+The registry of watches wakes a watch from the history's commits, so that a population the history does not record (a connection the person does not record, a type of a recorded connection that takes part in no recorded relationship, such as
+the types of access rules, a scope that was never listed) never woke one. A watch that names such a population is woken from the source that the host keeps open for it.
+
+- **Which callers.** Only the host and a person's own authenticated native window may follow a live source. A browser page, an audit-gateway session, a plugin, an agent or an automation cannot. A plugin UI cannot watch the graph.
+- **What a watch follows.** Check each named type and scope separately, including the type and address scope of a neighbourhood's root. A listing of one namespace does not cover another. Naming a connection without a type follows only its history.
+  The host opens nothing for an unnamed type crossed by a neighbourhood.
+- **What authorizes a tick.** Even a bare nudge can reveal a change to a hidden object. Before following a population outside history, the hub requires a whole-population proof (`Config.WholePopulation`) under the watch caller's admission.
+  Each read checks the proof with its own admitted operation, not the session principal's. A reach refresh keeps active and opening interests that remain readable and unrecorded in their own scope.
+  A reach worker cannot prove a population. When a lost population becomes eligible again, a `live` reset prompts an admitted read to prove it and take the interest again. This prompt survives changes to other populations. A failed proof leaves the population unfollowed, and an older read cannot override a newer applied denial.
+- **What the host opens.** The tick reader joins the resolved collection binding of an identical list. Both share one stream. The reader uses one identity for the person's audience, takes no window view place, creates no visual demand and never polls.
+  Only a synchronized stream of updates qualifies. Populations open independently within the interest limits. Follows share each opening and wait only for the populations they need. A listing still unfinished when a caller's wait ends means `ErrFollowNotCovered`.
+  The first listing is not a five-second pump read: it can run until the demand ends or the hub closes. A snapshot-only source is not followed.
+- **Limits.** Reserve a place before asking the host: at most 16 interests per window owner and 256 per hub, including opens and releases in progress. At the connection's session limit, a follow cannot distinguish an existing list from a new one.
+  A refusal at any limit means the population is not followed. A returned hub or window place lets a waiting watch try again; a successful retry marks a `live` reset.
+  **Carried P3:** the host's separate connection session limit has no availability notification. A refusal there waits for another admitted request or a change in the population's reach, not an automatic retry when a list closes.
+- **Delivery.** A tick identifies its entry and population. The watch merges nudges over its 250 ms interval. Its `live` reset contains the connections to read again, not the change. During a reach change the hub holds ticks and replays only those still admitted.
+  A fresh read drops marks for lost populations. Superseded opens are cancelled, and shutdown joins outstanding work.
+- **Coverage and loss.** An ordinary watch can remain open without a live source. `WatchFollow` requires available history and every selection covered by recording or an active interest before it answers. Otherwise it returns `ErrFollowNotCovered`.
+  A terminal failure, denial, invalidation, connection stop or plugin restart ends the interest and wakes a parked `NextFollow` to report lost coverage. Except for capacity limits, refused or ended interests are not retried under the same population decision, including partial-reach timer retries.
+
 ## Not done in this change
 
 - A **named statement** cannot keep named nodes local while letting other nodes cross connections. That needs a named-node environment selector on `StatementQuery`, separate from `Allow`.

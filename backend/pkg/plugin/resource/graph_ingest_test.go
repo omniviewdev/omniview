@@ -664,8 +664,10 @@ func ingestBaselineOfBoth(t *testing.T, rig *ingestRig) (scriptedSourceOpen, scr
 	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
 	ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
 	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-1", ingestNodeName("node-1"), map[string]string{"app": "web"}))
-	rig.waitFrames(t, "both types listed", func(sink *ingestSink) bool {
-		return len(sink.of("end", "nodes")) == 1 && len(sink.of("end", "pods")) == 1
+	// The sink sees end before the source publishes its observation.
+	_, _, sources := rig.ingest.connection("p1", "conn-1").decided()
+	rig.waitFrames(t, "both types following", func(_ *ingestSink) bool {
+		return sources["nodes"].following() && sources["pods"].following()
 	})
 	return nodes, pods
 }

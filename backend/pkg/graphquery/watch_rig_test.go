@@ -367,6 +367,7 @@ type watchRig struct {
 	ref     *graphhistorytest.Reference
 	clock   *fakeClock
 	sources *scriptedSources
+	windows *accesstest.Windows
 	reader  *feedReader
 	gate    *scriptedGate
 	failed  *recordedFailures
@@ -378,6 +379,12 @@ type watchRig struct {
 
 // newWatchRig builds the rig. A rig that is manual has no pump goroutine: the test calls step.
 func newWatchRig(t testing.TB, manual bool) *watchRig {
+	t.Helper()
+	return newWatchRigWith(t, manual, nil)
+}
+
+// newWatchRigWith is the rig of a hub that follows the sources of what the history does not record through ticks, when it has any.
+func newWatchRigWith(t testing.TB, manual bool, ticks Ticks) *watchRig {
 	t.Helper()
 	ctx := context.Background()
 	ref := graphhistorytest.NewReference()
@@ -398,8 +405,13 @@ func newWatchRig(t testing.TB, manual bool) *watchRig {
 	r.sources.set(accesstest.Observing(rigOther, rigOtherConn, other, "nodes"))
 	hub, upkeep := New(Config{
 		Reader: r.reader, Policy: access.New(r.sources), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: r.gate,
-		Depth: func() int { return 2 }, Report: r.failed, Clock: clock, Nudge: r.log.add,
+		Depth: func() int { return 2 }, Report: r.failed, Clock: clock, Nudge: r.log.add, Ticks: ticks,
 	})
+	if ticks != nil {
+		r.windows = accesstest.NewWindows()
+		hub.policy = access.New(r.sources, access.WithWindows(r.windows), access.WithHostWindows(stateHostWindow{native: r.windows.Principal()}))
+		hub.wholePopulation = func(context.Context, string, access.Location) bool { return true }
+	}
 	r.hub = &rigHub{Hub: hub, Upkeep: upkeep}
 	r.hub.watches.manual = manual
 	if manual {
@@ -463,6 +475,14 @@ func (r *watchRig) admitted(scope *invocation.Scope) (invocation.Principal, cont
 }
 
 func (r *watchRig) window() (invocation.Principal, context.Context) {
+	if r.windows != nil {
+		transport := r.windows.Authenticate(r.t.Context())
+		_, scope, err := r.windows.AdmitCaller(transport)
+		require.NoError(r.t, err)
+		ctx, err := invocation.NewBoundary(nil).Admit(scope.Context(transport), OperationWatch, invocation.Target{})
+		require.NoError(r.t, err)
+		return scope.Principal(), ctx
+	}
 	return r.principal(invocation.KindWindow, "")
 }
 
