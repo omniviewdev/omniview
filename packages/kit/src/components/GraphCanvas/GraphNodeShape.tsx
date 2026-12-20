@@ -5,7 +5,10 @@ import type { GraphMark } from './types';
 import type { GraphSceneNode } from './engine';
 import { CENTRE_RING_RADIUS, badgeOffset, focusRadius, haloRadius, labelAnchor, markRadius, pillOffset, pillWidth } from './geometry';
 import { GlyphPaths } from './GlyphPaths';
+import paint from './GraphNodeShape.module.css';
 import styles from './GraphShapes.module.css';
+import { statusDescription } from './GraphStatus';
+import { nodeStatus } from './status';
 
 export type GraphNodeShapeProps = {
   /** The node, as the scene holds it. It is drawn at `node.x`, `node.y` of the svg it is in. */
@@ -135,16 +138,28 @@ function ActivityChange({ activity, radius }: { readonly activity: NonNullable<G
 
 /** Shared by the drawing primitive and the canvas's foreground labels. */
 function GraphNodeLabel({ node, showSublabel }: { readonly node: GraphSceneNode; readonly showSublabel: boolean }) {
-  const anchor = labelAnchor(node.centre, node.labelSide, node.sublabel !== undefined && showSublabel, node.hiddenConnections);
+  const word = showSublabel && node.form === 'dot' && node.status !== undefined ? nodeStatus(node)?.label : undefined;
+  const secondary = showSublabel && (word !== undefined || node.sublabel !== undefined);
+  const anchor = labelAnchor(node.centre, node.labelSide, secondary, node.hiddenConnections);
+  // Clip a live word to the original label allowance, never into a neighbouring dot.
+  const half = word !== undefined && node.box !== undefined ? (node.box.x1 - node.box.x0) / 2 : undefined;
+  const x = half === undefined ? 0 : anchor.anchor === 'start' ? anchor.x : -half;
+  const line = secondary ? (
+    <text className={`${styles.label} ${styles.sub}`} data-ov-anchor={anchor.anchor} x={anchor.x - x} y={half === undefined ? anchor.subY : 12}>
+      {word === undefined ? null : <tspan data-ov-part="status-word">{word}</tspan>}
+      {word !== undefined && node.sublabel !== undefined ? ' · ' : null}
+      {node.sublabel}
+    </text>
+  ) : null;
   return (
     <>
       <text className={styles.label} data-ov-anchor={anchor.anchor} data-ov-strong={node.centre ? 'true' : undefined} x={anchor.x} y={anchor.y}>
         {node.label}
       </text>
-      {node.sublabel === undefined || !showSublabel ? null : (
-        <text className={`${styles.label} ${styles.sub}`} data-ov-anchor={anchor.anchor} x={anchor.x} y={anchor.subY}>
-          {node.sublabel}
-        </text>
+      {half === undefined ? line : (
+        <svg x={x} y={anchor.subY - 12} width={anchor.anchor === 'middle' ? 2 * half : half - Math.abs(anchor.x)} height={16} overflow="hidden">
+          {line}
+        </svg>
       )}
     </>
   );
@@ -159,8 +174,40 @@ export function ForegroundLabel({ node, showSublabel }: { readonly node: GraphSc
   );
 }
 
+/** The size of the glyph in a failure pip, the width of one digit of its count (as in the "+N" pill), the padding at its ends and the gap between the two. */
+const PIP_GLYPH = 10;
+const PIP_DIGIT = 7;
+const PIP_PAD = 3;
+const PIP_GAP = 2;
+
+/** Opposite the side label, between the two corner badges. A count, not another verdict on this node, and the glyph of its role beside it: a colour is not what tells error from attention. */
+function DotFailures({ node, failures }: { readonly node: GraphSceneNode; readonly failures: NonNullable<GraphSceneNode['failures']> }) {
+  const digits = PIP_DIGIT * String(failures.count).length;
+  const natural = 2 * PIP_PAD + PIP_GLYPH + PIP_GAP + digits;
+  const inset = node.radius - 6;
+  const width = node.box === undefined ? natural : Math.min(natural, (node.box.x1 - node.box.x0) / 2 - inset);
+  const x = (node.labelSide === 'left' ? 1 : -1) * (inset + width / 2);
+  // A box that is narrower than the pip squeezes the count, never the glyph.
+  const start = PIP_PAD - width / 2;
+  const room = width - 2 * PIP_PAD - PIP_GLYPH - PIP_GAP;
+  return (
+    <g className={`${styles.glyph} ${paint.badge}`} data-ov-role={failures.role} data-ov-part="status-failures" data-ov-glyph={STATUS_GLYPHS[failures.role]} transform={`translate(${String(x)} 0)`}>
+      <rect className={paint.pip} x={-width / 2} y={-7} width={width} height={14} rx={7} />
+      <g transform={`translate(${String(start + PIP_GLYPH / 2)} 0)`}>
+        <GlyphPaths name={STATUS_GLYPHS[failures.role]} size={PIP_GLYPH} />
+      </g>
+      <text className={styles.pillText} x={start + PIP_GLYPH + PIP_GAP + room / 2} y={0.5} textLength={room < digits ? Math.max(room, 4) : undefined} lengthAdjust="spacingAndGlyphs">{String(failures.count)}</text>
+    </g>
+  );
+}
+
 function Shape({ node, selected = false, focused = false, hovered = false, showLabel = true, showSublabel = true, showGlyph = true, bare = false, inGap = false, motion = 'auto', hatchId, maskId, onImageError, ...rest }: GraphNodeShapeProps) {
   const { centre, activity } = node;
+  const dot = node.form === 'dot' && node.state === 'present';
+  const status = dot && node.status !== undefined ? nodeStatus(node) : undefined;
+  const failures = dot ? node.failures : undefined;
+  const role = status?.role;
+  const description = status === undefined && failures === undefined ? undefined : statusDescription(status, undefined, failures);
   const moving = motion === 'auto' && node.state === 'present' && !inGap && !bare;
   const badge = badgeOf(node, inGap);
   const corner = badgeOffset(centre);
@@ -176,6 +223,9 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
       data-ov-hue={node.hue}
       data-ov-state={node.state}
       data-ov-activity={activity}
+      data-ov-status={role}
+      role={description === undefined ? undefined : 'img'}
+      aria-label={description === undefined ? undefined : `${node.fullLabel ?? node.label}, ${description}`}
       data-ov-mark={node.mark}
       data-ov-centre={centre ? 'true' : undefined}
       data-ov-selected={selected ? 'true' : undefined}
@@ -186,7 +236,10 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
       {centre ? <circle className={styles.centreRing} r={CENTRE_RING_RADIUS} /> : null}
       {selected ? <circle className={styles.halo} r={haloRadius(centre)} /> : null}
       {focused ? <circle className={styles.focusRing} r={focusRadius(centre)} /> : null}
-      <circle className={styles.body} r={node.radius} />
+      <circle className={role === undefined ? styles.body : `${styles.body} ${paint.body}`} r={node.radius} />
+      {role === 'progress' || role === 'attention' ? (
+        <circle className={paint.edge} r={node.radius} pathLength={100} strokeDasharray="25 75" strokeDashoffset={-37.5} />
+      ) : null}
       {moving && activity !== undefined ? <ActivityChange key={node.id} activity={activity} radius={node.radius} /> : null}
       {node.state === 'last-seen' ? <circle className={styles.hatch} r={node.radius} fill={`url(#${hatchId})`} /> : null}
       {bare || !showGlyph ? null : <Picture node={node} maskId={maskId} onImageError={onImageError} />}
@@ -198,6 +251,14 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
           <GlyphPaths name={STATUS_GLYPHS[activity]} size={14} />
         </g>
       ) : null}
+      {role === undefined || bare ? null : (
+        // The glyph is drawn into the scene, as every glyph of a dot is: a nested icon takes the size of the page and not of the dot.
+        <g className={`${styles.glyph} ${paint.badge}`} data-ov-role={role} data-ov-part="status" data-ov-glyph={STATUS_GLYPHS[role]} transform={`translate(${String(-corner.x)} ${String(corner.y)})`}>
+          <circle className={styles.badgeBg} r={7} />
+          <GlyphPaths name={STATUS_GLYPHS[role]} size={12} />
+        </g>
+      )}
+      {failures === undefined || bare ? null : <DotFailures node={node} failures={failures} />}
       {badge === undefined ? null : (
         <g transform={`translate(${String(corner.x)} ${String(corner.y)})`}>
           <circle className={styles.badgeBg} r={9} />

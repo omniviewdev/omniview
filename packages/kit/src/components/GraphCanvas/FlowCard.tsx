@@ -8,9 +8,11 @@ import { tip } from '../TooltipHost';
 import type { GraphRect, GraphSceneIcon, GraphSceneNode } from './engine';
 import styles from './FlowCard.module.css';
 import { CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle } from './geometry';
+import { FailurePip, GraphStatus, statusDescription } from './GraphStatus';
 import type { GraphZoom } from './levels';
+import { nodeStatus } from './status';
 import type { CanvasNode, GraphMark } from './types';
-import { WORDS } from './words';
+import { nodeStatusLabel, statusRoleLabel, statusRollupLabel, WORDS } from './words';
 
 type FlowCardProps = {
   readonly node: GraphSceneNode;
@@ -157,6 +159,8 @@ function MemberGrid({ members }: { readonly members: readonly CanvasNode[] }) {
   const shown = Math.min(members.length, GRID_LIMIT);
   for (let i = 0; i < shown; i += 1) {
     const member = members.at(i)!;
+    const status = member.status === undefined ? undefined : nodeStatus(member);
+    const description = `${member.label}, ${describe(member)}`;
     cells.push(
       <span
         key={member.id}
@@ -164,7 +168,7 @@ function MemberGrid({ members }: { readonly members: readonly CanvasNode[] }) {
         data-ov-member={member.id}
         data-ov-activity={member.activity}
         data-ov-state={member.state}
-        {...dataAttributes(tip(`${member.label}, ${describe(member)}`))}
+        {...dataAttributes(tip(status === undefined ? description : `${description}, ${nodeStatusLabel(status)}`))}
       />,
     );
   }
@@ -203,18 +207,29 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
   const small = form === 'pill';
   const hasDock = docked !== undefined && docked.length > 0;
   const hidden = node.hiddenConnections > 0 ? `${String(node.hiddenConnections)} more ${node.hiddenConnections === 1 ? 'connection' : 'connections'}` : undefined;
-  const spoken = [title, description, describe(node, activity), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
+  const available = node.state === 'present' || node.state === 'group';
+  const aggregate = available ? node.rollup : undefined;
+  const failures = available ? node.failures : undefined;
+  const status = node.status === undefined ? undefined : nodeStatus(node);
+  const role = aggregate?.role ?? status?.role;
+  const word = aggregate === undefined ? status?.label : statusRoleLabel(aggregate.role);
+  const statusText = word === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
+  const spoken = [title, description, describe(node, activity), statusText, hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
+  // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
+  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus role={role} word={word} full={full && !small} />;
+  const detailLine = full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(detail))}>{detail}</span> : null;
   return (
     <>
       <Item
         box={box}
-        name={name}
+        name={statusText === undefined ? name : `${name}, ${statusText}`}
         label={spoken}
         data-ov-id={node.id}
         data-ov-form={form}
         data-ov-hue={node.hue}
         data-ov-state={node.state}
         data-ov-activity={activity}
+        data-ov-status={role}
         data-ov-mark={node.mark}
         data-ov-centre={node.centre ? 'true' : undefined}
         data-ov-selected={selected ? 'true' : undefined}
@@ -233,13 +248,21 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
                 <span className={styles.name}>
                   <MiddleEllipsis tail={small ? 4 : 6}>{stack ? title : node.label}</MiddleEllipsis>
                 </span>
-                {full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(detail))}>{detail}</span> : null}
+                {full && !small && observation !== null ? <span className={styles.meta}>{observation}{detailLine}</span> : detailLine}
               </span>
-              {stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
+              {!full || small ? observation : null}
+              {aggregate !== undefined && (stack || !full) ? (
+                <span className={styles.count} data-ov-part="status-rollup" {...dataAttributes(tip(statusRollupLabel(aggregate.affected, aggregate.total)))}>
+                  {`${String(aggregate.affected)}/${String(aggregate.total)}`}
+                </span>
+              ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
               {activity === undefined ? null : <Verdict activity={activity} moving={motion === 'auto' && !inGap && node.state === 'present'} />}
             </span>
             {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
-            {full && form === 'summary' && rollup !== undefined ? <span className={styles.detail}>{rollup.summary}</span> : null}
+            {full && form === 'summary' && aggregate !== undefined ? (
+              <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate.affected, aggregate.total)}</span>
+            ) : full && form === 'summary' && rollup !== undefined ? <span className={styles.detail}>{rollup.summary}</span> : null}
+            {failures === undefined ? null : <FailurePip failures={failures} />}
           </>
         )}
       </Item>
@@ -265,18 +288,22 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
 
         const leaf = docked.at(index)!;
         const visual = node.dockedVisuals!.at(index)!;
+        const leafStatus = leaf.status === undefined ? undefined : nodeStatus(leaf);
+        const leafWord = leafStatus === undefined ? undefined : nodeStatusLabel(leafStatus);
+        const leafName = leafWord === undefined ? leaf.label : `${leaf.label}, ${leafWord}`;
         return (
           <Item
             key={`leaf:${leaf.id}`}
             box={bounds}
-            name={leaf.label}
-            label={`${visual.kindLabel} ${leaf.label}, ${describe(leaf)}`}
+            name={leafName}
+            label={`${visual.kindLabel} ${leafName}, ${describe(leaf)}`}
             data-ov-id={leaf.id}
             data-ov-docked={node.id}
             data-ov-form="pill"
             data-ov-hue={visual.hue}
             data-ov-state={leaf.state}
             data-ov-activity={leaf.activity}
+            data-ov-status={leafStatus?.role}
             data-ov-mark={leaf.mark}
             data-ov-muted={muted ? 'true' : undefined}
             data-ov-dimmed={leaf.dimmed ? 'true' : undefined}
@@ -284,6 +311,7 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
             <span className={styles.line}>
               <Art icon={visual.icon} node={leaf} small inGap={inGap} onImageError={onImageError} />
               <span className={styles.end}><bdi>{dockName(leaf.label, bounds)}</bdi></span>
+              {leafStatus?.role === undefined ? null : <GraphStatus role={leafStatus.role} word={leafStatus.label} full={false} />}
               {leaf.activity === undefined ? null : <Verdict activity={leaf.activity} moving={false} />}
             </span>
           </Item>

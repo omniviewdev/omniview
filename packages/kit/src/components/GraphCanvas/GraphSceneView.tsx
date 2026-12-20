@@ -60,6 +60,9 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
     const touches = zoom === undefined && (edge.from === selectedId || edge.to === selectedId);
     const raised = highlight?.lines.has(edge.id);
     const muted = raised === false && !hovered && !focused ? 'true' : undefined;
+    // A flow only reveals the word of the line under the pointer or selected. Below full detail each bundle is just one line.
+    const word = edgeLabels && edge.label !== undefined && (zoom === undefined || picked || hovered);
+    const showWord = readable && (word || (edge.path.count ?? 1) > 1);
     lines.push(
       <GraphEdgeShape
         key={edge.id}
@@ -69,13 +72,12 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
         hovered={hovered}
         focused={focused}
         data-ov-muted={muted}
+        data-ov-with-word={showWord && edge.status !== undefined ? 'true' : undefined}
         showArrow={arrows}
       />,
     );
 
-    // A flow only reveals the word of the line under the pointer or selected. Below full detail each bundle is just one line.
-    const word = edgeLabels && edge.label !== undefined && (zoom === undefined || picked || hovered);
-    if (readable && (word || (edge.path.count ?? 1) > 1)) {
+    if (showWord) {
       words.push(
         <GraphEdgeLabel
           key={edge.id}

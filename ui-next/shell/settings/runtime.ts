@@ -6,6 +6,7 @@ import { isNativeWindow } from '../core/native';
 import { MAIN_WINDOW } from '../session/window';
 import { changeOf, SETTINGS_CHANGED } from './changes';
 import { pageClock } from './clock';
+import { createLiveStatusStore, type LiveStatusClient, type LiveStatusStore } from './model/liveStatus';
 import { createRecordedStore, type RecordedClient, type RecordedStore } from './model/recordedConnections';
 import { createSettingsSession, type SettingsSession } from './model/session';
 import type { SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
@@ -50,6 +51,19 @@ export function runtimeClient(): SettingsClient {
 /** The client the window's own stores read the host's settings through: made on first use. */
 let windowClient: SettingsClient | undefined;
 const recorded = new WeakMap<RecordedClient, RecordedStore>();
+const liveStatusStores = new WeakMap<LiveStatusClient, LiveStatusStore>();
+
+/** All visible graphs in a window share one subscription to the host's live status setting. */
+export function liveStatus(client?: LiveStatusClient): LiveStatusStore {
+  const over = client ?? (windowClient ??= runtimeClient());
+  let store = liveStatusStores.get(over);
+  if (store === undefined) {
+    store = createLiveStatusStore(over);
+    liveStatusStores.set(over, store);
+  }
+
+  return store;
+}
 
 /**
  * The store of the connections whose history is recorded: ONE for the window, made on first use over the host's settings, which the Graph page, the history handles of a plugin's pages and the Settings list of connections read, so that what a person turns on or off in one is what the others show.

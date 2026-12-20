@@ -89,6 +89,42 @@ function updateBench(name: string, graph: FlowGraph, pending: ReadonlySet<string
   });
 }
 
+// A live status word and role on 50 cards is paint too: the same 250 cards stay where they are and no line is routed again.
+const observed = new Set(healthy.slice(0, 50));
+if (observed.size !== 50) throw new Error('Expected 50 distinct healthy instances');
+const statusFacts: FlowGraph = {
+  ...initial,
+  nodes: initial.nodes.map((node) => observed.has(node.id) ? { ...node, status: { role: 'attention', label: 'Degraded' } } : node),
+};
+
+function statusBench(name: string, graph: FlowGraph) {
+  const next = <GraphScreen graph={graph} />;
+  let mounted: Mounted;
+  let changed = false;
+  const update = () => {
+    changed = !changed;
+    flushSync(() => mounted.root.render(changed ? next : first));
+    forceLayout();
+  };
+  const checkStatus = (expectedCount: number) => waitFor(
+    () => mounted.container.querySelectorAll(`${card}[data-ov-status="attention"]`).length === expectedCount,
+    { label: `${String(expectedCount)} cards with a status` },
+  );
+  screenBench(name, update, {
+    setup: async () => {
+      changed = false;
+      mounted = mount(first);
+      await firstPaint(mounted);
+      // Verify both directions outside the timed samples, ending on the original observation.
+      update();
+      await checkStatus(observed.size);
+      update();
+      await checkStatus(0);
+    },
+    teardown: () => mounted.unmount(),
+  });
+}
+
 describe('graph canvas, 250 flow cards / 500 links', () => {
   screenBench('first paint (fresh mount through paint and teardown)', async () => {
     const mounted = mount(first);
@@ -110,4 +146,6 @@ describe('graph canvas, 250 flow cards / 500 links', () => {
     };
     updateBench(`status-only batch through layout (${count} activity changes)`, statusOnly, checking);
   }
+
+  statusBench('live status batch through paint (50 status words and roles)', statusFacts);
 });
