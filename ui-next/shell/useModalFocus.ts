@@ -18,8 +18,8 @@ export function useModalFocus(initial: string, leaving?: (dialog: HTMLDialogElem
       return undefined;
     }
 
-    opener.current ??= rememberFocus();
-    const remembered = opener.current;
+    const remembered = opener.current ?? rememberFocus();
+    opener.current = remembered;
     if (!element.open) {
       element.showModal();
     }

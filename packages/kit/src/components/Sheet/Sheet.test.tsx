@@ -806,6 +806,20 @@ describe('Sheet: the focus when it opens', () => {
     expect(document.activeElement).toBe(help);
   });
 
+  it('keeps a deliberate return to Close while a form loads', () => {
+    const form = (ready: boolean) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form={ready ? 'ready' : undefined}>
+        <button type="button">Cancel</button>
+        {ready && <input aria-label="Draft" />}
+      </Sheet>
+    );
+    const view = render(form(false));
+    screen.getByText('Cancel').focus();
+    close().focus();
+    view.rerender(form(true));
+    expect(document.activeElement).toBe(close());
+  });
+
   it('moves into the dialog when the body had the focus too: the part needs no opener to take the keyboard', () => {
     expect(document.activeElement).toBe(document.body);
     render(<Bare />);

@@ -110,11 +110,12 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
 
   const layout = useRef<HTMLDivElement>(null);
   // The same search opens both the native window and the sheet, even before plugin discovery finishes.
-  // Only take the sheet's provisional Close stop or lost focus, never a control the user has entered.
+  // A new native request remounts the body but keeps the window caption.
   useEffect(() => {
     const root = layout.current;
     const active = document.activeElement;
-    if (root && (active === document.body || active === root.closest('dialog')?.querySelector('[data-ov-part="close"]'))) {
+    const caption = root?.closest('[data-settings-part="window"]')?.querySelector('[data-settings-part="caption"] button');
+    if (root && (active === document.body || active === caption || active === root.closest('dialog')?.querySelector('[data-ov-part="close"]'))) {
       focusEntry(root);
     }
   }, []);

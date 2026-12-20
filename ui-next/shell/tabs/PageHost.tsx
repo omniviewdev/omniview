@@ -193,7 +193,7 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
   readonly keyNow: () => string | undefined;
 }) {
   const staged = layer === 'staged';
-  const entry = usePageEntry(layer === 'shown');
+  const entry = usePageEntry(layer === 'shown', staged);
   const current = useCallback(() => keyNow() === drawnKey, [keyNow, drawnKey]);
   const drawn = useMemo(() => ({ id, location, current }), [id, location, current]);
   return (

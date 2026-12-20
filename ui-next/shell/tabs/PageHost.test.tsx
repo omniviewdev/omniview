@@ -710,6 +710,16 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(marks).toEqual(['on alpha', 'on beta']);
   });
 
+  it('preserves a navigation choice made while the next page is staged', () => {
+    const { h, id } = hold({ beta: undefined });
+    go(h, id, 'beta');
+    const back = screen.getByRole('button', { name: 'Back' });
+    back.focus();
+    wait(PAGE_HOLD_MS);
+    expect(layer('staged')).toBeNull();
+    expect(back).toHaveFocus();
+  });
+
   it('shows the new page when the hold ends, and not before, without drawing it again: the element and the state it had while hidden are the ones that are shown', () => {
     const { h, id } = hold({ beta: undefined });
     go(h, id, 'beta');

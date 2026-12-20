@@ -56,6 +56,7 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const step = rest['data-ov-form'];
+  const provisionalClose = useRef(true);
   /** The element that had the focus when the sheet opened, kept once: React runs the effect again in StrictMode, and by then the dialog holds the focus. */
   const memory = useRef<{ readonly element: HTMLElement | null } | null>(null);
 
@@ -96,7 +97,8 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
 
     const doc = element.ownerDocument;
     const active = doc.activeElement;
-    if (active && active !== doc.body && active !== element && active !== memory.current?.element && active !== element.querySelector('[data-ov-part="close"]')) {
+    const initialClose = provisionalClose.current && active === element.querySelector('[data-ov-part="close"]');
+    if (active && active !== doc.body && active !== element && active !== memory.current?.element && !initialClose) {
       return;
     }
 
@@ -121,6 +123,12 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
       aria-labelledby={titleId}
       aria-describedby={describedBy}
       data-ov-part="sheet"
+      onBlurCapture={() => {
+        provisionalClose.current = false;
+      }}
+      onPointerDownCapture={() => {
+        provisionalClose.current = false;
+      }}
       onCancel={(event) => {
         // React bubbles cancel. Only the dialog that received Escape may answer the request.
         event.stopPropagation();

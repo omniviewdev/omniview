@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST, type PanelStore, type Session } from '../../core/panel';
+import { askBodyFocus } from '../bodyFocus';
 import { RenamingProvider, type Renaming } from '../renaming';
 import type { TerminalFeedHandle, TerminalFeedSnapshot, TerminalRestart, TerminalTarget } from './feed';
 import { createScreenReaderChoice, SCREEN_READER_COMMAND, type ScreenReaderChoice } from './screenReader';
@@ -436,6 +437,20 @@ describe('the keyboard', () => {
   const free = () => {
     (document.activeElement as HTMLElement | null)?.blur();
   };
+
+  it.each(['ended', 'failed'] as const)('accepts explicit pane entry on a ready %s terminal', async (state) => {
+    const { loader, store, session, feed } = mount();
+    await flush();
+    act(() => {
+      feed.set({ state });
+    });
+    expect(loader.engines[0]?.focuses()).toBe(0);
+    act(() => {
+      askBodyFocus(store, session().id);
+    });
+    await flush();
+    expect(loader.engines[0]?.focuses()).toBe(1);
+  });
 
   it('goes into the terminal of a session the user started, once, when it is running and the focus is nowhere in particular: the person pressed New terminal and types', async () => {
     free();

@@ -291,6 +291,7 @@ describe('DataView, one table through loading and ready', () => {
 
   it('forwards the table\'s own pending to a table that is ready', () => {
     const { container } = render(view({ table: { rows: [], getRowKey: (row) => row.key, columns, pending: true } }));
+    expect(container.querySelector('[data-ov-collection-body]')).toBeNull();
     expect(container.querySelectorAll('[data-ov-placeholder]').length).toBeGreaterThan(0);
   });
 });

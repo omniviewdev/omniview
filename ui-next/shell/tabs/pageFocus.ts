@@ -28,11 +28,38 @@ export function focusShownPage(island = document.querySelector<HTMLElement>(ISLA
 }
 
 /** Activity reconnects layout effects on reveal. A staged layer waits for release, not just mount. */
-export function usePageEntry(shown: boolean) {
+export function usePageEntry(shown: boolean, staged = false) {
   const ref = useRef<HTMLDivElement>(null);
+  const cancelled = useRef(false);
+  useLayoutEffect(() => {
+    const doc = ref.current?.ownerDocument;
+    if (!staged || !doc) {
+      return;
+    }
+
+    cancelled.current = false;
+    const controller = new AbortController();
+    const cancel = () => {
+      cancelled.current = true;
+      controller.abort();
+    };
+
+    for (const event of ['focusin', 'pointerdown', 'keydown']) {
+      doc.addEventListener(event, cancel, { capture: true, signal: controller.signal });
+    }
+
+    return () => {
+      controller.abort();
+    };
+  }, [staged]);
   useLayoutEffect(() => {
     const layer = ref.current;
     if (!shown || !layer) {
+      return;
+    }
+
+    if (cancelled.current) {
+      cancelled.current = false;
       return;
     }
 

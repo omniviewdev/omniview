@@ -79,7 +79,7 @@ type TableOfProps<TRow> = {
 };
 
 /** The table with the view's name, taking each prop of the caller's explicitly (a part's props are closed: only its `data-*` pass on, to the table's region). */
-function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { readonly pending?: boolean | undefined }) {
+function TableOf<TRow>({ label, table, rows, pending = table.pending }: TableOfProps<TRow> & { readonly pending?: boolean | undefined }) {
   return (
     <DataTable<TRow>
       {...dataAttributes(table)}
@@ -99,7 +99,7 @@ function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { r
       rowsAreImmutable={table.rowsAreImmutable}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
-      pending={pending ?? table.pending}
+      pending={pending}
       rowGlyph={table.rowGlyph}
       groupStart={table.groupStart}
     />
