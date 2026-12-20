@@ -187,10 +187,10 @@ type frontendRecord struct {
 // frontendExemplar is the slowest observation of a histogram point that came with a trace the host keeps (plan 06 section 2.6): one
 // per series per flush.
 type frontendExemplar struct {
-	TraceID string  `json:"traceId"`
-	SpanID  string  `json:"spanId"`
-	Value   float64 `json:"value"`
-	AtMs    float64 `json:"atMs"`
+	TraceID string   `json:"traceId"`
+	SpanID  string   `json:"spanId"`
+	Value   *float64 `json:"value"` // nil when missing or null: such an exemplar is dropped
+	AtMs    float64  `json:"atMs"`
 }
 
 // IngestFrontend is the page's one telemetry entry point: one call per batch from the page's
@@ -607,7 +607,7 @@ func histogramPoint(r *frontendRecord, declared []float64, count uint64) (*metri
 // hex, a value that is not a number, a time outside the point's window) is dropped and the point is kept: it is a link, not data.
 func exemplars(raw json.RawMessage, start, end time.Time) []*metricspb.Exemplar {
 	var e frontendExemplar
-	if len(raw) == 0 || json.Unmarshal(raw, &e) != nil || !finite(e.Value) || !finite(e.AtMs) {
+	if len(raw) == 0 || json.Unmarshal(raw, &e) != nil || e.Value == nil || !finite(*e.Value) || !finite(e.AtMs) {
 		return nil
 	}
 	tid, terr := trace.TraceIDFromHex(e.TraceID)
@@ -621,7 +621,7 @@ func exemplars(raw json.RawMessage, start, end time.Time) []*metricspb.Exemplar 
 	}
 	return []*metricspb.Exemplar{{
 		TimeUnixNano: uint64(at.UnixNano()),
-		Value:        &metricspb.Exemplar_AsDouble{AsDouble: e.Value},
+		Value:        &metricspb.Exemplar_AsDouble{AsDouble: *e.Value},
 		SpanId:       sid[:],
 		TraceId:      tid[:],
 

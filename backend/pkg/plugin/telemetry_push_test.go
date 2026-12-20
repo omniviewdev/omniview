@@ -262,8 +262,14 @@ func TestCohortGrantComesBackAfterAWindow(t *testing.T) {
 	SetTelemetryProfilingCohort(pm, true)
 	require.Eventually(t, func() bool { return state.Config().Profiling.Mode == live.ProfilingCohort }, 2*time.Second, 5*time.Millisecond)
 
-	require.NoError(t, GrantProfilingWindow(context.Background(), pm, "k8s", time.Now().Add(300*time.Millisecond)))
+	// The deadline is far away, so the window cannot end by itself while the test checks it; the test ends it.
+	deadline := time.Now().Add(time.Hour)
+	require.NoError(t, GrantProfilingWindow(context.Background(), pm, "k8s", deadline))
 	require.Equal(t, live.ProfilingWindow, state.Config().Profiling.Mode)
+	pm.telemetry.mu.Lock()
+	client := pm.telemetry.clients["k8s"]
+	pm.telemetry.mu.Unlock()
+	pm.endWindow("k8s", client, deadline)
 	require.Eventually(t, func() bool { return state.Config().Profiling.Mode == live.ProfilingCohort }, 3*time.Second, 10*time.Millisecond,
 		"the window is over and the host is still a member")
 }

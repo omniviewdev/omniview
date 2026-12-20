@@ -285,9 +285,12 @@ func (m *Manager) run(ctx context.Context, t Trigger, start time.Time, revokedAt
 	// The host window ends with the plugin's grant: one deadline, whatever the grant cost.
 	files, notes, err := m.o.Host.AutoHostWindow(ctx, max(0, m.o.Window-time.Since(begun)))
 	if err != nil {
-		// The profiler was taken by a recording, or the app ends: this window never ran.
+		// The profiler was taken by a recording, or the app ends: the host never ran this window.
 		drop()
-		m.giveBack(start)
+		// A plugin that got its grant did profile: its window counts against the limits.
+		if !res.PluginGrant {
+			m.giveBack(start)
+		}
 		return
 	}
 	res.Notes = append(res.Notes, notes...)

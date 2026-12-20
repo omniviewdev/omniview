@@ -295,7 +295,8 @@ func TestHostWindowSamplesMutexAndBlockOnlyInsideTheWindow(t *testing.T) {
 // A recording wins over an automatic window: that window ends at once and keeps nothing, and a window never waits
 // for a recording that holds the profiler.
 func TestRecordingPreemptsAnAutomaticWindow(t *testing.T) {
-	s := New(Options{Window: 300 * time.Millisecond})
+	// The recording stays active until StopRecord below, so the ErrBusy check cannot meet its end.
+	s := New(Options{Window: time.Hour})
 	t.Cleanup(s.Close)
 	type out struct {
 		files []bundle.CaptureFile

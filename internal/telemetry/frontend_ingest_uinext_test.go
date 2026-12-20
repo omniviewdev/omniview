@@ -104,8 +104,12 @@ func TestIngestFrontendKeepsTheHistogramExemplar(t *testing.T) {
 	badID := map[string]any{"traceId": "not hex", "spanId": testSpanID, "value": 4, "atMs": end - 1000}
 	outside := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "value": 4, "atMs": end + 3600_000}
 	wrongTypes := map[string]any{"traceId": 7, "spanId": testSpanID, "value": "bad", "atMs": "x"}
+	noValue := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "atMs": end - 1000}
+	nullValue := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "value": nil, "atMs": end - 1000}
+	zero := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "value": 0, "atMs": end - 1000}
 	require.NoError(t, binding.IngestFrontend(envelope(t, 0,
-		point("resource", good), point("plugin", badID), point("exec", outside), point("settings", wrongTypes))))
+		point("resource", good), point("plugin", badID), point("exec", outside), point("settings", wrongTypes),
+		point("logs", noValue), point("metric", nullValue), point("graph", zero))))
 	h := svc.Hub()
 	require.NoError(t, h.Flush(context.Background()))
 	assert.Empty(t, h.Status().Rejected, "a bad exemplar does not refuse its point")
@@ -125,9 +129,13 @@ func TestIngestFrontendKeepsTheHistogramExemplar(t *testing.T) {
 			for _, ex := range dp.GetExemplars() {
 				assert.Len(t, ex.GetTraceId(), 16)
 				assert.Len(t, ex.GetSpanId(), 8)
-				assert.InDelta(t, 4, ex.GetAsDouble(), 0)
+				want := 4.0
+				if domain == "graph" {
+					want = 0 // an explicit zero is a value
+				}
+				assert.InDelta(t, want, ex.GetAsDouble(), 0)
 			}
 		}
 	}
-	assert.Equal(t, map[string]int{"resource": 1, "plugin": 0, "exec": 0, "settings": 0}, exemplars)
+	assert.Equal(t, map[string]int{"resource": 1, "plugin": 0, "exec": 0, "settings": 0, "logs": 0, "metric": 0, "graph": 1}, exemplars)
 }
