@@ -3,7 +3,8 @@ import { CancelledError, hashKey, replaceEqualDeep, skipToken, useQuery, useQuer
 import { Enumerate } from '../../resource/v2/client';
 import { openSourceView } from '../../resource/v2/sourceView';
 import { SourceReadAdmissionDenied, sourceMembershipFailure, unknownSourceCount, type SourceMembershipFailure } from '../../viewdata/failure';
-import { acquireView, refreshView, registryFor, releaseView, type ViewAttempt, type ViewEntry, type ViewRegistry, type ViewSpec } from '../../viewdata/registry';
+import { hiddenPausePassed } from '../../viewdata/limits';
+import { acquireView, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewRegistry, type ViewSpec } from '../../viewdata/registry';
 import { recordsOf, type SourceViewClient, type SourceViewSnapshot } from '../../viewdata/store';
 import type { HostEnumerateRequest, HostRecord, HostSourceStatus, HostSourceViewRequest, ResourceView } from '../../resource/v2/host';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
@@ -207,10 +208,12 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
   const retainedPage = React.useCallback(() => registry && settledPage(registry, viewKey), [registry, viewKey]);
   const [activeView, setActiveView] = React.useState<ViewEntry>();
   const [sourceSnapshot, setSourceSnapshot] = React.useState<{ entry: ViewEntry; status?: HostSourceStatus; failure?: SourceMembershipFailure }>();
+  const observer = useViewObserver();
 
   React.useEffect(() => {
     if (!registry || !sourceRequest || generation === undefined) return;
-    const entry = acquireView(registry, viewKey, specOf(pluginID, sourceRequest), generation, speculative);
+    const panel = observer.current;
+    const entry = acquireView(registry, viewKey, specOf(pluginID, sourceRequest), generation, speculative, panel);
     let active = true;
     let unsubscribe = () => {};
     let hasPublishedView = false;
@@ -271,10 +274,11 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
     };
     entry.listeners.add(observe);
     observe(entry.attempt);
-    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry, 'resources'); };
-  }, [registry, sourceRequest, generation, viewKey, pluginID, connectionID, queryClient, queryKey, speculative]);
+    return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, panel, 'resources'); };
+  }, [registry, sourceRequest, generation, viewKey, pluginID, connectionID, queryClient, queryKey, speculative, observer]);
 
-  const currentEntry = registry?.views.get(viewKey) === activeView ? activeView : undefined;
+  const heldEntry = registry?.views.get(viewKey);
+  const currentEntry = heldEntry === activeView ? activeView : undefined;
   // A read the host refuses as no longer current (RESET_REQUIRED) was made with a target that is not: the target is marked out of date, so that the next page that asks for it resolves it again (`markResolvedResourceTargetStale`).
   const enumerate = React.useCallback((input: HostEnumerateRequest, signal: AbortSignal, key: QueryKey) =>
     guardQuery(key, signal, () => Enumerate(pluginID, input)).catch((error: unknown) => {
@@ -317,9 +321,10 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
   }, [registry, currentEntry, sourceRequest, generation, viewKey, pluginID, queryClient, refetchResources]);
   const resources = collection ? { ...resourcesQuery, refetch: refresh } : resourcesQuery;
   const publishedSource = currentEntry && sourceSnapshot?.entry === currentEntry ? sourceSnapshot : undefined;
-  // Until the effect publishes it, a page served from a view that stayed open reports that view's status, so it is live and synced in its first commit.
-  const source = publishedSource?.status
-    ?? (resourcesQuery.isPlaceholderData ? registry?.views.get(viewKey)?.attempt.view?.getSnapshot().status : undefined);
+  // A page can draw retained rows before its effects run. A view past the host's pause no longer certifies those rows, even when this reader stayed mounted.
+  const heldStatus = publishedSource?.status ?? (resourcesQuery.isPlaceholderData ? heldEntry?.attempt.view?.getSnapshot().status : undefined);
+  const source: HostSourceStatus | undefined = (heldStatus?.state === 'following' || heldStatus?.state === 'finished') && hiddenPausePassed(heldEntry?.hiddenAt)
+    ? { state: 'snapshotting', mode: heldStatus.mode, count: unknownSourceCount } : heldStatus;
   const [successful, setSuccessful] = React.useState<{ identity: string; requestHash: string; request: HostEnumerateRequest }>();
   let acquisition = successful;
   if (successful && successful.identity !== targetIdentity) {

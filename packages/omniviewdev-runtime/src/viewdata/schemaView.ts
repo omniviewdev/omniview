@@ -6,7 +6,7 @@ import type { SchemaAnswer } from '../resource/v2/schema';
 import * as ViewData from './client';
 import { openSourceDenial, sourceSyncFailure } from './failure';
 import { failedState, loadingState, ownState, type DataState } from './state';
-import { listenToView, type SourceViewClient, type SourceViewSnapshot, type ViewOpen } from './store';
+import { closeHostView, listenToView, viewVisibility, type SourceViewClient, type SourceViewSnapshot, type ViewOpen } from './store';
 
 /** How long a reopen waits before it asks again, in turn: the host may be busy, or may still hold the window's earlier view. */
 const REOPEN_DELAYS = [100, 200, 400, 800, 1600] as const;
@@ -43,11 +43,6 @@ async function openHostView(request: ViewData.OpenRequest): Promise<ViewDataOpen
   } catch (error) {
     throw openSourceDenial(error) ?? error;
   }
-}
-
-/** Closes the host's view, and answers when the host has. A close that the host cannot take is no error: it retires the views of a window with the window. */
-function closeHostView({ viewId }: ViewDataOpened): Promise<void> {
-  return ViewData.Close(viewId).catch(() => {});
 }
 
 /**
@@ -97,6 +92,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
 
   function stop(): Promise<void> {
     if (!unsubscribe) return Promise.resolve();
+    visibility.detach();
     unsubscribe();
     unsubscribe = undefined;
     return closeHostView(opened);
@@ -121,15 +117,19 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     });
   }
 
+  function deny(state: DataState) {
+    denied = true;
+    awaiting = failed = false;
+    hostState = state;
+    void stop();
+    update({ schema: undefined, complete: true });
+  }
+
   function accept(event: ViewDataEvent) {
     if (closed || denied || event.viewId !== opened.viewId) return;
     // A refusal retires the view, including any events ahead of it. It is not a member of that sequence.
     if (event.kind === 'schema' && event.state?.phase === 'denied') {
-      denied = true;
-      awaiting = failed = false;
-      hostState = event.state;
-      update({ schema: undefined, complete: true });
-      void stop();
+      deny(event.state);
       return;
     }
     if (failed) return;
@@ -171,8 +171,10 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
 
   function listen(view: ViewDataOpened) {
     opened = view;
-    unsubscribe = listenToView(view.viewId, view.pullCursor, accept, () => { fail(); });
+    unsubscribe = listenToView(view.viewId, view.pullCursor, accept, fail, visibility.expired);
   }
+
+  const visibility = viewVisibility(() => reopen());
 
   /** The host retired the view (it lost the window's socket) or does not know it: ask for another, and tell the page its answer is on the way. */
   async function recover(): Promise<void> {
@@ -185,16 +187,22 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     for (let attempt = 0; !closed; attempt++) {
       try {
         // The replacement must admit the original read, not adopt an old handle.
-        const replacement = await openHostView(request);
+        const replacement = await ViewData.Open(request);
         if (closed) {
           void closeHostView(replacement);
           return;
         }
         listen(replacement);
         await ViewData.Sync(replacement.viewId);
+        if (!closed && !denied) visibility.attach(replacement.viewId);
         return;
       } catch (error) {
-        if (closed) return;
+        if (closed || denied) return;
+        const refusal = openSourceDenial(error);
+        if (refusal) {
+          deny(failedState(refusal.cause.code, hostState));
+          return;
+        }
         void stop();
         const code = parseAppError(error).code;
         const delay = REOPEN_DELAYS[attempt];
@@ -208,13 +216,14 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     }
   }
 
-  function reopen(): Promise<void> {
-    if (closed || denied) return Promise.resolve();
+  function reopen(explicit = false): Promise<void> {
+    if (closed || denied || (!explicit && (failed || snapshot.state.phase === 'failed' || snapshot.state.phase === 'denied'))) return Promise.resolve();
     recovery ??= recover().finally(() => { recovery = undefined; });
     return recovery;
   }
 
   listen(opened);
+  visibility.attach(opened.viewId);
   const stopReconnect = onEventsReconnect(() => { void reopen().catch(() => {}); });
   const client: SourceViewClient = {
     get mode() { return opened.mode; },
@@ -226,16 +235,17 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     recordCount() { return 0; },
     async refresh() {
       denied = false;
-      if (recovery || !unsubscribe) return reopen();
+      if (failed || recovery || !unsubscribe) return reopen(true);
       const view = opened;
       try {
         await ViewData.Refresh(view.viewId);
       } catch (error) {
         if (closed || view !== opened || recovery) return recovery;
-        if (parseAppError(error).code === 'NOT_FOUND') return reopen();
+        if (parseAppError(error).code === 'NOT_FOUND') return reopen(true);
         throw error;
       }
     },
+    visible: visibility.visible,
     close() {
       if (closing) return closing;
       closed = true;

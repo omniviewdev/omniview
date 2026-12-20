@@ -1,5 +1,6 @@
 import React from 'react';
 import { hashKey } from '@tanstack/react-query';
+import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import { parseAppError } from '../errors/parseAppError';
 import { BINDING_VERSION, type GraphAnswers, type GraphBinding, type GraphFeed, type GraphFeedRead } from './binding';
 import { openSourceDenial } from './failure';
@@ -16,7 +17,7 @@ export type GraphData<B extends GraphBinding> = B['read'] extends GraphFeedRead 
  *
  * The host holds one watch of the hub for every reader of the binding in a window, reads the answer again when the hub says that what it depends on changed, and tells this window only an answer that differs from the last; the runtime asks the hub
  * for nothing and holds no timer. A feed (`changes`, `history`) is told as its first page and then each delta of the watch, in order. A binding that is `undefined` reads nothing (the state is `idle`), and a window that is hidden when the
- * panel mounts opens nothing until it is shown. `refresh` reads again, and opens the view again when it could not be opened.
+ * panel mounts opens nothing until it is shown, and one that stays hidden for 5 s has its view closed by the host and opened again when it is shown. `refresh` reads again, and opens the view again when it could not be opened.
  */
 export function useGraphBinding<B extends GraphBinding>(binding: B | undefined): BindingResult<GraphData<B> | undefined> {
   // The compiler's cache would only hold what the state below already holds.
@@ -34,6 +35,12 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
   const [attempt, setAttempt] = React.useState(0);
   const [told, setTold] = React.useState<{ readonly key: string; readonly attempt: number; readonly snapshot: GraphSnapshot }>();
   const opened = React.useRef<GraphViewClient | undefined>(undefined);
+  const panelVisible = usePanelVisible();
+  const panelShown = React.useRef(panelVisible);
+  React.useEffect(() => {
+    panelShown.current = panelVisible;
+    void opened.current?.visible(panelVisible);
+  }, [panelVisible]);
 
   React.useEffect(() => {
     if (text === undefined || read === undefined) return;
@@ -49,6 +56,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
           return;
         }
         view = opened.current = client;
+        if (!panelShown.current) void client.visible(false);
         unsubscribe = client.subscribe(() => { tell(client.getSnapshot()); });
         tell(client.getSnapshot());
       }, (error: unknown) => {
