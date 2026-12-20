@@ -79,6 +79,7 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 | Agent follow, commit to delivery | 750 ms | 0.0238 median and 0.0528 p95, from the history's announcement of a commit to the reply of a follow that was waiting. | `BenchmarkAgentFollow` in `backend/pkg/graphtools/follow_bench_test.go`: a follow that waits for 30 s, a commit that is the first of its interval, the reference history of the tool examples. The hub's clock is stepped, so the figure holds the registry, the read after the wake, the mapping, `Redact`, `Fit`, `Quote` and the encoding, and not the 250 ms interval, the relay's transport or the client. Local approximation, 2-CPU container on Apple arm64, median of 5 runs of 1 s, `main` at `4ef4809a3` with this change. |
 | Agent follows, 16 parked | No wakeups between commits | 16.9 KB held by each parked follow (heap and goroutine stack, median of 5). No turn of the registry and no timer but the ends of the waits over 29 s of the hub's clock. | `BenchmarkParkedFollows` (two follows for each of eight sessions) and `TestParkedFollowsRunNothingBetweenCommits`. Same machine, run and commit as the row above. |
 | Graph page, applying 20 changes to 250 resources | 16 ms to re-render, 0 nodes moved | Mean 3.0724 ms, p99 4.836 ms, maximum 8.3 ms (489 samples; p95 not reported). No surviving node moved. No extra neighbourhood read. | Styled Graph page in Chromium, Rings, applying a delta through the host binding. `pnpm bench:render bench/render/graph-delta.bench.tsx`, load 13.35. Separate from the [Flow canvas and placement measurements](#live-changes). |
+| Graph page, 4,096 input nodes reduced to at most 250 drawn, laid out and routed (Smart Graph F3, plan line 705) | 16 ms, first call and warm | **First call: does not hold.** p95 of 23.4 to 25.3 ms right and 26.6 to 29.8 ms down with the changes below, against 26.1 to 27.0 and 28.8 to 32.5 ms on main without them (three rounds of 20 first calls, the two builds alternating, one-minute load 7.3 to 7.9; before F5, at `ddadd2c3e` and load 2.6 to 4.1: 23.3 and 35.6 ms). **Warm: under it, 6.3 to 6.8 ms right and 8.2 to 9.1 ms down at p95 in the same rounds** (main: 7.9 to 8.5 and 9.5 to 10.3), **but no run at a load under 4 has been made since F5 merged.** | `pnpm bench packages/kit/src/components/GraphCanvas/shape.bench.ts --run` (the shaper, the model and the flow layout with its routes; the first call in a new worker, warm after 20 calls), and the alternating rounds in "Shape, layout and routes of 4,096 inputs (F3)" below. |
 
 One read that the table has no row for is timed as well: a page of 50 action runs of a resource that has 100 takes 0.088 (0.051) ms in `ActionRuns/page=50/seam`.
 
@@ -115,6 +116,38 @@ On the same Mac, `af12eb6720` compared with `508c19aaf5` on 2026-12-16. The pair
 All six graphs in both directions matched the previous layout. The large release still lays out all members. These numbers do not measure a folded scene or certify the page budget.
 
 The [camera comparison](DECISIONS.md#graph-camera-during-input) uses the built Kit with the React profiling runtime in native WKWebView. Active movements and settlement are separate. `GraphCanvas.test.tsx` counts React commits, graph layout calls and transform writes, and checks the final hit target.
+
+### Shape, layout and routes of 4,096 inputs (F3)
+
+The plan's budget (Smart Graph layout and live status plan, line 705) is 4,096 input nodes reduced to at most 250 drawn, then laid out and routed, within 16 ms. `shape.bench.ts` times `shapeGraph`, `buildModel` and the flow `layoutGraph` with the merged connections: the first call in a new worker (20 workers) and 60 warm calls after 20 more. The release input has 4,096 nodes and 13,884 connections and draws 235 nodes and 887 lines. Cells are p95 in ms, right / down. Load is the 1, 5 and 15 minute averages that `uptime` printed before and after the run.
+
+| Run, 2026-12-20, Apple M5 Max, Node 26.12.0 | Load | First call | Warm |
+| --- | --- | ---: | ---: |
+| `ddadd2c3e`, before F5 and these changes (`shape.bench.ts`) | 2.59 / 2.63 / 2.87 to 4.07 / 2.98 / 2.98 | 23.280 / 35.581 | 7.580 / 11.379 |
+| Main with F5 (`fbeed1376`), round 1 of 3 | 7.94 / 8.36 / 11.10 to 7.71 / 8.30 / 11.06 | 26.06 / 28.80 | 7.94 / 9.53 |
+| These changes, round 1 | the same | 23.37 / 26.64 | 6.58 / 8.24 |
+| Main, round 2 | 7.71 / 8.30 / 11.06 to 7.41 / 8.23 / 11.02 | 27.03 / 31.78 | 8.48 / 9.49 |
+| These changes, round 2 | the same | 25.28 / 29.83 | 6.84 / 8.50 |
+| Main, round 3 | 7.41 / 8.23 / 11.02 to 7.30 / 8.20 / 10.99 | 26.59 / 32.52 | 8.29 / 10.30 |
+| These changes, round 3 | the same | 23.55 / 28.43 | 6.34 / 9.10 |
+| These changes (`shape.bench.ts` itself, one run) | 6.64 / 8.02 / 10.90 to 6.67 / 8.01 / 10.87 | 26.106 / 29.575 | 6.110 / 9.439 |
+
+A round runs 20 first calls and 60 warm calls of each build in workers with the body of `shape.bench.ts`, the two builds taking turns so that a slow stretch of the host lands on both. F5 changed the layout of the release (a spare place after each leaf family: +4.11% and +5.06% of the drawn area), so the first row is not comparable with the others. The one-minute load was 4 to 8 while these were measured, and 8 to 11 over five and fifteen minutes: **there is no run of these changes at a load under 4**, the rounds show only the difference between the builds, and the first call is over 16 ms in all of them.
+
+What each change did to the first call, in fresh processes (one first call in each, the builds alternating, medians), on main with F5:
+
+| Change | Right | Down | Pairs, load |
+| --- | ---: | ---: | --- |
+| Read the shaper's indexed elements by key, not by `at()` (169,000 of the 214,000 `at()` calls of a first call; each costs about twice a keyed load before the code is optimised) | 3.2 ms less (26.4 to 23.4; the shaper 2.9) | 2.8 ms less (29.7 to 27.1; the shaper 2.7) | 40, load 5 to 6 |
+| Compare bounds in the obstacle search, the rectangle union and the shaper's folds instead of calling `Math.min` and `Math.max` (88,000 calls to 12,000 right, 152,000 to 18,000 down) | 0.1 ms, within noise | 0.6 ms less (the layout 0.7) | 60, load 4 to 5 |
+
+Both leave every layout as it was: 1,064 cases hash the same as on main (the examples and their shaping variants, 36 congested-gap graphs, and 160 random graphs drawn 800 ways, 160 of those followed by five live updates and two Tidy; 886 new drawings, 322 of them widening a gap), and so do the 582 layouts of F5's own digest.
+
+A change that is not on the branch. Before F5, a new flow drawn down routed all 887 lines, widened a gap that the rails found too narrow, and routed 857 lines again. Drawing each line once took 5.7 ms off that first call (34.6 to 28.9) and 4.6 ms off the warm layout (9.3 to 4.7), paired at load about 5. F5 keeps the route of a line in a gap whose tracks come out the same, and neither the release nor the 250-node cluster widens a gap on main any more, in either direction. The same change then gained nothing: the layout of the release takes 14.34 ms down without it, 14.35 ms with a version that draws exactly what main draws and 14.31 ms with a fresh route of the final places (60 triples, load 5 to 6); it was no faster on the 250-node cluster, the 60-node cluster or the release example, or warm. A fresh route of the final places also differs from main's two passes in 3 of 886 random drawings (one curve takes another detour, two keep other probes): a curve that more than one card blocks takes the blocker that the route index finds first, and the shape of the index depends on where all the cards are, so a partial pass and a full one are not always the same.
+
+Where a first call goes now (right, ms, median of 15 fresh processes, load 7): the shaper 12.1 (connections linked 4.4, projection 2.6, budget 1.3, one record for each node 1.1, ordering the nodes 1.0, sibling stacks 1.0), the model 0.4, the layout 11.8 (ranks and frames 3.2, 887 lines 5.7, ports 1.1, rails 0.7). Down the layout is 15.7 (lines 9.2). A graph of 250 nodes takes 14.3 and 14.5 ms (p95, the same bench run), so about half of the first call is the first use of the code that lays out and routes a graph, whatever its input; warm, the whole call is 6 to 9 ms. Reaching 16 ms for the first call needs less code run on it or a warm engine, not faster loops.
+
+Tried without effect, before F5: inlining the obstacle tests, one hidden class for all the shaper's records, a split of its edge loops, and the path samples as plain number lists each moved the first call by less than the noise (0.5 ms).
 
 ### Live changes
 
