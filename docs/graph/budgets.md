@@ -136,9 +136,9 @@ The Graph page row above includes the host page around the graph. The two Flow m
 | 250 | 4 | 5.502 | 1.898 | 4.787 | 1.881 |
 | 1,000 | 12 | 14.147 | 7.495 | 14.201 | 7.352 |
 
-**First update, before and after the cold-loop commit.** The 20-change batch is the one above; each cell is the first update in a fresh Worker (the bench's own protocol: 60 workers a cell in a focused script that loads its module from a `data:` URL as the bench does, a `file:` URL made the same code about 25% slower). The base is the F5 work merged onto `main` (`4db13d9b1`). p95 / mean in ms.
+**First update, before and after the cold-loop commit.** The 20-change batch is the one above; each cell is the first update in a fresh Worker (the bench's own protocol: 60 workers a cell in a focused script that loads its module from a `data:` URL as the bench does, a `file:` URL made the same code about 25% slower). The base is the F5 work merged onto `main` (`88d7fb3be`). p95 / mean in ms.
 
-| Nodes drawn | Budget | Base (load 1.8 to 2.1, two runs) | Loops only (load 2.5 to 2.8) | Loops and rail refinement (load 15 to 22, interleaved with the base) | Final (`dcc104e2e`) |
+| Nodes drawn | Budget | Base (load 1.8 to 2.1, two runs) | Loops only (load 2.5 to 2.8) | Loops and rail refinement (load 15 to 22, interleaved with the base) | Final (`b09391317`) |
 | --- | ---: | --- | --- | --- | --- |
 | 250 right | 4 | 5.39 / 5.22, 5.61 / 5.28 | 5.66 / 5.25 | base 5.29, 5.46, 5.37 mean against 5.06, 5.10, 4.96 | not measured quiet |
 | 250 down | 4 | 5.05 / 4.75, 5.29 / 4.90 | 5.10 / 4.83 | | not measured quiet |
