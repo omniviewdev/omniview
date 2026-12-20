@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphPoint, GraphRect } from './engine';
 import { graphScenarios, type FlowGraph } from './exampleGraphs';
-import { flowLabel } from './geometry';
+import { flowDockBoxes, flowLabel, flowPillBox } from './geometry';
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { buildModel } from './model';
 import { pathPolyline } from './path';
 import { buildScene } from './scene';
+import { shapeGraph, type ShapedGraph } from './shape';
 import { boxedFamily, card, clusterBatches, line, removeNodes, withChildren } from './steadyFixtures';
 import type { GraphFlowDirection } from './types';
 
@@ -334,5 +335,97 @@ describe.each(['right', 'down'] as const)('steady flow, direction %s', (directio
     const removed = place(base, direction, retargeted);
     expectDrawing(base, removed);
     expect(edgeAt(removed, 'quiet-a>quiet-b').route).toBe(quiet);
+  });
+});
+
+describe('docked cards in a live flow', () => {
+  // A docked card stands taller than its body: the row of its leaves and the count pill beside it hang past it. A full layout
+  // pads each such member by what the 20 units between neighbours do not already give (4 above and 4 below), and a live
+  // placement has to keep the same room.
+  const dockedBy = (...ids: readonly string[]): FlowOptions['docked'] => new Map(ids.map((id) => [id, [`${id}-leaf`]]));
+  const modelOf = (graph: Pick<FlowGraph, 'nodes' | 'edges'>) => buildModel(graph.nodes, graph.edges, undefined, false);
+  const family = (ids: readonly string[], groupId?: string): FlowGraph => ({
+    nodes: [card('hub', { groupId }), ...ids.map((id) => card(id, { groupId }))],
+    edges: ids.map((id) => line('hub', id)),
+    groups: groupId === undefined ? [] : [{ id: groupId, label: groupId }],
+  });
+  const rowOf = (layout: GraphLayout, id: string) => flowDockBoxes(layout.byId.get(id)!.box, 1).at(0)!;
+
+  // Cards stacked on the cross axis of a flow to the right: each one's row has to end before the next one's pill begins.
+  function expectRowsClearOfPills(layout: GraphLayout, ids: readonly string[]): void {
+    const stacked = ids.map((id) => layout.byId.get(id)!).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < stacked.length; i += 1) {
+      const above = stacked.at(i - 1)!;
+      const below = stacked.at(i)!;
+      expect(rowOf(layout, above.id).y1, `${above.id} above ${below.id}`).toBeLessThanOrEqual(flowPillBox(below.box, 99, true).y0 + EPS);
+    }
+  }
+
+  it('leaves a new docked card the room that its neighbour needs for its row, as a full layout does', () => {
+    const options: FlowOptions = { direction: 'right', groups: [], docked: dockedBy('a', 'b', 'c') };
+    expectRowsClearOfPills(layoutGraph(modelOf(family(['a', 'b', 'c'])), 'flow', 0, undefined, options), ['a', 'b', 'c']);
+
+    const initial = layoutGraph(modelOf(family(['a', 'b'])), 'flow', 0, undefined, options);
+    const next = layoutGraph(modelOf(family(['a', 'b', 'c'])), 'flow', 0, initial, options);
+    expect(next.byId.has('c')).toBe(true);
+    expectRowsClearOfPills(next, ['a', 'b', 'c']);
+  });
+
+  it('encloses a new docked card in its frame with room for its row', () => {
+    const options: FlowOptions = { direction: 'right', groups: family([], 'g').groups, spareSlots: 0, docked: dockedBy('a', 'b', 'c') };
+    const initial = layoutGraph(modelOf(family(['a', 'b'], 'g')), 'flow', 0, undefined, options);
+    const next = layoutGraph(modelOf(family(['a', 'b', 'c'], 'g')), 'flow', 0, initial, options);
+    expect(next.byId.has('c')).toBe(true);
+    const frame = next.groups!.find(({ id }) => id === 'g')!.box;
+    expect(frame.y1 - rowOf(next, 'c').y1).toBeGreaterThan(EPS);
+  });
+
+  it('keeps the bands of the drawing that it continues, so that the first update does not move a rail', () => {
+    const options: FlowOptions = { direction: 'down', groups: [], spareSlots: 0, docked: dockedBy('a', 'b', 'c') };
+    const full = layoutGraph(modelOf(family(['a', 'b', 'c'])), 'flow', 0, undefined, options);
+    const next = layoutGraph(modelOf(family(['a', 'b'])), 'flow', 0, full, options);
+    const bands = (layout: GraphLayout) => layout.flow!.bands.map(({ rank, start, end }) => [rank, start, end]);
+    expect(bands(next)).toEqual(bands(full));
+  });
+
+  it('keeps the cards that Tidy admits clear of the rows and pills of their neighbours', () => {
+    const base = boxedFamily(true);
+    const owners = ['room-1', 'room-2', 'room-3', 'queued-a', 'queued-b'];
+    const options: FlowOptions = { direction: 'right', groups: base.groups, spareSlots: 0, docked: dockedBy(...owners) };
+    const initial = layoutGraph(modelOf(base), 'flow', 0, undefined, options);
+    const queued = withChildren(base, 'room-0', roomChild('queued-a'), roomChild('queued-b'));
+    const waiting = layoutGraph(modelOf(queued), 'flow', 0, initial, options);
+    expect(waiting.steady?.waiting.get('room-0')).toEqual(['queued-a', 'queued-b']);
+
+    const tidy = tidyGraph(modelOf(queued), waiting, options);
+    expect(tidy.steady?.waiting.size).toBe(0);
+    expectRowsClearOfPills(tidy, owners);
+  });
+
+  it.each(['right', 'down'] as const)('keeps the places of a closed frame’s members through Tidy, so that opening it puts them back, flowing %s', (direction) => {
+    const group = { id: 'batch', label: 'Batch' };
+    const open: FlowGraph = {
+      nodes: [card('source'), card('m1', { groupId: 'batch' }), card('m2', { groupId: 'batch' }), card('other')],
+      edges: [line('source', 'm1'), line('source', 'm2'), line('source', 'other')],
+      groups: [group],
+    };
+    const drawn = (shaped: ShapedGraph, seed?: GraphLayout) => {
+      const options: FlowOptions = { direction, groups: shaped.groups, bundles: shaped.bundles, groupForSummary: shaped.groupForSummary, spareSlots: 0 };
+      const model = modelOf(shaped);
+      return { options, model, layout: layoutGraph(model, 'flow', 0, seed, options) };
+    };
+
+    const first = drawn(shapeGraph(open));
+    const closed = drawn(shapeGraph({ ...open, groups: [{ ...group, collapsed: true }] }), first.layout);
+    expect(closed.layout.steady?.folded?.map(({ hole }) => hole.id).sort()).toEqual(['m1', 'm2']);
+
+    const tidy = tidyGraph(closed.model, closed.layout, closed.options);
+    expect(tidy.steady?.folded?.map(({ hole }) => hole.id).sort()).toEqual(['m1', 'm2']);
+
+    const reopened = drawn(shapeGraph(open), tidy).layout;
+    for (const id of ['m1', 'm2']) {
+      const before = first.layout.byId.get(id)!;
+      expect(reopened.byId.get(id), id).toMatchObject({ x: before.x, y: before.y });
+    }
   });
 });
