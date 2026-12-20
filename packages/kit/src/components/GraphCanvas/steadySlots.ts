@@ -94,24 +94,42 @@ export function steadySlots(axis: Axes) {
       }
     }
 
+    // Every survivor passes through here on every update, and the first update is cold: compare instead of calling Math.min and Math.max.
     const start = box[axis.start];
     const end = box[axis.end];
-    band.start = Math.min(start, band.start);
-    band.end = Math.max(end, band.end);
+    if (start < band.start) {
+      band.start = start;
+    }
+
+    if (end > band.end) {
+      band.end = end;
+    }
+
     if ((furthest.get(frame)?.rank ?? -1) < rank) {
       furthest.set(frame, band);
     }
 
     const extent = extents.get(rank);
+    const main = slot[axis.main];
     if (extent === undefined) {
-      extents.set(rank, { start, end, main: slot[axis.main] });
+      extents.set(rank, { start, end, main });
     } else {
-      extent.start = Math.min(extent.start, start);
-      extent.end = Math.max(extent.end, end);
-      extent.main = Math.min(extent.main, slot[axis.main]);
+      if (start < extent.start) {
+        extent.start = start;
+      }
+
+      if (end > extent.end) {
+        extent.end = end;
+      }
+
+      if (main < extent.main) {
+        extent.main = main;
+      }
     }
 
-    far = Math.max(far, end);
+    if (end > far) {
+      far = end;
+    }
   }
 
   function remember(frame: Frame, hole: SteadyHole): void {

@@ -834,37 +834,62 @@ function placedEdge(edge: CanvasEdge, route: Route, previous?: PlacedEdge): Plac
 /** A curve stays inside the hull of its controls, as do rounded elbows. Include the hull and
  * arrowheads in Fit, even when a loop or a long-edge corridor lies beyond the outermost frame. */
 function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGroup[], edges: readonly PlacedEdge[]): GraphRect {
+  // Every update reads each point, and the first one runs cold: compare instead of calling Math.min and Math.max, and index instead of iterating.
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
   function include(box: GraphRect) {
-    x0 = Math.min(x0, box.x0);
-    y0 = Math.min(y0, box.y0);
-    x1 = Math.max(x1, box.x1);
-    y1 = Math.max(y1, box.y1);
-  }
+    if (box.x0 < x0) {
+      x0 = box.x0;
+    }
 
-  function points(path: readonly GraphPoint[]) {
-    for (const point of path) {
-      x0 = Math.min(x0, point.x);
-      y0 = Math.min(y0, point.y);
-      x1 = Math.max(x1, point.x);
-      y1 = Math.max(y1, point.y);
+    if (box.y0 < y0) {
+      y0 = box.y0;
+    }
+
+    if (box.x1 > x1) {
+      x1 = box.x1;
+    }
+
+    if (box.y1 > y1) {
+      y1 = box.y1;
     }
   }
 
-  for (const node of nodes) {
-    include(node.box);
+  function points(path: readonly GraphPoint[]) {
+    for (let i = 0; i < path.length; i += 1) {
+      const { x, y } = path.at(i)!;
+      if (x < x0) {
+        x0 = x;
+      }
+
+      if (y < y0) {
+        y0 = y;
+      }
+
+      if (x > x1) {
+        x1 = x;
+      }
+
+      if (y > y1) {
+        y1 = y;
+      }
+    }
   }
 
-  for (const group of groups) {
-    include(group.box);
+  for (let i = 0; i < nodes.length; i += 1) {
+    include(nodes.at(i)!.box);
   }
 
-  for (const edge of edges) {
-    points(edge.route.path.points);
-    points(edge.route.arrow);
+  for (let i = 0; i < groups.length; i += 1) {
+    include(groups.at(i)!.box);
+  }
+
+  for (let i = 0; i < edges.length; i += 1) {
+    const { route } = edges.at(i)!;
+    points(route.path.points);
+    points(route.arrow);
   }
 
   return x0 === Infinity ? { x0: 0, y0: 0, x1: 0, y1: 0 } : { x0, y0, x1, y1 };
@@ -876,7 +901,10 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
   const arranged = previous === undefined ? arrangeFlow(model, options) : steadyFlow(model, options, previous, tidy);
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
-  for (const id of arranged.order) {
+  const centreId = model.centre?.id;
+  const changed = arranged.steady?.changed;
+  for (let i = 0; i < arranged.order.length; i += 1) {
+    const id = arranged.order.at(i)!;
     const at = arranged.positions.get(id);
     if (at === undefined) {
       continue;
@@ -884,7 +912,7 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
 
     const node = model.byId.get(id)!;
     const { x, y } = at;
-    const centre = id === model.centre?.id;
+    const centre = id === centreId;
     const ring = model.rings.get(id) ?? 0;
     const form = node.form ?? 'card';
     const side = arranged.sides.get(id)!;
@@ -893,7 +921,7 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
     const hidden = hiddenOf(node);
     const groupId = node.groupId !== undefined && arranged.paths.has(id) ? node.groupId : undefined;
     const summaryOf = options.groupForSummary?.get(id);
-    let placed = arranged.steady?.changed.has(id) === false ? previous?.byId.get(id) : undefined;
+    let placed = changed?.has(id) === false ? previous?.byId.get(id) : undefined;
     if (placed?.form !== form || placed.centre !== centre || placed.ring !== ring || placed.side !== side
       || placed.label !== label || placed.sublabel !== sublabel || placed.hidden !== hidden || placed.groupId !== groupId || placed.summaryOf !== summaryOf) {
       const footprint = flowBox(node);
@@ -910,13 +938,16 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
   // Both lists are in edge-id order. Reuse untouched entries even across insertions and removals.
   const old = previous?.edges;
   let cursor = 0;
-  const edges = routed.edges.map((edge) => {
+  const edges: PlacedEdge[] = [];
+  for (let i = 0; i < routed.edges.length; i += 1) {
+    const edge = routed.edges.at(i)!;
     while (old !== undefined && cursor < old.length && old.at(cursor)!.id < edge.id) {
       cursor += 1;
     }
 
-    return placedEdge(edge, routing.routes.get(edge.id)!, old?.[cursor]);
-  });
+    edges.push(placedEdge(edge, routing.routes.get(edge.id)!, old?.[cursor]));
+  }
+
   const content = flowBounds(routed.nodes, groups, edges);
   return {
     nodes: routed.nodes, byId: routing.byId, edges, rings: [], bounds: content, content,

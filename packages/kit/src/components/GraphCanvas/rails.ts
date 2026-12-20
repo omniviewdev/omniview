@@ -86,7 +86,8 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
 
   const links = new Map<string, Link>();
   const dirty = new Set<string>();
-  for (const { id, from, to } of input.edges) {
+  for (let i = 0; i < input.edges.length; i += 1) {
+    const { id, from, to } = input.edges.at(i)!;
     const ends = ports.get(id);
     if (ends === undefined) {
       continue;
@@ -122,11 +123,11 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
   }
 
   if (previous !== undefined) {
-    for (const [id, old] of previous.links) {
+    previous.links.forEach((old, id) => {
       if (!links.has(id)) {
         invalidate(touched, old);
       }
-    }
+    });
   }
 
   return { openings, links, dirty, touched };
@@ -248,6 +249,20 @@ function colour(spans: Rail[], { low, high }: Opening): number {
   return needed;
 }
 
+function sameTracks(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+
+  for (let i = 0; i < a.length; i += 1) {
+    if (a.at(i) !== b.at(i)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /** Recolour only touched gaps. A long edge may take a new turn in one gap
  * without invalidating the unrelated rails at its other end. */
 export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous?: Rails, changed?: ReadonlySet<string>): Rails {
@@ -256,19 +271,25 @@ export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, pr
   const { openings, links, dirty, touched } = index(input, ports, prior, changed);
   const byEdge = new Map<string, readonly number[]>();
   const batches = new Map<number, Batch>();
-  for (const [id, link] of links) {
+  // A link that is new or has other ports is dirty already. One that only shares a recoloured gap is
+  // dirty if its tracks come out different, and keeps its drawn route if they do not.
+  const recoloured: string[] = [];
+  links.forEach((link, id) => {
     if (!link.ends.spine) {
-      continue;
+      return;
     }
 
     const from = touched.has(link.fromGap);
     const to = link.corridor !== undefined && touched.has(link.toGap);
     if (!from && !to) {
       byEdge.set(id, prior!.byEdge.get(id)!);
-      continue;
+      return;
     }
 
-    dirty.add(id);
+    if (!dirty.has(id)) {
+      recoloured.push(id);
+    }
+
     const output = link.corridor === undefined || (from && to) ? [] : [...prior!.byEdge.get(id)!];
     byEdge.set(id, output);
     for (let part = 0; part < (to ? 2 : 1); part += 1) {
@@ -285,7 +306,7 @@ export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, pr
 
       reserve(batch, openings.get(rank)!, input, id, link, part, output);
     }
-  }
+  });
 
   const gaps = new Map<number, number>();
   for (const [rank, opening] of openings) {
@@ -293,6 +314,15 @@ export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, pr
     const width = batch === undefined ? (touched.has(rank) ? undefined : prior?.gaps.get(rank)) : colour(batch.spans, opening);
     if (width !== undefined && opening.next !== undefined) {
       gaps.set(rank, width);
+    }
+  }
+
+  for (const id of recoloured) {
+    const before = prior!.byEdge.get(id)!;
+    if (sameTracks(before, byEdge.get(id)!)) {
+      byEdge.set(id, before);
+    } else {
+      dirty.add(id);
     }
   }
 

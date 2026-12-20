@@ -34,16 +34,52 @@ function append<Key>(groups: Map<Key, Pin[]>, key: Key, pin: Pin): void {
   }
 }
 
+/** The connections of one card that leave (or arrive) between the same two ranks, on the same side of the gap. */
+type Fan = { readonly rank: number; readonly side: number; readonly pins: Pin[] };
+type Fans = Map<PlacedNode, Fan[]>;
+
+function fan(fans: Fans, node: PlacedNode, rank: number, side: number, pin: Pin): void {
+  const list = fans.get(node);
+  if (list === undefined) {
+    fans.set(node, [{ rank, side, pins: [pin] }]);
+    return;
+  }
+
+  for (let i = 0; i < list.length; i += 1) {
+    const other = list.at(i)!;
+    if (other.rank === rank && other.side === side) {
+      other.pins.push(pin);
+      return;
+    }
+  }
+
+  list.push({ rank, side, pins: [pin] });
+}
+
 /** An edge can belong to one trunk. Prefer the wider fan, then fan-out, then id. */
-function joinFans(fans: ReadonlyMap<string, Pin[]>): void {
-  const candidates = [...fans].filter(([, pins]) => pins.length > 1);
+function joinFans(starts: Fans, finishes: Fans): void {
+  // Most fans hold one pin. Name only the others: the name of a fan is its trunk, and breaks ties between fans of one size.
+  const candidates: Array<readonly [string, Pin[]]> = [];
+  for (const [end, fans] of [['from', starts], ['to', finishes]] as const) {
+    fans.forEach((list, node) => {
+      for (let i = 0; i < list.length; i += 1) {
+        const { rank, side, pins } = list.at(i)!;
+        if (pins.length > 1) {
+          candidates.push([`${end}:${String(rank)}:${String(side)}:${node.id}`, pins]);
+        }
+      }
+    });
+  }
+
   candidates.sort(([a, left], [b, right]) => right.length - left.length || compare(a, b));
-  for (const [id, pins] of candidates) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    const [id, pins] = candidates.at(i)!;
     let leader: Pin | undefined;
     let distinct = false;
     let low = Infinity;
     let high = -Infinity;
-    for (const pin of pins) {
+    for (let j = 0; j < pins.length; j += 1) {
+      const pin = pins.at(j)!;
       if (pin.ends.trunk !== undefined) {
         continue;
       }
@@ -53,8 +89,13 @@ function joinFans(fans: ReadonlyMap<string, Pin[]>): void {
         leader = pin;
       }
 
-      low = Math.min(low, pin.cross);
-      high = Math.max(high, pin.cross);
+      if (pin.cross < low) {
+        low = pin.cross;
+      }
+
+      if (pin.cross > high) {
+        high = pin.cross;
+      }
     }
 
     // Several connections to the same neighbour do not make a branch.
@@ -63,7 +104,8 @@ function joinFans(fans: ReadonlyMap<string, Pin[]>): void {
     }
 
     leader.cross = (low + high) / 2;
-    for (const pin of pins) {
+    for (let j = 0; j < pins.length; j += 1) {
+      const pin = pins.at(j)!;
       if (pin.ends.trunk === undefined) {
         pin.ends.trunk = id;
         if (pin !== leader) {
@@ -87,11 +129,11 @@ function attachment({ box, form, x, y, centre }: PlacedNode): GraphRect {
 
 /** A trunk occupies one position, ordered by the centre of its branch span. */
 function distribute(faces: Faces, trailing: boolean, down: boolean): void {
-  for (const [node, pins] of faces) {
+  faces.forEach((pins, node) => {
     const box = attachment(node);
     let count = 0;
-    for (const pin of pins) {
-      if (pin.joined === undefined) {
+    for (let i = 0; i < pins.length; i += 1) {
+      if (pins.at(i)!.joined === undefined) {
         count += 1;
       }
     }
@@ -106,7 +148,8 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
     const length = high - low;
     const step = count === 1 ? 0 : Math.min(length / (count + 1), (length - 2 * CORNER) / (count - 1));
     let cross = (low + high - (count - 1) * step) / 2;
-    for (const pin of pins) {
+    for (let i = 0; i < pins.length; i += 1) {
+      const pin = pins.at(i)!;
       if (pin.joined === undefined) {
         pin.ends[pin.end] = down ? { x: cross, y: main } : { x: main, y: cross };
         cross += step;
@@ -114,13 +157,14 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
     }
 
     if (count < pins.length) {
-      for (const pin of pins) {
+      for (let i = 0; i < pins.length; i += 1) {
+        const pin = pins.at(i)!;
         if (pin.joined !== undefined) {
           pin.ends[pin.end] = pin.joined.ends[pin.end];
         }
       }
     }
-  }
+  });
 }
 
 /** Packed islands can reverse the physical direction of a rank gap. Touching
@@ -130,9 +174,11 @@ export function ports({ edges, byId, flow, options }: RoutingInput): ReadonlyMap
   const roles = options.spine ?? DEFAULT_SPINE;
   const leading: Faces = new Map();
   const trailing: Faces = new Map();
-  const fans = new Map<string, Pin[]>();
+  const starts: Fans = new Map();
+  const finishes: Fans = new Map();
   const result = new Map<string, Ports>();
-  for (const edge of edges) {
+  for (let i = 0; i < edges.length; i += 1) {
+    const edge = edges.at(i)!;
     if (edge.from === edge.to) {
       continue;
     }
@@ -150,15 +196,16 @@ export function ports({ edges, byId, flow, options }: RoutingInput): ReadonlyMap
     append(backward ? leading : trailing, from, start);
     append(forward ? leading : trailing, to, finish);
     if (spine && Math.abs(a - b) === 1) {
-      const gap = `${Math.min(a, b)}:${forward ? 1 : backward ? -1 : 0}:`;
-      append(fans, `from:${gap}${from.id}`, start);
-      append(fans, `to:${gap}${to.id}`, finish);
+      const low = Math.min(a, b);
+      const side = forward ? 1 : backward ? -1 : 0;
+      fan(starts, from, low, side, start);
+      fan(finishes, to, low, side, finish);
     }
 
     result.set(edge.id, ends);
   }
 
-  joinFans(fans);
+  joinFans(starts, finishes);
   distribute(leading, false, down);
   distribute(trailing, true, down);
   return result;

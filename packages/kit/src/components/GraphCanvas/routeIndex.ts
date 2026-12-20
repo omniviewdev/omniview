@@ -19,62 +19,132 @@ type Bounds = GraphRect & {
 type Leaf = Bounds & { readonly item: PlacedNode; readonly left: undefined; readonly right: undefined };
 export type RouteIndex = Leaf | (Bounds & { readonly item: undefined; readonly left: RouteIndex; readonly right: RouteIndex });
 
+/** The spread of the centres of `items[start, end)`: the first four numbers are x0, x1, y0, y1. */
+function spreadOf(items: readonly PlacedNode[], start: number, end: number): [number, number, number, number] {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (let i = start; i < end; i += 1) {
+    const { x, y } = items.at(i)!;
+    if (x < x0) {
+      x0 = x;
+    }
+
+    if (x > x1) {
+      x1 = x;
+    }
+
+    if (y < y0) {
+      y0 = y;
+    }
+
+    if (y > y1) {
+      y1 = y;
+    }
+  }
+
+  return [x0, x1, y0, y1];
+}
+
 /** Split the wider spread of centres, not the rank: two packed frames can
- * put different ranks at the same world coordinate. */
+ * put different ranks at the same world coordinate. The index is built on every live update, and the
+ * first runs cold: each level reads its items once, comparing instead of calling Math.min and Math.max,
+ * and measures the spread of both halves while it splits. */
 export function routeIndex(nodes: Iterable<PlacedNode>): RouteIndex | undefined {
   const items = [...nodes];
-  function build(start: number, end: number): RouteIndex {
+  function build(start: number, end: number, x0: number, x1: number, y0: number, y1: number): RouteIndex {
     if (end - start === 1) {
       const item = items.at(start)!;
-      const { x0, y0, x1, y1 } = item.box;
+      const { box } = item;
       return {
         item, left: undefined, right: undefined,
-        x0: x0 - CURVE_PAD, y0: y0 - CURVE_PAD, x1: x1 + CURVE_PAD, y1: y1 + CURVE_PAD,
-        railX0: x0 - CLEARANCE, railY0: y0 - CLEARANCE, railX1: x1 + CLEARANCE, railY1: y1 + CLEARANCE,
+        x0: box.x0 - CURVE_PAD, y0: box.y0 - CURVE_PAD, x1: box.x1 + CURVE_PAD, y1: box.y1 + CURVE_PAD,
+        railX0: box.x0 - CLEARANCE, railY0: box.y0 - CLEARANCE, railX1: box.x1 + CLEARANCE, railY1: box.y1 + CLEARANCE,
       };
     }
 
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    let y0 = Infinity;
-    let y1 = -Infinity;
-    for (let i = start; i < end; i += 1) {
-      const { x, y } = items.at(i)!;
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y);
-      y1 = Math.max(y1, y);
-    }
-
-    const axis = x1 - x0 >= y1 - y0 ? 'x' : 'y';
-    const middle = axis === 'x' ? (x0 + x1) / 2 : (y0 + y1) / 2;
+    const alongX = x1 - x0 >= y1 - y0;
+    const middle = alongX ? (x0 + x1) / 2 : (y0 + y1) / 2;
     let cut = start;
+    let lowX0 = Infinity;
+    let lowX1 = -Infinity;
+    let lowY0 = Infinity;
+    let lowY1 = -Infinity;
+    let highX0 = Infinity;
+    let highX1 = -Infinity;
+    let highY0 = Infinity;
+    let highY1 = -Infinity;
     for (let i = start; i < end; i += 1) {
       const item = items.at(i)!;
-      if (item[axis] < middle) {
+      const { x, y } = item;
+      if ((alongX ? x : y) < middle) {
         items[i] = items.at(cut)!;
         items[cut] = item;
         cut += 1;
+        if (x < lowX0) {
+          lowX0 = x;
+        }
+
+        if (x > lowX1) {
+          lowX1 = x;
+        }
+
+        if (y < lowY0) {
+          lowY0 = y;
+        }
+
+        if (y > lowY1) {
+          lowY1 = y;
+        }
+      } else {
+        if (x < highX0) {
+          highX0 = x;
+        }
+
+        if (x > highX1) {
+          highX1 = x;
+        }
+
+        if (y < highY0) {
+          highY0 = y;
+        }
+
+        if (y > highY1) {
+          highY1 = y;
+        }
       }
     }
 
-    // Old and new footprints in a change index may have the same centre.
+    let left: RouteIndex;
+    let right: RouteIndex;
     if (cut === start || cut === end) {
+      // Old and new footprints in a change index may have the same centre.
       cut = (start + end) >>> 1;
+      const [ax0, ax1, ay0, ay1] = spreadOf(items, start, cut);
+      const [bx0, bx1, by0, by1] = spreadOf(items, cut, end);
+      left = build(start, cut, ax0, ax1, ay0, ay1);
+      right = build(cut, end, bx0, bx1, by0, by1);
+    } else {
+      left = build(start, cut, lowX0, lowX1, lowY0, lowY1);
+      right = build(cut, end, highX0, highX1, highY0, highY1);
     }
 
-    const left = build(start, cut);
-    const right = build(cut, end);
     return {
       item: undefined, left, right,
-      x0: Math.min(left.x0, right.x0), y0: Math.min(left.y0, right.y0),
-      x1: Math.max(left.x1, right.x1), y1: Math.max(left.y1, right.y1),
-      railX0: Math.min(left.railX0, right.railX0), railY0: Math.min(left.railY0, right.railY0),
-      railX1: Math.max(left.railX1, right.railX1), railY1: Math.max(left.railY1, right.railY1),
+      x0: left.x0 < right.x0 ? left.x0 : right.x0, y0: left.y0 < right.y0 ? left.y0 : right.y0,
+      x1: left.x1 > right.x1 ? left.x1 : right.x1, y1: left.y1 > right.y1 ? left.y1 : right.y1,
+      railX0: left.railX0 < right.railX0 ? left.railX0 : right.railX0, railY0: left.railY0 < right.railY0 ? left.railY0 : right.railY0,
+      railX1: left.railX1 > right.railX1 ? left.railX1 : right.railX1, railY1: left.railY1 > right.railY1 ? left.railY1 : right.railY1,
     };
   }
 
-  return items.length === 0 ? undefined : build(0, items.length);
+  if (items.length === 0) {
+    return undefined;
+  }
+
+  const [x0, x1, y0, y1] = spreadOf(items, 0, items.length);
+  return build(0, items.length, x0, x1, y0, y1);
 }
 
 function overlaps(box: GraphRect, x0: number, y0: number, x1: number, y1: number): boolean {

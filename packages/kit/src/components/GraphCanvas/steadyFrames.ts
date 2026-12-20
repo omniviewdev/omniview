@@ -145,7 +145,10 @@ export function occupy(frame: Frame, axis: Axes, at: GraphPoint, box: GraphRect)
 
   const { boxes } = row;
   boxes.splice(boxAt(boxes, box[axis.low], axis), 0, box);
-  frame.reach = Math.max(frame.reach, main - box[axis.start]);
+  const reach = main - box[axis.start];
+  if (reach > frame.reach) {
+    frame.reach = reach;
+  }
 }
 
 /** Only immediate children matter. A child rectangle already excludes all its descendants. */
