@@ -86,15 +86,6 @@ const slots = () => [...document.querySelectorAll<HTMLElement>('[data-page-slot]
 const slotOf = (id: string) => slots().find((slot) => slot.dataset.tabId === id);
 const shown = (slot: HTMLElement | undefined) => slot !== undefined && slot.style.display !== 'none';
 
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-  log.length = 0;
-  for (const key of Object.keys(ticks)) {
-    Reflect.deleteProperty(ticks, key);
-  }
-});
-
 describe('keyboard entry', () => {
   function open() {
     const h = boot({ home: false });
@@ -124,7 +115,7 @@ describe('keyboard entry', () => {
     await user.click(screen.getByRole('tab', { name: 'Alpha' }));
     expect(screen.getByRole('searchbox', { name: 'alpha' })).toHaveFocus();
     act(() => {
-      h.store.activate(ids[1]); 
+      h.store.activate(ids[1]);
     });
     expect(beta).toHaveFocus();
     expect(beta).toHaveValue('web');
@@ -148,19 +139,19 @@ describe('keyboard entry', () => {
     const view = render(show(false));
     view.rerender(show(true));
     await vi.waitFor(() => {
-      expect(screen.getByRole('searchbox')).toHaveFocus(); 
+      expect(screen.getByRole('searchbox')).toHaveFocus();
     });
     view.rerender(show(false));
     act(() => {
-      h.store.activate(ids[0]); 
+      h.store.activate(ids[0]);
     });
     const back = screen.getByRole('button', { name: 'Back' });
     act(() => {
-      back.focus(); 
+      back.focus();
     });
     view.rerender(show(true));
     await act(async () => {
-      await Promise.resolve(); 
+      await Promise.resolve();
     });
     expect(back).toHaveFocus();
   });
@@ -171,10 +162,19 @@ describe('keyboard entry', () => {
     const session = panel.getByLabelText('Session');
     session.focus();
     act(() => {
-      h.store.activate(ids[0]); 
+      h.store.activate(ids[0]);
     });
     expect(session).toHaveFocus();
   });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  log.length = 0;
+  for (const key of Object.keys(ticks)) {
+    Reflect.deleteProperty(ticks, key);
+  }
 });
 
 describe('which pages are drawn', () => {
