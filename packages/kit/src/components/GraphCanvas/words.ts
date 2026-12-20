@@ -1,3 +1,4 @@
+import type { StatusRole } from '../Status';
 import type { CanvasNode, GraphMark, GraphNodeState, GraphNoun, GraphNouns } from './types';
 
 // The words of the graph canvas that are the part's own: its tools, the headings of its list, and the plain sentences a screen reader hears, in the product's voice (plain sentences, sentence case, no storage terms), kept
@@ -189,6 +190,40 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   viewGraph: 'Graph',
   viewList: 'List',
 };
+
+const STATUS_LABELS: Readonly<Record<StatusRole, string>> = {
+  ...WORDS.activity,
+  running: 'Running',
+  stopped: 'Stopped',
+  info: 'Information',
+};
+
+export function statusRoleLabel(role: StatusRole): string {
+  return STATUS_LABELS[role];
+}
+
+/** Keep the source word intact and say what its glyph means. */
+export function nodeStatusLabel({ label, role }: NonNullable<CanvasNode['status']>): string {
+  if (role === undefined) {
+    return label;
+  }
+
+  const meaning = statusRoleLabel(role);
+  const source = label.trim();
+  if (source === '') {
+    return meaning;
+  }
+
+  return source.toLowerCase() === meaning.toLowerCase() ? label : `${label} (${meaning})`;
+}
+
+export function statusRollupLabel(affected: number, total: number): string {
+  return `${String(affected)} of ${String(total)} not healthy`;
+}
+
+export function statusFailuresLabel(count: number): string {
+  return `${String(count)} ${plural(count, 'failure', 'failures')} below`;
+}
 
 const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 

@@ -136,7 +136,7 @@ type result interface {
 // specs lists the tools of the family, in the order a person reads them.
 func specs() []spec {
 	return []spec{
-		neighbourhoodSpec(), pathSpec(), explainSpec(), diffSpec(), changesSpec(), historySpec(), findSpec(), catalogSpec(), coverageSpec(), actionRunsSpec(),
+		neighbourhoodSpec(), linkedSpec(), pathSpec(), explainSpec(), diffSpec(), changesSpec(), historySpec(), findSpec(), catalogSpec(), coverageSpec(), actionRunsSpec(),
 	}
 }
 

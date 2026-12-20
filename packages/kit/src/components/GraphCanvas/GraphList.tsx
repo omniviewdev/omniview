@@ -151,8 +151,8 @@ function connectionCount(rows: readonly GraphRow[]): number {
 }
 
 /**
- * The text alternative of a graph: every node as a row of a table (its name, its kind, its state in words, and every connection it has, read from it, with the notes of its slots), made from the same rows as the screen
- * reader's sentences. It keeps the originals even when the picture folds nodes or merges lines. A node's name selects it, a connection is a button that selects it, a node that is live has an Open command, and a node with
+ * The text alternative of a graph. It keeps every original node and connection, even when the picture folds or merges them. The rows carry status, roll-ups and descendant counts in the same words as the screen reader's
+ * sentences. A node's name selects it, a connection is a button that selects it, a node that is live has an Open command, and a node with
  * connections left out has a command that asks for them: what the picture does by pointer is here by button. The buttons are one Tab stop (the arrows move between them). Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  */

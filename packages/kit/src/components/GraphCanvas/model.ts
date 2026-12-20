@@ -106,6 +106,23 @@ export type GraphObservation = {
   readonly basis: GraphModel;
 };
 
+/** A fresh read may reconstruct the reference without changing any visual subscription. */
+export function sameVisual(a: CanvasNode['visual'], b: CanvasNode['visual']): boolean {
+  return a === b || (a !== undefined && b !== undefined && a.visual === b.visual && a.type === b.type && a.fallback === b.fallback);
+}
+
+/** Only status can change without reconsidering a fold. Activity, in particular, can protect a member from being folded. */
+export function sameNodeExceptStatus(a: CanvasNode, b: CanvasNode): boolean {
+  return a.id === b.id && a.kind === b.kind && a.label === b.label && a.sublabel === b.sublabel && a.step === b.step
+    && a.state === b.state && a.stateLabel === b.stateLabel && a.activity === b.activity && a.mark === b.mark && a.dimmed === b.dimmed
+    && a.hiddenConnections === b.hiddenConnections && a.live === b.live && a.groupId === b.groupId && a.tier === b.tier && a.form === b.form
+    && sameVisual(a.visual, b.visual);
+}
+
+export function sameStatus(a: CanvasNode['status'], b: CanvasNode['status']): boolean {
+  return a === b || (a?.role === b?.role && a?.label === b?.label);
+}
+
 /** A changed second line may reuse every layout level when its measured width is unchanged or both words fit under even the shortest first line that admits it. A centre's first line is wider still. */
 function sameSecondLineBox(old: CanvasNode, node: CanvasNode): boolean {
   if (old.sublabel === node.sublabel) {
@@ -140,7 +157,7 @@ function updateNodes(before: GraphObservation, nodes: readonly CanvasNode[], edg
     }
 
     if (node.id !== old.id || node.step !== old.step || node.kind !== old.kind || node.label !== old.label || node.hiddenConnections !== old.hiddenConnections
-      || node.tier !== old.tier || node.form !== old.form || node.groupId !== old.groupId || node.visual !== old.visual || !sameSecondLineBox(old, node)) {
+      || node.tier !== old.tier || node.form !== old.form || node.groupId !== old.groupId || !sameVisual(node.visual, old.visual) || !sameSecondLineBox(old, node)) {
       return undefined;
     }
 

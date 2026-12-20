@@ -26,14 +26,18 @@ func historySpec() spec {
 		verb:  "history",
 		label: "Read the history of a resource",
 		description: "Read the recorded versions of one resource, newest first, with the labels each version held. " +
-			"A version says when it began and, when it ended, when and why. Pass the cursor of an answer to read the older versions.",
+			"A version says when it began and, when it ended, when and why. Pass the cursor of an answer to read the older versions. " +
+			"It can also return the recorded facts you name on each version, or count the versions in the window instead of listing them.",
 		operation: graphquery.OperationHistory,
 		params: closed(map[string]sdkaction.SchemaProperty{
-			argTarget: targetSchema("The resource to read the history of."),
-			argFrom:   instantSchema("The start of the window. Omit for the start of the history."),
-			"to":      instantSchema("The end of the window, not included. Omit for now."),
-			argLimit:  limitSchema(graphquery.MaxHistoryVersions),
-			argCursor: cursorSchema(),
+			argTarget:     targetSchema("The resource to read the history of."),
+			argFrom:       instantSchema("The start of the window. Omit for the start of the history."),
+			"to":          instantSchema("The end of the window, not included. Omit for now."),
+			argLimit:      limitSchema(graphquery.MaxHistoryVersions),
+			argCursor:     cursorSchema(),
+			argAttributes: attributesSchema("each version"),
+			"count": flag("Count the versions in the window instead of listing them. The count is exact up to a bound and says at_least past it. " +
+				"A count takes no limit, cursor or attributes."),
 		}, "target"),
 		follows: false,
 		prepare: prepareHistory,
@@ -47,6 +51,9 @@ type historyArgs struct {
 	To     string    `json:"to"`
 	Limit  int       `json:"limit"`
 	Cursor string    `json:"cursor"`
+	// Attributes name the recorded facts that each version holds in the answer, and Count asks for how many versions there are instead of the versions.
+	Attributes []string `json:"attributes"`
+	Count      bool     `json:"count"`
 }
 
 func prepareHistory(arguments json.RawMessage) (prepared, error) {
@@ -61,8 +68,12 @@ func prepareHistory(arguments json.RawMessage) (prepared, error) {
 	if err != nil {
 		return prepared{}, err
 	}
-	// Runs are never part of the versions, and the hub trims them for any caller but a window of the host.
-	request := graphquery.HistoryRequest{Target: args.Target.hub(), From: from, To: to, Limit: args.Limit, Cursor: args.Cursor}
+	if args.Count && (args.Limit != 0 || args.Cursor != "" || len(args.Attributes) > 0) {
+		return prepared{}, invalid("A count of versions takes no limit, cursor or facts.")
+	}
+	// Runs are never part of the versions, and the hub trims them for any caller but a window of the host. The hub returns every recorded fact of a version when none is named, and the answer holds
+	// the facts that the call named and no other.
+	request := graphquery.HistoryRequest{Target: args.Target.hub(), From: from, To: to, Attributes: args.Attributes, Count: args.Count, Limit: args.Limit, Cursor: args.Cursor}
 	return prepared{
 		targets:   []invocation.Target{args.Target.admission()},
 		following: false,
@@ -71,10 +82,25 @@ func prepareHistory(arguments json.RawMessage) (prepared, error) {
 			if readErr != nil {
 				return nil, readErr
 			}
-			return &historyResult{Versions: versionsOf(r.m, out.Versions), Omitted: nil, page: r.m.page(out.Page)}, nil
+			if request.Count {
+				if out.Count == nil {
+					return nil, refused("INTERNAL", "Graph history could not complete the request.")
+				}
+				return &historyCountResult{Count: countOf(*out.Count), page: r.m.page(out.Page)}, nil
+			}
+			return &historyResult{Versions: versionsOf(r.m, out.Versions, len(request.Attributes) > 0), Omitted: nil, page: r.m.page(out.Page)}, nil
 		},
 	}, nil
 }
+
+// historyCountResult is the answer of the tool to a count: how many versions the resource has in the window, which is exact up to a bound.
+type historyCountResult struct {
+	Count count `json:"count"`
+	page
+}
+
+// cut leaves nothing out: a count is the whole answer.
+func (r *historyCountResult) cut(int) {}
 
 // label is a label of a resource, as a version held it.
 type label struct {
@@ -96,11 +122,13 @@ type version struct {
 	// Labels are the labels whose values the history holds, by key. WithheldLabels are the keys of the labels the resource carried and whose values the history does not hold.
 	Labels         []label  `json:"labels"`
 	WithheldLabels []string `json:"withheld_labels,omitempty"`
+	// Attributes are the recorded facts that the call named, as the version held them.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// EndReason says why the version ended: changed, removed, recreated or absent.
 	EndReason string `json:"end_reason,omitempty"`
 }
 
-func versionsOf(m *mapper, versions []graphquery.Version) []version {
+func versionsOf(m *mapper, versions []graphquery.Version, withFacts bool) []version {
 	shown := make([]version, len(versions))
 	for i := range versions {
 		v := &versions[i]
@@ -118,6 +146,9 @@ func versionsOf(m *mapper, versions []graphquery.Version) []version {
 		}
 		if m.reads(v.Incarnation) {
 			shown[i].Incarnation = v.Incarnation
+		}
+		if withFacts {
+			shown[i].Attributes = m.facts(v.Attributes)
 		}
 		for _, key := range v.WithheldLabels {
 			shown[i].WithheldLabels = append(shown[i].WithheldLabels, m.text(key))

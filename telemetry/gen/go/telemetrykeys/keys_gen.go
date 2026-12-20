@@ -1148,6 +1148,7 @@ const (
 	SpanGraphExplainV1                                               = "omniview.graph.explain.v1"
 	SpanGraphFindV1                                                  = "omniview.graph.find.v1"
 	SpanGraphHistoryV1                                               = "omniview.graph.history.v1"
+	SpanGraphLinkedV1                                                = "omniview.graph.linked.v1"
 	SpanGraphNeighbourhoodV1                                         = "omniview.graph.neighbourhood.v1"
 	SpanGraphPathV1                                                  = "omniview.graph.path.v1"
 	SpanResourceV2ResourceAncillaryCall                              = "omniview.resource.v2.resource_ancillary.call"
@@ -1551,6 +1552,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanGraphExplainV1:                                               {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanGraphFindV1:                                                  {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanGraphHistoryV1:                                               {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphLinkedV1:                                                {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanGraphNeighbourhoodV1:                                         {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanGraphPathV1:                                                  {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanResourceV2ResourceAncillaryCall:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},

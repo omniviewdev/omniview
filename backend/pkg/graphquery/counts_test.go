@@ -57,6 +57,84 @@ func TestNeighbourhoodCountsTheFirstHopWhateverTheWalkReachedAndNamesTheFactsAsk
 	assert.JSONEq(t, `{"ready":true}`, facts["node-1"])
 }
 
+func TestFirstHopCannotCountAReplacementBetweenReads(t *testing.T) {
+	for _, scenario := range []string{"pinned", "no watermark", "no watermark or named incarnation", "absent"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newFixture(t, false)
+			target := f.pod("web-0")
+			if scenario == "no watermark or named incarnation" {
+				target = withoutIncarnation(target)
+			}
+			if scenario == "absent" {
+				target = f.pod("ghost")
+			}
+			f.hub.reader = &liar{
+				Reader: f.reader,
+				neighbourhood: func(q graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
+					walk, err := f.reader.Neighbourhood(f.ctx, q)
+					if scenario != "pinned" {
+						walk.Settled = ""
+					}
+					return walk, err
+				},
+				tally: func(q graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+					replacement := upsertOf(namespaceDefault, q.Root.Name, "6", "replacement")
+					require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods"}, []graphhistory.Upsert{replacement}, nil))
+					return f.reader.Tally(f.ctx, q)
+				},
+			}
+			got, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: target, Counts: true})
+			require.NoError(t, err)
+			if scenario == "pinned" {
+				require.NotNil(t, got.Counts)
+				require.Equal(t, &Count{N: 2}, got.Counts.Total, "the original pod has two links and its replacement has none")
+			} else {
+				require.Nil(t, got.Counts, "no tally of a different incarnation may fill the slot")
+			}
+		})
+	}
+}
+
+func TestFirstHopCannotCountThePreviousRootWhenTheWalkIsNewerThanSettlement(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = &liar{
+		Reader: f.reader,
+		neighbourhood: func(q graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
+			// A current read can see a commit made after it took its watermark.
+			settled := f.ref.Clock()
+			replacement := upsertOf(namespaceDefault, q.Root.Name, "6", "replacement")
+			require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods"}, []graphhistory.Upsert{replacement}, nil))
+			walk, err := f.reader.Neighbourhood(f.ctx, q)
+			walk.Settled = settled
+			return walk, err
+		},
+	}
+
+	got, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: withoutIncarnation(f.pod("web-0")), Counts: true})
+	require.NoError(t, err)
+	require.Len(t, got.Nodes, 1)
+	require.Equal(t, "replacement", *got.Nodes[0].Resource.Reference.Incarnation)
+	require.Nil(t, got.Counts, "a tally pinned to the previous pod must not fill the new pod's count slot")
+}
+
+func TestFirstHopIncludesCoverageAndSettlementOutsideTheWalk(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = &liar{Reader: f.reader, tally: func(q graphhistory.TallyQuery) (graphhistory.TallyResult, error) {
+		out, err := f.reader.Tally(f.ctx, q)
+		out.Coverage = unobserved(graphhistory.Population{Environment: f.env, Type: "nodes"})
+		out.Settled = f.began
+		return out, err
+	}}
+	got, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.pod("web-0"), MaxNodes: 1, Counts: true})
+	require.NoError(t, err)
+	require.Len(t, got.Nodes, 1)
+	require.Equal(t, &Count{N: 2}, got.Counts.Total)
+	assert.True(t, got.Coverage.Partial)
+	assert.Equal(t, []Population{{Connection: "c1", Type: "nodes"}}, got.Coverage.Unobserved)
+	assert.Equal(t, 1, got.Coverage.UnobservedTotal)
+	assert.Equal(t, Instant(f.began), got.Settled)
+}
+
 func TestNeighbourhoodHasNoCountsForAResourceThatHasNoStateAtTheInstant(t *testing.T) {
 	f := newFixture(t, false)
 
@@ -707,18 +785,63 @@ func TestAgentsReadTheCountingReadsAsAWindowDoesAndAreFencedByRevocation(t *test
 	assert.Equal(t, before, agent.reader.callCount(), "after the revocation, no read reaches the history")
 }
 
-// The reads of a linked list and of the dependents of a resource are not tools: an agent's call is admitted for the operation of a tool, and a read of another operation is refused at the door
-// of the hub, whichever tool it was admitted for and before the history is asked anything.
-func TestNoToolOfAnAgentAdmitsALinkedReadOrADependentsRead(t *testing.T) {
+// An agent's call is admitted for the operation of one tool, and the hub holds it to that operation at its door, before the history is asked anything. The linked list is read by the tool that
+// declares its operation and by no other, and that tool reads nothing else of the hub: not the dependents of a resource, which no tool declares and no agent is admitted to read whatever it was
+// admitted for, and not the read of any other tool.
+func TestOnlyTheLinkedToolOfAnAgentReadsALinkedListAndNoToolItsDependents(t *testing.T) {
 	f := newAgentFixture(t, true)
-	tools := []string{OperationActionRuns, OperationCatalog, OperationCoverage, OperationDiff, OperationExplain, OperationFind, OperationHistory, OperationNeighbourhood, OperationPath}
+	others := []string{OperationActionRuns, OperationCatalog, OperationCoverage, OperationDiff, OperationExplain, OperationFind, OperationHistory, OperationNeighbourhood, OperationPath}
 	before := f.reader.callCount()
-	for _, operation := range tools {
+	for _, operation := range others {
 		ctx := agentRead(f.ctx, t, operation)
 		_, err := f.hub.Linked(ctx, f.principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"pods"}})
 		require.EqualError(t, err, historyForbidden().Error(), "a linked read admitted as %s", operation)
-		_, err = f.hub.Dependents(ctx, f.principal, DependentsRequest{Target: f.node()})
+	}
+	for _, operation := range append(others, OperationLinked) {
+		ctx := agentRead(f.ctx, t, operation)
+		_, err := f.hub.Dependents(ctx, f.principal, DependentsRequest{Target: f.node()})
 		require.EqualError(t, err, historyForbidden().Error(), "a dependents read admitted as %s", operation)
 	}
+	// A call admitted for the dependents is a call of its own operation, and the kind of caller is what is refused it, before the host is asked what the caller may read.
+	reaches := f.reaches
+	_, dependents := f.hub.Dependents(agentRead(f.ctx, t, OperationDependents), f.principal, DependentsRequest{Target: f.node()})
+	require.EqualError(t, dependents, kindForbidden().Error())
+	assert.Equal(t, reaches, f.reaches, "a refused kind costs the host nothing")
+	linked := agentRead(f.ctx, t, OperationLinked)
+	reads := map[string]func() error{
+		"actionRuns": func() error {
+			_, err := f.hub.ActionRuns(linked, f.principal, ActionRunsRequest{Target: f.pod("web-0"), TrimRuns: true}, DetailTrimmed)
+			return err
+		},
+		"find": func() error {
+			_, err := f.hub.Find(linked, f.principal, FindRequest{Target: f.connection(), Type: "pods"})
+			return err
+		},
+		"history": func() error {
+			_, err := f.hub.History(linked, f.principal, HistoryRequest{Target: f.pod("web-0")})
+			return err
+		},
+		"neighbourhood": func() error {
+			_, err := f.hub.Neighbourhood(linked, f.principal, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+			return err
+		},
+		"path": func() error {
+			_, err := f.hub.Path(linked, f.principal, PathRequest{From: f.pod("web-0"), To: f.pod("web-1"), Direction: PathAny, Hops: 2})
+			return err
+		},
+		"coverage": func() error {
+			_, err := f.hub.Coverage(linked, f.principal, CoverageRequest{Target: f.connection(), Units: []Unit{{Type: "pods"}}})
+			return err
+		},
+		"catalog": func() error {
+			_, err := f.hub.Catalog(linked, f.principal, CatalogRequest{Target: f.connection()})
+			return err
+		},
+	}
+	for name, read := range reads {
+		require.EqualError(t, read(), historyForbidden().Error(), "a %s read admitted as the linked tool", name)
+	}
 	assert.Equal(t, before, f.reader.callCount(), "an agent that is refused reads nothing")
+	_, listed := f.hub.Linked(linked, f.principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"pods"}})
+	require.NoError(t, listed, "the linked tool reads the list")
 }
