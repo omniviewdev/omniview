@@ -17,6 +17,9 @@ import styles from './Page.module.css';
 import { PluginRegistrySettings } from './PluginRegistrySettings';
 import { LEVEL_FIELD, PrivacySummary, usePrivacyRules } from './PrivacySettings';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
+import { createPluginSlotResolver } from '../plugins/pluginSlots';
+import { pluginViews } from '../plugins/hostPluginViews';
+import type { PluginViews } from '../plugins/pluginViews';
 import { createSlotRegistry, type RowRules, type SlotRegistry } from './slots';
 import { ThemePicker } from './ThemePicker';
 
@@ -72,8 +75,8 @@ function useMaterialRules(fieldId: string): RowRules {
   return { disabledReason: solid };
 }
 
-/** The host's slots. */
-export function createHostSlots(): SlotRegistry {
+/** The host's slots, with the views of plugins as `views` loads them (the window's own unless a test gives its own). */
+export function createHostSlots(views: PluginViews = pluginViews): SlotRegistry {
   const slots = createSlotRegistry();
   slots.registerPage({
     id: 'host:keymap',
@@ -124,6 +127,7 @@ export function createHostSlots(): SlotRegistry {
     useRules: () => ({}),
   });
   slots.registerPolicy({ id: 'host:privacy-level', fields: [LEVEL_FIELD], useRules: () => usePrivacyRules() });
+  slots.registerResolver(createPluginSlotResolver(views));
   slots.registerGroup({ id: 'appearance/theme', render: () => <ThemeActions /> });
   slots.registerGroup({
     id: 'appearance/opacity',

@@ -28,7 +28,7 @@ const SKELETON: readonly SidebarNodeV1[] = [
   },
 ];
 
-// An estimate: "~5", named "about 5".
+// An estimate: "~5", named "5 approximately".
 const WITH_COUNTS: readonly SidebarNodeV1[] = [
   {
     id: 'things',
