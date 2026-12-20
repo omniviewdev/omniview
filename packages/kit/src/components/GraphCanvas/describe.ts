@@ -1,7 +1,9 @@
+import type { BoundaryRun } from './boundaryRuns';
+import { restrictedMember, type FrameLabels } from './frameLabels';
 import type { GraphLayout } from './layout';
 import { hiddenOf } from './layout';
 import { compare, type GraphModel } from './model';
-import type { CanvasEdge, GraphKind, CanvasNode, GraphSlot } from './types';
+import type { CanvasEdge, GraphBoundary, GraphKind, CanvasNode, GraphSlot } from './types';
 import { lowerFirst, WORDS, type Words } from './words';
 
 // The graph as text: one row for each node, in reading order, with what it is connected to. The list view draws these rows as a table, and a screen reader hears them one at a time as the keyboard moves between nodes, so the three
@@ -68,16 +70,103 @@ function stateSuffix(node: CanvasNode, words: Words): string | undefined {
   return node.state === 'present' || node.state === 'group' ? undefined : lowerFirst(words.state[node.state]);
 }
 
-export type RowPosition = Pick<GraphRow, 'centre' | 'group' | 'context' | 'reduction' | 'waiting'> & { readonly id: string };
+export type RowPosition = Pick<GraphRow, 'centre' | 'reduction' | 'waiting'> & { readonly id: string };
 
-type FlowText = {
+type RowLabels = Pick<FrameLabels, 'byId'> & {
+  readonly choices: readonly GraphBoundary[];
+  /** No drawing at all is different from a drawing with every outline hidden. */
+  readonly runs: readonly BoundaryRun[] | undefined;
+};
+
+export type RowDecoration = RowLabels & Pick<FrameLabels, 'summaries' | 'summaryPaths'>;
+
+type FlowText = RowLabels & {
   readonly order: readonly RowPosition[];
   /** Original edge id to the size of its merged line. Single lines have no entry. */
   readonly bundleSizes: ReadonlyMap<string, number>;
 };
 
+/** Choices are already safe and in id order. Read the full name once, not one shortened tag per run. */
+function boundaryNames({ choices, runs }: RowLabels): Map<string, string[]> {
+  const parts = new Map<string, number>();
+  for (const run of runs ?? []) {
+    parts.set(run.id, run.parts);
+  }
+
+  const names = new Map<string, string[]>();
+  for (const choice of choices) {
+    const count = parts.get(choice.id);
+    const label = count !== undefined ? WORDS.boundaryTag(choice.label, count) : runs === undefined ? choice.label : WORDS.hiddenBoundary(choice.label);
+    for (const id of choice.memberIds) {
+      const labels = names.get(id);
+      if (labels === undefined) {
+        names.set(id, [label]);
+      } else {
+        labels.push(label);
+      }
+    }
+  }
+
+  return names;
+}
+
+function contextOf(model: GraphModel | undefined, node: CanvasNode, lane: string | undefined, boundaries: readonly string[] | undefined): string | undefined {
+  if (restrictedMember(node)) {
+    return undefined;
+  }
+
+  // Only the expanded list has the original hierarchy. A drawn summary is not a parent.
+  let parents: Set<CanvasNode> | undefined;
+  if (model !== undefined) {
+    for (const edge of model.incoming.get(node.id) ?? []) {
+      if (edge.role === 'hierarchy' && edge.directed !== false && edge.from !== node.id) {
+        const parent = model.byId.get(edge.from)!;
+        if (!restrictedMember(parent)) {
+          parents ??= new Set();
+          parents.add(parent);
+        }
+      }
+    }
+  }
+
+  if (parents === undefined && lane === undefined && boundaries === undefined) {
+    return undefined;
+  }
+
+  const parts: string[] = [];
+  if (parents !== undefined) {
+    parts.push(WORDS.listParents(Array.from(parents, (parent) => parent.label)));
+  }
+
+  if (lane !== undefined) {
+    parts.push(WORDS.listLane(lane));
+  }
+
+  if (boundaries !== undefined) {
+    parts.push(WORDS.listBoundaries(boundaries));
+  }
+
+  return parts.join(' · ');
+}
+
+/** A summary's original label can contain restricted metadata. Replace it for both the spoken row and every incoming or outgoing reference. */
+function spokenNodes(model: GraphModel, decoration: RowDecoration | undefined): GraphModel['byId'] {
+  let nodes: Map<string, CanvasNode> | undefined;
+  if (decoration !== undefined) {
+    for (const [id, { label, activity }] of decoration.summaries) {
+      const node = model.byId.get(id)!;
+      if (node.label !== label || node.activity !== activity) {
+        nodes ??= new Map(model.byId);
+        nodes.set(id, { ...node, label, activity });
+      }
+    }
+  }
+
+  return nodes ?? model.byId;
+}
+
 /** One row for each node, in reading order. Each node's connections are by the reading order of the other end, those that start at the node before those that end at it, then by id. */
-export function buildRows(model: GraphModel, layout: GraphLayout | undefined, kinds: Readonly<Record<string, GraphKind>>, slots: readonly GraphSlot[] = [], flow?: FlowText): GraphRow[] {
+export function buildRows(model: GraphModel, layout: GraphLayout | undefined, kinds: Readonly<Record<string, GraphKind>>, slots: readonly GraphSlot[] = [], flow?: FlowText, decoration?: RowDecoration): GraphRow[] {
   // An oversized graph has no layout. The model already has a stable reading order for rings.
   const order: ReadonlyArray<Partial<RowPosition> & { readonly id: string }> = flow?.order ?? layout?.nodes ?? model.nodes;
   const position = new Map<string, number>();
@@ -88,6 +177,11 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
   const isFlow = flow !== undefined || layout?.groups !== undefined;
   // Keyboard connections need a placed destination. The expanded list includes waiting originals at both ends.
   const placedOnly = flow === undefined && order.length < model.nodes.length;
+  const nodes = spokenNodes(model, decoration);
+  const details = flow ?? decoration;
+  const boundaries = details === undefined || details.choices.length === 0 ? undefined : boundaryNames(details);
+  // A missing safe breadcrumb is intentional. Never fill it from a folded or unredacted layout path.
+  const paths = details === undefined && layout?.groupPaths !== undefined && !model.nodes.some(restrictedMember) ? layout.groupPaths : undefined;
   const notes = new Map<string, string[]>();
   for (const slot of slots) {
     const labels = notes.get(slot.nodeId);
@@ -100,7 +194,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
 
   const rows: GraphRow[] = [];
   for (const placed of order) {
-    const node = model.byId.get(placed.id);
+    const node = nodes.get(placed.id);
     if (node === undefined) {
       continue;
     }
@@ -108,7 +202,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
     const connections: GraphConnectionRow[] = [];
     for (const [edges, direction] of [[model.outgoing.get(node.id) ?? [], 'out'], [model.incoming.get(node.id) ?? [], 'in']] as const) {
       for (const edge of edges) {
-        const other = model.byId.get(direction === 'out' ? edge.to : edge.from);
+        const other = nodes.get(direction === 'out' ? edge.to : edge.from);
         if (other !== undefined && (!placedOnly || position.has(other.id))) {
           const weak = edge.strength === 'weak';
           let text = WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false, weak);
@@ -137,6 +231,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
     }
 
     connections.sort((a, b) => (position.get(a.other.id) ?? 0) - (position.get(b.other.id) ?? 0) || (a.direction === b.direction ? 0 : a.direction === 'out' ? -1 : 1) || compare(a.edge.id, b.edge.id));
+    const labels = details?.byId.get(node.id);
     rows.push({
       node,
       centre: placed.centre ?? node === model.centre,
@@ -145,8 +240,12 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
       mark: node.mark === undefined ? undefined : WORDS.mark[node.mark],
       hidden: hiddenOf(node),
       slots: notes.get(node.id) ?? [],
-      group: placed.group ?? layout?.groupPaths?.get(node.id)?.join(' / '),
-      ...(flow === undefined ? undefined : { context: placed.context, reduction: placed.reduction, waiting: placed.waiting }),
+      group: labels?.frame ?? paths?.get(node.id)?.join(' / '),
+      ...(details === undefined ? undefined : {
+        context: contextOf(flow === undefined ? undefined : model, node, labels?.lane, boundaries?.get(node.id)),
+        reduction: placed.reduction,
+        waiting: placed.waiting,
+      }),
       connections,
     });
   }
@@ -162,7 +261,7 @@ export function describeRow(row: GraphRow, words: Words, selected: boolean): str
   const { node } = row;
   const head = [`${row.kind} ${node.label}`];
   if (row.group !== undefined) {
-    head.push(`in ${row.group}`);
+    head.push(words.inFrame(row.group));
   }
 
   if (row.centre) {

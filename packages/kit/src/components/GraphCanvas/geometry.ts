@@ -13,6 +13,8 @@ export const CENTRE_RING_RADIUS = 23;
 export const LABEL_GAP = 23;
 /** What a character of the 12 px label takes, a little over the average of the interface typeface so that an estimate is never short. */
 export const CHAR_WIDTH = 6.6;
+/** The same for the semibold face of a frame's name, a lane header and a boundary's tag, which text is drawn as long as it is, never stretched to an estimate. */
+export const BOLD_CHAR_WIDTH = 7;
 export const LABEL_MAX_CHARS = 26;
 export const SUBLABEL_MAX_CHARS = 32;
 /** Label budgets at successive levels of shortening. Only the first two keep a second line. */
@@ -155,7 +157,8 @@ function centredBox(width: number, height: number): GraphRect {
 }
 
 const CARD = centredBox(184, 44);
-const ROLLUP = centredBox(184, 64);
+/** The card of a stack or a closed frame. */
+export const ROLLUP = centredBox(184, 64);
 const PILL_MAX_WIDTH = 120;
 const PILL_HEIGHT = 22;
 export const DOCKED_LIMIT = 3;
