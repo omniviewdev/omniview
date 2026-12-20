@@ -1,0 +1,27 @@
+@layer ov.components {
+  .row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: var(--ov-spacing-2);
+  }
+
+  /* Short values keep their natural width. Longer ones share what remains after the count. */
+  .values {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, max-content);
+    min-width: 0;
+    gap: var(--ov-spacing-2);
+  }
+
+  .values > [data-ov-part='chip'] {
+    padding-inline: var(--ov-spacing-2);
+  }
+
+  .more {
+    flex: none;
+    color: var(--ov-fg-muted);
+    font-weight: 600;
+  }
+}

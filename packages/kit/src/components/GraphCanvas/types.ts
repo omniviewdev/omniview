@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
 import type { VisualRef } from '../../shared/visualRef';
+import type { Severity } from '../../signals/vocabulary';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
+import type { HoverCardContent } from '../HoverCard';
 import type { IconName } from '../Icon';
 import type { StatusRole } from '../Status';
 import type { GraphEngine } from './engine';
@@ -101,7 +103,7 @@ export type GraphKind = {
   readonly glyph: IconName;
 };
 
-/** One fact on a node card. The text carries the meaning even without the tone or icon. Not drawn yet: the card shows chips from F11. */
+/** One fact on a node card. The text carries the meaning even without the tone or icon. */
 export type GraphChip = {
   readonly id: string;
   /** Full text, before the card's 14-character cut. */
@@ -162,8 +164,10 @@ export type CanvasNode = {
     /** Stack matching siblings that share this threshold once there are this many. Default 4. */
     readonly stackAt?: number;
   } | undefined;
-  /** Facts for the card, in priority order. Not drawn yet: the card shows them from F11. */
+  /** Facts for a present flow card, in priority order. Only the first three appear on the card. */
   readonly chips?: readonly GraphChip[] | undefined;
+  /** Open findings on this original: how many, and the highest step of the severity scale among them. Independent of status and activity. */
+  readonly findings?: { readonly count: number; readonly severity: Severity } | undefined;
 };
 
 /** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. Missing endpoints are ignored. A flow keeps self-loops for ranking and the list; rings ignore them. */
@@ -176,7 +180,7 @@ export type CanvasEdge = {
   readonly label?: string | undefined;
   /** How the connection participates in shaping a flow. Default `reference`; never inferred from the label. */
   readonly role?: GraphEdgeRole | undefined;
-  /** Show equivalent ends with a double line. A bundle uses it only when every connection does. The Kit carries and bundles the flag and does not draw the double line yet: it is drawn from F11. */
+  /** The two ends are one thing seen from two places: the line is drawn double. A bundle uses it only when every connection does. */
   readonly equivalent?: boolean | undefined;
   readonly state: GraphEdgeState;
   /** Status of this connection, independent of its relationship and strength. A merged line shows the worst eligible role. */
@@ -335,7 +339,7 @@ export type GraphCanvasReady = {
   readonly onSelect: (id: string | undefined) => void;
   /**
    * A connection was selected, or none (`undefined`): a click on its line or its word, `Enter` on the connection the keyboard is on (`C` moves it along the focused node's connections), or its button in the list. Without it
-   * connections cannot be selected: the pointer passes them by and `C` does nothing.
+   * connections cannot be selected: presses pass through and `C` is available only for a flow with `renderEdgeHover`.
    */
   readonly onSelectEdge?: ((id: string | undefined) => void) | undefined;
   /** A node that is `live` was activated: double-click, Enter on the node that is already selected, or "Open" in the list. */
@@ -352,6 +356,12 @@ export type GraphCanvasReady = {
   readonly onViewChange?: ((view: GraphView) => void) | undefined;
   /** The pan or zoom changed, once a gesture or a key is done. */
   readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
+  /** Present originals with cards in the live flow viewport, in id order. Excludes folded members, docked leaves and overscan. An empty list releases the previous set. */
+  readonly onVisibleNodes?: ((ids: readonly string[]) => void) | undefined;
+  /** Preview of a present original on pointer rest or keyboard focus in a flow. Return `undefined` when no preview is available. */
+  readonly renderNodeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
+  /** Preview of an individual flow connection on pointer rest or keyboard focus. A merged line never picks an arbitrary original. */
+  readonly renderEdgeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
   /** The engine failed (or could not start) and the part draws the graph itself from now on, with the reason. */
   readonly onEngineFailure?: ((reason: string) => void) | undefined;
 };

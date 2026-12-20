@@ -32,7 +32,7 @@ export type GraphRowsInput = {
   readonly slots?: readonly GraphSlot[] | undefined;
 };
 
-/** Expand the drawing's reading order, not its connections. A stack or summary contributes its members in place of a row of its own. */
+/** Expand the drawing's reading order. Each stack or summary gives way to its original members, with their own connections and details. */
 export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined, decoration?: RowDecoration, status?: GraphStatus): GraphRow[] {
   return flowRowsOf(buildModel(input.nodes, input.edges, input.centreId, false, 'list'), input, shaped, layout, decoration, status);
 }
@@ -158,6 +158,7 @@ function flowRowsOf(model: GraphModel, input: GraphRowsInput, shaped: ShapedGrap
 /**
  * One row for each original node, with its kind, state and every original connection. Rings read from the centre out.
  * A flow follows the drawing, with folded members under their holders and nodes beyond the drawing limit at the end.
+ * Each present original in a flow keeps its full chip text, notes and findings, even when its card is not drawn.
  */
 export function graphRows(input: GraphRowsInput): GraphRow[] {
   const { nodes, edges, kinds, centreId, steps = 2, slots } = input;

@@ -23,6 +23,9 @@ import { place } from './placement';
  *
  * React draws the content: the controller keeps the state (which key is open, against which anchor) as a tiny external store, and the host calls
  * `settle()` after each commit, so that the popover is shown, measured and placed only once its content is in.
+ *
+ * A part that stands for many items with one element (a graph's nodes and lines, which cannot each be a trigger) drives that one trigger with `track`: it says which item the
+ * person is on, and the item that is rested on is the only one whose content is asked for (`HoverCards.track`).
  */
 
 /** The design's hover delay: the card opens 500 ms after the pointer reaches a trigger (design 12, 15). */
@@ -51,6 +54,12 @@ type CardTrigger = {
   readonly trigger: Element;
 };
 
+/** A single focus stop can move among many logical items. Resolve only the one the person rests on. */
+type Rest<Preview> = { readonly entry: 'pointer' | 'focus'; readonly resolve: () => Preview | undefined };
+type Waiting<Preview> = CardTrigger & { readonly resolve?: Rest<Preview>['resolve'] };
+/** What a part with its own items says about one trigger element: an item to rest on, or what became of the item it rested on. */
+type Request<Preview> = Rest<Preview> | 'leave' | 'cancel' | 'restart';
+
 /** The card that is open, or `null`. A new snapshot signals a change to its trigger, entry or bound content. */
 export type CardState<Preview = never> = (CardTrigger & {
   /** The element the card is placed against: the nearest ancestor-or-self of the trigger with `data-ov-card-anchor`, else the trigger. */
@@ -68,6 +77,13 @@ export type HoverCards<Preview = never> = {
   readonly setAvailability: (has: (key: string) => boolean) => void;
   /** Updates only the open or waiting preview for this binding. */
   readonly bindingChanged: (key: string, preview: Preview | undefined) => void;
+  /**
+   * Drives one trigger element that stands for many items of a part (a graph's nodes and lines): the part sets the element's `data-ov-card` to the key of the
+   * item it is on and then says what happened to it. A rest waits the whole delay even when another item's card is open (items are dense: only the one the
+   * person rests on is resolved), then asks `resolve` for the content, once; a rest on the item that already waits or shows continues it. `leave` is the pointer
+   * going, with the grace; `cancel` closes at once; `restart` waits the delay again for the item that waits or shows (nothing is brought back after Escape).
+   */
+  readonly track: (trigger: Element, request: Request<Preview>) => void;
   /**
    * Installs the listeners on the document of `host` (a connected element with the `popover` attribute) and says where the live region is.
    * Returns the function that removes them and closes the card.
@@ -104,7 +120,7 @@ function readTrigger(trigger: Element): CardTrigger | null {
 export function createHoverCards<Preview = never>(getPreview: (key: string) => Preview | undefined = () => undefined): HoverCards<Preview> {
   let state: CardState<Preview> = null;
   let has: (key: string) => boolean = () => false;
-  let bound: (Pick<HoverCards<Preview>, 'settle' | 'close' | 'bindingChanged'> & { readonly checkPending: () => void }) | null = null;
+  let bound: (Pick<HoverCards<Preview>, 'settle' | 'close' | 'bindingChanged' | 'track'> & { readonly checkPending: () => void }) | null = null;
   const listeners = new Set<() => void>();
 
   const notify = () => {
@@ -136,7 +152,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     const nodeOf = (target: EventTarget | null): Node | null => (target instanceof win.Node ? target : null);
 
     /** The trigger whose pointer or focus is waiting for the delay. */
-    let pending: CardTrigger | null = null;
+    let pending: Waiting<Preview> | null = null;
     let pendingEntry: CardEntry = 'pointer';
     let timer: ReturnType<typeof setTimeout> | undefined;
     let grace: ReturnType<typeof setTimeout> | undefined;
@@ -352,15 +368,16 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     };
 
     /** Opens the card now, or says that it cannot be: it changed, was revoked, is not allowed or was dismissed. */
-    function open(candidate: CardTrigger, entry: CardEntry): boolean {
+    function open(candidate: Waiting<Preview>, entry: CardEntry): boolean {
       cancel();
       const { trigger: owner, key, attribute } = candidate;
       if (!currentTrigger(candidate) || (owner === dismissed && entry !== 'arrow')) {
         return false;
       }
 
-      const preview = attribute === CARD_BINDING_ATTRIBUTE ? getPreview(key) : undefined;
-      if (attribute === CARD_BINDING_ATTRIBUTE ? preview === undefined : !has(key)) {
+      const preview = attribute === CARD_BINDING_ATTRIBUTE ? getPreview(key) : candidate.resolve?.();
+      const local = attribute === CARD_BINDING_ATTRIBUTE || candidate.resolve !== undefined;
+      if (local ? preview === undefined : !has(key)) {
         return false;
       }
 
@@ -383,11 +400,26 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
 
       // Ending the old card cancels what handing its focus back to the trigger queued (it cancels itself): the card opened now is the only one.
       end();
-      state = { ...candidate, anchor: owner.closest(ANCHOR) ?? owner, entry, preview };
+      state = { trigger: owner, key, attribute, anchor: owner.closest(ANCHOR) ?? owner, entry, preview };
       watch();
       notify();
       return true;
     }
+
+    function delay(candidate: Waiting<Preview>, entry: 'pointer' | 'focus') {
+      cancel();
+      pending = candidate;
+      pendingEntry = entry;
+      timer = setTimeout(() => {
+        if (pending === candidate) {
+          open(candidate, pendingEntry);
+        }
+      }, OPEN_DELAY_MS);
+      watch();
+    }
+
+    /** The last rest asked of a virtual trigger, so that `restart` can ask for it again. */
+    let latest: { readonly candidate: Waiting<Preview>; readonly entry: 'pointer' | 'focus' } | null = null;
 
     /** A card that is already showing is replaced at once by the card of the next trigger (no second wait); otherwise the standard delay. */
     function schedule(owner: Element, entry: 'pointer' | 'focus') {
@@ -419,19 +451,9 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
         return;
       }
 
-      if (!allowed(owner)) {
-        return;
+      if (allowed(owner)) {
+        delay(candidate, entry);
       }
-
-      cancel();
-      pending = candidate;
-      pendingEntry = entry;
-      timer = setTimeout(() => {
-        if (pending === candidate) {
-          open(candidate, pendingEntry);
-        }
-      }, OPEN_DELAY_MS);
-      watch();
     }
 
     /** Leaving the trigger and the card closes the card after a short grace; a card that the keyboard holds, or the pointer is on, stays. */
@@ -676,8 +698,72 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     bound = {
       settle,
       close: end,
+      track: (owner, request) => {
+        const alive = pending?.trigger === owner || state?.trigger === owner;
+        if (request === 'leave') {
+          if (alive) {
+            leave();
+          }
+
+          return;
+        }
+
+        if (request === 'cancel') {
+          if (alive) {
+            end();
+          }
+
+          return;
+        }
+
+        if (request === 'restart') {
+          const again = latest;
+          if (alive && again?.candidate.trigger === owner && allowed(owner)) {
+            end();
+            delay(again.candidate, again.entry);
+          }
+
+          return;
+        }
+
+        const candidate = readTrigger(owner);
+        if (candidate?.attribute !== CARD_ATTRIBUTE || !allowed(owner)) {
+          return;
+        }
+
+        // The part reports the start of a rest, not every movement inside the item: the item that waits or shows goes on (the pointer came back from its card).
+        const showing = state;
+        if (showing?.trigger === owner && showing.key === candidate.key) {
+          clearGrace();
+          if (RANK[request.entry] > RANK[showing.entry]) {
+            state = { ...showing, entry: request.entry };
+            notify();
+          }
+
+          return;
+        }
+
+        if (pending?.trigger === owner && pending.key === candidate.key) {
+          if (request.entry === 'focus') {
+            pendingEntry = 'focus';
+          }
+
+          return;
+        }
+
+        if (dismissed === owner) {
+          dismissed = null;
+        }
+
+        if (state !== null) {
+          end();
+        }
+
+        latest = { candidate: { ...candidate, resolve: request.resolve }, entry: request.entry };
+        delay(latest.candidate, request.entry);
+      },
       checkPending: () => {
-        if (pending?.attribute === CARD_ATTRIBUTE && !has(pending.key)) {
+        if (pending?.attribute === CARD_ATTRIBUTE && pending.resolve === undefined && !has(pending.key)) {
           cancel();
         }
       },
@@ -728,6 +814,9 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     },
     bindingChanged: (key, preview) => {
       bound?.bindingChanged(key, preview);
+    },
+    track: (trigger, request) => {
+      bound?.track(trigger, request);
     },
     attach,
     settle: (announce) => {

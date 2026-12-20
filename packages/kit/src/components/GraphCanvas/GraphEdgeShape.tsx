@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useId, useMemo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { STATUS_GLYPHS } from '../Status/roles';
 import type { GraphSceneEdge, GraphSceneRing } from './engine';
@@ -23,6 +23,22 @@ export type GraphEdgeShapeProps = {
   readonly showArrow?: boolean | undefined;
 } & DataAttributes;
 
+/**
+ * The route is defined once, and drawn once: the line is a `use` of the path that the pointer hits, so it keeps the ink and the dashes of the line it is, while the pointer gets one continuous,
+ * transparent stroke along the whole route, even across the gaps of a dashed line. The stroke's width is the scene's (`GraphSceneView` sets it for the camera's scale).
+ */
+function HitLine({ id, path }: { readonly id: string; readonly path: string }) {
+  const route = useId();
+  return (
+    <>
+      <g className={sceneStyles.edgeHit}>
+        <path id={route} data-ov-graph-edge={id} d={path} />
+      </g>
+      <use className={styles.line} data-ov-part="line" href={`#${route}`} />
+    </>
+  );
+}
+
 function Edge({ edge, selected = false, picked = false, hovered = false, focused = false, showArrow = true, ...rest }: GraphEdgeShapeProps) {
   const path = useMemo(() => pathData(edge.path), [edge.path]);
   const arrow = useMemo(() => showArrow ? edge.arrow?.map((point) => `${String(point.x)},${String(point.y)}`).join(' ') : undefined, [edge.arrow, showArrow]);
@@ -38,6 +54,7 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
       data-ov-mark={edge.mark}
       data-ov-spine={edge.spine === true ? 'true' : undefined}
       data-ov-strength={edge.weak ? 'weak' : undefined}
+      data-ov-equivalent={edge.equivalent === true ? 'true' : undefined}
       data-ov-selected={selected ? 'true' : undefined}
       data-ov-picked={picked ? 'true' : undefined}
       data-ov-hovered={hovered ? 'true' : undefined}
@@ -45,7 +62,8 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
       data-ov-dimmed={edge.dimmed ? 'true' : undefined}
     >
       {focused ? <path className={styles.focusLine} d={path} /> : null}
-      <path className={styles.line} data-ov-part="line" d={path} />
+      {rest['data-ov-hit'] === 'true' ? <HitLine id={edge.id} path={path} /> : <path className={styles.line} data-ov-part="line" d={path} />}
+      {edge.equivalent === true ? <path className={styles.core} d={path} /> : null}
       {arrow === undefined ? null : <polygon className={styles.arrow} points={arrow} />}
       {status === undefined ? null : (
         <g

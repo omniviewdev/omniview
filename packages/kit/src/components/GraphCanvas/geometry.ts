@@ -156,9 +156,10 @@ function centredBox(width: number, height: number): GraphRect {
   return { x0: -width / 2, y0: -height / 2, x1: width / 2, y1: height / 2 };
 }
 
-const CARD = centredBox(184, 44);
-/** The card of a stack or a closed frame. */
-export const ROLLUP = centredBox(184, 64);
+// Every card reserves its third line, even between observations. Zoom and live facts never resize a rank.
+const CARD = centredBox(184, 64);
+/** The card of a stack or a closed frame: the same box as any card. */
+export const ROLLUP = CARD;
 const PILL_MAX_WIDTH = 120;
 const PILL_HEIGHT = 22;
 export const DOCKED_LIMIT = 3;
@@ -172,10 +173,15 @@ export function nodeSublabel(sublabel: string | undefined, form?: GraphNodeForm)
   return sublabel === undefined || sublabel === '' ? undefined : truncateMiddle(sublabel, form === undefined || form === 'dot' ? SUBLABEL_MAX_CHARS : 21);
 }
 
-/** The hidden-connection count straddles the right corner opposite the docked row. */
+/** How far in from the left edge the count of a card with leaves starts. The failures pip is centred on the corner and at most "99+" wide (46 units, 24 of them inside the card): this clears it by two. */
+const DOCKED_PILL_INSET = 26;
+
+/** With leaves on the lower edge, use the slot above the kind glyph, away from the findings badge on the right corner and the failures pip on the left one. */
 export function flowPillBox(box: GraphRect, count: number, docked: boolean): GraphRect {
-  const y = docked ? box.y0 : box.y1;
-  return { x0: box.x1 - pillWidth(count), y0: y - 8, x1: box.x1, y1: y + 8 };
+  const width = pillWidth(count);
+  const x0 = docked ? box.x0 + DOCKED_PILL_INSET : box.x1 - width;
+  const y0 = docked ? box.y0 + 2 : box.y1 - 8;
+  return { x0, y0, x1: x0 + width, y1: y0 + 16 };
 }
 
 /** Fit at most three equally wide leaves and one overflow count along the lower edge. Never resize the card. */
@@ -207,9 +213,6 @@ export function flowDockBoxes(box: GraphRect, count: number): readonly GraphRect
 /** The footprint about a flow node's centre, independent of zoom and of which labels are currently visible. */
 export function flowBox(node: CanvasNode): GraphRect {
   switch (node.form) {
-    case 'summary':
-    case 'stack':
-      return ROLLUP;
     case 'pill':
       // The glyph and padding use 28 units. The name takes the remaining room.
       return centredBox(Math.min(PILL_MAX_WIDTH, 28 + Math.ceil(lengthOf(node.label) * CHAR_WIDTH)), PILL_HEIGHT);
@@ -221,6 +224,8 @@ export function flowBox(node: CanvasNode): GraphRect {
       return centredBox(2 * Math.max(body.x1, LABEL_GAP + width), 2 * body.y1);
     }
 
+    case 'summary':
+    case 'stack':
     case 'card':
     case undefined:
       return CARD;
