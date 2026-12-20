@@ -4116,7 +4116,7 @@ export function SecretInput(input: SecretInputProps): JSX.Element;
 export type SecretInputProps = SecretInputBase & (SingleLine | MultiLine);
 
 // @public
-export type SecretInputWidth = 'short' | 'normal' | 'wide' | 'fill';
+export type SecretInputWidth = 'normal' | 'wide' | 'fill';
 
 // @public
 export function SectionCard(input: SectionCardProps): JSX.Element;

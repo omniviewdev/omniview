@@ -1289,8 +1289,9 @@ describe('the SecretInput stylesheet', () => {
 
   it('gives the BOX the mock\'s widths, so that a secret is as wide as a text field of the same width', () => {
     expect(rule('.root[data-ov-width=\'normal\']').width).toBe('var(--ov-field-width-normal)');
-    expect(rule('.root[data-ov-width=\'short\']').width).toBe('var(--ov-field-width-short)');
     expect(rule('.root[data-ov-width=\'wide\']').width).toBe('var(--ov-field-width-wide)');
+    // and no width below `normal`, which is too narrow to hold the field and both buttons (the header of the stylesheet).
+    expect(css).not.toMatch(/\[data-ov-width='short'\]/);
     expect(rule('.root[data-ov-width=\'fill\']').width).toBe('100%');
     // The buttons stand inside the box: the field takes what they leave, and none of them is squeezed.
     expect(rule('.input').flex).toBe('1 1 auto');

@@ -24,7 +24,8 @@ The folded block's rows end 8 px short of the page's column: `[data-ov-part='bod
 
 ## Decisions
 
-- **The declared width is the width of the box**: the buttons sit inside it and the field takes the rest. This is what `SettingRow` already implies (it hands every control the same declared width), what the row's column needs, and what the part's multiline variant already does. It also means a `short` secret with Replace has 112 − 8 − 24 − 2 = 78 px of field; a width must be enough for the buttons its state draws — no view asks for a `short` secret today (`SettingRow` uses `normal`, `EntrySheet` uses `fill`), and the CSS says so.
+- **The declared width is the width of the box**: the buttons sit inside it and the field takes the rest. This is what `SettingRow` already implies (it hands every control the same declared width), what the row's column needs, and what the part's multiline variant already does. The consequence is that a declared width must be enough for the buttons the state draws, which is what the next bullet settles for the narrowest step.
+- **A secret offers no width below `normal`.** `short` (112 px) cannot hold what a secret carries in every state: Show is 28 px, Replace at least 64 px, and two gaps of 4 px — 100 px of the 112 px, leaving 12 px of field, which its own padding and border exceed. Buttons under the field instead would make a state change the box's height, and a wider box is the defect this row removes. So `SecretInputWidth` is `normal | wide | fill` and the stylesheet has no `short` rule (design 16 S126: a state is a paint, never a size). Nothing asked for one: `SettingRow` gives `normal`, `EntrySheet` gives the place.
 - **One scale for all three widths**: 112/280/320 were literals repeated in `TextInput`, `TextArea` and `SecretInput`, so they could drift apart and no lint could see it. They become `--ov-field-width-short|normal|wide` from `manifest.ts`; parts and host use the token, and stylelint rejects a bare literal of the scale. `inline-size` is left alone: `Slider`, `ScopePicker`, `FindBar` and `SettingRow` use it for their own reasons, and `FindBar.css.test.tsx:32` pins `flex-basis` against `inline-size` as strings.
 - **The nested block keeps its label indent**, loses only its trailing inset: a block of settings rows whose body holds the rows list gets `padding-inline-end: 0` (`ui-next/shell/settings/view/Page.module.css`), so its rows join the page's column at the end while the label still sits in from the page's labels.
 
@@ -33,6 +34,7 @@ The folded block's rows end 8 px short of the page's column: `[data-ov-part='bod
 - `packages/kit/tokens/manifest.ts` — `FIELD_WIDTHS` scale (short 112, normal 280, wide 320).
 - `packages/kit/tokens/render.ts` — emits `--ov-field-width-*` after `--ov-control-height` in `tokens.css` and in `TokenName`.
 - `packages/kit/src/generated/{tokens.css,tokenNames.ts}`, `packages/kit/api/kit.api.md` — generated.
+- `packages/kit/src/components/SecretInput/SecretInput.tsx` — `SecretInputWidth` is `normal | wide | fill`, with the arithmetic that rules out `short` written on it.
 - `packages/kit/src/components/SecretInput/SecretInput.module.css` — the width scale on the root box; the field flexes inside it; the multiline rules lost their duplicated width block (they now take the same scale from the same place).
 - `packages/kit/src/components/{TextInput/TextInput.module.css,TextArea/TextArea.module.css}` — literals replaced by the tokens; the comment states that the width is the box.
 - `packages/kit/stylelint.config.mjs` — a `width` of 112/280/320 px anywhere in the kit is rejected; the same list applies to the host through the root config's kit import; `src/**/*.examples.module.css` is an override, so an example on its own stage may still size itself.
@@ -82,10 +84,11 @@ SECTIONS=page SHOTS=/tmp/align-shots node ui-next/shell/probes/settings-probe.mj
 ONLY='^secret' ENGINES=webkit VIEWPORTS=1440x900 node packages/kit/probes/form-probe.mjs
 
 # the parts page, every example, and what exceeds it — the check this row's guards are derived from
-OMNIVIEW_UI=next pnpm build && node packages/kit/probes/serve.mjs
+node --input-type=module -e "import { buildUiNext, serve } from './packages/kit/probes/serve.mjs'; const { partsUrl } = await serve(await buildUiNext()); console.log(partsUrl);"
 #   then for each [data-example]: box = example.querySelector('[data-ov-width]'),
 #   want |box.width − scale[role]| <= 1 unless the stage clamps it (max-width: 100%),
 #   box.right >= widest child inside the box, box.right <= documentElement.clientWidth
+# (`serve.mjs` exports `serve` and `buildUiNext` and starts nothing on its own: the printed address is the parts page)
 open 'http://127.0.0.1:<port>/?screen=parts&part=SecretInput'
 ```
 
@@ -94,4 +97,5 @@ open 'http://127.0.0.1:<port>/?screen=parts&part=SecretInput'
 - 2026-12-19 — Worktree `~/Repos/omniviewdev/worktrees/ui-next-field-align`, branch off `origin/main`.
 - 2026-12-19 — Measured every settings page and the parts page in the built channel (WebKit 1280x800): the secret box overshoots the page column by its buttons (312 px where the column is 280), and a folded block's rows end 8 px short of it. `SearchField`, `NumberInput`, `Select`, `Combobox`, `ListControl` and `TextArea` already size the box and flex what is inside it; `SecretInput` was the only part that measured its field by the scale, and its multiline variant disagreed with its single-line one.
 - 2026-12-19 — Width scale into `manifest.ts` and `render.ts`, regenerated; `SecretInput`'s single-line box rewritten to be the box; host rule so a disclosure body that holds rows keeps no trailing inset; stylelint rejects a bare width of the scale in both trees; `fieldBox.test.ts` pins which node takes the width.
+- 2026-12-19 — Review (CodeRabbit, #1391): the documented parts-page command named `serve.mjs` as a server, which it is not — it exports `serve`/`buildUiNext`; the recipe above is the one that prints a working address. The second finding, that a `short` saved secret leaves 12 px of field, is right about the arithmetic: the row answers it by taking `short` out of `SecretInputWidth` rather than by widening a box or moving buttons under the field, neither of which keeps the invariants (one declared width, a state that changes no size).
 - 2026-12-19 — Verification as above: kit verify 7325 tests, root suite 17949 tests, tsc clean, eslint clean, parts scan identical to before the change (22 known scan faults, no new), settings page probe 2544 checks 0 failures, its negative control trips only the new assertion, form probe 394 failures identical to `main`. Both guards planted and restored: the disclosure inset, and a token width on the field inside `SecretInput`.

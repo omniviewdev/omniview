@@ -17,10 +17,11 @@ const text = {
 /** The element that carries the box of each part: the input of a text field is its own root. */
 const ROOT = { TextInput: '.input', TextArea: '.root', SecretInput: '.root' } as const;
 
+/** The steps each part offers. A secret offers none below `normal`: Show and Replace stand inside its box in every state, and 112 px does not hold them and a field. */
 const STEPS = {
-  short: 'var(--ov-field-width-short)',
-  normal: 'var(--ov-field-width-normal)',
-  wide: 'var(--ov-field-width-wide)',
+  TextInput: { short: 'var(--ov-field-width-short)', normal: 'var(--ov-field-width-normal)', wide: 'var(--ov-field-width-wide)' },
+  TextArea: { short: 'var(--ov-field-width-short)', normal: 'var(--ov-field-width-normal)', wide: 'var(--ov-field-width-wide)' },
+  SecretInput: { normal: 'var(--ov-field-width-normal)', wide: 'var(--ov-field-width-wide)' },
 } as const;
 
 const attr = (element: string, role: string): string => `${element}[data-ov-width=\'${role}\']`;
@@ -28,7 +29,7 @@ const attr = (element: string, role: string): string => `${element}[data-ov-widt
 describe('the width a field names is the width of its box', () => {
   for (const part of Object.keys(ROOT) as Array<keyof typeof ROOT>) {
     it(`${part}: one step of the scale, on the box`, () => {
-      for (const [role, token] of Object.entries(STEPS)) {
+      for (const [role, token] of Object.entries(STEPS[part])) {
         expect(declarationsOf(text[part], attr(ROOT[part], role)).width, `${part} ${role}`).toBe(token);
       }
     });
