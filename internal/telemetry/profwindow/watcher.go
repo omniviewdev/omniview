@@ -9,8 +9,10 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
@@ -99,6 +101,8 @@ type Watcher struct {
 	quietUntil   time.Time
 	interactions []time.Time
 	slots        [slotCount]tallySlot
+	// resCache is the plugin id of the last resource seen.
+	resCache atomic.Pointer[resourcePlugin]
 }
 
 // NewWatcher returns a Watcher that raises no trigger until [Watcher.SetSink] is called.
@@ -131,7 +135,7 @@ func (*Watcher) ForceFlush(context.Context) error { return nil }
 // sends its spans in batches, up to a day late. A span that ended more than [Horizon] ago counts for nothing.
 func (w *Watcher) OnEnd(s sdktrace.ReadOnlySpan) {
 	name := s.Name()
-	plugin := pluginOf(s)
+	plugin := w.pluginOf(s)
 	if plugin == "" && name != telemetrykeys.SpanBindingHandle && !isInteraction(name) {
 		return
 	}
@@ -294,10 +298,10 @@ func (w *Watcher) interactionLocked(now, at time.Time, d time.Duration) *Trigger
 // pluginOf returns the plugin a span belongs to. The resource identity comes first: the receiver checks it against the
 // plugin that sent the spans, while a span's own omniview.plugin.id attribute is the sender's word, so a plugin cannot
 // name another by it. The attribute serves the spans the host and the page record themselves, whose resource has no plugin.
-func pluginOf(s sdktrace.ReadOnlySpan) string {
+func (w *Watcher) pluginOf(s sdktrace.ReadOnlySpan) string {
 	if r := s.Resource(); r != nil {
-		if v, ok := r.Set().Value(telemetrykeys.AttrPluginID); ok {
-			return v.AsString()
+		if id := w.resourcePlugin(r); id != "" {
+			return id
 		}
 	}
 	for _, kv := range s.Attributes() {
@@ -306,4 +310,23 @@ func pluginOf(s sdktrace.ReadOnlySpan) string {
 		}
 	}
 	return ""
+}
+
+// resourcePlugin returns the plugin id a resource carries, or "". Every span of a provider
+// shares one resource, and a resource never changes, so the answer for the last one seen is kept.
+func (w *Watcher) resourcePlugin(r *resource.Resource) string {
+	if c := w.resCache.Load(); c != nil && c.res == r {
+		return c.plugin
+	}
+	id := ""
+	if v, ok := r.Set().Value(telemetrykeys.AttrPluginID); ok {
+		id = v.AsString()
+	}
+	w.resCache.Store(&resourcePlugin{res: r, plugin: id})
+	return id
+}
+
+type resourcePlugin struct {
+	res    *resource.Resource
+	plugin string
 }
