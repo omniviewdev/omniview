@@ -3,7 +3,7 @@ import { NODE_GAP } from './contours';
 import type { GraphPoint, GraphRect } from './engine';
 import { graphScenarios, type FlowGraph } from './exampleGraphs';
 import { dockPad } from './flowFrames';
-import { flowDockBoxes, flowLabel, flowPillBox, overlaps } from './geometry';
+import { bodyBox, flowDockBoxes, flowLabel, flowPillBox, labelRect, nodeSublabel, overlaps } from './geometry';
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { buildModel } from './model';
 import { pathPolyline } from './path';
@@ -376,6 +376,18 @@ describe('docked cards in a live flow', () => {
     expectRowsClearOfPills(next, ['a', 'b', 'c']);
   });
 
+  it('does not draw the row of a card that gained docks into the pill of the card below it', () => {
+    // Two leaves 20 apart that both gain a docked card: the row of the first reaches 14 below its body and the pill of the second 8 above its
+    // top, so they overlap by 2 although the 4 that each is padded keep their reservations 12 apart.
+    const graph = family(['a', 'b']);
+    const counted: FlowGraph = { ...graph, nodes: graph.nodes.map((node) => node.id === 'b' ? { ...node, hiddenConnections: 3 } : node) };
+    const plain: FlowOptions = { direction: 'right', groups: [] };
+    const initial = layoutGraph(modelOf(counted), 'flow', 0, undefined, plain);
+    const next = layoutGraph(modelOf(counted), 'flow', 0, initial, { ...plain, docked: dockedBy('a', 'b') });
+    expect(next.byId.has('b')).toBe(true);
+    expectRowsClearOfPills(next, ['a', 'b']);
+  });
+
   it('encloses a new docked card in its frame with room for its row', () => {
     const options: FlowOptions = { direction: 'right', groups: family([], 'g').groups, spareSlots: 0, docked: dockedBy('a', 'b', 'c') };
     const initial = layoutGraph(modelOf(family(['a', 'b'], 'g')), 'flow', 0, undefined, options);
@@ -487,5 +499,40 @@ describe('survivors that change in a live flow', () => {
 
     expect(overlaps(frame('A'), frame('B'))).toBe(false);
     expectNoOverlap(next);
+  });
+
+  // Two dots side by side in a flow down. A dot draws its label to the right, in the room that its footprint reserves on that side.
+  const dots = (status: string | undefined): FlowGraph => ({
+    nodes: [card('a', status === undefined ? { form: 'dot' } : { form: 'dot', sublabel: status }), card('b', { form: 'dot' })],
+    edges: [],
+    groups: [],
+  });
+
+  it('places a dot again when its longer label would run over a neighbour', () => {
+    const status = 'Passed at the third attempt in 0:01';
+    const initial = layoutGraph(modelOf(dots(undefined)), 'flow', 0, undefined, down);
+    const next = layoutGraph(modelOf(dots(status)), 'flow', 0, initial, down);
+    const a = next.byId.get('a')!;
+    const b = next.byId.get('b')!;
+    expect(overlaps(labelRect(a.x, a.y, false, 'right', 'a', nodeSublabel(status, 'dot')), bodyBox(b.x, b.y, false, 0))).toBe(false);
+    expect(accounted(next)).toEqual(['a', 'b']);
+  });
+
+  it('keeps the reading order of the survivors, whichever of them had to be checked', () => {
+    const initial = layoutGraph(modelOf(pills('a')), 'flow', 0, undefined, down);
+    const next = layoutGraph(modelOf(pills('abcd')), 'flow', 0, initial, down);
+    expect(initial.nodes.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(next.nodes.map(({ id }) => id)).toEqual(['a', 'b']);
+  });
+
+  it('keeps the reading order across frames when the card of the first frame is the one that had to be checked', () => {
+    // A card that gains docks grows only upward and downward, so it fits beside the other frame: it is checked, and recorded after the card of that frame.
+    const groups = [{ id: 'A', label: 'A' }, { id: 'B', label: 'B' }];
+    const options: FlowOptions = { direction: 'right', groups };
+    const frames: FlowGraph = { nodes: [card('a', { form: 'pill', groupId: 'A' }), card('b', { form: 'pill', groupId: 'B' })], edges: [], groups };
+    const initial = layoutGraph(modelOf(frames), 'flow', 0, undefined, options);
+    const next = layoutGraph(modelOf(frames), 'flow', 0, initial, { ...options, docked: new Map([['a', ['a-leaf']]]) });
+    expect(initial.nodes.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(next.nodes.map(({ id }) => id)).toEqual(['a', 'b']);
   });
 });
