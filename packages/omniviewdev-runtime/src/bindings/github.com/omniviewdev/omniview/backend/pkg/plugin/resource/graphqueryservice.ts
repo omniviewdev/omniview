@@ -16,8 +16,7 @@
  * that were not observed, whether it reaches before the history starts, and which bound cut it. The services of the graph history share one admission, so they
  * draw on the same slots.
  * 
- * The runs of actions are the one answer that depends on who asks: a window of the host that the transport authenticated is shown the session and the parameters
- * of a run, and every other caller the same runs without them.
+ * Only a window of the host that the transport authenticated sees the session and parameters of a run or the findings badges of a live neighbourhood.
  * @module
  */
 

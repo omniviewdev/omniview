@@ -120,8 +120,8 @@ const (
 	// ResetLinks means the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far
 	// the index knows a list: links that no history holds opened or closed, and no delta can hold them. The watcher reads again what it follows.
 	ResetLinks ResetCause = "links"
-	// ResetLive means a population that the history does not record, and that the watch follows in the source the host keeps open for it, changed there: no history holds what, so the
-	// watcher reads again what it follows. It is told for a change of the source and for nothing else: a source that sends no updates gives none.
+	// ResetLive means that what the host reads beside the history changed, and no history holds what: a population that the history does not record, and that the watch follows in the source the host keeps open for it,
+	// changed there, or the open findings of a node that the watch follows did. The watcher reads again what it follows. Neither the nudge nor the delta carries the change.
 	ResetLive ResetCause = "live"
 	// ResetUnavailable means the history became unavailable, or became available again: off, closed, or failed.
 	ResetUnavailable ResetCause = "unavailable"

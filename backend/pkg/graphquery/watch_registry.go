@@ -30,9 +30,9 @@ import (
 // watches, its reservations and the state admissions it has under way) are counted together; and the nudges and the retirement of an owner (see [Upkeep.RetireOwner]) are the session's. What a
 // session keeps besides its watches is [agentWatches].
 //
-// WHAT WAKES IT. Five inputs of the [Upkeep], each called from a goroutine of the sink or of a source of the ingest, or under the locks of the ingest: Committed (the sink's notice of
+// WHAT WAKES IT. The inputs of [Upkeep] are called from a goroutine of a sink or a source of the ingest, or under the locks of the ingest: Committed (the sink's notice of
 // populations), ReachChanged (what a connection observes changed), Maintained (what a read returns changed, with no write), StateChanged (what the host says of the history of a connection
-// changed) and LinksChanged (what the host's live key index holds of a connection changed). Each is non-blocking, takes only the registry's lock, reads nothing of any caller and
+// changed), LinksChanged (the live key index) and FindingsChanged (live badges). Each is non-blocking, takes only the registry's lock, reads nothing of any caller and
 // waits for nothing; with no watch each returns after one atomic load, and LinksChanged with no watch that follows links. The wake index maps a population to the entries whose reach holds
 // it (an empty scope is every scope of its type), the environments of the reach to the entries for an overflow, and a connection to the entries and the state watches that name it. The
 // entries that follow links are held on a list of their own, which LinksChanged walks: the index of keys changes by connection and kind, and no entry is held by a kind. A population that the
@@ -167,7 +167,7 @@ type entry struct {
 	committed bool
 	// Marks from the old index are provisional. Retain their origin until we know which ones still apply.
 	deferred map[graphhistory.Population]resets
-	// Link marks keep their origin until publication, including across reach changes. They never delay a data mark.
+	// Live marks keep their origin until publication, including across reach changes. They never delay a data mark.
 	linkMarks []linkMark
 	lastLinks time.Time
 	// generation counts invalidations, resolved the latest one covered by a successful refresh.
@@ -404,6 +404,58 @@ func (u *Upkeep) LinksChanged(plugin, connection string, kinds []string, state b
 		return
 	}
 	u.registry.linksChanged(access.Key{Plugin: plugin, Connection: connection}, kinds, state)
+}
+
+// FindingsChanged invalidates only live graph watches that named this route.
+// The registry receives no subject, check, count or severity. Use the live
+// index's coalescing, boundary checks and outbox, even for a walk without links.
+func (u *Upkeep) FindingsChanged(plugin, connection string) {
+	r := u.registry
+	if r.listening.Load() == 0 {
+		return
+	}
+	key := access.Key{Plugin: plugin, Connection: connection}
+	r.mu.Lock()
+	woke := false
+	if index := r.conns[key]; index != nil {
+		for _, e := range index.entries {
+			if e.followsFindings(key) && (e.suspended() || observesConnection(e.reach, key)) {
+				woke = r.holdLinkLocked(e, linkMark{key: key, order: 0, liveOrder: r.seq}) || woke
+			}
+		}
+	}
+	r.mu.Unlock()
+	if woke {
+		r.signal()
+	}
+}
+
+// Entries are partitioned by admitted detail and owner. Only an authenticated
+// host window is granted DetailFull. A weak-link walk watches whole named
+// connections instead of a root. A scoped or typed feed cannot be invalidated
+// by a connection-only mark: it might concern something outside that feed.
+func (e *entry) followsFindings(key access.Key) bool {
+	if e.principal.Kind() != invocation.KindWindow || e.watches[0].detail != DetailFull {
+		return false
+	}
+	if root := e.changes.Root; root != nil {
+		if rootKey(root) == key {
+			return true
+		}
+		if !root.Links {
+			return false
+		}
+	}
+	return slices.ContainsFunc(e.changes.Connections, func(c WatchConnection) bool {
+		return c.PluginID == key.Plugin && c.Connection == key.Connection && len(c.Types) == 0 && len(c.Scope) == 0
+	})
+}
+
+// Unlike a link, a finding never comes from an unrecorded source.
+func observesConnection(reach access.Reach, key access.Key) bool {
+	return slices.ContainsFunc(reach.Connections(), func(c access.Connection) bool {
+		return c.Key == key && c.Reason == access.Reads
+	})
 }
 
 // Maintained tells the registry that maintenance changed what a read returns with no write: history was expired, redacted or compacted, an environment was cleared, or the rules
@@ -732,13 +784,19 @@ func (r *registry) markLocked(e *entry, reset resets) bool {
 	return true
 }
 
-// A mark belongs only to watches present when it arrived. Repeated changes of the same connection coalesce.
+// Both live indexes share one mark per connection. Keep separate arrival
+// orders so a joining watch hears neither kind of change retroactively.
 type linkMark struct {
-	key   access.Key
-	order uint64
+	key              access.Key
+	order, liveOrder uint64
 }
 
-type linkBatch struct{ keys []access.Key }
+type liveKey struct {
+	key   access.Key
+	cause resets
+}
+
+type linkBatch struct{ keys []liveKey }
 
 // linksChanged runs on the source goroutine. Only the pump can publish a reset, after the interval
 // and the owner's boundary checks. A named target being gained can have no recorded population at all.
@@ -758,7 +816,7 @@ func (r *registry) linksChanged(key access.Key, kinds []string, state bool) {
 			relationships = root.Relationships
 		}
 		if followsKinds(rules, relationships, kinds, state) {
-			woke = r.holdLinkLocked(e, linkMark{key: key, order: r.seq}) || woke
+			woke = r.holdLinkLocked(e, linkMark{key: key, order: r.seq, liveOrder: 0}) || woke
 		}
 	}
 	r.mu.Unlock()
@@ -777,6 +835,7 @@ func (r *registry) holdLinkLocked(e *entry, mark linkMark) bool {
 	for i := range e.linkMarks {
 		if held := &e.linkMarks[i]; held.key == mark.key {
 			held.order = max(held.order, mark.order)
+			held.liveOrder = max(held.liveOrder, mark.liveOrder)
 			return false
 		}
 	}
@@ -1655,10 +1714,10 @@ func (r *registry) dropEntryLocked(e *entry) {
 	r.wantLocked(e, nil)
 	delete(r.entries, e.key)
 	r.unindexLocked(e, e.reach.Allow())
+	if len(e.linkMarks) > 0 {
+		r.linkPending = without(r.linkPending, e)
+	}
 	if e.linking {
-		if len(e.linkMarks) > 0 {
-			r.linkPending = without(r.linkPending, e)
-		}
 		r.linking = without(r.linking, e)
 		r.linkers.Add(-1)
 	}

@@ -647,8 +647,10 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 		w.nudge &^= flagLive
 	}
 	if w.links == held.links {
-		w.links, w.telling = nil, nil
-		w.nudge &^= flagLinks
+		w.links, w.telling = w.links.unread(held.detail), w.telling.unread(held.detail)
+		if w.telling == nil {
+			w.nudge &^= flagLinks
+		}
 	}
 	w.cleared, w.health, w.lastReach = next.cleared, next.health, next.signature
 	// A worker may have restored the reach while this read was still returning a different one.
@@ -711,8 +713,8 @@ func (h *Hub) deltaOf(ctx context.Context, c *call, w *watch, cursor string, hel
 	if entry.ticks != nil && ctx.Err() != nil {
 		return held, ctx.Err()
 	}
-	if held.links != nil && held.links.readable(c.reach, entry.changes.Root) && permitsRoot(ctx, entry.admission, entry.changes.Root) {
-		next.events |= resetLinks
+	if held.links != nil && permitsRoot(ctx, entry.admission, entry.changes.Root) {
+		next.events |= held.links.readable(c.reach, entry.changes.Root, held.detail)
 	}
 	// What the cursor stands for was read under the reach it was made under: a reach that is another says that the watcher must read again. From here the position is that of the
 	// reach of this moment, so that every cursor made from it says so.
@@ -912,7 +914,7 @@ func (h *Hub) windowOf(
 	ctx context.Context, c *call, entry *entry, position *watchPosition, held health, next *watchRead, cursor string, out *Delta,
 ) error {
 	win := windowRead{c: c, entry: entry, position: position, held: held, next: next, cursor: cursor, out: out}
-	if position.nodes.state != feedDone || next.events&resetLinks != 0 {
+	if position.nodes.state != feedDone || next.events&(resetLinks|resetLive) != 0 {
 		if stop, err := h.takeNodes(ctx, &win); err != nil || stop {
 			return err
 		}
@@ -949,15 +951,15 @@ type windowRead struct {
 // takeNodes reads one page of the feed of changes and puts it in the delta. A window that reaches before the start of the history, which the history says, is no delta but a reset:
 // what it says would be incomplete. It says that the window ends here: for a reset, and for a history that cannot be read (see failedWindow).
 func (h *Hub) takeNodes(ctx context.Context, win *windowRead) (bool, error) {
-	links := win.next.events&resetLinks != 0
-	page, read, err := h.readNodes(ctx, win.c, win.entry, win.position, links)
+	live := win.next.events & (resetLinks | resetLive)
+	page, read, err := h.readNodes(ctx, win.c, win.entry, win.position, live != 0)
 	if err != nil {
 		return true, h.failedWindow(ctx, win, err)
 	}
 	win.position.nodes = feedPosition{state: feedDone, cursor: ""}
 	if !read {
-		if links {
-			return true, h.resetOf(ctx, win.c, resetLinks, win.position, win.cursor, true, win.out)
+		if live != 0 {
+			return true, h.resetOf(ctx, win.c, live, win.position, win.cursor, true, win.out)
 		}
 		return false, nil
 	}
@@ -969,8 +971,8 @@ func (h *Hub) takeNodes(ctx context.Context, win *windowRead) (bool, error) {
 	case page.Coverage.BeforeHistoryStart:
 		win.resetAt(ResetExpired, page.Settled)
 		return true, nil
-	case links:
-		win.resetAt(ResetLinks, page.Settled)
+	case live != 0:
+		win.resetAt(live.causeOf(), page.Settled)
 		return true, nil
 	}
 	return false, h.takePage(ctx, win.c, &page, win.entry.changes.Root != nil && win.entry.linking, win.position, win.out)
@@ -991,7 +993,7 @@ func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *wa
 	cursor, limit := "", 0
 	var end graphhistory.Instant
 	if resetting {
-		// A link reset still has to notice an expired window or recovery. One row suffices.
+		// A live reset still has to notice an expired window or recovery. One row suffices.
 		limit = 1
 	} else if position.nodes.state == feedMore {
 		cursor = position.nodes.cursor

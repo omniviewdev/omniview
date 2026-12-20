@@ -171,7 +171,17 @@ func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 	return watchHostRigFor(t, false, options...)
 }
 
+func newWatchHostRigSetup(t testing.TB, setup func(*GraphIngest), options ...access.Option) *watchHostRig {
+	t.Helper()
+	return watchHostRigWith(t, false, setup, options...)
+}
+
 func watchHostRigFor(t testing.TB, native bool, options ...access.Option) *watchHostRig {
+	t.Helper()
+	return watchHostRigWith(t, native, nil, options...)
+}
+
+func watchHostRigWith(t testing.TB, native bool, setup func(*GraphIngest), options ...access.Option) *watchHostRig {
 	t.Helper()
 	history := graphhistorytest.NewReference()
 	t.Cleanup(func() {
@@ -186,6 +196,9 @@ func watchHostRigFor(t testing.TB, native bool, options ...access.Option) *watch
 	rig.settings.maxSize.Store(int64(1) << 30)
 	rig.details = NewGraphHistoryDetailsRecord(nil, logging.NewNop())
 	rig.ingest.details, rig.details.notify = rig.details, rig.ingest.stateChanged
+	if setup != nil {
+		setup(rig.ingest)
+	}
 	for _, connection := range []string{"busy", "quiet"} {
 		rig.ingest.connectionReady("p1", connection)
 	}

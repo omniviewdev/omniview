@@ -84,6 +84,8 @@ type Finding struct {
 	Key string
 	// Reference is the reference of the subject at the last firing, for a later read or a fix. It is not identity.
 	Reference resourcev2.ResourceReference
+	// inputVersion is the subject's facts version at the last firing, not part of the fingerprint.
+	inputVersion uint64
 	// Part is the part of the subject that a check with Each judged, or nil.
 	Part *resourcev2.Part
 	// Stable says Key is a durable key, so the finding outlives a restart. A connection-local finding is not stable.
@@ -339,7 +341,7 @@ type partition struct {
 //
 // It is safe for concurrent use. A transition is told to the sink after the lock is released (see FindingSink).
 type Store struct {
-	mu      sync.Mutex
+	mu      sync.RWMutex
 	idle    *sync.Cond
 	ctx     context.Context
 	clock   Clock
@@ -474,6 +476,7 @@ func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *Eval
 		Type:         v.Subject.Type,
 		Key:          key,
 		Reference:    reference,
+		inputVersion: v.Subject.Version,
 		Part:         clonePart(ev.Part),
 		Stable:       v.Subject.Durable,
 		Severity:     v.Check.Severity,
@@ -508,7 +511,7 @@ func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *Evaluation, 
 }
 
 // confirm takes a firing of a check on a live finding. It lifts a stale mark, and tells a change of sentence or
-// severity. A firing that changes neither is not told: only the time it was last seen, and the evidence, move.
+// severity. A firing that changes neither still refreshes the observation without announcing a transition.
 func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *Evaluation, now time.Time) {
 	next := *prev
 	observeFiring(&next, v, ev, now)
@@ -532,6 +535,7 @@ func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *Evaluation,
 // observeFiring copies what the latest firing says into next, which is a copy of the finding it replaces.
 func observeFiring(next *Finding, v *Verdict, ev *Evaluation, now time.Time) {
 	next.Version = v.Check.Version
+	next.inputVersion = v.Subject.Version
 	next.Severity = v.Check.Severity
 	next.Declared = v.Check.Declared
 	next.Message = ev.Result.Message
