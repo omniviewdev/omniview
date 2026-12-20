@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	jsonv2 "encoding/json/v2"
@@ -146,23 +147,17 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 		return viewdata.Opened{}, graphViewNotFound()
 	}
 	if changes, feed := read.(changesRead); feed && changes.request.Target.Reference == nil {
-		// Decode gave this open its own slice. Keep the original type and scope restrictions of each admitted connection.
-		named := changes.request.Connections
-		changes.request.Connections = slices.DeleteFunc(named, func(c graphquery.WatchConnection) bool {
-			return !a.permitsChanges(ctx, opener, c)
-		})
+		changes.request.Connections = a.admitConnections(ctx, opener, changes.request.Connections)
 		if len(changes.request.Connections) == 0 {
 			// A watch of no connections follows every connection. Never widen a refusal into that watch.
 			return viewdata.Opened{}, noGraphHistoryError()
 		}
-		if len(changes.request.Connections) != len(named) {
-			// Key the effective request: a later open with a different grant must not join a watch of a different set.
-			b.Request, err = jsonv2.Marshal(changes.request, jsonv2.OmitZeroStructFields(true))
-			if err != nil {
-				return viewdata.Opened{}, err
-			}
-			read = changes
+		// Key the effective request, including the same defaults for an already sorted set as for a filtered one.
+		b.Request, err = jsonv2.Marshal(changes.request, jsonv2.OmitZeroStructFields(true))
+		if err != nil {
+			return viewdata.Opened{}, err
 		}
+		read = changes
 	}
 	audience, err := sessionAudience(opener.Principal())
 	if err != nil {
@@ -253,7 +248,8 @@ func (g *graphAdmission) admits(v *graphView) bool {
 	}
 	if changes, ok := g.up.read.(changesRead); ok {
 		for _, c := range changes.request.Connections {
-			if !v.arm.permitsChanges(v.ctx, v.opener, c) {
+			key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
+			if !v.arm.permitsConnection(v.ctx, v.opener, graphquery.OperationChanges, key) {
 				return false
 			}
 		}
@@ -266,12 +262,35 @@ func (g *graphAdmission) admits(v *graphView) bool {
 	return true
 }
 
-// A missing connection is indistinguishable from a denied one. The host's own source has no plugin session.
-func (a *GraphViewArm) permitsChanges(ctx context.Context, opener invocation.Request, c graphquery.WatchConnection) bool {
-	key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
+// admitConnections checks the controller's inventory at open, not the ingest's live sessions. A watch follows a configured connection across stops and starts; only loss of permission
+// ends delivery. Decode gave this open its own slice, so it can put the set in one order for every reader of the window.
+func (a *GraphViewArm) admitConnections(ctx context.Context, opener invocation.Request, named []graphquery.WatchConnection) []graphquery.WatchConnection {
+	slices.SortFunc(named, compareChangeConnections)
+	named = slices.CompactFunc(named, func(a, b graphquery.WatchConnection) bool { return compareChangeConnections(a, b) == 0 })
 	ingest := a.queries.ingest
-	return (key == access.HostKey() || ingest != nil && ingest.connection(key.Plugin, key.Connection) != nil) &&
-		a.permitsConnection(ctx, opener, graphquery.OperationChanges, key)
+	return slices.DeleteFunc(named, func(c graphquery.WatchConnection) bool {
+		key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
+		if key != access.HostKey() && (ingest == nil || !ingest.ctrl.connectionListed(key.Plugin, key.Connection)) {
+			return true
+		}
+		return !a.permitsConnection(ctx, opener, graphquery.OperationChanges, key)
+	})
+}
+
+// Filters are part of an entry: two slices of the same connection need not follow the same populations.
+func compareChangeConnections(a, b graphquery.WatchConnection) int {
+	if order := cmp.Or(cmp.Compare(a.PluginID, b.PluginID), cmp.Compare(a.Connection, b.Connection)); order != 0 {
+		return order
+	}
+	if order := slices.Compare(a.Types, b.Types); order != 0 {
+		return order
+	}
+	return slices.CompareFunc(a.Scope, b.Scope, func(a, b resourcev2.ScopeConstraint) int {
+		if order := cmp.Or(cmp.Compare(a.Dimension, b.Dimension), cmp.Compare(a.Match, b.Match)); order != 0 || a.Values == nil {
+			return order
+		}
+		return slices.Compare(*a.Values, *b.Values)
+	})
 }
 
 func (a *GraphViewArm) permitsConnection(ctx context.Context, opener invocation.Request, operation string, key access.Key) bool {
