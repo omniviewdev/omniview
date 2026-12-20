@@ -2666,7 +2666,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
       const lines = [
         'Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can\'t be once it is gone. ' +
           `They stay valid until ${stampOf(entry('op-active-6').notAfter)} at the latest.`,
-        `1 lease could not be revoked. It stays valid until ${stampOf(entry('op-renewing-1').notAfter)} at the latest.`,
+        `1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(entry('op-renewing-1').notAfter)} at the latest.`,
       ];
       const lacks = lines.filter((line) => read === null || !read.text.includes(line));
       if (lacks.length > 0 || !inWindow(read)) fail('revocations.dialogs', `the delete dialog of vault login says "${read?.text}" (wanted ${lacks.map((line) => `"${line}"`).join(' and ')}, inside the window)`);

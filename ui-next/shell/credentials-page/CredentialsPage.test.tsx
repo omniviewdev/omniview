@@ -1482,6 +1482,18 @@ describe('entering a credential', () => {
     }
   });
 
+  it('draws the mark of the brand a plugin\'s manifest names on the cards of its types and issuers, ahead of the glyph they declare, and the declared glyph on those of a plugin that names no brand', async () => {
+    const declared = filled(NOW);
+    await drawn({ ...declared, plugins: declared.plugins.map((plugin) => (plugin.id === 'delta-vault' ? { ...plugin, icon: 'SiVault' } : plugin)) });
+    const sheet = await openNew();
+    const cards = within(sheet).getAllByRole('radio');
+    const branded = cards.filter((card) => card.querySelector('[data-ov-brand="vault"]') !== null).map((card) => card.textContent ?? '');
+    expect(branded).toContain('tokensIssued by Delta Vault');
+    expect(branded).toContain('certsIssued by Delta Vault');
+    // The cards of another plugin's types and issuers keep what they declare, and the kinds of the catalog their own marks.
+    expect(cards.filter((card) => card.querySelector('[data-ov-brand="vault"]') === null && card.querySelector('[data-ov-brand]') !== null).length).toBeGreaterThan(0);
+  });
+
   it('labels the fields of a kind by their names read as words, groups them in the kind\'s sections, leaves out what the kind hides, and marks a secret by a lock, not by a word in or under its label', async () => {
     await drawn({ ...filled(NOW), declarations: { atlas: AWS } });
     const sheet = await openNew();
@@ -3436,7 +3448,8 @@ describe('the leases of the issuers that revoke', () => {
       expect(said()).toContain(
         `Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can't be once it is gone. They stay valid until ${stampOf(at(54))} at the latest.`,
       );
-      expect(said()).toContain(`1 lease could not be revoked. It stays valid until ${stampOf(at(95))} at the latest.`);
+      expect(said()).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(at(95))} at the latest.`);
+      expect(said()).not.toContain('could not be revoked');
     });
 
     it('says of an issued credential that the host asks the issuer to revoke the lease it holds, and keeps asking for what is owed, and no longer says that a lease already given is not revoked', async () => {
@@ -3492,7 +3505,8 @@ describe('the leases of the issuers that revoke', () => {
       expect(said).toContain(
         `Before the store is erased, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 15 seconds. What is not revoked by then can't be once the store is erased. They stay valid until ${stampOf(at(120))} at the latest.`,
       );
-      expect(said).toContain(`3 leases could not be revoked. They stay valid until ${stampOf(at(95))} at the latest.`);
+      expect(said).toContain(`2 leases could not be revoked. They stay valid until ${stampOf(at(30))} at the latest.`);
+      expect(said).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(at(95))} at the latest.`);
     });
   });
 });
