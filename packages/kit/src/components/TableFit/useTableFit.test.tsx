@@ -118,7 +118,7 @@ describe('the widths of the columns', () => {
 
     vi.spyOn(window, 'getComputedStyle').mockImplementation(() => {
       widthOf = (text) => text.length * 4;
-      return { fontSize: '12px', fontFamily: 'sans-serif', fontWeight: '400' } as CSSStyleDeclaration;
+      return Object.assign(document.createElement('div').style, { fontSize: '12px', fontFamily: 'sans-serif', fontWeight: '400' });
     });
     render(<Hinted />);
     expect(drawn).toEqual([first(40 * 5), first(40 * 4)]);

@@ -85,7 +85,7 @@ const getRowKey = (row: Job) => row.key;
 
 it('commits all short-table cells once before measurement and keeps the window bounded when the list grows', () => {
   const calls = vi.fn((row: Job) => row.name);
-  const list: DataTableColumn<Job>[] = [
+  const list: ReadonlyArray<DataTableColumn<Job>> = [
     { id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: calls },
     { id: 'group', header: 'Group', fit: 'flex', text: row => row.group, cell: row => row.group },
   ];
@@ -93,11 +93,16 @@ it('commits all short-table cells once before measurement and keeps the window b
   const first = jobs(9);
   const atMount: number[] = [];
   const view = render(<Profiler id="jobs" onRender={(_, phase) => {
-    if (phase === 'mount') atMount.push(calls.mock.calls.length);
+    if (phase === 'mount') {
+      atMount.push(calls.mock.calls.length);
+    }
   }}>{draw(first)}</Profiler>);
   expect(atMount).toEqual([first.length]);
   expect(calls).toHaveBeenCalledTimes(first.length);
-  const update = (rows: Job[]) => view.rerender(<Profiler id="jobs" onRender={() => undefined}>{draw(rows)}</Profiler>);
+  const update = (rows: Job[]) => {
+    view.rerender(<Profiler id="jobs" onRender={() => undefined}>{draw(rows)}</Profiler>);
+  };
+
   update(jobs(500));
   expect(view.getByText(first[0]!.name)).toBeTruthy();
   expect(view.queryByText('render-499-x7q2z')).toBeNull();

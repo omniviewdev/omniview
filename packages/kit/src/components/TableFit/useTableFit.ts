@@ -168,14 +168,20 @@ export type TableFit = { readonly plan: FitPlan; readonly inputs: FitInput[] };
 export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch, initialFit }: TableFitOptions<TRow>): TableFit {
   const hint = useRef(initialFit);
   const [measure, setMeasure] = useState<TextMeasurer>(() => {
-    if (!initialFit || typeof document === 'undefined') return estimator();
+    if (!initialFit || typeof document === 'undefined') {
+      return estimator();
+    }
+
     const context = canvasContext(document);
     return context ? createTextMeasurer(faces(initialFit.fontSize, initialFit.fontFamily, '400'), context) : estimator();
   });
 
   useLayoutEffect(() => {
     const element = scope.current;
-    if (element === null) return undefined;
+    if (element === null) {
+      return undefined;
+    }
+
     const doc = element.ownerDocument;
     const style = getComputedStyle(element);
 
@@ -184,7 +190,10 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     let live = true;
     const read = () => {
       const context = canvasContext(doc);
-      if (!context) return;
+      if (!context) {
+        return;
+      }
+
       const current = faces(Number.parseFloat(style.fontSize) || 13, style.fontFamily || 'sans-serif', style.fontWeight);
       if (!warmed.has(doc)) {
         warmed.add(doc);
