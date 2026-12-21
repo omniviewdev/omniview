@@ -179,7 +179,7 @@ describe('the layout client', () => {
     const [got] = shaped;
     const local = shapeGraph(input);
     expect(got).toEqual(local);
-    const inputs = new Set<object>([...input.nodes, ...input.edges, ...groups]);
+    const inputs = new Set<unknown>([...input.nodes, ...input.edges, ...groups]);
     for (const [index, item] of [...got!.nodes, ...got!.edges, ...got!.groups].entries()) {
       const mine = [...local.nodes, ...local.edges, ...local.groups][index]!;
       expect(inputs.has(item), JSON.stringify(item)).toBe(inputs.has(mine));

@@ -66,7 +66,7 @@ export type FromWorker =
   | { readonly type: 'shaped'; readonly id: number; readonly shaped: ShapedGraph; readonly origins: ShapeOrigins }
   | { readonly type: 'failed'; readonly id: number; readonly message: string };
 
-function origins<T extends object>(drawn: readonly T[], input: readonly T[]): Int32Array {
+function origins<T>(drawn: readonly T[], input: readonly T[]): Int32Array {
   const index = new Map<T, number>();
   for (let i = 0; i < input.length; i += 1) {
     index.set(input[i]!, i);
