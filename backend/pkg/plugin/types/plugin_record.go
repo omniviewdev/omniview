@@ -50,6 +50,8 @@ type PluginInfo struct {
 	Extension *ExtensionSource `json:"extension,omitempty"`
 	// Incompatible is set on a plugin the host refused because its process speaks a plugin protocol the host does not run: the two numbers the window words itself, and no text.
 	Incompatible *Incompatibility `json:"incompatible,omitempty"`
+	// UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
+	UndeclaredCapabilities []capability.Capability `json:"undeclaredCapabilities,omitempty"`
 	// ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
 	// extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
 	ExtensionsOff bool `json:"extensionsOff,omitempty"`
@@ -81,13 +83,15 @@ type PluginRecord struct {
 	ArchiveProvenance ArchiveProvenance     `json:"archiveProvenance,omitzero"`
 
 	// Runtime-only fields (not persisted).
-	Origin          string                        `json:"-"`
-	FrontendModule  string                        `json:"-"`
-	Revision        string                        `json:"-"` // Identity of the inventory snapshot's package record.
-	StateMachine    *lifecycle.PluginStateMachine `json:"-"`
-	Backend         PluginBackend                 `json:"-"`
-	Capabilities    []capability.Capability       `json:"-"`
-	ProtocolVersion int                           `json:"-"`
+	Origin         string                        `json:"-"`
+	FrontendModule string                        `json:"-"`
+	Revision       string                        `json:"-"` // Identity of the inventory snapshot's package record.
+	StateMachine   *lifecycle.PluginStateMachine `json:"-"`
+	Backend        PluginBackend                 `json:"-"`
+	Capabilities   []capability.Capability       `json:"-"`
+	// UndeclaredCapabilities are the capabilities on the host's list that the process reported and the manifest does not declare. They are not active.
+	UndeclaredCapabilities []capability.Capability `json:"-"`
+	ProtocolVersion        int                     `json:"-"`
 	// Incompatible is why the host refused the plugin's protocol, when it did: set when the failed record is stored, never persisted (the next load decides again).
 	Incompatible *Incompatibility `json:"-"`
 }
@@ -105,7 +109,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
-		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, PluginInfo: sdktypes.PluginInfo{
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,
 			Phase:        phase,

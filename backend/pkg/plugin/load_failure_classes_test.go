@@ -131,6 +131,13 @@ func failedLoadClasses() []failedLoadClass {
 			cause: "failed", title: "Failed to start plugin", says: "start exec controller: the controller's start failed",
 		},
 		{
+			name: "the process reports a capability that is not on this host's list",
+			install: func(t *testing.T, pm *pluginManager) {
+				installProtocolPlugin(t, pm, "acme", 1, modeReportsUnknown)
+			},
+			cause: "failed", title: "Failed to start plugin", says: "unknown capability reported by the plugin",
+		},
+		{
 			name: "the process speaks plugin protocol 2, which the host does not run",
 			install: func(t *testing.T, pm *pluginManager) {
 				protocolPlugin(t, pm, "acme", 2)

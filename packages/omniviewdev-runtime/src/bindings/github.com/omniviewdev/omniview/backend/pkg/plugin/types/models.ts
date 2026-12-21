@@ -151,6 +151,11 @@ export class PluginInfo {
     "incompatible"?: Incompatibility | null;
 
     /**
+     * UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
+     */
+    "undeclaredCapabilities"?: capability$0.Capability[];
+
+    /**
      * ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
      * extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
      */
@@ -204,6 +209,7 @@ export class PluginInfo {
         const $$createField13_0 = $$createType3;
         const $$createField17_0 = $$createType5;
         const $$createField18_0 = $$createType7;
+        const $$createField19_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -219,6 +225,9 @@ export class PluginInfo {
         }
         if ("incompatible" in $$parsedSource) {
             $$parsedSource["incompatible"] = $$createField18_0($$parsedSource["incompatible"]);
+        }
+        if ("undeclaredCapabilities" in $$parsedSource) {
+            $$parsedSource["undeclaredCapabilities"] = $$createField19_0($$parsedSource["undeclaredCapabilities"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }

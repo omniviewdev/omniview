@@ -85,6 +85,7 @@ export function installedOf(entry: InventoryEntry): Installed {
     dependencies: wordsOf(metadata.dependencies, BOUNDS.dependency, BOUNDS.dependencies),
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
     declarationsKnown: entry.declarationsKnown,
+    undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),
     iconUrl: typeof entry.iconUrl === 'string' ? entry.iconUrl : '',
     ...(brand === undefined ? {} : { brand }),
     hasSettings: entry.capabilities?.includes('settings') === true,

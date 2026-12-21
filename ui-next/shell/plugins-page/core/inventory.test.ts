@@ -34,6 +34,13 @@ const entry = (patch: Partial<Omit<InventoryEntry, 'metadata'>> & { readonly met
   };
 };
 
+describe('the capabilities a process reports and its manifest does not declare', () => {
+  it('keeps the host\'s names of them, and none for a host that sent none', () => {
+    expect(installedOf(entry({ undeclaredCapabilities: ['exec', 'networker'] })).undeclaredCapabilities).toEqual(['exec', 'networker']);
+    expect(installedOf(entry()).undeclaredCapabilities).toEqual([]);
+  });
+});
+
 describe('installedOf', () => {
   it('keeps what the manifest says of the plugin, with the publisher the author names', () => {
     expect(installedOf(entry())).toEqual({
@@ -44,6 +51,7 @@ describe('installedOf', () => {
       revision: 'fixture-alpha',
       installedAt: '',
       declarationsKnown: true,
+      undeclaredCapabilities: [],
       iconUrl: '',
       description: 'Dashboards and data sources for the alpha service.',
       publisher: 'Fixture Labs',

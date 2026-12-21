@@ -33,6 +33,8 @@ export type InventoryEntry = {
   /** Where the host serves the plugin's own icon: an address on the window's origin that the host made from the image the manifest names. Absent: the plugin declares none, or its file cannot serve as one. The member that holds the manifest's own text of it (`metadata.icon_url`) is not read. */
   readonly iconUrl?: string | undefined;
   readonly capabilities?: readonly string[] | null | undefined;
+  /** The capabilities the running process reports and its manifest does not declare (`PluginInfo.undeclaredCapabilities`): names from the host's own list, which the host does not activate. Absent when there are none. */
+  readonly undeclaredCapabilities?: readonly string[] | null | undefined;
   readonly metadata: {
     readonly name: string;
     readonly version: string;
@@ -71,6 +73,8 @@ export type Installed = {
   readonly dependencies: readonly string[];
   readonly capabilities: readonly string[];
   readonly declarationsKnown: boolean;
+  /** The capabilities the process reports and the manifest does not declare, which the host does not activate; empty for a plugin whose process and manifest agree. */
+  readonly undeclaredCapabilities: readonly string[];
   /** Where the host serves the plugin's own icon (`InventoryEntry.iconUrl`); empty for a plugin that has none. */
   readonly iconUrl: string;
   /** The brand the manifest's `icon` names, where the kit has a mark for it: the plugin's mark while it has no image. Absent for the rest. */

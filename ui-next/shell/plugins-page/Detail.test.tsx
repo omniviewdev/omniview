@@ -6,7 +6,7 @@ import { unloadedFailure } from '../../plugins/loader/failure';
 import { createPluginsModel, type PluginsModel } from './core/model';
 import { harness, inventoryEntry, settle, type Harness } from './core/testing';
 import type { InventoryEntry } from './core/types';
-import { SENTENCES } from './core/words';
+import { SENTENCES, undeclaredCapabilitiesSentence } from './core/words';
 import { acme } from '../../plugins/testing';
 import { Detail } from './Detail';
 
@@ -67,6 +67,21 @@ function menuItems(): string[] {
   fireEvent.click(trigger);
   return screen.queryAllByRole('menuitem', { hidden: true }).map((item) => item.textContent);
 }
+
+describe('capabilities a plugin reports and its manifest does not declare', () => {
+  it('says so on the Status tab, with the host\'s names, and says nothing for a plugin with none', async () => {
+    await open([inventoryEntry('alpha', { undeclaredCapabilities: ['exec', 'networker'] })]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent(undeclaredCapabilitiesSentence(['exec', 'networker']));
+    expect(undeclaredCapabilitiesSentence(['exec', 'networker'])).toBe('This plugin reports capabilities its manifest does not declare: exec, networker. They are not active.');
+  });
+
+  it('draws no notice for a plugin whose process and manifest agree', async () => {
+    await open([inventoryEntry('alpha')]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent('does not declare');
+  });
+});
 
 describe('each state of a plugin', () => {
   // The status lane's look: the quiet lane (no glyph) for a plugin that runs or is on its way, else a notice with the glyph of its tone.
