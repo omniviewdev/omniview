@@ -15,6 +15,14 @@ const LARGE = [
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 describe('the examples of the graph canvas', () => {
+  it('keeps the panel relationship beside the drawing after inspection in the list', () => {
+    render(<examples.DashboardPanel />);
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Runs on /u }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
+    expect(screen.getByText('checkout-api runs on worker-02')).toBeTruthy();
+  });
+
   it.each(LARGE)('%s draws nothing until its button is pressed, and then draws every node', (name, count) => {
     const Example = examples[name];
     const { container } = render(<Example />);
