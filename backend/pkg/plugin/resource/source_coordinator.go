@@ -640,6 +640,10 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 // Its provider and authority can change during that recovery.
 func (sc *sourceCoordinator) checkRecoveryLocked(logicalKey string, viewKey viewdata.Key, generation *pluginState, epoch uint64) error {
 	for _, existing := range sc.sessions {
+		if existing.objectRetired {
+			// A retired object session is never bound again, so a new binding does not wait for it (retireObjectReadLocked).
+			continue
+		}
 		oldBinding, ok := existing.ctx.Value(sourceBindingKey{}).(sourceBinding)
 		if ok && existing.viewKey == viewKey && existing.pluginGeneration == generation && oldBinding.Epoch.Epoch < epoch &&
 			recoveringSourceKey(existing.pluginID, existing.audience, existing.target) == logicalKey {

@@ -30,7 +30,8 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
 	current := sc.bindingRecoveryCurrentLocked(s, generation, epoch)
-	if !current || sc.sessions[s.key] != s || s.closed {
+	if !current || sc.sessions[s.key] != s || s.closed || s.objectRetired {
+		// A retired object session is never bound again (retireObjectReadLocked).
 		sc.ctrl.pluginsMu.RUnlock()
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -161,8 +162,11 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		}
 	}
 	if err != nil {
-		s.rebindFailedLocked(err)
-		s.readBindingRetired = s.readBindingRetired || errors.Is(err, errObjectReadChanged)
+		if errors.Is(err, errObjectReadChanged) {
+			s.retireObjectReadLocked()
+		} else {
+			s.rebindFailedLocked(err)
+		}
 		s.ctx = context.WithValue(s.ctx, sourceRecoveryFailureKey{}, sourceRecoveryFailure{epoch: epoch, message: s.status.Error.Message})
 	}
 	sc.mu.Unlock()

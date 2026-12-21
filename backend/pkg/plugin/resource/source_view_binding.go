@@ -4,7 +4,8 @@ import (
 	"context"
 	"slices"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -123,8 +124,7 @@ func (o *sourceObject) readsAsCatalog(catalog resourcev2.Catalog, typ string) bo
 	return true
 }
 
-// retireObjectRead ends an object session whose catalog no longer reads its object as it does (errObjectReadChanged): its stream, its rows, its reads and its
-// readers' state, at once. It never opens the session again: a refresh of it fails the same way before it asks the plugin. A generation names the attempt that found
+// retireObjectRead ends an object session whose catalog no longer reads its object as it does (retireObjectReadLocked). A generation names the attempt that found
 // it, and an attempt that is no longer the session's retires nothing; an empty one is any.
 func (s *sourceSession) retireObjectRead(generation string) {
 	s.mu.Lock()
@@ -135,8 +135,23 @@ func (s *sourceSession) retireObjectRead(generation string) {
 	if s.closed || generation != "" && s.generation != generation {
 		return
 	}
+	s.retireObjectReadLocked()
+}
+
+// retireObjectReadLocked ends the object session for good (errObjectReadChanged): its stream, its rows, its reads and its readers' state end at once, and nothing
+// opens it again. A refresh and a recovery of it fail before they ask the plugin (objectRetired), and it leaves its key, so a binding that is opened later, even
+// when the catalog changed back, reads a session of its own. It stays the coordinator's until its last reader leaves, and closes then. The caller holds the session's
+// lock and the coordinator's.
+func (s *sourceSession) retireObjectReadLocked() {
 	s.rebindFailedLocked(errObjectReadChanged)
 	s.readBindingRetired = true
+	s.objectRetired = true
+	sc := s.coordinator
+	if sc.sessions[s.key] == s {
+		delete(sc.sessions, s.key)
+		s.key += "\x00retired:" + uuid.NewString()
+		sc.sessions[s.key] = s
+	}
 }
 
 // retireChangedObjectRead retires the object session (retireObjectRead) when the catalog no longer reads its object as it does, and says whether it did.
@@ -154,26 +169,45 @@ func (s *sourceSession) retireChangedObjectRead(catalog resourcev2.Catalog) bool
 	return true
 }
 
-// admitPointOpen asks the host, immediately before a point read asks its plugin, whether the session's principal and every owner that reads it (its views, its demands
-// and the follows that hold neither) may still read the record. An owner that may not is retired, and a session whose principal may not fails. It says whether the
-// open is to be made: not when the session was refused, was left with no owner, or moved on to another attempt. Any other session opens as it did.
+// admitPointOpen asks the host, immediately before a point read asks its plugin, whether the principal that the open runs as, and every owner that reads the session
+// (its views, its demands and the follows that hold neither), may still read the record. It says whether the open is to be made. Any other session opens as it did.
+//
+//   - The principal the open runs as is the session's own, or, for an agent's session, the call that opened it (sessionContext): it is asked every time, so a call
+//     that lost the record, or has ended, opens nothing for the calls that joined it. The session fails instead.
+//   - An owner that may not read the record is retired, as at any frame.
+//   - At least one owner must be admitted: a session that nobody reads (one that lingers) is not opened for nobody. It ends.
+//   - A session that moved on to another attempt opens nothing for this one.
 func (s *sourceSession) admitPointOpen(ctx context.Context, generation string) bool {
 	if s.object == nil || !s.object.point {
 		return true
 	}
-	// An agent's session runs under the call that opened it, which the relay admitted for that call alone (sessionContext): its readers are asked below.
-	if s.audience.Class() != access.ClassAgent {
-		if _, err := s.coordinator.ctrl.boundary.Admit(ctx, sourceOpenOperation, s.object.grant); err != nil {
-			s.receiveError(generation, nil, err)
-			return false
-		}
+	if _, err := s.coordinator.ctrl.boundary.Admit(ctx, sourceOpenOperation, s.object.grant); err != nil {
+		s.receiveError(generation, nil, err)
+		return false
 	}
 	if !s.lockAdmitted(true, false) {
 		return false
 	}
-	current := !s.closed && s.generation == generation
+	if s.closed || s.generation != generation {
+		s.unlockAdmitted()
+		return false
+	}
+	if len(s.ticket.admitted) != 0 {
+		s.unlockAdmitted()
+		return true
+	}
+	sc := s.coordinator
+	sc.mu.Lock()
+	ended := !sc.hasInterestsLocked(s)
+	if ended {
+		sc.removeSessionLocked(s)
+	}
+	sc.mu.Unlock()
 	s.unlockAdmitted()
-	return current
+	if ended {
+		s.closeWithoutJoin()
+	}
+	return false
 }
 
 // pointCoverage is what a point read keeps of the coverage its plugin reported: its words about what it did not read could name another record, so any limitation is

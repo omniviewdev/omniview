@@ -97,9 +97,13 @@ func (s *sourceSession) admitReader(ctx context.Context, operation string, targe
 	return err
 }
 
-// readmit asks the host whether the interest's own principal may still read what its session reads now (admitReader), as a view's owner is asked at every frame.
-func (i *sourceInterest) readmit() error {
+// readmitPoint asks the host whether the interest's own principal may still read the record that its point read reads (admitReader), as a view's owner is asked at
+// every frame. An interest in any other session is not asked: it was admitted when it opened, as it always was.
+func (i *sourceInterest) readmitPoint() error {
 	s := i.session
+	if s.object == nil || !s.object.point {
+		return nil
+	}
 	s.mu.Lock()
 	target := s.target
 	s.mu.Unlock()
@@ -133,7 +137,10 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 		ticket.record(owner, given, observes, err)
 	}
 	if recipient := selection.recipient; recipient != "" {
-		ask(recipient, (*owners)[recipient])
+		// A recipient that left the session before it was asked is not asked: it is given nothing.
+		if held, reads := (*owners)[recipient]; reads {
+			ask(recipient, held)
+		}
 	} else {
 		for owner, held := range *owners {
 			ask(owner, held)

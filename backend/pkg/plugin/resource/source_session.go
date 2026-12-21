@@ -87,6 +87,7 @@ type sourceSession struct {
 	readCurrentStale   bool
 	readFailureCode    string
 	readBindingRetired bool
+	objectRetired      bool // Written under both the session's and the coordinator's lock (retireObjectReadLocked): nothing opens the session again.
 	readObservedAt     time.Time
 	readLastRefreshAt  time.Time
 	memberBytes        int
@@ -846,6 +847,9 @@ func (s *sourceSession) refreshBoundLocked(ctx context.Context) error {
 }
 
 func (s *sourceSession) refreshLocked(ctx context.Context, refresh *sourceSearchRefresh) error {
+	if s.objectRetired {
+		return errObjectReadChanged
+	}
 	c := s.coordinator.ctrl
 	s.attempts = nil
 	s.autoReopening = false
@@ -1319,6 +1323,9 @@ func (s *sourceSession) sourceRemovalApplies(touched map[string]*sourceMember, k
 }
 
 func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sourceFrameContext) (bool, error) {
+	// A point read keeps none of the plugin's limitation text, and its frame is charged as the transport holds it: the reservation the frame was received under
+	// (frameReserved) counted the plugin's frame, so each estimate here counts it too.
+	transport := frame
 	if s.object != nil && s.object.point {
 		frame = pointFrame(frame)
 	}
@@ -1353,7 +1360,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		var costs [resourcev2.MaxSourceBatchItems]sourceMemberCost
 		reserved := s.stagingBytes
-		frameBytes, err := sourceFrameEnvelopeTransientEstimate(frame, maxSourceTransientBytes)
+		frameBytes, err := sourceFrameEnvelopeTransientEstimate(transport, maxSourceTransientBytes)
 		if err != nil {
 			return true, err
 		}
@@ -1443,7 +1450,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		var costs [resourcev2.MaxSourceBatchItems]sourceMemberCost
 		reserved := s.memberBytes
 		unassignedItems := 0
-		transient, err := sourceFrameEnvelopeTransientEstimate(frame, maxSourceTransientBytes)
+		transient, err := sourceFrameEnvelopeTransientEstimate(transport, maxSourceTransientBytes)
 		if err != nil {
 			return true, err
 		}

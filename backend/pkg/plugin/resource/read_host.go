@@ -213,15 +213,16 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 
 // followRecordChanges reads the interest whenever its session says that something changed, and calls changed when the record at the address key has a new revision, appeared or is gone. The
 // first read that the session has synchronized is the baseline: what the record was is no change. A session that says it lost its place says the record may have changed, and the next read
-// is the baseline again. The follow holds no view, so its principal is asked again before every read (readmit): a follow that may no longer read what the session reads
-// ends. It returns the error that ended the interest, and nothing when its context did.
+// is the baseline again. A follow of a point read holds no view, so its principal is asked again for the record before every read (readmitPoint): a follow that may no
+// longer read it ends. A follow of a collection read is admitted as it always was, when it opens. It returns the error that ended the interest, and nothing when its
+// context did.
 func followRecordChanges(ctx context.Context, interest *sourceInterest, follow *recordFollow, changed func()) error {
 	changes := interest.changes()
 	for {
 		if err := waitForRecord(ctx, interest, changes); err != nil {
 			return err
 		}
-		if err := interest.readmit(); err != nil {
+		if err := interest.readmitPoint(); err != nil {
 			return err
 		}
 		follow.touched = false
