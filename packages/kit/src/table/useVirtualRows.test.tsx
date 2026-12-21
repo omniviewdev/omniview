@@ -83,6 +83,24 @@ describe('windowing', () => {
     rows.scrollTo(150_000);
     expect(rows.items().length).toBeLessThanOrEqual(15 * 2 + 8 + 6);
   });
+  it('covers acceleration and a bounce at either limit without growing the window on every lap', () => {
+    const rows = mount({ ...base, viewport: 886, rowHeight: 28, count: 315, anticipate: true });
+    let top = 0;
+    let direction = 1;
+    for (const stride of [3, 10, 15, 20, 15, 10, 3]) {
+      for (let i = 0; i < 36; i += 1) {
+        if (top + stride > 315 - 32) direction = -1;
+        else if (top < stride) direction = 1;
+        top += direction * stride;
+        const mounted = rows.items();
+        expect(mounted[0]).toBeLessThanOrEqual(top);
+        expect(mounted.at(-1)).toBeGreaterThanOrEqual(top + 31);
+        expect(mounted.length).toBeLessThanOrEqual(32 * 2 + 8 + 6);
+        rows.scrollTo(top * 28);
+      }
+    }
+  });
+
   it('mounts the rows in view plus the overscan, in order, and knows the total height', () => {
     const rows = mount(base);
     const items = rows.items();

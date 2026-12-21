@@ -59,9 +59,17 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
       if (previous?.count === range.count) {
         const stride = range.startIndex - previous.startIndex;
         const viewport = range.endIndex - range.startIndex + 1;
-        if (Math.abs(stride) <= viewport) {
-          before = Math.max(before, -stride);
-          after = Math.max(after, stride);
+        const distance = Math.abs(stride);
+        if (distance > step / 2 && distance <= viewport) {
+          // Keep the normal margin ahead of the predicted position, not just the last
+          // position. Near a boundary, reserve room to reverse instead of padding past it.
+          const remaining = stride > 0 ? range.count - 1 - range.endIndex : range.startIndex;
+          const lead = Math.min(viewport, distance + range.overscan, remaining);
+          const trail = remaining < distance
+            ? Math.max(range.overscan, Math.min(distance, viewport + range.overscan - lead))
+            : range.overscan;
+          before = stride > 0 ? trail : lead;
+          after = stride > 0 ? lead : trail;
         }
       }
       previous = range;
