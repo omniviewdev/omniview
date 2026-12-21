@@ -57,7 +57,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 		{Name: "delete.warnings", Kind: resourcev2.FactKindStrings},
 	}
 	catalog.Types[0].Links = []string{"delete.dependent"}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		record := batchDeleteRecord(req)
 		record.Body.Map["unrelated"] = resourcev2.Value{Kind: "string", String: "never render an entire source body"}
@@ -413,14 +413,14 @@ func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	var sent atomic.Int32
-	provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		caller, _ := invocation.FromContext(ctx)
 		if !blockedAfterDispatch && sent.Load() == 1 && caller.Target().Object == "two" {
 			blocked <- struct{}{}
 			<-release // The provider ignores cancellation.
 		}
 		return canonicalTestCatalog("native", "pods"), nil
-	}
+	})
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		return batchDeleteRecord(req), nil
 	}
@@ -477,13 +477,13 @@ func TestNativeDeleteBatchShutdownReleasesBlockedApprovalRecheck(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	var approved atomic.Bool
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if approved.Load() {
 			checking <- struct{}{}
 			<-release
 		}
 		return canonicalTestCatalog("native", "pods"), nil
-	}
+	})
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		return batchDeleteRecord(req), nil
 	}
@@ -597,7 +597,7 @@ func TestNativeDeleteEvidenceDoesNotExposeReadAfterRevocation(t *testing.T) {
 	provider := finiteTestProvider("native")
 	catalog := canonicalTestCatalog("native", "pods")
 	catalog.Types[0].Facts = []resourcev2.FactField{{Name: "delete.finalizers", Kind: resourcev2.FactKindStrings}}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	var revoked atomic.Bool
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		record := batchDeleteRecord(req)
@@ -639,9 +639,9 @@ func TestNativeDeleteEvidenceWarnsAboutTruncation(t *testing.T) {
 			representation := resourcev2.Representation{ID: "kubernetes.object.v1/v1", Revision: "r1"}
 			catalog.Types[0].Representations = []resourcev2.Representation{representation}
 			catalog.Types[0].Facts = []resourcev2.FactField{{Name: "delete.warnings", Kind: resourcev2.FactKindStrings}}
-			provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				return catalog, nil
-			}
+			})
 			provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 				record := batchDeleteRecord(req)
 				record.Representation = representation

@@ -315,7 +315,7 @@ func liveKubernetesOwners(t *testing.T, rig *ingestRig, namespaced, clusterScope
 	binding.Type = "k8s:/bindings"
 	binding.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationCreate, Scope: catalog.Types[0].Capabilities[0].Scope}}
 	catalog.Types = append(catalog.Types, binding)
-	rig.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	rig.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	rig.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 		return batchDeleteRecord(request), nil
 	}
@@ -639,7 +639,7 @@ func TestDeleteReviewSecretProjection(t *testing.T) {
 			rig := newIngestRig(t, resourcev2.QueryScope{})
 			rig.ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(rig.logs), Level: logging.NewLevelController(logging.LevelDebug)})
 			catalog := kubernetesReviewCatalog()
-			rig.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			rig.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 			rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 				record := batchDeleteRecord(req)
 				record.Representation = resourcev2.Representation{ID: req.Representation, Revision: req.Representation}
@@ -845,7 +845,7 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 func TestGraphLiveHubPopulationLimits(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: "native::Pod"}
-	catalog, err := provider.CatalogFunc(t.Context(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(t.Context(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	for i := range maxGraphPopulations {
 		carrier := catalog.Types[0]
@@ -855,7 +855,7 @@ func TestGraphLiveHubPopulationLimits(t *testing.T) {
 	bystander := catalog.Types[0]
 	bystander.Type, bystander.Links = "native::Bystander", []string{resourcev2.LinkRelationOwns}
 	catalog.Types = append(catalog.Types, bystander)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
 		if strings.HasPrefix(typ, "native::Child") {
 			return []resourcev2.RelationshipDescriptor{reachField(resourcev2.RelUses, "native::Peer", "name")}, nil

@@ -95,12 +95,12 @@ func TestGetActions_PinsMetadataCatalogWithoutGetCapability(t *testing.T) {
 		},
 	}
 	registerActionTestPlugin(ctrl, "p1", provider)
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = "metadata-only"
 		catalog.Types[0].Capabilities = nil
 		return catalog, nil
-	}
+	})
 	got, err := ctrl.GetActions(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "pods")
 	require.NoError(t, err)
 	require.Equal(t, []sdkaction.Descriptor{descriptor}, got)
@@ -136,12 +136,12 @@ func TestGetActions_DoesNotRepairStaleCatalogAdmission(t *testing.T) {
 	provider := &mockProvider{}
 	registerActionTestPlugin(ctrl, "p1", provider)
 	catalogCalls := 0
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalogCalls++
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = "accepted"
 		return catalog, nil
-	}
+	})
 	provider.GetActionsFunc = func(ctx context.Context, _ resource.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
 		current := canonicalTestCatalog("p1", "pods")
 		current.Revision = "replacement"
@@ -554,11 +554,11 @@ func TestHostActionsRejectCallerSuppliedOperationIDs(t *testing.T) {
 }
 
 func registerActionTestPlugin(ctrl *controller, pluginID string, provider *mockProvider) {
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := canonicalTestCatalog(pluginID, "pods")
 		catalog.Types = append(catalog.Types, canonicalTestCatalog(pluginID, "opaque").Types...)
 		return catalog, nil
-	}
+	})
 	registerMockPlugin(ctrl, pluginID, provider)
 }
 

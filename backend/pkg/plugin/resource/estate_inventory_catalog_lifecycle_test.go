@@ -43,12 +43,12 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 				var offered, visible atomic.Pointer[resourcev2.Catalog]
 				offered.Store(&empty)
 				visible.Store(&empty)
-				provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 					if req.Refresh {
 						visible.Store(offered.Load())
 					}
 					return *visible.Load(), nil
-				}
+				})
 				provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 					return estateTestPage(req, name, nil), nil
 				}
@@ -163,7 +163,7 @@ func unfingerprintedCursorCatalog(provider *mockProvider, kept, revoked string, 
 	} else {
 		withdrawn = catalogWithoutInventoryGet(catalog, 1)
 	}
-	provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if req.Refresh {
 			checked.Store(true)
 		}
@@ -171,7 +171,7 @@ func unfingerprintedCursorCatalog(provider *mockProvider, kept, revoked string, 
 			return withdrawn, nil
 		}
 		return catalog, nil
-	}
+	})
 	return &checked
 }
 
@@ -179,9 +179,9 @@ func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const pages = 5
 		ctrl, provider := estateTestProvider(t, "route")
-		catalog := provider.CatalogFunc
+		catalog := provider.currentCatalog()
 		var plans, failures, firstContinuationFailures atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			call, _ := invocation.FromContext(ctx)
 			if call.Principal().Kind() == invocation.KindWindow && call.Operation() == "resource.Catalog" {
 				// Let initial planning and the pages' own admission succeed.
@@ -191,7 +191,7 @@ func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
 				}
 			}
 			return catalog(ctx, req)
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			i := estateTestCursor(t, req)
 			switch i {
@@ -243,7 +243,7 @@ func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {
 			return nil
 		}))
 		var refreshes, refused, stopped atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			actor, _ := invocation.FromContext(ctx)
 			if actor.Principal().Kind() == invocation.KindWindow {
 				switch req.Route.Connection {
@@ -259,7 +259,7 @@ func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {
 			catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
 			catalog.Types = nil
 			return catalog, nil
-		}
+		})
 		estateTestStart(t, ctrl, "allowed", "denied")
 		inv := ctrl.ConfigureEstateInventory(nil)
 		defer inv.Close()
@@ -299,14 +299,14 @@ func TestEstateInventoryCatalogRefreshCannotOverwriteNewerObservation(t *testing
 		resume := sync.OnceFunc(func() { close(release) })
 		defer resume()
 		var first atomic.Bool
-		provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if req.Refresh && first.CompareAndSwap(false, true) {
 				close(entered)
 				<-release
 				return stale, nil
 			}
 			return *visible.Load(), nil
-		}
+		})
 		var stalePages atomic.Int32
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if req.Target.Type == stale.Types[0].Type {
@@ -441,7 +441,7 @@ func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInvent
 		return start(ctx, id)
 	}
 	var installed atomic.Bool
-	provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if req.Route.Connection == "inventory" && req.Refresh {
 			installed.Store(true)
 		}
@@ -451,7 +451,7 @@ func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInvent
 			return catalog, nil
 		}
 		return canonicalTestCatalog(estateTestPlugin, estateTestKind), nil
-	}
+	})
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		address := req.Reference.Address
 		return canonicalTestRecord(address.Provider, address.Authority, address.Type, address.ID), nil

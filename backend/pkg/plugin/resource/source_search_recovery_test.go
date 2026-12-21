@@ -32,7 +32,7 @@ func TestObservedSearchCatalogChangeRefreshesOnlyFreshWatchEvidence(t *testing.T
 		epoch := bindingTestEpoch(t)
 		catalog := searchRecoveryCatalog(t, epoch, "before")
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			p.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 		})
 		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
@@ -78,7 +78,7 @@ func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
 		resume := sync.OnceFunc(func() { close(release) })
 		defer resume()
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			p.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 			p.StartConnectionFunc = func(_ context.Context, connection string) (types.ConnectionStatus, error) {
 				if connection == "sibling" {
 					close(started)
@@ -182,7 +182,7 @@ func TestObservedSearchCatalogSupersedesBlockedRefresh(t *testing.T) {
 				epoch := bindingTestEpoch(t)
 				catalog := searchRecoveryCatalog(t, epoch, "before")
 				ctrl, events, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-					p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+					p.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 				})
 				ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 				route := target.Target.Route
@@ -244,7 +244,7 @@ func TestObservedSearchCatalogChangeCannotRenewRetiredWatchAuthority(t *testing.
 		epoch := bindingTestEpoch(t)
 		catalog := searchRecoveryCatalog(t, epoch, "before")
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			p.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 		})
 		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
@@ -281,7 +281,7 @@ func TestObservedSearchCatalogChangeRechecksWatchPermission(t *testing.T) {
 		epoch := bindingTestEpoch(t)
 		catalog := searchRecoveryCatalog(t, epoch, "before")
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			p.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 		})
 		var revoked bool
 		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {

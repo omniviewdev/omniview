@@ -77,7 +77,7 @@ func visualFixtureWith(t *testing.T, catalog func(context.Context, resourcev2.Ca
 	*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget, *derived.Engine, *visualLog,
 ) {
 	t.Helper()
-	ctrl, events, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) { p.CatalogFunc = catalog })
+	ctrl, events, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) { p.setCatalog(catalog) })
 	engine := derived.NewEngine(derived.Options{})
 	log := &visualLog{}
 	engine.SetSink(log)

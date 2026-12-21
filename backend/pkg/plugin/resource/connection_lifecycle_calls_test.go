@@ -442,13 +442,13 @@ func TestInFlightCatalogAdmissionDoesNotBlockUnrelatedHostOperations(t *testing.
 	scope := newCallScope(t)
 	registerMockPlugin(ctrl, "p2", lockScopeProvider("p2-native"))
 	hold := scope.hold("hold")
-	catalog := p1.CatalogFunc
-	p1.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := p1.currentCatalog()
+	p1.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if request.Route.Connection == "slow" {
 			hold.wait(ctx)
 		}
 		return catalog(ctx, request)
-	}
+	})
 	slow := scope.goCall(startCall(ctrl, "p1", "slow"))
 	awaitSignal(t, hold.entered, "the catalog admission of the slow start")
 

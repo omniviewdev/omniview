@@ -164,9 +164,9 @@ func TestRegisteredSDKResourcerPreservesHostCorrelationThroughGRPC(t *testing.T)
 func TestResourceDiscoveryTransportFailureIsNotEmptySuccess(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{}
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		return canonicalTestCatalog("proof", "secret"), &resource.ResourceOperationError{Code: "FORBIDDEN", Title: "secret-title", Message: "secret-body"}
-	}
+	})
 	registerMockPlugin(ctrl, "container", setupGRPCProvider(t, provider))
 	result, err := ctrl.Catalog(testInvocationContext(), "container", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "route"}})
 	if result.Provider != "" || requireAppError(t, err).Code != "FORBIDDEN" {

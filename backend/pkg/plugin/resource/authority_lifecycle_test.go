@@ -53,9 +53,9 @@ func newAuthorityLifecycleFixture(t *testing.T, store func(string) (*appstate.Sc
 	f.epoch.Store(bindingTestEpoch(t))
 	connection := types.Connection{ID: lifecycleRoute, Name: lifecycleRoute, Data: map[string]any{"endpoint": "A"}}
 	f.provider = connectionOverlayTestProvider(connection)
-	f.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	f.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		return bindingTestCatalog(t, f.currentEpoch(), "native", lifecycleClusterFact), nil
-	}
+	})
 	f.provider.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
 		f.rotateNativeClient()
 		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &connection}, nil
@@ -224,9 +224,9 @@ func TestAuthorityCatalogRetryAdmitsReconciledBinding(t *testing.T) {
 	}
 	f := newAuthorityLifecycleFixture(t, nil)
 	first := f.mustResolve()
-	f.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	f.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		return bindingTestCatalog(t, f.currentEpoch(), "new-hint", lifecycleClusterFact+"-new"), nil
-	}
+	})
 	resolver := f.ctrl.finite.authorities[lifecyclePlugin]
 	fault := &authorityStoreFault{authorityFileStore: resolver.root, denyOpen: authorityRouteDir}
 	resolver.root = fault

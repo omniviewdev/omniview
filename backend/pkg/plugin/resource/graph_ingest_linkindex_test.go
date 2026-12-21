@@ -112,8 +112,8 @@ func TestPolledLinkIndexSweepsUnmentionedMemberScopesOnlyAfterAWholeList(t *test
 		t.Cleanup(index.Close)
 		rig.ingest.SetLinks(index)
 		rig.provider.declareKeys("r1", map[string][]link.KeyField{"gadgets": {{Kind: link.KindAWSVPCID, Path: "spec.groups", Relationship: "uses"}}}, nil, nil)
-		catalog := rig.provider.CatalogFunc
-		rig.provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := rig.provider.currentCatalog()
+		rig.provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			result, err := catalog(ctx, req)
 			regions := []string{"east"}
 			for i := range result.Types {
@@ -129,7 +129,7 @@ func TestPolledLinkIndexSweepsUnmentionedMemberScopesOnlyAfterAWholeList(t *test
 				}
 			}
 			return result, err
-		}
+		})
 		rig.ingest.connectionReady("p1", "conn-1")
 		list := func(enumeration string, groups ...string) {
 			open := rig.open(t, "gadgets")

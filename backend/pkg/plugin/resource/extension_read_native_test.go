@@ -69,7 +69,7 @@ func newCitationBroker(requester string) *brokerOwner {
 	for _, typ := range []string{brokerRootType, brokerRelatedType, brokerRestrictedType, brokerSiblingType} {
 		provider.gets[typ] = new(atomic.Int32)
 	}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog(brokerOwnerID, brokerRootType)
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		for _, typ := range []string{brokerRelatedType, brokerRestrictedType, brokerSiblingType} {
@@ -82,7 +82,7 @@ func newCitationBroker(requester string) *brokerOwner {
 			catalog.Types[i].DefaultRepresentation = "native"
 		}
 		return catalog, nil
-	}
+	})
 	provider.GetFunc = func(ctx context.Context, get resourcev2.GetRequest) (resourcev2.Record, error) {
 		a := get.Reference.Address
 		provider.gets[a.Type].Add(1)

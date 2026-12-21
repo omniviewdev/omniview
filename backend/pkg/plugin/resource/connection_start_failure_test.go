@@ -935,9 +935,9 @@ func TestAStartThatTheHostRefusesRatherThanTheProviderEmitsNothingAndRecordsNoth
 			return h.startErr("c1")
 		}, "FORBIDDEN", 0, true},
 		{"the host's own catalog admission fails after the provider says connected", func(h *failureHarness) error {
-			h.base.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			h.base.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 				return resource.Catalog{}, errors.New("catalog down")
-			}
+			})
 			return h.startErr("c1")
 		}, "PROVIDER_ERROR", 1, true},
 		{"the connection's route is retired while the provider answers a failure status", func(h *failureHarness) error {

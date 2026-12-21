@@ -154,14 +154,14 @@ func durableIdentityTestSession(t *testing.T, ctrl *controller) *sourceSession {
 func TestSourceSessionCarriesDurableIdentityToCommittedMembers(t *testing.T) {
 	for _, declared := range []bool{true, false} {
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			base := p.CatalogFunc
-			p.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			base := p.currentCatalog()
+			p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				catalog, err := base(ctx, request)
 				if err == nil && declared {
 					catalog.Types[0].Environment = hostEnvironment("uid-A", "ca-1")
 				}
 				return catalog, err
-			}
+			})
 		})
 		view := sourceTestOpen(t, ctrl, target)
 		open := sourceNextOpen(t, provider)

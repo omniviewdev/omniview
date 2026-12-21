@@ -86,8 +86,8 @@ func newLiveReadPair(t *testing.T) liveReadPair {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	barrier := &liveSnapshotBarrier{ingestSink: rig.sink, ends: make(chan string, 2)}
 	rig.ingest.sink = barrier
-	base := rig.provider.CatalogFunc
-	rig.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	base := rig.provider.currentCatalog()
+	rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := base(ctx, request)
 		catalog.Types[0].Type, catalog.Types[1].Type = "workers", "pools"
 		for i := range catalog.Types {
@@ -96,7 +96,7 @@ func newLiveReadPair(t *testing.T) liveReadPair {
 		catalog.Types[0].Links = []string{resourcev2.LinkRelationOwns}
 		catalog.Types[0].History = &resourcev2.HistoryPolicy{WithholdLabelValues: []string{"internal"}}
 		return catalog, err
-	}
+	})
 	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{"workers": {ingestDeclared(resourcev2.RelUses, "pools", resourcev2.EdgeOutgoing, ingestFieldPath("parent"))}})
 	rig.provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		return liveCountPage("exact", "2"), nil
@@ -276,15 +276,15 @@ func TestGraphLiveStatusWordAndRoleThroughWatch(t *testing.T) {
 		history := graphhistorytest.NewReference()
 		t.Cleanup(func() { assert.NoError(t, history.Close(context.Background())) })
 		rig := newCapPathRig(t, history)
-		base := rig.provider.CatalogFunc
-		rig.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		base := rig.provider.currentCatalog()
+		rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			catalog, err := base(ctx, request)
 			catalog.Types[0].Facts = []resourcev2.FactField{
 				{Name: "status", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackLatest},
 				{Name: "statusRole", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackChanges},
 			}
 			return catalog, err
-		}
+		})
 		rig.ingest.connectionReady("p1", "conn-1")
 		nodes, pods := rig.session(t, "conn-1", "nodes"), rig.session(t, "conn-1", "pods")
 		observe := func(revision, word, role string) resourcev2.SourceObservation {
@@ -518,11 +518,11 @@ func TestGraphLiveLinkedRechecksUnlistedContributors(t *testing.T) {
 func TestGraphLiveSelectorsShareAListingAcrossIdentityScopes(t *testing.T) {
 	set := liveTestSources(t, false)
 	set.types = append(set.types, "groups")
-	set.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	set.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := set.catalog(ctx, request)
 		catalog.Types[1].IdentityDimensions = ingestDimensions([]string{"space"})
 		return catalog, err
-	}
+	})
 	set.provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
 		if typ == "children" {
 			return nil, nil
@@ -597,7 +597,7 @@ func TestGraphLiveOnlyDemandsRelevantHolders(t *testing.T) {
 
 func TestGraphLiveFindSkipsNonListingTypes(t *testing.T) {
 	set := liveTestSources(t, false)
-	set.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	set.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := set.catalog(ctx, request)
 		for i := range maxGraphPopulations {
 			d := canonicalTestCatalog("p1", "details-"+strconv.Itoa(i)).Types[0]
@@ -609,7 +609,7 @@ func TestGraphLiveFindSkipsNonListingTypes(t *testing.T) {
 		d.DefaultRepresentation = ""
 		catalog.Types = append(catalog.Types, d)
 		return catalog, err
-	}
+	})
 	set.list(t, "owners", 1)
 	set.list(t, "children", 2)
 	out, err := set.live.Find(set.context(t, graphquery.OperationFind), set.scope.Principal(), graphquery.FindRequest{Target: set.connection, Name: "member-00001"})
@@ -626,11 +626,11 @@ func TestGraphLiveFindSkipsNonListingTypes(t *testing.T) {
 
 func TestGraphLiveFindCountsANonNativeScopeInEitherOrder(t *testing.T) {
 	set := liveTestSources(t, false)
-	set.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	set.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := set.catalog(ctx, request)
 		catalog.Types[1].IdentityDimensions = ingestDimensions([]string{"region", "space"})
 		return catalog, err
-	}
+	})
 	set.listRows(t, "children", 2, func(open scriptedSourceOpen, typ string, id int) resourcev2.SourceObservation {
 		row := liveDatasetRow(open, typ, id)
 		row.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "region", Value: "n"}, {Dimension: "space", Value: []string{"a", "b"}[id]}}
@@ -765,7 +765,7 @@ func TestGraphLiveMetadataCountsDoNotOpenSourcesOrFollowPages(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	var asked []string
 	types := []string{"empty", "large", "refused", "pending", "approx", "unknown"}
-	rig.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	rig.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", types[0])
 		catalog.Types = nil
 		for _, typ := range types[:len(types)-1] {
@@ -774,7 +774,7 @@ func TestGraphLiveMetadataCountsDoNotOpenSourcesOrFollowPages(t *testing.T) {
 			catalog.Types = append(catalog.Types, descriptor)
 		}
 		return catalog, nil
-	}
+	})
 	rig.provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		assert.Nil(t, request.Cursor)
 		assert.EqualValues(t, 1, request.PageSize)

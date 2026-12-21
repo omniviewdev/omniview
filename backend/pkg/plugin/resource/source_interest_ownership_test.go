@@ -16,9 +16,9 @@ import (
 func TestSourceInterestSharingUsesSelectedOperationalContract(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	first := sourceTestOpen(t, ctrl, target)
@@ -46,10 +46,10 @@ func TestSourceInterestSharingUsesSelectedOperationalContract(t *testing.T) {
 func TestAdvertisedConnectionInterestOutlivesViewWithoutGraphBootstrap(t *testing.T) {
 	ctrl, events := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	catalog.Types[0].AcquireOnConnect = true
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
 		t.Error("explicit source policy must not request graph declarations")
 		return nil, nil
@@ -172,10 +172,10 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	catalog.Types[0].AcquireOnConnect = true
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
 		t.Error("native policy must not acquire graph metadata")
 		return nil, nil
@@ -243,17 +243,17 @@ func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t 
 func TestAdvertisedConnectionPolicyWithdrawalRetiresOnlyPolicyInterest(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	catalog.Types[0].AcquireOnConnect = true
 	var catalogMu sync.Mutex
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalogMu.Lock()
 		defer catalogMu.Unlock()
 		current := catalog
 		current.Types = append([]resourcev2.ResourceType(nil), catalog.Types...)
 		return current, nil
-	}
+	})
 	registerMockPlugin(ctrl, "p1", provider)
 	_, err = ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
 	require.NoError(t, err)
