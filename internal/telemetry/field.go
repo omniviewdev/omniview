@@ -8,9 +8,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -221,6 +223,19 @@ func (r *fieldReader) Export(ctx context.Context, rm *metricdata.ResourceMetrics
 		return nil
 	}
 	return dst.metrics.Export(ctx, rm)
+}
+
+// exportFrontend sends one batch through the same policy and spool as the
+// periodic reader. The field exporter supplies the trusted host resource.
+// Queue failures count as drops, not page retries of already stored points.
+func (d *fieldSession) exportFrontend(metrics []metricdata.Metrics) {
+	_ = d.metrics.Export(context.Background(), &metricdata.ResourceMetrics{
+		Resource: resource.Empty(),
+		ScopeMetrics: []metricdata.ScopeMetrics{{
+			Scope:   instrumentation.Scope{Name: frontendScope}, //nolint:exhaustruct // name only
+			Metrics: metrics,
+		}},
+	})
 }
 
 type fieldMetrics struct {

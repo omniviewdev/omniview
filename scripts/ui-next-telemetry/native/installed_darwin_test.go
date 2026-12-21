@@ -39,7 +39,7 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(html), "<title>Omniview ui-next</title>", "build UI Next first")
 	var calls, registrations atomic.Int32
-	var session, interactive, channel atomic.Bool
+	var session, interactive, channel, binding atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		t.Logf("gateway %s", r.URL.Path)
@@ -78,14 +78,22 @@ func TestInstalledFieldDelivery(t *testing.T) {
 			return
 		}
 		for _, rs := range req.ResourceMetrics {
+			field := false
 			for _, a := range rs.Resource.Attributes {
 				if a.Key == "omniview.channel" && a.Value.GetStringValue() == "feature-ui-next" {
 					channel.Store(true)
+					field = true
 				}
 			}
 			for _, sm := range rs.ScopeMetrics {
 				for _, m := range sm.Metrics {
 					switch m.Name {
+					case "omniview.binding.duration":
+						for _, point := range m.GetHistogram().GetDataPoints() {
+							if field && point.Count > 0 && len(point.ExplicitBounds) > 0 {
+								binding.Store(true)
+							}
+						}
 					case "omniview.session.count":
 						session.Store(true)
 					case "omniview.startup.phase.duration":
@@ -115,7 +123,12 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	const activation = `"com.omniview." + profile.Descriptor.Channel`
 	require.Equal(t, 1, strings.Count(string(src), activation))
 	isolated := filepath.Join(home, "main.go")
-	require.NoError(t, os.WriteFile(isolated, []byte(strings.Replace(string(src), activation, `"dev.omniview.fieldproof." + profile.Descriptor.Channel`, 1)), 0600))
+	proof := strings.Replace(string(src), activation, `"dev.omniview.fieldproof." + profile.Descriptor.Channel`, 1)
+	// Keep the first opted-in window alive through the page's five-second batch interval.
+	const quit = `diagnostics.QuitIfStartupExit()`
+	require.Equal(t, 1, strings.Count(proof, quit))
+	proof = strings.Replace(proof, quit, `if os.Getenv("FIELD_PROOF_PAGE") == "1" { time.Sleep(6*time.Second) }; `+quit, 1)
+	require.NoError(t, os.WriteFile(isolated, []byte(proof), 0600))
 	overlay := filepath.Join(home, "overlay.json")
 	mapping, err := json.Marshal(map[string]map[string]string{"Replace": {entry: isolated}})
 	require.NoError(t, err)
@@ -130,6 +143,9 @@ func TestInstalledFieldDelivery(t *testing.T) {
 		cmd := exec.CommandContext(ctx, bin)
 		cmd.Dir = home
 		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR=" + home, "OMNIVIEW_STATE_DIR=" + state, "OMNIVIEW_STARTUP_EXIT=1", "NATIVE_NEXT_LAUNCH_CHANNEL=feature-ui-next"}
+		if expected == "all" && registrations.Load() == 0 {
+			cmd.Env = append(cmd.Env, "FIELD_PROOF_PAGE=1")
+		}
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)
 		for _, line := range strings.Split(string(out), "\n") {
@@ -160,6 +176,7 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	require.True(t, session.Load(), "no session count")
 	require.True(t, interactive.Load(), "no UI Next interactive startup phase")
 	require.True(t, channel.Load(), "no channel label")
+	require.True(t, binding.Load(), "no frontend binding histogram on the hosted channel")
 	require.Equal(t, int32(1), registrations.Load(), "restart must reuse registration")
 	save("local")
 	before := calls.Load()

@@ -276,12 +276,12 @@ func logRecordToProto(r *sdklog.Record) *logspb.LogRecord {
 	return lr
 }
 
-// metricToSDK converts a stored metric to SDK aggregation data. Number points become int64
+// MetricToSDK converts a stored metric to SDK aggregation data. Number points become int64
 // when every point is an integer. Histogram sums become float64. Summaries and exemplars are
 // not carried over.
 //
 //nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
-func metricToSDK(m *metricspb.Metric) (metricdata.Metrics, bool) {
+func MetricToSDK(m *metricspb.Metric) (metricdata.Metrics, bool) {
 	out := metricdata.Metrics{Name: m.GetName(), Description: m.GetDescription(), Unit: m.GetUnit()}
 	switch d := m.GetData().(type) {
 	case *metricspb.Metric_Sum:

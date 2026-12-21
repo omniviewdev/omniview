@@ -21,7 +21,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/sent"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -98,6 +100,88 @@ func sessionDelta(t *testing.T, req *colmetricpb.ExportMetricsServiceRequest) in
 		}
 	}
 	return total
+}
+
+func TestFieldFrontendMetrics(t *testing.T) {
+	ctx := context.Background()
+	bodies := make(chan []byte, 8)
+	server := fieldReceiver(new(atomic.Int32), bodies)
+	t.Cleanup(server.Close)
+	t.Cleanup(resetGlobalOTel)
+	cfg := DefaultConfig(false)
+	cfg.UserLevel = privacy.LevelError
+	svc := New(cfg, "1.2.3", "abc", "2026-12-21", true, t.TempDir())
+	svc.SetHubDir(t.TempDir())
+	svc.SetFieldGateway(server.URL)
+	require.NoError(t, svc.Init(ctx))
+	t.Cleanup(func() { require.NoError(t, svc.Shutdown(ctx)) })
+	binding := NewTelemetryBinding(svc)
+	loaded := &loadedPlugins{specs: map[string]*config.UITelemetrySpec{}}
+	loaded.set("widgets", widgetSpec())
+	WirePluginUITelemetry(binding, loaded.source)
+	query := pluginCounter(telemetrykeys.MetricUIQueryFailure, nil)
+	require.NoError(t, binding.IngestFrontend(envelope(t, 0, query)))
+	require.Zero(t, svc.field.active.Load().queue.Stats().Enqueued)
+
+	cfg.UserLevel = privacy.LevelAll
+	require.NoError(t, svc.ApplyConfig(ctx, cfg))
+	dst := svc.field.active.Load()
+	start := float64(dst.since.UnixMilli() + 1)
+	end := start + 100
+	query["endMs"] = end // Straddles consent: no part of this delta may leave.
+	plugin := pluginCounter("plugin.widgets.clicks", map[string]any{pluginIDKey: "widgets"})
+	plugin["startMs"], plugin["endMs"] = start, end
+	counter := pluginCounter(telemetrykeys.MetricUILongFrameCount, nil)
+	counter["startMs"], counter["endMs"] = start, end
+	tagged := pluginCounter(telemetrykeys.MetricUIErrorCount, map[string]any{string(telemetrykeys.AttrPluginIDSnake): "widgets"})
+	tagged["startMs"], tagged["endMs"] = start, end
+	records := []map[string]any{query, plugin, tagged, counter}
+	bounds := map[string][]float64{
+		telemetrykeys.MetricBindingDuration:      telemetrykeys.MetricBindingDurationBuckets,
+		telemetrykeys.MetricUIFrameDuration:      telemetrykeys.MetricUIFrameDurationBuckets,
+		telemetrykeys.MetricUIInteractionLatency: telemetrykeys.MetricUIInteractionLatencyBuckets,
+	}
+	for name, edges := range bounds {
+		point := pluginHistogram(name, nil, edges)
+		point["startMs"], point["endMs"] = start, end
+		point["min"], point["max"], point["sum"] = edges[1], edges[1], 2*edges[1]
+		point["exemplar"] = map[string]any{"traceId": testTraceID, "spanId": testSpanID, "value": edges[1], "atMs": end}
+		records = append(records, point)
+	}
+	require.NoError(t, binding.IngestFrontend(envelope(t, 0, records...)))
+	require.Empty(t, svc.Hub().Status().Rejected)
+	require.EqualValues(t, 1, dst.queue.Stats().Enqueued)
+	select {
+	case raw := <-bodies:
+		var req colmetricpb.ExportMetricsServiceRequest
+		require.NoError(t, proto.Unmarshal(raw, &req))
+		require.Len(t, req.GetResourceMetrics(), 1)
+		scopes := req.GetResourceMetrics()[0].GetScopeMetrics()
+		require.Len(t, scopes, 1)
+		got := map[string]*metricspb.Metric{}
+		for _, m := range scopes[0].GetMetrics() {
+			got[m.GetName()] = m
+		}
+		require.Len(t, got, 4)
+		sum := got[telemetrykeys.MetricUILongFrameCount].GetSum()
+		require.Len(t, sum.GetDataPoints(), 1)
+		require.InDelta(t, 3.0, sum.GetDataPoints()[0].GetAsDouble(), 0)
+		for name, edges := range bounds {
+			h := got[name].GetHistogram()
+			require.Equal(t, metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA, h.GetAggregationTemporality())
+			require.Len(t, h.GetDataPoints(), 1)
+			p := h.GetDataPoints()[0]
+			require.Equal(t, edges, p.GetExplicitBounds())
+			require.EqualValues(t, 2, p.GetBucketCounts()[1])
+			require.EqualValues(t, 2, p.GetCount())
+			require.InDelta(t, 2*edges[1], p.GetSum(), 0)
+			require.InDelta(t, edges[1], p.GetMin(), 0)
+			require.InDelta(t, edges[1], p.GetMax(), 0)
+			require.Empty(t, p.GetExemplars())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no frontend metrics reached the gateway")
+	}
 }
 
 func TestFieldConsentAndDelivery(t *testing.T) {
