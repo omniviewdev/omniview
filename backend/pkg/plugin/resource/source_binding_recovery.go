@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -29,7 +30,8 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
 	current := sc.bindingRecoveryCurrentLocked(s, generation, epoch)
-	if !current || sc.sessions[s.key] != s || s.closed {
+	if !current || sc.sessions[s.key] != s || s.closed || s.objectRetired {
+		// A retired object session is never bound again (retireObjectReadLocked).
 		sc.ctrl.pluginsMu.RUnlock()
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -97,7 +99,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		// replacement. Every original operation must admit the actual target. A
 		// reader that its own principal refuses leaves the session alone: its
 		// interest is retired with its views, and the other readers keep reading.
-		if admitErr := s.admitReader(context.WithoutCancel(interest.ctx), interest.operation, readTarget(s.pluginID, target)); admitErr != nil {
+		if admitErr := s.admitReader(context.WithoutCancel(interest.ctx), interest.operation, target); admitErr != nil {
 			retired = append(retired, interest)
 		}
 	}
@@ -111,14 +113,15 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	var cancel context.CancelFunc
 	var nextMode string
 	if err == nil {
-		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates)
+		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates, s.object)
 	}
 	s.mu.Lock()
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
 	current = sc.bindingRecoveryCurrentLocked(s, generation, epoch)
 	sc.ctrl.pluginsMu.RUnlock()
-	if !current || sc.sessions[s.key] != s || s.closed {
+	// A retirement while the recovery ran unlocked kept the session's captured epoch and key entry, so it is checked again here.
+	if !current || sc.sessions[s.key] != s || s.closed || s.objectRetired {
 		// Another recovery replaced this one, or the session is gone: what this one found is about a binding that is not the session's, and retires nobody.
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -160,7 +163,11 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		}
 	}
 	if err != nil {
-		s.rebindFailedLocked(err)
+		if errors.Is(err, errObjectReadChanged) {
+			s.retireObjectReadLocked()
+		} else {
+			s.rebindFailedLocked(err)
+		}
 		s.ctx = context.WithValue(s.ctx, sourceRecoveryFailureKey{}, sourceRecoveryFailure{epoch: epoch, message: s.status.Error.Message})
 	}
 	sc.mu.Unlock()

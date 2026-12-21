@@ -589,7 +589,7 @@ func TestSourceCancelledOpenReleasesInterest(t *testing.T) {
 func sourceDirectTestSession(t *testing.T, opener resourcev2.SourceStreamOpener, mode string) *sourceSession {
 	t.Helper()
 	ctrl, _, _, target := sourceTestFixture(t)
-	_, generation, ctx, cancel, _, err := ctrl.sources.prepare(testInvocationContext(), "p1", target.Target, "ifSupported")
+	_, generation, ctx, cancel, _, err := ctrl.sources.prepare(testInvocationContext(), "p1", target.Target, "ifSupported", nil)
 	require.NoError(t, err)
 	return &sourceSession{coordinator: ctrl.sources, pluginID: "p1", target: target.Target, pluginGeneration: generation, opener: opener, ctx: ctx, cancel: cancel, mode: mode, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 }

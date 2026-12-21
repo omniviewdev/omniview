@@ -162,6 +162,61 @@ func TestQuitDeadlineReleasesPendingCallBeforeServiceShutdown(t *testing.T) {
 	pm.Shutdown()
 }
 
+// A stopped child cannot acknowledge a callback transport close or answer
+// go-plugin's Shutdown. Neither may hold the other side of the multiplexed
+// connection open until the application-wide watchdog fires.
+func TestQuitReapsFrozenCallbackPeer(t *testing.T) {
+	if !freezeSupported() {
+		t.Skip("requires a stoppable child process")
+	}
+	t.Parallel()
+	pm := newTestManager(t)
+	fixture := installShutdownPlugin(t, pm, modeForward)
+	backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
+	require.NoError(t, err)
+	t.Cleanup(backend.Kill)
+	pm.activities = activityBrokerManager(activityObserverService(t)).activities
+	require.NoError(t, pm.bindActivities("acme", backend))
+	pm.records["acme"] = &plugintypes.PluginRecord{
+		ID: "acme", Phase: lifecycle.PhaseRunning, Backend: backend,
+		Metadata: config.PluginMeta{ID: "acme", Capabilities: []string{"networker"}},
+	}
+	pids := pidsIn(t, fixture.pids)
+	require.Len(t, pids, 1)
+	require.Positive(t, pids[0])
+	require.NoError(t, freezeProcess(pids[0]))
+	require.Eventually(t, func() bool {
+		stopped, known := processStopped(pids[0])
+		return stopped || !known
+	}, time.Second, 10*time.Millisecond)
+	started := time.Now()
+	pm.Shutdown()
+	require.Less(t, time.Since(started), time.Second, "quit must not wait for a transport flush or the global watchdog")
+	require.True(t, backend.Exited())
+	processEnds(t, fixture.pids)
+}
+
+func TestQuitCallerDeadlineDoesNotRetireHealthyTransport(t *testing.T) {
+	t.Parallel()
+	pm := newTestManager(t)
+	fixture := installShutdownPlugin(t, pm, modeForward)
+	backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
+	require.NoError(t, err)
+	t.Cleanup(backend.Kill)
+	raw, err := backend.Dispense("lifecycle")
+	require.NoError(t, err)
+	client, ok := raw.(*lc.Client)
+	require.True(t, ok)
+	pm.quit.retiring.Store(true)
+	expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	_, err = client.GetInfo(expired)
+	require.Error(t, err)
+	info, err := client.GetInfo(t.Context())
+	require.NoError(t, err, "an expired caller must leave the channel available for cleanup")
+	require.Equal(t, "acme", info.GetPluginId())
+}
+
 func TestQuitFencesHealthAndLateCrashReports(t *testing.T) {
 	pm := newTestManager(t)
 	hc := NewHealthChecker(pm.logger, pm)

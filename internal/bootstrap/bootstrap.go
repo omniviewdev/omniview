@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -38,6 +39,8 @@ type Service struct {
 	Settings             *settingsservice.Service
 	TelemetrySvc         *telemetry.Service
 	PluginManager        plugin.Manager
+	cancelPlugins        context.CancelFunc
+	stopPlugins          func()
 	PluginRegistryClient *registry.Client
 	// ResourceVisuals receives the resourceVisuals settings before plugins load and on every commit.
 	ResourceVisuals *derived.Engine
@@ -78,7 +81,10 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	// methods automatically.
 
 	// Initialize the plugin system
-	if err := b.PluginManager.Initialize(ctx); err != nil {
+	pluginCtx, cancel := context.WithCancel(ctx)
+	b.cancelPlugins = cancel
+	b.stopPlugins = sync.OnceFunc(b.PluginManager.Shutdown)
+	if err := b.PluginManager.Initialize(pluginCtx); err != nil {
 		// The plugins did not settle: plugins_ready is left for the startup deadline to count as incomplete.
 		b.Log.Errorw(ctx, "error while initializing plugin system",
 			"errorClass", telemetryutil.ErrorClass(err), "errorType", fmt.Sprintf("%T", err))
@@ -95,7 +101,7 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 			b.PluginsSettled()
 		}
 	}
-	b.PluginManager.Run(ctx)
+	b.PluginManager.Run(pluginCtx)
 	b.Log.Infow(ctx, "host services started", "durationMs", time.Since(startedAt).Milliseconds())
 
 	return nil
@@ -150,11 +156,22 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 	})
 }
 
+// DrainPlugins starts the remote deadline before waiting for relay callers,
+// just as Wails cancels the app before stopping services in reverse order.
+// Keep this off the bound service's method set.
+func DrainPlugins(b *Service, stopRelay func() error) {
+	b.cancelPlugins()
+	// The relay retains its result for Wails to collect on the final pass.
+	_ = stopRelay()
+	b.stopPlugins()
+}
+
 func (b *Service) ServiceShutdown() error {
 	// DevServerManager and controllers have their own ServiceShutdown
 	// called by Wails v3 automatically.
 	b.Log.Infow(context.Background(), "host services shutting down")
-	b.PluginManager.Shutdown()
+	b.cancelPlugins()
+	b.stopPlugins()
 	if err := b.TelemetrySvc.Shutdown(context.Background()); err != nil {
 		b.Log.Errorw(context.Background(), "failed to shut down telemetry",
 			"errorClass", telemetryutil.ErrorClass(err), "errorType", fmt.Sprintf("%T", err))

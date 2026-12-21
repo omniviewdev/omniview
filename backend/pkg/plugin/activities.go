@@ -78,8 +78,12 @@ func (pm *pluginManager) bindActivities(id string, backend plugintypes.PluginBac
 }
 
 func (pm *pluginManager) retireActivities(id string) {
+	pm.detachActivities(id).stop()
+}
+
+func (pm *pluginManager) detachActivities(id string) callbackServer {
 	if pm.activities == nil {
-		return
+		return nil
 	}
 	pm.activities.mu.Lock()
 	process, ok := pm.activities.processes[id]
@@ -88,8 +92,8 @@ func (pm *pluginManager) retireActivities(id string) {
 	if ok {
 		// Revoke producer ownership before stopping its callback server.
 		_ = pm.activities.service.RetireProducer(id, process.generation)
-		process.stop()
 	}
+	return process.stop
 }
 
 // ActivityObservationError reports lost observation without claiming execution

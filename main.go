@@ -446,6 +446,9 @@ func main() {
 		options.ShouldQuit = nativeQuit.ShouldQuit
 		options.PostShutdown = nativeQuit.PostShutdown
 	}
+	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
+	// event loop alive until plugin RPCs and their WebKit callers have drained.
+	desktopQuit := installQuitGate(&options)
 	if themeBootEnabled {
 		options.Assets.Middleware = application.ChainMiddleware(userThemeCallerMiddleware(serverMode), options.Assets.Middleware)
 	}
@@ -1326,6 +1329,14 @@ func main() {
 	graphViews := resourceController.GraphViewArm(graphQuery)
 	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), readViews, graphViews)
 
+	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
+	if desktopQuit != nil {
+		desktopQuit.drain = func() {
+			bootstrap.DrainPlugins(bootstrapSvc, relayService.ServiceShutdown)
+		}
+		desktopQuit.resume = app.Quit
+	}
+
 	// Register controllers before bootstrap: bootstrap loads plugins and their
 	// controllers need initialized contexts. Registration remains before Run.
 	// Service registration order matters: Wails calls ServiceStartup in order.
@@ -1377,7 +1388,7 @@ func main() {
 		application.NewService(themeService),
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
-		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}),
+		application.NewService(relayService),
 		application.NewService(reportService),
 		application.NewService(crashsend.NewBinding(crashFlow)),
 	}
