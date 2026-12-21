@@ -1,6 +1,7 @@
 import type { GraphCatalogResult, GraphCatalogEntry } from '@omniviewdev/runtime/models';
 import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, relationshipWord, STATEMENT } from '../words';
 import type { Carrier } from './carriers';
+import { rawOffset } from './diagnostic';
 import { pairsOf, type Join, type Pair } from './joins';
 import type { GraphSnapshot } from './model';
 import { kindHintsOf, quoted, tokensOf, withToken } from './names';
@@ -188,17 +189,21 @@ const MOST_OFFERS = 2;
  * would read with that token in place of the name. None while what is recorded is not read, for the page then knows no kind to name.
  */
 function kindNotesOf(state: GraphSnapshot): StatementNote[] {
-  const { view, catalog, text, changed } = state.query;
+  const { view, catalog, text, changed, sent } = state.query;
   if (view.kind !== 'ready' || view.envelope.rows.length > 0 || changed || catalog.kind !== 'ready') {
     return [];
   }
 
+  // What was run is the statement that was sent: the labels of the others in the text are not what read nothing, and are not rewritten.
+  const from = sent?.within === undefined ? 0 : rawOffset(text, sent.within.start);
+  const to = sent?.within === undefined ? text.length : rawOffset(text, sent.within.start + sent.text.length);
+  const ran = text.slice(from, to);
   const kinds = catalog.catalog.types.map((entry) => ({ token: entry.name, name: state.kindName(entry.name) }));
-  return kindHintsOf(text, kinds).map((hint): StatementNote => {
+  return kindHintsOf(ran, kinds).map((hint): StatementNote => {
     const tokens = hint.kinds.map((kind) => quoted(kind.token));
     const listed = tokens.slice(0, MOST_KINDS);
     const note = { id: `kind:${hint.label}`, tone: 'info', title: STATEMENT.note.kindTitle, message: STATEMENT.note.kind(hint.label, listed, tokens.length > listed.length) } as const;
-    return hint.kinds.length > MOST_OFFERS ? note : { ...note, offers: hint.kinds.map((kind) => ({ label: STATEMENT.note.use(quoted(kind.token)), text: withToken(text, hint, kind.token) })) };
+    return hint.kinds.length > MOST_OFFERS ? note : { ...note, offers: hint.kinds.map((kind) => ({ label: STATEMENT.note.use(quoted(kind.token)), text: `${text.slice(0, from)}${withToken(ran, hint, kind.token)}${text.slice(to)}` })) };
   });
 }
 

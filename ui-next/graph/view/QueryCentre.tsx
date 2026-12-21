@@ -356,7 +356,7 @@ function Problems({ model, state, select }: Pick<PanelProps, 'model' | 'state'> 
   }
 
   const kinds = checked === null && catalog.kind === 'ready' ? catalog.catalog.types.map(({ name }) => ({ token: name, name: state.kindName(name) })) : [];
-  const problem = problemFor(text, checked, kinds);
+  const problem = problemFor(text, checked, kinds, state.query.part === undefined || state.query.part.start === state.query.part.end ? undefined : state.query.part);
   if (problem === undefined) {
     return null;
   }

@@ -30,7 +30,7 @@ import { GRAPH_KIT } from '../kit';
 import { MAX_DEPTH, paramsOf, requestOf, sameRequest, subjectKey, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
 import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../words';
 import { changeRowsOf, compareOf, gapsIn, sayReplaced, type ChangeRows, type CompareData, type CompareRead } from './compare';
-import { normalised, type Within } from './diagnostic';
+import { normalised, rawOffset, type Within } from './diagnostic';
 import { edgeExplanations, type ExplainEdge } from './explainEdge';
 import { createGraphVisuals, readProjection, type GraphProjection, type SavedProjection } from './graphVisuals';
 import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
@@ -1105,6 +1105,17 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const edited = (text: string): boolean => statementSent !== undefined && (text !== (statementSent.within?.text ?? statementSent.text) ||
     (drafts !== sentDrafts && parameters.some(({ name }) => draftOf(drafts, name) !== draftOf(sentDrafts, name))));
 
+  /** Whether the part that a run would send now is the one the last run sent: the refusal of a run is drawn for that part, and the check of another is drawn for the others. */
+  const sentIsActive = (): boolean => {
+    const part = partNow();
+    const within = statementSent?.within;
+    if (part === undefined || within === undefined) {
+      return part === undefined && within === undefined;
+    }
+
+    return normalised(statementText.slice(0, part.start)).length === within.start && normalised(statementText.slice(part.start, part.end)).length === statementSent?.text.length;
+  };
+
   /** The tabs as the snapshot says them, the same list until a tab opens, closes or its text changes. */
   let tabsHeld: QueryState['tabs'] = [];
   const tabsNow = (): QueryState['tabs'] => {
@@ -1119,7 +1130,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** Keep the same marker array until a change, so the editor does not draw it again. */
   const queryNow = (): QueryState => {
     const changed = edited(normalised(statementText));
-    const fault = statementView.kind === 'refused' && !changed && statementSent?.at === statementAt() ? statementView : checked;
+    const fault = statementView.kind === 'refused' && !changed && statementSent?.at === statementAt() && sentIsActive() ? statementView : checked;
     return {
       text: statementText,
       part: partNow(),
@@ -2367,6 +2378,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let attached = 0;
   /** The access the last sync found could read the history. */
   let readable = false;
+  /** The connection of the page was connected and recorded the last time the connections were seen. */
+  let reached = false;
 
   function sync(): void {
     if (attached === 0) {
@@ -2375,6 +2388,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     adopt(setupFor());
     const view = setupFor();
+    // A connection that is lost takes what was read with it at once, not when the host says so: it may be back before it does, under the same key.
+    const current = view.kind === 'ready' ? view.current : undefined;
+    if (current !== undefined) {
+      if (reached && !(current.connected && current.recorded)) {
+        lostAccess();
+      }
+
+      reached = current.connected && current.recorded;
+    }
+
     syncInfo(view);
     const access = accessOf(view);
     // An access that is lost takes what was read with it, though what comes back is the same connection and the history was not cleared.
@@ -2589,6 +2612,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     compareDetailBase = '';
     statementView = { kind: 'idle' };
     statementSent = undefined;
+    statementRan = false;
     forgetAnswers();
     if (ofConnection) {
       // What the host withholds of the connection includes the names of what it holds: the finder's list is of them.
@@ -2901,14 +2925,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** A check takes the same target, text, bounds, time and bindings as a run. */
-  const prepare = (requestPlan: boolean) => {
+  const prepare = (requestPlan: boolean, pinned?: { readonly part: Range | undefined }) => {
     const whole = normalised(statementText);
     if (request.view !== 'query' || whole.trim() === '' || accessOf(setupFor()).kind !== 'ready') {
       return undefined;
     }
 
     // What is run is the selection, or the statement at the caret when the text holds more than one, and else all of it. A selection of space is nothing to run.
-    const part = partNow();
+    const part = pinned === undefined ? partNow() : pinned.part;
     if (part !== undefined && part.start === part.end) {
       return undefined;
     }
@@ -2924,6 +2948,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   /** The part of the text that the check in flight is of, which is where what it finds is drawn. */
   let checkedWithin: Within | undefined;
+  let checkedSent: Sent | undefined;
   /** The part of the text that the check was last asked for: the caret moving into another statement asks for it again. */
   let checkedPart = '';
   function scheduleCheck(): void {
@@ -2943,10 +2968,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       checkedWithin = draft.sent.within;
+      checkedSent = draft.sent;
       return statementRequest(draft.sent);
     }, (diagnostic) => {
       checked = diagnostic === null ? null : refusalOf(diagnostic, statementText, undefined, checkedWithin);
       emit();
+    }, (error) => {
+      // A check says what a run would: access that is gone is gone for everything drawn of it, and a time before the history starts is no such thing.
+      if (checkedSent !== undefined && invalidatesHistoryAccess(error)) {
+        const now = accessOf(setupFor());
+        if (failureOf(problemOf(error), checkedSent, now.kind === 'ready' ? now.historyStart : '').kind !== 'before-start') {
+          lostAccess();
+          emit();
+        }
+      }
     });
   }
 
@@ -2956,8 +2991,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     emit();
   };
 
-  const submit = (requestPlan: boolean): void => {
-    const draft = prepare(requestPlan);
+  /** The part that the last run sent, found in the text as it is now: while the text is the one that ran, running again is running that, whatever the caret says now. None once the text was edited. */
+  const sentPart = (): { readonly part: Range | undefined } | undefined => {
+    if (statementSent === undefined || normalised(statementText) !== (statementSent.within?.text ?? statementSent.text)) {
+      return undefined;
+    }
+
+    const { within, text } = statementSent;
+    return { part: within === undefined ? undefined : { start: rawOffset(statementText, within.start), end: rawOffset(statementText, within.start + text.length) } };
+  };
+
+  const submit = (requestPlan: boolean, pinned?: { readonly part: Range | undefined }): void => {
+    const draft = prepare(requestPlan, pinned);
     if (draft === undefined) {
       return;
     }
@@ -3465,7 +3510,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       if (statementSent?.explain && paired !== undefined && statementView.kind !== 'before-start') {
         send(statementSent, false, paired);
       } else {
-        submit(statementSent?.explain === true);
+        submit(statementSent?.explain === true, sentPart());
       }
     },
     readResultNeighbours: history.neighbourhood,

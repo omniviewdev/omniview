@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
-import { answerRows, catalogOf, CONNECTION, info, opened, PLUGIN, recording, refusal, REQUEST, settle, type World } from '../testing';
+import { answerRows, catalogOf, CONNECTION, connection, info, opened, PLUGIN, recording, refusal, REQUEST, settle, type World } from '../testing';
+import { statementNotesOf } from './query';
 import { LIVE_STATE } from '../../testing/graphDouble';
 import { createCheck } from './language/check';
 import { partOf } from './language/split';
@@ -226,6 +227,156 @@ describe('what a connection that was lost leaves behind', () => {
     await back(made);
 
     expect(snapshot(made).view.kind).toBe('ready');
+  });
+});
+
+describe('what a connection that drops for a moment leaves behind', () => {
+  it('ends the run and the answers when the connection is lost, though it is back before the host has said anything of it', async () => {
+    const made = await inQuery();
+    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+    made.model.openStatementTab();
+    made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
+    made.model.runStatement();
+
+    made.connections.set({ connections: [connection(CONNECTION, 'disconnected')] });
+    expect(made.host.calls.statement[1]?.cancelled()).toBe(true);
+    made.connections.set({ connections: [connection(CONNECTION)] });
+    made.host.calls.statement[1]?.resolve(OTHERS);
+    await settle();
+
+    expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined, ran: false });
+    made.model.selectStatementTab('1');
+    expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined });
+  });
+});
+
+describe('what the check says of access', () => {
+  it.each([['a denial', FORBIDDEN], ['a history that is not found', NOT_FOUND]] as const)('lets go of every answer for %s of the live check, as of a run', async (_name, error) => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+    made.model.openStatementTab();
+    made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
+    made.advance(500);
+    expect(made.host.calls.statement.at(-1)?.request.explain).toBe(true);
+    made.host.calls.statement.at(-1)?.reject(error);
+    await settle();
+
+    made.model.selectStatementTab('1');
+    expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined });
+  });
+
+  it('keeps the answers for a check that fails for a reason that says nothing of access', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+    made.model.openStatementTab();
+    made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
+    made.advance(500);
+    made.host.calls.statement.at(-1)?.reject({ type: 'omniview:internal', title: 'Internal error', status: 500, detail: 'The operation could not be completed.', code: 'INTERNAL' });
+    await settle();
+
+    made.model.selectStatementTab('1');
+    expect(snapshot(made).view.kind).toBe('ready');
+  });
+});
+
+describe('running again after a cancel', () => {
+  const two = 'RETURN 1;\nRETURN 2';
+
+  it('sends the part that was cancelled, though the caret is in another statement now, while the text is the one that ran', async () => {
+    const made = await inQuery();
+    made.model.setStatement(two);
+    made.model.setStatementSelection({ start: 14, end: 14 });
+    made.model.runStatement();
+    made.model.cancelStatement();
+    made.model.setStatementSelection({ start: 2, end: 2 });
+    made.model.retryStatement();
+
+    expect(sentTexts(made)).toEqual(['\nRETURN 2', '\nRETURN 2']);
+  });
+
+  it('sends the statement at the caret when the text was edited since', async () => {
+    const made = await inQuery();
+    made.model.setStatement(two);
+    made.model.setStatementSelection({ start: 14, end: 14 });
+    made.model.runStatement();
+    made.model.cancelStatement();
+    made.model.setStatement('RETURN 1;\nRETURN 3');
+    made.model.setStatementSelection({ start: 2, end: 2 });
+    made.model.retryStatement();
+
+    expect(sentTexts(made)).toEqual(['\nRETURN 2', 'RETURN 1']);
+  });
+
+  it('sends all of the text that ran whole, though the caret would now choose a statement', async () => {
+    const made = await inQuery();
+    made.model.setStatement('RETURN 1');
+    made.model.runStatement();
+    made.model.cancelStatement();
+    made.model.attachParts(partOf);
+    made.model.setStatementSelection({ start: 2, end: 6 });
+    made.model.retryStatement();
+
+    expect(sentTexts(made)).toEqual(['RETURN 1', 'RETURN 1']);
+  });
+});
+
+describe('a refusal of a run and the check of another part', () => {
+  it('is drawn for the part it is of, and the check of the part at the caret for any other', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    made.model.setStatement('RETURN 1;\nRETURN 2');
+    made.model.setStatementSelection({ start: 2, end: 2 });
+    made.model.runStatement();
+    made.host.calls.statement.at(-1)?.resolve(refusal('first is wrong', 1, 3));
+    await settle();
+    expect(snapshot(made).markers.map(({ message }) => message)).toEqual(['first is wrong']);
+
+    made.model.setStatementSelection({ start: 14, end: 14 });
+    made.advance(500);
+    made.host.calls.statement.at(-1)?.resolve(refusal('second is wrong', 2, 3));
+    await settle();
+    expect(snapshot(made).markers.map(({ message }) => message)).toEqual(['second is wrong']);
+
+    made.model.setStatementSelection({ start: 2, end: 2 });
+    expect(snapshot(made).markers.map(({ message }) => message)).toEqual(['first is wrong']);
+  });
+});
+
+describe('what a denial leaves of the run', () => {
+  it('forgets that a part ran, as it forgets what it read, so that what replaces the draft is asked about', async () => {
+    const made = await inQuery();
+    made.model.setStatement('RETURN 1;\nRETURN 2');
+    made.model.setStatementSelection({ start: 2, end: 2 });
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+    expect(snapshot(made).ran).toBe(true);
+
+    made.bindings.say('info', info(), DENIED);
+
+    expect(snapshot(made)).toMatchObject({ ran: false, sent: undefined });
+  });
+});
+
+describe('the suggestions of a kind when a part read nothing', () => {
+  it('are of the part that was run, and replace in it and nowhere else', async () => {
+    const made = await inQuery();
+    made.host.calls.catalog[0]?.resolve(catalogOf());
+    await settle();
+    const text = 'MATCH (n:Widget) RETURN n;\nMATCH (m:Widget) RETURN m';
+    made.model.setStatement(text);
+    made.model.setStatementSelection({ start: text.length - 3, end: text.length - 3 });
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(answerRows([['m', 'string']], []));
+    await settle();
+
+    const note = statementNotesOf(made.model.getSnapshot()).find(({ id }) => id.startsWith('kind:'));
+    expect(note?.offers?.map((offer) => offer.text)).toEqual(['MATCH (n:Widget) RETURN n;\nMATCH (m:`widgets`) RETURN m']);
+
+    made.model.setStatementSelection({ start: 3, end: 3 });
+    expect(statementNotesOf(made.model.getSnapshot()).find(({ id }) => id.startsWith('kind:'))?.offers?.map((offer) => offer.text)).toEqual(['MATCH (n:Widget) RETURN n;\nMATCH (m:`widgets`) RETURN m']);
   });
 });
 
