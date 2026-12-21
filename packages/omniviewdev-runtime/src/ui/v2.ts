@@ -59,6 +59,7 @@ export type { AcquiredResourcePage, UseResourcesOptions } from '../hooks/resourc
 // that no arm reads yet, and `state` says which field. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
+export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
 export type { Binding, BindingProjection, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';

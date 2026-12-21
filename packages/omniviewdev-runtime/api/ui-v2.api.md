@@ -285,8 +285,6 @@ export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 // @public
 export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding;
 
-// Warning: (ae-forgotten-export) The symbol "GraphAnswers" needs to be exported by the entry point v2.d.ts
-//
 // @public
 export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? GraphAnswers[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
@@ -727,6 +725,44 @@ export type GraphActionRunsResult = {
 };
 
 // @public
+export interface GraphAnswers {
+    // (undocumented)
+    readonly changes: GraphChanges;
+    // Warning: (ae-forgotten-export) The symbol "GraphCoverageResult" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly coverage: GraphCoverageResult;
+    // Warning: (ae-forgotten-export) The symbol "GraphChanges" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly diff: GraphChanges;
+    // Warning: (ae-forgotten-export) The symbol "GraphExplanation" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly explain: GraphExplanation;
+    // Warning: (ae-forgotten-export) The symbol "GraphMatches" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly find: GraphMatches;
+    // Warning: (ae-forgotten-export) The symbol "GraphHistoryResult" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly history: GraphHistoryResult;
+    // Warning: (ae-forgotten-export) The symbol "GraphHistoryInfo" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly info: GraphHistoryInfo;
+    // Warning: (ae-forgotten-export) The symbol "GraphNeighbourhood" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly neighbourhood: GraphNeighbourhood;
+    // Warning: (ae-forgotten-export) The symbol "GraphPath" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly path: GraphPath;
+}
+
+// @public
 export function graphAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean): readonly string[];
 
 // @public
@@ -1115,6 +1151,46 @@ export type GraphRelationHint = {
     readonly role: GraphEdgeRole;
     readonly first: 'source' | 'target';
 };
+
+// @public
+export interface GraphRequests {
+    // Warning: (ae-forgotten-export) The symbol "GraphChangesReadRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly changes: GraphChangesReadRequest;
+    // Warning: (ae-forgotten-export) The symbol "GraphCoverageRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly coverage: GraphCoverageRequest;
+    // Warning: (ae-forgotten-export) The symbol "GraphDiffRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly diff: GraphDiffRequest;
+    // Warning: (ae-forgotten-export) The symbol "GraphExplainRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly explain: GraphExplainRequest;
+    // Warning: (ae-forgotten-export) The symbol "GraphFindRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly find: GraphFindRequest;
+    // Warning: (ae-forgotten-export) The symbol "GraphHistoryRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly history: GraphHistoryRequest;
+    // Warning: (ae-forgotten-export) The symbol "GraphHistoryInfoRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly info: GraphHistoryInfoRequest;
+    // Warning: (ae-forgotten-export) The symbol "GraphNeighbourhoodRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly neighbourhood: GraphNeighbourhoodRequest;
+    // Warning: (ae-forgotten-export) The symbol "GraphPathRequest" needs to be exported by the entry point v2.d.ts
+    //
+    // (undocumented)
+    readonly path: GraphPathRequest;
+}
 
 // @public
 export type GraphSelector = {
@@ -3189,7 +3265,6 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
 // dist/ui-v2/ui/history.d.ts:548:5 - (ae-forgotten-export) The symbol "GraphHistoryChangeRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:578:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:615:5 - (ae-forgotten-export) The symbol "GraphHistoryCount" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/viewdata/binding.d.ts:128:9 - (ae-forgotten-export) The symbol "GraphRequests" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

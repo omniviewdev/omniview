@@ -518,6 +518,21 @@ describe('a graph binding', () => {
     expect(mocks.open).not.toHaveBeenCalled();
   });
 
+  it('names the plugin of the page whatever the caller owns: a toJSON or a getter cannot omit or replace it', async () => {
+    owner = 'owner';
+    const tricky = {
+      source: 'graph', read: 'find', request: pageBinding.request, toJSON: () => ({ source: 'graph', read: 'info', request: {} }),
+      get plugin() { return 'other'; },
+    } as unknown as PluginGraphBinding;
+    const view = renderHook(() => useBinding(tricky), { wrapper });
+    await waitFor(() => { expect(graphView.open).toHaveBeenCalled(); });
+    expect(view.result.current.state).toBeDefined();
+
+    const sent = graphView.open.mock.calls[0][0].binding;
+    expect(JSON.parse(sent)).toMatchObject({ source: 'graph', read: 'find', plugin: 'owner' });
+    expect(graphView.open.mock.calls[0][1]).toBe('find');
+  });
+
   it('is refused outside a plugin\'s page: UNSUPPORTED, no data, and the host is asked nothing', async () => {
     const view = renderHook(() => useBinding(pageBinding), { wrapper });
     await advance(50);

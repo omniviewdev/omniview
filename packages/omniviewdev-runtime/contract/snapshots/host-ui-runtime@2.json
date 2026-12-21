@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 6,
+  "revision": 7,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -240,6 +240,10 @@
       "since": 0
     },
     {
+      "key": "export:GraphAnswers",
+      "since": 7
+    },
+    {
       "key": "export:GraphChipFormat",
       "since": 2
     },
@@ -430,6 +434,10 @@
     {
       "key": "export:GraphRelationHint",
       "since": 2
+    },
+    {
+      "key": "export:GraphRequests",
+      "since": 7
     },
     {
       "key": "export:GraphSelector",
@@ -2376,6 +2384,42 @@
       "since": 0
     },
     {
+      "key": "member:GraphAnswers.changes",
+      "since": 7
+    },
+    {
+      "key": "member:GraphAnswers.coverage",
+      "since": 7
+    },
+    {
+      "key": "member:GraphAnswers.diff",
+      "since": 7
+    },
+    {
+      "key": "member:GraphAnswers.explain",
+      "since": 7
+    },
+    {
+      "key": "member:GraphAnswers.find",
+      "since": 7
+    },
+    {
+      "key": "member:GraphAnswers.history",
+      "since": 7
+    },
+    {
+      "key": "member:GraphAnswers.info",
+      "since": 7
+    },
+    {
+      "key": "member:GraphAnswers.neighbourhood",
+      "since": 7
+    },
+    {
+      "key": "member:GraphAnswers.path",
+      "since": 7
+    },
+    {
       "key": "member:GraphChipHint.attentionAbove",
       "since": 2
     },
@@ -3162,6 +3206,42 @@
     {
       "key": "member:GraphRelationHint.type",
       "since": 2
+    },
+    {
+      "key": "member:GraphRequests.changes",
+      "since": 7
+    },
+    {
+      "key": "member:GraphRequests.coverage",
+      "since": 7
+    },
+    {
+      "key": "member:GraphRequests.diff",
+      "since": 7
+    },
+    {
+      "key": "member:GraphRequests.explain",
+      "since": 7
+    },
+    {
+      "key": "member:GraphRequests.find",
+      "since": 7
+    },
+    {
+      "key": "member:GraphRequests.history",
+      "since": 7
+    },
+    {
+      "key": "member:GraphRequests.info",
+      "since": 7
+    },
+    {
+      "key": "member:GraphRequests.neighbourhood",
+      "since": 7
+    },
+    {
+      "key": "member:GraphRequests.path",
+      "since": 7
     },
     {
       "key": "member:GraphSelector.field",

@@ -137,8 +137,8 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     useBinding: <B extends Runtime.Binding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       ready('useBinding');
       const own = binding && { ...binding, plugin: contributor };
-      // Like callAction, an action needs a person's press, and the graph is the host's own: its window's answer is far more than a contributor may read of it (the entry's `useBinding` refuses it
-      // under any plugin's context as well). Check the copy we pass on and refuse serialization hooks that could substitute another source.
+      // Like callAction, an action needs a person's press, and a contributor reads no graph: the entry's `useBinding` serves a graph binding to the page of a plugin only (`PluginGraphBinding`), and a contributor is
+      // not that page. Check the copy we pass on and refuse serialization hooks that could substitute another source.
       const source: unknown = own?.source;
       if (own && (source === 'read' || source === 'graph' || (source !== undefined && typeof source !== 'string') || 'toJSON' in own)) {
         scope.calls.failed++;

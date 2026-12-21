@@ -127,7 +127,7 @@ export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info';
  * the upstream of it apart from the window's own and from any other plugin's.
  *
  * The plugin of the binding is an attribution, not a proof: a page shares the JavaScript realm of its window and so has the reach of the window until the permissions phase gives pages an identity the host can prove. The narrowing is hygiene and a
- * stable contract, and becomes enforcement then. A person's own window follows the read live, a population the history does not record included; a browser window reads it and its state says that it is not followed.
+ * stable contract, and becomes enforcement then. Every window is told when a recorded population changes; following a population the history does not record live needs the person's own native window, and in a browser window the state says that it is not followed.
  */
 export type PluginGraphBinding = { readonly [Read in PluginGraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: GraphRequests[Read] } }[PluginGraphRead];
 

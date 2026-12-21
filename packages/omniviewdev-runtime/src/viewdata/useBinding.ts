@@ -55,6 +55,23 @@ const specOf = (open: ViewOpen, source: Binding['source']): ViewSpec => ({
  */
 const unsupported: DataState = Object.freeze(failedState('UNSUPPORTED', undefined, 'This binding is not read through useBinding.'));
 
+/** A plain copy of the data a caller wrote: own enumerable fields only (a getter is read once), and no function, so that no `toJSON` of the caller's can change what is sent. */
+function plainCopy(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(plainCopy);
+  if (typeof value !== 'object' || value === null) return typeof value === 'function' ? undefined : value;
+  const copy: Record<string, unknown> = {};
+  for (const [name, field] of Object.entries(value)) {
+    if (typeof field !== 'function') copy[name] = plainCopy(field);
+  }
+  return copy;
+}
+
+/** The graph binding of a plugin's page, built from the data fields of the caller's value alone and with the plugin of the page, so that nothing the caller owns can omit or replace the plugin. */
+function pageGraphBinding(binding: PluginGraphBinding, plugin: string): PluginGraphBinding & { readonly plugin: string } {
+  const { read, request } = binding;
+  return { source: 'graph', read, request: plainCopy(request), plugin } as PluginGraphBinding & { readonly plugin: string };
+}
+
 /** The sources that `useBinding` reads through a session, the catalog or the action hub. The graph is read apart (`useGraphBinding`), and only for a plugin's page. A source of a binding that is none of them is refused. */
 const served: readonly string[] = ['resources', 'object', 'schema', 'read'];
 
@@ -82,7 +99,7 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   const context = React.useContext(PluginContext);
   // A graph binding is read through the graph's own view, under a plugin's page only, with the plugin of the page written into it. Outside a plugin's page it is refused, and reads nothing.
   const isGraph = binding?.source === 'graph';
-  const graphBinding = isGraph && context ? ({ ...(binding as PluginGraphBinding), plugin: context.pluginId } as const) : undefined;
+  const graphBinding = isGraph && context ? pageGraphBinding(binding as PluginGraphBinding, context.pluginId) : undefined;
   const graph = useGraphBinding(graphBinding);
   // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names. The hooks below read nothing for it.
   const refused = binding !== undefined && !isGraph && !served.includes(binding.source);
