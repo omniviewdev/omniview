@@ -19,6 +19,8 @@ export type InstalledPluginDescriptor = {
   readonly origin?: 'builtin' | 'external';
   readonly frontendModule?: string;
   readonly enabled?: boolean;
+  /** The host refused the plugin because its id breaks the plugin id rule: nothing of it is imported. */
+  readonly idRefused?: boolean;
   readonly phase?: PluginInfo['phase'];
   readonly lastError?: string;
   readonly devPort?: number;
@@ -80,6 +82,7 @@ export function useInstalledPlugins(): {
       origin: plugin.origin === 'builtin' ? 'builtin' : 'external',
       frontendModule: plugin.frontendModule,
       enabled: plugin.enabled,
+      idRefused: plugin.idRefused != null,
       phase: plugin.phase,
       lastError: plugin.lastError === '' ? undefined : plugin.lastError,
       // The backend allocates the port before starting Vite.

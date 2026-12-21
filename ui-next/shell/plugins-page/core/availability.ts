@@ -24,9 +24,15 @@ const reloadable = (installed: Installed, state: State): boolean => installed.en
 export function actionsOf(installed: Installed, state: State, op: Operation | null): Actions {
   const working = op !== null ? 'Wait for the running operation to finish.' : state.busy ? 'Wait for it to finish.' : undefined;
   const gate = (allowed: boolean, why: string): Availability => (working !== undefined ? { available: false, reason: working } : allowed ? CAN : { available: false, reason: why });
-  const reloadWhy = !installed.enabled ? 'Enable it first.' : state.kind === 'failed' ? 'Use Retry.' : 'It is not running.';
+  const refused = state.cause === 'id-refused';
+  const reloadWhy = !installed.enabled ? 'Enable it first.' : state.kind === 'failed' && !refused ? 'Use Retry.' : 'It is not running.';
+  const retryWhy = refused
+    ? 'The id is refused; asking again cannot help. Uninstall it, or install a release whose id follows the rule.'
+    : state.kind === 'incompatible'
+      ? 'The host will not run it, and asking again cannot help.'
+      : 'It has not failed.';
   return {
-    retry: gate(state.kind === 'failed', state.kind === 'incompatible' ? 'The host will not run it, and asking again cannot help.' : 'It has not failed.'),
+    retry: gate(state.kind === 'failed' && !refused, retryWhy),
     reload: gate(reloadable(installed, state), reloadWhy),
     enable: gate(!installed.enabled, 'It is already enabled.'),
     disable: gate(installed.enabled, 'It is already disabled.'),

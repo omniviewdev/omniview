@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -250,8 +252,34 @@ func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta
 	return themepack.LoadPluginMetadata(source)
 }
 
+// errFolderNameTaken is the refusal of an ID that differs from an installed plugin's only in letter case. On a file system that ignores case the two share one folder, and the watcher would overwrite the installed
+// plugin's manifest and remove its binary.
+var errFolderNameTaken = apperror.New(apperror.TypeValidation, http.StatusConflict,
+	"Plugin folder name is taken", "Another installed plugin uses this folder name. Uninstall it first.")
+
+// guardCaseAlias refuses an ID that is another installed plugin's up to letter case, before anything is read, built or written.
+func (m *DevServerManager) guardCaseAlias(pluginID string) error {
+	entries, err := os.ReadDir(m.pluginsRoot.ResolvePath(""))
+	if err != nil {
+		return nil //nolint:nilerr // No plugin directory yet: no other installation to alias.
+	}
+	for _, entry := range entries {
+		if entry.Name() != pluginID && strings.EqualFold(entry.Name(), pluginID) {
+			return errFolderNameTaken
+		}
+	}
+	return nil
+}
+
 // startDevServer is the shared implementation for StartDevServer and StartDevServerForPath.
 func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerState, error) {
+	// Every start meets the plugin ID rule here, before the source is read or anything is built or started: a plugin that the rule refuses is linked, listed and removable, and never run.
+	if err := ident.CheckPluginID(pluginID); err != nil {
+		return DevServerState{}, err
+	}
+	if err := m.guardCaseAlias(pluginID); err != nil {
+		return DevServerState{}, err
+	}
 	lock := m.operationLock(pluginID)
 	lock.Lock()
 	defer lock.Unlock()

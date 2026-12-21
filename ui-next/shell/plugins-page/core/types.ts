@@ -30,6 +30,8 @@ export type InventoryEntry = {
   readonly installedAt?: string | undefined;
   readonly archiveProvenance?: ArchiveProvenance | undefined;
   readonly declarationsKnown: boolean;
+  /** Set when the host refused the plugin because its id breaks the plugin id rule (`PluginInfo.idRefused`): the sentence of the rule it breaks, which holds no text of the id. */
+  readonly idRefused?: { readonly rule?: unknown } | null | undefined;
   /** Where the host serves the plugin's own icon: an address on the window's origin that the host made from the image the manifest names. Absent: the plugin declares none, or its file cannot serve as one. The member that holds the manifest's own text of it (`metadata.icon_url`) is not read. */
   readonly iconUrl?: string | undefined;
   readonly capabilities?: readonly string[] | null | undefined;
@@ -75,6 +77,8 @@ export type Installed = {
   readonly declarationsKnown: boolean;
   /** The capabilities the process reports and the manifest does not declare, which the host does not activate; empty for a plugin whose process and manifest agree. */
   readonly undeclaredCapabilities: readonly string[];
+  /** The rule the host says the plugin's id breaks, when it refused the plugin for its id: the host's sentence of the rule, bounded. The page words the refusal from it and offers no Retry. */
+  readonly idRefusal?: string | undefined;
   /** Where the host serves the plugin's own icon (`InventoryEntry.iconUrl`); empty for a plugin that has none. */
   readonly iconUrl: string;
   /** The brand the manifest's `icon` names, where the kit has a mark for it: the plugin's mark while it has no image. Absent for the rest. */
@@ -113,7 +117,7 @@ export type Tone = 'neutral' | 'success' | 'info' | 'warning' | 'error';
  * Why a plugin is not serving: the host's causes (`UnloadCause`, `incompatible` included: a plugin the host refused for its protocol, S4, which docs/ui-next/status/PL1.md anticipated as one more member of this union and one more kind of
  * `StateKind`), the interface that did not load, and a development build that failed.
  */
-export type Cause = 'crashed' | 'reloaded' | 'failed' | 'timeout' | 'incompatible' | 'interface' | 'build';
+export type Cause = 'crashed' | 'reloaded' | 'failed' | 'timeout' | 'incompatible' | 'interface' | 'build' | 'id-refused';
 
 export type State = {
   readonly kind: StateKind;

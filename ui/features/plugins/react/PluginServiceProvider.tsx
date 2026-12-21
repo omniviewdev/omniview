@@ -58,7 +58,7 @@ export function PluginServiceProvider({ children }: PluginServiceProviderProps) 
     // Ready dev servers join the initial batch; others are loaded as soon as
     // their reconciled status becomes ready, independently of navigation.
     const descriptors: PluginDescriptor[] = installedPlugins
-      .filter((p) => p.origin !== 'builtin' && p.enabled !== false && (!p.dev || Boolean(p.devPort && p.devPort > 0)))
+      .filter((p) => p.origin !== 'builtin' && p.enabled !== false && p.idRefused !== true && (!p.dev || Boolean(p.devPort && p.devPort > 0)))
       .map((p) => ({
         id: p.id,
         dev: p.dev,
@@ -102,7 +102,7 @@ export function PluginServiceProvider({ children }: PluginServiceProviderProps) 
     }
 
     for (const plugin of installedPlugins) {
-      if (plugin.origin === 'builtin' || plugin.enabled === false || !plugin.dev || !plugin.devPort || initialBatch.current?.has(plugin.id)) {
+      if (plugin.origin === 'builtin' || plugin.enabled === false || plugin.idRefused === true || !plugin.dev || !plugin.devPort || initialBatch.current?.has(plugin.id)) {
         continue;
       }
 

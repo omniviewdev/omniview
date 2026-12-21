@@ -52,9 +52,17 @@ type PluginInfo struct {
 	Incompatible *Incompatibility `json:"incompatible,omitempty"`
 	// UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
 	UndeclaredCapabilities []capability.Capability `json:"undeclaredCapabilities,omitempty"`
+	// IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
+	IDRefused *IDRefusal `json:"idRefused,omitempty"`
 	// ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
 	// extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
 	ExtensionsOff bool `json:"extensionsOff,omitempty"`
+}
+
+// IDRefusal is why the host refused a plugin by its ID: the sentence of the rule that the ID breaks (ident.CheckPluginID), which holds no text of the ID. It rides the plugin's inventory entry
+// (PluginInfo.IDRefused); the event that tells the window the load failed carries only a code (plugin.UnloadIDRefused).
+type IDRefusal struct {
+	Rule string `json:"rule"`
 }
 
 // ExtensionSource is the extension manifest of one load of a running plugin. Generation is a random token the host
@@ -94,6 +102,10 @@ type PluginRecord struct {
 	ProtocolVersion        int                     `json:"-"`
 	// Incompatible is why the host refused the plugin's protocol, when it did: set when the failed record is stored, never persisted (the next load decides again).
 	Incompatible *Incompatibility `json:"-"`
+	// IDRefused is why the host refused the plugin's ID, when it did: set when the failed record is stored, never persisted (the next load decides again).
+	IDRefused *IDRefusal `json:"-"`
+	// Durable is what the state file held of a plugin that the host refused, kept as it was: a refusal is a runtime fact, so it is written back unchanged (with the person's enablement), never as the failed record it is in memory.
+	Durable *PluginStateRecord `json:"-"`
 }
 
 // ToInfo converts the host-side record to a frontend-safe PluginInfo.
@@ -109,7 +121,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
-		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), PluginInfo: sdktypes.PluginInfo{
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, IDRefused: nil, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,
 			Phase:        phase,
@@ -124,6 +136,10 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	if r.Incompatible != nil {
 		facts := *r.Incompatible
 		info.Incompatible = &facts
+	}
+	if r.IDRefused != nil {
+		refusal := *r.IDRefused
+		info.IDRefused = &refusal
 	}
 	return info
 }
@@ -158,6 +174,8 @@ func NewPluginRecord(id string, meta config.PluginMeta, initialPhase lifecycle.P
 		Capabilities:    nil,
 		ProtocolVersion: 0,
 		Incompatible:    nil,
+		IDRefused:       nil,
+		Durable:         nil,
 	}
 }
 
@@ -180,6 +198,9 @@ type PluginStateRecord struct {
 
 // ToStateRecord converts a PluginRecord to its persistable form.
 func (r *PluginRecord) ToStateRecord() PluginStateRecord {
+	if r.Durable != nil {
+		return *r.Durable
+	}
 	return PluginStateRecord{
 		ID:                r.ID,
 		Phase:             r.Phase,

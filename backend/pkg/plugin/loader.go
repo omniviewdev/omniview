@@ -250,6 +250,11 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, apperror.PluginNotFound(id)
 	}
 
+	// The id is the name of the directory, so it is judged before the manifest is read: a refused plugin whose manifest is missing or malformed is refused all the same.
+	if idErr := checkPluginID(id); idErr != nil {
+		return plugintypes.PluginInfo{}, refusePluginID(id, idErr)
+	}
+
 	metadata, err := pm.installedMetadataForLoad(id)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -501,8 +506,8 @@ func (pm *pluginManager) startBackend(
 // In dev mode only backend plugins need a binary (UI-only plugins are served by
 // the Vite dev server); otherwise the full start validation runs.
 func validateForLoad(id string, metadata config.PluginMeta, location string, isDevMode bool) error {
-	if err := guardHostPluginID(id); err != nil {
-		return err
+	if err := checkPluginID(id); err != nil {
+		return refusePluginID(id, err)
 	}
 	if err := metadata.Validate(); err != nil {
 		return apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusBadRequest,

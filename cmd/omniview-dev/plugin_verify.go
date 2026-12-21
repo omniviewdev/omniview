@@ -85,9 +85,12 @@ func verifyPluginVisuals(dir string) (derived.DataPackReport, error) {
 		return empty, devcontract.Fail(verifyExitUnavailable, "unreadable_manifest", fmt.Sprintf("plugin.yaml must be a readable, regular non-executable file of at most %d bytes", theme.MaxFileSize))
 	}
 	var meta config.PluginMeta
-	if meta.Load(bytes.NewReader(raw)) != nil || meta.Validate() != nil || requireControlID(meta.ID) != nil ||
-		meta.ID == ident.HostPlugin || strings.HasPrefix(meta.ID, ident.HostPlugin+"_") {
-		return empty, devcontract.Fail(verifyExitInvalid, "invalid_manifest", "plugin.yaml must contain one valid plugin declaration with a non-reserved ID")
+	if meta.Load(bytes.NewReader(raw)) != nil || meta.Validate() != nil {
+		return empty, devcontract.Fail(verifyExitInvalid, "invalid_manifest", "plugin.yaml must contain one valid plugin declaration")
+	}
+	// The sentence of the rule the id breaks, as an install says it. It holds no text of the id.
+	if err = ident.CheckPluginID(meta.ID); err != nil {
+		return empty, devcontract.Fail(verifyExitInvalid, "invalid_plugin_id", err.Error())
 	}
 	report, err := derived.ValidateDataPacksWithReport(meta, visualPackReader(root, len(raw)))
 	if err != nil {

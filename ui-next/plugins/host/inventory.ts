@@ -39,6 +39,11 @@ export type InstalledPlugin = {
    */
   readonly capabilities?: readonly string[] | null;
   readonly incompatible?: unknown;
+  /**
+   * Set when the host refused the plugin because its id breaks the plugin id rule (`PluginInfo.idRefused`, backend/pkg/plugin/types/plugin_record.go). Nothing of it is loaded here: the plugins page words the refusal from the same entry, and the window
+   * holds no interface for the plugin, so the rail offers no Retry for what the same id would refuse again.
+   */
+  readonly idRefused?: unknown;
   /** Where the host serves the plugin's own icon (`PluginInfo.iconUrl`): an address on the window's origin, made by the host from the image the manifest names, and absent for a plugin that declares none. The window draws it and resolves nothing. */
   readonly iconUrl?: string | undefined;
   /** The host started with every extension turned off (`OMNIVIEW_DISABLE_UI_EXTENSIONS`): it publishes no source for any plugin, whatever the settings say. The Extensions page says so. */
@@ -94,7 +99,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
   return (
     plugins
       // Product-owned frontends and plugins the user turned off have no bundle to load here.
-      .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
+      .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && plugin.idRefused == null && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
       .map((plugin): PluginDescriptor => {
         const incompatible = readIncompatibility(plugin.incompatible);
         const brand = brandMarkOfIconName(plugin.metadata.icon);

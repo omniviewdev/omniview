@@ -37,6 +37,49 @@ A plugin installed from the built-in registry before this change keeps `registry
 - On a feature-channel build the startup channel sync logs "failed to sync plugin release channel" for the plugin and tries again at the next start.
 - Uninstall the plugin and install it again. The new receipt holds `registry`, and updates work as before.
 
+## Plugin ids follow one rule
+
+The host checks the `id` of `plugin.yaml` with `ident.CheckPluginID` (plugin SDK `pkg/ident`) wherever an id comes in: an archive, a registry install or update, a local file or folder, a development link, a built-in, and the load of an installed plugin. `omniview-dev plugin verify` applies the same rule.
+
+The rule:
+
+- lower case letters, digits, hyphens and dots, with no two dots in a row;
+- starts and ends with a letter or a digit;
+- at most 63 bytes;
+- no underscore;
+- not `omniview`.
+
+| Id | Result |
+| --- | --- |
+| `kubernetes`, `acme-widgets`, `acme.widgets`, `acme-widgets.v2`, `w1` | accepted |
+| `acme_widgets`, `omniview_dev` | refused: an id has no underscore (the host tool `omniview_dev_plugins` and the tools `<plugin>_<tool>` are told apart by that) |
+| `Acme` | refused: lower case only |
+| `-acme`, `acme-`, `acme..widgets` | refused: the form |
+| 64 bytes or more | refused: length |
+| `omniview` | refused: "This plugin ID is reserved for the host." (the only id that keeps this sentence) |
+
+Each refusal is one fixed sentence of the rule that never holds the id.
+
+### What happens to a plugin that is installed under a refused id
+
+It is not removed and nothing of it is changed.
+
+- It is listed on the Plugins page as failed, with the sentence "This plugin's id is not valid for this version of Omniview" and the rule. No Retry is offered; Uninstall is.
+- It does not start, and a development link does not start its dev server.
+- Its files, its data, its settings, its stored credentials and its record in the plugin state file are left as they were. Turning it off and on again changes only whether it is enabled.
+- It can still be uninstalled. Uninstalling it erases its data as for any plugin. The host first records the refused id in `refused_plugin_ids.json` in its state folder; if it cannot, the plugin stays installed and the uninstall says so ("Plugin was not uninstalled").
+- Its assets are not served and its interface is not loaded. A request for the assets of an id that differs from it only in letter case gets nothing from its folder either.
+- The MCP relay's saved grants for a tool named `<plugin>_<tool>` that such a plugin could have owned (a global override or a tool of a saved preset saved before this change) are kept in the relay's settings file, applied to nothing, and listed as "Saved for a plugin that can no longer be loaded". A plugin whose id follows the rule and has a tool of the same name does not inherit them. Denials and required confirmations of those tools stay in force. The AI tools settings page offers to remove them; the removal is asked of the person in the app window. The refused id is kept until the relay has saved this in its settings file, also after the plugin is uninstalled.
+- If the host cannot read `refused_plugin_ids.json` (it is damaged, or larger than 256 ids or 384 KiB), the relay applies no saved grant that does not record its plugin (every grant saved before this change) until it can, and the AI tools settings page says so. Grants that record their plugin are applied as usual.
+
+A release of the plugin with an id that follows the rule is a new plugin: it is installed as a separate installation, and no data is moved from the old one. An id that differs from an installed plugin's id only in letter case is refused before any file is touched ("Another installed plugin uses this folder name. Uninstall it first."), because on some file systems the two would share one folder.
+
+None of the plugins that Omniview ships (`kubernetes`, `aws`, `containers`, `vault`) has an id that is refused.
+
+### Names an agent sees
+
+Tool names are `<plugin>_<tool>` as before. Prompt names are now `<plugin>_<name>` with no doubling of underscores (an id has none), and the host's own prompts are `omniview_<name>`. A provider of resources or prompts names its plugin: `ident.HostPlugin` for the host's own, never an empty string.
+
 ## The plugin development guide
 
 `docs/plugin-development.md` is deleted. Start at the SDK [quickstart](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/quickstart.md); [plugin layout and entry](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/plugins/layout.md) carries the backend material that still holds. The host keeps one page for each part of a plugin that it draws or offers: [settings](settings.md), [graph hints](graph-hints.md) and [actions](../actions/AUTHORING.md).

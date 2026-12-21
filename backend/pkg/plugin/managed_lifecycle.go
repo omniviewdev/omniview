@@ -119,6 +119,10 @@ func (pm *pluginManager) StopDevPlugin(id string) error {
 	if !expected.DevMode {
 		return fmt.Errorf("plugin %q is not a development plugin", id)
 	}
+	if expected.IDRefused != nil {
+		// A plugin that the ID rule refuses never ran: there is nothing to stop, and it stays failed with the rule's sentence.
+		return nil
+	}
 	if pm.devServerMgr != nil && pm.devServerMgr.IsManaged(id) {
 		if err := pm.devServerMgr.StopDevServer(id); err != nil {
 			return err

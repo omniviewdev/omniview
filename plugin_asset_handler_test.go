@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -31,6 +32,39 @@ func TestPluginAssetUpgradeDoesNotCacheStableChunkNames(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The JavaScript of a plugin whose id the rule refuses is not served, whatever the plugin's directory holds: the host never loads what it does not run.
+func TestAssetsOfAPluginWhoseIDIsRefusedAreNotServed(t *testing.T) {
+	root := appstate.NewTestService(t).RootDir()
+	handler := NewPluginAssetHandler(logging.NewNop(), root, nil)
+	for _, id := range []string{"acme_widgets", "Acme", "omniview", "acme..widgets", "-acme", strings.Repeat("a", 64)} {
+		require.NoError(t, root.MkdirAll("plugins/"+id+"/assets", 0755))
+		require.NoError(t, root.WriteFile("plugins/"+id+"/assets/entry.js", []byte("export default 1"), 0644))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/_/plugins/"+id+"/assets/entry.js", nil))
+		require.Equal(t, http.StatusNotFound, response.Code, id)
+		require.NotContains(t, response.Body.String(), "export default", id)
+	}
+	require.NoError(t, root.MkdirAll("plugins/acme-widgets/assets", 0755))
+	require.NoError(t, root.WriteFile("plugins/acme-widgets/assets/entry.js", []byte("export default 1"), 0644))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/_/plugins/acme-widgets/assets/entry.js", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+}
+
+// On a file system that ignores case, plugins/acme also names the directory of a refused plugin Acme. A plugin's assets are served only from the directory whose name is the requested id byte for byte.
+func TestAssetsAreServedOnlyFromTheDirectoryOfTheExactID(t *testing.T) {
+	root := appstate.NewTestService(t).RootDir()
+	handler := NewPluginAssetHandler(logging.NewNop(), root, nil)
+	require.NoError(t, root.MkdirAll("plugins/Acme/assets", 0755))
+	require.NoError(t, root.WriteFile("plugins/Acme/assets/entry.js", []byte("export default 1"), 0644))
+
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/_/plugins/acme/assets/entry.js", nil))
+
+	require.Equal(t, http.StatusNotFound, response.Code)
+	require.NotContains(t, response.Body.String(), "export default")
 }
 
 func TestPluginAssetIsServedAsItsDeclaredType(t *testing.T) {
