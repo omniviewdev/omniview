@@ -50,6 +50,7 @@ const recording = (recorded: 'all' | readonly string[]): { readonly getSnapshot:
     chosen: recorded === 'all' ? [] : recorded.map((entry) => ({ plugin: entry.split('/')[0] ?? '', connection: entry.split('/')[1] ?? '' })),
     excluded: [],
     on: true,
+    weakLinks: false,
     noticed: true,
   }),
 });

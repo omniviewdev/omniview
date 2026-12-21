@@ -235,6 +235,6 @@ describe('what it asks again', () => {
     const drawn = await read(TWO);
 
     expect(drawn.binding.infos).toEqual([{ pluginID: 'acme', route: { connection: 'north' } }]);
-    expect(drawn.binding.asked).toEqual([{ target: { pluginID: 'acme', route: { connection: 'north' }, reference: REQUEST.reference }, up: 1, down: 1 }]);
+    expect(drawn.binding.asked).toEqual([{ target: { pluginID: 'acme', route: { connection: 'north' }, reference: REQUEST.reference }, up: 1, down: 1, links: 'strong' }]);
   });
 });

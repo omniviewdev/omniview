@@ -46,6 +46,8 @@ export type RecordedState = {
   readonly excluded: readonly RecordedConnection[];
   readonly on: boolean;
   readonly noticed: boolean;
+  /** Whether a person turned on the probable links (`graphHistory.weakLinks`): off until they do, and off for a host that declares no such setting. The Relationships section reads it. */
+  readonly weakLinks: boolean;
 };
 
 export type RecordedStore = {
@@ -150,7 +152,7 @@ type Held = { text: string | undefined; list: readonly RecordedConnection[] };
 /** The stored lists, read while something listens, and written one change at a time over what the host holds then. */
 export function createRecordedStore(client: RecordedClient): RecordedStore {
   const listeners = new Set<() => void>();
-  let state: RecordedState = { phase: 'loading', mode: 'all', chosen: NONE, excluded: NONE, on: true, noticed: true };
+  let state: RecordedState = { phase: 'loading', mode: 'all', chosen: NONE, excluded: NONE, on: true, noticed: true, weakLinks: false };
   // The list of the last text read, so that a read that finds a list as it was draws nothing: the same array is held.
   const held: Record<'connections' | 'excluded', Held> = { connections: { text: undefined, list: NONE }, excluded: { text: undefined, list: NONE } };
   let reads = 0;
@@ -158,7 +160,7 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
   let stops: ReadonlyArray<() => void> = [];
 
   const publish = (next: RecordedState): void => {
-    if (state.phase !== next.phase || state.mode !== next.mode || state.chosen !== next.chosen || state.excluded !== next.excluded || state.on !== next.on || state.noticed !== next.noticed) {
+    if (state.phase !== next.phase || state.mode !== next.mode || state.chosen !== next.chosen || state.excluded !== next.excluded || state.on !== next.on || state.noticed !== next.noticed || state.weakLinks !== next.weakLinks) {
       state = next;
       for (const listener of [...listeners]) {
         listener();
@@ -190,6 +192,7 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
     // The whole history is on until a person turns it off, and a host that declares no switch has none that is off.
     on: valueOf(snapshot, 'enabled') !== false,
     noticed: wasNoticed(snapshot),
+    weakLinks: valueOf(snapshot, 'weakLinks') === true,
   });
 
   const refresh = async (): Promise<void> => {

@@ -120,7 +120,8 @@ describe('the slot a detail page is given', () => {
     expect(screen.getByRole('radio', { name: 'Graph' })).toBeChecked();
     expect(screen.queryByRole('button', { name: 'Open in Graph' })).toBeNull();
     expect(resolve).toHaveBeenCalledTimes(1);
-    expect(catalog).toHaveBeenCalledTimes(1);
+    // Once for the page's plugin and once for the other plugin the answer reaches, and no more for the section's staying drawn or the grant going.
+    expect(catalog).toHaveBeenCalledTimes(2);
     expect(double.asked).toHaveLength(1);
     expect(double.infos).toHaveLength(1);
     expect(double.refreshed()).toBe(0);

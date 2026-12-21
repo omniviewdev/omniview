@@ -148,6 +148,7 @@ const (
 	groupFont                    = "font"
 	groupGutter                  = "gutter"
 	groupLayoutText              = "layout-text"
+	groupLinks                   = "links"
 	groupMarketplace             = "marketplace"
 	groupMinimap                 = "minimap"
 	groupOpacity                 = "opacity"
@@ -354,6 +355,7 @@ func graphHistoryGroups() []settings.Group {
 	return numbered([]settings.Group{
 		{ID: groupRecording, Label: "Recording"},
 		{ID: groupStorage, Label: "Storage"},
+		{ID: groupLinks, Label: "Links"},
 	})
 }
 
@@ -368,6 +370,7 @@ func graphHistoryRows() []row {
 		newRow(settingGraphHistoryDepth, groupRecording),
 		newRow(settingGraphHistoryRetention, groupStorage).withUnit("days"),
 		newRow(settingGraphHistorySize, groupStorage).withUnit("MiB"),
+		newRow(settingGraphHistoryWeakLinks, groupLinks),
 	}
 }
 

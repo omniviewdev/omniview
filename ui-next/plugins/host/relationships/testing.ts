@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { freshAnswers, type FreshAnswers } from '../../../../packages/omniviewdev-runtime/src/viewdata/freshness';
 import { withdraws } from '../../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { createGraphDouble } from '../../../testing/graphDouble';
+import type { RefreshLinksResult } from '../graphLinksClient';
 import type { KindNames } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { RelationshipsRequest } from './read';
@@ -164,26 +165,104 @@ export type PortDouble = {
   readonly port: RelationshipsPort;
   /** Every object a binding was asked for, in order. */
   readonly bound: RelationshipsRequest[];
+  /** The `links` of each binding that was made, in order: what the section follows of the links that keys make. */
+  readonly linksBound: Array<string | undefined>;
+  /** Says whether the person turned on the probable links, and tells the sections (inside `act`). */
+  readonly turnWeak: (on: boolean) => void;
+  /** The connections that were asked to list their keys again, in order. */
+  readonly relisted: Array<{ readonly plugin: string; readonly connection: string }>;
   /** How many times the names of the kinds were asked of the plugin. */
   readonly named: () => number;
+  /** The plugin and connection each ask for the names of the kinds was for, in order. */
+  readonly namedBy: Array<{ readonly plugin: string; readonly connection: string }>;
+  /** Holds the bindings that are made next until the function it answers is called: the authority has not answered. */
+  readonly holdBinding: () => () => void;
 };
 
-/** A port that makes its binding at once, over the reference it is given. `catalog: 'fails'` is a plugin that cannot give its catalog. */
-export function createPortDouble(options: { readonly names?: KindNames; readonly catalog?: 'answers' | 'fails' } = {}): PortDouble {
+/** What the host answers a request to list again, when it did nothing, or refused: `retryAt` is an instant of the wire. */
+export type RelistAnswer = Partial<RefreshLinksResult>;
+
+/** What a test says of the ask to list a connection again: what the host answered, an answer that comes when the test says, or an error that the call failed with. */
+export type Relist = (plugin: string, connection: string) => RelistAnswer | PromiseLike<RelistAnswer> | Error;
+
+/** What a test says of the port: the page's plugin's names, the catalogs of other connections, whether a catalog can be read, and what the host answers an ask to list again. */
+export type PortOptions = {
+  readonly names?: KindNames;
+  readonly kinds?: Readonly<Record<string, KindNames | PromiseLike<KindNames> | Error>>;
+  readonly catalog?: 'answers' | 'fails';
+  readonly relist?: Relist;
+};
+
+/**
+ * A port that makes its binding at once, over the reference it is given. `catalog: 'fails'` is a plugin that cannot give its catalog; `kinds` are the catalogs of other connections, said for `plugin/connection` or for every connection of a plugin, and may come when a test says or be refused (the page's own are `names`). `relist` is what the host
+ * answers a request to list again.
+ */
+export function createPortDouble(options: PortOptions = {}): PortDouble {
   const bound: RelationshipsRequest[] = [];
+  const namedBy: Array<{ readonly plugin: string; readonly connection: string }> = [];
+  let held: Promise<void> | undefined;
+  const linksBound: Array<string | undefined> = [];
+  const relisted: Array<{ readonly plugin: string; readonly connection: string }> = [];
+  const listeners = new Set<() => void>();
+  let weak = false;
   let named = 0;
   const names = options.names ?? NAMES;
   return {
     bound,
+    linksBound,
+    relisted,
+    turnWeak: (on) => {
+      weak = on;
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
     named: () => named,
+    namedBy,
+    holdBinding: () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held = promise;
+      return () => {
+        held = undefined;
+        resolve();
+      };
+    },
     port: {
-      binding: (request) => {
-        bound.push(request);
-        return answered<NeighbourhoodBinding>({ source: 'graph', read: 'neighbourhood', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: request.reference }, up: 1, down: 1 } });
+      weakLinks: {
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        getSnapshot: () => weak,
       },
-      kinds: () => {
+      // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
+      refreshLinks: (plugin, connection) => {
+        relisted.push({ plugin, connection });
+        const said = options.relist?.(plugin, connection) ?? {};
+        const settled = said instanceof Error ? Promise.reject(said) : Promise.resolve(said).then((answer): RefreshLinksResult => ({ outcome: 'started', retryAt: '', ...answer }));
+        return Object.assign(settled, { cancel: () => undefined });
+      },
+      // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
+      binding: (request, mode) => {
+        bound.push(request);
+        const links = mode ? 'all' : 'strong';
+        linksBound.push(links);
+        const made: NeighbourhoodBinding = { source: 'graph', read: 'neighbourhood', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: request.reference }, up: 1, down: 1, links } };
+        return Object.assign((held ?? Promise.resolve()).then(() => made), { cancel: () => undefined });
+      },
+      // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
+      kinds: (plugin, connection) => {
         named += 1;
-        return options.catalog === 'fails' ? Object.assign(Promise.reject<KindNames>(new Error('The catalog cannot be read.')), { cancel: () => undefined }) : answered(names);
+        namedBy.push({ plugin, connection });
+        // A catalog is said for a connection (`plugin/connection`) or for every connection of a plugin; it may come when the test says, or be refused.
+        const said = options.kinds?.[`${plugin}/${connection}`] ?? options.kinds?.[plugin] ?? names;
+        if (options.catalog === 'fails' || said instanceof Error) {
+          return Object.assign(Promise.reject<KindNames>(said instanceof Error ? said : new Error('The catalog cannot be read.')), { cancel: () => undefined });
+        }
+
+        return Object.assign(Promise.resolve(said), { cancel: () => undefined });
       },
     },
   };
@@ -198,6 +277,8 @@ export function createSourceDouble(around: GraphNeighbourhood | undefined) {
     changes: graph.changes.follower,
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
     catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
+    weakLinks: { subscribe: () => () => undefined, getSnapshot: () => false },
+    refreshLinks: () => answered<RefreshLinksResult>({ outcome: 'none', retryAt: '' }),
   };
   return { source, double, asked: double.asked, calls: graph.calls };
 }

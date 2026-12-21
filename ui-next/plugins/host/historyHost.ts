@@ -50,6 +50,8 @@ export type HistorySource = {
   readonly authority: AuthorityClient;
   /** The connection's plugin, asked for the names of its kinds (`ResourceClient.Catalog`): the Relationships section says a kind as the plugin does. */
   readonly catalog: RelationshipsSource['catalog'];
+  /** Asks a connection to list again the keys that no source of updates keeps current (`GraphQueryService.RefreshLinks`): the Relationships section's refresh button. */
+  readonly refreshLinks: RelationshipsSource['refreshLinks'];
   /** The connections the window records: the store of the setting, read while something listens, and what it remembers of the notice that recording began. */
   readonly recorded: Pick<RecordedStore, 'getSnapshot' | 'subscribe' | 'markNoticed'>;
   /** Whether this build has a history at all. */
@@ -262,7 +264,12 @@ export function historyHostsOf(source: HistorySource, open: (route: { readonly c
   return {
     subscribe: source.recorded.subscribe,
     getSnapshot: source.recorded.getSnapshot,
-    relationships: { authority: source.authority, catalog: source.catalog },
+    relationships: {
+      authority: source.authority,
+      catalog: source.catalog,
+      weakLinks: { subscribe: source.recorded.subscribe, getSnapshot: () => source.recorded.getSnapshot().weakLinks },
+      refreshLinks: source.refreshLinks,
+    },
     handleOf: (state, plugin, connection) => {
       // A build without the history provider gives no handle, whatever the setting says (`source.offered()`).
       if (connection === undefined || connection === '' || !source.offered() || state.phase !== 'ready' || !recordsConnection(state, { plugin, connection })) {

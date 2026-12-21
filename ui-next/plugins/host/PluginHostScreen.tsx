@@ -28,6 +28,7 @@ import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
 import { MountedDocument } from '../../MountedDocument';
 import { windowFollower, type HistorySource } from './historyHost';
+import { refreshLinks } from './graphLinksClient';
 import { type CrashNoticeHost } from './crashNotice';
 import { CrashNoticeBinding } from './hostCrashClient';
 import { type WebviewNoticeSource } from './webviewNotice';
@@ -98,6 +99,7 @@ const historySource: HistorySource = {
   },
   // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
   catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),
+  refreshLinks,
   recorded: recordedConnections(),
   offered: () => graphHistoryOffer.unavailable() === undefined,
 };

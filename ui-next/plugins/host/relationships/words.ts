@@ -1,6 +1,6 @@
 import type { IconName } from '@omniviewdev/kit';
 import type { GraphSkipReason } from '@omniviewdev/runtime/models';
-import { CANVAS, causeName, causeWord, limitsName, stateWords } from '../../../graph/words';
+import { CANVAS, causeName, causeWord, DISCLOSURE, INSPECTOR, limitsName, STATUS_LINE, stateWords } from '../../../graph/words';
 
 // The Relationships section's words (docs/ui-next/AGENTS.md: strings live in a words file per area). The section says what it knows by marks: a glyph or a count with a name, and the sentence behind a mark is its accessible description, which nothing
 // draws. What a mark is called is its name and the whole of its tip; no sentence stands in the section. Words about a relationship are the history's own vocabulary (the SDK's), said from the resource the section is about.
@@ -125,6 +125,59 @@ export const GRAPH = {
 export const MORE = {
   show: (count: number): string => `Show all ${String(count)}`,
   fewer: 'Show fewer',
+};
+
+/** How sure a link that keys made is: a sure one is an identity both ends hold, a probable one is evidence (a shared address, a profile name). */
+export type RowLinkStrength = 'strong' | 'weak';
+
+/**
+ * What a row that keys made says of how it matched: the popover that says why, and the marks of how sure the link is. The words are the Graph page's (`DISCLOSURE`, which the inspector and the card's disclosure say), so that one link is called one thing wherever it is read: `Why linked`,
+ * `Joined by`, `Reason`, `Rule`, `Strength`, `Sure` and `Probable`.
+ */
+export const LINKS = {
+  why: DISCLOSURE.whyLinked,
+  /** The name of the trigger of the popover: it says the key too, so that what a person hears holds the text they see on it, and no two rows say the same. */
+  whyOf: (key: string): string => `${DISCLOSURE.whyLinked}: ${key}`,
+  probable: { icon: 'circle-help', label: DISCLOSURE.weak, description: 'Only a shared value ties it to this resource: evidence, and no proof.' } satisfies MarkWords,
+  /** The sentence the popover of a probable link says in the open, as well as its strength. */
+  probableSentence: 'Probable: a shared value suggests it; not proof',
+  conflict: { icon: 'triangle-alert', label: 'Conflict', description: 'The resources that are one thing disagree on another identity they hold.' } satisfies MarkWords,
+  /** The labels of what the popover says of one link. */
+  parts: { reason: DISCLOSURE.reason, key: DISCLOSURE.joinedBy, value: 'Value', also: 'And', rule: DISCLOSURE.rule, strength: DISCLOSURE.strength, since: INSPECTOR.since },
+  reason: DISCLOSURE.reasons.keys,
+  strength: { strong: DISCLOSURE.strong, weak: DISCLOSURE.weak } satisfies Readonly<Record<RowLinkStrength, string>>,
+};
+
+/** A resource that a link reaches and that the caller may not read: its plugin's mark and its kind are all that is said of it. The words are the Graph page's: the title of the block, and the mark of each row. */
+export const STUBS = {
+  title: stateWords.stub,
+  mark: { icon: 'eye-off', ...INSPECTOR.marks.stub } satisfies MarkWords,
+};
+
+/**
+ * The state of the host's index of the keys that links are made from: some of it is not all listed (`building`), the last list failed, or it is as of the time of its last list, for a type that nothing keeps current. A connection is never named: what is said is
+ * that the links are not all known, or are as of a time.
+ */
+export type IndexState = 'building' | 'failed' | 'as-of';
+
+/** What the section says of the index of keys, and of the person's ask to list again. `Links incomplete` and `Probable as read` are the Graph page's words for the same two facts of a read. */
+export const INDEX = {
+  states: {
+    building: { icon: 'loader-circle', ...STATUS_LINE.marks.linksIndexing } satisfies MarkWords,
+    failed: { icon: 'triangle-alert', label: STATUS_LINE.marks.linksIndexing.label, description: 'The links that some connections make are not all known now: the last list of their keys failed, so what is shown is as of the last list that worked.' } satisfies MarkWords,
+    'as-of': { icon: 'history', label: 'Links as of', description: 'The keys of some connections are listed when they connect and when asked, so their links are as of this time.' } satisfies MarkWords,
+  } satisfies Readonly<Record<IndexState, MarkWords>>,
+  /** The probable links are read once: the hub's watch does not tell a change that only they make, and a Refresh reads them again. */
+  probableRead: { icon: 'link', label: STATUS_LINE.marks.probableRead.label, description: 'Probable links are as of the last read: a change that only they make is not told. Refresh reads them again.' } satisfies MarkWords,
+  unmatched: {
+    icon: 'unplug',
+    label: 'Points elsewhere',
+    description: 'Some resources here, in this resource’s neighbourhood, refer to an ID that nothing you can open has. Counted, not named.',
+  } satisfies MarkWords,
+  refresh: 'Refresh links',
+  /** The host lists a connection at most once in an interval: a refusal is a wait, with the time it ends. */
+  refused: { icon: 'hourglass', label: 'Refresh available at', description: 'Links were listed moments ago.' } satisfies MarkWords,
+  failed: { icon: 'triangle-alert', label: 'Refresh failed', description: 'A connection could not be asked to list its links again. Try again.' } satisfies MarkWords,
 };
 
 const HINTS: Readonly<Record<string, string>> = {

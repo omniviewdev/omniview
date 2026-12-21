@@ -1,15 +1,15 @@
-import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Line, ListRows, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type ListRow } from '@omniviewdev/kit';
+import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import type { HistoryShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
-import type { Group, Relationships, Row } from './model';
+import type { Group, Relationships, Row, RowLink } from './model';
 import type { RelationshipsPort } from './port';
-import { useRelationships, type RelationshipGraphData, type RelationshipsRequest } from './read';
+import { useRelationships, type Relisting, type RelationshipGraphData, type RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
 import { RelationshipGraph } from './RelationshipGraph';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
-import { FAILED, GRAPH, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS } from './words';
+import { FAILED, GRAPH, INDEX, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS, STUBS } from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
@@ -31,7 +31,7 @@ type Props = {
 
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */
 export function RelationshipsSection({ port, request, refreshes, openInGraph }: Props) {
-  const { state, live, refresh } = useRelationships(port, request, refreshes);
+  const { state, live, refresh, relisting, probable } = useRelationships(port, request, refreshes);
   switch (state.kind) {
     case 'loading':
     case 'missing':
@@ -47,17 +47,19 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said relationships={state.relationships} graph={state.graph} live={live} openInGraph={openInGraph} /> : null;
+      return state.relationships.visible ? <Said relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} probable={probable} openInGraph={openInGraph} /> : null;
   }
 }
 
 /** The marks of the section as a whole, in its heading: how it was read, how far to trust it, and whether it is told of changes. */
-function Marks({ relationships, live: current }: { readonly relationships: Relationships; readonly live: boolean }) {
+function Marks({ relationships, live: current, relisting, probable }: { readonly relationships: Relationships; readonly live: boolean; readonly relisting: Relisting; readonly probable: boolean }) {
   const { live, cut, partial, skipped, count, gone } = relationships;
   return (
     <>
+      <IndexMarks relationships={relationships} relisting={relisting} />
       {gone === undefined ? null : <Badge {...ROW_MARKS[gone]} tone="warning" />}
-      {live ? <Badge {...MARKS.live} /> : null}
+      {/* The hub's watch does not tell a change that only probable links make: with them on, what is drawn is as of the last read, and no mark says that it is live. */}
+      {probable ? <Badge {...INDEX.probableRead} /> : live ? <Badge {...MARKS.live} /> : null}
       {cut.length === 0 ? null : <Badge {...MARKS.cut(cut)} tone="warning" count={count} atLeast />}
       {partial ? <Badge {...MARKS.partial} tone="warning" /> : null}
       {skipped.map(({ reason, connections }) => (
@@ -68,14 +70,103 @@ function Marks({ relationships, live: current }: { readonly relationships: Relat
   );
 }
 
+/**
+ * What the host's index of keys says of the types whose links the section may be missing, and the person's ask to list them again. The keys of a connection are not all listed yet, or the last list failed (`Links incomplete`), or a type that nothing keeps current is as
+ * of a time (`Links as of`); the references that matched no resource the caller may read are counted and never named. A connection with such a type may be asked to list again, once for each press: a refusal says so, and when it may be asked again.
+ */
+function IndexMarks({ relationships, relisting }: { readonly relationships: Relationships; readonly relisting: Relisting }) {
+  const { indexing, relistable, unmatched } = relationships;
+  return (
+    <>
+      {indexing.map((mark) => (
+        <span key={mark.key} className={styles.meta} data-index-state={mark.state}>
+          <Badge {...INDEX.states[mark.state]} tone={mark.state === 'failed' || mark.stale ? 'warning' : undefined} spin={mark.state === 'building'} />
+          {mark.listedAt === undefined || mark.state !== 'as-of' ? null : <CellView cell={mark.listedAt} />}
+        </span>
+      ))}
+      {unmatched === 0 ? null : <Badge {...INDEX.unmatched} count={unmatched} />}
+      {relisting.refused === undefined ? null : (
+        <span className={styles.meta} data-relist="refused">
+          <Badge {...INDEX.refused} />
+          {relisting.refused.until === undefined ? null : <CellView cell={relisting.refused.until} />}
+        </span>
+      )}
+      {relisting.failed ? <Badge {...INDEX.failed} tone="warning" /> : null}
+      {relistable.length === 0 ? null : (
+        <IconButton
+          icon="refresh"
+          label={INDEX.refresh}
+          size="row"
+          busy={relisting.busy}
+          onClick={() => {
+            relisting.ask(relistable);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** What the popover of one link says: the key that joined the two resources, its value when the host tells it, the second key of a rule of a pair, the rule, how sure the link is and since when. It is the link's own edge, as the answer holds it. */
+function whyOf(link: RowLink): KeyValueRow[] {
+  const { also } = link;
+  return [
+    { id: 'reason', label: LINKS.parts.reason, value: LINKS.reason },
+    { id: 'key', label: LINKS.parts.key, value: link.kind, mono: true },
+    ...(link.value === undefined ? [] : [{ id: 'value', label: LINKS.parts.value, value: link.value, mono: true }]),
+    ...(also === undefined ? [] : [{ id: 'also', label: LINKS.parts.also, value: also.value === undefined ? also.kind : `${also.kind} · ${also.value}`, mono: true }]),
+    { id: 'rule', label: LINKS.parts.rule, value: link.rule, mono: true },
+    { id: 'strength', label: LINKS.parts.strength, value: LINKS.strength[link.strength] },
+    ...(link.since === undefined ? [] : [{ id: 'since', label: LINKS.parts.since, value: <CellView cell={link.since} /> }]),
+  ];
+}
+
+/** How a row that keys made matched: the mark of the key that joined it (and how many more), which opens why, and whether it is only probable or the resources it is the same as disagree. */
+function LinkMarks({ row }: { readonly row: Row }) {
+  const [first, ...rest] = row.links;
+  if (first === undefined) {
+    return null;
+  }
+
+  return (
+    <>
+      {row.probable ? <Badge {...LINKS.probable} tone="warning" /> : null}
+      {row.links.some((one) => one.conflict) ? <Badge {...LINKS.conflict} tone="warning" /> : null}
+      <Popover
+        label={LINKS.whyOf(first.kind)}
+        face={
+          <>
+            <Icon name="link" size={12} />
+            {first.kind}
+            {rest.length === 0 ? null : ` +${String(rest.length)}`}
+          </>
+        }
+      >
+        {row.links.map((one) => (
+          <div key={`${one.kind}\u0000${one.rule}\u0000${one.also?.kind ?? ''}`}>
+            <KeyValue rows={whyOf(one)} />
+            {one.strength === 'weak' ? (
+              <Text as="p" variant="caption" tone="muted">
+                {LINKS.probableSentence}
+              </Text>
+            ) : null}
+          </div>
+        ))}
+      </Popover>
+    </>
+  );
+}
+
 type SaidProps = Pick<Props, 'openInGraph'> & {
   readonly relationships: Relationships;
   readonly graph: RelationshipGraphData | undefined;
   readonly live: boolean;
+  readonly relisting: Relisting;
+  readonly probable: boolean;
 };
 
-function Said({ relationships, live, graph, openInGraph }: SaidProps) {
-  const { groups, count, exact, notRead, notReadAtLeast } = relationships;
+function Said({ relationships, live, graph, relisting, probable, openInGraph }: SaidProps) {
+  const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   // L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all".
   const [view, setView] = useState<GraphView | 'expanded'>('list');
   const [direction, setDirection] = useState<GraphFlowDirection>();
@@ -88,13 +179,13 @@ function Said({ relationships, live, graph, openInGraph }: SaidProps) {
 
   const controls = (
     <div className={styles.actions} ref={actions}>
-      <Marks relationships={relationships} live={live} />
+      <Marks relationships={relationships} live={live} relisting={relisting} probable={probable} />
       {graph === undefined && view === 'list' ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );
   return (
     <SectionCard title={TITLE} count={exact ? count : undefined} actions={controls} data-detail-section={SECTION_ID}>
-      {groups.length === 0 && notRead.length === 0 ? null : (
+      {groups.length === 0 && notRead.length === 0 && stubs.length === 0 ? null : (
         <div className={styles.body}>
           {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
           {view !== 'graph' || graph === undefined ? groups.map((group) => (
@@ -110,6 +201,19 @@ function Said({ relationships, live, graph, openInGraph }: SaidProps) {
               openInGraph={openInGraph}
               rowOf={rowOf}
             />
+          )}
+          {stubs.length === 0 ? null : (
+            <section className={styles.group} aria-label={STUBS.title} data-relationship="stubs">
+              <Line as="div" gap={8}>
+                <Text as="h3" variant="title">
+                  {STUBS.title}
+                </Text>
+              </Line>
+              <ListRows
+                label={STUBS.title}
+                rows={stubs.map((stub): ListRow => ({ id: stub.key, title: <ResourceRef kind={stub.kind} type={stub.type} state="stub" />, meta: <Badge {...STUBS.mark} /> }))}
+              />
+            </section>
           )}
           {notRead.length === 0 ? null : (
             <section className={styles.group} aria-label={NOT_READ.title}>
@@ -161,8 +265,9 @@ function rowOf(row: Row): ListRow {
         </Indented>
       ),
     meta:
-      row.states.length === 0 && !row.live && row.since === undefined ? undefined : (
+      row.states.length === 0 && !row.live && row.since === undefined && row.links.length === 0 ? undefined : (
         <span className={styles.meta}>
+          <LinkMarks row={row} />
           {row.live ? <Badge {...MARKS.live} /> : null}
           {row.states.map((state) => (
             <Badge key={state} {...ROW_MARKS[state]} />
