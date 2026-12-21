@@ -5,9 +5,9 @@ package mcprelay
 // names only forms of tool names that the catalog can hold, and a test (TestHostTextNamesOnlyToolsOfTheCatalog) checks each
 // against a loaded catalog. A line for a new family of tools is added here and shares the hostTextMax bytes.
 // The Size paragraph says what the reply path does: each clause is true of the code (the default of agentout.DefaultResponseBytes, the member
-// "cut", the sentences of askSmallerLimit, askFewerLines, askResourceType and askOneAction, the "problemsOmitted" of the development actions,
-// and what connectionsResult shortens), and TestAC1Proof checks the text of a live session for them. It names no tool, so that no name has to
-// be checked against a catalog.
+// "cut", the sentences of askSmallerLimit, askFewerLines, askResourceType and askOneAction, the "problemsOmitted" (and, in the smallest answer, "omitted")
+// of the development actions, what connectionsResult shortens and the notice that it gives when even ids and names do not fit), and TestAC1Proof
+// checks the text of a live session for them. It names no tool, so that no name has to be checked against a catalog.
 func hostText() string {
 	return "Omniview gives you the tools of the plugins that are installed, and some tools of its own.\n" +
 		"\n" +
@@ -33,8 +33,8 @@ func hostText() string {
 		"Size: a reply is at most the size the person set, 32 KiB by default. A read that was cut says so in a member `cut`: " +
 		"`truncated`, how many entries it left out (`omitted`) and the budget that cut it; a graph or development read says `omitted`. " +
 		"Ask a read again for less: a smaller `limit` or fewer log lines. " +
-		"An action has run when its answer is cut: never run it again to see more (its answer says `problemsOmitted`). " +
+		"An action has run when its answer is cut: never run it again to see more (its answer says `problemsOmitted` or `omitted`, and a `note`). " +
 		"A cut catalog lists the resource types: pass `resource_type` to get the tools of one type; " +
 		"tools listed without their schemas go on with arguments {\"action\":\"<id>\"} (one in full) and {\"after\":\"<next>\"}. " +
-		"A cut connection list shortens rows to id and name (`cut.omitted` counts them); if even those do not fit, it says only `truncated`."
+		"A cut connection list shortens rows to id and name (`cut.omitted` counts them); if even those do not fit, it is `truncated` with the `budget` and an `ask`."
 }

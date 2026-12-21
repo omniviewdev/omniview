@@ -978,8 +978,10 @@ func echoed(plugin, value string) string {
 	return agentout.Quote(agentout.Source{Plugin: plugin, Kind: kindEcho, Connection: ""}, value)
 }
 
-// echoedName is value, as the error of a protocol request says it: cut to [echoBytes] with its marker inside them, in the quotes of Go.
+// echoedName is value, as the error of a protocol request says it: redacted (before it is cut, so that a cut leaves no start of a credential), cut to
+// [echoBytes] with its marker inside them, in the quotes of Go.
 func echoedName(value string) string {
+	value = agentout.RedactShown(cut(value, redactReach*echoBytes))
 	if len(value) > echoBytes {
 		value = cut(value, echoBytes-len(errorCut)) + errorCut
 	}
