@@ -357,6 +357,8 @@ type pluginManager struct {
 	// startTimeout is how long a plugin's process may take to start. Zero is the loader's own timeout (pluginStartTimeout): only a test holds another.
 	startTimeout time.Duration
 
+	quit pluginQuit
+
 	// devTicker is the clock of the watchers of development links (extension_dev.go). Nil is a time.Ticker of devExtensionInterval: only a test holds another.
 	devTicker func() (<-chan time.Time, func())
 	// devFirstWait is how long a load waits for the dev server of a development link. Zero is devExtensionFirstWait: only a test holds another.
@@ -410,6 +412,9 @@ func (pm *pluginManager) Run(ctx context.Context) {
 
 	// Start the periodic health checker in the background.
 	pm.healthChecker = NewHealthChecker(pm.logger, pm)
+	// Wails cancels the application before running its synchronous quit hooks.
+	// Start the remote deadline there, not after those hooks have drained.
+	context.AfterFunc(ctx, pm.quit.begin)
 	go pm.healthChecker.Start(ctx)
 }
 
@@ -422,6 +427,12 @@ func (pm *pluginManager) HandlePluginCrash(pluginID string) {
 }
 
 func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCrash, unlock func()) {
+	if pm.quit.started.Load() {
+		if unlock != nil {
+			unlock()
+		}
+		return
+	}
 	// A plugin whose credential bind was lost is being recovered already, by the report that the loss made (watchCredential):
 	// the report of its crash that comes from outside, as the controller's does, is the same crash, which is told once. This
 	// is asked before anything else, the span of the crash included, so that a report that is dropped has changed nothing of
@@ -602,19 +613,35 @@ func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.Pl
 
 // Shutdown stops all plugins and persists state.
 func (pm *pluginManager) Shutdown() {
+	pm.quit.begin()
+	defer pm.quit.finish()
 	pm.recordsMu.Lock()
 	pm.themeWatchesClosed = true
 	for id := range pm.linkedThemeWatches {
 		pm.stopLinkedThemeWatchLocked(id)
 	}
-	snapshot := make(map[string]*plugintypes.PluginRecord, len(pm.records))
-	for id, record := range pm.records {
-		snapshot[id] = record
+	snapshot := make(map[string]struct{}, len(pm.records))
+	for id := range pm.records {
+		snapshot[id] = struct{}{}
 	}
 	pm.recordsMu.Unlock()
 
+	// A load may own a process but not yet have published its record. Join
+	// those operations too, then re-read each record under its lifecycle lock.
+	pm.pluginOpsMu.Lock()
+	for id := range pm.pluginOpsLocks {
+		snapshot[id] = struct{}{}
+	}
+	pm.pluginOpsMu.Unlock()
+	if pm.healthChecker != nil {
+		for id := range snapshot {
+			pm.healthChecker.CancelRecovery(id)
+		}
+	}
+
 	// The leases of the issuers that revoke are ended while the issuers still run.
 	pm.credentialBinds.drainIssued(revokeShutdownBudget)
+	pm.quit.retiring.Store(true)
 
 	shutdownCtx, shutdownSpan := tracer.Start(context.Background(), "plugin.ShutdownAll",
 		trace.WithAttributes(attribute.Int("plugin_count", len(snapshot))))
