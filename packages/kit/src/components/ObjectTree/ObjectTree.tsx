@@ -50,7 +50,8 @@ export type ObjectTreeProps = {
    * The value to draw: any JavaScript value. The tree reads it once, when it changes, into a snapshot of its own within `OBJECT_TREE_BUDGETS`, and never changes it
    * or reads it again. It reads own enumerable data members only and runs none of the value's code: a getter is drawn as `[accessor]`, a group that holds a group
    * above it as `[circular]`, and what is over a budget as `[not shown: N more]`. A Proxy runs its traps when it is read (no read of a Proxy can avoid them); a member
-   * whose trap throws is drawn as `[unreadable]`. A new value draws a new tree, keeping the groups that are open at the same paths.
+   * whose trap throws is drawn as `[unreadable]`. The read is kept for the value's identity: pass the same value until it changes (a new object on every render
+   * reads it again on every render). A new value draws a new tree, keeping the groups that are open at the same paths.
    */
   readonly value: unknown;
   /**
@@ -149,7 +150,7 @@ function ValueArea({ entry, view, expanded, matcher }: { readonly entry: ObjectE
               key={index}
               className={styles.cell}
               data-ov-part="cell"
-              data-ov-id={pointerOf(pathOf(cell))}
+              data-ov-entry={cell.id}
               data-ov-kind={cell.kind}
               data-ov-undescribed={view.describe !== undefined && fieldOf(view, cell) === undefined ? '' : undefined}
               {...dataAttributes(tip(cellTip(view, cell)))}
@@ -213,7 +214,7 @@ const Row = memo(function Row({ entry, view, level, expandable, expanded, setSiz
       tabIndex={stop ? 0 : -1}
       data-ov-part="row"
       data-ov-entry={entry.id}
-      data-ov-id={entry.kind === 'more' ? undefined : pointerOf(pathOf(entry))}
+      data-ov-index={typeof entry.segment === 'number' ? entry.segment : undefined}
       data-ov-depth={level - 1}
       data-ov-kind={entry.kind}
       data-ov-outside={outside === undefined ? undefined : ''}

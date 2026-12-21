@@ -3481,7 +3481,7 @@ export type ObjectField = {
 };
 
 // @public
-export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more';
+export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted';
 
 // @public
 export type ObjectPath = ReadonlyArray<string | number>;

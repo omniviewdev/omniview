@@ -3,7 +3,7 @@ import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '../Menu';
-import { CLIP_AT, CLIP_MARK, OBJECT_TREE_BUDGETS } from './model';
+import { CLIP_AT, CLIP_MARK, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
 import * as examples from './ObjectTree.examples';
 import { ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps } from './ObjectTree';
 
@@ -16,7 +16,21 @@ const VALUE: Value = {
 };
 
 const rows = () => screen.getAllByRole('treeitem');
-const ids = () => rows().map((row) => row.getAttribute('data-ov-id'));
+
+/**
+ * The JSON Pointer of each row, made from the rows above it as a reader would: a row's segment is its index (an element) or its name. The document holds no path.
+ * A mark of what was not shown has none.
+ */
+const ids = (): Array<string | null> => {
+  const above: string[] = [];
+  return rows().map((candidate) => {
+    const segment = candidate.getAttribute('data-ov-index') ?? candidate.querySelector('[data-ov-part="key"]')?.textContent ?? '';
+    above.length = Number(candidate.getAttribute('aria-level')) - 1;
+    above.push(`/${segment.replaceAll('~', '~0').replaceAll('/', '~1')}`);
+    return candidate.getAttribute('data-ov-kind') === 'more' ? null : above.join('');
+  });
+};
+
 /** The chevron of a row. */
 const chevron = (id: string): Element => {
   const found = row(id).querySelector('[data-ov-part="disclosure"]');
@@ -28,7 +42,7 @@ const chevron = (id: string): Element => {
 };
 
 const row = (id: string): HTMLElement => {
-  const found = rows().find((candidate) => candidate.getAttribute('data-ov-id') === id);
+  const found = rows()[ids().indexOf(id)];
   if (found === undefined) {
     throw new Error(`no row ${id}; rows are ${ids().join(', ')}`);
   }
@@ -330,7 +344,8 @@ describe('ObjectTree field model', () => {
 
   it('marks a field the model does not describe, with a name a screen reader says, and no other', () => {
     render(<Harness field={field} expandDepth={2} />);
-    const marked = rows().filter((candidate) => candidate.querySelector('[data-ov-part="undescribed"]') !== null).map((candidate) => candidate.getAttribute('data-ov-id'));
+    const pointers = ids();
+    const marked = rows().flatMap((candidate, index) => (candidate.querySelector('[data-ov-part="undescribed"]') === null ? [] : [pointers[index]]));
     expect(marked).toEqual(['/metadata/labels/tier', '/spec/tags', '/spec/tags/0', '/spec/tags/1', '/spec/settings', '/spec/settings/mode', '/spec/settings/deep', '/note']);
     expect(row('/note').getAttribute('aria-label')).toContain('not in the schema');
     expect(row('/metadata/name').getAttribute('aria-label')).not.toContain('not in the schema');
@@ -420,7 +435,15 @@ describe('ObjectTree tables', () => {
     }} />);
     expect(asked).toContainEqual(['lines', 0, 'sku']);
     expect(asked).toContainEqual(['lines', 1, 'quantity']);
-    expect(row('/lines/0').querySelector('[data-ov-part="cell"]')?.getAttribute('data-ov-id')).toBe('/lines/0/sku');
+  });
+
+  it('opens a member that holds a group under its row when its column was taken for a scalar, so that every search hit is reached', () => {
+    const lines = Array.from({ length: TABLE_SCAN + 1 }, (_, index) => ({ id: index, tag: index === TABLE_SCAN ? { deep: 'needle' } : 'plain' }));
+    render(<Harness value={{ lines }} field={(at) => (at.length === 1 ? { listKeys: ['id'] } : undefined)} />);
+    expect(row('/lines/0').querySelectorAll('[data-ov-part="cell"]')).toHaveLength(2);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'needle' } });
+    const last = `/lines/${String(TABLE_SCAN)}`;
+    expect(ids()).toEqual(['/lines', last, `${last}/tag`, `${last}/tag/deep`]);
   });
 
   it('finds a column by its name, marks it on the array\'s row, and shows every row that has it', () => {
@@ -475,7 +498,7 @@ describe('ObjectTree untrusted values', () => {
 
     render(<Harness value={deep} expandDepth={OBJECT_TREE_BUDGETS.depth} />);
     expect(rows()).toHaveLength(OBJECT_TREE_BUDGETS.depth + 1);
-    expect(screen.getAllByText('[not shown: 1 more]')).toHaveLength(1);
+    expect(screen.getAllByText('[not shown]')).toHaveLength(1);
     search('level');
     expect(screen.getByText(`${String(OBJECT_TREE_BUDGETS.depth)} matches`)).toBeTruthy();
   });
@@ -593,10 +616,10 @@ describe('ObjectTree untrusted values', () => {
     expect(valueOf('/constructor')).toBe('c');
   });
 
-  it('draws the elements an array has, not its holes', () => {
+  it('draws the elements an array has, not its holes, and says its length', () => {
     render(<Harness value={{ list: [1, , 3] }} />);
     expect(ids()).toEqual(['/list', '/list/0', '/list/2']);
-    expect(within(row('/list')).getByText('2 items')).toBeTruthy();
+    expect(within(row('/list')).getByText('3 items')).toBeTruthy();
   });
 
   it('shows a control or bidi formatting character as a visible escape, so that it cannot reorder what is shown', () => {
@@ -609,11 +632,19 @@ describe('ObjectTree untrusted values', () => {
   it('cuts a long name, and marks only so many matches in a row', () => {
     const long = 'e'.repeat(5000);
     render(<Harness value={{ [long]: 'e'.repeat(5000) }} />);
-    const key = row(`/${long}`).querySelector('[data-ov-part="key"]')?.textContent ?? '';
+    const key = rows()[0]?.querySelector('[data-ov-part="key"]')?.textContent ?? '';
     expect(key.length).toBeLessThan(200);
     expect(key.endsWith(CLIP_MARK)).toBe(true);
     search('e');
-    expect(row(`/${long}`).querySelectorAll('mark').length).toBeLessThanOrEqual(32);
+    expect(rows()[0]?.querySelectorAll('mark').length).toBeLessThanOrEqual(32);
+  });
+
+  it('writes no path into the document: a long name is cut on its own row and is on no row under it', () => {
+    const long = 'n'.repeat(100_000);
+    render(<Harness value={{ [long]: { a: { b: 1 }, list: [{ x: 1, y: 2 }] } }} expandDepth={3} field={(at) => (at.length === 2 ? { listKeys: ['x'] } : undefined)} />);
+    expect(rows().length).toBeGreaterThan(4);
+    const longest = Math.max(...[...document.body.querySelectorAll('*')].flatMap((element) => [...element.attributes].map((attribute) => attribute.value.length)));
+    expect(longest).toBeLessThan(1000);
   });
 });
 
@@ -636,13 +667,14 @@ describe('ObjectTree at scale', () => {
     fireEvent.click(chevron('/alpha'));
     const changed = new Set(observer.takeRecords().map((record) => {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
-      return target?.closest('[role="treeitem"]')?.getAttribute('data-ov-id') ?? 'window';
+      const changedRow = target?.closest('[role="treeitem"]');
+      return changedRow === null || changedRow === undefined ? 'window' : (changedRow.querySelector('[data-ov-part="key"]')?.textContent ?? '');
     }));
     observer.disconnect();
     expect(ids()).toEqual(['/alpha', '/alpha/alpha1', '/alpha/alpha2', '/beta', '/gamma']);
     expect(row('/beta')).toBe(before['/beta']);
     expect(row('/gamma')).toBe(before['/gamma']);
-    expect([...changed].sort()).toEqual(['/alpha', 'window']);
+    expect([...changed].sort()).toEqual(['alpha', 'window']);
   });
 
   it('draws a window of the 10,000 fields, not all of them, and a row knows its place in the whole', () => {

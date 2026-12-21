@@ -166,8 +166,8 @@
   }
 
   /* What the tree did not read (a circular member, a getter, a member whose read threw, members over a budget): said, in the muted face, never left out. */
-  .value:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable'], [data-ov-kind='more']),
-  .cell:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable']) {
+  .value:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable'], [data-ov-kind='more'], [data-ov-kind='omitted']),
+  .cell:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable'], [data-ov-kind='omitted']) {
     color: var(--ov-fg-muted);
     font-style: italic;
   }

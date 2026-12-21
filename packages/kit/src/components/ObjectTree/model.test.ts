@@ -150,7 +150,56 @@ describe('admission', () => {
     expect(snapshot.entries.some((entry) => entry.kind === 'more')).toBe(true);
   });
 
-  it('reads a value deeper than the depth budget level by level, and counts what is under the last level', () => {
+  it('stops reading once the budget is spent: an object held many times is listed once, and no group after it is listed', () => {
+    let listed = 0;
+    let described = 0;
+    const members: Record<string, unknown> = { k0: 0, k1: 1, k2: 2, k3: 3, k4: 4 };
+    const shared = new Proxy(members, {
+      ownKeys: (target) => {
+        listed += 1;
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor: (target, key) => {
+        described += 1;
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const { snapshot } = tree({ a: shared, b: shared, many: Array.from({ length: 1000 }, () => shared) }, undefined, SMALL);
+    expect(listed).toBe(1);
+    expect(described).toBeLessThanOrEqual(SMALL.nodes);
+    expect(at(snapshot, '/b').kids?.map((kid) => kid.segment)).toEqual(['k0', 'k1', 'k2', 'k3', 'k4']);
+    const unread = at(snapshot, '/many/0');
+    expect(unread.size).toBeUndefined();
+    expect(summaryText(unread)).toBe('not read');
+    expect(unread.kids?.map((kid) => kid.text)).toEqual(['[not shown]']);
+  });
+
+  it('never walks a prototype chain: a Proxy that is its own prototype is read as an object', () => {
+    let walked = 0;
+    const looping: Record<string, unknown> = new Proxy({ a: 1 }, {
+      getPrototypeOf: () => {
+        walked += 1;
+        if (walked > 1000) {
+          throw new Error('walked the chain');
+        }
+
+        return looping;
+      },
+    });
+    const { snapshot } = tree({ looping });
+    expect(at(snapshot, '/looping').kind).toBe('object');
+    expect(at(snapshot, '/looping/a').text).toBe('1');
+    expect(walked).toBe(0);
+  });
+
+  it('keeps a scalar that is not a string whole or not at all, and copies valid JSON that says what it left out', () => {
+    const { snapshot } = tree({ s: 'xy', n: 12_345, b: true }, undefined, { ...SMALL, text: 6 });
+    expect(leafLine(at(snapshot, '/n')).line).toBe('[not shown: 5 characters]');
+    expect(at(snapshot, '/b').kind).not.toBe('boolean');
+    expect(JSON.parse(valueText(snapshot.top))).toEqual({ s: 'xy', n: '[not shown: 5 characters]', b: '[not shown: 4 characters]' });
+  });
+
+  it('reads a value deeper than the depth budget level by level, and does not read under the last level', () => {
     let deep: Record<string, unknown> = { end: true };
     for (let level = 0; level < 10_000; level += 1) {
       deep = { down: deep };
@@ -159,19 +208,19 @@ describe('admission', () => {
     const { snapshot } = tree(deep, undefined, SMALL);
     const last = at(snapshot, `/${Array.from({ length: SMALL.depth }, () => 'down').join('/')}`);
     expect(last.kind).toBe('object');
-    expect(last.size).toBe(1);
-    expect(last.kids?.map((kid) => [kid.kind, kid.omitted])).toEqual([['more', 1]]);
+    expect(last.size).toBeUndefined();
+    expect(last.kids?.map((kid) => [kid.kind, kid.text])).toEqual([['more', '[not shown]']]);
   });
 
-  it('reads the positions of an array that has holes up to the budget, and counts the rest', () => {
+  it('reads the elements an array has, wherever they are, and says its length', () => {
     const sparse: unknown[] = [];
     sparse.length = 4_294_967_295;
     sparse[1] = 'one';
     sparse[4_294_967_000] = 'far';
     const { snapshot } = tree({ sparse }, undefined, SMALL);
     const array = at(snapshot, '/sparse');
-    expect(array.kids?.map((kid) => kid.segment ?? kid.text)).toEqual([1, `[not shown: ${String(4_294_967_295 - (SMALL.nodes - 1))} more]`]);
-    expect(snapshot.entries.length).toBeLessThanOrEqual(SMALL.nodes + 2);
+    expect(array.kids?.map((kid) => [kid.segment, kid.text])).toEqual([[1, 'one'], [4_294_967_000, 'far']]);
+    expect(summaryText(array)).toBe('4294967295 items');
   });
 
   it('keeps names and leaf texts up to the text budget: a string past it keeps its start and says how much it lost', () => {
@@ -215,7 +264,7 @@ describe('admission', () => {
     });
     expect(at(snapshot, '/keys').kind).toBe('unreadable');
     expect(at(snapshot, '/member/a').kind).toBe('unreadable');
-    expect(at(snapshot, '/proto').kind).toBe('unreadable');
+    expect(at(snapshot, '/proto').kind).toBe('object');
     expect(at(snapshot, '/fine').text).toBe('1');
   });
 

@@ -38,17 +38,21 @@ export type ObjectCopy = {
  * What an entry is. A group (`object`, `array`) holds entries; every other kind is a leaf with one text, drawn on its row and copied as it is:
  * `bigint` as its digits and `n`, `number` as JavaScript writes it (`-0`, `NaN`, `Infinity`), `date` as its ISO time, `typed-array` as its type, length and first
  * hundred elements, `function` as `ƒ name()`, `symbol` as `Symbol(description)`. The marks say what the tree did not read: `circular` (a group that holds a group
- * above it), `accessor` (a getter, never run), `unreadable` (a Proxy trap threw), `more` (members not shown, over a budget).
+ * above it), `accessor` (a getter, never run), `unreadable` (a Proxy trap threw), `more` (members not shown, over a budget), `omitted` (a leaf that is not a string,
+ * past the text budget: shown and copied as `[not shown: N characters]`, never cut).
  */
 export type ObjectKind =
   | 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array'
-  | 'circular' | 'accessor' | 'unreadable' | 'more';
+  | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted';
 
-/** How much of a value the tree reads. Past a budget, what is left is a `more` entry that says how many members it did not show; a string past the text budget is kept to its start and says how much it lost. */
+/**
+ * How much of a value the tree reads. Past a budget, what is left is a `more` entry: `[not shown: N more]` in a group it was reading, `[not shown]` in a group it
+ * did not read (once a budget is spent, nothing more is read, not even to count). A string past the text budget is kept to its start and says how much it lost.
+ */
 export type ObjectTreeBudgets = {
-  /** The most reads of members and array positions (a hole counts): the entries the tree can hold. */
+  /** The most members read (each is one entry). */
   readonly nodes: number;
-  /** The most levels below the top. A group at the last level is shown with its count, and its members as not shown. */
+  /** The most levels below the top. A group at the last level is shown, and not read. */
   readonly depth: number;
   /** The most characters (UTF-16 code units) of names and leaf texts kept, all together. */
   readonly text: number;
@@ -96,9 +100,9 @@ export type ObjectEntry = {
   readonly text: string;
   /** A group's entries in the value's order, ending with a `more` mark when some are not shown. */
   readonly kids: readonly ObjectEntry[] | undefined;
-  /** A group: the members it holds, shown or not (for an array, the positions it did not read count as members). */
-  readonly size: number;
-  /** A `more` mark: the members it stands for. A string: the characters past the text budget. */
+  /** A group: the members it holds, shown or not (an array: its length); `undefined` for a group the tree did not read. */
+  readonly size: number | undefined;
+  /** A `more` mark: the members it stands for (0: not counted). A string: the characters past the text budget. An `omitted` leaf: its characters. */
   readonly omitted: number;
 };
 
@@ -117,9 +121,12 @@ type Draft = {
   kind: ObjectKind;
   text: string;
   kids: Draft[] | undefined;
-  size: number;
+  size: number | undefined;
   omitted: number;
 };
+
+/** The members of a group of the caller's, listed once for each object however many places hold it: names, or an array's present indices and its length. */
+type Listing = { readonly keys: ReadonlyArray<string | number>; readonly length: number | undefined };
 
 /** An object of the caller's: read only through `Reflect` and the built-ins below. */
 type Source = Readonly<Record<PropertyKey, unknown>>;
@@ -137,6 +144,8 @@ const typedLength = Reflect.getOwnPropertyDescriptor(TYPED_PROTOTYPE, 'length')?
 const typedName = Reflect.getOwnPropertyDescriptor(TYPED_PROTOTYPE, Symbol.toStringTag)?.get as ((this: unknown) => string) | undefined;
 const dateTime = Date.prototype.getTime;
 const dateIso = Date.prototype.toISOString;
+/** One past the largest array index. */
+const INDEX_END = 4_294_967_295;
 
 /** Whether an entry holds entries: an object or an array. */
 export function isGroup(entry: ObjectEntry): boolean {
@@ -187,12 +196,12 @@ function typedText(view: Source): string | undefined {
   return `${name}(${String(length)}) [${parts.join(', ')}]`;
 }
 
+/** A date's text, by the built-in's own brand check (no prototype chain is walked), or `undefined` for an object that is no date. */
 function dateText(date: Source): string | undefined {
   try {
     const time = Reflect.apply(dateTime, date, []);
     return Number.isNaN(time) ? 'Invalid Date' : Reflect.apply(dateIso, date, []);
   } catch {
-    // An object that inherits from Date without being one.
     return undefined;
   }
 }
@@ -231,17 +240,11 @@ function readOf(value: unknown): Read {
     return { kind: 'array', text: '', source };
   }
 
+  // `ArrayBuffer.isView` and the typed array getters are brand checks: they read no member and walk no prototype chain. A date is told when its group is read.
   if (ArrayBuffer.isView(source)) {
     const text = typedText(source);
     if (text !== undefined) {
       return { kind: 'typed-array', text };
-    }
-  }
-
-  if (source instanceof Date) {
-    const text = dateText(source);
-    if (text !== undefined) {
-      return { kind: 'date', text };
     }
   }
 
@@ -255,15 +258,27 @@ function lengthOf(array: Source): number {
   return typeof length === 'number' && Number.isSafeInteger(length) && length > 0 ? length : 0;
 }
 
-function stringKeys(keys: ReadonlyArray<string | symbol>, from: number): number {
-  let count = 0;
-  for (let index = from; index < keys.length; index += 1) {
-    if (typeof keys[index] === 'string') {
-      count += 1;
+/** The members of a group: an object's own string names, an array's own indices (the elements it has, in order) and its length. Throws what a trap throws. */
+function listingOf(source: Source, array: boolean): Listing {
+  const own = Reflect.ownKeys(source);
+  const keys: Array<string | number> = [];
+  for (const key of own) {
+    if (typeof key !== 'string') {
+      continue;
+    }
+
+    if (!array) {
+      keys.push(key);
+      continue;
+    }
+
+    const index = Number(key);
+    if (Number.isInteger(index) && index >= 0 && index < INDEX_END && String(index) === key) {
+      keys.push(index);
     }
   }
 
-  return count;
+  return { keys, length: array ? lengthOf(source) : undefined };
 }
 
 /** The end of the first `at` characters of a text, moved back one where it would cut a character in two. */
@@ -274,31 +289,37 @@ function cutAt(text: string, at: number): number {
 
 /**
  * Reads a value into the tree's own snapshot, level by level (no recursion), within the budgets. A group that holds a group above it is a `circular` leaf there;
- * a getter is an `accessor` leaf and never runs; a member whose read throws (a Proxy trap) is `unreadable`; an array's holes are not entries. Past a budget, each
- * group that has members left gets a `more` entry that counts them.
+ * a getter is an `accessor` leaf and never runs; a member whose read throws (a Proxy trap) is `unreadable`; an array's holes are not entries. The budget is asked
+ * before a group is listed, and an object held in many places is listed once. Past a budget, a group that has members left gets a `more` entry.
  */
 export function admit(value: unknown, budgets: ObjectTreeBudgets = OBJECT_TREE_BUDGETS): Snapshot {
   const entries: Draft[] = [];
   const sources = new Map<Draft, Source>();
+  const listings = new Map<Source, Listing>();
   const queue: Array<{ readonly entry: Draft; readonly source: Source; readonly depth: number }> = [];
   let reads = 0;
   let text = 0;
 
-  const make = (parent: Draft | undefined, segment: string | number | undefined, read: Read): Draft => {
-    let kept = read.text;
-    let omitted = 0;
-    if (read.source === undefined && MARKS[read.kind] !== true) {
-      const room = Math.max(0, budgets.text - text);
-      if (kept.length > room) {
-        const end = room === 0 ? 0 : cutAt(kept, room);
-        omitted = kept.length - end;
-        kept = kept.slice(0, end);
-      }
-
-      text += kept.length;
+  /** A leaf's text within the text budget: a string keeps its start, any other leaf is whole or an `omitted` mark. */
+  const leaf = (read: Read): { readonly kind: ObjectKind; readonly text: string; readonly omitted: number } => {
+    const room = Math.max(0, budgets.text - text);
+    if (read.text.length <= room) {
+      text += read.text.length;
+      return { kind: read.kind, text: read.text, omitted: 0 };
     }
 
-    const entry: Draft = { id: String(entries.length), parent, segment, kind: read.kind, text: kept, kids: read.source === undefined ? undefined : [], size: 0, omitted };
+    if (read.kind !== 'string') {
+      return { kind: 'omitted', text: `[not shown: ${String(read.text.length)} characters]`, omitted: read.text.length };
+    }
+
+    const end = room === 0 ? 0 : cutAt(read.text, room);
+    text += end;
+    return { kind: 'string', text: read.text.slice(0, end), omitted: read.text.length - end };
+  };
+
+  const make = (parent: Draft | undefined, segment: string | number | undefined, read: Read): Draft => {
+    const kept = read.source === undefined && MARKS[read.kind] !== true ? leaf(read) : { kind: read.kind, text: read.text, omitted: 0 };
+    const entry: Draft = { id: String(entries.length), parent, segment, kind: kept.kind, text: kept.text, kids: read.source === undefined ? undefined : [], size: 0, omitted: kept.omitted };
     entries.push(entry);
     parent?.kids?.push(entry);
     return entry;
@@ -330,18 +351,18 @@ export function admit(value: unknown, budgets: ObjectTreeBudgets = OBJECT_TREE_B
     return entry;
   };
 
-  /** Reads one member. False for a hole or a member that is not enumerable: no entry. */
-  const member = (parent: Draft, source: Source, key: string | number, depth: number): boolean => {
+  /** Reads one member. A member that is not enumerable (or no longer there) makes no entry. */
+  const member = (parent: Draft, source: Source, key: string | number, depth: number): void => {
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Reflect.getOwnPropertyDescriptor(source, key);
     } catch {
       make(parent, key, UNREADABLE);
-      return true;
+      return;
     }
 
     if (descriptor?.enumerable !== true) {
-      return false;
+      return;
     }
 
     const data = dataOf(descriptor);
@@ -350,77 +371,67 @@ export function admit(value: unknown, budgets: ObjectTreeBudgets = OBJECT_TREE_B
     } else {
       add(parent, key, data.value, depth);
     }
-
-    return true;
   };
 
-  const close = (group: Draft, present: number, rest: number): void => {
-    group.size = present + rest;
-    if (rest > 0) {
-      const mark = make(group, undefined, { kind: 'more', text: `[not shown: ${String(rest)} more]` });
-      mark.omitted = rest;
-    }
+  const more = (group: Draft, rest: number): void => {
+    const mark = make(group, undefined, { kind: 'more', text: rest === 0 ? '[not shown]' : `[not shown: ${String(rest)} more]` });
+    mark.omitted = rest;
   };
 
-  const unreadable = (group: Draft): void => {
-    group.kind = 'unreadable';
-    group.text = UNREADABLE.text;
+  /** A group read as a leaf: a date, or unreadable. */
+  const turn = (group: Draft, read: Read): void => {
+    const kept = MARKS[read.kind] === true ? { kind: read.kind, text: read.text, omitted: 0 } : leaf(read);
+    group.kind = kept.kind;
+    group.text = kept.text;
+    group.omitted = kept.omitted;
     group.kids = undefined;
   };
 
   const open = (group: Draft, source: Source, depth: number): void => {
-    const array = group.kind === 'array';
-    let keys: ReadonlyArray<string | symbol> = [];
-    let length = 0;
-    try {
-      if (array) {
-        length = lengthOf(source);
-      } else {
-        keys = Reflect.ownKeys(source);
-      }
-    } catch {
-      unreadable(group);
-      return;
-    }
-
+    // A spent budget stops all reading: the group is not listed, not even to count its members.
     if (depth >= budgets.depth || reads >= budgets.nodes) {
-      close(group, 0, array ? length : stringKeys(keys, 0));
+      group.size = undefined;
+      more(group, 0);
       return;
     }
 
-    let present = 0;
-    if (array) {
-      let index = 0;
-      for (; index < length && reads < budgets.nodes; index += 1) {
-        reads += 1;
-        if (member(group, source, index, depth + 1)) {
-          present += 1;
-        }
-      }
-
-      close(group, present, length - index);
+    let listing = listings.get(source);
+    try {
+      listing ??= listingOf(source, group.kind === 'array');
+    } catch {
+      turn(group, UNREADABLE);
       return;
+    }
+
+    listings.set(source, listing);
+    const { keys } = listing;
+    if (group.kind === 'object' && keys.length === 0) {
+      const date = dateText(source);
+      if (date !== undefined) {
+        turn(group, { kind: 'date', text: date });
+        return;
+      }
     }
 
     let at = 0;
-    for (; at < keys.length; at += 1) {
-      const key = keys[at];
-      if (typeof key !== 'string') {
-        continue;
-      }
+    for (; at < keys.length && reads < budgets.nodes; at += 1) {
+      const key = keys[at] ?? '';
+      if (typeof key === 'string') {
+        if (key.length > budgets.text - text) {
+          break;
+        }
 
-      if (reads >= budgets.nodes || key.length > budgets.text - text) {
-        break;
+        text += key.length;
       }
 
       reads += 1;
-      text += key.length;
-      if (member(group, source, key, depth + 1)) {
-        present += 1;
-      }
+      member(group, source, key, depth + 1);
     }
 
-    close(group, present, stringKeys(keys, at));
+    group.size = listing.length ?? keys.length;
+    if (at < keys.length) {
+      more(group, keys.length - at);
+    }
   };
 
   const top = add(undefined, undefined, value, 0);
@@ -531,6 +542,10 @@ export function leafLine(entry: ObjectEntry): { readonly line: string; readonly 
 /** What a group says on its row, in place of a value: how many it holds. */
 export function summaryText(entry: ObjectEntry): string {
   const { size } = entry;
+  if (size === undefined) {
+    return 'not read';
+  }
+
   return entry.kind === 'array' ? `${String(size)} ${size === 1 ? 'item' : 'items'}` : `${String(size)} ${size === 1 ? 'field' : 'fields'}`;
 }
 
@@ -746,7 +761,10 @@ export function cellsOf(view: View, entry: ObjectEntry): ReadonlyArray<ObjectEnt
   return cells;
 }
 
-/** The entries under an entry that are rows of their own: a table row's members that are not cells. */
+/**
+ * The entries under an entry that are rows of their own: a table row's members that are not cells. A member that holds a group is a row of its own even in a
+ * column (the columns are chosen from the first elements, and a later one may differ), so that everything under it can be reached.
+ */
 export function kidsOf(view: View, entry: ObjectEntry): readonly ObjectEntry[] {
   const kids = entry.kids ?? NO_ENTRIES;
   const columns = tableOf(view, entry);
@@ -756,7 +774,7 @@ export function kidsOf(view: View, entry: ObjectEntry): readonly ObjectEntry[] {
 
   let rest = view.rest.get(entry);
   if (rest === undefined) {
-    rest = kids.filter((kid) => typeof kid.segment !== 'string' || !columns.includes(kid.segment));
+    rest = kids.filter((kid) => typeof kid.segment !== 'string' || !columns.includes(kid.segment) || isGroup(kid));
     view.rest.set(entry, rest);
   }
 
