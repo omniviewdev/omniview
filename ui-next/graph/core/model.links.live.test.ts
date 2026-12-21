@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GraphChangesRequest } from '@omniviewdev/runtime/models';
 import { deltaOf } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
-import { address, changePage, COMPLETE, edge, farNode, keyEdge, keyOf, neighbourhood, node, nodeChange, opened, PLUGIN, REQUEST, settle, stubNode, type World } from '../testing';
+import { address, changePage, COMPLETE, edge, farNode, info, keyEdge, keyOf, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, settle, stubNode, type World } from '../testing';
 
 // What the page follows and shows while links reach into other plugins' connections, as the hub tells it: a resource of another connection that stops being readable, the comparison and the axis following what the read of them reads, and the answers the hub gives for the weak links.
 
@@ -18,8 +18,8 @@ const WITHHELD = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), stub
 const feedsOf = (made: World): GraphChangesRequest[] => made.bindings.held('changes').flatMap(({ request }) => ('target' in request ? [request as GraphChangesRequest] : []));
 
 /** A page drawn from a read complete up to an instant, with the far resource selected and its versions read. */
-async function selected(options: Parameters<typeof opened>[0] = {}) {
-  const made = await opened(options);
+async function selected(options: Parameters<typeof opened>[0] = {}, answer = info()) {
+  const made = await opened(options, answer);
   made.host.calls.neighbourhood[0]?.resolve(settledAt(LINKED, 1_000));
   await settle();
   made.host.calls.neighbourhood[1]?.resolve(settledAt(LINKED, 1_000));
@@ -52,8 +52,33 @@ describe('a resource of another connection that a link brought, selected', () =>
     const state = made.model.getSnapshot();
     expect(state.selection).toBeUndefined();
     expect(state.details).toBeUndefined();
-    // With nothing selected the inspector says what is at the centre, and not the resource that was let go of.
-    expect(state.inspector?.kind === 'node' ? state.inspector.node.resource.reference.address.id : undefined).toBe('w1');
+    // The graph is read again, and nothing that names the resource is drawn meanwhile.
+    expect(state.inspector).toBeUndefined();
+  });
+
+  it('lets go of the drawn graph for that refusal, as for a denial of the graph itself: the resource is not drawn, linked or opened until the graph is read again', async () => {
+    const made = await selected();
+    const reads = made.host.calls.neighbourhood.length;
+    made.host.calls.history.at(-1)?.reject(FORBIDDEN);
+    await settle();
+
+    expect(made.host.calls.neighbourhood, 'the graph is read again').toHaveLength(reads + 1);
+    expect(made.model.getSnapshot().scene?.nodes.map(({ label }) => label) ?? []).not.toContain('lb-1');
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(WITHHELD, 2_000));
+    await settle();
+    expect(made.model.getSnapshot().scene?.nodes.map(({ label }) => label)).not.toContain('lb-1');
+  });
+
+  it('is let go of for a refusal that says not found at once, without asking what the page’s own connection records again, even where its own kind of that name is being tried again', async () => {
+    const tried = info({ recording: recording({ types: [{ type: 'widgets', state: 'recording', partial: false, details: 'recorded' }, { type: 'balancers', state: 'interrupted', partial: false, details: 'recorded' }] }) });
+    const made = await selected({}, tried);
+    const asked = made.host.calls.info.length;
+    made.host.calls.history.at(-1)?.reject({ type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'Nothing is recorded.' });
+    await settle();
+
+    expect(made.model.getSnapshot().selection).toBeUndefined();
+    expect(made.host.calls.info, 'what the connection of the page records says nothing of another connection').toHaveLength(asked);
+    expect(made.host.calls.history.filter((call) => call.request.target.pluginID === 'orbit'), 'the old reference is not asked again').toHaveLength(1);
   });
 
   it('is kept as a removed resource only when it is a resource of this connection that went: the ghost is of what the page is about', async () => {
@@ -92,6 +117,18 @@ describe('a comparison that ends now, with links', () => {
     expect(made.host.calls.neighbourhood, 'both ends are read again').toHaveLength(reads + 2);
   });
 
+  it('reads the changes of the axis and its coverage again for what is told, as the page that shows now does', async () => {
+    const made = await compared();
+    made.host.calls.changes.find((call) => call.request.limit !== 0)?.resolve(settledAt(changePage(), 1_000));
+    made.host.calls.coverage.at(-1)?.resolve(settledAt({ populations: [], coverage: COMPLETE, truncation: { truncated: false, causes: [] } }, 1_000));
+    await settle();
+    const before = { changes: made.host.calls.changes.filter((call) => call.request.limit !== 0).length, coverage: made.host.calls.coverage.length };
+    made.signal({ data: true });
+
+    expect(made.host.calls.changes.filter((call) => call.request.limit !== 0)).toHaveLength(before.changes + 1);
+    expect(made.host.calls.coverage).toHaveLength(before.coverage + 1);
+  });
+
   it('follows in no mode when the person chose none: the binding names none, as the reads do', async () => {
     const made = await compared();
 
@@ -106,7 +143,7 @@ describe('a comparison that ends now, with links', () => {
     await settle();
 
     const { view } = made.model.getSnapshot().compare;
-    expect(view.kind === 'ready' ? view.data.indexing : undefined).toBe(true);
+    expect(view.kind === 'ready' ? view.data.linksIncomplete : undefined).toBe(true);
   });
 });
 

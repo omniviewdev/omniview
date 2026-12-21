@@ -301,7 +301,7 @@ export const COMPARE = {
   coverageFailed: 'What was observed in this window couldn’t be read, so no gap in it is listed. That is unknown, not absent.',
   failed: 'The comparison couldn’t be read',
   /** The title of the list of changes when there are none: whether everything was seen is its glyph, and what that means is the Legend's. */
-  empty: { observed: 'Nothing changed', unknown: 'No change found' },
+  empty: { observed: 'Nothing changed', unknown: 'No change found', links: 'Only links changed' },
   pane: {
     empty: { icon: 'target', title: 'Nothing selected' },
     added: 'Added: it was not there at the earlier time.',
@@ -572,6 +572,7 @@ export const STATUS_LINE = {
     moreBeyond: (steps: number): Mark => ({ label: 'More beyond', description: `Everything within ${plural(steps, 'step', 'steps')} is shown. Some resources are connected further out.` }),
     partial: (kinds: readonly string[], others: boolean): string => (kinds.length === 0 ? 'Partly observed' : BANNER.notObserved(kinds, others)),
     beforeStart: (start: string): Mark => ({ label: `History starts ${start}`, description: 'Nothing is known about earlier times.' }),
+    probableRead: { label: 'Probable as read', description: 'Probable links are as of the last read: a change that only they make is not told. Choose Links again to read them again.' },
     linksIndexing: { label: 'Links incomplete', description: 'The links that some connections make are not all known now.' },
     unresolved: 'Only referenced',
     replaced: 'Replaced',
@@ -618,7 +619,7 @@ export const INSPECTOR = {
     moreDetails: (count: number): Mark => ({ label: 'More details', description: `${plural(count, 'more detail is', 'more details are')} recorded and not listed here.` }),
     unrecordedRelationships: (types: readonly string[]): Mark => ({ label: `Not recorded: ${types.join(', ')}`, description: `Relationships of these kinds are not recorded: ${types.join(', ')}.` }),
     timesScan: { label: 'Times approximate', description: 'The history did not read every gap in what it observed for this answer, so a time here may be when a change was found after a gap, not when it happened.' },
-    detailsWithheld: { label: 'Details withheld', description: 'This resource is of another connection, and this page does not know what that connection keeps of its details, so none are shown.' },
+    detailsWithheld: { label: 'Details not shown', description: 'This resource is of another connection, and this page does not know what that connection keeps of its details, so none are shown.' },
     stub: { label: 'Not readable', description: 'A link reaches a resource that this window may not read: only the kind of it is known. It has no name, details or page here.' },
     unresolved: { label: 'Only referenced', description: 'A relationship names this resource at this time, but the history holds no state of it: it was not listed yet, or never. Its labels and details are not known.' },
     lastSeen: { label: 'Last known', description: 'This resource’s kind was not observed at this time. What is shown is the last state that was recorded.' },

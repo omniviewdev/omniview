@@ -78,8 +78,10 @@ export function ChangesPane({ model, state, say, timeZone }: Props) {
 
       if (rows.rows.every((row) => row.kind !== 'change')) {
         const { data } = view;
-        const whole = !data.changesCut && compare.gaps?.length === 0 && data.truncation.a.length === 0 && data.truncation.b.length === 0 && data.counts.unknown === 0 && !data.indexing;
-        return <ChangeList {...frame} state="empty" why={whole ? 'observed' : 'not-observed'} title={whole ? COMPARE.empty.observed : COMPARE.empty.unknown} />;
+        const whole = !data.changesCut && compare.gaps?.length === 0 && data.truncation.a.length === 0 && data.truncation.b.length === 0 && data.counts.unknown === 0 && !data.linksIncomplete;
+        // A link to a resource that the window may not read that was added or removed has no row in the changes (they are of resources and of relationships between those it may read) and a mark on the canvas: it is a change.
+        const linked = data.marks.edges.size > 0;
+        return <ChangeList {...frame} state="empty" why={whole && !linked ? 'observed' : 'not-observed'} title={linked ? COMPARE.empty.links : whole ? COMPARE.empty.observed : COMPARE.empty.unknown} />;
       }
 
       return (

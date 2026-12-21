@@ -249,7 +249,7 @@ describe('the Graph page: links', () => {
     const panel = details();
     expect(panel.getByRole('heading', { name: 'lb-1' })).toBeDefined();
     expect(panel.queryByText(/checkout-label/u)).toBeNull();
-    expect(panel.getByRole('img', { name: 'Details withheld' })).toBeDefined();
+    expect(panel.getByRole('img', { name: 'Details not shown' })).toBeDefined();
   });
 
   it('says by one mark that the links are not all known yet while the hub lists a connection, and by no name of it', async () => {
@@ -1708,6 +1708,18 @@ describe('the Graph page: the comparison of two times', () => {
       await settle();
     });
     expect(screen.getByText('Nothing changed')).toBeDefined();
+  });
+
+  it('does not say that nothing changed when only a link to a resource it may not read came or went: the line is marked and has no row', async () => {
+    const holding = (rule: string) => neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), stubNode('vault', 'secrets', 1)], [keyEdge(0, 1, 'strong', 'network.address', rule)]);
+    const seen = await comparing({ then: holding('one'), now: holding('two'), changes: changePage() });
+    await act(async () => {
+      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+      await settle();
+    });
+
+    expect(screen.queryByText('Nothing changed')).toBeNull();
+    expect(screen.getByText('Only links changed')).toBeDefined();
   });
 
   it('does not say that nothing changed while the links of either time are not all known, and says by the one mark that they are not', async () => {

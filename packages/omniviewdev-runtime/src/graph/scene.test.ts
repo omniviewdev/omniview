@@ -220,7 +220,7 @@ describe('a resource the caller may not read', () => {
     expect(second.edges.find((line) => line.to === stubOf(second)?.id)?.id).toBe(first.edges[0]?.id);
   });
 
-  it('is two nodes when two links of different rules reach it, and one when the same link is read twice', () => {
+  it('is two nodes when two links of different rules reach it, and an identity that the hub never repeats is numbered so that no two share an id', () => {
     const two = sceneOf(neighbourhood([CENTRE, STUB, STUB], [link(), { ...link(), target: 2, via: { kind: 'account', value: '', rule: 'other-rule', strength: 'strong' } }]), SHOWN());
     expect(two.stubs.size).toBe(2);
 

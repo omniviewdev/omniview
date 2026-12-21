@@ -3,7 +3,7 @@ import { paramsOf } from '../route';
 import { STATUS_LINE } from '../words';
 import { address, COMPLETE, edge, farNode, keyEdge, neighbourhood, node, opened, PLUGIN, REQUEST, settle, type World } from '../testing';
 import { MAX_NODES } from './model';
-import { sayOf, statusLineOf } from './present';
+import { compareMarksOf, sayOf, statusLineOf } from './present';
 
 // Which links the page asks the hub to cross. The page names a link mode only when the person chose one: an untouched page asks what it always did, and the hub's own default (the strong links) applies. The hub decides what is linked and what the window may read of it;
 // the page asks, draws what comes back, and reads again when the choice changes.
@@ -227,6 +227,29 @@ describe('the status line of a read with links', () => {
     await settle();
 
     expect(marksOf(made).filter((label) => label === STATUS_LINE.marks.linksIndexing.label)).toHaveLength(1);
+  });
+
+  it('says, while the probable links are chosen, that they are read when the page reads: the hub does not tell a change that only a link of the live index makes', async () => {
+    const made = await opened({ memory: { links: 'all' } });
+    made.host.calls.neighbourhood[0]?.resolve(READ);
+    await settle();
+    expect(marksOf(made)).toContain(STATUS_LINE.marks.probableRead.label);
+
+    made.model.setLinks('strong');
+    made.host.calls.neighbourhood[1]?.resolve(READ);
+    await settle();
+    expect(marksOf(made)).not.toContain(STATUS_LINE.marks.probableRead.label);
+  });
+
+  it('says it of a comparison too', async () => {
+    const made = await opened({ params: { ...paramsOf(REQUEST), at: EARLIER, compare: 'live' }, memory: { links: 'all' } });
+    made.host.calls.neighbourhood[0]?.resolve(READ);
+    made.host.calls.neighbourhood[1]?.resolve(READ);
+    made.host.calls.changes.find((call) => call.request.limit === 0)?.resolve({ nodes: [], edges: [], next: '', coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
+    await settle();
+
+    const state = made.model.getSnapshot();
+    expect(compareMarksOf(state, sayOf('utc', 'UTC', state.now)).map((mark) => mark.label)).toContain(STATUS_LINE.marks.probableRead.label);
   });
 
   it('says nothing of it when the hub says every type is listed', async () => {

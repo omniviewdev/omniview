@@ -3,6 +3,7 @@ import type { GraphChanges, GraphEdge, GraphNeighbourhood, GraphNode, GraphResou
 import { idOfEdge, isStubId, stubNamesOf, visualOf, type Scene } from '@omniviewdev/runtime/api';
 import { unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { COMPARE } from '../words';
+import { linksIncomplete } from './links';
 
 // The neighbourhood of a resource at two times, and the changes between them, as one picture: the resources and relationships of both, each marked as added (not there at the earlier time), removed (not there at the later one) or changed (there at both, with
 // a change between them), or replaced (there at both, and the name holds another object at the later time, as the incarnation each read gives it says). The marks say only what the reads let them say. A resource that is absent from one read because its population was not observed then is not marked: that it was not there is unknown, not known. A resource drawn without a mark
@@ -42,8 +43,8 @@ export type CompareData = {
   readonly undated: boolean;
   /** Which of the two times is before the history starts: nothing is known of it, so nothing is marked added or removed against it. */
   readonly beforeStart: { readonly a: boolean; readonly b: boolean };
-  /** The hub's index of keys does not know every type at one of the two times (`Coverage.Indexing`), so a link that is missing from it may only be unknown. */
-  readonly indexing: boolean;
+  /** The links of one of the two reads are not all the links there are (`linksIncomplete`: the index of keys is not complete, or a read of a past time left out what only the live index knows), so a link that is missing may only be unknown. */
+  readonly linksIncomplete: boolean;
 };
 
 type Keyed = { readonly id: string; readonly source: string; readonly target: string; readonly edge: GraphEdge };
@@ -207,7 +208,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
     truncation: { a: read.a.truncation.causes, b: read.b.truncation.causes },
     undated,
     beforeStart: { a: read.a.coverage.beforeHistoryStart, b: read.b.coverage.beforeHistoryStart },
-    indexing: (read.a.coverage.indexing?.length ?? 0) > 0 || (read.b.coverage.indexing?.length ?? 0) > 0,
+    linksIncomplete: linksIncomplete(read.a.coverage) || linksIncomplete(read.b.coverage),
   };
 }
 

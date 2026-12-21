@@ -147,6 +147,18 @@ describe('the list of changes', () => {
   });
 });
 
+describe('links that a read leaves out', () => {
+  it('are incomplete when the index of keys is not, and when a read of a past time left out what only the live index knows', () => {
+    const quiet = neighbourhood([node('widgets', 'w1', 0)]);
+    const indexing = { ...quiet, coverage: { ...quiet.coverage, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const }] } };
+    const left = { ...quiet, coverage: { ...quiet.coverage, left: [{ plugin: 'orbit', connection: 'east', type: 'balancers' }] } };
+
+    expect(compareOf(read(quiet, quiet), ENDS).linksIncomplete).toBe(false);
+    expect(compareOf(read(quiet, indexing), ENDS).linksIncomplete).toBe(true);
+    expect(compareOf(read(left, quiet), ENDS).linksIncomplete).toBe(true);
+  });
+});
+
 describe('a resource the caller may not read', () => {
   /** The widget, and a stub of another plugin reached by each of the rules given. */
   const holding = (...rules: string[]) => neighbourhood([node('widgets', 'w1', 0), ...rules.map(() => stubNode('other', 'gizmos', 1))], rules.map((rule, index) => keyEdge(0, index + 1, 'strong', 'network.address', rule)));

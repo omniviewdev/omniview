@@ -779,14 +779,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const graphLane = createLane(doubted((asked: GraphNeighbourhoodRequest) => history.neighbourhood(asked)));
   const coverageLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
   const changesLane = createLane(doubted((asked: ChangesAsk) => readChanges(history, asked.request, asked.pages)));
-  const detailsLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
+  // The versions of a resource of another connection are the history of that connection: a refusal of them says nothing of what the page's own connection records, so it is not asked again for them (`doubted`), and it is told as it comes.
+  type VersionsAsk = { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined; readonly foreign: boolean };
+  const ownVersions = doubted((asked: VersionsAsk) => versionsRead(history, asked.at, asked.newest));
+  const versionsOf = (asked: VersionsAsk): Cancellable<readonly [GraphHistoryResult, GraphHistoryResult | undefined]> => (asked.foreign ? versionsRead(history, asked.at, asked.newest) : ownVersions(asked));
+  const detailsLane = createLane(versionsOf);
   const findLane = createLane(doubted((asked: GraphFindRequest) => history.find(asked)));
   const goneLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const historyLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const gapsLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
   const actionsLane = createLane((asked: GraphActionRunsRequest) => history.actionRuns(asked));
   const compareLane = createLane(doubted((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES)));
-  const compareDetailLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
+  const compareDetailLane = createLane(versionsOf);
   const statementLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
   const statementAt = () => ui.statementAt === 'live' ? '' : (request.at ?? '');
   let check: ReturnType<typeof createCheck> | undefined;
@@ -1397,7 +1401,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
   };
 
-  /** The window may not read the resource of another connection that is selected: the selection, what was said of it and what is held of it are let go of, and nothing is asked about its reference again. */
+  /**
+   * The window may not read the resource of another connection that is selected: the selection, what was said of it and what is held of it are let go of, and nothing is asked about its reference again. As for a denial of the graph itself, what is drawn of the graph is let go of
+   * with it (the resource, its links and what opens it), and the graph is read again before the resource is exposed again.
+   */
   const letGoOfForeign = (): void => {
     selection = undefined;
     ghost = undefined;
@@ -1407,6 +1414,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     compareDetail = { kind: 'idle' };
     compareDetailBase = '';
     remember();
+    letGoOfGraph();
   };
 
   const syncInfo = (view: ConnectionsView): void => {
@@ -1855,7 +1863,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const target = { pluginID: picked.resource.pluginID, route: { connection: picked.resource.route.connection }, reference: { address: picked.resource.reference.address } };
     // A read of the versions up to an instant ends just after it, as the inspector's does.
     const upTo = (instant: string): string => instantOf((parseInstant(instant) ?? 0n) + 1n);
-    compareDetailLane.start(key, { at: { target, limit: 1, to: upTo(from) }, newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) } }, (outcome) => {
+    compareDetailLane.start(key, { at: { target, limit: 1, to: upTo(from) }, newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) }, foreign: !ownsResource(picked.resource) }, (outcome) => {
       if (!outcome.ok && !ownsResource(picked.resource) && invalidatesHistoryAccess(outcome.error)) {
         letGoOfForeign();
       } else {
@@ -1888,7 +1896,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const depth = depthOf(access);
     const preset = presetOf(access);
     const target = { pluginID: request.plugin, route: { connection: request.connection } };
-    const follows = told && request.at === undefined;
+    // A comparison that ends now is followed as the graph that shows now is: what is told reads its axis again.
+    const follows = told && (request.at === undefined || request.compare === 'live');
     const centreKind = kindStateOf(access, request.resource);
 
     // The changes of the range. What is held is a read of this range, resource and steps unless one of them changed, the person asked again, or the host said that what it records of the connection changed: the whole range is then read, and what is held stays drawn
@@ -2051,8 +2060,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     // Only the read at the selected instant is about that object. A different object can hold the address now.
     const newest = picked.state === 'live' ? undefined : { target: { ...target, reference: { address: target.reference.address } }, limit: 1 };
-    detailsLane.start(key, { at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 }, newest }, (outcome) => {
-      if (!outcome.ok && !shown && closedForNow(kindStateOf(access, picked.resource.reference.address))) {
+    detailsLane.start(key, { at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 }, newest, foreign: !ownsResource(picked.resource) }, (outcome) => {
+      if (!outcome.ok && ownsResource(picked.resource) && !shown && closedForNow(kindStateOf(access, picked.resource.reference.address))) {
         return;
       }
 
