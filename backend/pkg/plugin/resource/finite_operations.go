@@ -770,6 +770,12 @@ func (c *controller) commitMutation(ctx context.Context, source actionCatalogSou
 	if consent != nil {
 		ctx = consent.Context()
 	}
+	if stamp != nil {
+		if err := c.finalMutationFence(ctx, source, *stamp); err != nil {
+			return err
+		}
+		return consent.Commit()
+	}
 	if human {
 		if err := invocation.Recheck(ctx); err != nil {
 			return err
@@ -778,17 +784,23 @@ func (c *controller) commitMutation(ctx context.Context, source actionCatalogSou
 	if c.Runs().Blocked(source.plugin) {
 		return resourcev2.NewError("UNAVAILABLE", "Provider generation retired.")
 	}
-	if stamp != nil {
-		if err := source.checkStamp(ctx, *stamp); err != nil {
-			return err
-		}
-		return consent.Commit()
-	}
 	if _, retained := ctx.Value(observationKey{}).(Observation); retained {
 		_, err := source.stamp(ctx)
 		return err
 	}
 	return source.current(ctx)
+}
+
+// finalMutationFence is the last check before a write a person approved is sent, after every read of the catalog: the caller is still admitted, the
+// plugin's generation is live, and the catalog stamp, the connection's epoch included, is the one the person was asked under.
+func (c *controller) finalMutationFence(ctx context.Context, source actionCatalogSource, stamp actions.Stamp) error {
+	if err := invocation.Recheck(ctx); err != nil {
+		return err
+	}
+	if c.Runs().Blocked(source.plugin) {
+		return resourcev2.NewError("UNAVAILABLE", "Provider generation retired.")
+	}
+	return source.checkStamp(ctx, stamp)
 }
 
 func deleteDescriptorDigest(descriptor resourcev2.ResourceType) (string, error) {

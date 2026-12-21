@@ -263,7 +263,7 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	case laneDeleteCurrent:
 		return s.runDeleteCurrent(ctx, pluginID, encoded)
 	case laneApply:
-		return s.runApply(ctx, pluginID, encoded)
+		return s.runApply(ctx, scope.Principal(), pluginID, encoded)
 	case laneCommand:
 		return s.runCommand(ctx, pluginID, encoded)
 	default:
@@ -278,7 +278,7 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 // is refused. Only an authenticated window may ask. Plugin page code shares
 // that window's JavaScript realm and can call this binding as the window.
 func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string, error) {
-	ctx, _, err := s.admit(ctx)
+	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -288,6 +288,11 @@ func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string
 	}
 	if request.OperationID != "" {
 		return "", finishRunDecode(ctx, "resource.ActionPreview", pluginID, invalidRun("Action operation IDs are reserved for the host."))
+	}
+	if request.Action == ApplyActionID {
+		if err = s.requireHostWindow(ctx, scope.Principal()); err != nil {
+			return "", err
+		}
 	}
 	preview, _, err := s.controller.Preview(ctx, pluginID, request)
 	if err != nil {
@@ -459,7 +464,10 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 
 // runApply decodes `{route, reference, input}` strictly: no origin, context or operation id. The decode is bounded before allocation, and the object
 // in input is bounded by the value decoder.
-func (s *Service) runApply(ctx context.Context, pluginID, encoded string) (RunResult, error) {
+func (s *Service) runApply(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
+	if err := s.requireHostWindow(ctx, caller); err != nil {
+		return RunResult{}, err
+	}
 	var input ApplyRequest
 	if err := decodeRunObject(ctx, applyOperation, pluginID, laneApply, encoded, runObject{
 		{name: "route", destination: &input.Route, optional: false},
@@ -469,6 +477,16 @@ func (s *Service) runApply(ctx context.Context, pluginID, encoded string) (RunRe
 		return RunResult{}, classifyRunError(err, true)
 	}
 	return recordRun(s.controller.RunApply(ctx, pluginID, input))
+}
+
+// requireHostWindow refuses a caller that is not a window the host made itself: an authenticated browser document reads no object for an apply and
+// starts no run of one, since only the host's own consent window can show what it changes.
+func (s *Service) requireHostWindow(ctx context.Context, caller invocation.Principal) error {
+	if s.windows.HostWindow(caller) {
+		return nil
+	}
+	err := apperror.ForResource(resourcev2.NewError(actionForbiddenCode, applyWindowOnly), uuid.NewString())
+	return classifyRunError(finishRunDecode(ctx, applyOperation, "", err), true)
 }
 
 func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded string) (RunResult, error) {

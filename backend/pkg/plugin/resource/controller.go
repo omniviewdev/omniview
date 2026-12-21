@@ -107,6 +107,8 @@ type Controller interface {
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
 	SetBroker(*actions.Broker)
+	// SetChangeListConsent says whether the consent window of this build draws an apply's change list; without it every apply is refused.
+	SetChangeListConsent(bool)
 	// SetTraceStageFilter configures action stage tracing during native composition.
 	SetTraceStageFilter(actions.TraceStageFilter)
 	// SetDependents installs the counter of what depends on the target of a destructive action, which the delete review and the confirmations of the actions read, during native composition.

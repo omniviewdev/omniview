@@ -102,24 +102,18 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	fix.changes = changes
 	fix.reason.PreviewedAt = new(time.Now().UTC())
-	fix.reason.Changes, fix.reason.OmittedChanges = consentChanges(changes)
-	return fix, nil
-}
-
-// consentChanges is what a question shows of a preview's changes: the first maxShownChanges, each value cleaned for display, and the count of the rest.
-func consentChanges(changes []sdkaction.Change) ([]access.Change, int) {
 	n := min(len(changes), maxShownChanges)
-	if n == 0 {
-		return nil, len(changes)
-	}
-	shown := make([]access.Change, n)
-	for i, change := range changes[:n] {
-		shown[i] = access.Change{
-			Path: consentText(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
-			Before: consentText(change.Before, sdkaction.MaxPreviewValueBytes), After: consentText(change.After, sdkaction.MaxPreviewValueBytes),
+	fix.reason.OmittedChanges = len(changes) - n
+	if n != 0 {
+		fix.reason.Changes = make([]access.Change, n)
+		for i, change := range changes[:n] {
+			fix.reason.Changes[i] = access.Change{
+				Path: consentText(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
+				Before: consentText(change.Before, sdkaction.MaxPreviewValueBytes), After: consentText(change.After, sdkaction.MaxPreviewValueBytes),
+			}
 		}
 	}
-	return shown, len(changes) - n
+	return fix, nil
 }
 
 // Both previews use the pending consent's lifetime and the admitted source.

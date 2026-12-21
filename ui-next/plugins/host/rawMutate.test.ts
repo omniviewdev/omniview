@@ -20,7 +20,7 @@ function sources(directory: string): string[] {
   });
 }
 
-const RAW_WRITE = /\bMutate\b|\buseResourceMutations\b|hooks\/resource\/useResource\b/;
+const RAW_WRITE = /\bMutate\b|\buseResourceMutations\b|\buseResource\b|hooks\/resource\/useResource\b|\bresource\.ServiceWrapper\b|pkg\/plugin\/resource\/servicewrapper/;
 
 describe('the new app', () => {
   it('never reaches the runtime\'s raw resource write', () => {
@@ -32,7 +32,7 @@ describe('the new app', () => {
 
   it('would see the raw write where the runtime declares it', () => {
     const runtime = path.resolve(root, '../packages/omniviewdev-runtime/src');
-    for (const file of ['hooks/resource/useResourceMutations.ts', 'resource/v2/client.ts']) {
+    for (const file of ['hooks/resource/useResourceMutations.ts', 'hooks/resource/useResource.ts', 'resource/v2/client.ts']) {
       expect(RAW_WRITE.test(readFileSync(path.join(runtime, file), 'utf8'))).toBe(true);
     }
   });

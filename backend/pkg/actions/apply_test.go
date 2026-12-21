@@ -5,9 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -36,9 +40,23 @@ func applyTestRequest(input resourcev2.Value) ApplyRequest {
 		Route: resourcev2.AccessRoute{Connection: "conn-1"},
 		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
 			Provider: "native", Authority: "bound", Type: "widgets", Scope: []resourcev2.ScopeEntry{}, ID: "widget-1",
-		}},
+		}, Incarnation: new("uid-1")},
 		Input: input,
 	}
+}
+
+// applyTestPrivate is a privacy rule as the controller supplies one: a member whose name holds "token" or "password", and all beneath it.
+func applyTestPrivate(path []string) bool {
+	for _, segment := range path {
+		if strings.Contains(segment, "token") || strings.Contains(segment, "password") {
+			return true
+		}
+	}
+	return false
+}
+
+func applyTestList(values ...resourcev2.Value) resourcev2.Value {
+	return resourcev2.Value{Kind: "list", List: values}
 }
 
 func TestApplyActionIDIsTheHostIDForm(t *testing.T) {
@@ -112,6 +130,12 @@ func TestApplyTakesOnlyAWholeObjectAndItsRevision(t *testing.T) {
 	require.Equal(t, object, request.Input)
 	require.Equal(t, new("r1"), request.ExpectedRevision)
 
+	// The object the person saw is named by its incarnation: an object re-created under the same name is another object.
+	unnamed := applyTestRequest(applyTestInput(object, "r1"))
+	unnamed.Reference.Incarnation = nil
+	_, err = ownApply(unnamed)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+
 	for name, input := range map[string]resourcev2.Value{
 		"not an object":    applyTestString("{}"),
 		"no revision":      applyTestMap(map[string]resourcev2.Value{"object": object}),
@@ -146,21 +170,97 @@ func TestApplyDiffListsWhatTheEditChanges(t *testing.T) {
 		"ports":  {Kind: "list", List: []resourcev2.Value{{Kind: "int64", Int: "80"}, {Kind: "int64", Int: "443"}}},
 		"size":   {Kind: "int64", Int: "3"},
 	})
-	diff := diffApply(stored, draft)
+	diff := diffApply(stored, draft, nil)
 	require.Zero(t, diff.omitted)
 	require.Equal(t, []sdkaction.Change{
 		{Path: "/gone", Op: sdkaction.ChangeRemove, Before: "true"},
 		{Path: "/labels/tier", Op: sdkaction.ChangeReplace, Before: `"web"`, After: `"api"`},
-		{Path: "/ports", Op: sdkaction.ChangeReplace, Before: "[80]", After: "[80,443]"},
+		{Path: "/ports/1", Op: sdkaction.ChangeAdd, After: "443"},
 		{Path: "/size", Op: sdkaction.ChangeAdd, After: "3"},
 	}, diff.changes)
-	require.Empty(t, diffApply(stored, stored).changes, "an unchanged object lists nothing")
+	require.Empty(t, diffApply(stored, stored, nil).changes, "an unchanged object lists nothing")
 
 	pointer := diffApply(stored, applyTestMap(map[string]resourcev2.Value{
 		"name": stored.Map["name"], "ports": stored.Map["ports"], "gone": stored.Map["gone"],
 		"labels": applyTestMap(map[string]resourcev2.Value{"tier": applyTestString("web"), "a/b~c": applyTestString("new")}),
-	}))
+	}), nil)
 	require.Equal(t, []sdkaction.Change{{Path: "/labels/a~1b~0c", Op: sdkaction.ChangeReplace, Before: `"old"`, After: `"new"`}}, pointer.changes)
+}
+
+// A list of equal length is compared element by element, and a longer or shorter one at its tail, so that one changed member of a large list is shown
+// by itself rather than as two withheld lists.
+func TestApplyDiffComparesListsElementByElement(t *testing.T) {
+	container := func(image string) resourcev2.Value {
+		return applyTestMap(map[string]resourcev2.Value{"image": applyTestString(image), "args": applyTestString(strings.Repeat("a", 600))})
+	}
+	stored := applyTestMap(map[string]resourcev2.Value{"containers": applyTestList(container("web:1"), container("db:1"), container("cache:1"))})
+	draft := applyTestMap(map[string]resourcev2.Value{"containers": applyTestList(container("web:1"), container("db:2"), container("cache:1"))})
+	require.Equal(t, []sdkaction.Change{
+		{Path: "/containers/1/image", Op: sdkaction.ChangeReplace, Before: `"db:1"`, After: `"db:2"`},
+	}, diffApply(stored, draft, nil).changes)
+
+	grown := applyTestMap(map[string]resourcev2.Value{"containers": applyTestList(container("web:1"), container("db:1"), container("cache:1"), applyTestString("sidecar"))})
+	require.Equal(t, []sdkaction.Change{{Path: "/containers/3", Op: sdkaction.ChangeAdd, After: `"sidecar"`}}, diffApply(stored, grown, nil).changes)
+	shrunk := applyTestMap(map[string]resourcev2.Value{"containers": applyTestList(container("web:1"))})
+	require.Equal(t, []sdkaction.Change{
+		{Path: "/containers/1", Op: sdkaction.ChangeRemove},
+		{Path: "/containers/2", Op: sdkaction.ChangeRemove},
+	}, diffApply(stored, shrunk, nil).changes, "a removed element over the bound is withheld, not shown in part")
+}
+
+// A body that differs from the stored object in any way lists at least one change, and no change shows two sides that read the same.
+func TestApplyDiffNeverHidesOrBlursADifference(t *testing.T) {
+	zero := resourcev2.Value{Kind: "double", Double: 0}
+	negativeZero := resourcev2.Value{Kind: "double", Double: math.Copysign(0, -1)}
+	for name, tc := range map[string]struct {
+		before, after resourcev2.Value
+		want          sdkaction.Change
+	}{
+		"signed zero": {zero, negativeZero, sdkaction.Change{Path: "/v", Op: sdkaction.ChangeReplace, Before: "0", After: "-0"}},
+		"signed zero in a list": {
+			applyTestList(zero), applyTestList(negativeZero), sdkaction.Change{Path: "/v/0", Op: sdkaction.ChangeReplace, Before: "0", After: "-0"},
+		},
+		"integer and double": {
+			resourcev2.Value{Kind: "int64", Int: "1"}, resourcev2.Value{Kind: "double", Double: 1}, sdkaction.Change{Path: "/v", Op: sdkaction.ChangeReplace},
+		},
+		"signed and unsigned": {
+			resourcev2.Value{Kind: "int64", Int: "1"}, resourcev2.Value{Kind: "uint64", Uint: "1"}, sdkaction.Change{Path: "/v", Op: sdkaction.ChangeReplace},
+		},
+		"timestamp and string": {
+			resourcev2.Value{Kind: "timestamp", Timestamp: "2026-12-21T00:00:00Z"}, applyTestString("2026-12-21T00:00:00Z"), sdkaction.Change{Path: "/v", Op: sdkaction.ChangeReplace},
+		},
+		"two spaces":       {applyTestString("a  b"), applyTestString("a b"), sdkaction.Change{Path: "/v", Op: sdkaction.ChangeReplace, Before: `"a \u0020b"`, After: `"a b"`}},
+		"no-break space":   {applyTestString("a\u00a0b"), applyTestString("a b"), sdkaction.Change{Path: "/v", Op: sdkaction.ChangeReplace, Before: `"a\u00a0b"`, After: `"a b"`}},
+		"private-use mark": {applyTestString("x"), applyTestString("x\uE000"), sdkaction.Change{Path: "/v", Op: sdkaction.ChangeReplace, Before: `"x"`, After: `"x\ue000"`}},
+		"zero-width space": {applyTestString("a"), applyTestString("b\u200b"), sdkaction.Change{Path: "/v", Op: sdkaction.ChangeReplace, Before: `"a"`, After: `"b\u200b"`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			diff := diffApply(applyTestMap(map[string]resourcev2.Value{"v": tc.before}), applyTestMap(map[string]resourcev2.Value{"v": tc.after}), nil)
+			require.Equal(t, []sdkaction.Change{tc.want}, diff.changes)
+		})
+	}
+}
+
+// A credential-named member, all beneath it, and any shown value that holds one are listed as changed with their values withheld.
+func TestApplyDiffWithholdsPrivateValues(t *testing.T) {
+	stored := applyTestMap(map[string]resourcev2.Value{
+		"token": applyTestString("old-secret"),
+		"spec":  applyTestMap(map[string]resourcev2.Value{"user": applyTestString("a")}),
+		"auth":  applyTestString("none"),
+		"creds": applyTestList(applyTestMap(map[string]resourcev2.Value{"token": applyTestString("old-item")})),
+	})
+	draft := applyTestMap(map[string]resourcev2.Value{
+		"token": applyTestString("new-secret"),
+		"spec":  applyTestMap(map[string]resourcev2.Value{"user": applyTestString("a"), "password": applyTestString("new-password")}),
+		"auth":  applyTestMap(map[string]resourcev2.Value{"password": applyTestString("nested-password")}),
+		"creds": applyTestList(applyTestMap(map[string]resourcev2.Value{"token": applyTestString("new-item")})),
+	})
+	require.Equal(t, []sdkaction.Change{
+		{Path: "/auth", Op: sdkaction.ChangeReplace, Before: `"none"`},
+		{Path: "/creds/0/token", Op: sdkaction.ChangeReplace},
+		{Path: "/spec/password", Op: sdkaction.ChangeAdd},
+		{Path: "/token", Op: sdkaction.ChangeReplace},
+	}, diffApply(stored, draft, applyTestPrivate).changes)
 }
 
 // A value too long for the bound or holding a character a person would not see is withheld: the change says where, not what.
@@ -168,16 +268,38 @@ func TestApplyDiffListsWhatTheEditChanges(t *testing.T) {
 func TestApplyDiffWithholdsWhatItCannotShow(t *testing.T) {
 	long := strings.Repeat("x", sdkaction.MaxPreviewValueBytes)
 	diff := diffApply(
-		applyTestMap(map[string]resourcev2.Value{"note": applyTestString("short"), "spec": applyTestMap(map[string]resourcev2.Value{"a\u202eb": applyTestString("1")})}),
-		applyTestMap(map[string]resourcev2.Value{"note": applyTestString(long), "spec": applyTestMap(map[string]resourcev2.Value{"a\u202eb": applyTestString("2")})}),
+		applyTestMap(map[string]resourcev2.Value{
+			"note": applyTestString("short"),
+			"spec": applyTestMap(map[string]resourcev2.Value{"a\u202eb": applyTestString("1"), "c\u202ed": applyTestString("1")}),
+			"tags": applyTestMap(map[string]resourcev2.Value{"a  b": applyTestString("1"), "a b": applyTestString("1")}),
+		}),
+		applyTestMap(map[string]resourcev2.Value{
+			"note": applyTestString(long),
+			"spec": applyTestMap(map[string]resourcev2.Value{"a\u202eb": applyTestString("2"), "c\u202ed": applyTestString("2")}),
+			"tags": applyTestMap(map[string]resourcev2.Value{"a  b": applyTestString("2"), "a b": applyTestString("1")}),
+		}),
+		nil,
 	)
 	require.Equal(t, []sdkaction.Change{
 		{Path: "/note", Op: sdkaction.ChangeReplace, Before: `"short"`},
 		{Path: "/spec", Op: sdkaction.ChangeReplace},
-	}, diff.changes)
+		{Path: "/tags", Op: sdkaction.ChangeReplace},
+	}, diff.changes, "keys that cannot be shown as they are move their change to the parent, once")
+}
 
-	hidden := diffApply(applyTestMap(map[string]resourcev2.Value{"note": applyTestString("a")}), applyTestMap(map[string]resourcev2.Value{"note": applyTestString("b\u200b")}))
-	require.Equal(t, []sdkaction.Change{{Path: "/note", Op: sdkaction.ChangeReplace, Before: `"a"`}}, hidden.changes)
+// The count of what is not listed is part of the answer while it is cut to the byte budget, at every size near the bound.
+func TestApplyPreviewKeepsItsCountWithinTheByteBudget(t *testing.T) {
+	for size := 380; size <= sdkaction.MaxPreviewValueBytes; size += 3 {
+		diff := applyDiff{omitted: 7}
+		value := `"` + strings.Repeat("v", size-2) + `"`
+		for i := range sdkaction.MaxPreviewChanges {
+			diff.changes = append(diff.changes, sdkaction.Change{Path: fmt.Sprintf("/f%02d", i), Op: sdkaction.ChangeReplace, Before: value, After: value})
+		}
+		preview, err := applyPreview(diff, false)
+		require.NoError(t, err, size)
+		require.NoError(t, resourcev2.ValidateActionPreview(preview), size)
+		require.Equal(t, []string{ApplyUncheckedWarning, fmt.Sprintf("%d more changes are not listed.", sdkaction.MaxPreviewChanges+7-len(preview.Changes))}, preview.Warnings, size)
+	}
 }
 
 func TestApplyDiffCountsWhatItDoesNotList(t *testing.T) {
@@ -188,7 +310,7 @@ func TestApplyDiffCountsWhatItDoesNotList(t *testing.T) {
 		stored[key] = applyTestString("before")
 		draft[key] = applyTestString("after")
 	}
-	diff := diffApply(applyTestMap(stored), applyTestMap(draft))
+	diff := diffApply(applyTestMap(stored), applyTestMap(draft), nil)
 	require.Len(t, diff.changes, sdkaction.MaxPreviewChanges)
 	require.Equal(t, 5, diff.omitted)
 	require.Equal(t, "/field-000", diff.changes[0].Path)
@@ -199,7 +321,7 @@ func TestApplyDiffCountsWhatItDoesNotList(t *testing.T) {
 	require.Equal(t, []string{ApplyUncheckedWarning, "5 more changes are not listed."}, preview.Warnings)
 	require.Empty(t, preview.Blockers)
 
-	sensitive, err := applyPreview(diffApply(applyTestMap(stored), applyTestMap(draft)), true)
+	sensitive, err := applyPreview(diffApply(applyTestMap(stored), applyTestMap(draft), nil), true)
 	require.NoError(t, err)
 	for _, change := range sensitive.Changes {
 		require.Empty(t, change.Before)
@@ -222,7 +344,7 @@ func BenchmarkApplyLocalDiff(b *testing.B) {
 	before, after := applyTestMap(stored), applyTestMap(draft)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := applyPreview(diffApply(before, after), false); err != nil {
+		if _, err := applyPreview(diffApply(before, after, nil), false); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -253,6 +375,86 @@ func TestApplyLaneRunsTheWindowsRequestOnce(t *testing.T) {
 	require.Equal(t, "r1", received[0].Input.Map["expectedRevision"].String)
 }
 
+type applyCountingController struct {
+	*wailsLaneController
+	previews int
+}
+
+func (c *applyCountingController) Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error) {
+	c.previews++
+	return sdkaction.Preview{Changes: []sdkaction.Change{}, Warnings: []string{}, Blockers: []string{}}, ActionObservation{}, nil
+}
+
+// An authenticated browser document is a window but not one the host made: it may neither run nor preview an apply, and the controller is never reached.
+func TestABrowserDocumentMayNotApply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const sweep = time.Millisecond
+		page := &wailsTestPage{id: 1, client: "browser-document"}
+		var socket atomic.Pointer[wailsTestPage]
+		socket.Store(page)
+		realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(func(client string) application.Window {
+			if current := socket.Load(); current != nil && current.client == client {
+				return current
+			}
+			return nil
+		}, sweep))
+		defer func() {
+			socket.Store(nil)
+			time.Sleep(3 * sweep)
+			synctest.Wait()
+		}()
+		applied := 0
+		controller := &applyCountingController{wailsLaneController: &wailsLaneController{
+			apply: func(context.Context, string, ApplyRequest) (sdkactivity.Record, error) {
+				applied++
+				return sdkactivity.Record{}, nil
+			},
+		}}
+		service := NewService(controller, invocation.NewAuthenticatedWindows(realm), nil, NewHostCatalog())
+		ctx := invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, page), page.client)
+
+		_, err := service.Run(ctx, "p1", laneApply, wailsTestApplyJSON)
+		requireActionBindingCode(t, err, "FORBIDDEN")
+		preview := `{"route":{"connection":"conn-1"},"reference":` + wailsTestDeleteReferenceJSON + `,"action":"` + ApplyActionID +
+			`","input":{"kind":"map","value":{"object":{"kind":"map","value":{}},"expectedRevision":{"kind":"string","value":"r1"}}}}`
+		_, err = service.Preview(ctx, "p1", preview)
+		requireActionBindingCode(t, err, "FORBIDDEN")
+		require.Zero(t, applied)
+		require.Zero(t, controller.previews)
+
+		// The same document may still preview a plugin's own action.
+		_, err = service.Preview(ctx, "p1", wailsTestActionJSON)
+		require.NoError(t, err)
+		require.Equal(t, 1, controller.previews)
+	})
+}
+
+// A build whose confirmation window cannot show a change list refuses an apply before it reads the object or asks anyone. Its preview, which asks no
+// one, is still answered.
+func TestApplyIsRefusedWhereTheConsentWindowCannotShowTheChanges(t *testing.T) {
+	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: Source{}}, nil)
+	t.Cleanup(func() { stopBulkTestHub(hub) })
+	hub.SetRecorder(NewRecorder(nil, nil, nil))
+	window := invocation.ForWindow(func(string) application.Window { return nil }, "", nil)
+	input := applyTestRequest(applyTestInput(applyTestMap(map[string]resourcev2.Value{"name": applyTestString("widget-1")}), "r1"))
+	prepared := 0
+	prepare := func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error) {
+		prepared++
+		return ApplyPlan{}, resourcev2.NewError("UNAVAILABLE", "The fixture stops here.")
+	}
+	_, err := hub.RunNativeApply(window.Context(t.Context()), "p1", input, prepare)
+	problem := requireActionBindingFailure(t, err)
+	require.Equal(t, "UNSUPPORTED", problem.Code)
+	require.True(t, problem.NotDispatched)
+	require.Zero(t, prepared)
+
+	_, err = hub.PreviewNativeApply(window.Context(t.Context()), "p1", resourcev2.ActionRequest{
+		Route: input.Route, Reference: input.Reference, Action: ApplyActionID, Input: input.Input,
+	}, prepare)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+	require.Equal(t, 1, prepared)
+}
+
 // Only a window runs or previews an apply. Every other kind is refused with one sentence, before the plugin is read.
 func TestOnlyAWindowMayApply(t *testing.T) {
 	// The authorizer admits every kind, so that the refusal is the apply's own.
@@ -260,6 +462,7 @@ func TestOnlyAWindowMayApply(t *testing.T) {
 	hub := New(diagnosticHost{boundary: allow, source: Source{}}, nil)
 	t.Cleanup(func() { stopBulkTestHub(hub) })
 	hub.SetRecorder(NewRecorder(nil, nil, nil))
+	hub.SetChangeListConsent(true)
 	window := invocation.ForWindow(func(string) application.Window { return nil }, "", nil)
 	object := applyTestMap(map[string]resourcev2.Value{"name": applyTestString("widget-1")})
 	input := applyTestRequest(applyTestInput(object, "r1"))

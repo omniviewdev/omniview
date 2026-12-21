@@ -6,18 +6,19 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
-	"reflect"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -48,6 +49,15 @@ const (
 	// applyAdmission is the operation a run of an apply is admitted as: the caller's own mutation of the target.
 	applyAdmission  = "resource.Mutate"
 	applyStringKind = "string"
+	applyListKind   = "list"
+	applyBoolKind   = "bool"
+	applyIntKind    = "int64"
+	applyUintKind   = "uint64"
+	applyDoubleKind = "double"
+	// surrogateBoundary is the last rune JSON writes as one \u escape; a rune past it takes two.
+	surrogateBoundary = 0xFFFF
+	// applyNotShown is what a host whose consent window cannot draw a change list answers an apply with.
+	applyNotShown = "This confirmation window cannot show what an apply changes."
 )
 
 // ApplyHubEntry is the host's apply as the catalog lists it: a write of one whole edited object, fenced by the revision it was read at. The window runs it
@@ -99,15 +109,20 @@ type ApplyPlan struct {
 	Revision    uint64
 	Stored      resourcev2.Value
 	Sensitive   bool
-	Recheck     func(context.Context) error
-	Dispatch    func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
-	Release     func()
+	// Private says that the value of the member at a path (its keys and list indices, from the root of the body), and all beneath it, is never shown.
+	Private func(path []string) bool
+	// Recheck runs after the person's answer and is the last fence before dispatch: it reads the catalog again and checks the caller, the catalog
+	// revision and the connection's epoch after that read.
+	Recheck  func(context.Context) error
+	Dispatch func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
+	Release  func()
 }
 
 // applyDiff is the host's own change list of an apply, in path order: at most sdkaction.MaxPreviewChanges changes, and the count of the rest.
 type applyDiff struct {
 	changes []sdkaction.Change
 	omitted int
+	private func([]string) bool
 }
 
 type applyObjectSummary struct {
@@ -144,6 +159,9 @@ func ownApply(input ApplyRequest) (resourcev2.MutationRequest, error) {
 	}
 	if revision.Kind != applyStringKind || revision.String == "" {
 		return resourcev2.MutationRequest{}, invalidApply("The applied object needs the revision it was read at.")
+	}
+	if input.Reference.Incarnation == nil {
+		return resourcev2.MutationRequest{}, invalidApply("Apply needs the exact incarnation of the object that was read.")
 	}
 	request := ownDelete(resourcev2.MutationRequest{
 		Route: input.Route, Reference: input.Reference, Operation: applyMutation, Input: object, ExpectedRevision: &revision.String,
@@ -219,6 +237,9 @@ func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	if err != nil {
 		return record, err
 	}
+	if !h.changeListConsent {
+		return record, resourcev2.NewError("UNSUPPORTED", applyNotShown)
+	}
 	if h.recorder == nil {
 		return record, missingRecorder()
 	}
@@ -227,7 +248,7 @@ func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return record, err
 	}
 	defer plan.Release()
-	diff := diffApply(plan.Stored, request.Input)
+	diff := diffApply(plan.Stored, request.Input, plan.Private)
 	preview, err := applyPreview(diff, plan.Sensitive)
 	if err != nil {
 		return record, err
@@ -310,7 +331,7 @@ func (h *Hub) askApply(ctx context.Context, plan ApplyPlan, request resourcev2.M
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
 		Changes: nil, OmittedChanges: 0, PreviewedAt: new(time.Now().UTC()), Unchecked: true,
 	}
-	reason.Changes, reason.OmittedChanges = consentChanges(changes)
+	reason.Changes, reason.OmittedChanges = applyConsentChanges(changes)
 	reason.OmittedChanges += omitted
 	confirmation.Context = &reason
 	return h.askApprover(ctx, confirmation)
@@ -347,43 +368,48 @@ func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input res
 		return sdkaction.Preview{}, err
 	}
 	defer plan.Release()
-	return applyPreview(diffApply(plan.Stored, request.Input), plan.Sensitive)
+	return applyPreview(diffApply(plan.Stored, request.Input, plan.Private), plan.Sensitive)
 }
 
 const applyOmittedSuffix = " more changes are not listed."
 
 // applyPreview is the change list as a preview: the host's warning first, then the count of what it does not list, bounded and redacted as a plugin's
-// preview is.
+// preview is. A full list of long values can pass the byte budget: whole changes are dropped from the end and counted, with the count's own warning
+// inside the budget.
 func applyPreview(diff applyDiff, sensitive bool) (sdkaction.Preview, error) {
-	preview := sdkaction.Preview{Changes: diff.changes, Warnings: []string{ApplyUncheckedWarning}, Blockers: []string{}}
-	if preview.Changes == nil {
-		preview.Changes = []sdkaction.Change{}
+	changes := diff.changes
+	if changes == nil {
+		changes = []sdkaction.Change{}
 	}
 	omitted := diff.omitted
-	// A full list of long values can pass the byte budget of a preview. Drop whole changes from the end and count them.
 	for {
+		warnings := []string{ApplyUncheckedWarning}
+		if omitted > 0 {
+			warnings = append(warnings, strconv.Itoa(omitted)+applyOmittedSuffix)
+		}
+		preview := sdkaction.Preview{Changes: changes, Warnings: warnings, Blockers: []string{}}
 		err := resourcev2.ValidateActionPreview(preview)
 		if err == nil {
-			break
+			return redactPreview(preview, sensitive)
 		}
-		if !errors.Is(err, sdkaction.ErrLimit) || len(preview.Changes) == 0 {
+		if !errors.Is(err, sdkaction.ErrLimit) || len(changes) == 0 {
 			return sdkaction.Preview{}, err
 		}
-		preview.Changes = preview.Changes[:len(preview.Changes)-1]
+		changes = changes[:len(changes)-1]
 		omitted++
 	}
-	if omitted > 0 {
-		preview.Warnings = append(preview.Warnings, strconv.Itoa(omitted)+applyOmittedSuffix)
-	}
-	return redactPreview(preview, sensitive)
 }
 
-// diffApply compares the stored body with the edited copy. Objects are compared member by member, in key order; any other value, a list included, is
-// replaced whole. A value is shown as its JSON text only when it fits the preview's bound and holds nothing a person would not see; a member whose key
-// cannot be shown moves its change to the parent.
-func diffApply(stored, draft resourcev2.Value) applyDiff {
-	var diff applyDiff
-	diff.walk("", stored, draft)
+// SetChangeListConsent says whether the consent window this host serves draws the change list of an apply and its mark. A host whose window cannot is
+// refused every apply before the object is read or anyone is asked: a person never approves a change that is not shown.
+func (h *Hub) SetChangeListConsent(shows bool) { h.changeListConsent = shows }
+
+// diffApply compares the stored body with the edited copy. Objects are compared member by member and lists element by element, in order, with what a list
+// gains or loses at its tail; any other difference replaces the value. A body that differs in any way lists at least one change. private names the
+// members whose values are never shown: a change to one lists where and how, with no value.
+func diffApply(stored, draft resourcev2.Value, private func([]string) bool) applyDiff {
+	diff := applyDiff{changes: nil, omitted: 0, private: private}
+	diff.walk("", nil, stored, draft)
 	return diff
 }
 
@@ -395,65 +421,168 @@ func (d *applyDiff) add(change sdkaction.Change) {
 	d.changes = append(d.changes, change)
 }
 
-func (d *applyDiff) walk(path string, before, after resourcev2.Value) {
-	if before.Kind != mcpMapKind || after.Kind != mcpMapKind {
-		if !reflect.DeepEqual(before, after) {
-			d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: shownValue(before), After: shownValue(after)})
-		}
-		return
+func (d *applyDiff) isPrivate(segments []string) bool {
+	return d.private != nil && d.private(segments)
+}
+
+func (d *applyDiff) walk(path string, segments []string, before, after resourcev2.Value) {
+	switch {
+	case before.Kind == mcpMapKind && after.Kind == mcpMapKind:
+		d.walkMap(path, segments, before.Map, after.Map)
+	case before.Kind == applyListKind && after.Kind == applyListKind:
+		d.walkList(path, segments, before.List, after.List)
+	case !sameValue(before, after):
+		d.replace(path, segments, before, after)
 	}
-	keys := slices.Collect(maps.Keys(before.Map))
-	for key := range after.Map {
-		if _, stored := before.Map[key]; !stored {
+}
+
+type applyMember struct {
+	key           string
+	path          string
+	before, after resourcev2.Value
+	stored, kept  bool
+}
+
+func (d *applyDiff) walkMap(path string, segments []string, before, after map[string]resourcev2.Value) {
+	keys := slices.Collect(maps.Keys(before))
+	for key := range after {
+		if _, stored := before[key]; !stored {
 			keys = append(keys, key)
 		}
 	}
 	slices.Sort(keys)
-	type member struct {
-		path          string
-		before, after resourcev2.Value
-		stored, kept  bool
-	}
-	members := make([]member, 0, len(keys))
+	members := make([]applyMember, 0, len(keys))
 	for _, key := range keys {
-		b, stored := before.Map[key]
-		a, kept := after.Map[key]
-		if stored && kept && reflect.DeepEqual(b, a) {
+		b, stored := before[key]
+		a, kept := after[key]
+		if stored && kept && sameValue(b, a) {
 			continue
 		}
 		child, ok := childPointer(path, key)
 		if !ok {
+			// A key that cannot be read as it is would show two members as one: the change is the parent's, listed once.
 			d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: "", After: ""})
 			return
 		}
-		members = append(members, member{path: child, before: b, after: a, stored: stored, kept: kept})
+		members = append(members, applyMember{key: key, path: child, before: b, after: a, stored: stored, kept: kept})
 	}
 	for _, m := range members {
-		switch {
-		case !m.stored:
-			d.add(sdkaction.Change{Path: m.path, Op: sdkaction.ChangeAdd, Before: "", After: shownValue(m.after)})
-		case !m.kept:
-			d.add(sdkaction.Change{Path: m.path, Op: sdkaction.ChangeRemove, Before: shownValue(m.before), After: ""})
-		default:
-			d.walk(m.path, m.before, m.after)
-		}
+		d.member(m.path, append(slices.Clip(segments), m.key), m.before, m.after, m.stored, m.kept)
 	}
 }
 
-// childPointer is the JSON Pointer of a member. A key that is not plain text, or a path past the preview's bound, has none.
+func (d *applyDiff) walkList(path string, segments []string, before, after []resourcev2.Value) {
+	shared := min(len(before), len(after))
+	for i := range shared {
+		if !sameValue(before[i], after[i]) {
+			index := strconv.Itoa(i)
+			d.member(path+"/"+index, append(slices.Clip(segments), index), before[i], after[i], true, true)
+		}
+	}
+	for i := shared; i < len(before); i++ {
+		index := strconv.Itoa(i)
+		d.member(path+"/"+index, append(slices.Clip(segments), index), before[i], noValue(), true, false)
+	}
+	for i := shared; i < len(after); i++ {
+		index := strconv.Itoa(i)
+		d.member(path+"/"+index, append(slices.Clip(segments), index), noValue(), after[i], false, true)
+	}
+}
+
+// noValue stands for the side of a change that has none: the element a list gains has no value before, and the one it loses none after.
+func noValue() resourcev2.Value {
+	var none resourcev2.Value
+	return none
+}
+
+// member lists the change of one member or element. A private one says only where and how it changes.
+func (d *applyDiff) member(path string, segments []string, before, after resourcev2.Value, stored, kept bool) {
+	private := d.isPrivate(segments)
+	switch {
+	case !stored:
+		change := sdkaction.Change{Path: path, Op: sdkaction.ChangeAdd, Before: "", After: ""}
+		if !private {
+			change.After = d.shown(segments, after)
+		}
+		d.add(change)
+	case !kept:
+		change := sdkaction.Change{Path: path, Op: sdkaction.ChangeRemove, Before: "", After: ""}
+		if !private {
+			change.Before = d.shown(segments, before)
+		}
+		d.add(change)
+	case private:
+		d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: "", After: ""})
+	default:
+		d.walk(path, segments, before, after)
+	}
+}
+
+// replace lists a value replaced whole. Two sides that would read the same while the values differ (a number of another kind, a timestamp for a string)
+// are both withheld: no change shows two sides that read alike.
+func (d *applyDiff) replace(path string, segments []string, before, after resourcev2.Value) {
+	shownBefore, shownAfter := d.shown(segments, before), d.shown(segments, after)
+	if shownBefore != "" && shownBefore == shownAfter {
+		shownBefore, shownAfter = "", ""
+	}
+	d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: shownBefore, After: shownAfter})
+}
+
+// sameValue compares two values as the SDK keeps them: by kind, and a double by its bits, so that 0 and -0 differ.
+func sameValue(a, b resourcev2.Value) bool {
+	if a.Kind != b.Kind {
+		return false
+	}
+	switch a.Kind {
+	case applyBoolKind:
+		return a.Bool == b.Bool
+	case applyStringKind:
+		return a.String == b.String
+	case applyIntKind:
+		return a.Int == b.Int
+	case applyUintKind:
+		return a.Uint == b.Uint
+	case applyDoubleKind:
+		return math.Float64bits(a.Double) == math.Float64bits(b.Double)
+	case "timestamp":
+		return a.Timestamp == b.Timestamp
+	case applyListKind:
+		return slices.EqualFunc(a.List, b.List, sameValue)
+	case mcpMapKind:
+		return maps.EqualFunc(a.Map, b.Map, sameValue)
+	default:
+		return true
+	}
+}
+
+// childPointer is the JSON Pointer of a member. Only a key of printable ASCII with single inner spaces is written as it is: any other key could read
+// like another, so it has none. A path past the preview's bound has none either.
 func childPointer(parent, key string) (string, bool) {
-	if !displayable(key) {
+	if !plainKey(key) {
 		return "", false
 	}
 	child := parent + "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
-	return child, len(child) <= sdkaction.MaxPreviewPathBytes
+	return child, len(child) <= sdkaction.MaxPreviewPathBytes && agentout.Redact(child) == child
 }
 
-// shownValue is the JSON text of a value, or nothing when the value is larger than the preview's bound or holds a character a person would not see.
-// The size is estimated first, so that no large value is encoded only to be withheld.
-func shownValue(value resourcev2.Value) string {
+func plainKey(key string) bool {
+	if key == "" || key[0] == ' ' || key[len(key)-1] == ' ' || strings.Contains(key, "  ") {
+		return false
+	}
+	for i := range len(key) {
+		if key[i] < ' ' || key[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// shown is what a person reads of a value: its JSON text with every character outside printable ASCII, and every space that follows a space, written
+// as an escape, so that two values never read alike. It is empty, and the value withheld, when the value holds a private member, does not fit the
+// preview's bound, or holds what the redactor would change.
+func (d *applyDiff) shown(segments []string, value resourcev2.Value) string {
 	budget := sdkaction.MaxPreviewValueBytes
-	if !withinShownBudget(value, &budget) {
+	if !withinShownBudget(value, &budget) || d.privateWithin(segments, value) {
 		return ""
 	}
 	native, err := resourcev2.NativeFromValue(value)
@@ -461,10 +590,62 @@ func shownValue(value resourcev2.Value) string {
 		return ""
 	}
 	encoded, err := json.Marshal(native)
-	if err != nil || len(encoded) > sdkaction.MaxPreviewValueBytes || !displayable(string(encoded)) {
+	if err != nil {
 		return ""
 	}
-	return string(encoded)
+	text := escapedText(encoded)
+	probe := sdkaction.Preview{Changes: []sdkaction.Change{{Path: "", Op: sdkaction.ChangeReplace, Before: text, After: ""}}, Warnings: nil, Blockers: nil}
+	if len(text) > sdkaction.MaxPreviewValueBytes || probe.Validate() != nil || agentout.Redact(text) != text {
+		return ""
+	}
+	return text
+}
+
+// privateWithin says whether a value about to be shown holds a member that is never shown.
+func (d *applyDiff) privateWithin(segments []string, value resourcev2.Value) bool {
+	if d.private == nil {
+		return false
+	}
+	switch value.Kind {
+	case mcpMapKind:
+		for key, member := range value.Map {
+			child := append(slices.Clip(segments), key)
+			if d.private(child) || d.privateWithin(child, member) {
+				return true
+			}
+		}
+	case applyListKind:
+		for i, element := range value.List {
+			child := append(slices.Clip(segments), strconv.Itoa(i))
+			if d.private(child) || d.privateWithin(child, element) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func escapedText(encoded []byte) string {
+	var b strings.Builder
+	b.Grow(len(encoded))
+	space := false
+	for _, r := range string(encoded) {
+		switch {
+		case r == ' ' && !space:
+			b.WriteByte(' ')
+			space = true
+			continue
+		case r > ' ' && r <= '~':
+			b.WriteRune(r)
+		case r > surrogateBoundary:
+			high, low := utf16.EncodeRune(r)
+			fmt.Fprintf(&b, `\u%04x\u%04x`, high, low)
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+		space = false
+	}
+	return b.String()
 }
 
 // withinShownBudget spends the budget on a lower bound of the value's JSON size and stops as soon as it runs out.
@@ -488,15 +669,16 @@ func withinShownBudget(value resourcev2.Value, budget *int) bool {
 	return true
 }
 
-// displayable says whether text is UTF-8 with no control or format character: what a person reads is what it holds.
-func displayable(text string) bool {
-	if !utf8.ValidString(text) {
-		return false
+// applyConsentChanges is what the question lists of the preview's changes, as the preview has them: the host built each text to read as it is, so none
+// is cleaned again. It lists the first maxShownChanges and counts the rest.
+func applyConsentChanges(changes []sdkaction.Change) ([]access.Change, int) {
+	n := min(len(changes), maxShownChanges)
+	if n == 0 {
+		return nil, len(changes)
 	}
-	for _, r := range text {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return false
-		}
+	shown := make([]access.Change, n)
+	for i, change := range changes[:n] {
+		shown[i] = access.Change{Path: change.Path, Op: string(change.Op), Before: change.Before, After: change.After}
 	}
-	return true
+	return shown, len(changes) - n
 }
