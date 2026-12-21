@@ -256,7 +256,7 @@ func TestBothPluginsHoldTheEstateAuthorityAsTheSameDigestAndTheSameOrigin(t *tes
 	require.True(t, known)
 	written, accepted := origin.Normalize(server)
 	require.True(t, accepted)
-	assert.NotEqual(t, server, written, "the server of the estate is spelled as EKS spells it, in upper case: the kind writes it down, and both sides write it alike")
+	assert.NotEqual(t, server, written, "the server of the estate is spelled by its cloud in upper case: the kind writes it down, and both sides write it alike")
 	assert.Equal(t, []string{written}, valuesOf(data.kubeconfigKeys, link.KindHTTPOrigin))
 	assert.Equal(t, []string{written}, identitiesOf(cluster, link.KindHTTPOrigin))
 
@@ -264,7 +264,9 @@ func TestBothPluginsHoldTheEstateAuthorityAsTheSameDigestAndTheSameOrigin(t *tes
 	assert.Equal(t, server, data.listed["Endpoint"])
 	listedAuthority, _ := data.listed["CertificateAuthority"].(map[string]any)
 	require.NotNil(t, listedAuthority)
-	decoded, err := base64.StdEncoding.DecodeString(listedAuthority["Data"].(string))
+	listedData, isText := listedAuthority["Data"].(string)
+	require.True(t, isText)
+	decoded, err := base64.StdEncoding.DecodeString(listedData)
 	require.NoError(t, err)
 	assert.Equal(t, authority, decoded)
 

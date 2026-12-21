@@ -180,20 +180,28 @@ func describeProof(ctx context.Context, o options, files proofFiles) error {
 	if err != nil {
 		return err
 	}
-	described := capturedManifest{Note: "The files of the connection proof. cloud-* are what the AWS plugin said over the recorded exchanges of the estate fixture; cluster-connection-keys.json is the Kubernetes plugin's golden file of the keys of the fixture's kubeconfig. scripts/links/estate-eks-small -proof makes them, and never the hand."}
-	for _, each := range []struct {
-		checkout string
-		into     *capturedSource
-		plugin   string
-	}{{o.awsPlugin, &described.Cloud, cloud}, {o.kubernetesPlugin, &described.Cluster, cluster}} {
-		commit, dirty, revisionErr := revisionOf(ctx, each.checkout)
-		if revisionErr != nil {
-			return revisionErr
-		}
-		*each.into = capturedSource{Plugin: each.plugin, Commit: commit, TreeChanged: dirty, SDK: sdkVersion(each.checkout)}
+	cloudSource, err := sourceOf(ctx, o.awsPlugin, cloud, clusterTypeID)
+	if err != nil {
+		return err
 	}
-	described.Cloud.ClusterType = clusterTypeID
-	return files.add("manifest.json", described)
+	clusterSource, err := sourceOf(ctx, o.kubernetesPlugin, cluster, "")
+	if err != nil {
+		return err
+	}
+	return files.add("manifest.json", capturedManifest{
+		Note:    "The files of the connection proof. cloud-* are what the AWS plugin said over the recorded exchanges of the estate fixture; cluster-connection-keys.json is the Kubernetes plugin's golden file of the keys of the fixture's kubeconfig. scripts/links/estate-eks-small -proof makes them, and never the hand.",
+		Cloud:   cloudSource,
+		Cluster: clusterSource,
+	})
+}
+
+// sourceOf says which plugin a checkout is, and the commit and the SDK that its files were made from.
+func sourceOf(ctx context.Context, checkout, plugin, clusterType string) (capturedSource, error) {
+	commit, dirty, err := revisionOf(ctx, checkout)
+	if err != nil {
+		return capturedSource{}, err
+	}
+	return capturedSource{Plugin: plugin, Commit: commit, TreeChanged: dirty, SDK: sdkVersion(checkout), ClusterType: clusterType}, nil
 }
 
 // captureProof asks the AWS plugin what it lists of its connections before it connects, connects the one profile, and reads what its catalog declares and what it lists of the cluster; and takes the
