@@ -45,15 +45,21 @@ func applyTestRequest(input resourcev2.Value) ApplyRequest {
 	}
 }
 
-// applyTestPrivate is a privacy rule as the controller supplies one: a member whose name holds "token" or "password", and all beneath it.
-func applyTestPrivate(path []string) bool {
-	for _, segment := range path {
-		if strings.Contains(segment, "token") || strings.Contains(segment, "password") {
-			return true
-		}
-	}
-	return false
+// applyTestScope is a privacy rule as the controller supplies one: a member whose name holds "token" or "password", and all beneath it. It counts the
+// scopes it is asked for.
+type applyTestScope struct {
+	hidden bool
+	asked  *int
 }
+
+func (s applyTestScope) Member(token string) ApplyScope {
+	if s.asked != nil {
+		*s.asked++
+	}
+	return applyTestScope{hidden: s.hidden || strings.Contains(token, "token") || strings.Contains(token, "password"), asked: s.asked}
+}
+
+func (s applyTestScope) Hidden() bool { return s.hidden }
 
 func applyTestList(values ...resourcev2.Value) resourcev2.Value {
 	return resourcev2.Value{Kind: "list", List: values}
@@ -260,11 +266,29 @@ func TestApplyDiffWithholdsPrivateValues(t *testing.T) {
 		{Path: "/creds/0/token", Op: sdkaction.ChangeReplace},
 		{Path: "/spec/password", Op: sdkaction.ChangeAdd},
 		{Path: "/token", Op: sdkaction.ChangeReplace},
-	}, diffApply(stored, draft, applyTestPrivate).changes)
+	}, diffApply(stored, draft, applyTestScope{}).changes)
+}
+
+// Past the display bound the diff counts what differs and does no other work: no scope is asked and no value is encoded for an element it does not list.
+func TestApplyDiffOnlyCountsPastTheDisplayBound(t *testing.T) {
+	const elements = 10_000
+	stored, draft := make([]resourcev2.Value, elements), make([]resourcev2.Value, elements)
+	for i := range elements {
+		stored[i] = resourcev2.Value{Kind: "int64", Int: "1"}
+		draft[i] = resourcev2.Value{Kind: "int64", Int: "2"}
+	}
+	asked := 0
+	diff := diffApply(applyTestMap(map[string]resourcev2.Value{"items": applyTestList(stored...)}),
+		applyTestMap(map[string]resourcev2.Value{"items": applyTestList(draft...)}), applyTestScope{asked: &asked})
+	require.Len(t, diff.changes, sdkaction.MaxPreviewChanges)
+	require.Equal(t, elements-sdkaction.MaxPreviewChanges, diff.omitted)
+	require.Equal(t, 1+sdkaction.MaxPreviewChanges, asked, "one scope for the list and one for each listed element")
+	require.Equal(t, diff.scopes, asked)
+	require.Equal(t, 2*sdkaction.MaxPreviewChanges, diff.encodes, "two values for each listed element")
 }
 
 // A value too long for the bound or holding a character a person would not see is withheld: the change says where, not what.
-// A key that cannot be shown moves the change to its parent.
+// A change at a key that cannot be shown as it is, or at a path past the bound, is counted apart.
 func TestApplyDiffWithholdsWhatItCannotShow(t *testing.T) {
 	long := strings.Repeat("x", sdkaction.MaxPreviewValueBytes)
 	diff := diffApply(
@@ -282,9 +306,32 @@ func TestApplyDiffWithholdsWhatItCannotShow(t *testing.T) {
 	)
 	require.Equal(t, []sdkaction.Change{
 		{Path: "/note", Op: sdkaction.ChangeReplace, Before: `"short"`},
-		{Path: "/spec", Op: sdkaction.ChangeReplace},
-		{Path: "/tags", Op: sdkaction.ChangeReplace},
-	}, diff.changes, "keys that cannot be shown as they are move their change to the parent, once")
+	}, diff.changes)
+	require.Equal(t, 3, diff.unshown, "a change at a key that cannot be shown as it is is counted, and hides none of its siblings")
+
+	// At the root, an odd key hides nothing beside it either.
+	root := diffApply(
+		applyTestMap(map[string]resourcev2.Value{"replicas": {Kind: "int64", Int: "1"}, "a\u0007b": applyTestString("1")}),
+		applyTestMap(map[string]resourcev2.Value{"replicas": {Kind: "int64", Int: "3"}, "a\u0007b": applyTestString("2")}),
+		nil,
+	)
+	require.Equal(t, []sdkaction.Change{{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}}, root.changes)
+	require.Equal(t, 1, root.unshown)
+	preview, err := applyPreview(root, false)
+	require.NoError(t, err)
+	require.Equal(t, []string{ApplyUncheckedWarning, "1 changes are at paths that cannot be shown."}, preview.Warnings)
+
+	// A list index past the path bound is counted the same way: it never fails the preview.
+	key := strings.Repeat("k", sdkaction.MaxPreviewPathBytes-2)
+	deep := diffApply(
+		applyTestMap(map[string]resourcev2.Value{key: applyTestList(applyTestString("a"))}),
+		applyTestMap(map[string]resourcev2.Value{key: applyTestList(applyTestString("b"))}),
+		nil,
+	)
+	require.Empty(t, deep.changes)
+	require.Equal(t, 1, deep.unshown)
+	_, err = applyPreview(deep, false)
+	require.NoError(t, err)
 }
 
 // The count of what is not listed is part of the answer while it is cut to the byte budget, at every size near the bound.

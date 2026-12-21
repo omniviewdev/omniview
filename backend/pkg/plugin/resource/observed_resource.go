@@ -437,16 +437,6 @@ func privateMember(name string, depth int) bool {
 	return sensitiveMemberName(normalized) || payloadMemberName(normalized, depth)
 }
 
-// schemaNodeSensitive says that a schema node's own declaration forbids showing its value: it is marked sensitive (write-only or x-sensitive), or its
-// format is a password or bytes.
-func schemaNodeSensitive(node *resourcecatalog.Node) bool {
-	switch node.Format {
-	case "password", "binary", "byte":
-		return true
-	}
-	return node.Sensitive
-}
-
 func normalizedMemberName(name string) string {
 	return strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(name))
 }
@@ -561,7 +551,7 @@ func approveObservedSchemaPath(ctx context.Context, schema *resourcecatalog.Sche
 				return resourcev2.NewError("RESOURCE_LIMIT", "Schema privacy inspection exceeds host limits.")
 			}
 			node := &schema.Document.Nodes[id]
-			if schemaNodeSensitive(node) {
+			if node.Sensitive || node.Format == "password" || node.Format == "binary" || node.Format == "byte" {
 				return resourcev2.NewError("FORBIDDEN", "Sensitive schema fields cannot be projected.")
 			}
 			for _, property := range node.Properties {
@@ -601,7 +591,7 @@ func approveObservedSchemaPath(ctx context.Context, schema *resourcecatalog.Sche
 			return resourcev2.NewError("RESOURCE_LIMIT", "Schema privacy inspection exceeds host limits.")
 		}
 		node := &schema.Document.Nodes[id]
-		if schemaNodeSensitive(node) {
+		if node.Sensitive || node.Format == "password" || node.Format == "binary" || node.Format == "byte" {
 			return resourcev2.NewError("FORBIDDEN", "Sensitive schema fields cannot be projected.")
 		}
 		if err := inspectLeaf(node.Ref); err != nil {

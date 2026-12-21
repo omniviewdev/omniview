@@ -3,9 +3,9 @@ package resource
 import (
 	"context"
 	"errors"
-	"strconv"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -72,7 +72,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	return actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
 		Revision: stamp.Changes, Stored: stored.Body, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
-		Private: func(path []string) bool { return applyPathPrivate(schema, path) },
+		Privacy: newApplyScope(ctx, schema),
 		Recheck: func(ctx context.Context) error {
 			current, recheckErr := recheckDelete(ctx, source, stamp, digest, request)
 			if recheckErr != nil {
@@ -110,96 +110,35 @@ func (c *controller) applySchema(ctx context.Context, pluginID string, provider 
 	}
 }
 
-// applyPathPrivate says that the value at path is never shown: a member on the way to it has a name of a secret or is a first-level data payload (the
-// rule the host's public projections follow), or the schema marks a node on the way sensitive (write-only, x-sensitive, a password or byte format).
-func applyPathPrivate(schema *resourcecatalog.Schema, path []string) bool {
-	for depth, segment := range path {
-		if privateMember(segment, depth) {
-			return true
-		}
-	}
-	return schema != nil && schemaMarksPrivate(schema, path)
+// applyScope is what an apply may show at one pointer of the object. A member is hidden, with all beneath it, when its name names a secret by either
+// of the host's rules (its public projections' and its logs'), or when the catalog's scope of the pointer is sensitive. The scope is the catalog's one
+// privacy rule: a document it does not model, and a walk past its budget, which all the pointers of one apply share, hide every value.
+type applyScope struct {
+	privacy *resourcecatalog.PointerPrivacy // nil: the type declares no schema
+	at      resourcecatalog.PrivacyScope
+	depth   int
+	named   bool
 }
 
-// schemaMarksPrivate walks the schema along path, through references, combinators, named and additional properties and list items, and reports a
-// sensitive node on the way. A walk past the host's navigation bound is taken as private.
-func schemaMarksPrivate(schema *resourcecatalog.Schema, path []string) bool {
-	walk := schemaPrivacyWalk{schema: schema, visits: 0, limit: resourcecatalog.DefaultPolicy().MaxNavigationVisits, seen: nil, next: nil, part: "", descend: false}
-	positions := []resourcecatalog.NodeID{schema.Root}
-	for depth := 0; ; depth++ {
-		walk.seen, walk.next = map[resourcecatalog.NodeID]bool{}, nil
-		walk.descend = depth < len(path)
-		if walk.descend {
-			walk.part = path[depth]
-		}
-		for _, position := range positions {
-			if walk.inspect(position) {
-				return true
-			}
-		}
-		if !walk.descend || len(walk.next) == 0 {
-			return false
-		}
-		positions = walk.next
+func newApplyScope(ctx context.Context, schema *resourcecatalog.Schema) applyScope {
+	scope := applyScope{privacy: nil, at: resourcecatalog.PrivacyScope{}, depth: 0, named: false}
+	if schema != nil {
+		scope.privacy = resourcecatalog.NewPointerPrivacy(ctx, schema, resourcecatalog.DefaultPolicy())
+		scope.at = scope.privacy.Root()
 	}
+	return scope
 }
 
-// schemaPrivacyWalk is one tier of schemaMarksPrivate: the nodes a position stands for, and the nodes its next segment reaches.
-type schemaPrivacyWalk struct {
-	schema        *resourcecatalog.Schema
-	visits, limit int
-	seen          map[resourcecatalog.NodeID]bool
-	next          []resourcecatalog.NodeID
-	part          string
-	descend       bool
+func (s applyScope) Member(token string) actions.ApplyScope {
+	child := applyScope{privacy: s.privacy, at: s.at, depth: s.depth + 1, named: s.named || privateMember(token, s.depth) || agentout.SecretKey(token)}
+	if s.privacy != nil && !child.named {
+		child.at = s.privacy.Child(s.at, token)
+	}
+	return child
 }
 
-func (w *schemaPrivacyWalk) inspect(id resourcecatalog.NodeID) bool {
-	if id == 0 || w.seen[id] {
-		return false
-	}
-	w.seen[id] = true
-	if w.visits++; w.visits > w.limit {
-		return true
-	}
-	node := &w.schema.Document.Nodes[id]
-	if schemaNodeSensitive(node) {
-		return true
-	}
-	if w.descend {
-		w.children(node)
-	}
-	if w.inspect(node.Ref) {
-		return true
-	}
-	for _, branches := range [][]resourcecatalog.NodeID{node.AllOf, node.AnyOf, node.OneOf} {
-		for _, branch := range branches {
-			if w.inspect(branch) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (w *schemaPrivacyWalk) children(node *resourcecatalog.Node) {
-	named := false
-	for _, property := range node.Properties {
-		if property.Name == w.part {
-			w.next, named = append(w.next, property.Node), true
-		}
-	}
-	if !named && node.Additional == resourcecatalog.AdditionalSchema {
-		w.next = append(w.next, node.AdditionalOf)
-	}
-	if node.Items != 0 && isListIndex(w.part) {
-		w.next = append(w.next, node.Items)
-	}
-}
-
-func isListIndex(segment string) bool {
-	_, err := strconv.ParseUint(segment, 10, 32)
-	return err == nil
+func (s applyScope) Hidden() bool {
+	return s.named || (s.privacy != nil && s.at.Sensitive())
 }
 
 const applyConflictCode = "CONFLICT"

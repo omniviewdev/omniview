@@ -159,6 +159,9 @@ type Document struct {
 	// hintsWithheld says that no field of the document serves a default or
 	// examples (see withholdsHints in hint_gate.go).
 	hintsWithheld bool
+	// scopeUnmodelled says that the document carries a keyword the scope does not model, so that no pointer's privacy is known (see
+	// PointerPrivacy and unmodelledScope in hint_gate.go).
+	scopeUnmodelled bool
 
 	// views holds lazily built branch views, one slot per union node
 	// (branchview.go). Admission and CEL never create views.

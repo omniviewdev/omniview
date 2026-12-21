@@ -204,6 +204,56 @@ func TestApplyWithholdsWhatTheSchemaMarksPrivate(t *testing.T) {
 	requireNoSecret(t, f, preview)
 }
 
+// A credential the host's name rules know is withheld with no schema to say so: both rules, the projections' and the logs', apply to every member.
+func TestApplyWithholdsCredentialNamesWithNoSchema(t *testing.T) {
+	f := newApplyFixture(t)
+	for _, name := range []string{"apiKey", "accessKey"} {
+		f.stored.Body.Map[name] = resourcev2.Value{Kind: "string", String: applySecret}
+	}
+	input := f.request(t, "r1", map[string]resourcev2.Value{
+		"apiKey":    {Kind: "string", String: applySecretNew},
+		"accessKey": {Kind: "string", String: applySecretNew},
+	})
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Equal(t, []sdkaction.Change{
+		{Path: "/accessKey", Op: sdkaction.ChangeReplace},
+		{Path: "/apiKey", Op: sdkaction.ChangeReplace},
+		{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"},
+	}, preview.Changes)
+	requireNoSecret(t, f, preview)
+}
+
+// The schema's privacy is the catalog's scope: a pattern property marked write-only is withheld, and a document whose keywords the scope does not
+// model shows no value at all, while its rows still say what changed.
+func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
+	for name, tc := range map[string]struct {
+		document string
+		want     []sdkaction.Change
+	}{
+		"pattern property": {
+			`{"type":"object","properties":{"replicas":{"type":"integer"}},"patternProperties":{"^pin$":{"type":"string","writeOnly":true}}}`,
+			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}},
+		},
+		"unmodelled keyword": {
+			`{"type":"object","properties":{"replicas":{"type":"integer"},"pin":{"not":{"type":"integer"}}}}`,
+			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+				return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema",` + tc.document[1:]), nil
+			}
+			f.stored.Body.Map["pin"] = resourcev2.Value{Kind: "string", String: applySecret}
+			preview, err := f.preview(t, f.request(t, "r1", map[string]resourcev2.Value{"pin": {Kind: "string", String: applySecretNew}}))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, preview.Changes)
+			requireNoSecret(t, f, preview)
+		})
+	}
+}
+
 // The update is fenced on the revision the person saw. An object that changes while the question is open is not read again and not written over: the
 // write carries the old revision and the provider's conflict is the answer, in the host's own words.
 func TestApplyIsFencedOnTheRevisionThePersonSaw(t *testing.T) {

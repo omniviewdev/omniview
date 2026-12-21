@@ -109,8 +109,8 @@ type ApplyPlan struct {
 	Revision    uint64
 	Stored      resourcev2.Value
 	Sensitive   bool
-	// Private says that the value of the member at a path (its keys and list indices, from the root of the body), and all beneath it, is never shown.
-	Private func(path []string) bool
+	// Privacy is the scope of the body's root: what may be shown of each member beneath it. Nil hides nothing.
+	Privacy ApplyScope
 	// Recheck runs after the person's answer and is the last fence before dispatch: it reads the catalog again and checks the caller, the catalog
 	// revision and the connection's epoch after that read.
 	Recheck  func(context.Context) error
@@ -122,7 +122,10 @@ type ApplyPlan struct {
 type applyDiff struct {
 	changes []sdkaction.Change
 	omitted int
-	private func([]string) bool
+	// unshown counts the changes at paths that cannot be shown as they are.
+	unshown int
+	// scopes and encodes count the diff's work: the scopes it asked for and the values it encoded.
+	scopes, encodes int
 }
 
 type applyObjectSummary struct {
@@ -248,7 +251,7 @@ func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return record, err
 	}
 	defer plan.Release()
-	diff := diffApply(plan.Stored, request.Input, plan.Private)
+	diff := diffApply(plan.Stored, request.Input, plan.Privacy)
 	preview, err := applyPreview(diff, plan.Sensitive)
 	if err != nil {
 		return record, err
@@ -259,7 +262,7 @@ func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	}
 	defer consent.pending.end()
 	// The question lists what the preview lists. What the diff or the preview's bound left out is counted.
-	omitted := diff.omitted + len(diff.changes) - len(preview.Changes)
+	omitted := diff.omitted + diff.unshown + len(diff.changes) - len(preview.Changes)
 	err = h.askApply(consent.pending.ctx, plan, request, preview.Changes, omitted)
 	if err == nil {
 		err = plan.Recheck(consent.pending.ctx)
@@ -368,10 +371,13 @@ func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input res
 		return sdkaction.Preview{}, err
 	}
 	defer plan.Release()
-	return applyPreview(diffApply(plan.Stored, request.Input, plan.Private), plan.Sensitive)
+	return applyPreview(diffApply(plan.Stored, request.Input, plan.Privacy), plan.Sensitive)
 }
 
-const applyOmittedSuffix = " more changes are not listed."
+const (
+	applyOmittedSuffix = " more changes are not listed."
+	applyUnshownSuffix = " changes are at paths that cannot be shown."
+)
 
 // applyPreview is the change list as a preview: the host's warning first, then the count of what it does not list, bounded and redacted as a plugin's
 // preview is. A full list of long values can pass the byte budget: whole changes are dropped from the end and counted, with the count's own warning
@@ -386,6 +392,9 @@ func applyPreview(diff applyDiff, sensitive bool) (sdkaction.Preview, error) {
 		warnings := []string{ApplyUncheckedWarning}
 		if omitted > 0 {
 			warnings = append(warnings, strconv.Itoa(omitted)+applyOmittedSuffix)
+		}
+		if diff.unshown > 0 {
+			warnings = append(warnings, strconv.Itoa(diff.unshown)+applyUnshownSuffix)
 		}
 		preview := sdkaction.Preview{Changes: changes, Warnings: warnings, Blockers: []string{}}
 		err := resourcev2.ValidateActionPreview(preview)
@@ -404,46 +413,56 @@ func applyPreview(diff applyDiff, sensitive bool) (sdkaction.Preview, error) {
 // refused every apply before the object is read or anyone is asked: a person never approves a change that is not shown.
 func (h *Hub) SetChangeListConsent(shows bool) { h.changeListConsent = shows }
 
+// ApplyScope is what the host may show of the value at one pointer of an applied object. The resource controller builds it from the host's rules for
+// the names of secrets and from the type's schema; the diff asks it only about the pointers it lists.
+type ApplyScope interface {
+	// Member is the scope of the member or element that token names.
+	Member(token string) ApplyScope
+	// Hidden says that the value here, and every value beneath it, is never shown.
+	Hidden() bool
+}
+
 // diffApply compares the stored body with the edited copy. Objects are compared member by member and lists element by element, in order, with what a list
-// gains or loses at its tail; any other difference replaces the value. A body that differs in any way lists at least one change. private names the
-// members whose values are never shown: a change to one lists where and how, with no value.
-func diffApply(stored, draft resourcev2.Value, private func([]string) bool) applyDiff {
-	diff := applyDiff{changes: nil, omitted: 0, private: private}
-	diff.walk("", nil, stored, draft)
+// gains or loses at its tail; any other difference replaces the value. A body that differs in any way lists or counts at least one change. scope is the
+// scope of the body (nil: nothing is hidden): a change to a hidden member lists where and how, with no value. Past the display bound the rest is counted,
+// one for each member that differs, with no scope asked and no value encoded. A change at a path that cannot be shown as it is, or that is past the
+// path bound, is counted apart.
+func diffApply(stored, draft resourcev2.Value, scope ApplyScope) applyDiff {
+	diff := applyDiff{changes: nil, omitted: 0, unshown: 0, scopes: 0, encodes: 0}
+	diff.walk("", scope, stored, draft)
 	return diff
 }
 
+func (d *applyDiff) full() bool { return len(d.changes) == sdkaction.MaxPreviewChanges }
+
 func (d *applyDiff) add(change sdkaction.Change) {
-	if len(d.changes) == sdkaction.MaxPreviewChanges {
+	if d.full() {
 		d.omitted++
 		return
 	}
 	d.changes = append(d.changes, change)
 }
 
-func (d *applyDiff) isPrivate(segments []string) bool {
-	return d.private != nil && d.private(segments)
+func (d *applyDiff) memberScope(scope ApplyScope, token string) ApplyScope {
+	if scope == nil {
+		return nil
+	}
+	d.scopes++
+	return scope.Member(token)
 }
 
-func (d *applyDiff) walk(path string, segments []string, before, after resourcev2.Value) {
+func (d *applyDiff) walk(path string, scope ApplyScope, before, after resourcev2.Value) {
 	switch {
 	case before.Kind == mcpMapKind && after.Kind == mcpMapKind:
-		d.walkMap(path, segments, before.Map, after.Map)
+		d.walkMap(path, scope, before.Map, after.Map)
 	case before.Kind == applyListKind && after.Kind == applyListKind:
-		d.walkList(path, segments, before.List, after.List)
+		d.walkList(path, scope, before.List, after.List)
 	case !sameValue(before, after):
-		d.replace(path, segments, before, after)
+		d.replace(path, scope, before, after)
 	}
 }
 
-type applyMember struct {
-	key           string
-	path          string
-	before, after resourcev2.Value
-	stored, kept  bool
-}
-
-func (d *applyDiff) walkMap(path string, segments []string, before, after map[string]resourcev2.Value) {
+func (d *applyDiff) walkMap(path string, scope ApplyScope, before, after map[string]resourcev2.Value) {
 	keys := slices.Collect(maps.Keys(before))
 	for key := range after {
 		if _, stored := before[key]; !stored {
@@ -451,7 +470,6 @@ func (d *applyDiff) walkMap(path string, segments []string, before, after map[st
 		}
 	}
 	slices.Sort(keys)
-	members := make([]applyMember, 0, len(keys))
 	for _, key := range keys {
 		b, stored := before[key]
 		a, kept := after[key]
@@ -460,32 +478,35 @@ func (d *applyDiff) walkMap(path string, segments []string, before, after map[st
 		}
 		child, ok := childPointer(path, key)
 		if !ok {
-			// A key that cannot be read as it is would show two members as one: the change is the parent's, listed once.
-			d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: "", After: ""})
-			return
+			// A key that cannot be read as it is could read like another: its change is counted, and its siblings are listed as they are.
+			d.unshown++
+			continue
 		}
-		members = append(members, applyMember{key: key, path: child, before: b, after: a, stored: stored, kept: kept})
-	}
-	for _, m := range members {
-		d.member(m.path, append(slices.Clip(segments), m.key), m.before, m.after, m.stored, m.kept)
+		d.member(child, scope, key, b, a, stored, kept)
 	}
 }
 
-func (d *applyDiff) walkList(path string, segments []string, before, after []resourcev2.Value) {
+func (d *applyDiff) walkList(path string, scope ApplyScope, before, after []resourcev2.Value) {
 	shared := min(len(before), len(after))
+	element := func(i int, b, a resourcev2.Value, stored, kept bool) {
+		index := strconv.Itoa(i)
+		child := path + "/" + index
+		if len(child) > sdkaction.MaxPreviewPathBytes {
+			d.unshown++
+			return
+		}
+		d.member(child, scope, index, b, a, stored, kept)
+	}
 	for i := range shared {
 		if !sameValue(before[i], after[i]) {
-			index := strconv.Itoa(i)
-			d.member(path+"/"+index, append(slices.Clip(segments), index), before[i], after[i], true, true)
+			element(i, before[i], after[i], true, true)
 		}
 	}
 	for i := shared; i < len(before); i++ {
-		index := strconv.Itoa(i)
-		d.member(path+"/"+index, append(slices.Clip(segments), index), before[i], noValue(), true, false)
+		element(i, before[i], noValue(), true, false)
 	}
 	for i := shared; i < len(after); i++ {
-		index := strconv.Itoa(i)
-		d.member(path+"/"+index, append(slices.Clip(segments), index), noValue(), after[i], false, true)
+		element(i, noValue(), after[i], false, true)
 	}
 }
 
@@ -495,33 +516,38 @@ func noValue() resourcev2.Value {
 	return none
 }
 
-// member lists the change of one member or element. A private one says only where and how it changes.
-func (d *applyDiff) member(path string, segments []string, before, after resourcev2.Value, stored, kept bool) {
-	private := d.isPrivate(segments)
+// member lists the change of one member or element of parent. A hidden one says only where and how it changes. Past the display bound it is counted.
+func (d *applyDiff) member(path string, parent ApplyScope, token string, before, after resourcev2.Value, stored, kept bool) {
+	if d.full() {
+		d.omitted++
+		return
+	}
+	scope := d.memberScope(parent, token)
+	hidden := scope != nil && scope.Hidden()
 	switch {
 	case !stored:
 		change := sdkaction.Change{Path: path, Op: sdkaction.ChangeAdd, Before: "", After: ""}
-		if !private {
-			change.After = d.shown(segments, after)
+		if !hidden {
+			change.After = d.shown(scope, after)
 		}
 		d.add(change)
 	case !kept:
 		change := sdkaction.Change{Path: path, Op: sdkaction.ChangeRemove, Before: "", After: ""}
-		if !private {
-			change.Before = d.shown(segments, before)
+		if !hidden {
+			change.Before = d.shown(scope, before)
 		}
 		d.add(change)
-	case private:
+	case hidden:
 		d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: "", After: ""})
 	default:
-		d.walk(path, segments, before, after)
+		d.walk(path, scope, before, after)
 	}
 }
 
 // replace lists a value replaced whole. Two sides that would read the same while the values differ (a number of another kind, a timestamp for a string)
 // are both withheld: no change shows two sides that read alike.
-func (d *applyDiff) replace(path string, segments []string, before, after resourcev2.Value) {
-	shownBefore, shownAfter := d.shown(segments, before), d.shown(segments, after)
+func (d *applyDiff) replace(path string, scope ApplyScope, before, after resourcev2.Value) {
+	shownBefore, shownAfter := d.shown(scope, before), d.shown(scope, after)
 	if shownBefore != "" && shownBefore == shownAfter {
 		shownBefore, shownAfter = "", ""
 	}
@@ -580,11 +606,12 @@ func plainKey(key string) bool {
 // shown is what a person reads of a value: its JSON text with every character outside printable ASCII, and every space that follows a space, written
 // as an escape, so that two values never read alike. It is empty, and the value withheld, when the value holds a private member, does not fit the
 // preview's bound, or holds what the redactor would change.
-func (d *applyDiff) shown(segments []string, value resourcev2.Value) string {
+func (d *applyDiff) shown(scope ApplyScope, value resourcev2.Value) string {
 	budget := sdkaction.MaxPreviewValueBytes
-	if !withinShownBudget(value, &budget) || d.privateWithin(segments, value) {
+	if !withinShownBudget(value, &budget) || d.hiddenWithin(scope, value) {
 		return ""
 	}
+	d.encodes++
 	native, err := resourcev2.NativeFromValue(value)
 	if err != nil {
 		return ""
@@ -601,23 +628,21 @@ func (d *applyDiff) shown(segments []string, value resourcev2.Value) string {
 	return text
 }
 
-// privateWithin says whether a value about to be shown holds a member that is never shown.
-func (d *applyDiff) privateWithin(segments []string, value resourcev2.Value) bool {
-	if d.private == nil {
+// hiddenWithin says whether a value about to be shown holds a member that is never shown. It is asked only of a value within the display bound.
+func (d *applyDiff) hiddenWithin(scope ApplyScope, value resourcev2.Value) bool {
+	if scope == nil {
 		return false
 	}
 	switch value.Kind {
 	case mcpMapKind:
 		for key, member := range value.Map {
-			child := append(slices.Clip(segments), key)
-			if d.private(child) || d.privateWithin(child, member) {
+			if child := d.memberScope(scope, key); child.Hidden() || d.hiddenWithin(child, member) {
 				return true
 			}
 		}
 	case applyListKind:
 		for i, element := range value.List {
-			child := append(slices.Clip(segments), strconv.Itoa(i))
-			if d.private(child) || d.privateWithin(child, element) {
+			if child := d.memberScope(scope, strconv.Itoa(i)); child.Hidden() || d.hiddenWithin(child, element) {
 				return true
 			}
 		}

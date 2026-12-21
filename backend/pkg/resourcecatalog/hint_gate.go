@@ -39,23 +39,30 @@ func nameMap(key string) bool {
 // withholdsHints says that no field of the document serves a hint. tree is
 // the decoded document and n has scanned it, so its locations are known.
 func (n *normalizer) withholdsHints(tree any) bool {
-	return n.gateValue(tree, true)
+	return n.gateValue(tree, true, true)
+}
+
+// unmodelledScope says that a schema of the document uses a keyword the scope does not model: the privacy of no pointer of it is known. A
+// sensitivity signal alone does not close it; the scope reads signals.
+func (n *normalizer) unmodelledScope(tree any) bool {
+	return n.gateValue(tree, true, false)
 }
 
 // gateValue reads a value that is a schema or might be one: an object is read
 // as a schema and an array as a list of them. root marks the document root.
-func (n *normalizer) gateValue(value any, root bool) bool {
+// signals says that a sensitivity signal closes the gate too.
+func (n *normalizer) gateValue(value any, root, signals bool) bool {
 	switch v := value.(type) {
 	case []any:
-		return slices.ContainsFunc(v, func(item any) bool { return n.gateValue(item, false) })
+		return slices.ContainsFunc(v, func(item any) bool { return n.gateValue(item, false, signals) })
 	case map[string]any:
-		return n.gateSchema(v, root)
+		return n.gateSchema(v, root, signals)
 	}
 	return false
 }
 
-func (n *normalizer) gateSchema(m map[string]any, root bool) bool {
-	if sensitiveSignal(m) || n.unmodelled(m, root) {
+func (n *normalizer) gateSchema(m map[string]any, root, signals bool) bool {
+	if (signals && sensitiveSignal(m)) || n.unmodelled(m, root) {
 		return true
 	}
 	for key, value := range m {
@@ -64,11 +71,11 @@ func (n *normalizer) gateSchema(m map[string]any, root bool) bool {
 			// data, never a schema
 		case nameMap(key) && isMap:
 			for _, schema := range names {
-				if n.gateValue(schema, false) {
+				if n.gateValue(schema, false, signals) {
 					return true
 				}
 			}
-		case n.gateValue(value, false):
+		case n.gateValue(value, false, signals):
 			return true
 		}
 	}
