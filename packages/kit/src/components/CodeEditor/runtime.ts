@@ -134,6 +134,15 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     widget.focus();
   }
 
+  /** Tells the caller where the caret or the selection is, as offsets of the text the editor holds: from the earlier end to the later. */
+  function reportSelection() {
+    const selection = disposed || !active || !lease || !input?.onSelectionChange ? null : widget.getSelection();
+    if (selection && lease) {
+      const { model } = lease;
+      input?.onSelectionChange?.({ start: model.getOffsetAt(selection.getStartPosition()), end: model.getOffsetAt(selection.getEndPosition()) });
+    }
+  }
+
   function publishProblems() {
     const enabled = input !== undefined && diagnosticsOf(input);
     if (!lease || (!enabled && !rejected)) {
@@ -219,6 +228,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   const end = widget.onDidCompositionEnd(() => {
     composing = false; publish(); 
   });
+  const moved = widget.onDidChangeCursorSelection(reportSelection);
   publish();
 
   return {
@@ -342,6 +352,11 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         lease.sync(next.value, !next.readOnly);
       }
 
+      // A document that is opened has a place of its own: the caller is told it, as it is told each move after it.
+      if (fresh) {
+        reportSelection();
+      }
+
       if (next.markers !== previous?.markers || (fresh && next.markers !== undefined)) {
         drawMarkers(lease.model, next.markers);
         drawn = next.markers;
@@ -395,6 +410,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       markers?.dispose();
       start.dispose();
       end.dispose();
+      moved.dispose();
       disposeKeys();
       disposeAppearance();
       detach();

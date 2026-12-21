@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { answerRows, catalogOf, CONNECTION, COMPLETE, info, PLUGIN, recording, refusal, settle, WIRE_TIME, wireNode, world, type World } from '../testing';
 import type { GraphCatalogResult } from '@omniviewdev/runtime/models';
-import { catalogueOf, examplesOf, failureRowsOf, isEdited, replacesUnrun, runIsPrimary, statementNotesOf, type StatementNote } from './query';
+import { catalogueOf, examplesOf, failureRowsOf, isEdited, replacesUnrun, runIsPrimary, statementNotesOf, titleOf, type StatementNote } from './query';
 import { ownTimeOf, statementFooterOf } from './language/display';
 import { instantOfWire } from '@omniviewdev/runtime/api';
 import type { Carrier } from './carriers';
@@ -696,5 +696,30 @@ describe('the facts of a failed statement', () => {
       { label: 'What failed', value: 'Running the statement' },
       { label: 'Why', value: 'Internal error' },
     ]);
+  });
+});
+
+describe('the title of a statement tab', () => {
+  it('is the first words of the statement, on one line', () => {
+    expect(titleOf('MATCH (n)\n   RETURN n')).toBe('MATCH (n) RETURN n');
+  });
+
+  it('begins after the comments and the space before the statement', () => {
+    expect(titleOf('  // the widgets\n/* and more */\nMATCH (n) RETURN n')).toBe('MATCH (n) RETURN n');
+  });
+
+  it('is cut at twenty-eight characters with an ellipsis, and never inside a character of more than one unit', () => {
+    expect(titleOf('MATCH (n:`Widget`) WHERE n.name = \'a\' RETURN n')).toBe('MATCH (n:`Widget`) WHERE n.…');
+    expect(Array.from(titleOf('😀'.repeat(40)))).toHaveLength(28);
+  });
+
+  it('is empty for text with nothing but space and comments, and does not read all of a long text', () => {
+    expect(titleOf('')).toBe('');
+    expect(titleOf(' \n // nothing\n')).toBe('');
+    expect(titleOf(`${' '.repeat(100_000)}RETURN 1`)).toBe('');
+  });
+
+  it('is data: nothing in it is read as markup or as a name of the page', () => {
+    expect(titleOf('RETURN \'<b>x</b>\'')).toBe('RETURN \'<b>x</b>\'');
   });
 });

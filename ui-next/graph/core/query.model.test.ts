@@ -832,14 +832,14 @@ describe('the time a statement reads as of', () => {
 
 describe('the text of the statement in the memory of the tab', () => {
   it('opens as it was left', async () => {
-    const made = await inQuery({ memory: { statement: 'MATCH (n) RETURN n LIMIT 9', statementAt: 'live' } });
+    const made = await inQuery({ memory: { statementTabs: [{ id: '1', statement: 'MATCH (n) RETURN n LIMIT 9', params: [] }], statementTab: '1', statementAt: 'live' } });
 
     expect(snapshot(made).text).toBe('MATCH (n) RETURN n LIMIT 9');
     expect(made.model.getSnapshot().ui.statementAt).toBe('live');
   });
 
   it('opens empty when the memory holds something else than text', async () => {
-    const made = await inQuery({ memory: { statement: 7, statementAt: 'sometime' } });
+    const made = await inQuery({ memory: { statementTabs: [{ id: '1', statement: 7, params: [] }], statementAt: 'sometime' } });
 
     expect(snapshot(made).text).toBe('');
     expect(made.model.getSnapshot().ui.statementAt).toBe('shown');
@@ -849,19 +849,19 @@ describe('the text of the statement in the memory of the tab', () => {
     const made = await inQuery();
     made.model.setStatement('M');
     made.model.setStatement('MA');
-    expect(made.memory.writes).not.toContainEqual(expect.objectContaining({ statement: 'MA' }));
+    expect(made.memory.writes).not.toContainEqual(expect.objectContaining({ statementTabs: [expect.objectContaining({ statement: 'MA' })] }));
 
     made.timers.rest();
-    expect(made.memory.writes.at(-1)).toMatchObject({ statement: 'MA' });
+    expect(made.memory.writes.at(-1)).toMatchObject({ statementTabs: [{ statement: 'MA' }] });
     expect(REMEMBER_MS).toBeGreaterThan(0);
 
     made.model.setStatement('MATCH (n) RETURN n LIMIT 1');
     made.model.runStatement();
-    expect(made.memory.writes.at(-1)).toMatchObject({ statement: 'MATCH (n) RETURN n LIMIT 1' });
+    expect(made.memory.writes.at(-1)).toMatchObject({ statementTabs: [{ statement: 'MATCH (n) RETURN n LIMIT 1' }] });
 
     made.model.setStatement('MATCH (n) RETURN n LIMIT 7');
     made.detach();
-    expect(made.memory.writes.at(-1)).toMatchObject({ statement: 'MATCH (n) RETURN n LIMIT 7' });
+    expect(made.memory.writes.at(-1)).toMatchObject({ statementTabs: [{ statement: 'MATCH (n) RETURN n LIMIT 7' }] });
   });
 });
 

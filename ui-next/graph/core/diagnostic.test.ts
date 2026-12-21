@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markersOf, normalised, utf16Column } from './diagnostic';
+import { inWhole, markersOf, normalised, utf16Column } from './diagnostic';
 
 // Where a refusal points, in the editor's columns: the history counts code points from one and the editor counts UTF-16 units from one. Each test names a text the two count differently, or the same.
 
@@ -110,5 +110,30 @@ describe('the markers of a refusal', () => {
 
     expect(marker).toMatchObject({ startLineNumber: 2, startColumn: 9 });
     expect(covered(text, marker ?? { startLineNumber: 0, startColumn: 0 })).toBe('.');
+  });
+});
+
+describe('a refusal of a part of the text, said of the text', () => {
+  const whole = 'RETURN 1;\n  😀 RETURN oops';
+  const within = { text: whole, start: whole.indexOf('RETURN oops') };
+
+  it('moves a place on the first line of the part by where the part starts on its line, in code points, and a place on a later line by the lines above it only', () => {
+    expect(inWhole({ message: 'm', line: 1, column: 8 }, within)).toMatchObject({ line: 2, column: 8 + 4 });
+    expect(inWhole({ message: 'm', line: 3, column: 8 }, within)).toMatchObject({ line: 4, column: 8 });
+  });
+
+  it('moves the end of a span as it moves the start, and leaves a column that is none and a diagnostic with no line', () => {
+    expect(inWhole({ message: 'm', line: 1, column: 8, endLine: 1, endColumn: 12 }, within)).toMatchObject({ line: 2, column: 12, endLine: 2, endColumn: 16 });
+    expect(inWhole({ message: 'm', line: 1, column: 0 }, within)).toMatchObject({ line: 2, column: 0 });
+    expect(inWhole({ message: 'm', line: 0, column: 0 }, within)).toEqual({ message: 'm', line: 0, column: 0 });
+  });
+
+  it('is marked where the part is in the text: the marker covers the same characters as the part’s own', () => {
+    const [marker] = markersOf(inWhole({ message: 'm', line: 1, column: 8 }, within), whole);
+    expect(covered(whole, marker ?? { startLineNumber: 0, startColumn: 0 })).toBe('o');
+  });
+
+  it('is the diagnostic as it is for a part that starts the text', () => {
+    expect(inWhole({ message: 'm', line: 1, column: 4 }, { text: 'RETURN 1', start: 0 })).toMatchObject({ line: 1, column: 4 });
   });
 });

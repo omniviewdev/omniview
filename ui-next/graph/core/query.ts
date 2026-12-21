@@ -3,7 +3,7 @@ import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, r
 import type { Carrier } from './carriers';
 import { pairsOf, type Join, type Pair } from './joins';
 import type { GraphSnapshot } from './model';
-import { kindHintsOf, quoted, withToken } from './names';
+import { kindHintsOf, quoted, tokensOf, withToken } from './names';
 import type { Problem } from './problem';
 import { STATEMENT_PAGE } from './statement';
 import type { QueryState } from './types';
@@ -141,6 +141,24 @@ export function catalogueOf(catalog: GraphCatalogResult, joins: readonly Join[],
     examples: examplesOf(catalog, joins, carriers, state.kindName),
     notes,
   };
+}
+
+// ---- The title of a statement tab ----
+
+/** How much of a statement is read to find its first word, and the most characters of the title: a statement of kilobytes is a title of one line. */
+const TITLE_SCAN = 512;
+const TITLE_CHARS = 28;
+
+/** The first words of a statement, for the name of its tab: from its first word (comments and space before it do not count), on one line, cut with an ellipsis. Empty when the text holds no statement. It is the person's text: it is drawn as text and nothing else. */
+export function titleOf(text: string): string {
+  const [first] = tokensOf(text.slice(0, TITLE_SCAN));
+  if (first === undefined) {
+    return '';
+  }
+
+  const line = text.slice(first.start, TITLE_SCAN).replaceAll(/\s+/gu, ' ').trim();
+  const letters = Array.from(line);
+  return letters.length > TITLE_CHARS ? `${letters.slice(0, TITLE_CHARS - 1).join('').trimEnd()}…` : line;
 }
 
 // ---- What the page says of an answer ----

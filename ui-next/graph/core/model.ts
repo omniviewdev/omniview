@@ -30,7 +30,7 @@ import { GRAPH_KIT } from '../kit';
 import { MAX_DEPTH, paramsOf, requestOf, sameRequest, subjectKey, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
 import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../words';
 import { changeRowsOf, compareOf, gapsIn, sayReplaced, type ChangeRows, type CompareData, type CompareRead } from './compare';
-import { normalised } from './diagnostic';
+import { normalised, type Within } from './diagnostic';
 import { edgeExplanations, type ExplainEdge } from './explainEdge';
 import { createGraphVisuals, readProjection, type GraphProjection, type SavedProjection } from './graphVisuals';
 import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
@@ -40,9 +40,10 @@ import { readJoins, type Join } from './joins';
 import { readsAgain, type Changes } from './delta';
 import { cancellable, createLane, type Cancellable } from './lane';
 import type { createCheck } from './language/check';
+import { partOf, type Range } from './language/split';
 import { explainOf } from './names';
 import { bindingsOf, draftOf, parametersOf, type Drafts } from './parameters';
-import { readQuery, STATEMENT_BYTES, writeQuery } from './queryMemory';
+import { MOST_TABS, readQuery, STATEMENT_BYTES, writeQuery, type Draft } from './queryMemory';
 import { invalidatesHistoryAccess, mayBeClosed, problemOf, type Problem } from './problem';
 import { answerOf, failureOf, LIST_ROWS, moreRowsOf, refusalOf, STATEMENT_PAGE, STATEMENT_SIZES, type Sent, type StatementAnswer, type StatementView } from './statement';
 import type { ZoneMode } from './time';
@@ -300,6 +301,18 @@ export type GraphModel = {
   readonly attachChecks: (create: typeof createCheck) => () => void;
   /** The statement in the editor changed. What a refusal pointed at no longer describes it, so the next snapshot has no markers. */
   readonly setStatement: (text: string) => void;
+  /** Where the caret, or the selection, is in the text of the editor, as offsets of it: a run sends the selection, or the statement at the caret when the text holds more than one. Nothing is drawn or read for it. */
+  readonly setStatementSelection: (selection: Range) => void;
+  /** Opens a new, empty statement tab and shows it. Nothing when the Graph tab holds `MOST_TABS` already. */
+  readonly openStatementTab: () => void;
+  /** Shows a statement tab. The run in flight in the tab that is left is ended, and says so when the person comes back. */
+  readonly selectStatementTab: (id: string) => void;
+  /** Closes a statement tab with its answer; the last one left is emptied instead. */
+  readonly closeStatementTab: (id: string) => void;
+  /** Puts a statement that was run in the window into the tab that is open (`here`: its text is replaced) or into a new one (`new`: nothing when the Graph tab holds `MOST_TABS` already). Nothing is run. */
+  readonly openRecent: (text: string, where: 'here' | 'new') => void;
+  /** Forgets the statements that were run in the window, for every page of it. */
+  readonly clearRecent: () => void;
   /** A parameter's draft is JSON text. Missing or invalid values are marked on submission, not sent. */
   readonly setStatementParam: (name: string, json: string) => void;
   /** Chooses the time a statement reads as of: the time the page shows (now when it shows now), or now. */
@@ -331,8 +344,22 @@ export type GraphModel = {
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
 const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE, resultView: 'auto' });
 
+/** What a statement tab that is not open keeps of its last run: in the page only, never in the memory of the tab. */
+type Parked = {
+  readonly sent: Sent | undefined;
+  readonly view: StatementView;
+  readonly paired: StatementAnswer | undefined;
+  readonly ran: boolean;
+  readonly tableId: number;
+  readonly planId: number;
+  readonly sentDrafts: Drafts;
+};
+
+/** A statement tab: its id, what is in its editor and the drafts of its parameters (those of the open tab are kept up to date apart from the record, and the record is written when it is left), and what its last run came to while it is not open. */
+type StatementTab = { readonly id: string; text: string; params: Drafts; parked: Parked | undefined };
+
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
-function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly statement: string; readonly params: Drafts; readonly projection: SavedProjection; readonly queryProjection: QueryProjection } {
+function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly tabs: readonly Draft[]; readonly active: string; readonly projection: SavedProjection; readonly queryProjection: QueryProjection } {
   const memory = typeof held === 'object' && held !== null ? (held as Record<string, unknown>) : {};
   const selection = memory.selection;
   const kept = typeof selection === 'object' && selection !== null ? (selection as Record<string, unknown>) : undefined;
@@ -595,11 +622,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let factsWait: (() => void) | undefined;
   /** The resource that was selected and that what was read last no longer holds: it stays where it was, as a resource that is gone, until the person selects another. */
   let ghost: SceneGhost<GraphResource> | undefined;
+  /**
+   * The statement tabs of the Graph tab, and the one that is open. What the open tab holds is the page's own while the person types (`statementText`, `drafts`, and everything of the last run below), and is written into its record when the person leaves it: the
+   * others keep their text, their drafts and what their last run came to (`parked`), in the page and nowhere else.
+   */
+  const tabs: StatementTab[] = remembered.tabs.map(({ id, statement, params }) => ({ id, text: statement, params, parked: undefined }));
+  let activeTab = remembered.active;
+  const opening = tabs.find(({ id }) => id === activeTab);
   /** The statement in the editor: the page's own while the person types, and the tab's memory holds it when typing rests. */
-  let statementText = remembered.statement;
+  let statementText = opening?.text ?? '';
   let parameters = parametersOf(normalised(statementText));
-  let drafts = remembered.params;
+  let drafts = opening?.params ?? {};
   let sentDrafts = drafts;
+  /** Where the caret or the selection is in the editor, which decides what a run sends. */
+  let caret: Range = { start: 0, end: 0 };
   /** At most the other result of the same request. Switching views must never start a run. */
   let paired: StatementAnswer | undefined;
   let statementRan = false;
@@ -1047,9 +1083,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return { view: compareView, rows, gaps, selectedRowId, detail: compareDetail };
   };
 
-  /** Undoing an edit restores the answer. A draft for a name no longer in the statement does not change that answer. */
-  const edited = (text: string): boolean => statementSent !== undefined && (text !== statementSent.text ||
+  /** Undoing an edit restores the answer. A draft for a name no longer in the statement does not change that answer. `text` is the text of the editor, which is what a run that sent a part of it is told from. */
+  const edited = (text: string): boolean => statementSent !== undefined && (text !== (statementSent.within?.text ?? statementSent.text) ||
     (drafts !== sentDrafts && parameters.some(({ name }) => draftOf(drafts, name) !== draftOf(sentDrafts, name))));
+
+  /** The tabs as the snapshot says them, the same list until a tab opens, closes or its text changes. */
+  let tabsHeld: QueryState['tabs'] = [];
+  const tabsNow = (): QueryState['tabs'] => {
+    const next = tabs.map(({ id, text }) => ({ id, text: id === activeTab ? statementText : text }));
+    if (next.length !== tabsHeld.length || next.some(({ id, text }, index) => id !== tabsHeld[index]?.id || text !== tabsHeld[index].text)) {
+      tabsHeld = next;
+    }
+
+    return tabsHeld;
+  };
 
   /** Keep the same marker array until a change, so the editor does not draw it again. */
   const queryNow = (): QueryState => {
@@ -1057,6 +1104,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const fault = statementView.kind === 'refused' && !changed && statementSent?.at === statementAt() ? statementView : checked;
     return {
       text: statementText,
+      tabs: tabsNow(),
+      activeTab,
+      tabsFull: tabs.length >= MOST_TABS,
+      recent: shared.statements.list(),
       parameters,
       params: drafts,
       paired,
@@ -1192,7 +1243,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       ...ui, selection,
       projection: { layout, lens: projection.preset, groupBy, direction },
       queryProjection: { ...queryProjection, lens: queryProjection.lens?.id },
-    }, statementText, drafts);
+    }, tabs.map(({ id, text, params }) => (id === activeTab ? { id, statement: statementText, params: drafts } : { id, statement: text, params })), activeTab);
   };
 
   /** Typing writes into the tab's memory when it rests, and what is typed last is written when the page goes. */
@@ -2394,6 +2445,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     statementRan = false;
     statementView = { kind: 'idle' };
     statementAgain = false;
+    forgetParked();
     catalog = { kind: 'idle' };
     joins = [];
     carriers = [];
@@ -2479,7 +2531,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * episode, and nothing more is let go of or read for it.
    */
   const letGoOfGraph = (ofConnection = false): boolean => {
-    const drawn = graph.kind === 'ready' || compareView.kind === 'ready' || changes.state !== 'idle' || coverage.state !== 'idle' || gone.kind !== 'idle' || versions.kind !== 'idle' || statementView.kind !== 'idle' || details !== undefined || (ofConnection && finderResults.kind !== 'idle');
+    const drawn = graph.kind === 'ready' || compareView.kind === 'ready' || changes.state !== 'idle' || coverage.state !== 'idle' || gone.kind !== 'idle' || versions.kind !== 'idle' || statementView.kind !== 'idle' || tabs.some(({ parked }) => parked !== undefined) || details !== undefined || (ofConnection && finderResults.kind !== 'idle');
     if (!drawn && !graphLane.busy() && !compareLane.busy()) {
       return false;
     }
@@ -2510,6 +2562,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     statementView = { kind: 'idle' };
     statementSent = undefined;
     paired = undefined;
+    forgetParked();
     if (ofConnection) {
       // What the host withholds of the connection includes the names of what it holds: the finder's list is of them.
       findLane.stop();
@@ -2763,7 +2816,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const toggled = (list: readonly string[], item: string): readonly string[] => (list.includes(item) ? list.filter((held) => held !== item) : [...list, item]);
 
-  const statementRequest = ({ rows, ...input }: Sent): GraphStatementRequest => ({
+  const statementRequest = ({ rows, within: _within, ...input }: Sent): GraphStatementRequest => ({
     target: { pluginID: request.plugin, route: { connection: request.connection } }, ...input, maxRows: rows,
   });
 
@@ -2818,18 +2871,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   /** A check takes the same target, text, bounds, time and bindings as a run. */
   const prepare = (requestPlan: boolean) => {
-    const text = normalised(statementText);
-    if (request.view !== 'query' || text.trim() === '' || accessOf(setupFor()).kind !== 'ready') {
+    const whole = normalised(statementText);
+    if (request.view !== 'query' || whole.trim() === '' || accessOf(setupFor()).kind !== 'ready') {
       return undefined;
     }
 
+    // What is run is the selection, or the statement at the caret when the text holds more than one, and else all of it.
+    const part = partOf(statementText, caret);
+    const text = part === undefined ? whole : normalised(statementText.slice(part.start, part.end));
+    const within: Within | undefined = part === undefined ? undefined : { text: whole, start: normalised(statementText.slice(0, part.start)).length };
     const bytes = new TextEncoder().encode(text).length;
-    const bindings = bytes <= STATEMENT_BYTES ? bindingsOf(text, drafts, parameters) : undefined;
+    const bindings = bytes <= STATEMENT_BYTES ? bindingsOf(text, drafts, part === undefined ? parameters : parametersOf(text)) : undefined;
     const explain = requestPlan || explainOf(text);
-    const sent = { text, at: statementAt(), rows: pageRows(), explain, ...(bindings?.ok && bindings.params !== undefined ? { params: bindings.params } : {}) };
-    return { sent, bytes, bindings };
+    const sent: Sent = { text, at: statementAt(), rows: pageRows(), explain, ...(within === undefined ? {} : { within }), ...(bindings?.ok && bindings.params !== undefined ? { params: bindings.params } : {}) };
+    return { sent, whole, bytes, bindings };
   };
 
+  /** The part of the text that the check in flight is of, which is where what it finds is drawn. */
+  let checkedWithin: Within | undefined;
   function scheduleCheck(): void {
     checked = undefined;
     checkingAt = statementAt();
@@ -2839,10 +2898,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         return undefined;
       }
 
-      const current = statementSent?.at === draft.sent.at && !edited(draft.sent.text);
-      return current && (statementView.kind === 'ready' || statementView.kind === 'refused' || statementView.kind === 'running') ? undefined : statementRequest(draft.sent);
+      const current = statementSent?.at === draft.sent.at && !edited(draft.whole);
+      if (current && (statementView.kind === 'ready' || statementView.kind === 'refused' || statementView.kind === 'running')) {
+        return undefined;
+      }
+
+      checkedWithin = draft.sent.within;
+      return statementRequest(draft.sent);
     }, (diagnostic) => {
-      checked = diagnostic === null ? null : refusalOf(diagnostic, statementText);
+      checked = diagnostic === null ? null : refusalOf(diagnostic, statementText, undefined, checkedWithin);
       emit();
     });
   }
@@ -2860,14 +2924,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     stopChecking();
-    const { sent, bytes, bindings } = draft;
+    const { sent, whole, bytes, bindings } = draft;
     const { text, explain } = sent;
-    const other = statementView.kind === 'ready' && !statementAgain && !edited(text) && statementSent?.at === sent.at && statementSent.rows === sent.rows
+    const other = statementView.kind === 'ready' && !statementAgain && !edited(whole) && statementSent?.text === text && statementSent.at === sent.at && statementSent.rows === sent.rows
       ? statementSent.explain === explain ? paired : statementView
       : undefined;
     sentDrafts = drafts;
     rememberNow();
     if (bindings?.ok) {
+      // A run is what is listed again; a plan is not, and neither is what was never sent.
+      if (!requestPlan) {
+        shared.statements.ran(text);
+      }
+
       send(sent, false, other);
       return;
     }
@@ -2879,8 +2948,96 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     paired = undefined;
     statementView = bindings === undefined
       ? { kind: 'failed', problem: { kind: 'other', title: STATEMENT.tooLong.title, detail: STATEMENT.tooLong.detail(Math.ceil(bytes / 1024)), requestId: undefined } }
-      : refusalOf(bindings.diagnostic, text, bindings.parameter);
+      : refusalOf(bindings.diagnostic, text, bindings.parameter, sent.within);
     emit();
+  };
+
+  // ---- Statement tabs ----
+
+  /** A tab with nothing in it, under an id that no tab of the Graph tab has. */
+  const freshTab = (): StatementTab => {
+    let serial = tabs.reduce((most, { id }) => Math.max(most, Number(id) || 0), 0) + 1;
+    while (tabs.some(({ id }) => id === String(serial))) {
+      serial += 1;
+    }
+
+    return { id: String(serial), text: '', params: {}, parked: undefined };
+  };
+
+  /** The open tab is left: what is in the editor goes into its record, with its answer, and a run that is in flight is ended. */
+  const leaveTab = (): void => {
+    statementLane.stop();
+    statementAgain = false;
+    if (statementView.kind === 'running') {
+      statementView = { kind: 'cancelled' };
+    }
+
+    stopChecking();
+    const tab = tabs.find(({ id }) => id === activeTab);
+    if (tab !== undefined) {
+      tab.text = statementText;
+      tab.params = drafts;
+      tab.parked = statementSent === undefined && statementView.kind === 'idle' ? undefined : { sent: statementSent, view: statementView, paired, ran: statementRan, tableId, planId, sentDrafts };
+    }
+  };
+
+  /** A tab is opened: the editor holds its text and drafts, and the page its answer, as the tab left them. */
+  const enterTab = (tab: StatementTab): void => {
+    activeTab = tab.id;
+    statementText = tab.text;
+    drafts = tab.params;
+    parameters = parametersOf(normalised(statementText));
+    const held = tab.parked;
+    statementSent = held?.sent;
+    statementView = held?.view ?? { kind: 'idle' };
+    paired = held?.paired;
+    statementRan = held?.ran ?? false;
+    tableId = held?.tableId ?? 0;
+    planId = held?.planId ?? 0;
+    sentDrafts = held?.sentDrafts ?? drafts;
+    tab.parked = undefined;
+    caret = { start: 0, end: 0 };
+    checked = undefined;
+    scheduleCheck();
+    rememberNow();
+    sync();
+    emit();
+  };
+
+  /** Everything the tabs that are not open hold of what their statements read. */
+  function forgetParked(): void {
+    for (const tab of tabs) {
+      tab.parked = undefined;
+    }
+  }
+
+  /** The text in the editor is another. What a refusal pointed at no longer describes it, and the drafts of names that are not in it any more go. */
+  const setText = (text: string): void => {
+    if (text === statementText) {
+      return;
+    }
+
+    statementText = text;
+    const next = parametersOf(normalised(text));
+    if (parameters.length !== 0 && (parameters.length !== next.length || parameters.some(({ name }, index) => name !== next[index]?.name))) {
+      const active = new Set(next.map(({ name }) => name));
+      drafts = Object.fromEntries(Object.entries(drafts).filter(([name]) => active.has(name)));
+    }
+
+    parameters = next;
+    draftChanged();
+  };
+
+  const openTab = (): boolean => {
+    if (tabs.length >= MOST_TABS) {
+      return false;
+    }
+
+    leaveTab();
+    const tab = freshTab();
+    tabs.push(tab);
+    enterTab(tab);
+    return true;
   };
 
   return {
@@ -2907,6 +3064,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
       follow();
       const stops = [
+        shared.statements.subscribe(emit),
         ...(connections === undefined ? [] : [connections.subscribe(() => {
           sync();
           emit();
@@ -3170,21 +3328,54 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         check = undefined;
       };
     },
-    setStatement: (text) => {
-      if (text === statementText) {
+    setStatement: setText,
+    setStatementSelection: (selection) => {
+      caret = selection;
+    },
+    openStatementTab: () => {
+      openTab();
+    },
+    selectStatementTab: (id) => {
+      const tab = tabs.find((held) => held.id === id);
+      if (tab === undefined || id === activeTab) {
         return;
       }
 
-      statementText = text;
-      const next = parametersOf(normalised(text));
-      if (parameters.length !== 0 && (parameters.length !== next.length || parameters.some(({ name }, index) => name !== next[index]?.name))) {
-        const active = new Set(next.map(({ name }) => name));
-        drafts = Object.fromEntries(Object.entries(drafts).filter(([name]) => active.has(name)));
+      leaveTab();
+      enterTab(tab);
+    },
+    closeStatementTab: (id) => {
+      const index = tabs.findIndex((held) => held.id === id);
+      if (index < 0) {
+        return;
       }
 
-      parameters = next;
-      draftChanged();
+      if (id !== activeTab) {
+        tabs.splice(index, 1);
+        remember();
+        emit();
+        return;
+      }
+
+      leaveTab();
+      tabs.splice(index, 1);
+      if (tabs.length === 0) {
+        tabs.push(freshTab());
+      }
+
+      const [next] = tabs.slice(Math.min(index, tabs.length - 1));
+      if (next !== undefined) {
+        enterTab(next);
+      }
     },
+    openRecent: (text, where) => {
+      if (where === 'new' && !openTab()) {
+        return;
+      }
+
+      setText(text);
+    },
+    clearRecent: shared.statements.clear,
     setStatementParam: (name, json) => {
       if (draftOf(drafts, name) === json) {
         return;

@@ -911,6 +911,23 @@ export const STATEMENT = {
   readOnly: 'Read-only',
   /** Why Run does nothing: a name, which is its description. */
   emptyReason: 'Empty statement',
+  /** The statement tabs of a Graph tab: a name for each is the first words of its statement, which is the person's own text. */
+  tabs: {
+    label: 'Statements',
+    untitled: 'New statement',
+    add: 'New statement',
+    close: (title: string): string => `Close ${title}`,
+    full: 'Twelve statements are open',
+    ownTime: 'Names its own time',
+  },
+  /** The statements run in this window, as a menu, and what the person may do with the list. */
+  recent: {
+    label: 'Recent statements',
+    none: 'No statements run yet',
+    here: 'Open here',
+    elsewhere: 'Open in a new tab',
+    clear: 'Clear recent statements',
+  },
   at: {
     label: 'Time to read',
     live: 'Now',

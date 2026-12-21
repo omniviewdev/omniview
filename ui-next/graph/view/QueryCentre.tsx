@@ -1,7 +1,7 @@
-import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, Text, TextInput, tip, WorkspaceToolbar, type CodeEditorSelection } from '@omniviewdev/kit';
-import { useEffect, useId, useState } from 'react';
-import { failureRowsOf, isEdited, runIsPrimary, statementNotesOf, type StatementNote } from '../core/query';
-import { completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';
+import { Button, Chip, CodeEditor, ConfirmDialog, Disclosure, EmptyState, IconButton, KeyValue, menuTrigger, Notice, runChord, Select, Status, StatusSummary, TabPanel, Tabs, Text, TextInput, tip, useMenu, WorkspaceToolbar, type CodeEditorSelection, type MenuItem, type TabsItem } from '@omniviewdev/kit';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { failureRowsOf, isEdited, replacesUnrun, runIsPrimary, statementNotesOf, titleOf, type StatementNote } from '../core/query';
+import { asOfOf, completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';
 import { createCheck } from '../core/language/check';
 import { ownTimeOf, statementFooterOf, type StatementFooter } from '../core/language/display';
 import { formatStatement } from '../core/language/format';
@@ -28,6 +28,75 @@ import { Screen } from './States';
 type PanelProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say };
 type NotedProps = PanelProps & { readonly notes: readonly StatementNote[]; readonly grid: ResultLayout };
 
+/** The statements that were run in this window: each opens in the tab that is open, or in a new one. The text of a statement is the person's own and is drawn as text. Replacing a statement that has not run asks first, as an example does. */
+function RecentMenu({ model, state }: Pick<PanelProps, 'model' | 'state'>) {
+  const { recent, tabsFull } = state.query;
+  const [pending, setPending] = useState<string | undefined>();
+  const items = useMemo<readonly MenuItem[]>(
+    () => recent.length === 0
+      ? [{ kind: 'action', id: 'none', label: STATEMENT.recent.none, disabled: true, onSelect: () => undefined }]
+      : [
+        ...recent.map((text, index): MenuItem => ({
+          kind: 'submenu',
+          id: `recent-${index}`,
+          label: titleOf(text) || STATEMENT.tabs.untitled,
+          items: [
+            { kind: 'action', id: 'here', label: STATEMENT.recent.here, onSelect: () => {
+              if (replacesUnrun(state.query)) {
+                setPending(text);
+              } else {
+                model.openRecent(text, 'here');
+              }
+            } },
+            { kind: 'action', id: 'new', label: STATEMENT.recent.elsewhere, disabled: tabsFull ? STATEMENT.tabs.full : undefined, onSelect: () => {
+              model.openRecent(text, 'new');
+            } },
+          ],
+        })),
+        { kind: 'separator', id: 'rule' },
+        { kind: 'action', id: 'clear', label: STATEMENT.recent.clear, destructive: true, onSelect: model.clearRecent },
+      ],
+    [recent, tabsFull, model, state.query],
+  );
+  const menu = useMenu(items);
+  return (
+    <>
+      <IconButton icon="history" label={STATEMENT.recent.label} variant="ghost" {...tip(STATEMENT.recent.label)} {...menuTrigger(menu)} />
+      {pending === undefined ? null : (
+        <ConfirmDialog
+          title={STATEMENT.replace.title}
+          icon="code"
+          message={STATEMENT.replace.message}
+          confirmLabel={STATEMENT.replace.confirm}
+          onConfirm={() => {
+            model.openRecent(pending, 'here');
+            setPending(undefined);
+          }}
+          onCancel={() => {
+            setPending(undefined);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** The strip of the statements of this Graph tab, with the commands that open one and close the one that is open. A tab is named by the first words of its statement; one whose statement names its own time says so with a clock. */
+function StatementTabs({ id, model, state }: Pick<PanelProps, 'model' | 'state'> & { readonly id: string }) {
+  const { tabs, activeTab, tabsFull } = state.query;
+  const faces = useMemo<readonly TabsItem[]>(() => tabs.map(({ id: tab, text }) => ({ id: tab, label: titleOf(text) || STATEMENT.tabs.untitled, icon: asOfOf(text) === undefined ? undefined : 'clock' })), [tabs]);
+  const open = faces.find((face) => face.id === activeTab);
+  return (
+    <div className={styles.statementTabs}>
+      <Tabs id={id} label={STATEMENT.tabs.label} tabs={faces} selected={activeTab} onSelect={model.selectStatementTab} />
+      <IconButton icon="close" label={STATEMENT.tabs.close(open?.label ?? STATEMENT.tabs.untitled)} variant="ghost" onClick={() => {
+        model.closeStatementTab(activeTab);
+      }} />
+      <IconButton icon="plus" label={STATEMENT.tabs.add} variant="ghost" disabledReason={tabsFull ? STATEMENT.tabs.full : undefined} onClick={model.openStatementTab} />
+    </div>
+  );
+}
+
 function Toolbar({ model, state, say }: PanelProps) {
   const { query, request, ui } = state;
   const running = query.view.kind === 'running';
@@ -45,6 +114,7 @@ function Toolbar({ model, state, say }: PanelProps) {
           <Chip tone="neutral" icon="eye">
             {STATEMENT.readOnly}
           </Chip>
+          <RecentMenu model={model} state={state} />
           <PageMenu
             actions={[
               { kind: 'action', id: 'explain', label: STATEMENT.explain, icon: 'list-ordered', shortcut: STATEMENT.explainChord(chord), disabled: empty ? STATEMENT.emptyReason : undefined, onSelect: model.explainStatement },
@@ -304,8 +374,11 @@ export function QueryPanel({ model, state, say }: PanelProps) {
   const limit = footer?.limit === undefined ? undefined : limitOf(query.text);
   // Keep column choices through another run of the same statement.
   const grid = useResultLayout(query.sent, query.resultId);
+  const strip = `${id}-statements`;
   return (
     <>
+      <StatementTabs id={strip} model={model} state={state} />
+      <TabPanel id={strip} selected={query.activeTab} data-graph-statements="">
       <div className={styles.toolbar}>
         <Toolbar model={model} state={state} say={say} />
       </div>
@@ -331,7 +404,7 @@ export function QueryPanel({ model, state, say }: PanelProps) {
         }}
       >
         <CodeEditor
-          uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`}
+          uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}-${query.activeTab.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`}
           language={STATEMENT_LANGUAGE}
           completion={completionOf(state)}
           hover={(request) => hoverOf({
@@ -348,6 +421,7 @@ export function QueryPanel({ model, state, say }: PanelProps) {
           markers={query.markers}
           select={selected}
           onRun={model.runStatement}
+          onSelectionChange={model.setStatementSelection}
           wrap
         />
       </div>
@@ -404,6 +478,7 @@ export function QueryPanel({ model, state, say }: PanelProps) {
           }
         />
       )}
+      </TabPanel>
     </>
   );
 }

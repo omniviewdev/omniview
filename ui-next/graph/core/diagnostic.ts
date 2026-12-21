@@ -7,6 +7,27 @@ import type { GraphDiagnostic } from '@omniviewdev/runtime/models';
 /** The text as it is sent to the history, and as the history numbers its lines: every line break is a line feed. */
 export const normalised = (text: string): string => text.replace(/\r\n?/gu, '\n');
 
+/** The statement of a run that was part of the text in the editor: the text of the editor (line breaks as line feeds), and where in it the part starts, as an offset in UTF-16 units of that text. */
+export type Within = { readonly text: string; readonly start: number };
+
+/** What the history says of a part of the text (it counts lines and columns from that part's start), said of the text it is part of, which is where the editor draws it. A diagnostic that names no line is left as it is. */
+export function inWhole(diagnostic: GraphDiagnostic, within: Within): GraphDiagnostic {
+  const lines = within.text.slice(0, within.start).split('\n');
+  const above = lines.length - 1;
+  const before = Array.from(lines.at(-1) ?? '').length;
+  const { line, column, endLine, endColumn } = diagnostic;
+  if (line < 1) {
+    return diagnostic;
+  }
+
+  return {
+    ...diagnostic,
+    line: line + above,
+    column: line === 1 && column >= 1 ? column + before : column,
+    ...(endLine !== undefined && endLine >= 1 ? { endLine: endLine + above, endColumn: endLine === 1 && endColumn !== undefined && endColumn >= 1 ? endColumn + before : endColumn } : {}),
+  };
+}
+
 /** The column, in UTF-16 code units, of a column counted in code points (both from one). A column past the end of the line is the column after its last unit. */
 export function utf16Column(line: string, column: number): number {
   let before = column - 1;

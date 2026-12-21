@@ -12,6 +12,8 @@ const vendor = vi.hoisted(() => {
     updateOptions: vi.fn(),
     onDidCompositionStart: vi.fn(() => ({ dispose: vi.fn() })),
     onDidCompositionEnd: vi.fn(() => ({ dispose: vi.fn() })),
+    onDidChangeCursorSelection: vi.fn((_listener: () => void) => ({ dispose: vi.fn() })),
+    getSelection: vi.fn((): { getStartPosition: () => { lineNumber: number; column: number }; getEndPosition: () => { lineNumber: number; column: number } } | null => null),
     addAction: vi.fn((action: { id: string; keybindings: number[]; precondition: string; run: () => void }) => {
       const added = { ...action, dispose: vi.fn() };
       actions.push(added);
@@ -54,6 +56,8 @@ function fakeLease(text: string) {
         const lines = text.slice(0, offset).split('\n');
         return { lineNumber: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 };
       },
+      // The offset of a one-based line and column, as the editor's model says it.
+      getOffsetAt: (position: { lineNumber: number; column: number }) => text.split('\n').slice(0, position.lineNumber - 1).reduce((offset, line) => offset + line.length + 1, 0) + position.column - 1,
       onDidChangeContent: (listener: () => void) => {
         watch.change = listener;
         return { dispose: vi.fn() };
@@ -300,6 +304,53 @@ describe('the wrapping of long lines in the source editor', () => {
 
     expect(drawn(true)).toEqual(drawn(false));
     expect(drawn(true)).toEqual([expect.objectContaining({ startLineNumber: 2, startColumn: 120, endLineNumber: 2, endColumn: 121 })]);
+  });
+});
+
+describe('the selection the source editor tells the caller of', () => {
+  const TEXT = 'RETURN 1;\nRETURN 2';
+  const select = (from: { lineNumber: number; column: number }, to: { lineNumber: number; column: number }) => {
+    vendor.widget.getSelection.mockReturnValue({ getStartPosition: () => from, getEndPosition: () => to });
+    (vendor.widget.onDidChangeCursorSelection.mock.calls[0] as unknown as [() => void])[0]();
+  };
+
+  it('is the caret or the range, as offsets of the text, each time it moves', () => {
+    const onSelectionChange = vi.fn();
+    surface(props({ value: TEXT, onSelectionChange }));
+
+    select({ lineNumber: 2, column: 3 }, { lineNumber: 2, column: 3 });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 12, end: 12 });
+    select({ lineNumber: 1, column: 1 }, { lineNumber: 2, column: 9 });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 0, end: TEXT.length });
+  });
+
+  it('is told for the document that is opened, so that the caller does not keep the place of the one before', () => {
+    vendor.widget.getSelection.mockReturnValue({ getStartPosition: () => ({ lineNumber: 1, column: 1 }), getEndPosition: () => ({ lineNumber: 1, column: 1 }) });
+    const onSelectionChange = vi.fn();
+    surface(props({ value: TEXT, onSelectionChange }));
+
+    expect(onSelectionChange).toHaveBeenCalledWith({ start: 0, end: 0 });
+  });
+
+  it('asks the caller’s latest function, and is silent while the editor is not the one that is shown or the caller wants none', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { made } = surface(props({ value: TEXT, onSelectionChange: first }));
+    made.update(props({ value: TEXT, onSelectionChange: second }), true);
+    first.mockClear();
+    select({ lineNumber: 1, column: 2 }, { lineNumber: 1, column: 2 });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenLastCalledWith({ start: 1, end: 1 });
+
+    made.update(props({ value: TEXT, onSelectionChange: second }), false);
+    second.mockClear();
+    select({ lineNumber: 1, column: 3 }, { lineNumber: 1, column: 3 });
+    expect(second).not.toHaveBeenCalled();
+
+    made.update(props({ value: TEXT }), true);
+    expect(() => {
+      select({ lineNumber: 1, column: 4 }, { lineNumber: 1, column: 4 });
+    }).not.toThrow();
   });
 });
 
