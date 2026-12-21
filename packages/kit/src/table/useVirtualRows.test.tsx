@@ -71,18 +71,43 @@ function mount(probe: Probe) {
 const base: Probe = { count: 5000, rowHeight: 40, overscan: 8, rangeStep: 4, viewport: 600 };
 
 describe('windowing', () => {
-  it('covers the next fast stride before its scroll event, in either direction, within one viewport of extra rows', () => {
+  it('covers the next fast stride and drops speculation on a distant jump', () => {
     const rows = mount({ ...base, anticipate: true });
     expect(rows.items().at(-1)).toBe(23);
     for (const [top, next] of [[480, 960], [960, 1440], [1440, 1920], [960, 480], [480, 0]] as const) {
       rows.scrollTo(top);
       expect(rows.items()[0]).toBeLessThanOrEqual(next / 40);
       expect(rows.items().at(-1)).toBeGreaterThanOrEqual(next / 40 + 14);
-      expect(rows.items().length).toBeLessThanOrEqual(15 * 2 + 8 + 6);
+      expect(rows.items().length).toBeLessThanOrEqual(15 + 3 * 12 + 4 + 6);
     }
     rows.scrollTo(150_000);
-    expect(rows.items().length).toBeLessThanOrEqual(15 * 2 + 8 + 6);
+    expect(rows.items().length).toBeLessThanOrEqual(15 + 2 * 8 + 6);
   });
+
+  it('covers paired native wheel steps, the following step and a mid-list reversal', () => {
+    const rows = mount({ ...base, viewport: 600, rowHeight: 28, anticipate: true });
+    rows.scrollTo(100 * 28);
+    rows.scrollTo(120 * 28);
+    for (const index of [160, 180, 160, 120, 100, 120]) {
+      const mounted = rows.items();
+      expect(mounted[0]).toBeLessThanOrEqual(index);
+      expect(mounted.at(-1)).toBeGreaterThanOrEqual(index + 21);
+      expect(mounted.length).toBeLessThanOrEqual(4 * 22 + 6);
+      rows.scrollTo(index * 28);
+    }
+  });
+
+  it('keeps the previous trailing rows through braking and allows acceleration inside a pair', () => {
+    const rows = mount({ ...base, viewport: 600, rowHeight: 28, anticipate: true });
+    for (const index of [102, 117, 132]) rows.scrollTo(index * 28);
+    expect(rows.items().at(-1)).toBeGreaterThanOrEqual(132 + 35 + 20);
+    for (const sign of [1, -1]) {
+      for (const step of [20, 40, 45]) rows.scrollTo((200 + sign * step) * 28);
+      expect(rows.items()).toContain(200 + sign * 30);
+      expect(rows.items()).toContain(200 + sign * 30 + 21);
+    }
+  });
+
   it('covers acceleration and a bounce at either limit without growing the window on every lap', () => {
     const rows = mount({ ...base, viewport: 886, rowHeight: 28, count: 315, anticipate: true });
     let top = 0;
@@ -95,8 +120,9 @@ describe('windowing', () => {
         const mounted = rows.items();
         expect(mounted[0]).toBeLessThanOrEqual(top);
         expect(mounted.at(-1)).toBeGreaterThanOrEqual(top + 31);
-        expect(mounted.length).toBeLessThanOrEqual(32 * 2 + 8 + 6);
         rows.scrollTo(top * 28);
+        const previous = i === 0 ? 32 : Math.max(8, stride);
+        expect(rows.items().length).toBeLessThanOrEqual(32 + stride + Math.max(8, stride + 4) + previous + 6);
       }
     }
   });

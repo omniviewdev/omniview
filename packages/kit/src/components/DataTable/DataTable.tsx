@@ -268,6 +268,23 @@ export function DataTable<TRow>({
     onRowActivate?.(original, event);
   };
 
+  // Moving the body window changes none of the header controls or their drag bindings.
+  const header = useMemo(() => (
+    <TableHeader
+      columns={visible}
+      selection={selection}
+      reason={selectReason}
+      reasonId={reasonId}
+      sort={sort}
+      onSort={onSortChange === undefined ? undefined : (column) => {
+        onSortChange({ column, direction: nextDirection(sort, column) });
+      }}
+      pins={pins}
+      sizable={sizable}
+      reorder={reorder}
+    />
+  ), [visible, selection, selectReason, reasonId, sort, onSortChange, pins, sizable, reorder]);
+
   return (
     <div
       {...dataAttributes(rest)}
@@ -325,19 +342,7 @@ export function DataTable<TRow>({
             <col key={fitted[slot]?.id ?? slot} className={styles.col} style={{ '--_width': `${columnWidth}px` }} />
           ))}
         </colgroup>
-        <TableHeader
-          columns={visible}
-          selection={selection}
-          reason={selectReason}
-          reasonId={reasonId}
-          sort={sort}
-          onSort={onSortChange === undefined ? undefined : (column) => {
-            onSortChange({ column, direction: nextDirection(sort, column) });
-          }}
-          pins={pins}
-          sizable={sizable}
-          reorder={reorder}
-        />
+        {header}
         <TableBody
           rows={sorted}
           items={windowed.items}

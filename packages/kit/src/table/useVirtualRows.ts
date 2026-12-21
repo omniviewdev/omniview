@@ -24,7 +24,7 @@ export type VirtualRowsOptions = {
   readonly overscan: number;
   /** The window moves in steps of this many rows. Default: 4, or half the overscan when that is less. 1 moves it for every row. */
   readonly rangeStep?: number | undefined;
-  /** Cover one more fast scroll stride on the leading edge, capped at one viewport. */
+  /** Cover fast reversals and paired scroll events within a bounded moving window. */
   readonly anticipate?: boolean;
 };
 
@@ -47,31 +47,36 @@ export const DEFAULT_RANGE_STEP = 4;
  */
 export function createStepRangeExtractor(step: number, anticipate = false): (range: Range) => number[] {
   let previous: Range | undefined;
+  let lastStride = 0;
   let start = -1;
   let end = -1;
   let indices: number[] = [];
   return (range) => {
-    // WebKit can move the composited scroller before the next JS scroll event. For a fast
-    // gesture, cover the next stride without growing both sides or following a scrollbar jump.
+    // WebKit can scroll twice before delivering a single event. Keep the last stride
+    // behind for a reversal, and allow for a pair of steps ahead during fast motion.
     let before = range.overscan;
     let after = range.overscan;
     if (anticipate) {
-      if (previous?.count === range.count) {
-        const stride = range.startIndex - previous.startIndex;
+      const stride = previous?.count === range.count ? range.startIndex - previous.startIndex : 0;
+      if (stride !== 0) {
         const viewport = range.endIndex - range.startIndex + 1;
         const distance = Math.abs(stride);
-        if (distance > step / 2 && distance <= viewport) {
-          // Keep the normal margin ahead of the predicted position, not just the last
-          // position. Near a boundary, reserve room to reverse instead of padding past it.
-          const remaining = stride > 0 ? range.count - 1 - range.endIndex : range.startIndex;
-          const lead = Math.min(viewport, distance + range.overscan, remaining);
-          const trail = remaining < distance
-            ? Math.max(range.overscan, Math.min(distance, viewport + range.overscan - lead))
-            : range.overscan;
+        if (distance > step / 2 && distance <= 2 * viewport) {
+          // Two steps delivered together should move the window, not double its
+          // padding and force another round of mounts. Estimate one step from both.
+          const speed = lastStride * stride > 0 ? Math.min(distance, Math.abs(lastStride)) : distance;
+          // A short net movement can be the start of a reversal. Retain the existing
+          // trailing rows during braking, without mounting anything farther behind.
+          const retained = stride > 0 ? range.startIndex - start : end - range.endIndex;
+          const braking = lastStride * stride > 0 && distance < Math.abs(lastStride);
+          const trail = Math.max(range.overscan, Math.min(viewport, braking ? retained : speed));
+          // Leave one range step for acceleration between the two wheel inputs.
+          const lead = Math.min(2 * viewport, Math.max(distance, speed + Math.max(range.overscan, speed + step)));
           before = stride > 0 ? trail : lead;
           after = stride > 0 ? lead : trail;
         }
       }
+      lastStride = stride;
       previous = range;
     }
     const nextStart = Math.max(0, Math.floor((range.startIndex - before) / step) * step);
