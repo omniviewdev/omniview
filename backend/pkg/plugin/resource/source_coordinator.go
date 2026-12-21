@@ -995,7 +995,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 func (c *controller) openView(ctx context.Context, pluginID string, request HostSourceViewRequest) (viewdata.Opened, error) {
 	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataOpen)
 	var err error
-	defer func() { endSourceCall(span, err, "") }()
+	defer func() { endSourceOpen(span, err) }()
 	object, isObject := request.binding.(viewdata.ObjectBinding)
 	switch {
 	case isObject && request.point:
