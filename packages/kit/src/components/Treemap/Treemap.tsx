@@ -43,23 +43,38 @@ const whole = (n: number) => Math.abs(n - 1) < 1e-9;
 // Flat siblings preserve a tile's focus when the next answer moves it between columns.
 function project(groups: readonly TreemapGroup[]) {
   let remaining = 128 - groups.length;
-  if (remaining < 0) return 'overflow';
+  if (remaining < 0) {
+    return 'overflow';
+  }
+
   const seen = new Set<string>();
   const rows = [];
   let x = 0;
   for (const group of groups) {
-    if (!fraction(group.area)) return 'invalid';
+    if (!fraction(group.area)) {
+      return 'invalid';
+    }
+
     let y = 0;
     for (const tile of group.tiles) {
       remaining -= 1 + (tile.members?.length ?? 0);
-      if (remaining < 0) return 'overflow';
-      if (!fraction(tile.area) || !tile.id || seen.has(tile.id)) return 'invalid';
+      if (remaining < 0) {
+        return 'overflow';
+      }
+
+      if (!fraction(tile.area) || !tile.id || seen.has(tile.id)) {
+        return 'invalid';
+      }
+
       seen.add(tile.id);
       rows.push({ group, tile, x, y });
       y += tile.area;
     }
 
-    if (!whole(y)) return 'invalid';
+    if (!whole(y)) {
+      return 'invalid';
+    }
+
     x += group.area;
   }
 
@@ -73,9 +88,17 @@ function project(groups: readonly TreemapGroup[]) {
  */
 export function Treemap({ label, groups, selectedId, onSelect, overflow, ...rest }: TreemapProps) {
   const rows = useMemo(() => project(groups), [groups]);
-  if (rows === 'overflow') return <>{overflow ?? 'Too many entries to display individually.'}</>;
-  if (rows === 'invalid') return <span>Invalid treemap data.</span>;
-  if (!rows.length) return null;
+  if (rows === 'overflow') {
+    return <>{overflow ?? 'Too many entries to display individually.'}</>;
+  }
+
+  if (rows === 'invalid') {
+    return <span>Invalid treemap data.</span>;
+  }
+
+  if (!rows.length) {
+    return null;
+  }
 
   return (
     <ul
@@ -85,7 +108,9 @@ export function Treemap({ label, groups, selectedId, onSelect, overflow, ...rest
       className={styles.root}
       onClick={onSelect && (event => {
         const button = event.target instanceof Element ? event.target.closest('button') : null;
-        if (button && !button.disabled && button.value) onSelect(button.value);
+        if (button && !button.disabled && button.value) {
+          onSelect(button.value);
+        }
       })}
     >
       {rows.map(({ group, tile, x, y }) => {
