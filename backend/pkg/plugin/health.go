@@ -8,6 +8,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -18,6 +20,7 @@ import (
 
 const (
 	healthCheckInterval = 30 * time.Second
+	maxProbeFailures    = 3
 	maxCrashRetries     = 3
 	initialCrashBackoff = 2 * time.Second
 	maxCrashBackoff     = 30 * time.Second
@@ -46,6 +49,12 @@ type HealthChecker struct {
 	recoveryStates  map[string]*CrashRecoveryState
 	recoveryCancels map[string]context.CancelFunc
 	crashBudgets    map[string]*crashBudget
+	probeFailures   map[string]probeStreak
+}
+
+type probeStreak struct {
+	probedCrash
+	count int
 }
 
 // NewHealthChecker creates a new HealthChecker.
@@ -57,6 +66,7 @@ func NewHealthChecker(logger logging.Logger, pm *pluginManager) *HealthChecker {
 		recoveryStates:  make(map[string]*CrashRecoveryState),
 		recoveryCancels: make(map[string]context.CancelFunc),
 		crashBudgets:    make(map[string]*crashBudget),
+		probeFailures:   make(map[string]probeStreak),
 	}
 }
 
@@ -122,10 +132,11 @@ func (hc *HealthChecker) checkAll() {
 }
 
 // checkPlugin checks the health of a single running plugin using its Backend.
-// Returns true if healthy, false if recovery should be triggered.
+// Returns false only when recovery should be triggered.
 func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.PluginRecord, backend plugintypes.PluginBackend) bool {
 	started := time.Now()
-	healthy, reason, probeErr := hc.probePlugin(id, source, record, backend)
+	generation := hc.pm.managedRuntimeGeneration(id, source)
+	healthy, reason, probeErr := probePlugin(id, generation, backend)
 	elapsed := time.Since(started)
 	ctx := hc.pm.ctx
 	if ctx == nil {
@@ -136,7 +147,11 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 		outcome = lifecycleFailure
 	}
 	telemetry.RecordPluginHealthProbe(ctx, id, outcome, elapsed)
+	external, isExternal := backend.(*plugintypes.ExternalBackend)
 	if healthy {
+		if isExternal {
+			hc.recordProbe(id, record, external, true)
+		}
 		return true
 	}
 	_, span := tracer.Start(ctx, "plugin.HealthCheck",
@@ -152,28 +167,57 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 	span.End()
 	hc.logger.Debugw(ctx, "plugin health probe failed", "pluginID", id, "reason", reason,
 		"errorClass", telemetryutil.ErrorClass(probeErr), "durationMs", elapsed.Milliseconds())
+	if probeErr != nil {
+		// Managed verification also checks identity, protocol and serving
+		// status. Do not defer a definitive rejection.
+		code := status.Code(probeErr)
+		retryable := generation == "" || code == codes.DeadlineExceeded || code == codes.Unavailable
+		if isExternal && retryable && !external.ProcessExited() && !hc.recordProbe(id, record, external, false) {
+			return true
+		}
+		if generation != "" {
+			unlock := hc.pm.lockProbedCrash(id, &probedCrash{record: record, backend: backend}, lifecycle.PhaseRunning)
+			if unlock != nil {
+				hc.pm.observeManagedLifecycle(id, source, generation, false, false, probeErr)
+				unlock()
+			}
+		}
+	}
 	return false
+}
+
+// Only periodic probes count. A late failure must not displace the streak of
+// a replacement, even when the manager reused the record.
+func (hc *HealthChecker) recordProbe(id string, record *plugintypes.PluginRecord, backend *plugintypes.ExternalBackend, healthy bool) bool {
+	hc.mu.Lock()
+	defer hc.mu.Unlock()
+	hc.pm.recordsMu.RLock()
+	defer hc.pm.recordsMu.RUnlock()
+	if hc.pm.records[id] != record || record.Backend != backend || record.Phase != lifecycle.PhaseRunning {
+		return false
+	}
+	if healthy {
+		delete(hc.probeFailures, id)
+		return false
+	}
+	pair := probedCrash{record: record, backend: backend}
+	streak := hc.probeFailures[id]
+	if streak.probedCrash != pair {
+		streak = probeStreak{probedCrash: pair}
+	}
+	streak.count++
+	hc.probeFailures[id] = streak
+	return streak.count == maxProbeFailures
 }
 
 // probePlugin runs the health probe. On failure, reason is one of no_backend,
 // lifecycle_rpc or unhealthy.
-func (hc *HealthChecker) probePlugin(
-	id, source string, record *plugintypes.PluginRecord, backend plugintypes.PluginBackend,
-) (bool, string, error) {
-	if record != nil {
-		generation := hc.pm.managedRuntimeGeneration(id, source)
-		if generation != "" && backend != nil {
-			err := verifyLifecycleRPC(backend, id)
-			if err != nil {
-				unlock := hc.pm.lockProbedCrash(id, &probedCrash{record: record, backend: backend}, lifecycle.PhaseRunning)
-				if unlock != nil {
-					hc.pm.observeManagedLifecycle(id, source, generation, false, false, err)
-					unlock()
-				}
-				return false, "lifecycle_rpc", err
-			}
-			return true, "", nil
+func probePlugin(id, generation string, backend plugintypes.PluginBackend) (bool, string, error) {
+	if generation != "" && backend != nil {
+		if err := verifyLifecycleRPC(backend, id); err != nil {
+			return false, "lifecycle_rpc", err
 		}
+		return true, "", nil
 	}
 
 	if backend == nil {
@@ -181,6 +225,16 @@ func (hc *HealthChecker) probePlugin(
 		return false, "no_backend", nil
 	}
 
+	if external, ok := backend.(*plugintypes.ExternalBackend); ok {
+		healthy, err := external.ProbeHealth()
+		if err != nil {
+			return false, "lifecycle_rpc", err
+		}
+		if !healthy {
+			return false, "unhealthy", nil
+		}
+		return true, "", nil
+	}
 	if !backend.Healthy() {
 		return false, "unhealthy", nil
 	}
@@ -207,6 +261,7 @@ func (hc *HealthChecker) CancelRecovery(pluginID string) {
 	}
 	delete(hc.recoveryStates, pluginID)
 	delete(hc.crashBudgets, pluginID)
+	delete(hc.probeFailures, pluginID)
 }
 
 // ResetBudget clears the crash budget and recovery state for a plugin.
@@ -218,6 +273,7 @@ func (hc *HealthChecker) ResetBudget(pluginID string) {
 	defer hc.mu.Unlock()
 
 	delete(hc.crashBudgets, pluginID)
+	delete(hc.probeFailures, pluginID)
 	delete(hc.recoveryStates, pluginID)
 }
 
