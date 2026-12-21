@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
@@ -158,7 +159,9 @@ func (c *controller) resolveCatalogAuthoritySetWithProof(ctx context.Context, pl
 			return catalogAuthoritySet{}, err
 		}
 	}
-	state, err := c.observeCatalogBinding(ctx, authority, catalog.Revision, binding, admission, expected, retireRestart)
+	state, err := c.observeCatalogBinding(ctx, authority, catalog.Revision, binding, admission, expected, retireRestart, selectsIDTypes(catalog))
+	// The commit fenced every object session it changed (objectReadCurrentLocked); retire them now, whatever the search refresh does later.
+	c.sources.retireStaleObjectReads(pluginID, route.Connection)
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
@@ -220,6 +223,56 @@ type catalogBindingState struct {
 	authorityWriting bool
 	actionInput      catalogActionInput
 	publicInput      catalogActionInput // Latest public observation when different from actionInput.
+
+	// objectSelects holds the types whose committed catalog declares the dimension that selects their id (their objects are point reads), and is nil until a catalog
+	// is committed. objectFlips counts, for each type, the commits that changed whether it does: an object session captures the count before it reads its catalog
+	// (sourceBinding.ObjectReads), and a session whose count moved reads nothing more (objectReadCurrentLocked), so a change is fenced in the commit itself even
+	// when a later commit changes it back.
+	objectSelects map[string]bool
+	objectFlips   map[string]uint64
+}
+
+// selectsIDTypes is the set of the catalog's types that declare the dimension that selects their id.
+func selectsIDTypes(catalog resourcev2.Catalog) map[string]bool {
+	types := make(map[string]bool)
+	for i := range catalog.Types {
+		if selectsID(catalog.Types[i]) {
+			types[catalog.Types[i].Type] = true
+		}
+	}
+	return types
+}
+
+// observeObjectReads records the committed catalog's types that select their id (selectsIDTypes), and counts a flip for every type that changed since the last
+// committed catalog. The first catalog committed flips nothing.
+func (state *catalogBindingState) observeObjectReads(selects map[string]bool) {
+	previous := state.objectSelects
+	state.objectSelects = selects
+	if previous == nil {
+		return
+	}
+	var changed []string
+	for typ := range previous {
+		if !selects[typ] {
+			changed = append(changed, typ)
+		}
+	}
+	for typ := range selects {
+		if !previous[typ] {
+			changed = append(changed, typ)
+		}
+	}
+	if len(changed) == 0 {
+		return
+	}
+	flips := maps.Clone(state.objectFlips)
+	if flips == nil {
+		flips = make(map[string]uint64, len(changed))
+	}
+	for _, typ := range changed {
+		flips[typ]++
+	}
+	state.objectFlips = flips
 }
 
 func (state catalogBindingState) stamp() observedSearchCatalog {
@@ -320,7 +373,7 @@ func (c *controller) observePublicCatalog(ctx context.Context, plugin string, ro
 	return nil
 }
 
-func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expected catalogBindingExpectation, retireRestart bool) (catalogBindingState, error) {
+func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expected catalogBindingExpectation, retireRestart bool, selects map[string]bool) (catalogBindingState, error) {
 	background := expected.background()
 	if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
 		return catalogBindingState{}, err
@@ -346,7 +399,13 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 			// Retirement cancels its own inventory batch.
 			retireCtx = context.WithoutCancel(ctx)
 		}
-		if err = c.observeNativeCatalogBindingLocked(retireCtx, pluginID, connection, revision, binding, generation, state, retireRestart && state.active == ""); err != nil {
+		err = c.observeNativeCatalogBindingLocked(retireCtx, pluginID, connection, revision, binding, generation, state, retireRestart && state.active == "")
+		// The binding committed this revision, even when it asks for a fresh catalog: record how its objects read in the same critical section.
+		if committed, ok := generation.catalogBindings[connection]; ok && committed.active == binding && committed.revision == revision {
+			committed.observeObjectReads(selects)
+			generation.catalogBindings[connection] = committed
+		}
+		if err != nil {
 			return catalogBindingState{}, err
 		}
 		return generation.catalogBindings[connection], nil
@@ -358,11 +417,12 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		state.revision, state.changes = revision, state.changes+1
 		state.refreshPending = true
 		state.refreshQueued = nil
-		generation.catalogBindings[connection] = state
 		delete(generation.routeBindings, connection)
 		c.estateInventory.Load().catalogObserved(pluginID, admission, state.stamp())
 		c.schemaViews.catalogObserved(pluginID, connection, true)
 	}
+	state.observeObjectReads(selects)
+	generation.catalogBindings[connection] = state
 	return state, nil
 }
 

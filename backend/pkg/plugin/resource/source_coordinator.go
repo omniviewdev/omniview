@@ -247,6 +247,8 @@ type sourceBinding struct {
 	Descriptor      resourcev2.ResourceType
 	CatalogRevision string
 	Epoch           sourceEpochSnapshot
+	// ObjectReads is the count of the commits that changed how the type of an object session reads (catalogBindingState.objectFlips), taken before its catalog was read.
+	ObjectReads uint64
 }
 
 func boundSourceKey(pluginID string, audience access.Audience, target resourcev2.ReadTarget, mode string, binding sourceBinding, viewKey viewdata.Key, object *sourceObject) string {
@@ -297,6 +299,13 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	fail := func(err error) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, error) {
 		cleanup()
 		return nil, nil, nil, nil, "", err
+	}
+	// Taken before the catalog is read: a commit that changes how the object reads after this is seen by the session (objectReadCurrentLocked).
+	var objectReads uint64
+	if object != nil {
+		c.pluginsMu.RLock()
+		objectReads = generation.catalogBindings[target.Route.Connection].objectFlips[target.Type]
+		c.pluginsMu.RUnlock()
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
@@ -349,7 +358,7 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	if !nativeSource && point == nil {
 		opener = newLegacySourceOpener(provider, descriptor)
 	}
-	binding := sourceBinding{Representation: representation, Descriptor: descriptor, CatalogRevision: catalog.Revision, Epoch: admission.epoch}
+	binding := sourceBinding{Representation: representation, Descriptor: descriptor, CatalogRevision: catalog.Revision, Epoch: admission.epoch, ObjectReads: objectReads}
 	if err = c.currentGeneration(opctx, pluginID, generation); err != nil {
 		return fail(err)
 	}

@@ -143,6 +143,9 @@ func (s *sourceSession) retireObjectRead(generation string) {
 // when the catalog changed back, reads a session of its own. It stays the coordinator's until its last reader leaves, and closes then. The caller holds the session's
 // lock and the coordinator's.
 func (s *sourceSession) retireObjectReadLocked() {
+	if s.objectRetired {
+		return
+	}
 	s.rebindFailedLocked(errObjectReadChanged)
 	s.readBindingRetired = true
 	s.objectRetired = true
@@ -154,19 +157,47 @@ func (s *sourceSession) retireObjectReadLocked() {
 	}
 }
 
-// retireChangedObjectRead retires the object session (retireObjectRead) when the catalog no longer reads its object as it does, and says whether it did.
-func (s *sourceSession) retireChangedObjectRead(catalog resourcev2.Catalog) bool {
+// objectReadCurrentLocked says that no catalog committed since the object session read its catalog changed how its type reads (catalogBindingState.objectFlips):
+// the commit of such a catalog fences the session at once, and it reads nothing more, even when a later commit changes the type back. A session of no object is
+// always current. The caller holds the session's lock.
+func (s *sourceSession) objectReadCurrentLocked() bool {
 	if s.object == nil {
-		return false
+		return true
 	}
+	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	c := s.coordinator.ctrl
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return s.pluginGeneration.catalogBindings[s.target.Route.Connection].objectFlips[s.target.Type] == binding.ObjectReads
+}
+
+// objectReadCurrent is objectReadCurrentLocked under the session's lock.
+func (s *sourceSession) objectReadCurrent() bool {
 	s.mu.Lock()
-	typ := s.target.Type
-	s.mu.Unlock()
-	if s.object.readsAsCatalog(catalog, typ) {
-		return false
+	defer s.mu.Unlock()
+	return s.objectReadCurrentLocked()
+}
+
+// retireStaleObjectReads retires, right after a catalog of the route is committed, every object session that the commit fenced (objectReadCurrentLocked), whatever
+// the catalog's search refresh does later.
+func (sc *sourceCoordinator) retireStaleObjectReads(pluginID, connection string) {
+	sc.mu.Lock()
+	var sessions []*sourceSession
+	for _, s := range sc.sessions {
+		if s.object != nil && s.pluginID == pluginID && s.target.Route.Connection == connection {
+			sessions = append(sessions, s)
+		}
 	}
-	s.retireObjectRead("")
-	return true
+	sc.mu.Unlock()
+	for _, s := range sessions {
+		s.mu.Lock()
+		if !s.closed && !s.objectReadCurrentLocked() {
+			sc.mu.Lock()
+			s.retireObjectReadLocked()
+			sc.mu.Unlock()
+		}
+		s.mu.Unlock()
+	}
 }
 
 // admitPointOpen asks the host, immediately before a point read asks its plugin, whether the principal that the open runs as, and every owner that reads the session

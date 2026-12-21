@@ -120,7 +120,8 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	sc.ctrl.pluginsMu.RLock()
 	current = sc.bindingRecoveryCurrentLocked(s, generation, epoch)
 	sc.ctrl.pluginsMu.RUnlock()
-	if !current || sc.sessions[s.key] != s || s.closed {
+	// A retirement while the recovery ran unlocked kept the session's captured epoch and key entry, so it is checked again here.
+	if !current || sc.sessions[s.key] != s || s.closed || s.objectRetired {
 		// Another recovery replaced this one, or the session is gone: what this one found is about a binding that is not the session's, and retires nobody.
 		sc.mu.Unlock()
 		s.mu.Unlock()

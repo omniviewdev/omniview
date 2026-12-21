@@ -276,7 +276,8 @@ func (s *sourceSession) run() {
 }
 
 func (s *sourceSession) startLocked() {
-	if s.closed {
+	// A retired object session is never opened again, even by a start delayed past its retirement.
+	if s.closed || s.objectRetired {
 		return
 	}
 	s.retireAttemptLocked()
@@ -343,7 +344,7 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	}
 	accepted := resourcev2.WithCatalogRevision(ctx, binding.CatalogRevision)
 	selected := validatedTypeCatalog(catalog, target.Type)
-	if !s.object.readsAsCatalog(selected, target.Type) {
+	if !s.object.readsAsCatalog(selected, target.Type) || !s.objectReadCurrent() {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, errObjectReadChanged
 	}
 	if err = resourcev2.CheckSourceCatalog(accepted, selected, request, binding.Descriptor); err != nil {
@@ -528,6 +529,14 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			return
 		}
 		if !s.receivingLocked(request.Generation, tap) {
+			s.unlockAdmitted()
+			return
+		}
+		if !s.objectReadCurrentLocked() {
+			// A catalog committed since the session read its own changed how its object reads: the frame is not applied, and the session is retired.
+			s.coordinator.mu.Lock()
+			s.retireObjectReadLocked()
+			s.coordinator.mu.Unlock()
 			s.unlockAdmitted()
 			return
 		}
