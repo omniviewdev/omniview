@@ -147,6 +147,7 @@ func TestFixRunOverridesRelayWaiverAtBothGates(t *testing.T) {
 		route := ResourceRoute{PluginID: "alpha", Route: resourcev2.AccessRoute{Connection: "cluster"}}
 		binding := ResourceBinding{
 			PluginID: "alpha", Route: route.Route, Type: "items", Operation: opResourceAction, Action: "raise", TypeAction: true,
+			Target:           resourcev2.ReadTarget{Route: route.Route, Provider: "alpha", Authority: "acme", Type: "items", Scope: nil, Representation: ""},
 			ActionDescriptor: &sdkaction.Descriptor{ID: "raise", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil)},
 		}
 		resolved := actionToolInfo(route, binding, "raise")
@@ -190,6 +191,7 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 			route := ResourceRoute{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}}
 			binding := ResourceBinding{
 				PluginID: plugin, Route: route.Route, Type: "items", Operation: opResourceAction, Action: "check", TypeAction: true,
+				Target: resourcev2.ReadTarget{Route: route.Route, Provider: plugin, Authority: "acme", Type: "items", Scope: nil, Representation: ""},
 				ActionDescriptor: &sdkaction.Descriptor{
 					ID: "check", Scope: sdkaction.ScopeType, Effect: test.effect, ParamsSchema: closedFixtureSchema(nil), Confirmation: test.confirmation,
 				},

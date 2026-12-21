@@ -223,7 +223,10 @@ func (h *Hub) beginRecording(ctx context.Context, pluginID string, a *preparedAc
 }
 
 func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (_ resourcev2.Value, retErr error) {
-	ctx, diagnostic := h.beginActionDiagnostic(ctx, "resource.Action", pluginID, input)
+	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action", pluginID, input)
+	if err != nil {
+		return resourcev2.Value{}, err
+	}
 	defer func() { diagnostic.finish(ctx, "completion", retErr) }()
 	var sent bool
 	defer func() {
@@ -238,7 +241,7 @@ func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.Acti
 			problem.NotDispatched = !sent
 		}
 	}()
-	ctx, err := h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)
+	ctx, err = h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)
 	if err != nil {
 		return resourcev2.Value{}, err
 	}
@@ -502,8 +505,10 @@ func (h *Hub) PrepareActivityAction(ctx context.Context, pluginID string, input 
 }
 
 func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), staged bool) (activityLaunch, error) {
-	ctx, diagnostic := h.beginActionDiagnostic(ctx, "resource.Action.Prepare", pluginID, input)
-	var err error
+	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action.Prepare", pluginID, input)
+	if err != nil {
+		return activityLaunch{}, err
+	}
 	defer func() { diagnostic.finish(ctx, "admission", err) }()
 	ctx, err = h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)
 	var launch activityLaunch

@@ -145,8 +145,14 @@ type actionDiagnostic struct {
 	observationDone  chan struct{}
 }
 
-func (h *Hub) beginActionDiagnostic(ctx context.Context, name, pluginID string, request resourcev2.ActionRequest) (context.Context, *actionDiagnostic) {
-	return h.startActionDiagnostic(ctx, name, RunTarget(pluginID, request))
+// beginActionDiagnostic starts the diagnostic of a run of the request. A request whose target is not valid starts nothing and is refused, before any admission.
+func (h *Hub) beginActionDiagnostic(ctx context.Context, name, pluginID string, request resourcev2.ActionRequest) (context.Context, *actionDiagnostic, error) {
+	target, err := RunTarget(pluginID, request)
+	if err != nil {
+		return ctx, nil, err
+	}
+	ctx, diagnostic := h.startActionDiagnostic(ctx, name, target)
+	return ctx, diagnostic, nil
 }
 
 func (h *Hub) startActionDiagnostic(ctx context.Context, name string, target invocation.Target) (context.Context, *actionDiagnostic) {

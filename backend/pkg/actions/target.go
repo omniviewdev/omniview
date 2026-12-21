@@ -26,13 +26,21 @@ type Target struct {
 }
 
 // TargetOfRequest returns the target that a request is about. A zero Reference is no
-// reference, as it is for ActionRequest.Scope.
+// reference. A request that names both a type and a resource keeps both, so that Validate
+// refuses it as the SDK does.
 func TargetOfRequest(pluginID string, request resourcev2.ActionRequest) Target {
 	target := Target{PluginID: pluginID, Subject: routeSubject(request.Route), TypeTarget: request.TypeTarget}
-	if request.Scope() == sdkaction.ScopeInstance {
+	if !zeroReference(request.Reference) {
 		target.Reference = &request.Reference
 	}
 	return target
+}
+
+// zeroReference reports whether r names no object, as the Reference of an action that is
+// not an instance action does.
+func zeroReference(r resourcev2.ResourceReference) bool {
+	a := r.Address
+	return a.Provider == "" && a.Authority == "" && a.Type == "" && a.ID == "" && len(a.Scope) == 0 && r.Incarnation == nil
 }
 
 // routeSubject is the subject that names a connection and nothing in it.
@@ -83,14 +91,9 @@ func (t Target) Invocation(action string) invocation.Target {
 		}
 	}
 	if reference := t.Reference; reference != nil {
-		// Retain declared dimension order until SDK validation rejects duplicates.
-		encoded, _ := json.Marshal(reference.Address.Scope)
-		return invocation.Target{
-			Provider: t.PluginID, Connection: t.Route.Connection, ResourceType: reference.Address.Type,
-			Object: reference.Address.ID, Action: action, Scope: map[string]string{
-				"resource-scope": string(encoded), invocationAuthority: reference.Address.Authority,
-			},
-		}
+		out := invocation.ResourceTarget(t.PluginID, t.Route.Connection, reference.Address)
+		out.Action = action
+		return out
 	}
 	return invocation.Target{
 		Provider: t.PluginID, Connection: t.Route.Connection, ResourceType: "", Object: "", Action: action, Scope: nil,
@@ -99,8 +102,17 @@ func (t Target) Invocation(action string) invocation.Target {
 
 // Validate refuses a target that no request could name: the subject by the SDK's rules
 // (the bound of the part included), a type target beside a reference, and a type target
-// the SDK refuses. A plugin target holds no route, no reference and no part.
+// the SDK refuses. A plugin target holds no route, no reference and no part. The answer is
+// one INVALID_REQUEST error with one sentence, whatever the cause: it repeats nothing of
+// the target. No request the SDK accepts is refused.
 func (t Target) Validate() error {
+	if t.check() != nil {
+		return resourcev2.NewError("INVALID_REQUEST", "The action target is not valid.")
+	}
+	return nil
+}
+
+func (t Target) check() error {
 	switch t.Scope() {
 	case sdkaction.ScopePlugin:
 		if t.Reference != nil || t.Part != nil {

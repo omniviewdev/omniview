@@ -12,9 +12,33 @@ export type ActionSubjectV1 = {
   readonly part?: ActionPartV1 | null;
 };
 
-/** The target of an action on the subject: a null member is an absent one, as the hub's JSON leaves it out. */
-export function targetOfSubject(pluginID: string, subject: ActionSubjectV1): ActionTargetV1 {
+/** The most bytes of a part's kind or name: the Go `resourcev2.MaxPartTextBytes`. */
+const MAX_PART_TEXT_BYTES = 256;
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const ENCODER = new TextEncoder();
+
+/** The rule of the SDK's `ValidateSubject` for one text of a part: not empty, valid UTF-8, at most 256 bytes. */
+function partText(text: unknown): text is string {
+  return typeof text === 'string' && text.length > 0 && !LONE_SURROGATE.test(text) && ENCODER.encode(text).length <= MAX_PART_TEXT_BYTES;
+}
+
+/**
+ * The target of an action on the subject: a null member is an absent one, as the hub's JSON leaves it out.
+ *
+ * A subject the SDK would refuse has no target: an incarnation that is an empty text (an observation that is not valid, which is not an unpinned
+ * reference), and a part that has no resource or a kind or name that is empty, not valid text or over the bound.
+ */
+export function targetOfSubject(pluginID: string, subject: ActionSubjectV1): ActionTargetV1 | undefined {
   const { route, reference, part } = subject;
+  if (part && (!reference || !partText(part.kind) || !partText(part.name))) {
+    return undefined;
+  }
+
+  if (reference?.incarnation === '') {
+    return undefined;
+  }
+
   return {
     pluginID,
     route,

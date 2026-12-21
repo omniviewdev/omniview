@@ -140,6 +140,9 @@ func validateBulkMember(ctx context.Context, request resourcev2.ActionRequest) (
 	if request.Scope() != sdkaction.ScopeInstance || descriptor == nil || descriptor.ID != request.Action || reservedActionID(request.Action) {
 		return "", nil, resourcev2.NewError("INVALID_REQUEST", "Bulk actions require an exact advertised instance action for every resource.")
 	}
+	if err := TargetOfRequest("", request).Validate(); err != nil {
+		return "", nil, err
+	}
 	if err := validateHostActionRequest(ctx, request); err != nil {
 		return "", nil, err
 	}
@@ -214,7 +217,11 @@ func (h *Hub) admitBulkChild(ctx context.Context, pluginID string, input resourc
 	if input.ExpectedDescriptor.Streaming {
 		operation = "resource.StreamAction"
 	}
-	ctx, err := h.admitActionPolicy(ctx, operation, RunTarget(pluginID, input))
+	target, err := RunTarget(pluginID, input)
+	if err != nil {
+		return ctx, err
+	}
+	ctx, err = h.admitActionPolicy(ctx, operation, target)
 	if err != nil {
 		return ctx, err
 	}
@@ -404,7 +411,10 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 }
 
 func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest, recording Recording, pin ActionObservation, approval *batchApproval) (ActionSnapshot, bool) {
-	ctx, diagnostic := h.beginActionDiagnostic(ctx, "resource.Action.BulkChild", pluginID, input)
+	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action.BulkChild", pluginID, input)
+	if err != nil {
+		return finishBulkChildPredispatch(ctx, recording, err), false
+	}
 	admitted, err := h.admitBulkChild(ctx, pluginID, input)
 	var terminalSnapshot ActionSnapshot
 	defer func() {

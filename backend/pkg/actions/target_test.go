@@ -3,6 +3,7 @@ package actions
 import (
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -89,7 +90,9 @@ func TestTargetBuildsWhatTheRunNeededForEachScope(t *testing.T) {
 			require.NoError(t, target.Validate())
 			require.Equal(t, tc.request, target.Request(tc.request.Action, tc.request.Input))
 			require.Equal(t, tc.invocation, target.Invocation(tc.request.Action))
-			require.Equal(t, tc.invocation, RunTarget("widgets", tc.request))
+			run, err := RunTarget("widgets", tc.request)
+			require.NoError(t, err)
+			require.Equal(t, tc.invocation, run)
 		})
 	}
 }
@@ -112,6 +115,102 @@ func TestTargetRefusesBothAResourceAndAType(t *testing.T) {
 	err := target.Validate()
 	require.Error(t, err)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+}
+
+func TestTargetOfAnInstanceUsesTheEncoderOfEveryOtherReader(t *testing.T) {
+	reference := targetTestReference()
+	route := resourcev2.AccessRoute{Connection: "c1"}
+	want := invocation.ResourceTarget("widgets", "c1", reference.Address)
+	want.Action = "restart"
+	got := Target{PluginID: "widgets", Subject: resourcev2.Subject{Route: route, Reference: &reference}}.Invocation("restart")
+	require.Equal(t, want, got)
+}
+
+func TestTargetOfARequestNamingATypeAndAResourceKeepsBothAndIsRefused(t *testing.T) {
+	reference := targetTestReference()
+	request := resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: reference, TypeTarget: targetTestType(),
+		Action: "restart", Input: stringInput("now"),
+	}
+	require.Error(t, resourcev2.ValidateActionRequest(request), "the SDK refuses this request")
+
+	target := TargetOfRequest("widgets", request)
+	require.NotNil(t, target.Reference)
+	require.NotNil(t, target.TypeTarget)
+	require.Equal(t, request, target.Request(request.Action, request.Input), "nothing is dropped on the way to validation")
+
+	err := target.Validate()
+	require.Error(t, err)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	_, err = RunTarget("widgets", request)
+	require.Error(t, err)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+}
+
+func TestTargetRefusalIsOneSentenceThatNamesNothing(t *testing.T) {
+	reference := targetTestReference()
+	reference.Address.ID = "secret-object-id"
+	request := resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: reference, TypeTarget: targetTestType(), Action: "restart",
+	}
+	err := TargetOfRequest("widgets", request).Validate()
+	require.ErrorContains(t, err, "The action target is not valid.")
+	require.NotContains(t, err.Error(), "secret-object-id")
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+}
+
+// A target that is not valid is refused by every lane that admits, before it admits: a
+// counting policy sees no call. The delete lane has the same order: its batch is checked
+// by the SDK's mutation rules for the same route and reference before the first admission.
+func TestEveryLaneRefusesAnInvalidTargetBeforeAnyAdmission(t *testing.T) {
+	var admissions atomic.Int64
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, _, ctx := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+		admissions.Add(1)
+		return nil
+	}))
+	dual := pipelineGuardRequest(fixture)
+	dual.Reference = targetTestReference()
+	noRoute := resourcev2.ActionRequest{
+		Reference: targetTestReference(), Action: "restart", ExpectedDescriptor: &sdkaction.Descriptor{ID: "restart", Scope: sdkaction.ScopeInstance},
+	}
+	refused := func(t *testing.T, err error) {
+		t.Helper()
+		require.ErrorContains(t, err, "The action target is not valid.")
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+		require.Zero(t, admissions.Load(), "no admission was asked for")
+	}
+
+	t.Run("unary run", func(t *testing.T) {
+		_, err := hub.Action(ctx, pipelineGuardPlugin, dual)
+		refused(t, err)
+	})
+	t.Run("tracked run", func(t *testing.T) {
+		_, _, err := hub.PrepareActivityAction(ctx, pipelineGuardPlugin, dual, nil)
+		refused(t, err)
+	})
+	t.Run("stream", func(t *testing.T) {
+		_, err := hub.AdoptStreamAction(ctx, pipelineGuardPlugin, dual, nil)
+		refused(t, err)
+	})
+	t.Run("preview", func(t *testing.T) {
+		_, _, err := hub.Preview(ctx, pipelineGuardPlugin, dual)
+		refused(t, err)
+	})
+	t.Run("bulk member", func(t *testing.T) {
+		_, err := hub.RunBulk(ctx, pipelineGuardPlugin, BulkRequest{Requests: []resourcev2.ActionRequest{noRoute}})
+		refused(t, err)
+	})
+	t.Run("read admission", func(t *testing.T) {
+		_, err := RunTarget(pipelineGuardPlugin, dual)
+		refused(t, err)
+	})
+	t.Run("a valid request is admitted for", func(t *testing.T) {
+		valid := pipelineGuardRequest(fixture)
+		target, err := RunTarget(pipelineGuardPlugin, valid)
+		require.NoError(t, err)
+		require.Equal(t, valid.Action, target.Action)
+	})
 }
 
 func TestTargetValidatesWhatNoRequestCouldName(t *testing.T) {
@@ -137,7 +236,7 @@ func TestTargetValidatesWhatNoRequestCouldName(t *testing.T) {
 		{
 			"part over the bound",
 			Target{PluginID: "widgets", Subject: resourcev2.Subject{Route: route, Reference: &reference, Part: &resourcev2.Part{Kind: "container", Name: strings.Repeat("n", resourcev2.MaxPartTextBytes+1)}}},
-			"RESOURCE_LIMIT",
+			"INVALID_REQUEST",
 		},
 		{
 			"part at the bound",

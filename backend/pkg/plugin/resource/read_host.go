@@ -44,7 +44,11 @@ func (h *readHost) Catalog(ctx context.Context, plugin string, route resourcev2.
 
 // Admit asks whether the caller of ctx may do the operation on the action's target. The target is the one the action hub admits a run for.
 func (h *readHost) Admit(ctx context.Context, operation, plugin string, request resourcev2.ActionRequest) (context.Context, error) {
-	return h.c.admit(ctx, operation, actions.RunTarget(plugin, request))
+	target, err := actions.RunTarget(plugin, request)
+	if err != nil {
+		return ctx, err
+	}
+	return h.c.admit(ctx, operation, target)
 }
 
 func (h *readHost) CheckRead(ctx context.Context, plugin string, request resourcev2.ActionRequest) error {
@@ -59,7 +63,11 @@ func (h *readHost) Upstream(ctx context.Context, audience access.Audience, plugi
 		return nil, resourcev2.NewError("FORBIDDEN", "Read bindings are not opened for this caller.")
 	}
 	scope := sessionScope(caller.Principal(), audience)
-	return h.c.admit(scope.Context(context.WithoutCancel(ctx)), actions.RunOperation, actions.RunTarget(plugin, request))
+	target, err := actions.RunTarget(plugin, request)
+	if err != nil {
+		return nil, err
+	}
+	return h.c.admit(scope.Context(context.WithoutCancel(ctx)), actions.RunOperation, target)
 }
 
 func (h *readHost) AuditRead(ctx context.Context, record viewdata.ReadAudit) {
