@@ -35,11 +35,14 @@ export function GraphStatus({ id, role, word, full }: { readonly id: string; rea
   );
 }
 
+/** The pip counts up to this many failures and says "99+" beyond it, so that its width has a bound: the count of a card's leaves stands clear of it (`flowPillBox`). The tip says the whole number. */
+const PIP_LIMIT = 99;
+
 export function FailurePip({ failures }: { readonly failures: NonNullable<GraphSceneNode['failures']> }) {
   return (
     <span className={statusPaintClass(styles.pip, failures.role, true)} data-ov-part="status-failures" data-ov-role={failures.role} {...dataAttributes(tip(failureDescription(failures)))}>
       <StatusGlyph role={failures.role} size={12} />
-      {String(failures.count)}
+      {failures.count > PIP_LIMIT ? `${String(PIP_LIMIT)}+` : String(failures.count)}
     </span>
   );
 }

@@ -87,6 +87,8 @@ The leaves `Changes/first-page` and `Changes/next-page` of the rows above now re
 
 ## Graph canvas
 
+**Card size.** Every flow figure on this page (the 4,096-input row of the table above and everything under this heading) was measured before 2026-12-20 with cards 44 high (stacks and folded groups 64). Cards are 64 high since F11. The [decision](DECISIONS.md#chips-findings-hover-cards-and-a-card-of-one-size-f11) has the drawn area of each input at both sizes and a paired scratch timing of the layout; the first calls, the steady placement and the live changes were not measured again, and stay at their dated numbers until a run on a quiet machine repeats them.
+
 These are baselines, not passes for the proposed shape, routing or page budgets. Run `pnpm bench packages/kit/src/components/GraphCanvas/flow.bench.ts --run` at the repository root. This times the current `flow` layout on a prepared graph, not data loading, React or painting. The release with 4,096 members is drawn in full here, not folded.
 
 Local desktop, 2026-12-16: Apple M5 Max, macOS 27.0.1, Node 26.12.0, load averages 6.37 / 8.39 / 7.64. Each cell is p95 in ms. First calls use 20 separate cold samples per input and direction; warm calls use 60 samples after warmup. Repeat on an idle reference machine before making a release decision.

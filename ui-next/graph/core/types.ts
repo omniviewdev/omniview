@@ -10,6 +10,8 @@ import type {
   GraphCoverageRequest,
   GraphCoverageResult,
   GraphDiagnostic,
+  GraphExplainRequest,
+  GraphExplanation,
   GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
@@ -58,6 +60,8 @@ export type HistoryPort = {
   readonly statement: (request: GraphStatementRequest) => Cancellable<GraphStatementResult>;
   /** What the history of the connection holds: its kinds, relationships and label keys, with how many of each. */
   readonly catalog: (request: GraphCatalogRequest) => Cancellable<GraphCatalogResult>;
+  /** Whether two resources of the connection are related, and by what: asked of the two ends of a relationship by a card that says why they are linked. The resources it names carry the authority that the read of the picture gave them, so no other is resolved for them. */
+  readonly explain?: (request: GraphExplainRequest) => Cancellable<GraphExplanation>;
 };
 
 /**

@@ -25,9 +25,9 @@ export type RuntimeScope = {
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
 type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'detailStateOf' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'listSourceStateOf' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
   | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
-/** Pure graph helpers read only their inputs. The runtime deeply freezes the shared graphLenses presets. Neither grants graph access. */
+/** Graph helpers and deeply frozen presets grant no graph access. The demand hook schedules caller-supplied inputs only; metric reads stay bound below. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
-  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
+  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
 type PassedGraph = (typeof GRAPH)[number];
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';

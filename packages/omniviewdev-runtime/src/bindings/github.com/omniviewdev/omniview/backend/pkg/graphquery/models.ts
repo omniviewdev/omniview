@@ -2272,6 +2272,35 @@ export class FindRequest {
 }
 
 /**
+ * FindingBadge is the number of confirmed open findings on a resource and its parts,
+ * with the highest effective severity. It carries no finding identities or evidence.
+ */
+export class FindingBadge {
+    "count": number;
+    "severity": string;
+
+    /** Creates a new FindingBadge instance. */
+    constructor($$source: Partial<FindingBadge> = {}) {
+        if (!("count" in $$source)) {
+            this["count"] = 0;
+        }
+        if (!("severity" in $$source)) {
+            this["severity"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FindingBadge instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FindingBadge {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FindingBadge($$parsedSource as Partial<FindingBadge>);
+    }
+}
+
+/**
  * Gap is an interval in which a population was not observed, after it was first observed.
  */
 export class Gap {
@@ -3467,6 +3496,12 @@ export class Node {
     "stub"?: Stub | null;
 
     /**
+     * Findings is added by the host only to an admitted live neighbourhood for the person's own window.
+     * Absence says nothing about whether the resource has been checked.
+     */
+    "findings"?: FindingBadge | null;
+
+    /**
      * Attributes is the JSON object of the recorded facts that the request named, as they were recorded in the state that was read: a fact that the resource does not hold is absent, never a null, and a
      * resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none. A live walk projects the same names from current facts.
      */
@@ -3496,12 +3531,16 @@ export class Node {
     static createFrom($$source: any = {}): Node {
         const $$createField0_0 = $$createType58;
         const $$createField4_0 = $$createType88;
+        const $$createField5_0 = $$createType90;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
         }
         if ("stub" in $$parsedSource) {
             $$parsedSource["stub"] = $$createField4_0($$parsedSource["stub"]);
+        }
+        if ("findings" in $$parsedSource) {
+            $$parsedSource["findings"] = $$createField5_0($$parsedSource["findings"]);
         }
         return new Node($$parsedSource as Partial<Node>);
     }
@@ -3930,7 +3969,7 @@ export class PopulationCoverage {
      */
     static createFrom($$source: any = {}): PopulationCoverage {
         const $$createField0_0 = $$createType33;
-        const $$createField3_0 = $$createType90;
+        const $$createField3_0 = $$createType92;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("population" in $$parsedSource) {
             $$parsedSource["population"] = $$createField0_0($$parsedSource["population"]);
@@ -4049,7 +4088,7 @@ export class Reset {
      * Creates a new Reset instance from a string or object.
      */
     static createFrom($$source: any = {}): Reset {
-        const $$createField1_0 = $$createType92;
+        const $$createField1_0 = $$createType94;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField1_0($$parsedSource["connections"]);
@@ -4103,8 +4142,8 @@ export enum ResetCause {
     ResetLinks = "links",
 
     /**
-     * ResetLive means a population that the history does not record, and that the watch follows in the source the host keeps open for it, changed there: no history holds what, so the
-     * watcher reads again what it follows. It is told for a change of the source and for nothing else: a source that sends no updates gives none.
+     * ResetLive means that what the host reads beside the history changed, and no history holds what: a population that the history does not record, and that the watch follows in the source the host keeps open for it,
+     * changed there, or the open findings of a node that the watch follows did. The watcher reads again what it follows. Neither the nudge nor the delta carries the change.
      */
     ResetLive = "live",
 
@@ -4158,8 +4197,8 @@ export class Resource {
      */
     static createFrom($$source: any = {}): Resource {
         const $$createField1_0 = $$createType74;
-        const $$createField2_0 = $$createType93;
-        const $$createField3_0 = $$createType95;
+        const $$createField2_0 = $$createType95;
+        const $$createField3_0 = $$createType97;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -4768,9 +4807,9 @@ export class StatementResult {
      * Creates a new StatementResult instance from a string or object.
      */
     static createFrom($$source: any = {}): StatementResult {
-        const $$createField2_0 = $$createType97;
-        const $$createField3_0 = $$createType98;
-        const $$createField4_0 = $$createType99;
+        const $$createField2_0 = $$createType99;
+        const $$createField3_0 = $$createType100;
+        const $$createField4_0 = $$createType101;
         const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diagnostic" in $$parsedSource) {
@@ -4848,7 +4887,7 @@ export class Target {
      */
     static createFrom($$source: any = {}): Target {
         const $$createField1_0 = $$createType74;
-        const $$createField2_0 = $$createType93;
+        const $$createField2_0 = $$createType95;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -4883,7 +4922,7 @@ export class Truncation {
      * Creates a new Truncation instance from a string or object.
      */
     static createFrom($$source: any = {}): Truncation {
-        const $$createField1_0 = $$createType100;
+        const $$createField1_0 = $$createType102;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("causes" in $$parsedSource) {
             $$parsedSource["causes"] = $$createField1_0($$parsedSource["causes"]);
@@ -5201,7 +5240,7 @@ export class Via {
      * Creates a new Via instance from a string or object.
      */
     static createFrom($$source: any = {}): Via {
-        const $$createField4_0 = $$createType102;
+        const $$createField4_0 = $$createType104;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("with" in $$parsedSource) {
             $$parsedSource["with"] = $$createField4_0($$parsedSource["with"]);
@@ -5309,7 +5348,7 @@ export class WatchChanges {
      */
     static createFrom($$source: any = {}): WatchChanges {
         const $$createField0_0 = $$createType27;
-        const $$createField1_0 = $$createType104;
+        const $$createField1_0 = $$createType106;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -5575,19 +5614,21 @@ const $$createType85 = Counts.createFrom;
 const $$createType86 = $Create.Nullable($$createType85);
 const $$createType87 = Stub.createFrom;
 const $$createType88 = $Create.Nullable($$createType87);
-const $$createType89 = Gap.createFrom;
-const $$createType90 = $Create.Array($$createType89);
-const $$createType91 = WatchedConnection.createFrom;
+const $$createType89 = FindingBadge.createFrom;
+const $$createType90 = $Create.Nullable($$createType89);
+const $$createType91 = Gap.createFrom;
 const $$createType92 = $Create.Array($$createType91);
-const $$createType93 = $Create.Nullable($$createType77);
-const $$createType94 = resourcev2$0.Part.createFrom;
-const $$createType95 = $Create.Nullable($$createType94);
-const $$createType96 = Diagnostic.createFrom;
+const $$createType93 = WatchedConnection.createFrom;
+const $$createType94 = $Create.Array($$createType93);
+const $$createType95 = $Create.Nullable($$createType77);
+const $$createType96 = resourcev2$0.Part.createFrom;
 const $$createType97 = $Create.Nullable($$createType96);
-const $$createType98 = StatementCost.createFrom;
-const $$createType99 = StatementBudget.createFrom;
-const $$createType100 = $Create.Array($Create.Any);
-const $$createType101 = ViaKey.createFrom;
-const $$createType102 = $Create.Nullable($$createType101);
-const $$createType103 = WatchRoot.createFrom;
+const $$createType98 = Diagnostic.createFrom;
+const $$createType99 = $Create.Nullable($$createType98);
+const $$createType100 = StatementCost.createFrom;
+const $$createType101 = StatementBudget.createFrom;
+const $$createType102 = $Create.Array($Create.Any);
+const $$createType103 = ViaKey.createFrom;
 const $$createType104 = $Create.Nullable($$createType103);
+const $$createType105 = WatchRoot.createFrom;
+const $$createType106 = $Create.Nullable($$createType105);

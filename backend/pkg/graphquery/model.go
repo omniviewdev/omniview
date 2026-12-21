@@ -401,6 +401,13 @@ type Via struct {
 	With     *ViaKey `json:"with,omitempty"`
 }
 
+// FindingBadge is the number of confirmed open findings on a resource and its parts,
+// with the highest effective severity. It carries no finding identities or evidence.
+type FindingBadge struct {
+	Count    int    `json:"count"`
+	Severity string `json:"severity"`
+}
+
 // Node is one resource of a neighbourhood.
 type Node struct {
 	Resource Resource `json:"resource"`
@@ -415,6 +422,9 @@ type Node struct {
 	// Stub is set on a node that stands for a resource that a link reaches and the caller may not read: it names the plugin and the type and nothing else, and the resource of the node
 	// holds the plugin alone. It is left out of every other node.
 	Stub *Stub `json:"stub,omitempty"`
+	// Findings is added by the host only to an admitted live neighbourhood for the person's own window.
+	// Absence says nothing about whether the resource has been checked.
+	Findings *FindingBadge `json:"findings,omitempty"`
 	// Attributes is the JSON object of the recorded facts that the request named, as they were recorded in the state that was read: a fact that the resource does not hold is absent, never a null, and a
 	// resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none. A live walk projects the same names from current facts.
 	Attributes json.RawMessage `json:"attributes,omitempty"`

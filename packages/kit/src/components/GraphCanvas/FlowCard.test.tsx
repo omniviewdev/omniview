@@ -41,6 +41,16 @@ describe('flow cards', () => {
     expect(drawn.getAttribute('style')).toBe(placement);
   });
 
+  it('counts the failures below a card up to 99 and says 99+ beyond, so that the pip stays narrow, with the whole number in its tip', () => {
+    const failing = (count: number) => <FlowCard node={{ ...card, failures: { role: 'error', count } }} zoom="full" onImageError={vi.fn()} />;
+    const { container, rerender } = render(failing(99));
+    const pip = () => container.querySelector('[data-ov-part="status-failures"]');
+    expect(pip()?.textContent).toBe('99');
+    rerender(failing(1234));
+    expect(pip()?.textContent).toBe('99+');
+    expect(pip()?.getAttribute('data-ov-tip')).toBe('1234 failures below (Error)');
+  });
+
   it('keeps the comparison sign on a standalone pill even where the shared gap hides the clock', () => {
     const node: GraphSceneNode = {
       ...card, form: 'pill', box: { ...box, x1: -12, y1: 52 }, x: -72, y: 41,

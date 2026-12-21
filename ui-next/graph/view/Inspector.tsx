@@ -3,6 +3,7 @@ import type { Details, EdgeInspector, NodeInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
 import { dimensionLabel, INSPECTOR, LANDMARK, NO_PAGE, relationshipSense, relationshipTitle, relationshipWord } from '../words';
+import { EdgeFactsView, NodeFactsView } from './Facts';
 import { Marks } from './Marks';
 import { RecordedFacts } from './RecordedFacts';
 import styles from './Page.module.css';
@@ -103,6 +104,7 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
           }
       }
     >
+      <NodeFactsView facts={inspector.facts} say={say} />
       {mark === undefined ? null : <Marks marks={[mark]} />}
       {node.unresolved || state.selection === undefined ? null : <DetailsState model={model} details={details} />}
       {ready?.scanCut === true ? <Marks marks={[{ icon: 'circle-half', tone: 'warning', ...INSPECTOR.marks.timesScan }]} /> : null}
@@ -118,8 +120,6 @@ function EdgeDetails({ model, state, say, inspector }: Props & { readonly inspec
   const rows: InspectorPanelRow[] = [
     { label: INSPECTOR.from, value: `${state.kindName(source.type)} ${source.name}` },
     { label: INSPECTOR.to, value: `${state.kindName(target.type)} ${target.name}` },
-    { label: INSPECTOR.since, value: say.moment(edge.edge.from) },
-    ...(ended === undefined ? [] : [{ label: INSPECTOR.until, value: say.moment(ended) }]),
   ];
   return (
     <InspectorPanel
@@ -133,6 +133,7 @@ function EdgeDetails({ model, state, say, inspector }: Props & { readonly inspec
       }}
     >
       {ended === undefined ? null : <Marks marks={[{ icon: 'circle-minus', ...INSPECTOR.marks.edgeEnded(say.moment(ended)) }]} />}
+      <EdgeFactsView facts={inspector.facts} say={say} id={edge.id} explain={state.explainEdge} />
     </InspectorPanel>
   );
 }

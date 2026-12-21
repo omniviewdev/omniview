@@ -108,7 +108,7 @@ function mount(): Fixture {
     const body = document.createElement('div');
     body.append(draw(spec.controls));
     host.append(body);
-    cards.settle(spec.announce);
+    cards.settle(spec.announce, card.key);
   });
   const detach = cards.attach(host, region);
   detachers.push(detach);
@@ -1151,6 +1151,27 @@ describe('pressing, clicking and scrolling', () => {
     expect(cards.getSnapshot()).toBeNull();
   });
 
+  it('stays open for a click on a control that opens or closes a part of the card in place, and ends for the next plain control', () => {
+    const { cards, host } = mount();
+    hover(tab('b').trigger);
+    const toggle = defined(controlsOf(host)[1]);
+    const inner = document.createElement('span');
+    toggle.append(inner);
+    // A disclosure says what it is with `aria-expanded`, open or shut: the click only unfolds the card, which has not done its work yet.
+    for (const expanded of ['false', 'true']) {
+      toggle.setAttribute('aria-expanded', expanded);
+      click(inner);
+      advance(0);
+      expect(keyOf(cards), `a disclosure that is ${expanded === 'true' ? 'open' : 'shut'}`).toBe('b');
+    }
+
+    advance(1000);
+    expect(keyOf(cards)).toBe('b');
+    click(defined(controlsOf(host)[2]));
+    advance(0);
+    expect(cards.getSnapshot()).toBeNull();
+  });
+
   it('does not close for a click outside the card (the press did)', () => {
     const { cards } = mount();
     hover(tab('a').trigger);
@@ -1562,8 +1583,8 @@ describe('the Down arrow and the keys inside the card', () => {
     press('ArrowDown');
     press('Tab');
     expect(document.activeElement).toBe(controlsOf(host)[1]);
-    cards.settle(undefined);
-    cards.settle(undefined);
+    cards.settle(undefined, 'b');
+    cards.settle(undefined, 'b');
     expect(document.activeElement).toBe(controlsOf(host)[1]);
   });
 
@@ -1742,8 +1763,8 @@ describe('the announcement', () => {
     expect(region.textContent).toBe('');
     advance(1);
     expect(region.textContent).toBe(SAY);
-    cards.settle(SAY);
-    cards.settle(SAY);
+    cards.settle(SAY, 'a');
+    cards.settle(SAY, 'a');
     await flush();
     expect(records).toHaveLength(1);
     observer.disconnect();
@@ -1803,7 +1824,7 @@ describe('the announcement', () => {
     advance(500);
     expect(region.textContent).toBe('');
     host.append(draw(1));
-    cards.settle(SAY);
+    cards.settle(SAY, 'plain');
     expect(region.textContent).toBe(SAY);
   });
 });
@@ -1893,7 +1914,7 @@ describe('placement', () => {
     hover(trigger);
     expect(host.getAttribute('data-placement')).toBe('bottom');
     size(host, 300, 400);
-    cards.settle(undefined);
+    cards.settle(undefined, 'a');
     expect(host.getAttribute('data-placement')).toBe('top');
     expect(host.style.top).toBe(`${600 - GAP - 400}px`);
   });
@@ -2020,7 +2041,7 @@ describe('close()', () => {
     const cards: HoverCards = createHoverCards();
     expect(() => {
       cards.close();
-      cards.settle('anything');
+      cards.settle('anything', 'anything');
     }).not.toThrow();
     const state: CardState = cards.getSnapshot();
     expect(state).toBeNull();

@@ -2,7 +2,7 @@ import { graphLenses, typeVisualKey, type GraphLens, type VisualStyle } from '@o
 import { describe, expect, it, vi } from 'vitest';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
-import { drawn, edge, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, info, neighbourhood, node, PLUGIN, REQUEST, settle, world } from '../testing';
+import { drawn, edge, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, HOST_FACTS, info, neighbourhood, node, PLUGIN, REQUEST, settle, world } from '../testing';
 import { createGraphModel } from './model';
 import { createWindowMemory } from './windowMemory';
 
@@ -50,7 +50,8 @@ describe('the structure of a Graph tab', () => {
     expect(model.getSnapshot().graphLensChoices).not.toContain(dependencies);
     model.toggleRelationship('uses');
     expect(model.getSnapshot().graphLensChoices).toContain(dependencies);
-    expect(host.calls.neighbourhood).toHaveLength(1);
+    // Turning to a flow asks once more, for the recorded facts its cards say. A lens or a hidden relationship asks for nothing.
+    expect(host.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([undefined, HOST_FACTS]);
   });
 
   it('keeps signed depth, the original selection and both sides of a cycle across drawings', async () => {
@@ -86,12 +87,18 @@ describe('the structure of a Graph tab', () => {
     expect(model.getSnapshot().scene?.spine).toEqual([]);
     expect(model.getSnapshot().selection).toEqual({ kind: 'node', id });
     expect(host.calls.history).toHaveLength(1);
-    expect(host.calls.neighbourhood).toHaveLength(1);
+    // Only a change of drawing asks again, for the facts that drawing says: not the lenses, the directions or the selection.
+    expect(host.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([undefined, HOST_FACTS, undefined]);
   });
 
   it('requests only the active frame and boundary facts and keeps a read when only their order changes', async () => {
-    const { model, host } = await drawn(neighbourhood([centre]));
+    const { host, model } = packed({ layout: 'flow' });
+    const stop = model.attach();
+    host.calls.info[0]?.resolve(info());
+    await settle();
     const calls = host.calls.neighbourhood;
+    calls[0]?.resolve(neighbourhood([centre]));
+    await settle();
     model.setProjection(placement, false, 'flow', [{ by: 'kind' }]);
     expect(model.getSnapshot().scene?.groups).toMatchObject([{ label: 'widgets' }]);
     model.setProjection(placement, false, 'flow', []);
@@ -101,7 +108,7 @@ describe('the structure of a Graph tab', () => {
     const team = { by: 'fact', name: 'team' } as const;
     const zone = { by: 'fact', name: 'zone' } as const;
     model.setProjection(undefined, false, 'flow', [team, zone]);
-    expect(calls[1]?.request.attributes).toEqual(['team', 'zone']);
+    expect(calls[1]?.request.attributes).toEqual(['team', 'zone', ...HOST_FACTS]);
     model.setProjection(undefined, false, 'flow', [zone, team]);
     expect(calls[1]?.cancelled()).toBe(false);
     expect(calls).toHaveLength(2);
@@ -110,13 +117,14 @@ describe('the structure of a Graph tab', () => {
     expect(model.getSnapshot().scene?.groups.find(({ parentId }) => parentId === undefined)?.label).toBe('east');
 
     model.setProjection({ ...placement, boundaries: [team] }, false, 'flow', []);
-    expect(calls[2]?.request.attributes).toEqual(['team']);
+    expect(calls[2]?.request.attributes).toEqual(['team', ...HOST_FACTS]);
     expect(model.getSnapshot().scene?.boundaries).toMatchObject([{ label: 'team=gold' }]);
     model.setProjection(placement, false, 'flow');
     expect(calls[2]?.cancelled()).toBe(true);
-    expect(calls[3]?.request.attributes).toEqual(['zone']);
+    expect(calls[3]?.request.attributes).toEqual(['zone', ...HOST_FACTS]);
     model.setProjection(placement, false, 'rings');
     expect(calls[4]?.request).not.toHaveProperty('attributes');
+    stop();
   });
 
   it('resolves a saved centre preset against the current pack, including its relation roles and type defaults', async () => {
@@ -133,10 +141,10 @@ describe('the structure of a Graph tab', () => {
     await settle();
     const calls = host.calls.neighbourhood;
     const edges = [edge(1, 0, 'passes_to')];
-    expect(calls[0]?.request).not.toHaveProperty('attributes');
+    expect(calls[0]?.request.attributes).toEqual(HOST_FACTS);
     calls[0]?.resolve(neighbourhood([centre, before], edges));
     await settle();
-    expect(calls[1]?.request.attributes).toEqual(['team']);
+    expect(calls[1]?.request.attributes).toEqual(['team', ...HOST_FACTS]);
     calls[1]?.resolve(neighbourhood([{ ...centre, attributes: { team: 'gold' } }, before], edges));
     await settle();
     expect(model.getSnapshot().projection.lens).toBe(preset);
@@ -145,10 +153,10 @@ describe('the structure of a Graph tab', () => {
     // The person's choice of no frames replaces the type's grouping, so its fact is no longer asked for: the read that held it is replaced by one that does not, and the answer that has it is drawn meanwhile.
     model.setProjection(undefined, false, 'flow', []);
     expect(model.getSnapshot().scene?.groups).toEqual([]);
-    expect(calls[2]?.request).not.toHaveProperty('attributes');
+    expect(calls[2]?.request.attributes).toEqual(HOST_FACTS);
     model.setProjection(undefined, false, 'flow');
     expect(calls[2]?.cancelled()).toBe(true);
-    expect(calls[3]?.request.attributes).toEqual(['team']);
+    expect(calls[3]?.request.attributes).toEqual(['team', ...HOST_FACTS]);
     expect(model.getSnapshot().scene?.groups).toMatchObject([{ label: 'gold' }]);
     // The preset asks for the same fact, so choosing it again asks for nothing.
     model.setProjection(preset, false);
@@ -159,7 +167,7 @@ describe('the structure of a Graph tab', () => {
     expect(model.getSnapshot().projection.lens).toBeUndefined();
     expect(model.getSnapshot().graphLensChoices).not.toContain(traffic);
     expect(model.getSnapshot().graphLensChoices).toContain(dependencies);
-    expect(calls[4]?.request).not.toHaveProperty('attributes');
+    expect(calls[4]?.request.attributes).toEqual(HOST_FACTS);
     stop();
   });
 
@@ -173,17 +181,17 @@ describe('the structure of a Graph tab', () => {
     const calls = host.calls.neighbourhood;
     calls[0]?.resolve(neighbourhood([centre, before], [edge(1, 0, 'uses')]));
     await settle();
-    expect(calls[1]?.request.attributes).toEqual(['owner']);
+    expect(calls[1]?.request.attributes).toEqual(['owner', ...HOST_FACTS]);
 
     // The person's frames, even none, and a lens's own are the frames drawn: the fact of the type would be read for nothing.
     model.setProjection(undefined, false, 'flow', [{ by: 'kind' }]);
     expect(calls[1]?.cancelled()).toBe(true);
-    expect(calls[2]?.request).not.toHaveProperty('attributes');
+    expect(calls[2]?.request.attributes).toEqual(HOST_FACTS);
     model.setProjection(undefined, false, 'flow');
-    expect(calls[3]?.request.attributes).toEqual(['owner']);
+    expect(calls[3]?.request.attributes).toEqual(['owner', ...HOST_FACTS]);
     model.setProjection(dependencies, false);
     expect(calls[3]?.cancelled()).toBe(true);
-    expect(calls[4]?.request).not.toHaveProperty('attributes');
+    expect(calls[4]?.request.attributes).toEqual(HOST_FACTS);
     expect(calls).toHaveLength(5);
     stop();
   });
@@ -227,7 +235,8 @@ describe('the structure of a Graph tab', () => {
     expect(restored.model.getSnapshot().scene?.groups).toEqual([]);
     restored.model.setProjection(projection.lens, false, 'flow', projection.groupBy, projection.direction);
     expect(restored.model.getSnapshot().scene).toMatchObject({ direction: 'down', groups: [{ label: centre.resource.pluginID }] });
-    expect(restored.host.calls.neighbourhood).toHaveLength(1);
+    // Drawing the restored choice as a flow asks once, for the facts of its cards; the result's choice asks for nothing.
+    expect(restored.host.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([undefined, HOST_FACTS]);
     const other = world({ window: first.window }).model.getSnapshot();
     expect(other.projection.layout).toBe('rings');
     expect(other.queryProjection.layout).toBe('rings');

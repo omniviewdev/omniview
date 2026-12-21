@@ -248,7 +248,8 @@ func (v *graphView) admitted() bool {
 	return admission.admits(v)
 }
 
-// Recheck the reader's own boundary and connection permissions, not the catalog or route authority. Those are checked by the next hub read.
+// Recheck the reader's boundary and connection permissions. A picture with findings also requires
+// the same authenticated host window and the right to read each resource bearing a badge.
 func (g *graphAdmission) admits(v *graphView) bool {
 	for _, target := range g.up.targets {
 		if !v.opener.PermitsTarget(v.ctx, graphBoundaryTarget(target)) {
@@ -268,7 +269,7 @@ func (g *graphAdmission) admits(v *graphView) bool {
 			return false
 		}
 	}
-	return true
+	return len(g.badges) == 0 || g.admitsBadges(v)
 }
 
 // admitConnections checks the controller's inventory at open, not the ingest's live sessions. A watch follows a configured connection across stops and starts, until removal or loss of

@@ -1,6 +1,7 @@
 // What a window and a plugin share of drawing the graph the host's history answers: the scene of a neighbourhood as the canvas draws it, the rows and comparisons of the versions of a resource, and what a read made again does with what a page holds. Each helper is pure,
 // reads the hub's answers as plain data (`./read`) and takes the caller's words as an argument. The built-in lenses provide default labels. The host's Graph page and a plugin's pages are its callers, so that there is one copy of each.
 export { graphHintAttributes, graphLensChoices } from './hints';
+export { graphAgesMatter } from './graphChips';
 export { graphAttributes, graphLenses, offeredGraphLenses } from './lenses';
 export type { GraphGroupBy, GraphLens } from './lenses';
 export { roleOf } from './roles';

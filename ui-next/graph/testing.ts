@@ -30,7 +30,7 @@ import { createGraphModel, type GraphModel, type GraphModelDeps } from './core/m
 import { instantFromMillis } from '@omniviewdev/kit';
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { cancellable } from './core/lane';
-import type { KindsPort } from './core/types';
+import type { HistoryPort, KindsPort } from './core/types';
 import { createGraphDouble, deferred, type Deferred, type GraphDouble } from '../testing/graphDouble';
 import { paramsOf, type GraphRequest } from './route';
 import { createWindowMemory, type WindowMemory } from './core/windowMemory';
@@ -39,6 +39,10 @@ import { createWindowMemory, type WindowMemory } from './core/windowMemory';
 
 export const PLUGIN = 'acme';
 export const CONNECTION = 'north';
+
+/** The facts a flow asks for besides the ones a lens, a pack or the status name: the host says them as chips of its own. The time a status began follows them when the status is asked for. */
+export const HOST_FACTS = ['restarts', 'readyReplicas', 'desiredReplicas', 'createdAt'] as const;
+export const STATUS_SINCE = 'statusSince';
 
 export const address = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): ResourceAddress => ({
   provider: PLUGIN,
@@ -390,7 +394,7 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory; readonly explain?: HistoryPort['explain'] } = {}) {
   const host = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
@@ -406,7 +410,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
   });
   const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
   const deps: GraphModelDeps = {
-    history: host.reads,
+    history: options.explain === undefined ? host.reads : { ...host.reads, explain: options.explain },
     kinds: kinds.port,
     connections: connections.source,
     recorded: recorded.source,

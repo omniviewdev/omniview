@@ -7,6 +7,7 @@ import { schemaBannersOf, schemaFailureRows, schemaStatusOf } from '../core/sche
 import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
 import { Banners } from './Banners';
 import { CompareToggle, RangeAxis } from './Compare';
+import { GraphDetailLayer, LiveMeasures, useGraphDetail } from './GraphDetailLayer';
 import { HistoryPanel } from './HistoryCentre';
 import { PageMenu } from './Legend';
 import styles from './Page.module.css';
@@ -85,6 +86,7 @@ function Toolbar({ model, state, controls }: { readonly model: GraphModel; reado
               }}
             />
             <CompareToggle model={model} state={state} />
+            <LiveMeasures valuesOn={state.valuesOn} />
           </>
         )}
       </WorkspaceToolbar>
@@ -106,6 +108,7 @@ function Canvas({ model, state, say, plan, time, run, controls }: CanvasProps) {
   const structured = useStructureCanvas(controls, scene);
   const gap = time === 'gap';
   const legendKey = state.request.compare === undefined ? (gap ? 'gap' : 'live') : gap ? 'compareGap' : 'compare';
+  const detail = useGraphDetail();
   switch (plan.kind) {
     case 'loading':
       return <GraphCanvas state="loading" label={LANDMARK.canvas} time={time} />;
@@ -156,6 +159,7 @@ function Canvas({ model, state, say, plan, time, run, controls }: CanvasProps) {
           edges={time === 'gap' ? lastSeenEdges(scene.edges) : scene.edges}
           kinds={scene.kinds}
           nouns={{ node: CANVAS.nodes, edge: CANVAS.edges }}
+          {...detail}
           centreId={scene.centreId}
           selectedId={state.selection?.kind === 'node' ? state.selection.id : undefined}
           selectedEdgeId={state.selection?.kind === 'edge' ? state.selection.id : undefined}
@@ -307,7 +311,11 @@ function Panel(props: CentreProps) {
         </Suspense>
       );
     case 'explore':
-      return <ExplorePanel {...props} />;
+      return (
+        <GraphDetailLayer model={props.model} state={props.state} timeZone={props.timeZone}>
+          <ExplorePanel {...props} />
+        </GraphDetailLayer>
+      );
   }
 }
 

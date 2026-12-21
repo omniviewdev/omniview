@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphPoint, GraphRect } from './engine';
 import { graphScenarios, networkGraph, trustGraph, type FlowGraph } from './exampleGraphs';
-import { flowDockBoxes, flowPillBox } from './geometry';
+import { flowBox, flowDockBoxes, flowPillBox } from './geometry';
 import { layoutGraph, type GraphLayout, type PlacedNode } from './layout';
 import { buildModel } from './model';
 import { shapeGraph } from './shape';
@@ -271,7 +271,11 @@ describe('flow frames', () => {
     const sorted = [...placed].sort((a, b) => a.y - b.y);
     const upper = sorted.at(0)!;
     const lower = sorted.at(1)!;
-    expect(upper.box.y1 - upper.box.y0).toBe(44);
+    const body = flowBox(node('upper'));
+    for (const { box } of sorted) {
+      expect(box.y1 - box.y0).toBe(body.y1 - body.y0);
+    }
+
     const dock = flowDockBoxes(upper.box, 1).at(0)!;
     const pill = flowPillBox(lower.box, 99, true);
     expect(dock.y1).toBeLessThanOrEqual(pill.y0);

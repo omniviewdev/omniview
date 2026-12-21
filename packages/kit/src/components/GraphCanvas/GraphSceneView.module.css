@@ -1,5 +1,5 @@
 @layer ov.components {
-  /* The HTML cards follow this SVG in the same camera. Lines and dots are picked by geometry. */
+  /* The HTML cards follow this SVG in the same camera. Geometry picks everything except explicit flow targets. */
   .scene {
     position: absolute;
     inset: 0;
@@ -65,6 +65,30 @@
     fill: none;
     stroke: var(--_pulse);
     stroke-width: 3;
+  }
+
+  /* The pointer's stroke along a line that can have a hover card: transparent, and as wide as the hit test reaches (the scene sets `--_hit` for the camera's scale, which scales it with everything else). */
+  .edgeHit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: var(--_hit, 12);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: stroke;
+  }
+
+  /* The word of a line, and a dot's body, are targets as well; everything else of the drawing passes the pointer on to the camera's own gestures. */
+  .scene text[data-ov-graph-edge],
+  .scene [data-ov-graph-node] > circle {
+    pointer-events: visiblePainted;
+  }
+
+  /* The one element the hover card hangs from: it takes the place of the item the pointer or the keyboard is on (`GraphHover` writes its box) and takes no pointer, whatever draws the graph. */
+  .hoverAnchor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
   }
 
   /* Keep the status glyph when the line's own state takes precedence over its ink. */

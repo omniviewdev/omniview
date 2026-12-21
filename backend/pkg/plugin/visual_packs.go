@@ -15,11 +15,15 @@ import (
 // visualPacks loads the declarative visual packs (plugin.yaml visuals.packs) of
 // running plugins into the derived store and removes them when a plugin stops.
 // A plugin may ship packs and nothing else: it loads with no binary and no UI.
-// Work runs off the plugin's lifecycle locks, in the order plugins change.
 type visualPacks struct {
-	engine  *derived.Engine
-	logger  logging.Logger
-	read    func(id string) (location string, packs []string, running bool)
+	engine *derived.Engine
+	logger logging.Logger
+	read   func(id string) (location string, packs []string, running bool)
+}
+
+// packQueue reconciles both kinds of declarative packs off the lifecycle
+// goroutine. A change during a read schedules another pass for that plugin.
+type packQueue struct {
 	mu      sync.Mutex
 	pending []string
 	queued  map[string]bool
@@ -28,8 +32,7 @@ type visualPacks struct {
 
 // SetVisualPacks connects plugin packs to the derived store. Native composition only.
 func (pm *pluginManager) SetVisualPacks(engine *derived.Engine) {
-	pm.visualPacks = &visualPacks{engine: engine, logger: pm.logger, read: pm.visualPackSource, mu: sync.Mutex{}, pending: nil,
-		queued: map[string]bool{}, running: false}
+	pm.visualPacks = &visualPacks{engine: engine, logger: pm.logger, read: pm.visualPackSource}
 }
 
 // visualPackSource reads a plugin's bundle location and declared packs while
@@ -50,43 +53,60 @@ func (pm *pluginManager) visualPackSource(id string) (string, []string, bool) {
 	return location, append([]string(nil), record.Metadata.Visuals.Packs...), true
 }
 
-// observeVisualPacks queues reconciliation when a plugin enters or leaves Running.
-func (pm *pluginManager) observeVisualPacks(id string, transition lifecycle.Transition) {
-	if pm.visualPacks == nil || transition.From == transition.To {
+// observePacks queues reconciliation when a plugin enters or leaves Running.
+func (pm *pluginManager) observePacks(id string, machine *lifecycle.PluginStateMachine, transition lifecycle.Transition) {
+	if transition.From == transition.To {
 		return
 	}
-	if transition.To == lifecycle.PhaseRunning || transition.From == lifecycle.PhaseRunning {
-		pm.visualPacks.reconcile(id)
+	if transition.From == lifecycle.PhaseRunning {
+		pm.retireCheckPacks(id, machine)
+	}
+	if transition.To == lifecycle.PhaseRunning || (transition.From == lifecycle.PhaseRunning && pm.visualPacks != nil) {
+		pm.queuePacks(id)
 	}
 }
 
-func (v *visualPacks) reconcile(id string) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.queued[id] {
+func (pm *pluginManager) queuePacks(id string) {
+	if pm.visualPacks == nil && pm.checkPacks == nil {
 		return
 	}
-	v.queued[id] = true
-	v.pending = append(v.pending, id)
-	if !v.running {
-		v.running = true
-		go v.run()
+	q := &pm.packs
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.queued[id] {
+		return
+	}
+	if q.queued == nil {
+		q.queued = make(map[string]bool)
+	}
+	q.queued[id] = true
+	q.pending = append(q.pending, id)
+	if !q.running {
+		q.running = true
+		go pm.runPacks()
 	}
 }
 
-func (v *visualPacks) run() {
+func (pm *pluginManager) runPacks() {
+	q := &pm.packs
 	for {
-		v.mu.Lock()
-		if len(v.pending) == 0 {
-			v.running = false
-			v.mu.Unlock()
+		q.mu.Lock()
+		if len(q.pending) == 0 {
+			q.running = false
+			q.mu.Unlock()
 			return
 		}
-		id := v.pending[0]
-		v.pending = v.pending[1:]
-		delete(v.queued, id)
-		v.mu.Unlock()
-		v.load(id)
+		id := q.pending[0]
+		q.pending = q.pending[1:]
+		delete(q.queued, id)
+		q.mu.Unlock()
+		if pm.checkPacks != nil {
+			machine, packs := pm.readCheckPacks(id)
+			pm.publishCheckPacks(id, machine, packs)
+		}
+		if pm.visualPacks != nil {
+			pm.visualPacks.load(id)
+		}
 	}
 }
 

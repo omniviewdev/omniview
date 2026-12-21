@@ -143,7 +143,7 @@ func (r *registry) send(owner string, box *outbox) {
 		}
 		r.mu.Unlock()
 		if queued.links != nil {
-			n.Data = batch != nil && batch.permitted(r.ctx, w.entry)
+			n.Data = batch != nil && batch.permitted(r.ctx, w.entry, r.hub.policy)
 		}
 		if !n.Data && !n.Recording && !n.Record && n.Ended == "" {
 			continue

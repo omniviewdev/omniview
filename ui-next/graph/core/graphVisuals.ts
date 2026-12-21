@@ -75,8 +75,10 @@ export function createGraphVisuals(source: VisualReader | undefined, initial: Sa
     // preference alone never adds them to an earlier instant, even in a comparison ending now.
     recordedStatus = status && liveStatus !== false;
     const current = recordedStatus || preferred();
-    const next = graphHintAttributes(fields, current, known, reader);
-    const before = time === 'compare-live' && current !== recordedStatus ? graphHintAttributes(fields, recordedStatus, known, reader) : next;
+    // A flow says some recorded facts as chips of its own (restarts, readiness, age) and the time its status began, so it asks for them in the places that are left: rings draw none of them.
+    const hostFacts = layout === 'flow';
+    const next = graphHintAttributes(fields, current, known, reader, hostFacts);
+    const before = time === 'compare-live' && current !== recordedStatus ? graphHintAttributes(fields, recordedStatus, known, reader, hostFacts) : next;
     if (!sameFacts(next, attributes) || !sameFacts(before, earlier)) {
       requested = ask && (!sameFacts(next, sent) || !sameFacts(before, sentEarlier));
     }

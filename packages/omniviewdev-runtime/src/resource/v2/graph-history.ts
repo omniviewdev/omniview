@@ -800,7 +800,15 @@ export type GraphNode = {
    * named none, and from the answer of a connection that has no recorded history, which is walked live.
    */
   readonly attributes?: GraphFacts;
+  /**
+   * The open findings on the resource: how many, and the highest step of the severity scale among them, with no identity or evidence of any. The host adds it only to an admitted live neighbourhood for the person's own window. Absence says nothing about
+   * whether the resource has been checked.
+   */
+  readonly findings?: GraphFindings | null;
 };
+
+/** The count of confirmed open findings on a resource and its parts, and the highest effective step of the severity scale among them. */
+export type GraphFindings = { readonly count: number; readonly severity: string };
 
 /** A relationship between two nodes of a neighbourhood, as it was recorded or, for a connection that has no recorded history, as the connection shows it now. `source` and `target` index `nodes`. */
 export type GraphEdge = {
@@ -1078,7 +1086,7 @@ export type GraphWatchRunChange = {
  * Why a watcher must read again what it follows and not apply a delta: `reach`, what the window may read of the connections changed; `expired`, history it may hold was deleted, redacted or compacted, or the cursor is from before the history
  * starts; `cleared`, a person cleared the history of an environment the watch reads; `rules`, the rules that join keys changed; `overflow`, more was committed at once than the host can name; `unavailable`, the history became unavailable or came back;
  * `links`, the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far it knows a list, so that links that no history holds opened or closed;
- * `live`, a population that the history does not record, and that the watch names, changed in the source the host keeps open for it.
+ * `live`, what the host reads beside the history changed and no history holds it: a population that the history does not record, and that the watch names, changed in the source the host keeps open for it, or the open findings of a node that the watch follows changed.
  */
 export type GraphWatchResetCause = 'reach' | 'expired' | 'cleared' | 'rules' | 'overflow' | 'unavailable' | 'links' | 'live';
 
