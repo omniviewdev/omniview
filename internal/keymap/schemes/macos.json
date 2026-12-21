@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "macos",
+  "title": "macOS",
+  "parent": "omniview",
+  "bindings": [
+    { "command": "host.tab.next", "context": "tabs", "chord": "Control+Tab", "menu": { "windows": "text" } },
+    { "command": "host.tab.next", "context": "tabs", "chord": "Mod+Shift+]", "platform": "mac", "menu": { "mac": "accelerator" } },
+    { "command": "host.tab.next", "context": "tabs", "chord": "Control+PageDown", "platform": "mac" },
+    { "command": "host.tab.next", "context": "tabs", "chord": "Control+Alt+ArrowRight", "alternate": true },
+    { "command": "host.tab.previous", "context": "tabs", "chord": "Control+Shift+Tab", "menu": { "windows": "text" } },
+    { "command": "host.tab.previous", "context": "tabs", "chord": "Mod+Shift+[", "platform": "mac", "menu": { "mac": "accelerator" } },
+    { "command": "host.tab.previous", "context": "tabs", "chord": "Control+PageUp", "platform": "mac" },
+    { "command": "host.tab.previous", "context": "tabs", "chord": "Control+Alt+ArrowLeft", "alternate": true },
+    { "command": "host.terminal.new", "context": "global", "chord": "Mod+T", "platform": "mac", "menuOnly": true, "menu": { "mac": "accelerator" } },
+    { "command": "host.terminal.new", "context": "global", "chord": "Control+Shift+T", "platform": "other", "menuOnly": true, "menu": { "windows": "accelerator", "linux": "accelerator" } }
+  ]
+}

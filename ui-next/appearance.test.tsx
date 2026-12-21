@@ -14,7 +14,7 @@ const root = document.documentElement;
 function snapshot(revision: number, preferences: Partial<AppearanceSnapshot['preferences']> = {}, material: Partial<AppearanceSnapshot['material']> = {}): AppearanceSnapshot {
   return {
     revision,
-    preferences: { windowMaterial: 'glass', glassStyle: 'clear', chromeOpacity: 62, contentOpacity: 94, menuOpacity: 90, sheetOpacity: 96, theme: 'light', themeMode: 'fixed', themeDark: 'void', themeLight: 'light', density: 'compact', textSize: '110', motion: 'system', tabLabels: 'full', ...preferences },
+    preferences: { windowMaterial: 'glass', glassStyle: 'clear', chromeOpacity: 62, contentOpacity: 94, menuOpacity: 90, sheetOpacity: 96, theme: 'light', themeMode: 'fixed', themeDark: 'void', themeLight: 'light', density: 'compact', reduceTransparency: false, textSize: '110', motion: 'system', tabLabels: 'full', ...preferences },
     material: { effective: 'in-page', glass: false, translucent: true, forcedOpaque: false, reason: 'unsupported', ...material },
   };
 }
@@ -510,6 +510,29 @@ describe('committed window appearance', () => {
       Reflect.deleteProperty(document, 'adoptedStyleSheets');
       vi.unstubAllGlobals();
     }
+  });
+
+  it('draws solid surfaces while the person reduces transparency, keeps their material and opacities, and gives them back when it is turned off', async () => {
+    const fx = client();
+    fx.read.mockResolvedValueOnce(snapshot(1, {}, { effective: 'glass', glass: true }));
+    render(<WindowAppearance source={fx.source}><Consumer /></WindowAppearance>);
+    await screen.findByText('light:glass:normal');
+    expect(root).toHaveAttribute('data-ov-material', 'glass');
+
+    fx.read.mockResolvedValueOnce(snapshot(2, { reduceTransparency: true }, { effective: 'glass', glass: true }));
+    await act(async () => {
+      fx.change(2);
+    });
+    expect(screen.getByText('light:glass:forced')).toBeInTheDocument();
+    expect(root).toHaveAttribute('data-ov-material', 'opaque');
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+
+    fx.read.mockResolvedValueOnce(snapshot(3, { reduceTransparency: false }, { effective: 'glass', glass: true }));
+    await act(async () => {
+      fx.change(3);
+    });
+    expect(screen.getByText('light:glass:normal')).toBeInTheDocument();
+    expect(root).toHaveAttribute('data-ov-material', 'glass');
   });
 
   it('reacts to local accessibility and high-contrast themes without mutating the saved surface values', async () => {

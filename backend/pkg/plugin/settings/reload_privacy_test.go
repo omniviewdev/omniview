@@ -57,7 +57,7 @@ func TestSnapshotDuringReloadNeverUsesOldPublicSchemaForNewSecret(t *testing.T) 
 		"credential": {ID: "credential", Type: pkgsettings.Text, RequiresRestart: true},
 	}
 	ctrl.baseline["fixture"] = map[string]any{"credential": "old-public-value"}
-	before, err := ctrl.Snapshot("fixture")
+	before, err := rootSnapshot(ctrl, "fixture")
 	require.NoError(t, err)
 	require.Equal(t, "old-public-value", before.Settings["credential"].Value)
 	release := make(chan struct{})
@@ -79,7 +79,7 @@ func TestSnapshotDuringReloadNeverUsesOldPublicSchemaForNewSecret(t *testing.T) 
 	<-replacement.persisted
 	// Hydration has committed the replacement's secret, but has not yet published
 	// its authoritative schema. The public snapshot must classify it as unknown.
-	during, err := ctrl.Snapshot("fixture")
+	during, err := rootSnapshot(ctrl, "fixture")
 	require.NoError(t, err)
 	require.True(t, during.Settings["credential"].Sensitive)
 	require.Equal(t, "[REDACTED]", during.Settings["credential"].Value)
@@ -92,7 +92,7 @@ func TestSnapshotDuringReloadNeverUsesOldPublicSchemaForNewSecret(t *testing.T) 
 	require.Equal(t, "replacement-private-value", saved["credential"])
 	unblock()
 	require.NoError(t, <-done)
-	after, err := ctrl.Snapshot("fixture")
+	after, err := rootSnapshot(ctrl, "fixture")
 	require.NoError(t, err)
 	require.True(t, after.Settings["credential"].Sensitive)
 	require.Equal(t, "[REDACTED]", after.Settings["credential"].Value)

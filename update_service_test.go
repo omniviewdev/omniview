@@ -595,3 +595,57 @@ func TestModeChangeDuringCheckStopsAutomaticDownload(t *testing.T) {
 		t.Fatalf("mode changed to Check only during the check: %+v, payload %d", status, requests.payload.Load())
 	}
 }
+
+func TestScheduledChecksFollowTheCheckInterval(t *testing.T) {
+	var mode atomic.Value
+	mode.Store(coresettings.UpdateModeCheckOnly)
+	s, requests := newModeTestService(t, &mode)
+	var interval atomic.Int64
+	interval.Store(int64(time.Hour))
+	s.checkInterval = func() time.Duration { return time.Duration(interval.Load()) }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.schedule(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	waitFor := func(want int32) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for requests.manifest.Load() < want {
+			if time.Now().After(deadline) {
+				t.Fatalf("manifest requests = %d, want at least %d", requests.manifest.Load(), want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	waitFor(1)
+	time.Sleep(80 * time.Millisecond)
+	if got := requests.manifest.Load(); got != 1 {
+		t.Fatalf("an hour-long interval checked again after %d requests", got)
+	}
+
+	interval.Store(int64(20 * time.Millisecond))
+	s.settingsChanged()
+	waitFor(3)
+}
+
+func TestCheckIntervalFallsBackToTheDefault(t *testing.T) {
+	for _, bad := range []time.Duration{0, -time.Hour} {
+		s := &UpdateService{checkInterval: func() time.Duration { return bad }}
+		if got := s.interval(); got != scheduledCheckInterval {
+			t.Fatalf("interval %v = %v", bad, got)
+		}
+	}
+	if got := (&UpdateService{}).interval(); got != scheduledCheckInterval {
+		t.Fatalf("no setting: %v", got)
+	}
+	if got := checkIntervalOf(map[string]any{"check_interval_hours": float64(12)}); got != 12*time.Hour {
+		t.Fatalf("12 hours: %v", got)
+	}
+	for _, bad := range []any{nil, "6", float64(0), float64(-1), float64(100000), 1.5} {
+		if got := checkIntervalOf(map[string]any{"check_interval_hours": bad}); got != scheduledCheckInterval {
+			t.Fatalf("%v: %v", bad, got)
+		}
+	}
+}

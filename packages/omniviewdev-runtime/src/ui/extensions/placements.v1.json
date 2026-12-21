@@ -93,6 +93,28 @@
       "load": "idle-after-paint",
       "orderable": true,
       "hideable": true
+    },
+    {
+      "placement": "settings-editor",
+      "kind": "view",
+      "actions": [],
+      "read": false,
+      "scoped": false,
+      "caps": { "surface": 2, "contributor": 32, "edgeWindow": 32 },
+      "load": "visible",
+      "orderable": false,
+      "hideable": false
+    },
+    {
+      "placement": "settings-page",
+      "kind": "view",
+      "actions": [],
+      "read": false,
+      "scoped": false,
+      "caps": { "surface": 2, "contributor": 8, "edgeWindow": 32 },
+      "load": "chosen",
+      "orderable": false,
+      "hideable": false
     }
   ]
 }

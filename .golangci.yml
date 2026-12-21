@@ -104,9 +104,16 @@ linters:
         - ^github.com/hashicorp/go-plugin.ClientConfig$
         - ^github.com/omniviewdev/plugin-sdk/pkg/config.PluginMeta$
         - ^github.com/omniviewdev/plugin-sdk/pkg/types.Connection$
+        - ^github.com/omniviewdev/plugin-sdk/pkg/action.Descriptor$
+        - ^github.com/omniviewdev/plugin-sdk/settings.Category$
+        - ^github.com/omniviewdev/plugin-sdk/settings.Condition$
+        - ^github.com/omniviewdev/plugin-sdk/settings.Group$
         - ^github.com/omniviewdev/plugin-sdk/settings.Setting$
+        - ^github.com/omniviewdev/plugin-sdk/settings.SettingOption$
         - ^github.com/wailsapp/wails/v3/pkg/application\..+$
         - ^go.etcd.io/bbolt.Options$
+        - ^crypto/tls.Config$
+        - ^golang.org/x/net/http/httpproxy.Config$
         - ^syscall.SysProcAttr$
     funlen:
       lines: 100

@@ -87,20 +87,22 @@ func (r GraphHistoryRecord) valid() bool {
 //nolint:gochecknoglobals // host setting declaration
 var GraphHistory = settings.Category{
 	ID:          "graphHistory",
-	Label:       "Resource history",
+	Label:       "Resource History",
 	Description: "",
 	Icon:        "LuHistory",
-	Settings: map[string]settings.Setting{
+	Order:       orderGraphHistory,
+	Groups:      graphHistoryGroups(),
+	Settings: arrange(map[string]settings.Setting{
 		settingGraphHistoryEnabled: {
 			ID:          settingGraphHistoryEnabled,
-			Label:       "Enabled",
+			Label:       "Record resource history",
 			Description: "Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, connections are recorded as Record says, and Omniview keeps the watched kinds of each in memory for as long as the connection is open.",
 			Type:        settings.Toggle,
 			Default:     true,
 		},
 		settingGraphHistoryRecord: {
 			ID:          settingGraphHistoryRecord,
-			Label:       "Record",
+			Label:       "Record which connections",
 			Description: "Which connections are recorded while they are connected: all of them, or only the ones chosen in the list. Managed with the control on this page.",
 			Type:        settings.Text,
 			Default:     string(GraphHistoryRecordAll),
@@ -144,7 +146,7 @@ var GraphHistory = settings.Category{
 		},
 		settingGraphHistoryRetention: {
 			ID:          settingGraphHistoryRetention,
-			Label:       "Retention (days)",
+			Label:       "Keep history for",
 			Description: "Days of history kept, from 1 to 3650. Older history is deleted a little at a time.",
 			Type:        settings.Integer,
 			Default:     defaultGraphHistoryRetentionDays,
@@ -153,7 +155,7 @@ var GraphHistory = settings.Category{
 		},
 		settingGraphHistorySize: {
 			ID:          settingGraphHistorySize,
-			Label:       "Limit per connection (MiB)",
+			Label:       "Size limit per connection",
 			Description: "The most disk the history of one connection may use, from 64 to 1048576. Over it, the oldest history of that connection is deleted first, even if it is newer than the days it is kept for. Connections that read the same cluster or account share one history and one limit.",
 			Type:        settings.Integer,
 			Default:     defaultGraphHistorySizeMiB,
@@ -162,7 +164,7 @@ var GraphHistory = settings.Category{
 		},
 		settingGraphHistoryPromptness: {
 			ID:          settingGraphHistoryPromptness,
-			Label:       "Updates",
+			Label:       "Update frequency",
 			Description: "How a change is recorded, and so how soon a graph can show it. Live records each change as it happens. Economy records the latest state at intervals: the history is smaller, and updates arrive later.",
 			Type:        settings.Text,
 			Default:     string(graphhistory.PromptnessLive),
@@ -172,7 +174,7 @@ var GraphHistory = settings.Category{
 			},
 			Validator: validateGraphHistoryPromptness,
 		},
-	},
+	}, graphHistoryRows()...),
 }
 
 // GraphHistoryConnection names one connection of one plugin.

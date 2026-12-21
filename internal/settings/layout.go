@@ -29,7 +29,9 @@ var Layout = settings.Category{
 	Label:       "Layout",
 	Description: "",
 	Icon:        "LuLayoutTemplate",
-	Settings: map[string]settings.Setting{
+	Parent:      pageAppearance,
+	Order:       orderLayout,
+	Settings: arrange(map[string]settings.Setting{
 		"document": {
 			ID:        "document",
 			Label:     "Layout",
@@ -37,7 +39,7 @@ var Layout = settings.Category{
 			Default:   layoutDefaultDocument,
 			Validator: validateLayoutDocument,
 		},
-	},
+	}, layoutRows()...),
 }
 
 // layoutEnvelope is the part of the document Go reads.

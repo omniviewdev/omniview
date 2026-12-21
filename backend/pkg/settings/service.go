@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -101,7 +102,8 @@ type Diagnostic struct {
 	Message    string
 }
 type Plugins interface {
-	Snapshot(string) (pkgsettings.Category, error)
+	// Snapshot returns the plugin's pages in declared order; the first is its root page, "plugin".
+	Snapshot(string) ([]pkgsettings.Category, error)
 	ValidateSetting(string, string, any) (pkgsettings.ValidationResult, error)
 	CommitSettings(context.Context, string, map[string]any, pkgsettings.PersistFunc) (pkgsettings.CommitResult, error)
 	ReadConnection(pluginID, connection string) ConnectionResult
@@ -296,11 +298,13 @@ func (s *Service) GetSnapshot(scope Scope) (Snapshot, error) {
 		if p == nil {
 			return result, errors.New("plugin settings unavailable")
 		}
-		cat, err := p.Snapshot(scope.PluginID)
+		pages, err := p.Snapshot(scope.PluginID)
 		if err != nil {
 			return result, err
 		}
-		result.Categories[pluginScopeKind] = cat
+		for _, page := range pages {
+			result.Categories[page.ID] = page
+		}
 		return result, nil
 	}
 	for catID, cat := range s.provider.ListSettings() {
@@ -308,7 +312,22 @@ func (s *Service) GetSnapshot(scope Scope) (Snapshot, error) {
 		cat.Label = meta.Label
 		cat.Description = meta.Description
 		cat.Icon = meta.Icon
+		cat.Parent = meta.Parent
+		cat.Order = meta.Order
+		cat.Keywords = slices.Clone(meta.Keywords)
+		cat.Groups = cloneGroups(meta.Groups)
+		cat.Page = meta.Page
+		cat.PageOnly = meta.PageOnly
+		secret := func(id string) bool {
+			setting, known := cat.Settings[id]
+			return !known || setting.Sensitive || setting.Type == pkgsettings.Password
+		}
+		for i := range cat.Groups {
+			cat.Groups[i].VisibleWhen = WithoutSecretConditions(cat.Groups[i].VisibleWhen, secret)
+		}
 		for id, setting := range cat.Settings {
+			setting.VisibleWhen = WithoutSecretConditions(setting.VisibleWhen, secret)
+			setting.EnabledWhen = WithoutSecretConditions(setting.EnabledWhen, secret)
 			baseline, ok := s.baseline[catID+"."+id]
 			setting.PendingRestart = ok && !reflect.DeepEqual(baseline, setting.Value)
 			if setting.Sensitive || setting.Type == pkgsettings.Password {
@@ -321,6 +340,7 @@ func (s *Service) GetSnapshot(scope Scope) (Snapshot, error) {
 				setting.Default = nil
 				setting.Options = nil
 				setting.FileSelection = nil
+				setting.Placeholder = ""
 			}
 			cat.Settings[id] = setting
 		}
@@ -475,4 +495,11 @@ func holdsValue(setting pkgsettings.Setting) bool {
 		return v.Len() > 0
 	}
 	return true
+}
+
+func cloneGroups(groups []pkgsettings.Group) []pkgsettings.Group {
+	if groups == nil {
+		return nil
+	}
+	return pkgsettings.Category{Groups: groups}.Clone().Groups
 }

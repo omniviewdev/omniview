@@ -15,13 +15,13 @@ type uncertainPlugin struct {
 	value any
 }
 
-func (p *uncertainPlugin) Snapshot(string) (pkgsettings.Category, error) {
-	return pkgsettings.Category{
+func (p *uncertainPlugin) Snapshot(string) ([]pkgsettings.Category, error) {
+	return []pkgsettings.Category{{
 		ID: "plugin",
 		Settings: map[string]pkgsettings.Setting{
 			"raw.dotted.id": {ID: "raw.dotted.id", Type: pkgsettings.Text, Value: p.value},
 		},
-	}, nil
+	}}, nil
 }
 func (p *uncertainPlugin) ValidateSetting(string, string, any) (pkgsettings.ValidationResult, error) {
 	return pkgsettings.ValidationResult{Valid: true}, nil

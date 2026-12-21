@@ -62,7 +62,7 @@ func TestSnapshot_DoesNotTrustUnknownPersistedSchema(t *testing.T) {
 		"theme": {ID: "theme"},
 		"token": {ID: "token", Sensitive: true},
 	}
-	snapshot, err := ctrl.Snapshot("fixture")
+	snapshot, err := rootSnapshot(ctrl, "fixture")
 	require.NoError(t, err)
 	safe := snapshot.Settings
 	assert.Equal(t, "dark", safe["theme"].Value)
@@ -70,7 +70,7 @@ func TestSnapshot_DoesNotTrustUnknownPersistedSchema(t *testing.T) {
 	assert.Equal(t, "[REDACTED]", safe["unknown"].Value)
 	assert.True(t, safe["unknown"].Sensitive)
 	ctrl.schemaCache = nil
-	snapshot, err = ctrl.Snapshot("fixture")
+	snapshot, err = rootSnapshot(ctrl, "fixture")
 	require.NoError(t, err)
 	safe = snapshot.Settings
 	assert.Equal(t, "[REDACTED]", safe["theme"].Value)
@@ -103,7 +103,7 @@ func TestRedaction_PasswordTypeOverridesFalseSensitiveFlag(t *testing.T) {
 	ctrl, ok := NewController(logging.NewNop(), store).(*controller)
 	require.True(t, ok)
 	ctrl.schemaCache["fixture"] = schema
-	snapshot, err := ctrl.Snapshot("fixture")
+	snapshot, err := rootSnapshot(ctrl, "fixture")
 	require.NoError(t, err)
 	safe := snapshot.Settings
 	assert.Equal(t, "[REDACTED]", safe["password"].Value)

@@ -1,5 +1,5 @@
-// Package keymap holds the host's default key bindings. One file, defaults.json, is embedded here (the native menu's accelerators come from it) and is the file the
-// window's own keymap imports (ui-next/shell/core/keymap/defaults.ts), so what the menu shows and what the window answers are never two lists.
+// Package keymap holds the host's built-in key binding schemes (schemes/*.json, see schemes.go). The files are embedded here (the native menu's accelerators come from
+// them) and the window's own keymap imports the root one (ui-next/shell/core/keymap/defaults.ts), so what the menu shows and what the window answers are never two lists.
 //
 // A row binds one chord to one host command in one context. Chords are the SDK's notation (plugin-sdk/pkg/action/chord.go), with Mod standing for Command on a Mac and
 // Control elsewhere. The other fields say where the row applies and how the native menu uses it:
@@ -11,19 +11,15 @@
 //   - menu: what each system's menu does with the row: "accelerator" binds it, "text" draws it after the label where the menu cannot bind it (Windows).
 //   - menuOnly: only the native menu answers it; the window leaves the key alone.
 //
-// The file also names each command in "commands": the title the Keyboard page uses where nothing else in the window knows the command (a binding that
+// The root scheme also names each command in "commands": the title the Keyboard page uses where nothing else in the window knows the command (a binding that
 // conflicts with one the palette does not list). The menu keeps its own labels; Go checks that every command of a row has a title and every title a row.
 package keymap
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
-
-	_ "embed"
 )
 
 // The two classes of system that the rows tell apart: a Mac, and every other.
@@ -38,9 +34,6 @@ const (
 	systemWindows = "windows"
 	systemLinux   = "linux"
 )
-
-//go:embed defaults.json
-var defaultsJSON []byte
 
 // Mode is what a native menu does with a chord.
 type Mode string
@@ -75,58 +68,6 @@ var Contexts = []string{"global", "list", "detail", "panel", "terminal", "editor
 //nolint:gochecknoglobals // the systems a menu is built for, which nothing writes
 var systems = []string{systemMac, systemWindows, systemLinux}
 
-type file struct {
-	Version  int               `json:"version"`
-	Commands map[string]string `json:"commands"`
-	Bindings []Row             `json:"bindings"`
-}
-
-//nolint:gochecknoglobals // the embedded file is parsed once
-var defaults = sync.OnceValues(func() ([]Row, error) { return Parse(defaultsJSON) })
-
-// Defaults returns the host's default bindings, in the order of the file. The embedded file is checked by this package's tests, so a file that does not parse is a
-// build that was never released.
-func Defaults() []Row {
-	rows, err := defaults()
-	if err != nil {
-		panic("keymap: defaults.json is not valid: " + err.Error())
-	}
-	return slices.Clone(rows)
-}
-
-// Parse reads and checks a file of rows.
-func Parse(data []byte) ([]Row, error) {
-	var parsed file
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return nil, err
-	}
-	if parsed.Version != 1 {
-		return nil, fmt.Errorf("version %d is not known", parsed.Version)
-	}
-	seen := make(map[string]bool, len(parsed.Bindings))
-	titled := make(map[string]bool, len(parsed.Commands))
-	for i, row := range parsed.Bindings {
-		if err := row.validate(); err != nil {
-			return nil, fmt.Errorf("row %d (%s %s): %w", i, row.Command, row.Chord, err)
-		}
-		key := strings.Join([]string{row.Command, row.Context, row.Chord, row.Platform, row.Window}, "\x00")
-		if seen[key] {
-			return nil, fmt.Errorf("row %d (%s %s) repeats an earlier row", i, row.Command, row.Chord)
-		}
-		seen[key] = true
-		if strings.TrimSpace(parsed.Commands[row.Command]) == "" {
-			return nil, fmt.Errorf("row %d (%s %s): the command has no title", i, row.Command, row.Chord)
-		}
-		titled[row.Command] = true
-	}
-	for command := range parsed.Commands {
-		if !titled[command] {
-			return nil, fmt.Errorf("command %s has a title and no row", command)
-		}
-	}
-	return parsed.Bindings, nil
-}
-
 func (r Row) validate() error {
 	switch {
 	case !strings.HasPrefix(r.Command, "host."):
@@ -157,46 +98,31 @@ func (r Row) appliesToMenu(class string) bool {
 	return (r.Platform == "" || r.Platform == class) && r.Window != "browser"
 }
 
-// Bound is what a person chose for host commands, by command: a chord, or nil for a command they left without one. A command that is absent is as the defaults have it.
+// Bound is what a person chose for host commands, by command: a chord, or nil for a command they left without one. A command that is absent is as the scheme has it.
 type Bound map[string]*string
 
-type entry struct {
-	Kind    string  `json:"kind"`
-	Command string  `json:"command"`
-	Chord   *string `json:"chord"`
-}
-
-// ParseBound reads the host commands out of the value of the keymap.bindings setting. Entries it cannot read, and the ones that bind actions, are not its to use.
-func ParseBound(document string) Bound {
-	var parsed struct {
-		Bindings []json.RawMessage `json:"bindings"`
-	}
-	if json.Unmarshal([]byte(document), &parsed) != nil {
-		return nil
-	}
-	bound := make(Bound)
-	for _, raw := range parsed.Bindings {
-		var one entry
-		if json.Unmarshal(raw, &one) != nil || one.Kind != "command" || one.Command == "" {
-			continue
-		}
-		bound[one.Command] = one.Chord
-	}
-	return bound
-}
-
-// Keymap is the defaults with what a person chose over them.
+// Keymap is a scheme's rows with what a person chose over them.
 type Keymap struct {
-	rows  []Row
-	bound Bound
+	rows     []Row
+	bound    Bound
+	contexts map[string][]string
 }
 
-// New joins the defaults and a person's choices.
+// New joins the rows of the root scheme and a person's choices.
 func New(bound Bound) Keymap {
-	return Keymap{rows: Defaults(), bound: bound}
+	return NewSelection(newSelection(RootScheme, bound, nil))
 }
 
-// Menu answers what the native menu of goos does for a command, and the chord it does it with: the person's chord where they chose one, and the default row's
+// NewSelection joins the effective rows of a built-in scheme and a person's choices over them. A scheme that is not built in is the root scheme.
+func NewSelection(selection Selection) Keymap {
+	rows, err := Rows(selection.Scheme)
+	if err != nil {
+		rows, _ = Rows(RootScheme)
+	}
+	return Keymap{rows: rows, bound: selection.Bound, contexts: selection.Contexts}
+}
+
+// Menu answers what the native menu of goos does for a command, and the chord it does it with: the person's chord where they chose one, and the scheme row's
 // otherwise. A person's chord is bound or drawn the way the default row is on that system. A command with no row for the system has nothing there whatever they
 // chose, because its chord belongs to the page (Close Tab on a Mac).
 func (k Keymap) Menu(command, goos string) (Mode, string) {
@@ -212,7 +138,7 @@ func (k Keymap) Menu(command, goos string) (Mode, string) {
 			continue
 		}
 		chord := row.Chord
-		if bound, ok := k.bound[command]; ok {
+		if bound, ok := k.bound[command]; ok && k.chosenIn(command, row.Context) {
 			if bound == nil {
 				return None, ""
 			}
@@ -221,4 +147,10 @@ func (k Keymap) Menu(command, goos string) (Mode, string) {
 		return Mode(row.Menu[system]), chord
 	}
 	return None, ""
+}
+
+// chosenIn says whether what a person chose for a command applies to a row of the context: it does where they named no contexts, and where they named this one.
+func (k Keymap) chosenIn(command, context string) bool {
+	contexts, ok := k.contexts[command]
+	return !ok || slices.Contains(contexts, context)
 }

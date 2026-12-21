@@ -98,3 +98,15 @@ func TestTheLegacyCursorBlinkDefaultIsUnchangedAndTheNewToolHasItsOwnKey(t *test
 	assert.Equal(t, settings.Toggle, next.Type)
 	assert.Equal(t, false, next.Default, "idle is zero timers in the new tool")
 }
+
+func TestWordSeparatorsAreShortPrintableText(t *testing.T) {
+	v := Terminal.Settings["wordSeparators"].Validator
+	for _, ok := range []any{"", " ", defaultWordSeparators, "/\\()\"':,.;<>~!@#$%^&*|+=[]{}?-", "é→"} {
+		assert.True(t, v(ok).Valid, "%q", ok)
+	}
+	for _, bad := range []any{"a\nb", "a\x00", "a\x1b[", strings.Repeat("a", maxWordSeparators+1), 4, nil, "\xff"} {
+		assert.False(t, v(bad).Valid, "%q", bad)
+	}
+	assert.Equal(t, defaultWordSeparators, Terminal.Settings["wordSeparators"].Default)
+	assert.Equal(t, true, Terminal.Settings["confirmOnExit"].Default, "closing a running session asks, as before the setting")
+}
