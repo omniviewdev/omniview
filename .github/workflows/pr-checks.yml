@@ -86,7 +86,9 @@ jobs:
     timeout-minutes: 30
     container:
       image: ghcr.io/omniviewdev/omniview-ci:ubuntu24-v1
-      options: --init
+      # Short path for Unix sockets. Plugin fixtures execute binaries here.
+      # Keep the nightly suite on disk for filesystem and durability coverage.
+      options: --init --tmpfs /t:rw,exec,nosuid,nodev,size=4g,mode=1777
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -144,11 +146,15 @@ jobs:
       # The full vet above covers the same packages, tags and module graph.
       # Give waiting subprocess suites one extra slot on the four-core runner.
       - name: Test
+        env:
+          # Only fixture scratch belongs in memory, not Go's compiler and linker output.
+          TMPDIR: /t
+          GOTMPDIR: /tmp
         run: |
           set -o pipefail
           # Keep every event for the summary. Avoid sending duplicate framework
           # chatter and zero-duration successes through the runner's log service.
-          task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -short -vet=off -p=5 |
+          time task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -short -vet=off -p=5 |
             tee "$RUNNER_TEMP/go-test.jsonl" |
             LC_ALL=C awk '
               /"Action":"(run|pause|cont)"/ { next }
