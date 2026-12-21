@@ -11,6 +11,7 @@ import { GraphSlotShape } from './GraphSlotShape';
 import styles from './GraphSceneView.module.css';
 import { EDGE_SLOP } from './hit';
 import { visibleScene, type GraphZoom } from './levels';
+import { useMountedCards } from './mountQueue';
 import { progressLimit } from './scene';
 import { GraphMotionFrame, type GraphMotion } from './useGraphMotion';
 
@@ -55,7 +56,11 @@ export type GraphSceneViewProps = {
 type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'size' | 'motion'> & {
   /** The width of a line's stroke for the pointer, in the scene's units: the camera scales it, so it is what keeps the reach of the hit test (`EDGE_SLOP` screen pixels each side) at any zoom. */
   readonly reach: number | undefined;
+  /** The cards mounted so far, while a large drawing mounts over several frames; every card when absent. */
+  readonly mounted: ReadonlySet<string> | undefined;
 };
+
+const NO_CARDS: GraphScene['nodes'] = [];
 
 type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeHover' | 'edgeLabels' | 'detail' | 'zoom'> & { readonly edges: GraphScene['edges'] };
 
@@ -115,7 +120,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
 });
 
 /** Both layers draw in graph units. Neither the settled camera nor a gesture belongs on the SVG. */
-const Content = memo(function Content({ scene, decoration, highlight, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, nodeHover, edgeHover, reach, labels, edgeLabels, sublabels, detail, time, onImageError, zoom }: ContentProps) {
+const Content = memo(function Content({ scene, decoration, highlight, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, nodeHover, edgeHover, reach, labels, edgeLabels, sublabels, detail, time, onImageError, zoom, mounted }: ContentProps) {
   const base = useId().replaceAll(':', '');
   const hatchId = `${base}-hatch`;
   const overview = zoom === 'overview';
@@ -148,6 +153,10 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
     const motion = zoom === undefined && time === 'live' && (node.activity !== 'progress' || index <= limit) ? 'auto' : 'still';
     const hover = nodeHover === true && canPreviewNode(node);
     if (zoom !== undefined && node.form !== 'dot') {
+      if (mounted !== undefined && !mounted.has(node.id)) {
+        continue;
+      }
+
       cards.push(
         <FlowCard
           key={node.id}
@@ -233,6 +242,11 @@ function View(props: GraphSceneViewProps) {
     const mounted = new Set(visible.edges.map((edge) => edge.id));
     return { ...full, crossings: full.crossings.filter(({ edgeId }) => mounted.has(edgeId)) };
   }, [full, visible.edges, scene.edges]);
+  const cards = useMemo(() => zoom === undefined ? NO_CARDS : visible.nodes.filter((node) => node.form !== 'dot'), [visible.nodes, zoom]);
+  const { width, height } = size;
+  const centre = { x: (width / 2 - viewport.x) / viewport.k, y: (height / 2 - viewport.y) / viewport.k };
+  const highlightEnds = props.highlight?.ends;
+  const mountedCards = useMountedCards(cards, centre, [props.focusedId, props.selectedId, props.hoveredId, highlightEnds?.from, highlightEnds?.to], props.motion !== undefined);
   return (
     <GraphMotionFrame motion={props.motion}>
       <Content
@@ -240,6 +254,7 @@ function View(props: GraphSceneViewProps) {
         decoration={decoration}
         zoom={zoom}
         reach={props.edgeHover === true && zoom !== undefined ? (2 * EDGE_SLOP) / viewport.k : undefined}
+        mounted={mountedCards}
         highlight={props.highlight}
         selectedId={props.selectedId}
         selectedEdgeId={props.selectedEdgeId}

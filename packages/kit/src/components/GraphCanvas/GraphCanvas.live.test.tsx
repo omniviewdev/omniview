@@ -300,7 +300,13 @@ describe('GraphCanvas: live flow', () => {
     const nodes = Array.from({ length: 50 }, (_, index) => node(`task-${index}`));
     const edges = nodes.flatMap(({ id }, index) => index % 5 === 0 ? [] : [link(nodes.at(index - 1)!.id, id)]);
     const input = props({ nodes, edges });
+    // Past the first slice the cards mount in later frames.
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     const { container, rerender } = render(<GraphCanvas {...input} />);
+    act(() => {
+      vi.runAllTimers();
+    });
+    vi.useRealTimers();
     const before = boxes(container);
     expect(Object.keys(before)).toHaveLength(50);
     geometry.start();
