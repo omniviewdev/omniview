@@ -754,3 +754,39 @@ describe('askedPage', () => {
     expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { ['n'.repeat(1025)]: 'x' } })).toEqual({ problem: `the parameter "${'n'.repeat(64)}" is longer than 1024 characters` });
   });
 });
+
+describe('what a page\'s lane teaches the window of a connection\'s name', () => {
+  const lane = (text: string): FrameV1 => ({ tab: { title: 'Page', icon: 'box' }, path: [], scope: [{ label: 'Connection', icon: 'server', text, role: 'connection' }] });
+  const at = (contribution: string): Route => route('acme', contribution, { connection: 'north-1' });
+
+  it('is learned from the page that published, and a name another page says later is not put back by a frame that changed nothing since', () => {
+    const { contributions, frames, names } = world([ready()]);
+    contributions.subscribe?.(() => undefined);
+
+    // The page of `gadgets` published first, then `widgets` did, then `gadgets` says the connection is called another name: the latest publication is the name.
+    frames.publish(routeKey(at('gadgets')), lane('before'));
+    frames.publish(routeKey(at('widgets')), lane('before'));
+    frames.publish(routeKey(at('gadgets')), lane('after'));
+    expect(names.get('acme', 'north-1')).toBe('after');
+
+    // A frame leaving the table is not a publication: it teaches nothing, and the frames that stayed do not say their names again.
+    frames.publish(routeKey(route('acme', 'elsewhere')), { tab: { title: 'Elsewhere', icon: 'box' }, path: [] });
+    frames.drop((key) => key !== routeKey(route('acme', 'elsewhere')));
+    expect(names.get('acme', 'north-1')).toBe('after');
+  });
+
+  it('is not said again by the tabs the model describes again after a publication or a drop: the older page, later in the strip, does not win', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const tabs = createTabsStore({ contributions });
+    tabs.open({ route: at('gadgets') }, { how: 'new' });
+    tabs.open({ route: at('widgets') }, { how: 'new' });
+
+    frames.publish(routeKey(at('widgets')), lane('before'));
+    frames.publish(routeKey(at('gadgets')), lane('after'));
+    expect(names.get('acme', 'north-1')).toBe('after');
+
+    frames.publish(routeKey(route('acme', 'elsewhere')), { tab: { title: 'Elsewhere', icon: 'box' }, path: [] });
+    frames.drop((key) => key !== routeKey(route('acme', 'elsewhere')));
+    expect(names.get('acme', 'north-1')).toBe('after');
+  });
+});

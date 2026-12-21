@@ -269,14 +269,13 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
   const entryOf = (plugin: string): PluginEntry | undefined => plugins.getSnapshot().find((entry) => entry.id === plugin);
   // What every page published says of its connection is learned when a page publishes, before the tabs are described again: a tab described before the tab whose page names the connection (a background tab earlier in the
   // strip) has the name in the same pass.
-  const learnFrames = (): void => {
-    for (const [key, frame] of frames.entries()) {
-      const route = routeOfKey(key);
-      const connection = route === undefined ? undefined : connectionOf(route);
-      const lane = laneNameOf(frame.scope);
-      if (route !== undefined && connection !== undefined && typeof lane === 'string') {
-        names.learn(route.plugin, connection, lane);
-      }
+  // Only the page that published says a name: the frames that stayed are not asked again when another is published or when frames are dropped (`frameLifetime.ts`), or an older page's lane would put back a name a newer page changed.
+  const learnFrames = (published: string): void => {
+    const route = routeOfKey(published);
+    const connection = route === undefined ? undefined : connectionOf(route);
+    const lane = laneNameOf(frames.get(published)?.scope);
+    if (route !== undefined && connection !== undefined && typeof lane === 'string') {
+      names.learn(route.plugin, connection, lane);
     }
   };
 
@@ -299,9 +298,6 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       const frame = frames.get(routeKey(route));
       const connection = connectionOf(route);
       const lane = laneNameOf(frame?.scope);
-      if (connection !== undefined && typeof lane === 'string') {
-        names.learn(route.plugin, connection, lane);
-      }
 
       // The host's list says the name of a connection it holds, the one a person gave it when one did (LH3b), and the window keeps it: it stays the name when the list drops the connection, over what a page's lane says.
       const listed = connection === undefined ? undefined : names.listed(route.plugin, connection);
@@ -451,7 +447,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       return entry === undefined ? undefined : homeOf(entry);
     },
     subscribe: (listener) => {
-      const stops = [plugins.subscribe(listener), frames.subscribe(learnFrames), frames.subscribe(listener), names.onListed(listener)];
+      const stops = [plugins.subscribe(listener), frames.onPublish(learnFrames), frames.subscribe(listener), names.onListed(listener)];
       return () => {
         for (const stop of stops) {
           stop();

@@ -80,6 +80,46 @@ describe('Published', () => {
     expect(order).toEqual(['first', 'second', 'second']);
   });
 
+  describe('drop', () => {
+    it('removes every key `keep` refuses, tells the listeners once however many went, and answers true', () => {
+      const table = new Published<string>();
+      table.publish('a', 'x');
+      table.publish('b', 'y');
+      table.publish('c', 'z');
+      const listener = vi.fn();
+      table.subscribe(listener);
+
+      expect(table.drop((key) => key === 'b')).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(table.get('a')).toBeUndefined();
+      expect(table.get('b')).toBe('y');
+      expect(table.get('c')).toBeUndefined();
+      expect(table.entries()).toEqual([['b', 'y']]);
+    });
+
+    it('answers false and tells nobody when `keep` refuses no key, and when the table is empty', () => {
+      const table = new Published<string>();
+      const listener = vi.fn();
+      table.subscribe(listener);
+      expect(table.drop(() => false)).toBe(false);
+
+      table.publish('a', 'x');
+      listener.mockClear();
+      expect(table.drop(() => true)).toBe(false);
+      expect(listener).not.toHaveBeenCalled();
+      expect(table.get('a')).toBe('x');
+    });
+
+    it('lets a key be published again after it was dropped, as a value that is new', () => {
+      const table = new Published<{ readonly n: number }>();
+      table.publish('a', { n: 1 });
+      table.drop(() => false);
+
+      expect(table.publish('a', { n: 1 })).toBe(true);
+      expect(table.get('a')).toEqual({ n: 1 });
+    });
+  });
+
   it('holds a null as a value, which is not the same as nothing', () => {
     const table = new Published<readonly string[] | null>();
     expect(table.publish('a', null)).toBe(true);

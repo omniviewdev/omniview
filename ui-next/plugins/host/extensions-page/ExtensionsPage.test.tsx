@@ -7,7 +7,7 @@ import type { TabsStore } from '../../../shell';
 import type { PluginSource } from '../contributions';
 import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
-import { ExtensionSettingsContext } from '../extensionPageContexts';
+import { ExtensionSettingsContext } from '../extensionSettingsContext';
 import type { ExtensionSettings, SwitchWrite } from '../extensionSettings';
 import type { HostPageProps } from '../hostPages';
 import { createSlotSwitch, type SlotSwitch } from '../slotSwitch';

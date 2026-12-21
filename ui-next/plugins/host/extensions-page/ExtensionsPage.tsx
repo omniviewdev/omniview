@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { HOST_SCOPES, useHostColumns, type HostColumns } from '../../../page/columnLayout';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../hostPages';
 import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
-import { ExtensionSettingsContext } from '../extensionPageContexts';
+import { ExtensionSettingsContext } from '../extensionSettingsContext';
 import type { ExtensionAuthority, ExtensionState } from '../extensionAuthority';
 import type { SlotSwitch } from '../slotSwitch';
 import { STATE_ROLE, STATE_WORD, STATES } from '../extensionWords';
