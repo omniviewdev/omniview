@@ -66,6 +66,28 @@ func TestIngestSpansSamplesRootsAndKeepsErrors(t *testing.T) {
 	require.Equal(t, uint64(5), aggregateCount(t, f.h.Store()), "every ingested span is aggregated")
 }
 
+func TestLocalPluginLinks(t *testing.T) {
+	f := newFixture(t, privacy.LevelLocal, nil)
+	_, client := f.tr.Start(t.Context(), "client", trace.WithSpanKind(trace.SpanKindClient))
+	parent := client.SpanContext()
+	client.End()
+	require.True(t, parent.IsSampled())
+	server := func(id byte, p trace.SpanID) sdktrace.ReadOnlySpan {
+		stub := tracetest.SpanStubFromReadOnlySpan(pageSpan(f, "server", parent.TraceID(), trace.SpanID{id}, p, time.Millisecond, false))
+		stub.SpanKind = trace.SpanKindServer
+		return stub.Snapshot()
+	}
+	f.clock.Advance(31 * time.Second)
+	f.h.IngestSpans([]sdktrace.ReadOnlySpan{
+		pageSpan(f, "child", parent.TraceID(), trace.SpanID{2}, trace.SpanID{1}, time.Millisecond, false),
+		server(1, parent.SpanID()), server(3, trace.SpanID{9}),
+	})
+	f.clock.Advance(time.Minute)
+	f.h.IngestSpans([]sdktrace.ReadOnlySpan{server(4, parent.SpanID())})
+	require.Len(t, f.storedSpans(t), 3, "only the sampled client, its server and child")
+	require.Empty(t, f.upload.GetSpans())
+}
+
 func TestIngestAtLevelOffCountsDrops(t *testing.T) {
 	f := newFixture(t, privacy.LevelOff, nil)
 	f.h.IngestSpans([]sdktrace.ReadOnlySpan{pageSpan(f, "ui.interaction", trace.TraceID{1}, trace.SpanID{1}, trace.SpanID{}, time.Millisecond, true)})

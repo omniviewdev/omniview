@@ -78,7 +78,9 @@ type Result struct {
 	PluginGrant bool `json:"pluginGrant"`
 	// Files are the host profiles kept, as file names in the profiles directory.
 	Files []string `json:"files"`
-	Notes []string `json:"notes,omitempty"`
+	// DeltaProfiles distinguishes completed interval recordings from older lifetime snapshots.
+	DeltaProfiles bool     `json:"deltaProfiles,omitempty"`
+	Notes         []string `json:"notes,omitempty"`
 }
 
 // Uploader sends a finished window. The manager calls it only when the effective level is all.
@@ -271,6 +273,7 @@ func (m *Manager) run(ctx context.Context, t Trigger, start time.Time, revokedAt
 	res := Result{
 		ID: strconv.FormatInt(start.UnixNano(), 10), Reason: t.Reason, Plugin: t.Plugin, Start: start.UTC(),
 		Seconds: int(m.o.Window / time.Second), MutexFraction: capture.MutexFraction, BlockRate: capture.BlockRate, PluginGrant: false, Files: []string{}, Notes: nil,
+		DeltaProfiles: false,
 	}
 	// The record goes first: it holds the window's place in the limits if the app ends meanwhile.
 	m.fail(writeMeta(m.o.Dir, res))
@@ -311,6 +314,7 @@ func (m *Manager) run(ctx context.Context, t Trigger, start time.Time, revokedAt
 		}
 		res.Files = append(res.Files, name)
 	}
+	res.DeltaProfiles = true
 	m.fail(writeMeta(m.o.Dir, res))
 	if m.o.Upload != nil && m.o.Level() == privacy.LevelAll {
 		m.fail(m.o.Upload.Upload(m.ctx, m.o.Dir, res))

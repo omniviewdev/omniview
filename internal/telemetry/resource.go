@@ -82,6 +82,12 @@ func resourceWithClientID(res *resource.Resource, id string) *resource.Resource 
 // NewResource creates a shared OTel Resource that identifies this Omniview instance and its
 // machine class. Its service.instance.id is the process's session id ([identity.SessionID]).
 func NewResource(version, gitCommit, buildDate string, isDev bool) (*resource.Resource, error) {
+	return resource.Merge(resource.Default(), hostResource(version, gitCommit, buildDate, isDev))
+}
+
+// hostResource contains only host-owned build, session and machine-class fields.
+// Do not merge installation IDs or OTEL_RESOURCE_ATTRIBUTES into local metric segments.
+func hostResource(version, gitCommit, buildDate string, isDev bool, extra ...attribute.KeyValue) *resource.Resource {
 	attrs := []attribute.KeyValue{
 		semconv.ServiceName("omniview"),
 		semconv.ServiceVersion(version),
@@ -96,5 +102,5 @@ func NewResource(version, gitCommit, buildDate string, isDev bool) (*resource.Re
 	if MachineEmulated() {
 		attrs = append(attrs, machineEmulatedKey.Bool(true))
 	}
-	return resource.Merge(resource.Default(), resource.NewWithAttributes(semconv.SchemaURL, attrs...))
+	return resource.NewWithAttributes(semconv.SchemaURL, append(attrs, extra...)...)
 }

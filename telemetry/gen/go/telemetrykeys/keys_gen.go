@@ -210,6 +210,8 @@ const (
 	AttrActionStage = attribute.Key("omniview.action.stage")
 	// AttrAppState is enum, class technical. Note: app state during a CPU sample (plans/06 section 2.1).
 	AttrAppState = attribute.Key("omniview.app.state")
+	// AttrBuildCommit is string, class local. Note: build revision retained on local host metrics for performance comparisons.
+	AttrBuildCommit = attribute.Key("omniview.build.commit")
 	// AttrBuildDate is string, class public.
 	AttrBuildDate = attribute.Key("omniview.build_date")
 	// AttrChannel is enum, class public. Note: release channel of the packaged UI Next desktop on hosted telemetry.
@@ -232,6 +234,8 @@ const (
 	AttrCredentialFailureCode = attribute.Key("omniview.credential.failure_code")
 	// AttrDevelopment is bool, class public.
 	AttrDevelopment = attribute.Key("omniview.development")
+	// AttrDisplayRefreshClass is enum, class technical. Note: Stable visible frame cadence in SDK refresh bands; unknown during calibration or when cadence is uncertain.
+	AttrDisplayRefreshClass = attribute.Key("omniview.display.refresh_class")
 	// AttrErrorCode is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrErrorCode = attribute.Key("omniview.error.code")
 	// AttrErrorComponentStack is string, class local. Note: React's component stack for an error a boundary caught; stays on the machine.
@@ -268,6 +272,8 @@ const (
 	AttrOutcome = attribute.Key("omniview.outcome")
 	// AttrPluginID is string, class technical. Note: contract key (plans/00 section 5).
 	AttrPluginID = attribute.Key("omniview.plugin.id")
+	// AttrProbeWorkload is enum, class technical. Note: Initiator of a connection probe or inventory read, never a connection identifier.
+	AttrProbeWorkload = attribute.Key("omniview.probe.workload")
 	// AttrProcessType is enum, class technical. Note: process a resource sample belongs to (plans/06 section 2.1).
 	AttrProcessType = attribute.Key("omniview.process.type")
 	// AttrQueryCategory is enum, class technical. Note: a closed class of a failed query's key (its first two elements); the key itself is never recorded.
@@ -598,6 +604,17 @@ const (
 // CrashKindValues lists the values of omniview.crash.kind.
 var CrashKindValues = []string{"panic", "fatal", "signal", "unclean_exit", "unknown"}
 
+// Values of omniview.display.refresh_class.
+const (
+	DisplayRefreshClassR60      = "r60"
+	DisplayRefreshClassR90To120 = "r90-120"
+	DisplayRefreshClassR144Plus = "r144+"
+	DisplayRefreshClassUnknown  = "unknown"
+)
+
+// DisplayRefreshClassValues lists the values of omniview.display.refresh_class.
+var DisplayRefreshClassValues = []string{"r60", "r90-120", "r144+", "unknown"}
+
 // Values of omniview.error.source.
 const (
 	ErrorSourceWindow       = "window"
@@ -674,6 +691,16 @@ const (
 
 // OutcomeValues lists the values of omniview.outcome.
 var OutcomeValues = []string{"success", "error", "canceled", "timeout"}
+
+// Values of omniview.probe.workload.
+const (
+	ProbeWorkloadPeriodic    = "periodic"
+	ProbeWorkloadInteractive = "interactive"
+	ProbeWorkloadInventory   = "inventory"
+)
+
+// ProbeWorkloadValues lists the values of omniview.probe.workload.
+var ProbeWorkloadValues = []string{"periodic", "interactive", "inventory"}
 
 // Values of omniview.process.type.
 const (
@@ -1057,6 +1084,14 @@ const (
 	SpanGraphqueryUnwatch                                            = "graphquery.unwatch"
 	SpanGraphqueryWatch                                              = "graphquery.watch"
 	SpanGraphqueryWatchNext                                          = "graphquery.watch_next"
+	SpanKubernetesConnectionBackoff                                  = "kubernetes.connection.backoff"
+	SpanKubernetesConnectionCheck                                    = "kubernetes.connection.check"
+	SpanKubernetesConnectionDecode                                   = "kubernetes.connection.decode"
+	SpanKubernetesConnectionIdentity                                 = "kubernetes.connection.identity"
+	SpanKubernetesConnectionLimiter                                  = "kubernetes.connection.limiter"
+	SpanKubernetesConnectionRequest                                  = "kubernetes.connection.request"
+	SpanKubernetesConnectionResponse                                 = "kubernetes.connection.response"
+	SpanKubernetesConnectionRetry                                    = "kubernetes.connection.retry"
 	SpanLogsCloseSession                                             = "logs.close_session"
 	SpanLogsCreateSession                                            = "logs.create_session"
 	SpanLogsGetSession                                               = "logs.get_session"
@@ -1311,6 +1346,7 @@ const (
 	SpanResourceGetSchemaFields                                      = "resource.get_schema_fields"
 	SpanResourceGetSourceStates                                      = "resource.get_source_states"
 	SpanResourceHasPlugin                                            = "resource.has_plugin"
+	SpanResourceHealthProbe                                          = "resource.health_probe"
 	SpanResourceImportConnectionProfile                              = "resource.import_connection_profile"
 	SpanResourceListAllConnections                                   = "resource.list_all_connections"
 	SpanResourceListConnectionProfiles                               = "resource.list_connection_profiles"
@@ -1464,6 +1500,14 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanGraphqueryUnwatch:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanGraphqueryWatch:                                              {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanGraphqueryWatchNext:                                          {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanKubernetesConnectionBackoff:                                  {},
+	SpanKubernetesConnectionCheck:                                    {},
+	SpanKubernetesConnectionDecode:                                   {},
+	SpanKubernetesConnectionIdentity:                                 {},
+	SpanKubernetesConnectionLimiter:                                  {},
+	SpanKubernetesConnectionRequest:                                  {},
+	SpanKubernetesConnectionResponse:                                 {},
+	SpanKubernetesConnectionRetry:                                    {},
 	SpanLogsCloseSession:                                             {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanLogsCreateSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanLogsGetSession:                                               {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
@@ -1695,7 +1739,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceAttachStreamAction:                                   {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanResourceCancelStreamAction:                                   {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanResourceCatalog:                                              {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
-	SpanResourceCheckConnection:                                      {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake},
+	SpanResourceCheckConnection:                                      {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake, AttrProbeWorkload},
 	SpanResourceCloseScopeValuesWatch:                                {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceCompletePredicate:                                    {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
 	SpanResourceConnectionSync:                                       {AttrConnectionCount, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake},
@@ -1706,7 +1750,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceFeatures:                                             {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceGet:                                                  {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
 	SpanResourceGetActions:                                           {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
-	SpanResourceGetAllConnectionStates:                               {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
+	SpanResourceGetAllConnectionStates:                               {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrProbeWorkload},
 	SpanResourceGetConnection:                                        {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceGetConnectionMetadata:                                {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceGetHealth:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
@@ -1718,6 +1762,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceGetSchemaFields:                                      {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
 	SpanResourceGetSourceStates:                                      {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceHasPlugin:                                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanResourceHealthProbe:                                          {AttrProbeWorkload, AttrOutcome, AttrErrorType},
 	SpanResourceImportConnectionProfile:                              {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceListAllConnections:                                   {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanResourceListConnectionProfiles:                               {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
@@ -1838,6 +1883,8 @@ const (
 	MetricProcessCPUUtilizationUnit           = "%"
 	MetricProcessCPUTime                      = "omniview.process.cpu_time"
 	MetricProcessCPUTimeUnit                  = "s"
+	MetricProcessGCPause                      = "omniview.process.gc_pause"
+	MetricProcessGCPauseUnit                  = "ms"
 	MetricProcessGoHeapSize                   = "omniview.process.go_heap_size"
 	MetricProcessGoHeapSizeUnit               = "By"
 	MetricProcessGoroutines                   = "omniview.process.goroutines"
@@ -1846,6 +1893,8 @@ const (
 	MetricProcessMemoryRssUnit                = "By"
 	MetricProcessMemoryPeakRss                = "omniview.process.memory_peak_rss"
 	MetricProcessMemoryPeakRssUnit            = "By"
+	MetricProcessSchedulerDelay               = "omniview.process.scheduler_delay"
+	MetricProcessSchedulerDelayUnit           = "ms"
 	MetricResourceOpDuration                  = "omniview.resource.op_duration"
 	MetricResourceOpDurationUnit              = "ms"
 	MetricResourceOpErrors                    = "omniview.resource.op_errors"
@@ -1934,7 +1983,7 @@ var MetricWailsCallDurationBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 50
 
 // ExponentialMetrics are the histograms declared with aggregation: exponential;
 // a meter provider gives them a base-2 exponential aggregation view.
-var ExponentialMetrics = []string{MetricIpcHeartbeatRtt, MetricProcessCPUUtilization, MetricProcessMemoryRss, MetricSpanDuration, MetricStartupPhaseDuration}
+var ExponentialMetrics = []string{MetricIpcHeartbeatRtt, MetricProcessCPUUtilization, MetricProcessGCPause, MetricProcessMemoryRss, MetricProcessSchedulerDelay, MetricSpanDuration, MetricStartupPhaseDuration}
 
 // MetricAttributes lists the attribute keys each metric may carry.
 var MetricAttributes = map[string][]attribute.Key{
@@ -1965,10 +2014,12 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricPluginStreamEvents:              {},
 	MetricProcessCPUUtilization:           {AttrProcessType, AttrAppState},
 	MetricProcessCPUTime:                  {},
+	MetricProcessGCPause:                  {},
 	MetricProcessGoHeapSize:               {},
 	MetricProcessGoroutines:               {},
 	MetricProcessMemoryRss:                {AttrProcessType},
 	MetricProcessMemoryPeakRss:            {},
+	MetricProcessSchedulerDelay:           {},
 	MetricResourceOpDuration:              {},
 	MetricResourceOpErrors:                {},
 	MetricResourceRecords:                 {},
@@ -1988,9 +2039,9 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricTelemetryPropagationMiss:        {AttrTelemetryComponent, AttrTelemetryOverflow},
 	MetricTelemetrySelfDuration:           {AttrTelemetryComponent, AttrTelemetryOverflow},
 	MetricUIErrorCount:                    {AttrUIErrorType, AttrErrorSource, AttrUISurface, AttrPluginIDSnake, AttrTelemetryOverflow},
-	MetricUIFrameDuration:                 {AttrUISurface, AttrUIMeasureSource, AttrTelemetryOverflow},
+	MetricUIFrameDuration:                 {AttrUISurface, AttrUIMeasureSource, AttrDisplayRefreshClass, AttrTelemetryOverflow},
 	MetricUIInteractionLatency:            {AttrUIInteractionType, AttrUISurface, AttrUIMeasureSource, AttrTelemetryOverflow},
-	MetricUILongFrameCount:                {AttrUISurface, AttrUIMeasureSource, AttrPluginIDSnake, AttrTelemetryOverflow},
+	MetricUILongFrameCount:                {AttrUISurface, AttrUIMeasureSource, AttrDisplayRefreshClass, AttrPluginIDSnake, AttrTelemetryOverflow},
 	MetricUIQueryFailure:                  {AttrErrorType, AttrQueryCategory, AttrTelemetryOverflow},
 	MetricWailsCallDuration:               {},
 }
@@ -2141,6 +2192,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrCrashKind:                true,
 	AttrCredentialFailureCode:    true,
 	AttrDevelopment:              true,
+	AttrDisplayRefreshClass:      true,
 	AttrErrorCode:                true,
 	AttrErrorFingerprint:         true,
 	AttrErrorMessage:             true,
@@ -2153,6 +2205,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrOpName:                   true,
 	AttrOutcome:                  true,
 	AttrPluginID:                 true,
+	AttrProbeWorkload:            true,
 	AttrProcessType:              true,
 	AttrQueryCategory:            true,
 	AttrReportMode:               true,

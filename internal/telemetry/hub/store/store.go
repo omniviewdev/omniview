@@ -31,14 +31,16 @@ const (
 
 // Stats is a snapshot of the store's counters.
 type Stats struct {
-	Queued       int
-	Written      uint64 // records written
-	WrittenBytes uint64 // raw bytes written
-	Dropped      map[string]uint64
-	Rotations    uint64 // segments closed
-	Compressed   uint64 // segments gzip'd
-	Evicted      uint64 // segments removed by retention or the byte cap
-	Errors       uint64
+	Queued        int
+	QueueCapacity int
+	DroppedPoints map[string]uint64
+	Written       uint64 // records written
+	WrittenBytes  uint64 // raw bytes written
+	Dropped       map[string]uint64
+	Rotations     uint64 // segments closed
+	Compressed    uint64 // segments gzip'd
+	Evicted       uint64 // segments removed by retention or the byte cap
+	Errors        uint64
 }
 
 // Store is the local telemetry store. Its Write methods never block on disk.
@@ -86,6 +88,8 @@ func Open(opts Options) (*Store, error) {
 	s.stop = make(chan struct{})
 	s.writerDone = make(chan struct{})
 	s.stats.Dropped = make(map[string]uint64)
+	s.stats.QueueCapacity = opts.QueueSize
+	s.stats.DroppedPoints = make(map[string]uint64)
 	s.q.init(opts.QueueSize)
 	s.comp.init(s)
 	if err := s.recover(); err != nil {
@@ -120,12 +124,13 @@ func (s *Store) enqueue(sig Signal, msg proto.Message) {
 	if msg == nil {
 		return
 	}
-	switch s.q.push(record{signal: sig, msg: msg}) {
+	result, discarded := s.q.push(record{signal: sig, msg: msg})
+	switch result {
 	case pushOK:
 	case pushDropped:
-		s.countDrop(DropQueueFull, 1)
+		s.countDrop(DropQueueFull, discarded)
 	case pushClosed:
-		s.countDrop(DropClosed, 1)
+		s.countDrop(DropClosed, discarded)
 	}
 }
 
@@ -167,13 +172,23 @@ func (s *Store) Stats() Stats {
 	defer s.statsMu.Unlock()
 	out := s.stats
 	out.Dropped = maps.Clone(s.stats.Dropped)
+	out.DroppedPoints = maps.Clone(s.stats.DroppedPoints)
 	out.Queued = s.q.len()
 	return out
 }
 
-func (s *Store) countDrop(reason string, n uint64) {
+func (s *Store) countDrop(reason string, r record) {
+	var points int
+	if req, ok := r.msg.(*colmetricpb.ExportMetricsServiceRequest); ok {
+		for _, rm := range req.GetResourceMetrics() {
+			points += MetricPoints(rm)
+		}
+	}
 	s.statsMu.Lock()
-	s.stats.Dropped[reason] += n
+	s.stats.Dropped[reason]++
+	if points > 0 {
+		s.stats.DroppedPoints[reason] += uint64(points)
+	}
 	s.statsMu.Unlock()
 }
 
@@ -243,10 +258,13 @@ func (s *Store) drain() {
 		}
 		for i, r := range batch {
 			if s.abort.Load() {
-				rest := len(batch) - i
-				s.q.markProcessed(rest)
-				rest += s.q.dropAll()
-				s.countDrop(DropShutdown, uint64(rest)) //nolint:gosec // rest is a non-negative count.
+				for _, pending := range batch[i:] {
+					s.countDrop(DropShutdown, pending)
+				}
+				s.q.markProcessed(len(batch) - i)
+				for _, pending := range s.q.popAllProcessed() {
+					s.countDrop(DropShutdown, pending)
+				}
 				return
 			}
 			s.write(r)
@@ -262,12 +280,12 @@ func (s *Store) write(r record) {
 	now := s.opts.Now()
 	line, err := marshalOTLP(r.msg)
 	if err != nil {
-		s.countDrop(DropEncode, 1)
+		s.countDrop(DropEncode, r)
 		s.fail(err)
 		return
 	}
 	if len(line) >= MaxLineBytes {
-		s.countDrop(DropTooLarge, 1)
+		s.countDrop(DropTooLarge, r)
 		return
 	}
 	line = append(line, '\n')
@@ -279,7 +297,7 @@ func (s *Store) write(r record) {
 	}
 	if seg == nil {
 		if seg, err = createSegment(s.opts.Dir, r.signal, now); err != nil {
-			s.countDrop(DropWrite, 1)
+			s.countDrop(DropWrite, r)
 			s.fail(err)
 			return
 		}
@@ -288,7 +306,7 @@ func (s *Store) write(r record) {
 	n, err := seg.f.Write(line)
 	seg.size += int64(n)
 	if err != nil {
-		s.countDrop(DropWrite, 1)
+		s.countDrop(DropWrite, r)
 		s.fail(err)
 		return
 	}

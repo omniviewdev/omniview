@@ -23,7 +23,65 @@ test('records frame gaps while visible, focused and active; the first frame afte
   env.frame(17);
   env.frame(16);
   assert.deepEqual(frames(rec).map((h) => h.value), [17, 16]);
-  assert.deepEqual(frames(rec)[0].attrs, { [ATTR.UI_SURFACE]: 'logs', [ATTR.MEASURE_SOURCE]: 'raf' });
+  assert.deepEqual(frames(rec)[0].attrs, { [ATTR.UI_SURFACE]: 'logs', [ATTR.MEASURE_SOURCE]: 'raf', [ATTR.REFRESH_CLASS]: 'unknown' });
+});
+
+test('stable visible cadence labels both frame metrics without changing the fixed long frame threshold', () => {
+  for (const [hz, expected] of [[60, 'r60'], [90, 'r90-120'], [120, 'r90-120'], [144, 'r144+'], [30, 'unknown']] as const) {
+    const { env, rec, s } = setup();
+    s.start();
+    for (let i = 0; i < 40; i++) {
+      env.frame(1000 / hz + (i % 2 ? 0.1 : -0.1));
+    }
+
+    assert.equal(frames(rec).at(-1)!.attrs[ATTR.REFRESH_CLASS], expected);
+    env.frame(40);
+    env.frame(51);
+    assert.equal(rec.countOf(METRIC.LONG_FRAME_COUNT), 1);
+    assert.equal(rec.countOf(METRIC.LONG_FRAME_COUNT, (a) => a[ATTR.REFRESH_CLASS] === expected), 1);
+    s.stop();
+  }
+});
+
+test('missed vsyncs cannot downgrade a fast display; a display change permits fresh calibration', () => {
+  const { env, rec, s } = setup({ idleMs: 1e6 });
+  const sample = (hz: number) => {
+    for (let i = 0; i < 40; i++) {
+      env.frame(1000 / hz);
+    }
+
+    return frames(rec).at(-1)!.attrs[ATTR.REFRESH_CLASS];
+  };
+
+  s.start();
+  assert.equal(sample(120), 'r90-120');
+  assert.equal(sample(60), 'unknown');
+  env.emit('window', 'resize');
+  assert.equal(sample(60), 'r60');
+  assert.equal(sample(144), 'r144+');
+  env.setVisible(false);
+  env.setVisible(true);
+  env.frame(16);
+  env.frame(16);
+  assert.equal(frames(rec).at(-1)!.attrs[ATTR.REFRESH_CLASS], 'unknown');
+  for (let i = 0; i < 60; i++) {
+    env.frame(i % 2 ? 8 : 16);
+  }
+
+  assert.equal(frames(rec).at(-1)!.attrs[ATTR.REFRESH_CLASS], 'unknown');
+  s.stop();
+});
+
+test('a busy renderer with regular but late callbacks does not establish a refresh class', () => {
+  const { env, rec, s, time } = setup();
+  env.now = () => time.perf + 8;
+  s.start();
+  for (let i = 0; i < 40; i++) {
+    env.frame(1000 / 60);
+  }
+
+  assert.equal(frames(rec).at(-1)!.attrs[ATTR.REFRESH_CLASS], 'unknown');
+  s.stop();
 });
 
 test('stops when hidden or blurred and resumes on return', () => {
@@ -175,6 +233,7 @@ test('Long Animation Frames (WebView2): long frames from LoAF with host-attribut
   assert.equal(longs.length, 2);
   assert.deepEqual(longs.map((c) => c.attrs[ATTR.ATTRIBUTED_PLUGIN]), ['acme', 'host']);
   assert.ok(longs.every((c) => c.attrs[ATTR.MEASURE_SOURCE] === 'loaf'));
+  assert.ok(longs.every((c) => c.attrs[ATTR.REFRESH_CLASS] === 'unknown'));
   assert.equal(frames(rec).length, 1, 'frame histogram still from rAF');
   env.isVisible = false;
   FakePerformanceObserver.deliver('long-animation-frame', [{ entryType: 'long-animation-frame', name: 'x', startTime: 0, duration: 500 }]);

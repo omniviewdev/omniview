@@ -35,6 +35,7 @@ export const ATTR = {
   ATTRIBUTED_PLUGIN: Attr.PluginIDSnake,
   INTERACTION_TYPE: Attr.UIInteractionType,
   MEASURE_SOURCE: Attr.UIMeasureSource,
+  REFRESH_CLASS: Attr.DisplayRefreshClass,
   ERROR_SOURCE: Attr.ErrorSource,
   ERROR_FINGERPRINT: Attr.ErrorFingerprint,
   ERROR_MESSAGE: Attr.ErrorMessage,

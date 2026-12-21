@@ -34,6 +34,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/pprof/profile"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -478,10 +479,11 @@ func (s *Service) Profile(ctx context.Context, pluginID string, seconds int) ([]
 func (s *Service) HostWindow(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string) {
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
-	return s.hostWindowLocked(ctx, window)
+	return s.hostWindowLocked(ctx, window, false)
 }
 
-// AutoHostWindow is [Service.HostWindow] for the automatic windows of package profwindow. It never waits for the
+// AutoHostWindow reports allocation, mutex and block deltas instead of lifetime totals.
+// It otherwise follows [Service.HostWindow] for package profwindow. It never waits for the
 // profiler settings and never delays a recording: it fails with [ErrBusy] when a recording, a CPU profile or another
 // window holds them, and with [ErrPreempted] when a recording starts while it runs; it then returns no profiles.
 func (s *Service) AutoHostWindow(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string, error) {
@@ -498,7 +500,7 @@ func (s *Service) AutoHostWindow(ctx context.Context, window time.Duration) ([]b
 	done := make(chan struct{})
 	s.autoCancel, s.autoDone, s.preempted = cancel, done, false
 	s.mu.Unlock()
-	files, notes := s.hostWindowLocked(wctx, window)
+	files, notes := s.hostWindowLocked(wctx, window, true)
 	s.mu.Lock()
 	preempted := s.preempted
 	s.autoCancel, s.autoDone, s.preempted = nil, nil, false
@@ -512,15 +514,87 @@ func (s *Service) AutoHostWindow(ctx context.Context, window time.Duration) ([]b
 	return files, notes, nil
 }
 
+type snapshot struct {
+	data []byte
+	at   time.Time
+}
+
+func takeSnapshot(name string) (snapshot, error) {
+	var buf bytes.Buffer
+	at := time.Now()
+	err := pprof.Lookup(name).WriteTo(&buf, 0)
+	return snapshot{data: buf.Bytes(), at: at}, err
+}
+
+// Like net/http/pprof's delta handler, subtract matching stacks and retain the
+// end timestamp. Use monotonic time for the interval even if the clock changed.
+func (start snapshot) delta(end snapshot) ([]byte, error) {
+	before, err := profile.ParseData(start.data)
+	if err != nil {
+		return nil, err
+	}
+	after, err := profile.ParseData(end.data)
+	if err != nil {
+		return nil, err
+	}
+	before.Scale(-1)
+	diff, err := profile.Merge([]*profile.Profile{after, before})
+	if err != nil {
+		return nil, err
+	}
+	diff.TimeNanos = end.at.UnixNano()
+	diff.DurationNanos = end.at.Sub(start.at).Nanoseconds()
+	var buf bytes.Buffer
+	if err = diff.Write(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+type windowPart struct {
+	name       string
+	start, end snapshot
+	err        error
+}
+
+func (p *windowPart) finish(automatic bool) ([]byte, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+	if automatic && p.name != profileGoroutine {
+		return p.start.delta(p.end)
+	}
+	return p.end.data, nil
+}
+
 // hostWindowLocked is the body of [Service.HostWindow]; the caller holds runtimeMu.
-func (s *Service) hostWindowLocked(ctx context.Context, window time.Duration) ([]bundle.CaptureFile, []string) {
+func (s *Service) hostWindowLocked(ctx context.Context, window time.Duration, automatic bool) ([]bundle.CaptureFile, []string) {
 	var out hostRecord
+	names := [...]string{profileAllocs, profileGoroutine, "mutex", "block"}
+	var parts [len(names)]windowPart
+	for i, name := range names {
+		parts[i].name = name
+	}
+	if automatic {
+		// Baselines count against the same deadline as the plugin's grant.
+		deadline := time.Now().Add(window)
+		for i := range parts {
+			p := &parts[i]
+			if p.name != profileGoroutine {
+				p.start, p.err = takeSnapshot(p.name)
+			}
+		}
+		window = time.Until(deadline)
+	}
 	prevMutex := runtime.SetMutexProfileFraction(MutexFraction)
 	runtime.SetBlockProfileRate(BlockRate)
-	defer func() {
+	restore := func() {
 		runtime.SetMutexProfileFraction(prevMutex)
 		runtime.SetBlockProfileRate(0)
-	}()
+	}
+	if !automatic {
+		defer restore()
+	}
 
 	var cpu bytes.Buffer
 	cpuErr := pprof.StartCPUProfile(&cpu)
@@ -530,21 +604,30 @@ func (s *Service) hostWindowLocked(ctx context.Context, window time.Duration) ([
 	case <-ctx.Done():
 		timer.Stop()
 	}
+	if automatic {
+		restore()
+	}
 	if cpuErr == nil {
 		pprof.StopCPUProfile()
 		out.profiles = append(out.profiles, bundle.CaptureFile{Name: "host-cpu", Data: cpu.Bytes()})
 	} else {
 		out.notes = append(out.notes, "host CPU profile: "+cpuErr.Error())
 	}
-	for _, p := range [...]struct{ file, profile string }{
-		{"host-allocs", profileAllocs}, {"host-goroutine", profileGoroutine}, {"host-mutex", "mutex"}, {"host-block", "block"},
-	} {
-		var buf bytes.Buffer
-		if err := pprof.Lookup(p.profile).WriteTo(&buf, 0); err != nil {
-			out.notes = append(out.notes, fmt.Sprintf("host %s profile: %v", p.profile, err))
+	// Finish every snapshot before parsing any: merging can itself allocate heavily.
+	for i := range parts {
+		p := &parts[i]
+		if p.err == nil {
+			p.end, p.err = takeSnapshot(p.name)
+		}
+	}
+	for i := range parts {
+		p := &parts[i]
+		data, err := p.finish(automatic)
+		if err != nil {
+			out.notes = append(out.notes, fmt.Sprintf("host %s profile: %v", p.name, err))
 			continue
 		}
-		out.profiles = append(out.profiles, bundle.CaptureFile{Name: p.file, Data: buf.Bytes()})
+		out.profiles = append(out.profiles, bundle.CaptureFile{Name: "host-" + p.name, Data: data})
 	}
 	return out.profiles, out.notes
 }

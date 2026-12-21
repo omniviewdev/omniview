@@ -7,6 +7,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	collogpb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 // DropFrontendQueue counts records the page dropped from its own queue before they reached the
@@ -20,8 +22,8 @@ const DropFrontendQueue = "frontend_queue_full"
 // caller sets from the host.
 //
 // Root spans are sampled by the per-root-name rate limit the host's roots use; a span takes its
-// root's decision when the root is in the same call and is otherwise unsampled, so it reaches
-// the store only when it, or a span of its trace, ends in error or runs slow. At level off, and
+// root's decision in the same call. At local level a delayed RPC server and its children
+// can also inherit an exact sampled host client link. At level off, and
 // after Shutdown, the spans are counted dropped.
 func (h *Hub) IngestSpans(spans []sdktrace.ReadOnlySpan) {
 	if len(spans) == 0 {
@@ -50,14 +52,25 @@ func (h *Hub) IngestSpans(spans []sdktrace.ReadOnlySpan) {
 		})
 		roots[tid] = res.Decision == sdktrace.RecordAndSample
 	}
+	var linked map[clientKey]bool
+	if h.Level() == privacy.LevelLocal {
+		linked = h.links.linked(spans)
+	}
 	for _, s := range spans {
 		sc := s.SpanContext()
-		in := ingested{ReadOnlySpan: s, sc: sc.WithTraceFlags(sc.TraceFlags().WithSampled(roots[sc.TraceID()]))}
+		sampled := roots[sc.TraceID()]
+		in := ingested{ReadOnlySpan: s, sc: sc.WithTraceFlags(sc.TraceFlags().WithSampled(sampled))}
 		h.agg.OnEnd(in)
 		if h.observer != nil {
 			h.observer.OnEnd(in)
 		}
-		h.keep.OnEnd(in)
+		if !sampled && linked[clientKey{trace: sc.TraceID(), span: sc.SpanID()}] {
+			// A local join must never expand the set eligible for upload.
+			in.sc = sc.WithTraceFlags(sc.TraceFlags().WithSampled(true))
+			h.links.store.OnEnd(in)
+		} else {
+			h.keep.OnEnd(in)
+		}
 	}
 }
 
@@ -89,11 +102,11 @@ func (h *Hub) RecordLogs(req *collogpb.ExportLogsServiceRequest, n int) {
 // the local store, unless store writes are stopped. Nothing written this way is uploaded: the
 // hub has no metric upload path yet.
 func (h *Hub) RecordMetrics(req *colmetricpb.ExportMetricsServiceRequest, n int) {
-	if n == 0 || req == nil {
+	if n <= 0 || req == nil {
 		return
 	}
 	if reason := h.recordBlocked(); reason != "" {
-		h.countDrop(reason, n)
+		h.countPointDrop(reason, n)
 		return
 	}
 	h.store.WriteMetrics(req)

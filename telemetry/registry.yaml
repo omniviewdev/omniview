@@ -414,6 +414,11 @@ attributes:
     type: string
     class: technical
     owner: core
+  omniview.build.commit:
+    type: string
+    class: local
+    owner: core
+    note: build revision retained on local host metrics for performance comparisons
   omniview.build_date:
     type: string
     class: public
@@ -507,6 +512,12 @@ attributes:
     class: technical
     owner: core
     note: contract key (plans/00 section 5)
+  omniview.probe.workload:
+    type: enum
+    values: [periodic, interactive, inventory]
+    class: technical
+    owner: core
+    note: Initiator of a connection probe or inventory read, never a connection identifier.
   omniview.span.operation:
     type: string
     class: technical
@@ -1094,6 +1105,12 @@ attributes:
     class: technical
     owner: core
     note: ui-next page telemetry (ui-next/telemetry, plan 04), sent through TelemetryBinding.IngestFrontend
+  omniview.display.refresh_class:
+    type: enum
+    values: [r60, r90-120, r144+, unknown]
+    class: technical
+    owner: core
+    note: Stable visible frame cadence in SDK refresh bands; unknown during calibration or when cadence is uncertain
   omniview.ui.measure.source:
     type: enum
     values: [raf, loaf, event_timing]
@@ -1397,7 +1414,7 @@ metrics:
     buckets: [8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000]
     owner: core
     expires: never
-    attributes: [omniview.ui.surface, omniview.ui.measure.source, omniview.telemetry.overflow]
+    attributes: [omniview.ui.surface, omniview.ui.measure.source, omniview.display.refresh_class, omniview.telemetry.overflow]
     note: rAF frame gaps while the window is visible, focused and active (ui-next/telemetry/frameSampler.ts)
   omniview.ipc.heartbeat.rtt:
     instrument: histogram
@@ -1415,6 +1432,22 @@ metrics:
     expires: never
     note: SLI cpu.active; 60 s samples of CPU percent per process type (plans/06 section 2.1)
     attributes: [omniview.process.type, omniview.app.state]
+  omniview.process.scheduler_delay:
+    instrument: histogram
+    unit: "ms"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: Lower bound of the longest observed Go scheduler wait per sampling interval, zero if none.
+    attributes: []
+  omniview.process.gc_pause:
+    instrument: histogram
+    unit: "ms"
+    aggregation: exponential
+    owner: core
+    expires: never
+    note: Lower bound of the longest observed Go GC pause per sampling interval, zero if none.
+    attributes: []
   omniview.process.memory.rss:
     instrument: histogram
     unit: "By"
@@ -1457,7 +1490,7 @@ metrics:
     unit: "{frame}"
     owner: core
     expires: never
-    attributes: [omniview.ui.surface, omniview.ui.measure.source, plugin_id, omniview.telemetry.overflow]
+    attributes: [omniview.ui.surface, omniview.ui.measure.source, omniview.display.refresh_class, plugin_id, omniview.telemetry.overflow]
     note: frames over 50 ms; plugin_id is the host's attribution of a Long Animation Frame's script (host otherwise)
   omniview.ui.interaction.latency:
     instrument: histogram
@@ -3274,11 +3307,58 @@ spans:
     sources: [host]
     attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
     note: started as resource.Catalog; the hub maps the name
+  kubernetes.connection.check:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+    note: Discovery check, excluding the subsequent identity read.
+  kubernetes.connection.identity:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+  kubernetes.connection.limiter:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+  kubernetes.connection.request:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+  kubernetes.connection.backoff:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+  kubernetes.connection.retry:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+  kubernetes.connection.response:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+  kubernetes.connection.decode:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+  resource.health_probe:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [omniview.probe.workload, omniview.outcome, error.type]
+    note: Background connection check, including lifecycle resolution.
   resource.check_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id, omniview.probe.workload]
     note: started as resource.CheckConnection; the hub maps the name
   resource.close_scope_values_watch:
     owner: core
@@ -3344,7 +3424,7 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, omniview.probe.workload]
     note: started as resource.GetAllConnectionStates; the hub maps the name
   resource.get_connection:
     owner: core

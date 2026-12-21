@@ -4,6 +4,23 @@
 plan 06 section 2.9 and experiment E7. The weekly digest, the nightly floor job, the Grafana
 alert rules and the wkperf lab gates all read it, so they cannot disagree.
 
+## Local UI-next qualification
+
+Use a private state directory with `OMNIVIEW_TELEMETRY=local`, `OMNIVIEW_UI=next`, the `production,ui_next` build tags and the `feature-ui-next` channel. Confirm `ui_interactive` before using frontend data. `ovperf coverage --store "$STATE/telemetry" --since 1h` checks producers and joins. At local level a delayed plugin server can inherit an exact sampled host client decision for one minute (up to 2,048 client IDs). This does not raise the root sample rate or enable uploads.
+
+For a controlled backend comparison, build the trusted UI-next Kubernetes plugin (`GOWORK=off go build -o "$PRIVATE/plugin" ./pkg` in its checkout). Run from the host:
+
+```sh
+GOWORK=off OV_CAPTURE_PLUGIN="$PRIVATE/plugin" OV_CAPTURE_DIR="$PRIVATE/full" \
+  go test -tags ui_next,latencycapture -count=1 -run '^TestKubernetesLatencyCapture$' ./backend/pkg/plugin/resource
+```
+
+Use a new absolute output path. Repeat with `OV_CAPTURE_SAMPLING=default` and another output path for normal sampling. `windows.json` identifies four 12-second intervals: baseline, 120 ms of injected discovery delay, recovery and a second clean repeat. The plugin talks only to a loopback API. No renderer or real cluster participates. Do not infer a field percentile from forced retention.
+
+For a disposable kind cluster only, set `OV_CAPTURE_KIND_PROXY=127.0.0.1:PORT` to a temporary read-only `kubectl proxy` pinned to that cluster's isolated kubeconfig and context. Stop the proxy immediately after capture. The four windows are then `kind-1` through `kind-4`, without fault injection. Measurements include the proxy, not rendering or resource enumeration.
+
+Slow bindings, repeated slow interactions and stalls can trigger a 30-second window, at least 15 minutes apart and at most four per day. Automatic windows record CPU, allocation, mutex and block intervals plus a final goroutine snapshot. `ovperf lint --store "$STATE/telemetry" --profile-windows` uses completed records. No profile upload is involved.
+
 ## The file
 
 Each budget has:
@@ -45,11 +62,29 @@ same parser the codegen uses). It fails when:
 When a threshold is not a bucket bound, either move it to a bound or change the metric to
 exponential in the registry. Do not widen the buckets only to fit a budget.
 
-## Known gaps
+## Reading local measurements
 
-- `omniview.display.refresh_class` is not in the registry and nothing records it. Until it
-  exists, `refresh_interval` budgets resolve at 60 Hz. The bucket-bound check skips
-  `refresh_interval` budgets, because the millisecond value depends on the class.
+UI-next labels frame durations and long frames with `omniview.display.refresh_class`.
+This estimates visible callback cadence, not panel hardware. Keep `unknown` separate from
+`r60`, `r90-120` and `r144+`. Calibration needs 24 stable gaps. The bucket-bound check skips
+`refresh_interval` budgets because the millisecond value depends on the class.
+
+Local metric segments contain minute deltas, including a final partial interval on shutdown.
+Diagnostics snapshots remain cumulative. Scheduler delay and GC pause report lower bounds
+for the longest observed wait per process sampling interval, not per-event distributions.
+
+To compare `periodic`, `interactive` and `inventory` spans against a loopback API, set
+`OV_CAPTURE_PLUGIN` to an absolute path to the instrumented Kubernetes plugin executable and
+`OV_CAPTURE_DIR` to a fresh absolute path. Run the capture alone:
+
+```sh
+GOWORK=off GOMAXPROCS=3 GOPROXY=off go test -tags 'ui_next latencycapture' ./backend/pkg/plugin/resource -run '^TestKubernetesLatencyCapture$' -count=1
+```
+
+Use `windows.json` beside the local telemetry directory to split baseline, delay and recovery.
+The capture uses a temporary home and synthetic kubeconfig.
+
+## Known gaps
 - There is no frame counter. `long-frames-per-1k` counts the observations of
   `omniview.ui.frame.duration`.
 - `ovperf` and the Grafana rule sync are not in this repository, so the budgets are only

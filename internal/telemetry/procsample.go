@@ -134,6 +134,7 @@ type ProcSamplerOptions struct {
 type ProcSampler struct {
 	rss      metric.Int64Histogram
 	cpu      metric.Float64Histogram
+	pressure runtimePressure
 	plugins  func() []PluginProcess
 	appState func() string
 	interval time.Duration
@@ -200,6 +201,9 @@ func NewProcSampler(opts ProcSamplerOptions) (*ProcSampler, error) {
 		metric.WithDescription("CPU use of one process type in percent of one core, sampled every 60 s.")); err != nil {
 		return nil, fmt.Errorf("procsample: %w", err)
 	}
+	if err = p.pressure.register(meter); err != nil {
+		return nil, fmt.Errorf("procsample: %w", err)
+	}
 	return p, nil
 }
 
@@ -247,6 +251,7 @@ func (p *ProcSampler) updateLocked() {
 		p.wg.Wait()
 		clear(p.prevCPU)
 		p.baseline = false
+		p.pressure.last = time.Time{}
 		p.wg.Add(1)
 		go p.loop(ctx, ticks)
 	case !run && p.stop != nil:
@@ -289,10 +294,11 @@ func (p *ProcSampler) pass(ctx context.Context, cpuPass bool) {
 			p.rss.Record(ctx, s.rss, metric.WithAttributes(telemetrykeys.AttrProcessType.String(s.kind)))
 		}
 	}
+	now := p.now()
+	p.pressure.sample(ctx, now, p.interval)
 	if !cpuPass {
 		return
 	}
-	now := p.now()
 	if p.baseline {
 		p.recordCPU(ctx, now.Sub(p.prevTime))
 	}

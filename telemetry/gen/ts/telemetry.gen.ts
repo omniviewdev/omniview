@@ -104,6 +104,7 @@ export const Attr = {
   ActionOutcome: "omniview.action.outcome",
   ActionStage: "omniview.action.stage",
   AppState: "omniview.app.state",
+  BuildCommit: "omniview.build.commit",
   BuildDate: "omniview.build_date",
   Channel: "omniview.channel",
   ClientID: "omniview.client.id",
@@ -115,6 +116,7 @@ export const Attr = {
   CrashKind: "omniview.crash.kind",
   CredentialFailureCode: "omniview.credential.failure_code",
   Development: "omniview.development",
+  DisplayRefreshClass: "omniview.display.refresh_class",
   ErrorCode: "omniview.error.code",
   ErrorComponentStack: "omniview.error.component_stack",
   ErrorFingerprint: "omniview.error.fingerprint",
@@ -133,6 +135,7 @@ export const Attr = {
   OpName: "omniview.op.name",
   Outcome: "omniview.outcome",
   PluginID: "omniview.plugin.id",
+  ProbeWorkload: "omniview.probe.workload",
   ProcessType: "omniview.process.type",
   QueryCategory: "omniview.query.category",
   ReportMode: "omniview.report.mode",
@@ -358,6 +361,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.action.outcome": "technical",
   "omniview.action.stage": "technical",
   "omniview.app.state": "technical",
+  "omniview.build.commit": "local",
   "omniview.build_date": "public",
   "omniview.channel": "public",
   "omniview.client.id": "pseudonymous",
@@ -369,6 +373,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.crash.kind": "technical",
   "omniview.credential.failure_code": "technical",
   "omniview.development": "public",
+  "omniview.display.refresh_class": "technical",
   "omniview.error.code": "technical",
   "omniview.error.component_stack": "local",
   "omniview.error.fingerprint": "technical",
@@ -387,6 +392,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.op.name": "technical",
   "omniview.outcome": "technical",
   "omniview.plugin.id": "technical",
+  "omniview.probe.workload": "technical",
   "omniview.process.type": "technical",
   "omniview.query.category": "technical",
   "omniview.report.mode": "technical",
@@ -531,6 +537,9 @@ export type CountBucket = (typeof CountBucketValues)[number];
 export const CrashKindValues = ["panic", "fatal", "signal", "unclean_exit", "unknown"] as const;
 export type CrashKind = (typeof CrashKindValues)[number];
 
+export const DisplayRefreshClassValues = ["r60", "r90-120", "r144+", "unknown"] as const;
+export type DisplayRefreshClass = (typeof DisplayRefreshClassValues)[number];
+
 export const ErrorSourceValues = ["window", "rejection", "resource", "boundary", "root_boundary", "placement"] as const;
 export type ErrorSource = (typeof ErrorSourceValues)[number];
 
@@ -548,6 +557,9 @@ export type OpDomain = (typeof OpDomainValues)[number];
 
 export const OutcomeValues = ["success", "error", "canceled", "timeout"] as const;
 export type Outcome = (typeof OutcomeValues)[number];
+
+export const ProbeWorkloadValues = ["periodic", "interactive", "inventory"] as const;
+export type ProbeWorkload = (typeof ProbeWorkloadValues)[number];
 
 export const ProcessTypeValues = ["host", "plugin", "webview", "gpu"] as const;
 export type ProcessType = (typeof ProcessTypeValues)[number];
@@ -703,6 +715,14 @@ export const Span = {
   GraphqueryUnwatch: "graphquery.unwatch",
   GraphqueryWatch: "graphquery.watch",
   GraphqueryWatchNext: "graphquery.watch_next",
+  KubernetesConnectionBackoff: "kubernetes.connection.backoff",
+  KubernetesConnectionCheck: "kubernetes.connection.check",
+  KubernetesConnectionDecode: "kubernetes.connection.decode",
+  KubernetesConnectionIdentity: "kubernetes.connection.identity",
+  KubernetesConnectionLimiter: "kubernetes.connection.limiter",
+  KubernetesConnectionRequest: "kubernetes.connection.request",
+  KubernetesConnectionResponse: "kubernetes.connection.response",
+  KubernetesConnectionRetry: "kubernetes.connection.retry",
   LogsCloseSession: "logs.close_session",
   LogsCreateSession: "logs.create_session",
   LogsGetSession: "logs.get_session",
@@ -957,6 +977,7 @@ export const Span = {
   ResourceGetSchemaFields: "resource.get_schema_fields",
   ResourceGetSourceStates: "resource.get_source_states",
   ResourceHasPlugin: "resource.has_plugin",
+  ResourceHealthProbe: "resource.health_probe",
   ResourceImportConnectionProfile: "resource.import_connection_profile",
   ResourceListAllConnections: "resource.list_all_connections",
   ResourceListConnectionProfiles: "resource.list_connection_profiles",
@@ -1110,6 +1131,14 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "graphquery.unwatch": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "graphquery.watch": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "graphquery.watch_next": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
+  "kubernetes.connection.backoff": [],
+  "kubernetes.connection.check": [],
+  "kubernetes.connection.decode": [],
+  "kubernetes.connection.identity": [],
+  "kubernetes.connection.limiter": [],
+  "kubernetes.connection.request": [],
+  "kubernetes.connection.response": [],
+  "kubernetes.connection.retry": [],
   "logs.close_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "logs.create_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "logs.get_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
@@ -1341,7 +1370,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "resource.attach_stream_action": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome"],
   "resource.cancel_stream_action": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome"],
   "resource.catalog": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
-  "resource.check_connection": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "plugin_id"],
+  "resource.check_connection": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "plugin_id", "omniview.probe.workload"],
   "resource.close_scope_values_watch": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.complete_predicate": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
   "resource.connection_sync": ["connection_count", "error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "plugin_id"],
@@ -1352,7 +1381,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "resource.features": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.get": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
   "resource.get_actions": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
-  "resource.get_all_connection_states": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome"],
+  "resource.get_all_connection_states": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "omniview.probe.workload"],
   "resource.get_connection": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.get_connection_metadata": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.get_health": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
@@ -1364,6 +1393,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "resource.get_schema_fields": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
   "resource.get_source_states": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.has_plugin": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
+  "resource.health_probe": ["omniview.probe.workload", "omniview.outcome", "error.type"],
   "resource.import_connection_profile": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.list_all_connections": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome"],
   "resource.list_connection_profiles": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
@@ -1456,10 +1486,12 @@ export const Metric = {
   PluginStreamEvents: "omniview.plugin.stream.events",
   ProcessCPUUtilization: "omniview.process.cpu.utilization",
   ProcessCPUTime: "omniview.process.cpu_time",
+  ProcessGCPause: "omniview.process.gc_pause",
   ProcessGoHeapSize: "omniview.process.go_heap_size",
   ProcessGoroutines: "omniview.process.goroutines",
   ProcessMemoryRss: "omniview.process.memory.rss",
   ProcessMemoryPeakRss: "omniview.process.memory_peak_rss",
+  ProcessSchedulerDelay: "omniview.process.scheduler_delay",
   ResourceOpDuration: "omniview.resource.op_duration",
   ResourceOpErrors: "omniview.resource.op_errors",
   ResourceRecords: "omniview.resource.records",
@@ -1522,10 +1554,12 @@ export const Metrics: Record<MetricName, MetricInfo> = {
   "omniview.plugin.stream.events": { instrument: "counter", unit: "{event}", attributes: [] },
   "omniview.process.cpu.utilization": { instrument: "histogram", unit: "%", aggregation: "exponential", attributes: ["omniview.process.type", "omniview.app.state"] },
   "omniview.process.cpu_time": { instrument: "counter", unit: "s", attributes: [] },
+  "omniview.process.gc_pause": { instrument: "histogram", unit: "ms", aggregation: "exponential", attributes: [] },
   "omniview.process.go_heap_size": { instrument: "gauge", unit: "By", attributes: [] },
   "omniview.process.goroutines": { instrument: "gauge", unit: "{goroutine}", attributes: [] },
   "omniview.process.memory.rss": { instrument: "histogram", unit: "By", aggregation: "exponential", attributes: ["omniview.process.type"] },
   "omniview.process.memory_peak_rss": { instrument: "gauge", unit: "By", attributes: [] },
+  "omniview.process.scheduler_delay": { instrument: "histogram", unit: "ms", aggregation: "exponential", attributes: [] },
   "omniview.resource.op_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
   "omniview.resource.op_errors": { instrument: "counter", unit: "{error}", attributes: [] },
   "omniview.resource.records": { instrument: "counter", unit: "{record}", attributes: [] },
@@ -1545,9 +1579,9 @@ export const Metrics: Record<MetricName, MetricInfo> = {
   "omniview.telemetry.propagation.miss": { instrument: "counter", unit: "{call}", attributes: ["omniview.telemetry.component", "omniview.telemetry.overflow"] },
   "omniview.telemetry.self.duration": { instrument: "histogram", unit: "ms", buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5], attributes: ["omniview.telemetry.component", "omniview.telemetry.overflow"] },
   "omniview.ui.error.count": { instrument: "counter", unit: "{error}", attributes: ["omniview.ui.error.type", "omniview.error.source", "omniview.ui.surface", "plugin_id", "omniview.telemetry.overflow"] },
-  "omniview.ui.frame.duration": { instrument: "histogram", unit: "ms", buckets: [8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000], attributes: ["omniview.ui.surface", "omniview.ui.measure.source", "omniview.telemetry.overflow"] },
+  "omniview.ui.frame.duration": { instrument: "histogram", unit: "ms", buckets: [8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000], attributes: ["omniview.ui.surface", "omniview.ui.measure.source", "omniview.display.refresh_class", "omniview.telemetry.overflow"] },
   "omniview.ui.interaction.latency": { instrument: "histogram", unit: "ms", buckets: [16, 32, 50, 75, 100, 150, 200, 300, 500, 1000, 2000], attributes: ["omniview.ui.interaction.type", "omniview.ui.surface", "omniview.ui.measure.source", "omniview.telemetry.overflow"] },
-  "omniview.ui.long_frame.count": { instrument: "counter", unit: "{frame}", attributes: ["omniview.ui.surface", "omniview.ui.measure.source", "plugin_id", "omniview.telemetry.overflow"] },
+  "omniview.ui.long_frame.count": { instrument: "counter", unit: "{frame}", attributes: ["omniview.ui.surface", "omniview.ui.measure.source", "omniview.display.refresh_class", "plugin_id", "omniview.telemetry.overflow"] },
   "omniview.ui.query.failure": { instrument: "counter", unit: "{query}", attributes: ["error.type", "omniview.query.category", "omniview.telemetry.overflow"] },
   "omniview.wails.call_duration": { instrument: "histogram", unit: "ms", buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000], attributes: [] },
 };

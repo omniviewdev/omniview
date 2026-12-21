@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/pprof/profile"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
@@ -266,6 +267,53 @@ func TestProfileHostAndPlugin(t *testing.T) {
 	defer noPlugins.Close()
 	_, err = noPlugins.Profile(context.Background(), "acme", 1)
 	require.ErrorIs(t, err, ErrNoPluginProfiler)
+}
+
+func blockBeforeWindow() {
+	<-time.After(3 * time.Millisecond)
+}
+
+func TestAutoHostWindowSubtractsEarlierSamples(t *testing.T) {
+	prev := runtime.SetMutexProfileFraction(-1)
+	runtime.SetBlockProfileRate(BlockRate)
+	blockBeforeWindow()
+	runtime.SetBlockProfileRate(0)
+
+	hasEarlierBlock := func(data []byte) bool {
+		p, err := profile.ParseData(data)
+		require.NoError(t, err)
+		for _, f := range p.Function {
+			if f.Name == "github.com/omniviewdev/omniview/internal/telemetry/capture.blockBeforeWindow" {
+				return true
+			}
+		}
+		return false
+	}
+	baseline, err := takeSnapshot("block")
+	require.NoError(t, err)
+	require.True(t, hasEarlierBlock(baseline.data))
+
+	s := New(Options{})
+	t.Cleanup(s.Close)
+	const window = 150 * time.Millisecond
+	files, notes, err := s.AutoHostWindow(context.Background(), window)
+	require.NoError(t, err)
+	require.Empty(t, notes)
+	require.Equal(t, prev, runtime.SetMutexProfileFraction(-1))
+	require.ElementsMatch(t, []string{"host-cpu", "host-allocs", "host-goroutine", "host-mutex", "host-block"}, names(files))
+	for _, f := range files {
+		p, parseErr := profile.ParseData(f.Data)
+		require.NoError(t, parseErr, f.Name)
+		if f.Name == "host-goroutine" {
+			require.NotEmpty(t, p.Sample)
+			continue
+		}
+		require.Positive(t, p.DurationNanos, f.Name)
+		if f.Name == "host-block" {
+			require.False(t, hasEarlierBlock(f.Data))
+			require.NotEmpty(t, p.Sample, "the window timer itself blocked")
+		}
+	}
 }
 
 // HostWindow turns mutex and block sampling on for the window only, and ends early with its context.
