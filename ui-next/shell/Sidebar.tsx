@@ -1,7 +1,7 @@
 import { Text } from '@omniviewdev/kit';
 import { useCallback } from 'react';
 import type { ModifierEvent } from './core/tabs';
-import type { TreeMemory } from './core/tree';
+import type { TreeMemory } from '@omniviewdev/kit/tree';
 import type { ShellSidebar } from './registration';
 import styles from './Sidebar.module.css';
 import { Tree, type TreeIntent } from './Tree';

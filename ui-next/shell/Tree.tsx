@@ -1,10 +1,10 @@
-import { Icon, ResourceGlyph, Status, Text, tip } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { countText, type CountText } from './core/count';
+import { Tree as KitTree, type TreeHandle, type TreeNode as KitNode } from '@omniviewdev/kit';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { countValue } from './core/count';
 import { platformOf } from './core/chords';
 import { dispositionOf, type ModifierEvent } from './core/tabs';
-import { expandedIds, hasNode, press, revealed, startingOpen, stopOf, toggled, visibleRows, type TreeMemory } from './core/tree';
-import type { ShellAccent, ShellCount, ShellRowStatus, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
+import { expandedIds, hasNode, revealed, startingOpen, visibleRows, type TreeMemory } from '@omniviewdev/kit/tree';
+import type { ShellAccent, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ShellSidebar } from './registration';
 import styles from './Tree.module.css';
 
@@ -48,152 +48,32 @@ type TreeProps = {
   readonly onIntent?: TreeIntent | undefined;
 };
 
-type RowProps = {
-  readonly id: string;
-  readonly label: string;
-  readonly icon: ShellTreeNode['icon'];
-  readonly visual: ShellTreeNode['visual'];
-  readonly count: ShellCount | null | undefined;
-  readonly status: ShellRowStatus | undefined;
-  readonly tone: ShellTreeNode['tone'];
-  readonly level: number;
-  readonly position: number;
-  readonly setSize: number;
-  readonly auxiliary: boolean;
-  readonly expandable: boolean;
-  readonly expanded: boolean;
-  readonly selected: boolean;
-  readonly isStop: boolean;
-  readonly onToggle: (id: string) => void;
-  readonly onFocusRow: (id: string) => void;
-  readonly onChoose: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
-  readonly onIntent: TreeIntent | undefined;
-};
-
 /**
- * The count slot (ch12 SB1: every collection row has one): the space at the end of the row that a count is drawn in, held whether or not there is a number in it, so a number that arrives moves no label. The mock's
- * tree draws a count as the last thing in its row, in muted 12 px tabular figures (shell-widgets.css `.tree__count`), and so does this: the digits sit at the row's end, and the slot holds the width of a count beside them.
- * The space before the slot is a text node, not layout: it is ignored by the grid and keeps the row's name "Label 89" wherever the name is computed without CSS.
- *
- * An approximate count is drawn "~89" and named "about 89": what is drawn is hidden from assistive technology, which would say "tilde", and a second text that is not drawn says what it means. The row keeps no
- * `aria-label` of its own, so the name is still the row's content and holds the visible text of the label: an `aria-label` that put "about" where the eye reads "~" fails axe's label-content-name-mismatch (WCAG 2.5.3).
+ * A sidebar node as the kit's tree draws it. A node is mapped once for as long as the plugin hands the same object: the kit's rows are memoised on their node, so an answer that changes one count draws that row and not the tree.
+ * The count is read as the plugin's data: a number the tree cannot draw is no count (`null`, the slot held), an estimate says so.
  */
-function CountSlot({ text }: { readonly text: CountText | undefined }) {
-  return (
-    <>
-      {' '}
-      <span className={styles.count} data-shell-part="count">
-        {text === undefined ? null : (
-          <Text variant="caption" tone="muted">
-            {text.approximate ? (
-              <>
-                <span aria-hidden="true">{text.text}</span>
-                <span className={styles.about}>about {text.digits}</span>
-              </>
-            ) : (
-              text.text
-            )}
-          </Text>
-        )}
-      </span>
-    </>
-  );
+const mapped = new WeakMap<ShellTreeNode, KitNode>();
+
+function kitNode(node: ShellTreeNode): KitNode {
+  const known = mapped.get(node);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const kit: KitNode = {
+    id: node.id,
+    label: node.label,
+    visual: { visual: node.visual, fallback: node.icon },
+    tone: node.tone,
+    status: node.status,
+    ...(node.children === undefined ? {} : { children: node.children.map(kitNode) }),
+    ...(node.count === undefined ? {} : countValue(node.count)),
+  };
+  mapped.set(node, kit);
+  return kit;
 }
 
-/**
- * The state badge at the end of a row (KL5): the glyph of the kit's `Status` for the role, and the label as the row's accessible text and the glyph's tooltip. The kit draws a state as a glyph and its word side by side;
- * a row has room for the glyph, so the box is the glyph's size and clips the word, which stays in the row's text for assistive technology (the row is named "Label 89 Needs sign-in") and in the tip. The tip is the
- * kit's one delegated tooltip (an attribute, no listener of the row's own), so a tree of thousands of rows pays nothing for it. The space before the box is a text node, as the count's is.
- */
-function StatusBadge({ role, label }: ShellRowStatus) {
-  return (
-    <>
-      {' '}
-      <span className={styles.status} data-shell-part="status" {...tip(label)}>
-        <Status role={role}>{label}</Status>
-      </span>
-    </>
-  );
-}
-
-// A row is named by its text, the label, the count and the badge's label (WCAG 2.5.3: the name contains the visible text), and so a screen reader hears "Label 89", for an approximate count "Label about 89", and for a badge "Label 89 Needs sign-in".
-function Row({ id, label, icon, visual, count, status, tone, level, position, setSize, expandable, expanded, selected, isStop, auxiliary, onToggle, onFocusRow, onChoose, onIntent }: RowProps) {
-  const text = count === undefined ? undefined : countText(count);
-  // Intent is told for an entry, never for a group (a group opens no page), and by what the pointer and the focus do: nothing is kept here, so resting on a row draws nothing and renders nothing.
-  const intent = expandable ? undefined : onIntent;
-  return (
-    <li
-      role="treeitem"
-      className={styles.row}
-      style={{ '--_level': level - 1 }}
-      data-id={id}
-      data-tone={tone}
-      data-shell-focus={isStop ? '' : undefined}
-      tabIndex={isStop ? 0 : -1}
-      aria-level={level}
-      aria-posinset={position}
-      aria-setsize={setSize}
-      aria-expanded={expandable ? expanded : undefined}
-      aria-selected={selected}
-      onFocus={() => {
-        onFocusRow(id);
-        intent?.(id, 'on', 'focus');
-      }}
-      onBlur={intent === undefined ? undefined : () => {
-        intent(id, 'off', 'focus');
-      }}
-      onPointerEnter={intent === undefined ? undefined : (event) => {
-        if (event.pointerType !== 'touch') {
-          intent(id, 'on', 'pointer');
-        }
-      }}
-      onPointerLeave={intent === undefined ? undefined : (event) => {
-        if (event.pointerType !== 'touch') {
-          intent(id, 'off', 'pointer');
-        }
-      }}
-      onMouseDown={auxiliary ? (event) => {
-        if (dispositionOf(event, { platform: platformOf(navigator) }) === 'background') {
-          event.preventDefault();
-        }
-      } : undefined}
-      onAuxClick={auxiliary ? (event) => {
-        if (event.button === 1) {
-          event.preventDefault();
-          onChoose?.(id, event);
-        }
-      } : undefined}
-      onClick={(event) => {
-        if (auxiliary && event.button !== 0) {
-          return;
-        } // Middle-button activation belongs only to auxclick.
-
-        if (expandable) {
-          onToggle(id);
-        } else {
-          onChoose?.(id, event);
-        }
-      }}
-    >
-      <span className={styles.glyph}>
-        {visual === undefined ? <Icon name={icon} /> : <ResourceGlyph visual={visual} fallback={icon} size={16} />}
-      </span>
-      {/* A name that is cut at its end says its whole name when it is pointed at, and only then (ch12 SB1; the mock's clipped-cell tip): the kit's tooltip measures it when the pointer or the focus arrives. */}
-      <span className={styles.label} data-ov-clip="">
-        <Text>{label}</Text>
-      </span>
-      {count === undefined ? null : <CountSlot text={text} />}
-      {status === undefined ? null : <StatusBadge role={status.role} label={status.label} />}
-      {expandable ? (
-        <span className={styles.disclosure}>
-          <Icon name="chevron-right" />
-        </span>
-      ) : null}
-    </li>
-  );
-}
-
-type TreeState = { readonly open: ReadonlySet<string>; readonly stop: string | undefined; readonly seeded: ReadonlySet<string> };
+type TreeState = { readonly open: ReadonlySet<string>; readonly seeded: ReadonlySet<string> };
 
 /** The groups that were given their start: none, for a tree that was never on screen under its key. */
 const NO_GROUPS: ReadonlySet<string> = new Set();
@@ -204,19 +84,17 @@ const NO_GROUPS: ReadonlySet<string> = new Set();
  */
 type Told = Map<string, { readonly id: string; readonly how: IntentHow; readonly told: TreeIntent }>;
 
-const toldOf = (kept: RefObject<Told | null>): Told => (kept.current ??= new Map());
-
 /**
  * The tree view of a sidebar: a roving tab stop on the current entry, the WAI-ARIA tree view keys (core/tree.ts holds every rule), and a
  * click on a group to open or close it. What a user opened or closed lives here, survives the screen registering again, and (with a `memory`) survives the tree going away and coming back: the groups
  * are the user's, and a plugin that stopped and was loaded again, or a rail that went to another entry and returned, shows them as they were left.
  * Choosing an entry (a click, Enter or Space) tells the host which one; the tree does not move the current entry itself: the host registers the page
- * it opened, and that entry becomes current. Kit part it should become: Tree.
+ * it opened, and that entry becomes current. It is the kit's Tree over the sidebar's nodes, so its indentation is every tree's.
  */
 export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent }: TreeProps) {
   const [state, setState] = useState<TreeState>(() => {
     const recalled = memory?.recall(memoryKey);
-    return { open: recalled?.open ?? revealed(nodes, open ?? [], current), stop: undefined, seeded: recalled?.seeded ?? NO_GROUPS };
+    return { open: recalled?.open ?? revealed(nodes, open ?? [], current), seeded: recalled?.seeded ?? NO_GROUPS };
   });
   // The current entry is never hidden: when it is, or becomes, an entry inside a group that is closed (another tab was activated, the plugin's frame registered after the tree did, or the entry only
   // comes with the nodes the plugin's data hook answers after the page did), its ancestors open, once. What the user opened or closed stays when the same entry registers again, and when the tree
@@ -247,8 +125,6 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
 
   const rows = visibleRows(nodes, state.open);
 
-  const stop = stopOf(rows, state.stop, current);
-
   // What is on screen is told to the host: the key stands for the list, so the host hears of a change of the groups and not of a render. The tree that goes away tells it that nothing is open.
   const expanded = expandedIds(rows);
   const expandedKey = JSON.stringify(auxiliary === undefined ? expanded : expanded.filter(id => id !== auxiliary.group));
@@ -262,18 +138,9 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
     [onOpenChange],
   );
 
-  const onToggle = (id: string) => {
-    setState((before) => ({ ...before, open: toggled(before.open, id) }));
-  };
-
-  const onFocusRow = (id: string) => {
-    setState((before) => (before.stop === id ? before : { ...before, stop: id }));
-  };
-
   // The intent of an entry, told as the rows tell it, and remembered until it ends. The tree that goes away with the pointer or the focus on an entry (its sidebar built again, its plugin stopped) gets no leave and no blur: what it has not ended ends then.
-  const told = useRef<Told | null>(null);
-  const report = onIntent === undefined ? undefined : (id: string, phase: 'on' | 'off', how: IntentHow) => {
-    const kept = toldOf(told);
+  const [kept] = useState<Told>(() => new Map());
+  const report = useMemo(() => onIntent === undefined ? undefined : (id: string, phase: 'on' | 'off', how: IntentHow) => {
     const key = `${how}\u0000${id}`;
     if (phase === 'on') {
       kept.set(key, { id, how, told: onIntent });
@@ -286,10 +153,9 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
       kept.delete(key);
       held.told(id, 'off', how);
     }
-  };
+  }, [onIntent, kept]);
 
   useEffect(() => {
-    const kept = toldOf(told);
     return () => {
       for (const { id, how, told: onEnd } of kept.values()) {
         onEnd(id, 'off', how);
@@ -297,58 +163,58 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
 
       kept.clear();
     };
-  }, []);
+  }, [kept]);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
-      return;
-    }
-
-    const result = press(rows, state.open, stop, event.key);
-    if (!result.handled) {
-      return;
-    }
-
-    event.preventDefault();
-    setState((before) => ({ ...before, open: result.open, stop: result.stop }));
-    if (result.activate !== undefined) {
-      onChoose?.(result.activate, undefined);
-    }
-
-    if (result.stop !== undefined && result.stop !== stop) {
-      const row = [...event.currentTarget.children].find((child) => child instanceof HTMLElement && child.dataset.id === result.stop);
-      if (row instanceof HTMLElement) {
-        row.focus();
-      }
-    }
+  const handle = useRef<TreeHandle>(null);
+  const leaves = auxiliary?.leaves;
+  const kitNodes = useMemo(() => nodes.map(kitNode), [nodes]);
+  const onOpen = (next: ReadonlySet<string>) => {
+    setState((before) => ({ ...before, open: next }));
   };
 
   return (
-    <ul role="tree" aria-label={label} className={styles.tree} data-accent={accent} onKeyDown={onKeyDown}>
-      {rows.map((row) => (
-        <Row
-          key={row.id}
-          id={row.id}
-          label={row.node.label}
-          icon={row.node.icon}
-          visual={row.node.visual}
-          count={row.node.count}
-          status={row.node.status}
-          tone={row.node.tone}
-          level={row.level}
-          position={row.position}
-          setSize={row.setSize}
-          auxiliary={auxiliary?.leaves.includes(row.id) === true}
-          expandable={row.expandable}
-          expanded={row.expanded}
-          selected={row.id === current}
-          isStop={row.id === stop}
-          onToggle={onToggle}
-          onFocusRow={onFocusRow}
-          onChoose={onChoose}
-          onIntent={report}
-        />
-      ))}
-    </ul>
+    // The region keys (F6) focus what is marked `data-shell-focus`: the box takes the focus for the region and hands it to the tree's Tab stop.
+    <div
+      className={styles.tree}
+      data-shell-focus=""
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) {
+          handle.current?.focus();
+        }
+      }}
+    >
+      <KitTree
+        handle={handle}
+        label={label}
+        nodes={kitNodes}
+        open={state.open}
+        onOpenChange={onOpen}
+        selected={current}
+        selectAgain
+        typeahead={false}
+        expandOnClick
+        accent={accent}
+        onSelect={(id, node, click) => {
+          // A group is opened by the tree; what a group says is never chosen.
+          if (node.children === undefined) {
+            onChoose?.(id, click);
+          }
+        }}
+        holdFocus={(node, event) => leaves?.includes(node.id) === true && dispositionOf(event, { platform: platformOf(navigator) }) === 'background'}
+        onAuxSelect={(id, _node, event) => {
+          if (leaves?.includes(id) === true) {
+            event.preventDefault();
+            onChoose?.(id, event);
+          }
+        }}
+        onIntent={report === undefined ? undefined : (id, node, phase, how) => {
+          // Intent is told for an entry, never for a group (a group opens no page).
+          if (node.children === undefined) {
+            report(id, phase, how);
+          }
+        }}
+      />
+    </div>
   );
 }

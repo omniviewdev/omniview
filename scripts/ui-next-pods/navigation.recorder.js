@@ -55,12 +55,12 @@
     const footer = slot?.querySelector('[data-ov-part=footer] [data-ov-part=status][aria-busy=true]') ?? null;
     const pending = slot === null ? null : ([...slot.querySelectorAll('[data-ov-pending]')].find(visible) ?? null);
     const lead = slot?.querySelector('[data-ov-part=footer] [data-ov-cluster=lead]') ?? null;
-    const rows = [...document.querySelectorAll('[role=tree] [role=treeitem]')].filter((row) => row.querySelector('[data-shell-part=count]') !== null);
+    const rows = [...document.querySelectorAll('[role=tree] [role=treeitem]')].filter((row) => row.querySelector('[data-ov-part=count]') !== null);
     const counts = {};
     for (const row of rows) {
-      const label = norm(row.children[1]?.textContent);
+      const label = norm(row.querySelector("[data-ov-part=label]")?.textContent);
       if (label !== '' && !(label in counts)) {
-        const count = row.querySelector('[data-shell-part=count]');
+        const count = row.querySelector('[data-ov-part=count]');
         counts[label] = norm(count?.querySelector('[aria-hidden=true]')?.textContent ?? count?.textContent);
       }
     }

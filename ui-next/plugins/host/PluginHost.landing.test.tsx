@@ -605,10 +605,10 @@ describe('a plugin whose sidebar answers on its landing', () => {
     const { user } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
 
-    expect(await tree.findByRole('treeitem', { name: 'All 2' })).toBeInTheDocument();
+    expect(await tree.findByRole('treeitem', { name: 'All, 2' })).toBeInTheDocument();
     expect(tree.queryByRole('treeitem', { name: 'Group' })).toBeNull();
     await user.click(tree.getByRole('treeitem', { name: 'Connections' }));
-    expect(tree.getAllByRole('treeitem').map((item) => item.textContent)).toEqual(['All 2', 'Needs attention 0', 'Connections', 'north Disconnected', 'south']);
+    expect(tree.getAllByRole('treeitem').map((item) => item.textContent)).toEqual(['All 2', 'Needs attention 0', 'Connections', 'north', 'south']);
     expect(seen.at(-1)?.route).toEqual({ page: 'landing', connection: undefined, params: {} });
     expect(seen.at(-1)?.connections.open).toEqual(expect.any(Function));
   });
@@ -616,14 +616,14 @@ describe('a plugin whose sidebar answers on its landing', () => {
   it('opens the landing with the parameters of an entry, in the tab on screen, and selects that entry and no other: the page reads the parameters', async () => {
     const { user } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
-    expect(await tree.findByRole('treeitem', { name: 'All 2' })).toHaveAttribute('aria-selected', 'true');
+    expect(await tree.findByRole('treeitem', { name: 'All, 2' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Filter: all')).toBeInTheDocument();
 
-    await user.click(tree.getByRole('treeitem', { name: 'Needs attention 0' }));
+    await user.click(tree.getByRole('treeitem', { name: 'Needs attention, 0' }));
 
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
-    expect(tree.getByRole('treeitem', { name: 'Needs attention 0' })).toHaveAttribute('aria-selected', 'true');
-    expect(tree.getByRole('treeitem', { name: 'All 2' })).toHaveAttribute('aria-selected', 'false');
+    expect(tree.getByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute('aria-selected', 'true');
+    expect(tree.getByRole('treeitem', { name: 'All, 2' })).toHaveAttribute('aria-selected', 'false');
     expect(faces()).toEqual(['Acme home']);
   });
 
@@ -657,7 +657,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     mount(navigated(), { session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'attention' }]) });
 
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
-    expect(await (await sidebar()).findByRole('treeitem', { name: 'Needs attention 0' })).toHaveAttribute('aria-selected', 'true');
+    expect(await (await sidebar()).findByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute('aria-selected', 'true');
   });
 });
 
@@ -679,7 +679,7 @@ describe('a custom page that changes its own parameters', () => {
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
     expect(search()).toBe(field);
     expect(field).toHaveValue('abc');
-    expect((await tree()).getByRole('treeitem', { name: 'Needs attention 0' })).toHaveAttribute('aria-selected', 'true');
+    expect((await tree()).getByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute('aria-selected', 'true');
     expect(back()).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -707,7 +707,7 @@ describe('a custom page that changes its own parameters', () => {
 
     await user.click(screen.getByRole('link', { name: 'Link to connected' }));
     expect(await screen.findByText('Filter: connected')).toBeInTheDocument();
-    await user.click((await tree()).getByRole('treeitem', { name: 'Needs attention 0' }));
+    await user.click((await tree()).getByRole('treeitem', { name: 'Needs attention, 0' }));
 
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
     expect(search()).toBe(field);

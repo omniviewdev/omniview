@@ -300,7 +300,7 @@ describe('the sidebar tree', () => {
     const items = within(tree).getAllByRole('treeitem');
 
     expect(items.map((item) => item.textContent)).toEqual(['Group', 'Widgets 89', 'Gadgets', 'Other']);
-    expect(items.filter((item) => item.hasAttribute('aria-label'))).toEqual([]);
+    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(['Group', 'Widgets, 89', 'Gadgets', 'Other']);
     expect(items[0]).toHaveAttribute('aria-level', '1');
     expect(items[0]).toHaveAttribute('aria-expanded', 'true');
     expect(items[1]).toHaveAttribute('aria-level', '2');
@@ -319,7 +319,7 @@ describe('the sidebar tree', () => {
 
   it('opens the groups above the current entry even when the registration did not ask', () => {
     renderShell({ ...registration, sidebar: { ...(registration.sidebar!), open: [] } });
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toBeInTheDocument();
   });
 
   it('has one tab stop, on the current entry, and Tab reaches it after the rail and before the page', async () => {
@@ -327,7 +327,7 @@ describe('the sidebar tree', () => {
     renderShell(registration, { onNewTab: vi.fn() });
     const stops = screen.getAllByRole('treeitem').filter((item) => item.getAttribute('tabindex') === '0');
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toHaveAccessibleName('Widgets 89');
+    expect(stops[0]).toHaveAccessibleName('Widgets, 89');
 
     // Back, Forward (focusable, though they say there is nowhere to go), the tab, the new-tab control, the rail (one stop), the tree, the page. The close control is not a stop of its own.
     await user.tab();
@@ -341,7 +341,7 @@ describe('the sidebar tree', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Acme' })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('tabpanel', { name: 'Widgets' })).toHaveFocus();
     await user.tab();
@@ -352,13 +352,13 @@ describe('the sidebar tree', () => {
     const user = userEvent.setup();
     renderShell();
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
 
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveFocus();
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveAttribute('tabindex', '-1');
 
     await user.keyboard('{End}');
     expect(screen.getByRole('treeitem', { name: 'Other' })).toHaveFocus();
@@ -378,11 +378,11 @@ describe('the sidebar tree', () => {
 
     await user.keyboard('{ArrowLeft}');
     expect(group()).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('treeitem', { name: 'Widgets 89' })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Widgets, 89' })).toBeNull();
 
     await user.keyboard('{ArrowRight}');
     expect(group()).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toBeInTheDocument();
 
     await user.keyboard('{Enter}');
     expect(group()).toHaveAttribute('aria-expanded', 'false');
@@ -397,19 +397,19 @@ describe('the sidebar tree', () => {
     const user = userEvent.setup();
     renderShell();
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
 
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByRole('treeitem', { name: 'Group' })).toHaveFocus();
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
   });
 
   it('leaves the keys it does not own to the browser, and Enter on an entry changes nothing', async () => {
     const user = userEvent.setup();
     renderShell();
-    const entry = screen.getByRole('treeitem', { name: 'Widgets 89' });
+    const entry = screen.getByRole('treeitem', { name: 'Widgets, 89' });
     act(() => {
       entry.focus();
     });
@@ -434,7 +434,7 @@ describe('the sidebar tree', () => {
     expect(onChoose).toHaveBeenLastCalledWith('gadgets', expect.objectContaining({ type: 'click', ctrlKey: false, metaKey: false }));
 
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
     await user.keyboard('{Enter}');
     expect(onChoose).toHaveBeenLastCalledWith('widgets', undefined);
@@ -455,7 +455,7 @@ describe('the sidebar tree', () => {
     await user.unhover(screen.getByRole('treeitem', { name: 'Gadgets' }));
     await user.hover(screen.getByRole('treeitem', { name: 'Group' }));
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
 
     expect(onSidebarIntent.mock.calls).toEqual([['gadgets', 'on', 'pointer'], ['gadgets', 'off', 'pointer'], ['widgets', 'on', 'focus']]);
@@ -467,7 +467,7 @@ describe('the sidebar tree', () => {
 
     await user.click(screen.getByRole('treeitem', { name: 'Gadgets' }));
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveAttribute('aria-selected', 'true');
 
     again({ ...registration, sidebar: { ...registration.sidebar!, current: 'gadgets' } });
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('aria-selected', 'true');
@@ -480,7 +480,7 @@ describe('the sidebar tree', () => {
       screen.getByRole('treeitem', { name: 'Group' }).focus();
     });
     await user.keyboard('{ArrowLeft}');
-    expect(screen.queryByRole('treeitem', { name: 'Widgets 89' })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Widgets, 89' })).toBeNull();
 
     const sidebar = registration.sidebar!;
     const nodes = [{ ...sidebar.nodes[0], children: [{ id: 'widgets', label: 'Widgets', icon: 'box' as const, count: 90 }, ...(sidebar.nodes[0].children ?? []).slice(1)] }, ...sidebar.nodes.slice(1)];
@@ -488,15 +488,15 @@ describe('the sidebar tree', () => {
     expect(screen.getByRole('treeitem', { name: 'Group' })).toHaveAttribute('aria-expanded', 'false');
 
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 90' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 90' })).toBeInTheDocument();
   });
 
   it('tints the glyphs with the accent the registration names, and draws none without one', () => {
     renderShell();
-    expect(screen.getByRole('tree')).toHaveAttribute('data-accent', 'blue');
+    expect(screen.getByRole('tree')).toHaveAttribute('data-ov-accent', 'blue');
     cleanup();
     renderShell({ ...registration, sidebar: { ...registration.sidebar!, accent: undefined } });
-    expect(screen.getByRole('tree')).not.toHaveAttribute('data-accent');
+    expect(screen.getByRole('tree')).not.toHaveAttribute('data-ov-accent');
   });
 });
 
@@ -756,7 +756,7 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
     await user.keyboard('{F6}');
     expect(screen.getByRole('button', { name: 'Acme' })).toHaveFocus();
     await user.keyboard('{F6}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
     await user.keyboard('{F6}');
     expect(screen.getByRole('main')).toHaveFocus();
     await user.keyboard('{F6}');
@@ -815,7 +815,7 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
     const user = userEvent.setup();
     renderShell();
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
     await user.keyboard('{Escape}');
     expect(screen.getByRole('main')).toHaveFocus();
@@ -834,7 +834,7 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
 
   it('does not take an Escape that something else already took', () => {
     renderShell();
-    const entry = screen.getByRole('treeitem', { name: 'Widgets 89' });
+    const entry = screen.getByRole('treeitem', { name: 'Widgets, 89' });
     act(() => {
       entry.focus();
     });

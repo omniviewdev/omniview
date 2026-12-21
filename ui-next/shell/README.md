@@ -132,7 +132,7 @@ The panel is the window's fourth row: the grid is `40px minmax(0,1fr) 5px auto 3
 | `tabs/NavButtons.tsx` | the top row's navigation buttons | |
 | `TopRow.tsx` | the top row, around `TabStrip` | the window actions come with it |
 | `Sidebar.tsx` header | `ToolHeader` | the mock's `H.toolHeader`: title, actions, tabs |
-| `Tree.tsx` | `Tree` | the mock's `H.tree`; the rules are already in `core/tree.ts` |
+| `Tree.tsx` | `Tree` | the mock's `H.tree`; the rules are in `@omniviewdev/kit/tree` |
 | `ScopeLane.tsx` | `ScopeLane` | with the menus that change a scope |
 | `StatusBar.tsx`, `chrome/BarItems.tsx`, `chrome/BarItem.tsx`, `chrome/kinds.tsx` | `StatusBar`, `StatusItem`, `StatusPath` | the toolbar, the items (the top row's are the same part), the overflow rule S95 (written above and in `chrome/overflow.ts`) |
 | a wrapper per clipped text | `Text` gains `truncate` | rows, crumbs and labels clip with an ellipsis in a wrapper here |

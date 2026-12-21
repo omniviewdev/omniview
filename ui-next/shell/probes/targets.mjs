@@ -13,14 +13,12 @@
 //   text       (a flag) a run of text: x, width and the vertical centre, not the height (an inline box's height is the engine's content area)
 // `adjust` records exact differences from the baseline: scope moved into the header, the page gained its old 40 px, and read-only faces have no chevron (12 px and a 4 px gap).
 //
+// The tree's rows and their parts are the kit Tree's, measured by `packages/kit/probes/tree-probe.mjs`, not compared with the mock's rows.
 // The mock is opened on its one reference screen, which `packages/kit/probes/mock-screen.mjs` names (the mock's own words stay with the recordings of the mock);
 // the shell is opened on the fixture (fixture.tsx, `?case=full`): the same frame with invented, neutral registrations. The probe names no plugin's screen.
-import { MOCK_ENTRY, MOCK_GROUP } from '../../../packages/kit/probes/mock-screen.mjs';
 
 const topRow = '[data-shell-region="topRow"]';
 const tab = '[data-shell-part="tab"]';
-const group = '[role="treeitem"][aria-level="1"]';
-const entry = '[role="treeitem"][aria-level="2"]';
 const face = (n) => `[data-shell-part="scopeFace"]:nth-child(${n})`;
 const crumbs = '[data-shell-region="statusBar"] nav';
 
@@ -38,14 +36,6 @@ export const TARGETS = [
   { name: 'sidebarHeader', mock: '.toolheader', shell: '[data-shell-part="sidebarHeader"]', cmp: 'abs' },
   { name: 'sidebarTitle', mock: '.toolheader__title', shell: '[data-shell-part="sidebarHeader"] h2', cmp: 'rel:sidebarHeader', text: true },
   { name: 'tree', mock: '.tree', shell: '[role="tree"]', cmp: 'x-w' },
-  { name: 'rowGroup', mock: MOCK_GROUP, shell: group, cmp: 'x-w-h' },
-  { name: 'groupIcon', mock: `${MOCK_GROUP} > .tree__icon svg`, shell: `${group} > :nth-child(1) svg`, cmp: 'rel:rowGroup' },
-  { name: 'groupLabel', mock: `${MOCK_GROUP} > .tree__label`, shell: `${group} > :nth-child(2)`, cmp: 'rel:rowGroup' },
-  { name: 'groupToggle', mock: `${MOCK_GROUP} > .tree__toggle`, shell: `${group} > :nth-child(3)`, cmp: 'rel:rowGroup' },
-  { name: 'rowEntry', mock: MOCK_ENTRY, shell: entry, cmp: 'x-w-h' },
-  { name: 'entryIcon', mock: `${MOCK_ENTRY} > .tree__icon svg`, shell: `${entry} > :nth-child(1) svg`, cmp: 'rel:rowEntry' },
-  { name: 'entryLabel', mock: `${MOCK_ENTRY} > .tree__label`, shell: `${entry} > :nth-child(2)`, cmp: 'rel:rowEntry', keys: ['x', 'y', 'h'] },
-  { name: 'entryCount', mock: `${MOCK_ENTRY} > .tree__count`, shell: `${entry} [data-ov-variant="caption"]`, cmp: 'rel:rowEntry', text: true },
   { name: 'island', mock: '.frame__island', shell: '[data-shell-region="island"]', cmp: 'abs' },
   { name: 'lane', mock: '.frame__lane', shell: '[data-shell-part="lane"]', cmp: 'y-h', adjust: { y: -40 } },
   { name: 'face1', mock: '.frame__lane button:nth-of-type(1)', shell: face(1), cmp: 'rel:lane', adjust: { x: -12, w: -16 } },
@@ -76,12 +66,6 @@ export const STYLES = [
   { name: 'tabTitle', props: text },
   { name: 'sidebar', props: surface },
   { name: 'sidebarTitle', props: text },
-  { name: 'rowGroup', props: surface },
-  { name: 'rowEntry', props: surface },
-  { name: 'groupLabel', props: text },
-  { name: 'entryLabel', props: text },
-  { name: 'entryCount', props: text },
-  { name: 'groupIcon', props: ['color'], path: 'stroke' },
   { name: 'island', props: surface },
   { name: 'face1Label', props: text },
   { name: 'face2Label', props: text },
@@ -114,7 +98,5 @@ export const THEME_MAP = {
 
 /** The parts whose paint depends on the pointer and the keyboard. `mockFill` is the element the mock paints the fill on, when it is not the one that takes the focus. */
 export const STATE_TARGETS = [
-  { name: 'rowGroup', mock: MOCK_GROUP, shell: group },
-  { name: 'rowEntry', mock: MOCK_ENTRY, shell: entry },
   { name: 'tab', mock: '.tab-item > [role="tab"]', mockFill: '.tab-item', shell: `${tab} > [role="tab"]`, shellFill: tab },
 ];

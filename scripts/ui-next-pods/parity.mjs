@@ -529,13 +529,13 @@ async function oracleCounts(kubeconfig) {
   return Object.fromEntries(COUNTED.map(({ label }, index) => [label, counts[index]]));
 }
 
-// The sidebar's rows as a screen reader names them: the label, then what the count says (an estimate is drawn `~11` and named `about 11`: the word is a text that is not drawn, after the drawn tilde).
+// The sidebar's rows as a screen reader names them: the label, then what the count says (an estimate is drawn `~11` and named `about 11`: the row's name says the word, the count is drawn).
 async function sidebarRows(page) {
   return page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem').evaluateAll((rows) =>
     rows.map((row) => {
-      const slot = row.querySelector('[data-shell-part="count"]');
-      const said = slot === null ? '' : (slot.querySelector('[aria-hidden="true"]')?.nextElementSibling?.textContent ?? slot.textContent ?? '');
-      return `${row.children[1]?.textContent?.trim() ?? ''} ${said.trim()}`.trim();
+      const drawn = row.querySelector('[data-ov-part="count"]')?.textContent?.trim() ?? '';
+      const said = drawn.startsWith('~') ? `about ${drawn.slice(1)}` : drawn;
+      return `${row.querySelector('[data-ov-part="label"]')?.textContent?.trim() ?? ''} ${said}`.trim();
     }),
   );
 }

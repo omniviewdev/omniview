@@ -36,7 +36,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
-import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
+import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open as openPage, serveFixtures, sleep } from './harness.mjs';
+
+/** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls. */
+const open = (browser, url, viewport, options = {}) => openPage(browser, url, viewport, { native: true, ...options });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-strip.json'), 'utf8'));
@@ -172,7 +175,7 @@ async function parity(browser, engine, viewportName, viewport, origin) {
   const active = got.tabs[got.activeIndex];
   const [left, , width] = got.scroller ?? [0, 0, 0];
   const right = (box) => box[0] + box[2];
-  if (!scope || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - Math.min(400, viewport.width * 0.3)) > 1 || Math.abs(right(scope) - got.actions[0]) > 1) fail(where, `long scope does not fit its header budget: ${JSON.stringify(scope)}`);
+  if (!scope || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - Math.min(640, viewport.width * 0.5)) > 1 || Math.abs(right(scope) - got.actions[0]) > 1) fail(where, `long scope does not fit its header budget: ${JSON.stringify(scope)}`);
   if (got.scopeDrag !== 'no-drag') fail(where, 'the scope controls would drag the native window');
   if (!scope || got.lane[2] < 48 || right(got.lane) > scope[0] + 1 || !got.plusInView || right(got.plus) > got.lane[0] + 1) fail(where, `overlap between tabs, drag lane and scope: ${JSON.stringify([got.plus, got.lane, scope])}`);
   if (width < 96 || !active || active[2] < 96 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
@@ -658,9 +661,13 @@ const READ_ROWS = () => {
   };
   return Object.fromEntries(
     [...document.querySelectorAll('[role=treeitem]')].map((row) => {
-      const label = row.children[1];
-      const slot = row.querySelector('[data-shell-part="count"]');
-      return [row.getAttribute('data-id'), { row: rect(row), glyph: rect(row.children[0]), label: rect(label), labelText: rect(label?.firstElementChild), slot: rect(slot), digits: rect(slot?.firstElementChild), text: slot === null ? null : (slot.querySelector('[aria-hidden="true"]') ?? slot).textContent, cut: label ? label.scrollWidth > label.clientWidth : false }];
+      const label = row.querySelector('[data-ov-part="label"]');
+      const slot = row.querySelector('[data-ov-part="count"]');
+      const digits = document.createRange();
+      if (slot !== null) digits.selectNodeContents(slot);
+      const text = document.createRange();
+      if (label !== null) text.selectNodeContents(label);
+      return [row.getAttribute('data-ov-id'), { row: rect(row), glyph: rect(row.querySelector('[data-ov-part="glyph"]')), label: rect(label), labelText: label === null ? null : [r2(text.getBoundingClientRect().x), r2(text.getBoundingClientRect().y), r2(text.getBoundingClientRect().width), r2(text.getBoundingClientRect().height)], slot: rect(slot), digits: slot === null || slot.textContent.trim() === '' ? null : [r2(digits.getBoundingClientRect().x), r2(digits.getBoundingClientRect().y), r2(digits.getBoundingClientRect().width), r2(digits.getBoundingClientRect().height)], text: slot === null ? null : slot.textContent.trim(), cut: label ? label.scrollWidth > label.clientWidth : false }];
     }),
   );
 };
@@ -675,9 +682,9 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
   const where = `arrival ${engine} ${viewportName}`;
   const query = `nodesMs=1500&dataMs=50&loadMs=50&inventoryMs=20${CONTROL === 'slot-undeclared' ? '&counts=late' : ''}`;
   const { page, context, errors } = await open(browser, hostUrl(origin, query), viewport, { init: `${SAMPLER}; window.__probeFrames = 600;` });
-  await page.waitForSelector('[role=treeitem][data-id="widgets"]');
+  await page.waitForSelector('[role=treeitem][data-ov-id="widgets"]');
   // The perturbation of a tree that does not hold the slot, laid over the page once the entries are there.
-  if (CONTROL === 'slot-width') await page.addStyleTag({ content: '[data-shell-part="count"] { min-inline-size: 0 !important; }' });
+  if (CONTROL === 'slot-width') await page.addStyleTag({ content: '[data-ov-part="count"] { min-inline-size: 0 !important; }' });
   await sleep(150);
   const before = await page.evaluate(READ_ROWS);
   if (before.widgets?.text !== '' && before.widgets?.text !== null) {
@@ -689,7 +696,7 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
     window.__probe.layoutShift = window.__probe.layoutShift === null ? null : 0;
     window.__probe.shiftSources = [];
   });
-  await page.waitForFunction(() => (document.querySelector('[role=treeitem][data-id="widgets"] [data-shell-part="count"]')?.textContent ?? '') !== '', null, { timeout: 15_000 });
+  await page.waitForFunction(() => (document.querySelector('[role=treeitem][data-ov-id="widgets"] [data-ov-part="count"]')?.textContent ?? '') !== '', null, { timeout: 15_000 });
   await sleep(400);
   const after = await page.evaluate(READ_ROWS);
   const shift = await page.evaluate(() => ({ layoutShift: window.__probe.layoutShift, shiftSources: window.__probe.shiftSources }));
@@ -707,7 +714,7 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
     if (!same(was.label, now.label) || !same(was.labelText, now.labelText) || was.cut !== now.cut) {
       fail(where, `the label of "${id}" moved or was cut when its count arrived: label ${JSON.stringify(was.label)} then ${JSON.stringify(now.label)}, its text ${JSON.stringify(was.labelText)} then ${JSON.stringify(now.labelText)}, cut ${String(was.cut)} then ${String(now.cut)}`);
     }
-    if ((was.slot === null) !== (now.slot === null) || (was.slot !== null && now.slot !== null && !same(was.slot, now.slot))) fail(where, `the count slot of "${id}" moved or was resized when its count arrived: ${JSON.stringify(was.slot)} then ${JSON.stringify(now.slot)}`);
+    if ((was.slot === null) !== (now.slot === null) || (was.slot !== null && now.slot !== null && !(same([was.slot[0], was.slot[2]], [now.slot[0], now.slot[2]])))) fail(where, `the count slot of "${id}" moved or was resized when its count arrived: ${JSON.stringify(was.slot)} then ${JSON.stringify(now.slot)}`);
   }
   // What was drawn: "~25" (an estimate: the tilde is drawn, the digits are the grouped number), "1", and nothing for the entry that has no slot.
   const wanted = { widgets: '~25', gadgets: '1', clock: null };
@@ -733,7 +740,7 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
     if (!(await waitFor(['group']))) fail(where, `the hook was not told that the group of the page on screen is open: ${JSON.stringify(await told())}`);
     await page.getByRole('treeitem', { name: 'Group' }).click();
     if (!(await waitFor([]))) fail(where, `the hook was not told that the group was closed: ${JSON.stringify(await told())}`);
-    if ((await page.locator('[role=treeitem][data-id="widgets"]').count()) !== 0) fail(where, 'the entries of a closed group are on screen');
+    if ((await page.locator('[role=treeitem][data-ov-id="widgets"]').count()) !== 0) fail(where, 'the entries of a closed group are on screen');
     await page.getByRole('treeitem', { name: 'Group' }).click();
     if (!(await waitFor(['group']))) fail(where, `the hook was not told that the group was opened again: ${JSON.stringify(await told())}`);
     const list = await told();

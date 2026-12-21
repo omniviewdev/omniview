@@ -286,7 +286,7 @@ async function s6(index) {
 /** S7: the pointer sweeps 20 rows of the sidebar at 40 ms and then at 120 ms a row, with no click: what a prefetch would cost. */
 async function s7() {
   const page = await freshWindow();
-  const rows = await tree(page).getByRole('treeitem').filter({ has: page.locator('[data-shell-part=count]') }).all();
+  const rows = await tree(page).getByRole('treeitem').filter({ has: page.locator('[data-ov-part=count]') }).all();
   const boxes = [];
   for (const row of rows) {
     const box = await row.boundingBox();

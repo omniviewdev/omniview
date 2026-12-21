@@ -324,8 +324,8 @@ test('the recorder sees a skeleton only when a person can: drawn, visible and no
 
 test('the recorder reads each sidebar row\'s count, the number drawn and not the words said for it', () => {
   const window = page('');
-  const row = (label, count) => `<li role="treeitem"><svg></svg><span>${label}</span> <span data-shell-part="count">${count}</span></li>`;
-  const read = frameOf(window, `<ul role="tree">${row('Pods', '25')}${row('Deployments', '')}${row('Services', '<span aria-hidden="true">~11</span><span>about 11</span>')}</ul>${SLOT('<h1>Pods</h1>')}`);
+  const row = (label, count) => `<li role="treeitem"><svg></svg><span data-ov-part="label">${label}</span><span data-ov-part="count" aria-hidden="true">${count}</span></li>`;
+  const read = frameOf(window, `<ul role="tree">${row('Pods', '25')}${row('Deployments', '')}${row('Services', '~11')}</ul>${SLOT('<h1>Pods</h1>')}`);
   assert.deepEqual(plain(read.counts), { Pods: '25', Deployments: '', Services: '~11' });
   window.__flk.stop();
   window.close();
