@@ -444,7 +444,11 @@ func deriveLinkEvidence(ctx context.Context, collection string, options devworks
 		if errors.As(err, &issue) && issue.Code == "link_protocol_unproved" {
 			return options.LinkEvidence, err
 		}
-		return options.LinkEvidence, devcontract.Fail(exitUnavailable, "link_protocol_probe_failed", err.Error()+"; retry the command, or pass --link-evidence FILE from a probe run on a machine that can reach the registry (docs/development-cli.md#protocol-evidence)")
+		message := err.Error()
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			message = "it was interrupted (" + message + ")"
+		}
+		return options.LinkEvidence, devcontract.Fail(exitUnavailable, "link_protocol_probe_failed", message+"; retry the command, or pass --link-evidence FILE from a probe run on a machine that can reach the registry (docs/development-cli.md#protocol-evidence)")
 	}
 	return evidence, nil
 }

@@ -152,9 +152,21 @@ func ensureLinkProtocolEvidence(ctx context.Context, collection string, current 
 	if state == "" {
 		return stored, err
 	}
+	if err = ctx.Err(); err != nil {
+		return current, err
+	}
+	// A first probe may precede any stored collection metadata. Only create
+	// the leaf under the supplied collection, never repair an existing path.
+	directory := filepath.Dir(path)
+	if err = os.Mkdir(directory, 0o700); err != nil && !os.IsExist(err) {
+		return current, collectionEvidenceError("cannot create report directory")
+	}
+	if info, statErr := os.Lstat(directory); statErr != nil || !info.IsDir() {
+		return current, collectionEvidenceError("invalid report directory")
+	}
 	// All pins share one report path. Serialize only cold launches and recheck
 	// under the stable lock in case another process published while we waited.
-	lock, err := devsession.AcquirePrivateLock(ctx, filepath.Dir(path), "link-protocol.lock")
+	lock, err := devsession.AcquirePrivateLock(ctx, directory, "link-protocol.lock")
 	if err != nil {
 		if ctx.Err() != nil {
 			return current, ctx.Err()
