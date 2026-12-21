@@ -10,7 +10,9 @@ import {
   type PluginRate,
   type PluginTelemetryManifest,
 } from '../pluginAttribution';
-import { ContextManager, IdGenerator } from '../traceContext';
+import { ContextManager, IdGenerator, parseTraceparent } from '../traceContext';
+import { BINDING_ALLOW_LIST } from '../bindingOps';
+import { createRequestScopeTransport, type FetchHost } from '../traceTransport';
 import { ATTR, METRIC } from '../registry';
 import type { MetricDef } from '../registry';
 import { FakeTime, RecordingRecorder, seqRandom } from './fakes';
@@ -262,6 +264,52 @@ test('the no-op handle records nothing', () => {
   t.event('drawer.opened');
   assert.equal(t.pluginId, 'acme');
   assert.ok(Object.isFrozen(t));
+});
+
+test('source dispatches retain the initiating interaction across awaits, without holding the context stack', async () => {
+  const clock = new FakeTime();
+  const contexts = new ContextManager(() => clock.now());
+  const ids = new IdGenerator(seqRandom(4));
+  const recorder = new RecordingRecorder();
+  const transport = createRequestScopeTransport();
+  const headers: Array<Record<string, string>> = [];
+  const host: FetchHost = {
+    fetch: async (_url, init) => {
+      headers.push(init?.headers as Record<string, string>);
+    },
+  };
+  const uninstall = transport.installFetchInterceptor(host);
+  let epoch = 0;
+  const tracer = { contexts, ids, clock, transport, enabled: () => true, epoch: () => epoch, allow: BINDING_ALLOW_LIST };
+  const adapt = adaptRuntimeSpans({ ...tracer, tracer, recorder });
+  const input = { traceId: ids.traceId(), spanId: ids.spanId(), sampled: false };
+  contexts.setAmbient(input, 1);
+  const source = adapt.beginSourceView?.();
+  assert.ok(source);
+  const invoke = () => host.fetch('/wails/runtime');
+  await source.call('Open', invoke);
+  clock.advance(10);
+  assert.equal(contexts.active(), undefined);
+  contexts.setAmbient({ ...input, traceId: ids.traceId() }, 100);
+  await source.call('Sync', invoke);
+  source.finish('frontend.source_view.sync', { [ATTR.OUTCOME]: 'error', [ATTR.ERROR_TYPE]: 'unknown' }, clock.now() - 10, clock.now(), true);
+  const [open, sync, failure] = recorder.spans;
+  assert.equal(failure.status, 'error');
+  assert.equal(failure.traceId, input.traceId);
+  assert.equal(failure.parentSpanId, input.spanId);
+  assert.equal(failure.attrs[ATTR.OUTCOME], 'error');
+  assert.equal(source.traceId, failure.traceId);
+  for (const [i, span] of [open, sync].entries()) {
+    assert.equal(span.parentSpanId, failure.spanId);
+    assert.equal(parseTraceparent(headers[i].traceparent)?.spanId, span.spanId);
+    assert.equal(parseTraceparent(headers[i].traceparent)?.traceId, failure.traceId);
+  }
+
+  const stale = adapt.beginSourceView?.();
+  epoch++;
+  stale?.finish('frontend.source_view.sync', {}, 1, 2, true);
+  assert.equal(recorder.spans.length, 3, 'a consent change invalidates the pending trace');
+  uninstall();
 });
 
 test('runtime hook spans are mapped onto the contract; the host plugin id wins over the claimed one', () => {

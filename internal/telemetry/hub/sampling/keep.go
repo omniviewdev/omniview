@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 // Keep defaults (plan 02 §2.4).
@@ -133,8 +135,12 @@ func (k *Keep) OnEnd(s sdktrace.ReadOnlySpan) {
 	sc := s.SpanContext()
 	if sc.IsSampled() {
 		k.sampled.Add(1)
-		k.next.OnEnd(s)
-		return
+		// A sampled page error can follow unsampled RPC and plugin spans
+		// from another batch. Promote those siblings under the same trace.
+		if s.Name() != telemetrykeys.SpanFrontendSourceViewSync || s.Status().Code != codes.Error {
+			k.next.OnEnd(s)
+			return
+		}
 	}
 	now := k.now()
 	tid := sc.TraceID()

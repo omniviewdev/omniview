@@ -7,6 +7,10 @@ Goal: deliver consented performance signals from packaged feature-ui-next instal
 - 2026-12-21: Ran the macOS native bundle against a loopback gateway with a private activation namespace. Four launches (fresh, opted in, restart, opted out) passed. Observed one registration, two sets of traces, events and metrics, `ui_interactive`, session count and feature channel. Zero queued batches after each quit. Go race checks for field delivery, identity, bundle, settings and affected host tests passed. Five Grafana verifier tests passed. The installed actionlint rejects existing YAML aliases; expanding them before linting passed.
 - 2026-12-21: Separate local changes in `../worktrees/field-ingest` and `../worktrees/field-observability` cover delta aggregation, metric labels, native histograms and queries. No deployment or live Grafana check. Roll out the relay first, then dashboards and the unmanaged Mimir TTI rules, then the desktop. Verify Cloud native histogram support. No Windows or Linux native launch tested.
 
+## Resource load failures
+
+When a list or detail view fails, copy its trace ID into Tempo. Look for `frontend.source_view.sync` even when `binding.call` succeeded: the source can report a failure after the call returns. Check `resource.source_snapshot` and `kubernetes.resource.request` for the failing attempt. A cache hit or local refusal need not make an HTTP request. Trace availability depends on consent, delivery and retention. Provider messages, object names and request URLs are not diagnostic fields.
+
 ## Dev tools
 
 - Build the UI Next assets as described in `AGENTS.md`. On macOS, `GOWORK=off GOTOOLCHAIN=local go test -tags fieldproof -count=1 -timeout=5m -v ./scripts/ui-next-telemetry/native` builds the production-tagged desktop with an isolated receiver and test profile. The overlay isolates Wails activation and lets the first opted-in window complete a page batch before quitting. The receiver must see a binding duration histogram with a positive observation count and the feature channel, not just host metrics.

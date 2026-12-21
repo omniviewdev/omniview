@@ -28,6 +28,7 @@ import {
 } from '@omniviewdev/kit';
 import { useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
+import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
@@ -390,6 +391,9 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         extendMenu={extendMenu}
         operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
       />
+      {(source.state.kind === 'failed' || source.state.kind === 'denied') && source.state.traceId !== undefined
+        ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} />
+        : null}
     </div>
   );
 

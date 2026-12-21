@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
@@ -109,6 +110,7 @@ type sourceSession struct {
 	handover              *sourceTapStream // Supplies rows until Begin; monitors continuity until snapshot commit.
 	done                  chan struct{}
 	attempts              []time.Time
+	attemptParent         trace.SpanContext
 	autoReopening         bool
 	// visuals is the session's membership in the derived store (nil without one).
 	visuals *derived.Holder
@@ -301,6 +303,9 @@ func (s *sourceSession) openAttemptLocked(refresh *sourceSearchRefresh) {
 	s.staging = make(map[string]sourceMember)
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.generationCancel = cancel
+	if s.attemptParent.IsValid() {
+		ctx = trace.ContextWithSpanContext(ctx, s.attemptParent)
+	}
 	if refresh != nil {
 		ctx = context.WithValue(ctx, sourceSearchRefreshKey{}, refresh)
 	}
@@ -356,7 +361,27 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 
 func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOpenRequest, done chan struct{}, opener resourcev2.SourceStreamOpener, expected *pluginState) {
 	defer close(done)
+	s.mu.Lock()
+	attemptNumber := len(s.attempts) + 1
+	s.mu.Unlock()
 	attempt := ctx
+	ctx, snapshot := startSourceSpan(ctx, telemetrykeys.SpanResourceSourceSnapshot, s.pluginID, request.Target.Type)
+	snapshot.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
+	// End at the snapshot boundary, not when a long-lived watch closes.
+	// A later terminal failure gets a separate, short span on the same trace.
+	var failure string
+	defer func() {
+		if snapshot == nil {
+			if failure == "" {
+				return
+			}
+			_, snapshot = startSourceSpan(attempt, telemetrykeys.SpanResourceSourceSnapshot, s.pluginID, request.Target.Type)
+			snapshot.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
+		} else if failure == "" {
+			failure = sourceCanceledCode
+		}
+		endSourceSpan(snapshot, failure)
+	}()
 	c := s.coordinator.ctrl
 	epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
 	if !ok || c.currentGeneration(ctx, s.pluginID, expected) != nil {
@@ -365,6 +390,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	admission := catalogAdmission{generation: expected, epoch: epoch}
 	_, _, operationCtx, cleanup, err := c.operationGenerationExpected(ctx, s.pluginID, request.Target.Route, &admission)
 	if err != nil {
+		failure = sourceTraceError(err)
 		if c.currentGeneration(ctx, s.pluginID, expected) == nil {
 			s.receiveError(request.Generation, nil, err)
 		}
@@ -383,6 +409,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	searchResnapshot := s.searchResnapshot
 	s.mu.Unlock()
 	if err != nil {
+		failure = sourceTraceError(err)
 		if !searchResnapshot && resourcev2.ErrorCode(err) == scopeCodeResetRequired {
 			s.invalidateBinding(request.Generation, expected, binding.Epoch)
 		} else {
@@ -391,15 +418,13 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		return
 	}
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
-	openCtx, endOpen := h3StartOperation(
-		ctx,
-		"resource.SourceOpen",
-		attribute.String("plugin_id", s.pluginID),
-		telemetryutil.ConnectionID(request.Target.Route.Connection),
-		attribute.String("resource_type", request.Target.Type),
-	)
+	openCtx, openSpan := startSourceSpan(ctx, telemetrykeys.SpanResourceSourceOpen, s.pluginID, request.Target.Type)
+	openSpan.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 	stream, err := opener.OpenSourceStream(openCtx, request)
-	endOpen(&err)
+	if err != nil {
+		failure = sourceTraceError(err)
+	}
+	endSourceSpan(openSpan, failure)
 	if err != nil {
 		if resourceplugin.IsFatalSourceTransportError(err) {
 			go s.coordinator.ctrl.retireFatalSourceTransport(s.pluginID, expected, err)
@@ -450,7 +475,11 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				closeReason = resourceOutcomeCanceled
 			case errors.Is(err, io.EOF):
 				closeReason = "peer"
+				if snapshot != nil {
+					failure = sourceReadUnavailableCode
+				}
 			default:
+				failure = sourceTraceError(err)
 				closeReason = resourceOutcomeError
 				telemetry.RecordPluginStreamEvent(ctx, s.pluginID, "source", "closed_error")
 			}
@@ -507,6 +536,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 					request.Target.Type,
 				)
 			}
+			failure = sourceSyncFailedCode
 			s.statusLocked("failed", resourcev2.NewError("RESOURCE_LIMIT", "Source frame transient exceeds host limits."))
 			s.unlockAdmitted()
 			return
@@ -519,6 +549,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		terminal, rebind := func() (bool, bool) {
 			defer s.transientLedger.release(frameBytes)
 			if err := tracker.Admit(frame); err != nil {
+				failure = sourceTraceError(err)
 				var operationErr *resourcev2.ResourceOperationError
 				if errors.As(err, &operationErr) && operationErr.Code == "RESET_REQUIRED" && operationErr.Message == "source binding changed" {
 					return true, true
@@ -537,6 +568,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			}
 			terminal, applyErr := s.applyLocked(frame, frameContext)
 			if applyErr != nil {
+				failure = sourceTraceError(applyErr)
 				if errors.Is(applyErr, errSourceReadTransition) {
 					return true, true
 				}
@@ -550,6 +582,13 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			s.retireMismatchedBindingLocked("Source binding does not match the current catalog.")
 		}
 		s.unlockAdmitted()
+		if frame.Failed != nil && failure == "" {
+			failure = frame.Failed.Code
+		}
+		if snapshot != nil && frame.SnapshotEnd != nil && failure == "" && !rebind {
+			endSourceSpan(snapshot, "")
+			snapshot = nil
+		}
 		if rebind {
 			if checkBinding {
 				s.checkBindingMismatch(operationCtx, request, expected, binding)
@@ -674,7 +713,7 @@ func sourceTransportDenial(err error) error {
 
 func sourceFailureClass(err error) (string, bool) {
 	switch code := resourcev2.ErrorCode(err); code {
-	case errorCodeForbidden, errorCodeDenied, unauthorizedCode, "GRANT_DENIED", "DELEGATION_NOT_ACTIVE":
+	case errorCodeForbidden, errorCodeDenied, unauthorizedCode, sourceGrantCode, sourceDelegationCode:
 		return code, true
 	default:
 		// Also recognize normalized host and transport errors.
@@ -785,13 +824,13 @@ func (s *sourceSession) refreshBoundLocked(ctx context.Context) error {
 		go s.coordinator.recoverBindingSession(s, generation, epoch)
 		return ctx.Err()
 	}
-	if err = s.refreshLocked(nil); err != nil {
+	if err = s.refreshLocked(ctx, nil); err != nil {
 		return err
 	}
 	return ctx.Err()
 }
 
-func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
+func (s *sourceSession) refreshLocked(ctx context.Context, refresh *sourceSearchRefresh) error {
 	c := s.coordinator.ctrl
 	s.attempts = nil
 	s.autoReopening = false
@@ -817,6 +856,10 @@ func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
 		return err
 	}
 	s.readAt = s.coordinator.now()
+	// Keep the session's authority and lifetime, not the refreshing window's.
+	if refresh == nil {
+		s.attemptParent = trace.SpanContextFromContext(ctx)
+	}
 	s.openAttemptLocked(refresh)
 	return nil
 }

@@ -330,8 +330,8 @@ export type DetailState =
 | { readonly kind: 'loading' }
 | { readonly kind: 'ready' }
 | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
-| { readonly kind: 'denied'; readonly message?: string | undefined }
-| { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+| { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
 
 // @public
 export type DetailStatsSection = DetailSectionBase & {
@@ -574,7 +574,7 @@ export type ListSourceState =
 * A read failed. With no rows the failure is the page's body; beside rows they stay and the page keeps listing them. `retry` is
 * given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
 */
-| { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
 
 // @public
 export type ListSummaryV1 = {

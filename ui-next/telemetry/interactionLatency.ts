@@ -11,7 +11,7 @@
 
 import type { PageEnv, PerfEntryLike, PerfObserverLike } from './env';
 import { supports } from './env';
-import type { Clock, Recorder } from './types';
+import type { Clock, Recorder, SpanRecord } from './types';
 import { ATTR, METRIC, SPAN } from './registry';
 import type { ContextManager, IdGenerator, TraceContext } from './traceContext';
 
@@ -62,11 +62,24 @@ export class InteractionLatency {
   #sweepTimer: unknown;
   /** The ambient context this collector set last: cleared on stop, so no call after an off → on switch joins its root. */
   #ambient: TraceContext | undefined;
+  // A fast input can finish before the source it opened fails. Hold its span
+  // only while a caller still has that input context, never the input event.
+  readonly #unsampled = new WeakMap<TraceContext, 'pending' | 'error' | Omit<SpanRecord, 'kind'>>();
   #started = false;
   readonly #stats: InteractionStats = { measured: 0, dropped: 0, source: 'raf', pending: 0 };
 
   constructor(opts: InteractionOptions) {
     this.#o = { ambientMs: 1000, slowSpanMs: 200, eventTimingThreshold: 16, matchWindowMs: 1000, giveUpMs: 2000, ...opts };
+  }
+
+  retainOnError(parent: TraceContext): void {
+    const held = this.#unsampled.get(parent);
+    if (held === 'pending') {
+      this.#unsampled.set(parent, 'error');
+    } else if (held && held !== 'error') {
+      this.#unsampled.delete(parent);
+      this.#o.recorder.span(held);
+    }
   }
 
   start(): void {
@@ -140,6 +153,10 @@ export class InteractionLatency {
     let ctx: TraceContext | undefined;
     if (this.#o.contexts && this.#o.ids) {
       ctx = { traceId: this.#o.ids.traceId(), spanId: this.#o.ids.spanId(), sampled: this.#o.sample ? this.#o.sample() : true };
+      if (!ctx.sampled) {
+        this.#unsampled.set(ctx, 'pending');
+      }
+
       this.#o.contexts.setAmbient(ctx, this.#o.ambientMs);
       this.#ambient = ctx;
     }
@@ -284,21 +301,27 @@ export class InteractionLatency {
   #record(p: Pending, latency: number, source: 'raf' | 'event_timing'): void {
     const { recorder, clock, env } = this.#o;
     const attrs = { [ATTR.INTERACTION_TYPE]: p.kind, [ATTR.UI_SURFACE]: p.surface, [ATTR.MEASURE_SOURCE]: source };
-    const kept = p.ctx !== undefined && (p.ctx.sampled || latency >= this.#o.slowSpanMs);
+    const kept = p.ctx !== undefined && (p.ctx.sampled || latency >= this.#o.slowSpanMs || this.#unsampled.get(p.ctx) === 'error');
     // The span below is kept, so the point can name it as its exemplar.
     recorder.histogram(METRIC.INTERACTION_LATENCY, latency, attrs, kept ? { traceId: p.ctx.traceId, spanId: p.ctx.spanId } : undefined);
     this.#stats.measured++;
-    if (p.ctx && kept) {
+    if (p.ctx) {
       const startMs = clock.now() - (env.now() - p.t0);
-      recorder.span({
+      const span: Omit<SpanRecord, 'kind'> = {
         name: SPAN.INTERACTION,
         traceId: p.ctx.traceId,
         spanId: p.ctx.spanId,
         startMs,
         endMs: startMs + latency,
         status: 'ok',
-        attrs: { ...attrs, [ATTR.SAMPLING_REASON]: p.ctx.sampled ? 'head' : 'slow' },
-      });
+        attrs: { ...attrs, [ATTR.SAMPLING_REASON]: p.ctx.sampled ? 'head' : latency >= this.#o.slowSpanMs ? 'slow' : 'error' },
+      };
+      if (kept) {
+        this.#unsampled.delete(p.ctx);
+        recorder.span(span);
+      } else {
+        this.#unsampled.set(p.ctx, span);
+      }
     }
   }
 }

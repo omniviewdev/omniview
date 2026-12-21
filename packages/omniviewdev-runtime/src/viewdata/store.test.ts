@@ -75,11 +75,13 @@ describe('source view spans', () => {
     const view = await openSourceView('plugin', { ...request, target: { ...request.target, type: 'core::v1::Pod' } });
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status });
-    expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', records: 1, plugin_id: 'plugin', resource_type: 'core::v1::Pod', outcome: 'success' });
+    expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', records: 1, 'omniview.resource.kind': 'pod', 'omniview.outcome': 'success' });
+    expect(records[0][1]).not.toHaveProperty('plugin_id');
+    expect(records[0][1]).not.toHaveProperty('resource_type');
     event('one', '9', 'changes', { upserts: [record('b')] });
     event('two', '1', 'snapshot', { records: [record('a')] });
     event('two', '2', 'snapshotEnd', { status });
-    expect(records[1][1]).toMatchObject({ mode: 'resync', reason: 'sequence_gap', attempt: 1, records: 1, outcome: 'success' });
+    expect(records[1][1]).toMatchObject({ mode: 'resync', reason: 'sequence_gap', attempt: 1, records: 1, 'omniview.outcome': 'success' });
     view.close();
   });
 
@@ -88,8 +90,59 @@ describe('source view spans', () => {
     setFrontendSpanRecorder((...args) => records.push(args));
     mocks.open.mockRejectedValue({ code: 'UNAVAILABLE', title: 't', message: 'token=abc123' });
     await expect(openSourceView('plugin', request)).rejects.toBeDefined();
-    expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', outcome: 'failure', error_class: 'UNAVAILABLE' });
+    expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', 'omniview.op.name': 'open', 'omniview.outcome': 'error', 'error.type': 'unavailable' });
     expect(JSON.stringify(records)).not.toContain('abc123');
+  });
+
+  it('counts a failed snapshot once even when Sync resolved and later statuses repeat the failure', async () => {
+    const records: Parameters<FrontendSpanRecorder>[] = [];
+    const traceId = 'a'.repeat(32);
+    const recordSpan: FrontendSpanRecorder = (...args) => records.push(args);
+    recordSpan.beginSourceView = () => ({ traceId, call: (_, invoke) => invoke(), finish: recordSpan });
+    setFrontendSpanRecorder(recordSpan);
+    const view = await openSourceView('private-plugin', { ...request, target: { ...request.target, type: 'customer::v1::PrivateKind' } });
+    const failure = { ...status, state: 'failed' as const, error: { code: 'SECRET', message: 'private-text', title: '' } };
+    event('one', '1', 'snapshotEnd', { status: failure });
+    expect(view.getSnapshot().state.error?.traceId).toBe(traceId);
+    event('one', '2', 'status', { status: { ...failure, degraded: true } });
+    expect(records).toHaveLength(1);
+    expect(records[0][4]).toBe(true);
+    expect(records[0][1]).toMatchObject({ 'omniview.outcome': 'error', 'omniview.error.code': 'UNKNOWN', 'error.type': 'unknown', 'omniview.resource.kind': 'other' });
+    expect(JSON.stringify(records)).not.toMatch(/private|customer|SECRET/i);
+    event('one', '3', 'status', { status });
+    event('one', '4', 'status', { status: failure });
+    expect(records).toHaveLength(2);
+    view.close();
+  });
+
+  it('waits through a loading snapshot and records a repeated verdict once per explicit refresh', async () => {
+    const records: Parameters<FrontendSpanRecorder>[] = [];
+    setFrontendSpanRecorder((...args) => records.push(args));
+    const view = await openSourceView('kubernetes', { ...request, target: { ...request.target, type: 'apps::v1::Deployment' } });
+    event('one', '1', 'snapshotEnd', { status: { ...status, state: 'snapshotting' } });
+    expect(records).toEqual([]);
+    const failure = { ...status, state: 'failed' as const, error: { code: 'UNAVAILABLE', message: 'private', title: '' } };
+    event('one', '2', 'status', { status: failure });
+    expect(records[0][1]).toMatchObject({ 'omniview.resource.kind': 'deployment', plugin_id: 'kubernetes', 'omniview.error.code': 'UNAVAILABLE' });
+    await view.refresh();
+    event('one', '3', 'status', { status: failure });
+    event('one', '4', 'status', { status: failure });
+    expect(records).toHaveLength(2);
+    expect(records[1][1]).toMatchObject({ 'omniview.outcome': 'error', 'omniview.op.name': 'refresh' });
+    view.close();
+  });
+
+  it('emits one terminal failure when the third resync also loses continuity', async () => {
+    const records: Parameters<FrontendSpanRecorder>[] = [];
+    setFrontendSpanRecorder((...args) => records.push(args));
+    const view = await openSourceView('plugin', request);
+    for (const generation of ['a', 'b', 'c', 'd']) {
+      event(generation, '1', 'snapshot', {});
+      event(generation, '3', 'snapshotEnd', { status });
+    }
+    expect(records).toHaveLength(1);
+    expect(records[0][1]).toMatchObject({ attempt: 3, reason: 'exhausted', 'omniview.error.code': 'SOURCE_SYNC_FAILED' });
+    view.close();
   });
 });
 

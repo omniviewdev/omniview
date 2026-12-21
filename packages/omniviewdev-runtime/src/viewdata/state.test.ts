@@ -5,7 +5,7 @@ import type { ListSourceState } from '../../pages-v1/definition';
 import { detailStateOf, failedState, idleState, listSourceStateOf, loadingState, ownState, type DataCoverage, type DataFreshness, type DataPhase, type DataState, type DataTruncation } from './state';
 
 const held: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-16T01:00:00Z', source: { owner: 'sessions', key: 'audience:digest' } };
-const failure = (phase: DataPhase, code = 'INTERNAL'): DataState => ({ ...held, phase, freshness: 'stale', coverage: 'unknown', error: { code, message: 'The host\'s sentence.' } });
+const failure = (phase: DataPhase, code = 'INTERNAL'): DataState => ({ ...held, phase, freshness: 'stale', coverage: 'unknown', error: { code, message: 'Private upstream message.' } });
 
 // Each table lists every word of its kind: a word that the type gains, and no row for it, does not compile.
 const PHASES: Record<DataPhase, true> = { idle: true, loading: true, ready: true, failed: true, denied: true, unavailable: true, 'not-found': true, replaced: true };
@@ -76,6 +76,22 @@ describe('the states the runtime makes itself', () => {
   });
 });
 
+it.each([
+  ['sourceViewSyncFailed', 'could not finish syncing'],
+  ['TIMEOUT', 'timed out'],
+  ['CERTIFICATE_ERROR', 'certificate'],
+  ['UNAUTHORIZED', 'Sign in again'],
+  ['__proto__', 'could not be read'],
+])('gives pages safe guidance for %s without echoing upstream details', (code, guidance) => {
+  const traceId = '1234567890abcdef1234567890abcdef';
+  const state = ownState('failed', held, { code, message: 'private message', reason: 'private reason', traceId });
+  for (const map of [listSourceStateOf, detailStateOf]) {
+    const result = map(state);
+    expect(result).toMatchObject({ kind: 'failed', traceId, message: expect.stringContaining(guidance) });
+    expect(JSON.stringify(result)).not.toContain('private');
+  }
+});
+
 describe('a state in the words of a list', () => {
   const retry = vi.fn();
   // Every phase has its row. `retry` is given where asking again can help: a denial is not one.
@@ -83,9 +99,9 @@ describe('a state in the words of a list', () => {
     idle: { kind: 'loading' },
     loading: { kind: 'loading' },
     ready: { kind: 'ready' },
-    failed: { kind: 'failed', message: 'The host\'s sentence.', retry },
-    unavailable: { kind: 'failed', message: 'The host\'s sentence.', retry },
-    denied: { kind: 'failed', message: 'The host\'s sentence.' },
+    failed: { kind: 'failed', message: 'This data could not be read.', retry },
+    unavailable: { kind: 'failed', message: 'This data could not be read.', retry },
+    denied: { kind: 'failed', message: 'Access was denied. Ask an administrator for read permission.' },
     // A list has no object to lose: these are failures of it.
     'not-found': { kind: 'failed', message: 'This data could not be read.', retry },
     replaced: { kind: 'failed', message: 'This data could not be read.', retry },
@@ -97,7 +113,7 @@ describe('a state in the words of a list', () => {
   });
 
   it('draws a Retry for nothing when it is given none, and says ready of rows that are stale, partial or of unknown coverage, as the page\'s own `complete` says whether they are all there is', () => {
-    expect(listSourceStateOf(failure('failed'))).toEqual({ kind: 'failed', message: 'The host\'s sentence.' });
+    expect(listSourceStateOf(failure('failed'))).toEqual({ kind: 'failed', message: 'This data could not be read.' });
     expect(listSourceStateOf({ ...held, freshness: 'stale', coverage: 'partial' })).toEqual({ kind: 'ready' });
     expect(listSourceStateOf({ ...held, coverage: 'unknown' })).toEqual({ kind: 'ready' });
   });
@@ -113,9 +129,9 @@ describe('a state in the words of a detail page', () => {
     idle: { kind: 'loading' },
     loading: { kind: 'loading' },
     ready: { kind: 'ready' },
-    failed: { kind: 'failed', message: 'The host\'s sentence.', retry },
-    unavailable: { kind: 'failed', message: 'The host\'s sentence.', retry },
-    denied: { kind: 'denied', message: 'The host\'s sentence.' },
+    failed: { kind: 'failed', message: 'This data could not be read.', retry },
+    unavailable: { kind: 'failed', message: 'This data could not be read.', retry },
+    denied: { kind: 'denied', message: 'Access was denied. Ask an administrator for read permission.' },
     'not-found': { kind: 'not-found' },
     // The address exists, but another object has it: the one that the page names is gone.
     replaced: { kind: 'not-found', message: 'Another object has taken its place.' },
@@ -128,7 +144,7 @@ describe('a state in the words of a detail page', () => {
 
   it('gives a failure its sentence when the state has none, and draws a Retry for nothing when it is given none', () => {
     expect(detailStateOf({ ...held, phase: 'failed' })).toEqual({ kind: 'failed', message: 'This data could not be read.' });
-    expect(detailStateOf(failure('unavailable'))).toEqual({ kind: 'failed', message: 'The host\'s sentence.' });
+    expect(detailStateOf(failure('unavailable'))).toEqual({ kind: 'failed', message: 'This data could not be read.' });
   });
 
   it('is the page contract\'s own type', () => {

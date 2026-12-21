@@ -77,47 +77,23 @@ export const frontendSpanSchema = {
       "kind": "int",
       "max": 10000000
     },
-    "attempt": {
-      "kind": "int",
-      "max": 1000
-    },
-    "plugin_id": {
-      "kind": "id"
-    },
-    "resource_type": {
-      "kind": "resource_type"
-    },
-    "outcome": {
+    "attempt": { "kind": "int", "max": 1000 },
+    "plugin_id": { "kind": "enum", "values": ["kubernetes"] },
+    "omniview.resource.kind": {
       "kind": "enum",
-      "values": [
-        "success",
-        "failure",
-        "canceled"
-      ]
+      "values": ["pod", "deployment", "cronjob", "statefulset", "daemonset", "replicaset", "job", "service", "namespace", "node", "other"]
     },
-    "error_class": {
+    "omniview.op.name": { "kind": "enum", "values": ["open", "sync", "refresh", "reset", "snapshot", "resync"] },
+    "omniview.outcome": { "kind": "enum", "values": ["success", "error", "canceled"] },
+    "error.type": {
       "kind": "enum",
-      "values": [
-        "none",
-        "canceled",
-        "timeout",
-        "FORBIDDEN",
-        "UNAUTHORIZED",
-        "NOT_FOUND",
-        "UNSUPPORTED",
-        "INVALID_REQUEST",
-        "CONFLICT",
-        "ALREADY_EXISTS",
-        "RESOURCE_LIMIT",
-        "RESET_REQUIRED",
-        "PROVIDER_ERROR",
-        "CANCELLED",
-        "TIMEOUT",
-        "UNAVAILABLE",
-        "INTERNAL",
-        "other"
-      ]
-    }
+      "values": ["not_found", "unauthorized", "forbidden", "conflict", "invalid", "unavailable", "timeout", "canceled", "internal", "unknown"]
+    },
+    "omniview.error.code": {
+      "kind": "enum",
+      "values": ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "INVALID_REQUEST", "UNSUPPORTED", "UNAVAILABLE", "TIMEOUT", "CANCELED", "INTERNAL", "PROVIDER_ERROR", "SOURCE_SYNC_FAILED", "UNKNOWN"]
+    },
+    "http.response.status_code": { "kind": "int", "min": 100, "max": 599 }
   },
   "frontend.plugin.load": {
     "plugin_id": {
@@ -748,7 +724,7 @@ export type FrontendSpanName = keyof typeof frontendSpanSchema;
 export type FrontendSpanAttributes = Record<string, string | number | boolean>;
 
 export function sanitizeFrontendAttributes(name: FrontendSpanName, attrs: Record<string, unknown>): FrontendSpanAttributes {
-  const rules: Record<string, { kind: string; values?: readonly string[]; max?: number }> = frontendSpanSchema[name];
+  const rules: Record<string, { kind: string; values?: readonly string[]; min?: number; max?: number }> = frontendSpanSchema[name];
   const safe: FrontendSpanAttributes = {};
   for (const [key, value] of Object.entries(attrs)) {
     const rule = rules[key];
@@ -757,7 +733,7 @@ export function sanitizeFrontendAttributes(name: FrontendSpanName, attrs: Record
     else if (rule.kind === 'id' && typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(value)) safe[key] = value;
     else if (rule.kind === 'resource_type' && typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9:/._-]{0,127}$/.test(value)) safe[key] = value;
     else if (rule.kind === 'bool' && typeof value === 'boolean') safe[key] = value;
-    else if (rule.kind === 'int' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= (rule.max ?? -1)) safe[key] = value;
+    else if (rule.kind === 'int' && typeof value === 'number' && Number.isInteger(value) && value >= (rule.min ?? 0) && value <= (rule.max ?? -1)) safe[key] = value;
   }
   return safe;
 }

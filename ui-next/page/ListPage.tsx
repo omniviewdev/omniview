@@ -10,6 +10,7 @@ import { useFieldColumns } from './fieldColumns';
 import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
+import { FailureTrace } from './FailureTrace';
 import styles from './ListPage.module.css';
 import { ListSummary } from './ListSummary';
 import { filterListSummaryCoverage, hasSummary, listSummaryCoverage, type SummaryCoverage } from './summaryCoverage';
@@ -537,6 +538,7 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly compact?: boolean;
   /** What stands under the page header and over the toolbar: the list's summary. Absent: the header alone. */
   readonly lead?: ReactNode;
+  readonly diagnostics?: ReactNode;
 };
 
 /** Do not mount a plugin list hook to recover from saved state that its definition cannot apply. */
@@ -627,6 +629,9 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled
     <ListCollection
       {...collection}
       {...menus}
+      diagnostics={source.state.kind === 'failed' && source.state.traceId !== undefined
+        ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} message={collection.state.kind === 'error' ? undefined : source.state.message} />
+        : undefined}
       definition={definition}
       actionRows={actionRows}
       scope={scope}
@@ -661,7 +666,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -845,12 +850,13 @@ function ListCollection<TRow>({
   return (
     <DataView<TRow>
       label={definition.title}
-      header={lead === undefined ? header : (
+      header={
         <div className={styles.lead}>
           {header}
+          {diagnostics}
           {lead}
         </div>
-      )}
+      }
       quickFilters={quickFilters}
       toolbar={toolbarContent}
       toolbarLayout={compact ? 'compact' : undefined}

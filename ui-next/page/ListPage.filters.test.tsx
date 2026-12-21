@@ -172,10 +172,11 @@ describe('structured list refresh', () => {
     const retry = vi.fn();
     render(page({
       ...source({ contextKey: 'pending', access: 'unavailable', received: 'none', enumeration: 'unknown' }),
-      refresh: refreshItems, state: { kind: 'failed', message: 'Could not resolve target.', retry },
+      refresh: refreshItems, state: { kind: 'failed', message: 'Could not resolve target.', retry, traceId: '0123456789abcdef0123456789abcdef' },
     }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('Could not resolve target.');
+    expect(screen.getByRole('button', { name: 'Copy trace ID' })).toBeVisible();
     press('Refresh Items');
     expect(retry).toHaveBeenCalledOnce();
     expect(refreshItems).not.toHaveBeenCalled();

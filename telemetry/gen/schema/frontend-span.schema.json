@@ -68,6 +68,10 @@
       "type": "string",
       "x-class": "technical"
     },
+    "http.response.status_code": {
+      "type": "integer",
+      "x-class": "technical"
+    },
     "kind": {
       "description": "legacy, raw kind incl. CRDs; migrate to omniview.resource.kind_class",
       "maxLength": 256,
@@ -79,6 +83,12 @@
       "x-class": "technical"
     },
     "mode": {
+      "maxLength": 256,
+      "type": "string",
+      "x-class": "technical"
+    },
+    "omniview.error.code": {
+      "description": "legacy dialect of a contract key; migrate",
       "maxLength": 256,
       "type": "string",
       "x-class": "technical"
@@ -115,6 +125,24 @@
         "error",
         "canceled",
         "timeout"
+      ],
+      "type": "string",
+      "x-class": "technical"
+    },
+    "omniview.resource.kind": {
+      "description": "Built-in resource category only. Custom and unknown kinds collapse to other.",
+      "enum": [
+        "pod",
+        "deployment",
+        "cronjob",
+        "statefulset",
+        "daemonset",
+        "replicaset",
+        "job",
+        "service",
+        "namespace",
+        "node",
+        "other"
       ],
       "type": "string",
       "x-class": "technical"
@@ -678,14 +706,26 @@
             "attempt": {
               "$ref": "#/$defs/attempt"
             },
-            "error_class": {
-              "$ref": "#/$defs/error_class"
+            "error.type": {
+              "$ref": "#/$defs/error.type"
+            },
+            "http.response.status_code": {
+              "$ref": "#/$defs/http.response.status_code"
             },
             "mode": {
               "$ref": "#/$defs/mode"
             },
-            "outcome": {
-              "$ref": "#/$defs/outcome"
+            "omniview.error.code": {
+              "$ref": "#/$defs/omniview.error.code"
+            },
+            "omniview.op.name": {
+              "$ref": "#/$defs/omniview.op.name"
+            },
+            "omniview.outcome": {
+              "$ref": "#/$defs/omniview.outcome"
+            },
+            "omniview.resource.kind": {
+              "$ref": "#/$defs/omniview.resource.kind"
             },
             "plugin_id": {
               "$ref": "#/$defs/plugin_id"
@@ -695,9 +735,6 @@
             },
             "records": {
               "$ref": "#/$defs/records"
-            },
-            "resource_type": {
-              "$ref": "#/$defs/resource_type"
             }
           },
           "type": "object"

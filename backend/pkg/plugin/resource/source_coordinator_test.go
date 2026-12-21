@@ -39,6 +39,7 @@ func (s *scriptedSourceStream) Recv() (resourcev2.SourceFrame, error) {
 func (s *scriptedSourceStream) Close() { s.once.Do(func() { close(s.closed) }) }
 
 type scriptedSourceOpen struct {
+	ctx      context.Context
 	request  resourcev2.SourceOpenRequest
 	stream   *scriptedSourceStream
 	revision string
@@ -55,7 +56,7 @@ func (p *scriptedSourceProvider) Features(context.Context) (resourcev2.FeatureSe
 func (p *scriptedSourceProvider) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
 	stream := &scriptedSourceStream{frames: make(chan resourcev2.SourceFrame, 16), closed: make(chan struct{}), request: request}
 	revision, _ := resourcev2.CatalogRevisionFromContext(ctx)
-	p.opens <- scriptedSourceOpen{request: request, stream: stream, revision: revision}
+	p.opens <- scriptedSourceOpen{ctx: ctx, request: request, stream: stream, revision: revision}
 	return stream, nil
 }
 
