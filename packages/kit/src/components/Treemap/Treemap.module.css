@@ -44,7 +44,7 @@
     overflow-wrap: anywhere;
   }
 
-  button.row:not(:disabled) { cursor: pointer; }
+  button.row:not([aria-disabled='true']) { cursor: pointer; }
   .name { text-align: start; }
   .name::before {
     content: '';
@@ -95,7 +95,9 @@
     .tile > span:last-child { font-weight: 600; }
   }
 
-  .row:is(:hover, [aria-current='true']) { background: var(--_fill); }
-  .row:is(:hover, [aria-current='true']) .tile { outline: 2px solid var(--_key); outline-offset: -2px; }
+  button.row:not([aria-disabled='true']):hover { background: var(--ov-bg-inline); }
+  button.row:not([aria-disabled='true']):hover .tile { outline-color: var(--_key); }
+  .row[aria-current='true'] { background: var(--_fill); }
+  .row[aria-current='true'] .tile { outline: 2px solid var(--_key); outline-offset: -2px; }
   .row:focus-visible, .row:focus-visible .tile { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
 }

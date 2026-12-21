@@ -67,7 +67,20 @@ function project(groups: readonly TreemapGroup[]) {
       }
 
       seen.add(tile.id);
-      rows.push({ group, tile, x, y });
+      const content = (
+        <>
+          {tile.area > 0 && group.area > 0 && (
+            <span aria-hidden="true" className={styles.tile} style={{ '--_x': x, '--_y': y, '--_w': group.area, '--_h': tile.area }}>
+              <span>{tile.label}</span><span>{tile.share}</span>
+            </span>
+          )}
+          <span className={styles.name}><span className={styles.group}>{group.label} / </span>{tile.label}</span>
+          <span>{tile.value}</span><span>{tile.share}</span>
+          {tile.state && <span className={styles.state}>{tile.state}</span>}
+          {tile.members?.length ? <span className={styles.members}>{tile.members.join(', ')}</span> : null}
+        </>
+      );
+      rows.push({ tile, content });
       y += tile.area;
     }
 
@@ -108,35 +121,20 @@ export function Treemap({ label, groups, selectedId, onSelect, overflow, ...rest
       className={styles.root}
       onClick={onSelect && (event => {
         const button = event.target instanceof Element ? event.target.closest('button') : null;
-        if (button && !button.disabled && button.value) {
+        if (button && button.getAttribute('aria-disabled') !== 'true' && button.value) {
           onSelect(button.value);
         }
       })}
     >
-      {rows.map(({ group, tile, x, y }) => {
-        const content = (
-          <>
-            {tile.area > 0 && group.area > 0 && (
-              <span aria-hidden="true" className={styles.tile} style={{ '--_x': x, '--_y': y, '--_w': group.area, '--_h': tile.area }}>
-                <span>{tile.label}</span><span>{tile.share}</span>
-              </span>
-            )}
-            <span className={styles.name}><span className={styles.group}>{group.label} / </span>{tile.label}</span>
-            <span>{tile.value}</span><span>{tile.share}</span>
-            {tile.state && <span className={styles.state}>{tile.state}</span>}
-            {tile.members?.length ? <span className={styles.members}>{tile.members.join(', ')}</span> : null}
-          </>
-        );
-        return (
-          <li key={tile.id} data-ov-hue={tile.hue ?? 'blue'}>
-            {onSelect ? (
-              <button type="button" className={styles.row} disabled={tile.disabled} aria-current={!tile.disabled && selectedId === tile.id} value={tile.id}>
-                {content}
-              </button>
-            ) : <div className={styles.row}>{content}</div>}
-          </li>
-        );
-      })}
+      {rows.map(({ tile, content }) => (
+        <li key={tile.id} data-ov-hue={tile.hue ?? 'blue'}>
+          {onSelect ? (
+            <button type="button" tabIndex={0} className={styles.row} aria-disabled={tile.disabled} aria-current={!tile.disabled && selectedId === tile.id} value={tile.id}>
+              {content}
+            </button>
+          ) : <div className={styles.row}>{content}</div>}
+        </li>
+      ))}
     </ul>
   );
 }
