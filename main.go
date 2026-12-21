@@ -999,6 +999,11 @@ func main() {
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
+	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
+	// it was, and nothing of its parameters or its answer.
+	plugin.ConfigureHostGraph(pluginManager, resource.NewHostGraphServer(graphHistoryAdmission, graphHub, func(event resource.HostGraphEvent) {
+		log.Infow(context.Background(), "plugin graph call audit", "event", event)
+	}))
 	// Running plugins follow the consent level with no restart (plan 03 §2.4).
 	telemetrySvc.OnLevel(func(state telemetry.LevelState) { plugin.SetTelemetryLevel(pluginManager, state.Level) })
 	telemetry.RegisterPluginProcessSource(func() []telemetry.PluginProcess {
