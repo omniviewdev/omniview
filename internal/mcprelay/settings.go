@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -49,10 +47,9 @@ func settingsConfirmation(operation, title, message, label string, scope Scope, 
 }
 
 func (s *ServiceWrapper) admitSettings(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
-	window, _ := ctx.Value(application.WindowKey).(application.Window)
-	// A browser caller is identified by its document, not its Wails window.
-	// Reject it, including when Wails selected a native fallback window.
-	if s.Windows.WindowRealm == nil || window == nil || invocation.CallerOf(ctx, window) != invocation.IdentityOf(window) {
+	// The notifier says whether the call is from a native window and not from a browser document; a relay with no
+	// application (the headless notifier) refuses every call here.
+	if s.Windows.WindowRealm == nil || !s.Relay.notifier.NativeWindowCall(ctx) {
 		return ctx, errSettingsWindow
 	}
 	_, scope, err := s.Windows.AdmitCaller(ctx)

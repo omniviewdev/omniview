@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -101,6 +100,9 @@ type Options struct {
 	Access *access.Policy
 	// Clock is the time the relay reads for the notifications of subscriptions (subscriptions.go); nil: the wall clock.
 	Clock Clock
+	// Notifier is the application the relay tells about its status, its tools and its settings, and asks for the
+	// clipboard and for the window of a call. nil: none, the relay runs headless (notifier.go).
+	Notifier Notifier
 }
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
@@ -111,11 +113,10 @@ type Relay struct {
 	connections          resource.Service
 	server               *mcp.Server
 	listing              toolListing // the tools that the server lists; the server itself, which a test may look at
-	app                  *application.App
+	notifier             Notifier
 	authority            *Authority
 	broker               *actions.Broker
 	recorder             *actions.AgentRecorder
-	clipboard            func(text string) bool // nil: the Wails clipboard; tests replace it
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
 	metrics              ResourceMetricsReader
@@ -174,8 +175,8 @@ type Relay struct {
 	listenAddr string // tests set "127.0.0.1:0"; empty means the configured port
 }
 
-// New builds the relay and subscribes to tool changes. Call ServiceStartup
-// before serving.
+// New builds the relay and subscribes to tool changes. Call Start before
+// serving.
 func New(o Options) *Relay {
 	r := &Relay{
 		log:              o.Log.Named("MCPRelay"),
@@ -186,6 +187,10 @@ func New(o Options) *Relay {
 		drain:            drainHTTPServer,
 		readTimeout:      defaultReadTimeout,
 		discoveryTimeout: discoveryTimeout,
+	}
+	r.notifier = o.Notifier
+	if r.notifier == nil {
+		r.notifier = headless{}
 	}
 	r.authority = o.Authority
 	if r.authority == nil {
@@ -257,11 +262,10 @@ func New(o Options) *Relay {
 	return r
 }
 
-// ServiceStartup loads the document, registers tools and starts the listener
+// Start loads the document, registers tools and starts the listener
 // when enabled. It starts nothing that runs on its own: discovery follows the
 // changes that its inputs tell (discovery.go).
-func (r *Relay) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
-	r.app = application.Get()
+func (r *Relay) Start(_ context.Context) error {
 	if err := r.loadConfig(); err != nil {
 		return err
 	}
@@ -347,21 +351,7 @@ func (r *Relay) save(cfg Config) error {
 }
 
 func (r *Relay) emit(name string, payload any) {
-	if r.app != nil {
-		r.app.Event.Emit(name, payload)
-	}
-}
-
-// copyText puts text on the system clipboard from Go, so a value that must not
-// reach JavaScript can still be copied.
-func (r *Relay) copyText(text string) bool {
-	if r.clipboard != nil {
-		return r.clipboard(text)
-	}
-	if r.app == nil {
-		return false
-	}
-	return r.app.Clipboard.SetText(text)
+	r.notifier.Emit(name, payload)
 }
 
 // ---- listener ----
