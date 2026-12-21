@@ -227,6 +227,7 @@ export type {
   SceneNode,
   SceneOptions,
   SceneRelationshipFacet,
+  SceneStub,
   SceneWords,
   VersionCause,
   VersionCompare,

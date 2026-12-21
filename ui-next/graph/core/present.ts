@@ -345,6 +345,11 @@ export function statusLineOf(state: GraphSnapshot, say: Say): readonly StatusSum
     marks.push({ icon: 'circle-half', tone: 'warning', label: STATUS_LINE.marks.partial([], false), description: STATUS_LINE.marks.partial([], false) });
   }
 
+  // The hub's live index of keys does not know every type the caller may read: a link that such a type would make is missing from what is drawn, which is not that there is none. One mark, naming no connection and no type.
+  if (read.coverage.indexing !== undefined && read.coverage.indexing.length > 0) {
+    marks.push({ icon: 'circle-dashed', ...STATUS_LINE.marks.linksIndexing });
+  }
+
   if (truncated) {
     marks.push(cutOf(causes, state.depth));
   }

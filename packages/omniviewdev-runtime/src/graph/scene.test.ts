@@ -176,18 +176,73 @@ describe('a node whose state the model leaves empty', () => {
 
 describe('a resource the caller may not read', () => {
   const STUB: ReadNode = { resource: { pluginID: 'other', route: { connection: '' }, addressKey: '' }, depth: 1, state: 'live', unresolved: false, stub: { plugin: 'other', type: 'gizmos' } };
+  const STUB_ID = 'stub\u00001';
+  const stubOf = (scene: Scene) => scene.nodes.find((candidate) => candidate.id === STUB_ID);
 
-  it('is not a node of the scene, and neither is the relationship that reaches it', () => {
+  it('is a node of its own: the kind in words, the mark of the plugin’s kind, no name, no place, no activity, and nothing to open', () => {
+    const scene = sceneOf(neighbourhood([CENTRE, STUB, LIVE], [edge(0, 1, 'uses'), edge(0, 2)]), options({ words: { ...WORDS, stub: 'Not readable' } }));
+
+    expect(scene.nodes.map((candidate) => candidate.label)).toEqual(['w1', 's-live', 'GIZMOS']);
+    expect(stubOf(scene)).toEqual({ id: STUB_ID, kind: 'gizmos', label: 'GIZMOS', sublabel: undefined, step: 1, state: 'unknown', stateLabel: 'Not readable', live: false, visual: { type: 'type:other/gizmos', fallback: 'box' } });
+    expect(scene.kinds.gizmos).toMatchObject({ label: 'GIZMOS' });
+  });
+
+  it('is never a resource: it has no reference, no entry among the resources the page holds, and no place among the counts of what was read', () => {
     const scene = sceneOf(neighbourhood([CENTRE, STUB, LIVE], [edge(0, 1, 'uses'), edge(0, 2)]), options());
-    expect(scene.nodes.map((candidate) => candidate.label)).toEqual(['w1', 's-live']);
-    expect(scene.edges.map((line) => line.label)).toEqual(['owns']);
-    expect(scene.read).toEqual({ resources: 2, relationships: 1 });
+
+    expect(scene.byId.has(STUB_ID)).toBe(false);
     expect(scene.byId.size).toBe(2);
+    expect(scene.stubs.get(STUB_ID)).toEqual({ id: STUB_ID, plugin: 'other', type: 'gizmos', depth: 1 });
+    expect(scene.read).toEqual({ resources: 2, relationships: 2 });
+    expect(scene.shown).toEqual({ resources: 2, relationships: 2 });
+    expect(scene.kindFacets.map((facet) => facet.id)).toEqual(['sprockets', 'widgets']);
+  });
+
+  it('is joined to what reaches it: a relationship that reaches only a stub is drawn', () => {
+    const scene = sceneOf(neighbourhood([CENTRE, STUB], [edge(0, 1, 'uses')]), options());
+
+    expect(scene.edges).toEqual([expect.objectContaining({ from: scene.centreId, to: STUB_ID, label: 'uses' })]);
+    expect(scene.edgeById.get(scene.edges[0]?.id ?? '')).toMatchObject({ source: scene.centreId, target: STUB_ID });
+  });
+
+  it('is left out with its kind, and with the relationship that alone reaches it, as a resource is', () => {
+    const read = neighbourhood([CENTRE, STUB], [edge(0, 1, 'uses')]);
+
+    expect(sceneOf(read, options({ hiddenKinds: new Set(['gizmos']) })).nodes.map((candidate) => candidate.label)).toEqual(['w1']);
+    const unrelated = sceneOf(read, options({ hiddenRelationships: new Set(['uses']) }));
+    expect(unrelated.nodes.map((candidate) => candidate.label)).toEqual(['w1']);
+    expect(unrelated.edges).toEqual([]);
+  });
+
+  it('is drawn in a flow without a group, and never takes the facts, chips or status of a resource', () => {
+    const scene = sceneOf(neighbourhood([CENTRE, STUB], [edge(0, 1, 'uses')]), options({ lens: graphLenses.dependencies }));
+    const stub = stubOf(scene);
+
+    expect(stub).toBeDefined();
+    expect(stub).not.toHaveProperty('groupId');
+    expect(stub).not.toHaveProperty('chips');
+    expect(stub).not.toHaveProperty('status');
   });
 
   it('names no resource when its node has no reference, stub or not', () => {
     const nameless: ReadNode = { resource: STUB.resource, depth: STUB.depth, state: STUB.state, unresolved: STUB.unresolved };
     expect(sceneOf(neighbourhood([CENTRE, nameless]), options()).read).toEqual({ resources: 1, relationships: 0 });
+    expect(sceneOf(neighbourhood([CENTRE, nameless]), options()).nodes).toHaveLength(1);
+  });
+});
+
+describe('the strength of a link', () => {
+  const via = (strength: string): ReadEdge => ({ ...edge(0, 1, 'uses'), origin: 'keys', via: { kind: 'account', value: '', rule: 'shared', strength } });
+
+  it.each(['weak', 'strong'] as const)('is on the line of a %s link whether or not a lens is chosen', (strength) => {
+    const read = neighbourhood([CENTRE, GADGET], [via(strength)]);
+
+    expect(sceneOf(read, options()).edges.map((line) => line.strength)).toEqual([strength]);
+    expect(sceneOf(read, options({ lens: graphLenses.dependencies })).edges.map((line) => line.strength)).toEqual([strength]);
+  });
+
+  it('is on no line that no key made', () => {
+    expect(sceneOf(READ, options()).edges.every((line) => !('strength' in line))).toBe(true);
   });
 });
 

@@ -384,8 +384,10 @@ it('does not expose unavailable identities or status facts through frames or bou
   expect(graphAttributes(lens, true)).toEqual(['status', 'statusRole', 'zone']);
   const scene = sceneOf(fixture, { ...options, lens, liveStatus: true, isStatusRole });
   expect(scene.byId.has(stub.resource.addressKey)).toBe(false);
-  expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['unresolved-name', 'web']);
-  expect(scene.edges.map(({ to }) => to)).toEqual([pod.resource.addressKey]);
+  // The withheld host is drawn as its kind and none of its name, and is in no frame or boundary.
+  expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['hidden host', 'unresolved-name', 'web']);
+  // Each of the two relationships is drawn, the one that reaches the withheld host as well, and each reads into the pod.
+  expect(scene.edges.map(({ to }) => to)).toEqual([pod.resource.addressKey, pod.resource.addressKey]);
   expect(scene.groups.map(({ label }) => label)).toEqual(['public']);
   expect(scene.nodes.find(({ label }) => label === 'unresolved-name')?.groupId).toBeUndefined();
   expect(boundaryMembers(scene)).toEqual({ visible: ['web'], 'status=Ready': ['web'], 'statusRole=success': ['web'] });

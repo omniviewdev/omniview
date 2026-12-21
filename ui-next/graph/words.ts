@@ -350,6 +350,9 @@ export const TOOLBAR = {
   automatic: 'Automatic',
   group: { auto: 'Default', none: 'None', scope: 'Scope', kind: 'Kind', connection: 'Connection', plugin: 'Plugin' },
   stepOption: (count: number): string => plural(count, 'step', 'steps'),
+  /** The choice of which links that keys make the graph follows. `strong` is what the host follows when nothing is chosen. */
+  linksLabel: 'Links',
+  links: { off: 'None', strong: 'Sure', all: 'Sure and probable' },
 } as const;
 
 /** The choices come from the resources in view. An empty list does not establish that a measure is unavailable. */
@@ -568,6 +571,7 @@ export const STATUS_LINE = {
     moreBeyond: (steps: number): Mark => ({ label: 'More beyond', description: `Everything within ${plural(steps, 'step', 'steps')} is shown. Some resources are connected further out.` }),
     partial: (kinds: readonly string[], others: boolean): string => (kinds.length === 0 ? 'Partly observed' : BANNER.notObserved(kinds, others)),
     beforeStart: (start: string): Mark => ({ label: `History starts ${start}`, description: 'Nothing is known about earlier times.' }),
+    linksIndexing: { label: 'Links incomplete', description: 'Some connections are still being listed, so the links that they make are not all known yet.' },
     unresolved: 'Only referenced',
     replaced: 'Replaced',
     gone: (when: string | undefined): string => (when === undefined ? 'Removed' : `Removed ${when}`),
@@ -613,6 +617,7 @@ export const INSPECTOR = {
     moreDetails: (count: number): Mark => ({ label: 'More details', description: `${plural(count, 'more detail is', 'more details are')} recorded and not listed here.` }),
     unrecordedRelationships: (types: readonly string[]): Mark => ({ label: `Not recorded: ${types.join(', ')}`, description: `Relationships of these kinds are not recorded: ${types.join(', ')}.` }),
     timesScan: { label: 'Times approximate', description: 'The history did not read every gap in what it observed for this answer, so a time here may be when a change was found after a gap, not when it happened.' },
+    stub: { label: 'Not readable', description: 'A link reaches a resource that this window may not read: only the kind of it is known. It has no name, details or page here.' },
     unresolved: { label: 'Only referenced', description: 'A relationship names this resource at this time, but the history holds no state of it: it was not listed yet, or never. Its labels and details are not known.' },
     lastSeen: { label: 'Last known', description: 'This resource’s kind was not observed at this time. What is shown is the last state that was recorded.' },
     /** `when` is the time as a row writes it (`Dec 4, 14:24`, or `~ Dec 4, 14:00 – Dec 4, 14:30` when it is a bound): the name. `sentence` is the same as a sentence reads it. */
@@ -836,12 +841,15 @@ export const stateWords = {
   },
   /** What a resource that only a relationship names says in the same two places: the history holds no state of it at the time shown. */
   unresolved: 'Only referenced',
+  /** What a resource that a link reaches and this window may not read says in the same two places: it is a kind and nothing more. */
+  stub: 'Not readable',
 } as const;
 
 /** What a scene of the page says in words. The runtime draws the scene and says none. */
 export const SCENE_WORDS: SceneWords = {
   relationship: relationshipWord,
   stateLabel: (state, unobserved, unresolved) => (unresolved ? stateWords.unresolved : stateWords.label(state, unobserved)),
+  stub: stateWords.stub,
   chips: {
     restarts: (count) => plural(count, 'restart', 'restarts'),
     ready: (count, desired) => (desired === undefined ? `${String(count)} ready` : `${String(count)}/${String(desired)} ready`),

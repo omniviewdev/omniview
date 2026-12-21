@@ -1,15 +1,16 @@
-import { ResourceGlyph, Text, type GraphCanvasReady, type HoverCardContent } from '@omniviewdev/kit';
+import { ResourceGlyph, ResourceRef, Text, type GraphCanvasReady, type HoverCardContent } from '@omniviewdev/kit';
 import type { Scene } from '@omniviewdev/runtime/api';
 import type { GraphResource } from '@omniviewdev/runtime/models';
 import type { GraphChipHint, GraphSignalSubject } from '@omniviewdev/runtime/ui/v2';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { inspectEdge, inspectNode, type EdgeInspector } from '../core/inspector';
+import { inspectEdge, inspectNode, inspectStub, nameOf, type EdgeInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { sayOf } from '../core/present';
 import { DISCLOSURE, INSPECTOR, relationshipWord } from '../words';
 import { EdgeFactsView, NodeFactsView } from './Facts';
 import { GraphMeasureChoice, type GraphMeasures } from './GraphMeasureChoice';
 import { GraphSignalObserver, type GraphSignalChoice, type GraphSignalThresholds } from './GraphSignalObserver';
+import { Marks } from './Marks';
 import styles from './Page.module.css';
 
 // What the canvas of Explore asks of the page beyond the picture: which cards are in view (the signals are asked for them and no others), and what a card says when the person rests on a card or a line. The cards say what the inspector says: both are made by
@@ -69,23 +70,48 @@ function NodeCard(props: CardProps) {
   );
 }
 
-const edgeTitle = ({ source, target, edge }: EdgeInspector): string => INSPECTOR.edgeTitle(source.name, relationshipWord(edge.edge.type), target.name);
+const edgeTitle = ({ source, target, edge }: EdgeInspector, kindName: (type: string) => string): string => INSPECTOR.edgeTitle(nameOf(source, kindName), relationshipWord(edge.edge.type), nameOf(target, kindName));
+
+/** The card of a stub: the mark of its plugin's kind, the kind, and that it is not readable. Nothing else is known of it. */
+function StubCard(props: CardProps) {
+  const { state, id } = useCard(props);
+  const { scene } = state;
+  const inspected = useMemo(() => (scene === undefined ? undefined : inspectStub(scene, id)), [scene, id]);
+  if (inspected === undefined) {
+    return null;
+  }
+
+  const kind = state.kindName(inspected.stub.type);
+  return (
+    <div className={styles.card} data-graph-card="stub">
+      <div className={styles.cardHead}>
+        <ResourceRef kind={kind} type={inspected.visual.type} state="stub" />
+      </div>
+      <Marks marks={[{ icon: 'eye-off', ...INSPECTOR.marks.stub }]} focusable={false} />
+    </div>
+  );
+}
 
 /** What the card of a resource says, from the picture that the model holds when the card is asked for: nothing for a resource it does not hold. The card follows the model from then on. */
 export function nodeCard(model: GraphModel, timeZone: string | undefined): (id: string) => HoverCardContent | undefined {
   return (id) => {
-    const { scene } = model.getSnapshot();
+    const { scene, kindName } = model.getSnapshot();
     const inspected = scene === undefined ? undefined : inspectNode(scene, id);
-    return inspected === undefined ? undefined : { label: DISCLOSURE.cardLabel(inspected.node.resource.reference.address.id), content: <NodeCard model={model} id={id} timeZone={timeZone} /> };
+    if (inspected !== undefined) {
+      return { label: DISCLOSURE.cardLabel(inspected.node.resource.reference.address.id), content: <NodeCard model={model} id={id} timeZone={timeZone} /> };
+    }
+
+    const stub = scene === undefined ? undefined : inspectStub(scene, id);
+    return stub === undefined ? undefined : { label: DISCLOSURE.cardLabel(kindName(stub.stub.type)), content: <StubCard model={model} id={id} timeZone={timeZone} /> };
   };
 }
 
 /** The same for the card of a relationship. */
 export function edgeCard(model: GraphModel, timeZone: string | undefined): (id: string) => HoverCardContent | undefined {
   return (id) => {
-    const { scene } = model.getSnapshot();
+    const { scene, kindName } = model.getSnapshot();
     const inspected = scene === undefined ? undefined : inspectEdge(scene, id);
-    return inspected === undefined ? undefined : { label: DISCLOSURE.cardLabel(edgeTitle(inspected)), content: <EdgeCard model={model} id={id} timeZone={timeZone} /> };
+    return inspected === undefined ? undefined : { label: DISCLOSURE.cardLabel(edgeTitle(inspected, kindName)), content: <EdgeCard model={model} id={id} timeZone={timeZone} /> };
   };
 }
 
@@ -100,7 +126,7 @@ function EdgeCard(props: CardProps) {
   return (
     <div className={styles.card} data-graph-card="edge">
       <div className={styles.cardHead}>
-        <Text variant="title">{edgeTitle(inspected)}</Text>
+        <Text variant="title">{edgeTitle(inspected, state.kindName)}</Text>
         <Text variant="caption" tone="muted">
           {INSPECTOR.relationship}
         </Text>

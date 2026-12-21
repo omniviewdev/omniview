@@ -15,6 +15,7 @@ import type {
   GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
+  GraphLinkMode,
   GraphMatches,
   GraphNeighbourhood,
   GraphNeighbourhoodRequest,
@@ -319,10 +320,15 @@ export type StructureProjection = {
 /** The graph of a statement has its own drawing and list, independent of the explorer's. */
 export type QueryProjection = StructureProjection & { readonly display?: UiState['display'] };
 
+/** The links the page can ask for, in the order the choice lists them. */
+export const LINK_MODES: readonly GraphLinkMode[] = ['off', 'strong', 'all'];
+
 /** What the person chose that is the page's and not the route's: it lives in the tab's memory. */
 export type UiState = {
   /** How the graph is shown: drawn, or as the list that is its text alternative. */
   readonly display: 'graph' | 'list';
+  /** Which of the links that keys make the page asks the hub to cross, for every read of the neighbourhood it draws: `strong`, the hub's own default (no mode is named), `off`, or `all`, which adds the weak ones. What is linked, and what the window may read of it, is the hub's. */
+  readonly links: GraphLinkMode;
   readonly hiddenKinds: readonly string[];
   readonly hiddenRelationships: readonly string[];
   readonly showRemoved: boolean;

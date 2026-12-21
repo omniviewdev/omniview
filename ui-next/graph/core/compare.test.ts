@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { address, changePage, edge, incarnate, keyOf, neighbourhood, node, nodeChange, resource } from '../testing';
+import { address, changePage, edge, incarnate, keyEdge, keyOf, neighbourhood, node, nodeChange, resource, stubNode } from '../testing';
 import { COMPARE } from '../words';
 import { changeRowsOf, compareOf, gapsIn, type CompareRead } from './compare';
 
@@ -144,6 +144,23 @@ describe('the list of changes', () => {
     expect(list).toHaveLength(2);
     expect(new Set(list.map((row) => row.id)).size).toBe(2);
     expect(list[0]).toMatchObject({ between: { from: '120', to: '150' } });
+  });
+});
+
+describe('a resource the caller may not read', () => {
+  const holding = (stubs: number) => {
+    const ends = Array.from({ length: stubs }, (_, index) => index + 1);
+    return neighbourhood([node('widgets', 'w1', 0), ...ends.map(() => stubNode('other', 'gizmos', 1))], ends.map((end) => keyEdge(0, end)));
+  };
+
+  it('is drawn at the time it was linked, is neither added nor removed, and is no resource of the comparison: two of them are two nodes', () => {
+    const data = compareOf(read(holding(2), holding(1)), ENDS);
+
+    expect(data.read.nodes.filter((held) => held.stub !== undefined)).toHaveLength(3);
+    expect(data.marks.nodes.size).toBe(0);
+    expect(data.marks.edges.size).toBe(0);
+    expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, replaced: 0, unknown: 0 });
+    expect(data.read.edges).toHaveLength(3);
   });
 });
 

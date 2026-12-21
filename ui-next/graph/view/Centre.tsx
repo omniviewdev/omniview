@@ -1,9 +1,12 @@
 import { adjacentChange, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type CanvasEdge, type GraphLegend, type GraphLegendEntry, type CanvasNode, type GraphTime } from '@omniviewdev/kit';
+import { openResource } from '@omniviewdev/runtime/api';
 import { lazy, Suspense, useId } from 'react';
 import { NotLiveMark } from '../../shell/core/history/NotLive';
+import { linkedResourceOf } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, ignoredBanners, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
 import { schemaBannersOf, schemaFailureRows, schemaStatusOf } from '../core/schema';
+import { LINK_MODES } from '../core/types';
 import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
 import { Banners } from './Banners';
 import { CompareToggle, RangeAxis } from './Compare';
@@ -61,6 +64,7 @@ const LEGENDS = {
 } as const satisfies Record<string, GraphLegend>;
 
 const STEPS = [1, 2, 3, 4, 5].map((count) => ({ value: String(count), label: TOOLBAR.stepOption(count) }));
+const LINKS = LINK_MODES.map((mode) => ({ value: mode, label: TOOLBAR.links[mode] }));
 
 function Toolbar({ model, state, controls }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly controls: StructureBinding }) {
   const [lane, narrow] = useNarrow<HTMLDivElement>(STRUCTURE_ROOM);
@@ -83,6 +87,17 @@ function Toolbar({ model, state, controls }: { readonly model: GraphModel; reado
               options={STEPS}
               onValueChange={(value) => {
                 model.setDepth(Number(value));
+              }}
+            />
+            <Select
+              label={TOOLBAR.linksLabel}
+              value={state.ui.links}
+              options={LINKS}
+              onValueChange={(value) => {
+                const chosen = LINK_MODES.find((mode) => mode === value);
+                if (chosen !== undefined) {
+                  model.setLinks(chosen);
+                }
               }}
             />
             <CompareToggle model={model} state={state} />
@@ -179,6 +194,13 @@ function Canvas({ model, state, say, plan, time, run, controls }: CanvasProps) {
               model.deselect('edge');
             } else {
               model.select({ kind: 'edge', id });
+            }
+          }}
+          onActivate={(id) => {
+            // The page that shows a resource, whichever plugin it is of: the window opens it as it opens a link. A resource with no page is selected, and its inspector says there is none.
+            const resource = linkedResourceOf(scene, id);
+            if (resource !== undefined && openResource(resource) === 'unavailable') {
+              model.select({ kind: 'node', id });
             }
           }}
           onViewChange={controls.onViewChange}

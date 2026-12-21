@@ -1,9 +1,11 @@
 import { adjacentChange, Badge, Button, ChangeList, Chip, DiffView, EmptyState, InspectorPanel, isRangePresetValue, Notice, Pending, Status, TimeRange, Toggle, type BadgeProps, type InspectorPanelRow } from '@omniviewdev/kit';
 import { versionsCompare } from '@omniviewdev/runtime/api';
+import { nameOf } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { compareMarksOf, presetOptionsOf, typeDetailsOf, type Say } from '../core/present';
 import { GRAPH_KIT } from '../kit';
 import { CANVAS, COMPARE, dimensionLabel, HISTORY, INSPECTOR, relationshipTitle, relationshipWord, VERSION_WORDS } from '../words';
+import { StubDetails } from './Inspector';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
 
@@ -250,16 +252,30 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
     );
   }
 
+  if (inspector.kind === 'stub') {
+    return (
+      <StubDetails
+        state={state}
+        inspector={inspector}
+        onClose={() => {
+          model.deselect('node');
+        }}
+      />
+    );
+  }
+
   const { edge, source, target } = inspector;
+  const sourceName = nameOf(source, state.kindName);
+  const targetName = nameOf(target, state.kindName);
   const rows: InspectorPanelRow[] = [
-    { label: INSPECTOR.from, value: `${state.kindName(source.type)} ${source.name}` },
-    { label: INSPECTOR.to, value: `${state.kindName(target.type)} ${target.name}` },
+    { label: INSPECTOR.from, value: source.stub ? sourceName : `${state.kindName(source.type)} ${source.name}` },
+    { label: INSPECTOR.to, value: target.stub ? targetName : `${state.kindName(target.type)} ${target.name}` },
     { label: INSPECTOR.relationship, value: relationshipTitle(edge.edge.type) },
   ];
   const mark = state.compare.view.kind === 'ready' ? state.compare.view.data.marks.edges.get(edge.id) : undefined;
   return (
     <InspectorPanel
-      title={INSPECTOR.edgeTitle(source.name, relationshipWord(edge.edge.type), target.name)}
+      title={INSPECTOR.edgeTitle(sourceName, relationshipWord(edge.edge.type), targetName)}
       icon="network"
       meta={INSPECTOR.relationship}
       rows={rows}
