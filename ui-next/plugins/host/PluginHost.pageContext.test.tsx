@@ -1,10 +1,12 @@
 import { act, cleanup, render } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CustomPageV1, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { TabsStore } from '../../shell';
 import type { PageContextV1 } from '../../shell/core/context';
 import { installDialog } from '../../shell/palette/testing';
+import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { usePageContext, type UsePageContext } from './context';
 import { PluginHost, type PluginHostProps } from './PluginHost';
@@ -32,6 +34,22 @@ function Board() {
 
 const boardPage: CustomPageV1 = { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body: Board };
 
+const focused: SubjectV1 = { kind: 'resource', route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'native', type: 'widgets', scope: [], id: 'w' } } };
+const eager: { current: UsePageContext | undefined } = { current: undefined };
+
+/** A page that says what it is focused on as soon as it is drawn, in its first layout effect: before the window's own effects have run. */
+function Eager() {
+  const page = usePageContext();
+  eager.current = page;
+  const { setFocus } = page;
+  useLayoutEffect(() => {
+    setFocus(focused);
+  }, [setFocus]);
+  return <section aria-label="Eager" />;
+}
+
+const eagerPage: CustomPageV1 = { kind: 'custom', scope: 'connection', title: 'Eager', icon: 'box', Body: Eager };
+
 const listPage = (): ListPageV1<Widget> => {
   const base = widgetPage('Widgets', answering(WIDGETS));
   return {
@@ -43,7 +61,7 @@ const listPage = (): ListPageV1<Widget> => {
   };
 };
 
-const entry: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { ...acme().pages, widgets: listPage(), board: boardPage }, home: 'widgets' }) };
+const entry: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { ...acme().pages, widgets: listPage(), board: boardPage, eager: eagerPage }, home: 'widgets' }) };
 const entries: readonly PluginEntry[] = [entry];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 // One snapshot for every read, as a store gives: a new array on each read would never settle.
@@ -80,7 +98,16 @@ function mount() {
   return { tabs: store, open };
 }
 
-const focused: SubjectV1 = { kind: 'resource', route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'native', type: 'widgets', scope: [], id: 'w' } } };
+/** The window as a previous run left it: one tab, at the eager page of the connection `north`. It is drawn in the first commit. */
+function restored(): LoadedSession | undefined {
+  const text = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'eager', params: { connection: 'north' } }, key: 'acme:north:eager', pinned: false, preview: false }] },
+    rail: null,
+    panel: { version: 1 },
+  });
+  return openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
+}
 
 beforeEach(() => {
   installDialog();
@@ -102,6 +129,17 @@ describe('the page context through the host', () => {
     expect(last).toMatchObject({ v: 1, page: { plugin: 'acme', contribution: 'widgets', kind: 'list' }, connection: 'north', unsaved: false });
     // Every draw of the page on screen was given the one record.
     expect(new Set(seenByList.filter((held) => held?.connection === 'north')).size).toBe(1);
+  });
+
+  it('takes the focus a restored page writes in its first layout effect, before the window has finished mounting', () => {
+    const props: PluginHostProps = {
+      plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(),
+      terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
+      session: restored(),
+    };
+    render(<PluginHost {...props} />);
+    expect(eager.current?.context?.page).toMatchObject({ plugin: 'acme', contribution: 'eager', kind: 'custom' });
+    expect(eager.current?.context?.focus).toMatchObject({ kind: 'resource', reference: { address: { id: 'w' } } });
   });
 
   it('keeps what a page of a background tab says in that tab\'s entry: the record of the tab on screen is the same object', () => {

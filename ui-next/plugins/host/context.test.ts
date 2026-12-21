@@ -9,11 +9,11 @@ import { createTabContextStore, type PageContextV1 } from '../../shell/core/cont
 import { boot, session, tool } from '../../shell/core/panel/testing';
 import { acme, widgetPage, WIDGETS } from '../testing';
 import type { ActionEvidence } from './actions/host';
-import type { ActionTargetV1 } from './actions/types';
 import { createPageContext, type PageContextSource } from './context';
-import { routeKey } from './contributions';
+import { routeKey, type PageFrame } from './contributions';
 import { connection, connectionStore, pluginSource } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
+import { Published } from './published';
 import { createScopeSelection } from './scopes';
 
 // The record of the page on screen for every kind of page, from the window's real stores: the tabs, the plugins, the connections, the scope choice, the per-tab store and the bottom panel. The action host is the one stand-in: it is given the evidence it
@@ -72,7 +72,8 @@ function scene(options: { readonly entries?: readonly PluginEntry[]; readonly kn
       };
     },
   };
-  const source: PageContextSource = createPageContext({ tabs, plugins, connections, scopes, parts, panel: harness.store, actions: () => actions });
+  const frames = new Published<PageFrame>();
+  const source: PageContextSource = createPageContext({ tabs, plugins, connections, scopes, parts, panel: harness.store, frames, actions: () => actions });
   const open = (route: TabRoute, description?: Description) => {
     if (description !== undefined) {
       described.set(routeKey(route), description);
@@ -84,9 +85,9 @@ function scene(options: { readonly entries?: readonly PluginEntry[]; readonly kn
   };
 
   return {
-    tabs, plugins, connections, parts, scopes, panel: harness.store, source, open, stopParts,
+    tabs, plugins, connections, parts, scopes, panel: harness.store, frames, source, open, stopParts,
     /** What the action host would project for the tab on screen now. */
-    publish: (next: { readonly type?: ActionTargetV1; readonly instance?: ActionTargetV1 } | undefined) => {
+    publish: (next: { readonly type?: SubjectV1; readonly instance?: SubjectV1 } | undefined) => {
       const { active, activeVisit } = tabs.getSnapshot();
       evidence = next === undefined ? undefined : { tabId: active ?? '', visit: activeVisit, ...next };
       version += 1;
@@ -98,12 +99,13 @@ function scene(options: { readonly entries?: readonly PluginEntry[]; readonly kn
 }
 
 const route = (page: string, params: Record<string, string> = { connection: 'north' }): Route => ({ plugin: 'acme', contribution: page, params });
-const typeTarget = (type = 'widgets'): ActionTargetV1 => ({ pluginID: 'acme', route: { connection: 'north' }, typeTarget: { provider: 'acme', authority: 'native', type, scope: [] } });
-const instanceTarget = (id: string, incarnation?: string, displayName?: string): ActionTargetV1 => ({
-  pluginID: 'acme',
+// What the action host projects of the page's targets (`ActionHost.evidence()`): subjects, already bounded and admitted.
+const typeTarget = (type = 'widgets'): SubjectV1 => ({ kind: 'type', route: { connection: 'north' }, plugin: 'acme', provider: 'acme', type });
+const instanceTarget = (id: string, incarnation?: string, displayName?: string): SubjectV1 => ({
+  kind: 'resource',
   route: { connection: 'north' },
   reference: { address: address('widgets', id), ...(incarnation === undefined ? {} : { incarnation }) },
-  ...(displayName === undefined ? {} : { record: { displayName } as unknown as ActionTargetV1['record'] }),
+  ...(displayName === undefined ? {} : { label: displayName }),
 });
 const resource = (id: string, type = 'widgets', over: Record<string, unknown> = {}): SubjectV1 => ({ kind: 'resource', route: { connection: 'north' }, reference: { address: address(type, id) }, ...over });
 
@@ -172,7 +174,7 @@ describe('the record of each kind of page', () => {
     expect(record(s).page).toMatchObject({ plugin: 'acme', contribution: 'sprocket', kind: 'detail' });
     expect(record(s).subject).toEqual({ kind: 'resource', route: { connection: 'north' }, reference: { address: about }, label: 's1' });
     // The action host's instance is the same resource: it carries the incarnation the page displays.
-    s.publish({ instance: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: about, incarnation: 'rev-7' } } });
+    s.publish({ instance: { kind: 'resource', route: { connection: 'north' }, reference: { address: about, incarnation: 'rev-7' } } });
     expect(record(s).subject).toEqual({ kind: 'resource', route: { connection: 'north' }, reference: { address: about, incarnation: 'rev-7' }, label: 's1' });
     // An instance of another resource is not the page's subject.
     s.publish({ instance: instanceTarget('other', 'rev-1') });
@@ -276,6 +278,36 @@ describe('the record of each kind of page', () => {
     s.scopes.set('acme', 'north', zone, ['west']);
     s.open(route('sprocket', { connection: 'north', name: 's1', zone: 'east' }));
     expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
+  });
+
+  it('reads an extension view that names no connection in none, whatever connections the plugin has, and with no scope', () => {
+    const s = scene({ known: connectionStore([north]) });
+    s.scopes.set('acme', 'north', zone, ['east']);
+    s.open({ kind: 'extension-view', plugin: 'acme', point: 'sidebar', offer: 'peer/manager' });
+    const held = record(s);
+    expect(held.page.kind).toBe('extension-view');
+    expect(held.connection).toBeUndefined();
+    expect(held.subject).toBeUndefined();
+    expect(held.scope).toBeUndefined();
+  });
+
+  const frameOf = (about: PageFrame['about']): PageFrame => ({ tab: { title: 's1 · Sprocket', icon: 'box' }, path: [], scope: [], about });
+
+  it('takes the resource of a detail route that names no connection from the frame, bound to the connection it was read in', () => {
+    const s = scene({ known: connectionStore([north]) });
+    const unnamed: Route = { plugin: 'acme', contribution: 'sprocket', params: { name: 's1' } };
+    s.open(unnamed, { title: 's1 · Sprocket', path: [], context: { plugin: { id: 'acme', name: 'Acme' }, resource: { kind: 'Sprocket', name: 's1' } } });
+    expect(record(s).connection).toBe('north');
+    expect(record(s).subject).toBeUndefined();
+    const about = address('sprockets', 's1');
+    s.frames.publish(routeKey(unnamed), frameOf({ resourceKey: keyOf(about), connection: 'north' }));
+    expect(record(s).subject).toMatchObject({ kind: 'resource', route: { connection: 'north' }, reference: { address: about }, label: 's1' });
+    // The plugin's only connection becomes another while the frame is the one the page published in the first: the resource is not recast as the other's.
+    s.connections?.set({ connections: [south] });
+    expect(record(s).connection).toBe('south');
+    expect(record(s).subject).toBeUndefined();
+    s.frames.publish(routeKey(unnamed), frameOf({ resourceKey: keyOf(about), connection: 'south' }));
+    expect(record(s).subject).toMatchObject({ route: { connection: 'south' }, reference: { address: about } });
   });
 
   it('says the unsaved flag of the tab', () => {
@@ -448,7 +480,7 @@ describe('what the record holds', () => {
   it('holds no text of a row, a log or a terminal: only labels', () => {
     const s = scene();
     const tab = s.open(route('widgets'), { title: 'Widgets', path: ['Acme', 'Widgets'] });
-    s.publish({ type: typeTarget(), instance: { ...instanceTarget('a', 'one', 'alpha'), record: { displayName: 'alpha', fields: { note: 'SECRET-ROW' } } as unknown as ActionTargetV1['record'] } });
+    s.publish({ type: typeTarget(), instance: instanceTarget('a', 'one', 'alpha') });
     const opened = s.panel.openSession(session('logs', 'acme', 'SECRET-LOG line one', { context: { plugin: { id: 'acme', name: 'Acme' }, connection: { id: 'north', name: 'North', visual: 'conn:acme/north' } } }));
     s.panel.revealSession(opened.status === 'done' ? opened.id : '');
     s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, { selection: { count: 1, subjects: [resource('a', 'widgets', { label: 'alpha' })] } });

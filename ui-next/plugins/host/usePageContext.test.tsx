@@ -100,6 +100,49 @@ describe('usePageContext', () => {
     expect(w.parts.get(tab)).toBeUndefined();
   });
 
+  it('refuses the first write of a page after the tab went to another page and came back, and takes the page drawn for the place it is at now', () => {
+    const w = scene();
+    const tab = w.open('board');
+    const old: { current: UsePageContext | undefined } = { current: undefined };
+    const drawn = w.draw(tab, <Probe into={old} />);
+    w.tabs.navigate(tab, { route: route('summary') });
+    w.tabs.back(tab);
+    // The place is the same by its key and its generation, and another place by what the tab holds: the page drawn for the first one is not the page.
+    const now = w.tabs.getSnapshot().tabs[tab].location;
+    expect(now.key).toBe(drawn.location.key);
+    expect(now.generation).toBe(drawn.location.generation);
+    act(() => {
+      old.current?.setFocus(focus('late'));
+    });
+    expect(w.parts.get(tab)).toBeUndefined();
+    const fresh: { current: UsePageContext | undefined } = { current: undefined };
+    w.draw(tab, <Probe into={fresh} />);
+    act(() => {
+      fresh.current?.setFocus(focus('now'));
+    });
+    expect(w.parts.get(tab)?.focus).toMatchObject({ reference: { address: { id: 'now' } } });
+  });
+
+  it('refuses the first write of a page after its tab was closed and reopened', () => {
+    const w = scene();
+    const tab = w.open('board');
+    const old: { current: UsePageContext | undefined } = { current: undefined };
+    w.draw(tab, <Probe into={old} />);
+    w.tabs.close(tab);
+    w.tabs.reopen();
+    expect(w.tabs.getSnapshot().tabs[tab]).toBeDefined();
+    act(() => {
+      old.current?.setFocus(focus('late'));
+    });
+    expect(w.parts.get(tab)).toBeUndefined();
+    const fresh: { current: UsePageContext | undefined } = { current: undefined };
+    w.draw(tab, <Probe into={fresh} />);
+    act(() => {
+      fresh.current?.setFocus(focus('now'));
+    });
+    expect(w.parts.get(tab)?.focus).toMatchObject({ reference: { address: { id: 'now' } } });
+  });
+
   it('writes the entry of its own tab when that tab is in the background', () => {
     const w = scene();
     const first = w.open('board');
