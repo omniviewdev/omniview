@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -32,6 +33,8 @@ const (
 type ServiceWrapper struct {
 	Relay   *Relay
 	Windows invocation.AuthenticatedWindows
+	stop    sync.Once
+	stopErr error
 }
 
 func (s *ServiceWrapper) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -73,7 +76,9 @@ func (wailsNotifier) NativeWindowCall(ctx context.Context) bool {
 }
 
 func (s *ServiceWrapper) ServiceShutdown() error {
-	return s.Relay.ServiceShutdown()
+	// A desktop quit can drain the relay before Wails makes its own pass.
+	s.stop.Do(func() { s.stopErr = s.Relay.ServiceShutdown() })
+	return s.stopErr
 }
 
 // ConfigView is the server part of the settings page. It carries no
