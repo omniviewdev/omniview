@@ -598,6 +598,8 @@ tasks:
   check:ui-lint:
     cmds:
       - pnpm lint
+      # The plugin-vocabulary guard of decision A13: it runs in CI inside the kit's whole test run, and here alone so that a lint run says so before a push.
+      - pnpm --filter @omniviewdev/kit exec vitest run eslint/vocabulary.test.mjs
 
   check:ui-typecheck:
     cmds:
@@ -626,6 +628,8 @@ tasks:
       - pnpm --filter @omniviewdev/providers run build
       - pnpm --filter @omniviewdev/kit run build
       - pnpm --filter @omniviewdev/runtime run build
+      # The committed dev-mode shims against the runtime bundle just built, before the vite-plugin build regenerates them (after it the check would read what it had just written): a stale shim fails here. Fix: `pnpm --filter @omniviewdev/vite-plugin run generate-shims` and commit the shims.
+      - pnpm --filter @omniviewdev/vite-plugin run check-shims
       - pnpm --filter @omniviewdev/vite-plugin run build
 
   # ──────────────────────────────────────────────

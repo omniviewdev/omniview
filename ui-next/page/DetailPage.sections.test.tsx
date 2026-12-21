@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LinkProvider, type Cell, type LinkHandler } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTableColumn, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailFocus } from '../plugins/host/DetailFocus';
+import { createLinkHandler } from '../plugins/host/links';
+import type { TabsStore } from '../shell';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { DetailPage } from './DetailPage';
 import { forgetRefusals } from './sectionCells';
@@ -646,6 +648,132 @@ describe('the links of a row', () => {
     expect(section('rows').querySelector('[data-ov-role="error"]')).not.toBeNull();
     expect(section('rows')).not.toHaveTextContent('SECRET lead');
     expect(section('rows')).toHaveTextContent('payments');
+  });
+});
+
+describe('the link of a cell', () => {
+  const handler: LinkHandler = { hrefOf: () => '#', onOpen: () => undefined, resources: { hrefOf: () => '#', onOpen: () => undefined } };
+  const pair = (cell: unknown): DetailSection => ({ id: 'pair', kind: 'kv', title: 'Pair', rows: [{ label: 'Owner', cell }] }) as unknown as DetailSection;
+  const withLinks = (sections: readonly DetailSection[]) => <LinkProvider handler={handler}>{page(sections)}</LinkProvider>;
+  const resource = (id: string) => ({ resource: { plugin: 'orders', connection: 'north', reference: { address: { provider: 'orders', type: 'services', scope: [], id } } } });
+
+  it('draws the text of a ref whose target is over the limit, with no link, and logs one line that holds only the code', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: resource('i'.repeat(300)) })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(screen.queryByRole('img', { name: 'No owner' })).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: cap']]);
+  });
+
+  it('keeps the link of a ref whose target is within the limit', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: resource('i'.repeat(256)) })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(1);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('drops the link of a ref whose target is not a destination at all, and keeps its text', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: { page: 5 } })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: field']]);
+  });
+
+  it('drops the link of the one chip whose target is over the limit: its text is drawn, and the other chips keep theirs', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'tags', items: [{ text: 'wide', to: resource('i'.repeat(300)) }, { text: 'narrow', to: resource('payments') }, { text: 'plain' }] })]));
+
+    expect(section('pair')).toHaveTextContent('wide');
+    expect(section('pair')).toHaveTextContent('narrow');
+    expect(section('pair')).toHaveTextContent('plain');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(1);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: cap']]);
+  });
+
+  it('still refuses a ref of the wrong shape whole: the dash, and the code', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 5, to: { page: 'services' } })]));
+
+    expect(within(section('pair')).getByRole('img', { name: 'No owner' })).toBeInTheDocument();
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] a cell of a key-value section was refused: field']]);
+  });
+
+  it('drops the link of a chip whose target inherits its members, and keeps the words and the sibling chips', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'tags', items: [{ text: 'inherited', to: Object.create({ page: 'x' }) }, { text: 'sound', to: { page: 'services' } }] })]));
+
+    expect(section('pair')).toHaveTextContent('inherited');
+    expect(section('pair')).toHaveTextContent('sound');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(1);
+    expect(screen.queryByRole('img', { name: 'No owner' })).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: field']]);
+  });
+
+  it('drops the link of a ref whose target has an accessor member, and runs no getter', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const getter = vi.fn(() => {
+      throw new Error('SECRET params');
+    });
+    const target = { page: 'services', get params() {
+      return getter();
+    } };
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: target })]));
+
+    expect(getter).not.toHaveBeenCalled();
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: field']]);
+  });
+
+  it('drops the link of a target that holds an accessor deeper in, such as a getter on one parameter list of a resource', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const address = { provider: 'orders', type: 'services', scope: [], get id() {
+      return 'payments';
+    } };
+    render(withLinks([pair({ kind: 'ref', text: 'payments', to: { resource: { plugin: 'orders', connection: 'north', reference: { address } } } })]));
+
+    expect(section('pair')).toHaveTextContent('payments');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+  });
+
+  it('never makes an external link of a page that looks like a URL: the address is a hash of the window, whatever the page says', () => {
+    plugin.broken = false;
+    const tabs = {} as unknown as TabsStore;
+    const real = createLinkHandler({ tabs, platform: 'mac', plugin: 'orders', connection: undefined });
+    render(<LinkProvider handler={real}>{page([pair({ kind: 'tags', items: [{ text: 'url', to: { page: 'https://example.org/x' } }, { text: 'script', to: { page: 'javascript:alert(1)' } }] })])}</LinkProvider>);
+
+    const anchors = [...section('pair').querySelectorAll('a')];
+    expect(anchors.length).toBeGreaterThan(0);
+    for (const anchor of anchors) {
+      const href = anchor.getAttribute('href') ?? '';
+      expect(href.startsWith('#/orders/')).toBe(true);
+      expect(href).not.toContain('://');
+      expect(href).not.toContain(':alert');
+    }
+  });
+
+  it('draws the title of a list row whose ref target is over the limit as text', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([{ id: 'rows', kind: 'list', title: 'Rows', rows: [{ id: 'one', title: { kind: 'ref', text: 'orders-api', to: resource('i'.repeat(300)) } }] } as unknown as DetailSection]));
+
+    expect(section('rows')).toHaveTextContent('orders-api');
+    expect(section('rows').querySelectorAll('a')).toHaveLength(0);
   });
 });
 

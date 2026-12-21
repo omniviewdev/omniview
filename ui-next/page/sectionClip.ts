@@ -35,7 +35,7 @@ export function clipText(text: string, limit: number, tail = 0): string {
 
 type Members = Readonly<Record<string, unknown>>;
 
-const isRecord = (value: unknown): value is Members => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isRecord = (value: unknown): value is Members => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The texts of each kind that have a limit, with the limit. Every other member of a kind is a shape, not a length. */
 const TEXTS: Readonly<Record<string, ReadonlyArray<readonly [member: string, limit: number]>>> = Object.freeze({

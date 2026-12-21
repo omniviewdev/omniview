@@ -1,13 +1,14 @@
 import { CellView, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipCell, clipText } from './sectionClip';
+import { clipCell, clipText, isRecord } from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
 
 // The rows of the sections that hold cells (key-value, list, table), turned into the kit's rows and columns. What a plugin sends is DATA from outside, so the host reads it as data and nothing else: a member is read from the object's own enumerable
 // properties (a getter is never run), a cell is copied into an object nobody else holds before it is checked (`admitCell`) and drawn from that copy, so that what is drawn is what was checked, and a text that is not plain and bounded is refused. A refusal is
-// the dash and a log line that holds its code, the kind of section and nothing the plugin sent, once for each pair of them.
+// the dash and a log line that holds its code, the kind of section and nothing the plugin sent, once for each pair of them. The one thing that is not refused whole is a link: a ref or a chip whose destination the host cannot admit (a part over its limit) is drawn
+// as its words with no link, and the line says so with the code.
 
 export type SectionKind = 'key-value' | 'list' | 'table';
 
@@ -25,6 +26,51 @@ function refuse(kind: SectionKind, code: CellRefusal): void {
     told.add(key);
     console.warn(`[detail] a cell of a ${kind} section was refused: ${code}`);
   }
+}
+
+/** What a link the host dropped is told as: one line for each kind of section and code, with no word of what the plugin sent. */
+function dropped(kind: SectionKind, code: CellRefusal): void {
+  const key = `link|${kind}|${code}`;
+  if (!told.has(key)) {
+    told.add(key);
+    console.warn(`[detail] the link of a cell of a ${kind} section was dropped: ${code}`);
+  }
+}
+
+/** A ref or a tag with no link when its `to` is not a destination the host admits (a part over its limit, or no destination at all); the same object when it has none or it is sound. */
+function withoutBadLink(holder: unknown, kind: SectionKind): unknown {
+  if (!isRecord(holder) || holder.to === undefined) {
+    return holder;
+  }
+
+  const refusal = admitLinkTarget(holder.to);
+  if (typeof refusal !== 'string') {
+    return holder;
+  }
+
+  dropped(kind, refusal);
+  return Object.freeze(Object.fromEntries(Object.entries(holder).filter(([member]) => member !== 'to')));
+}
+
+/**
+ * The cell with the link of its ref, or of each of its chips, left out when the destination cannot be admitted: the words of the cell are the plugin's and are drawn, and a link to nowhere the host can name is not. Only the destination is judged here; the
+ * shape of the cell is `admitCell`'s, and a cell of a wrong shape is refused whole.
+ */
+function withoutBadLinks(cell: unknown, kind: SectionKind): unknown {
+  if (!isRecord(cell)) {
+    return cell;
+  }
+
+  if (cell.kind === 'ref') {
+    return withoutBadLink(cell, kind);
+  }
+
+  if (cell.kind === 'tags' && Array.isArray(cell.items)) {
+    const items = (cell.items as readonly unknown[]).map((item) => withoutBadLink(item, kind));
+    return items.every((item, index) => item === (cell.items as readonly unknown[])[index]) ? cell : Object.freeze({ ...cell, items: Object.freeze(items) });
+  }
+
+  return cell;
 }
 
 /** The dash, as the label of a pair that has none the host can draw. */
@@ -48,7 +94,7 @@ class Fault extends Error {
  * A copy of a value, read as data: an object of the language's own (`Object.prototype` or none) or a list, its own enumerable data members, numbers, texts, booleans, `null` and `undefined`; a getter is a member left out, a function, a symbol or an
  * object of any other class is no data. The copy is frozen. A value over `COPY` is refused whole.
  */
-function snapshot(value: unknown, visits: { left: number }, depth = 0): unknown {
+function snapshot(value: unknown, visits: Visits, depth = 0, role: Role = undefined): unknown {
   visits.left -= 1;
   if (visits.left < 0) {
     throw new Fault('cap');
@@ -69,7 +115,7 @@ function snapshot(value: unknown, visits: { left: number }, depth = 0): unknown 
 
     const items: unknown[] = [];
     for (let index = 0; index < value.length; index += 1) {
-      items.push(snapshot(own(value, String(index)), visits, depth + 1));
+      items.push(snapshot(member(value, String(index), role), visits, depth + 1, role === 'chips' ? 'chip' : role === 'target' ? 'target' : undefined));
     }
 
     return Object.freeze(items);
@@ -85,11 +131,69 @@ function snapshot(value: unknown, visits: { left: number }, depth = 0): unknown 
     throw new Fault('cap');
   }
 
-  return Object.freeze(Object.fromEntries(names.map((name) => [name, snapshot(own(value, name), visits, depth + 1)])));
+  const kind = role === 'cell' ? own(value, 'kind') : undefined;
+  const entries: Array<readonly [string, unknown]> = [];
+  for (const name of names) {
+    const inner = roleOfMember(role, kind, name);
+    if (inner !== 'target' || role === 'target') {
+      entries.push([name, snapshot(member(value as Readonly<Record<string, unknown>>, name, role), visits, depth + 1, inner)]);
+      continue;
+    }
+
+    // The root of a link target: a fault in copying it (an inherited or accessor member, a cost over the copy's limits) drops this link and nothing else of the cell. The budget it spent stays spent.
+    try {
+      entries.push([name, snapshot(own(value, name), visits, depth + 1, 'target')]);
+    } catch (fault) {
+      if (!(fault instanceof Fault)) {
+        throw fault;
+      }
+
+      visits.dropped.push(fault.code);
+    }
+  }
+
+  return Object.freeze(Object.fromEntries(entries));
 }
 
-/** A copy of a value with the whole of `COPY.nodes` to spend on it. */
-const copyOf = (value: unknown): unknown => snapshot(value, { left: COPY.nodes });
+/** What a copy has left to spend, and the codes of the links it left out. */
+type Visits = { left: number; readonly dropped: CellRefusal[] };
+
+/**
+ * Where a value sits in a cell, for the one place a fault is not the cell's: the cell itself, the list of a `tags` cell's chips, one chip, and a link target (the `to` of a ref or a chip, and all it holds). A target is read as strictly as the host can say: an
+ * accessor member of it is a fault, and no getter is run.
+ */
+type Role = 'cell' | 'chips' | 'chip' | 'target' | undefined;
+
+/** The role of a member of an object: the chips of a `tags` cell, the `to` of a ref or of a chip, and everything inside a target. `kind` is the cell's, read only for the cell itself. */
+function roleOfMember(role: Role, kind: unknown, name: string): Role {
+  if (role === 'target') {
+    return 'target';
+  }
+
+  if (role === 'cell') {
+    return kind === 'tags' && name === 'items' ? 'chips' : kind === 'ref' && name === 'to' ? 'target' : undefined;
+  }
+
+  return role === 'chip' && name === 'to' ? 'target' : undefined;
+}
+
+/** A member of a value as data, or, inside a link target, a fault when it is an accessor (a getter is not run and its value is not guessed at). */
+function member(object: Readonly<Record<string, unknown>> | readonly unknown[], name: string, role: Role): unknown {
+  if (role === 'target') {
+    const found = Object.getOwnPropertyDescriptor(object, name);
+    if (found !== undefined && !('value' in found)) {
+      throw new Fault('field');
+    }
+  }
+
+  return own(object, name);
+}
+
+/** A copy of a cell with the whole of `COPY.nodes` to spend on it, and the codes of the links it left out. */
+const copyOf = (value: unknown, role: Role = undefined): { readonly copy: unknown; readonly dropped: readonly CellRefusal[] } => {
+  const visits: Visits = { left: COPY.nodes, dropped: [] };
+  return { copy: snapshot(value, visits, 0, role), dropped: visits.dropped };
+};
 
 /** The cells the host admitted, by the object the plugin gave and the tail its text keeps (a clip depends on it, and two columns may share a cell): a cell is read once for each, when the host first meets the object, and drawn from the copy it checked. */
 const admittedCells = new WeakMap<WeakKey, Map<number, Cell | undefined>>();
@@ -97,7 +201,12 @@ const admittedCells = new WeakMap<WeakKey, Map<number, Cell | undefined>>();
 function readCell(value: unknown, kind: SectionKind, tail: number): Cell | undefined {
   try {
     // A length is clipped, never refused (`sectionClip`); what is refused is the shape, a kind, and a cell that costs more than the copy's budget.
-    const result = admitCell(clipCell(copyOf(value), tail));
+    const { copy, dropped: lost } = copyOf(value, 'cell');
+    for (const code of lost) {
+      dropped(kind, code);
+    }
+
+    const result = admitCell(withoutBadLinks(clipCell(copy, tail), kind));
     if (typeof result === 'string') {
       refuse(kind, result);
       return undefined;
@@ -145,7 +254,7 @@ function destination(value: unknown, kind: SectionKind): LinkTarget | undefined 
   }
 
   try {
-    const target = admitLinkTarget(copyOf(value));
+    const target = admitLinkTarget(copyOf(value).copy);
     if (typeof target === 'string') {
       refuse(kind, target);
       return undefined;
