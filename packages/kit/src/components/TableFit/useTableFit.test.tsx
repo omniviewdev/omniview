@@ -103,6 +103,26 @@ const first = (text: number) => text + 12 + 10;
 const last = (text: number) => text + 10 + 12;
 
 describe('the widths of the columns', () => {
+  it('reads only entering rows on a scroll and measures a replacement in the same window', () => {
+    const out: Probe = { widths: [] };
+    const data = Array.from({ length: 1000 }, (_, i) => ({ name: `row-${i}`, note: '' }));
+    const text = vi.fn((row: Row) => row.name);
+    const list = [{ id: 'name', kind: 'id', header: 'Name', sortable: false, text }] as const;
+    const show = (first: number, rows: readonly Row[] = data) =>
+      <Table data={rows} window={{ first, last: first + 39 }} epoch={24} out={out} list={list} />;
+    const view = render(show(400));
+    text.mockClear();
+    view.rerender(show(404));
+    expect(text.mock.calls.map(([row]) => row.name)).toEqual(['row-440', 'row-441', 'row-442', 'row-443']);
+    text.mockClear();
+    view.rerender(show(400));
+    expect(text.mock.calls.map(([row]) => row.name)).toEqual(['row-400', 'row-401', 'row-402', 'row-403']);
+    const before = out.widths[0]!;
+    const replaced = data.slice();
+    replaced[409] = { name: 'W'.repeat(80), note: '' };
+    view.rerender(show(400, replaced));
+    expect(out.widths[0]).toBeGreaterThan(before);
+  });
   it('are those of the text in the canvas, not of the estimate that stood for it before the first layout (7 px a character)', () => {
     const out: Probe = { widths: [] };
     render(<Table data={rows(40, 30)} epoch={24} out={out} />);

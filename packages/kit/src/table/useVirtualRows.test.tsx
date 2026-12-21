@@ -71,6 +71,18 @@ function mount(probe: Probe) {
 const base: Probe = { count: 5000, rowHeight: 40, overscan: 8, rangeStep: 4, viewport: 600 };
 
 describe('windowing', () => {
+  it('covers the next fast stride before its scroll event, in either direction, within one viewport of extra rows', () => {
+    const rows = mount({ ...base, anticipate: true });
+    expect(rows.items().at(-1)).toBe(23);
+    for (const [top, next] of [[480, 960], [960, 1440], [1440, 1920], [960, 480], [480, 0]] as const) {
+      rows.scrollTo(top);
+      expect(rows.items()[0]).toBeLessThanOrEqual(next / 40);
+      expect(rows.items().at(-1)).toBeGreaterThanOrEqual(next / 40 + 14);
+      expect(rows.items().length).toBeLessThanOrEqual(15 * 2 + 8 + 6);
+    }
+    rows.scrollTo(150_000);
+    expect(rows.items().length).toBeLessThanOrEqual(15 * 2 + 8 + 6);
+  });
   it('mounts the rows in view plus the overscan, in order, and knows the total height', () => {
     const rows = mount(base);
     const items = rows.items();
