@@ -112,6 +112,8 @@ func TestANewSessionGetsTheChangedTextAndAnOldOneKeepsItsOwn(t *testing.T) {
 	require.Equal(t, changed, fresh.InitializeResult().Instructions, "a new session gets the newest text")
 	require.Equal(t, hostText(), old.InitializeResult().Instructions, "an old session keeps the text it started with")
 
+	require.ElementsMatch(t, toolNames(t, old), toolNames(t, fresh), "the new generation starts with every tool that is published")
+
 	// A tool withdrawn after the change reaches both sessions, and both list the same tools.
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(false)}))
 	told(t, oldChanges.tools, "tools/list_changed on the old session")
