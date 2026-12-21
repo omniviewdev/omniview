@@ -54,6 +54,7 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
     setFit({ measure: '', shown: 0 });
     setStale(stale + 1);
   }
+
   // Until the items of this measure are measured, all of them are drawn, so each has its natural width to measure.
   const measuring = needsFit && fit.measure !== measure;
   const shown = !needsFit || measuring ? items.length : fit.shown;
