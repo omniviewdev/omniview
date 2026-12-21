@@ -253,7 +253,7 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
 				PluginID: pipelineGuardPlugin, ConnectionID: request.Route.Connection, ArgumentsJSON: string(arguments),
-				Kind: string(invocation.KindWindow), SessionID: windows.owner(window), Target: actionTarget(pipelineGuardPlugin, request),
+				Kind: string(invocation.KindWindow), SessionID: windows.owner(window), Target: TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action),
 				CatalogRevision: fixture.catalog.Stamp.Changes, Stage: "exact",
 				Subject: &access.Subject{Name: request.TypeTarget.Type, Kind: fixture.catalog.Resource.Types[0].DisplayName, Meta: request.Route.Connection},
 				Title:   "Confirm action", Message: "Check the selected scope.", Label: "Continue", Effect: string(sdkaction.EffectWrite),
@@ -451,7 +451,7 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 	activity := newRecorderTestService(t)
 	hub.SetRecorder(NewRecorder(activity, nil, nil))
 	hub.SetBroker(rigBroker(person))
-	target := referenceTarget(pipelineGuardPlugin, native.Route, native.Reference)
+	target := referenceInvocation(pipelineGuardPlugin, native.Route, native.Reference)
 	target.Action = "delete"
 	input := resourcev2.MutationRequest{
 		Route: native.Route, Reference: native.Reference, Operation: "delete", Input: resourcev2.Value{Kind: "null"},

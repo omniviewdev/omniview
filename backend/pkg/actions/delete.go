@@ -209,8 +209,7 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 		return DeleteBatchResult{}, err
 	}
 	first := requests[0]
-	firstTarget := referenceTarget(pluginID, first.Route, first.Reference)
-	firstTarget.Action = first.Operation
+	firstTarget := deleteTarget(pluginID, first).Invocation(first.Operation)
 	ctx, err = h.host.Admit(ctx, "resource.Mutate", firstTarget)
 	if err != nil {
 		return DeleteBatchResult{}, err
@@ -380,11 +379,13 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 	return confirmation, records, nil
 }
 
+// deleteTarget is the resource that a deletion is about.
+func deleteTarget(pluginID string, input resourcev2.MutationRequest) Target {
+	return Target{PluginID: pluginID, Subject: resourcev2.Subject{Route: input.Route, Reference: &input.Reference, Part: nil}, TypeTarget: nil}
+}
+
 func deleteRunRequest(input resourcev2.MutationRequest) resourcev2.ActionRequest {
-	return resourcev2.ActionRequest{
-		Route: input.Route, Reference: input.Reference, TypeTarget: nil, Action: DeleteActionID,
-		Input: input.Input, ExpectedDescriptor: nil, OperationID: "",
-	}
+	return deleteTarget("", input).Request(DeleteActionID, input.Input)
 }
 
 func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, request resourcev2.MutationRequest, recording Recording, cancel context.CancelFunc) (DeleteBatchOutcome, ActionSnapshot) {
@@ -440,7 +441,7 @@ func (g *nativeDeleteGate) commit(ctx context.Context, approval *batchApproval, 
 		return err
 	}
 	target := admitted.Target()
-	exact := referenceTarget(target.Provider, request.Route, request.Reference)
+	exact := deleteTarget(target.Provider, request).Invocation("")
 	if admitted.Operation() != "resource.Mutate" || target.Action != request.Operation || target.Object != exact.Object ||
 		target.Scope["resource-scope"] != exact.Scope["resource-scope"] || target.Scope[invocationAuthority] != exact.Scope[invocationAuthority] {
 		return resourcev2.NewError(actionForbiddenCode, "The approval does not cover this deletion target.")

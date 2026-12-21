@@ -84,7 +84,7 @@ func agentFixQuestion(request resourcev2.ActionRequest) access.Confirmation {
 	return access.Confirmation{
 		Kind: "agent", Stage: "exact", SessionID: agentTestSession, InvocationID: "relay-call",
 		PluginID: pipelineGuardPlugin, Effect: string(sdkaction.EffectWrite),
-		Target: actionTarget(pipelineGuardPlugin, request), Incarnation: *request.Reference.Incarnation,
+		Target: TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action), Incarnation: *request.Reference.Incarnation,
 	}
 }
 

@@ -70,7 +70,7 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 			require.Zero(t, provider.dispatches.Load())
 			require.Zero(t, hub.Runs().Count())
 			confirmation := receiveConsentTest(t, presented)
-			require.Equal(t, actionTarget(pipelineGuardPlugin, request), confirmation.Target)
+			require.Equal(t, TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action), confirmation.Target)
 			require.Equal(t, string(invocation.KindWindow), confirmation.Kind)
 			wire, err := json.Marshal(confirmation)
 			require.NoError(t, err)
@@ -201,7 +201,7 @@ func testHumanConsentRecheck(t *testing.T, change string) {
 	fixture := newRegistryFixture(t, 1, 1)
 	requireActionConsent(fixture, false, sdkaction.EffectWrite)
 	request := pipelineGuardRequest(fixture)
-	target := actionTarget(pipelineGuardPlugin, request)
+	target := TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action)
 	var revoked atomic.Bool
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(_ invocation.Principal, op string, actual invocation.Target) error {
 		if op == "resource.Action" && revoked.Load() && actual.Scope["query-scope"] == target.Scope["query-scope"] {
@@ -479,7 +479,7 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 	fixture := newRegistryFixture(t, 1, 1)
 	requireActionConsent(fixture, false, sdkaction.EffectDestructive)
 	request := pipelineGuardRequest(fixture)
-	target := actionTarget(pipelineGuardPlugin, request)
+	target := TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action)
 	hub, provider, _ := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(p invocation.Principal, op string, actual invocation.Target) error {
 		if p.Kind() != invocation.KindAgent || op != "resource.Action" || actual.Action != target.Action {
 			return errors.New("operation is not the authorized agent action")

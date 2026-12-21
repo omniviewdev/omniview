@@ -762,6 +762,12 @@ func (binding *ResourceBinding) arguments(raw []byte) (resourceArguments, resour
 	if err := resourcev2.ValidateScope(target.Scope, descriptor.QueryDimensions); err != nil {
 		return args, target, err
 	}
+	if binding.Operation == opResourceAction {
+		// The target of the run is checked here, before an authority, a consent or a dispatch sees it.
+		if _, err := binding.actionRequest(args, target); err != nil {
+			return args, target, err
+		}
+	}
 	return args, target, nil
 }
 
@@ -809,7 +815,8 @@ type resourceInvocation struct {
 func (binding *ResourceBinding) runEvidence(exact *resourceInvocation) (resourcev2.ActionRequest, bool) {
 	switch {
 	case binding.Operation == opResourceAction:
-		return binding.actionRequest(exact.args, exact.target), true
+		request, err := binding.actionRequest(exact.args, exact.target)
+		return request, err == nil
 	case binding.Operation == opResourceMutate && binding.Verb == string(resourcev2.OperationDelete):
 		return resourcev2.ActionRequest{
 			Route: binding.Route, Reference: *exact.args.Reference, Action: actions.DeleteActionID, Input: exact.args.Input,
@@ -884,20 +891,28 @@ func dispatchBoundResource(ctx context.Context, service resource.Service, tool T
 	return nil, actions.MCPPreflightError(resourcev2.NewError(codeUnsupported, "unsupported resource tool lane"))
 }
 
-func (binding *ResourceBinding) actionRequest(args resourceArguments, target resourcev2.ReadTarget) resourcev2.ActionRequest {
-	var request resourcev2.ActionRequest
-	request.Route, request.Action, request.Input = binding.Route, binding.Action, args.Input
-	request.ExpectedDescriptor = binding.ActionDescriptor
+func (binding *ResourceBinding) actionRequest(args resourceArguments, target resourcev2.ReadTarget) (resourcev2.ActionRequest, error) {
+	subject := resourcev2.Subject{Route: binding.Route, Reference: nil, Part: nil}
+	var typeTarget *resourcev2.TypeActionTarget
 	if binding.TypeAction {
-		request.TypeTarget = &resourcev2.TypeActionTarget{Provider: target.Provider, Authority: target.Authority, Type: target.Type, Scope: target.Scope}
+		typeTarget = &resourcev2.TypeActionTarget{Provider: target.Provider, Authority: target.Authority, Type: target.Type, Scope: target.Scope}
 	} else {
-		request.Reference = *args.Reference // Checked by binding.arguments.
+		subject.Reference = args.Reference // Checked by binding.arguments.
 	}
-	return request
+	actionTarget := actions.Target{PluginID: binding.PluginID, Subject: subject, TypeTarget: typeTarget}
+	if err := actionTarget.Validate(); err != nil {
+		return resourcev2.ActionRequest{}, err
+	}
+	request := actionTarget.Request(binding.Action, args.Input)
+	request.ExpectedDescriptor = binding.ActionDescriptor
+	return request, nil
 }
 
 func dispatchResourceAction(ctx context.Context, service resource.Service, binding *ResourceBinding, args resourceArguments, target resourcev2.ReadTarget) (any, error) {
-	request := binding.actionRequest(args, target)
+	request, err := binding.actionRequest(args, target)
+	if err != nil {
+		return nil, actions.MCPPreflightError(err)
+	}
 	ctx = actions.WithActionObservation(ctx, binding.actionObservation)
 	value, err := actions.DispatchMCPResourceAction(ctx, service, binding.PluginID, request)
 	if err != nil {

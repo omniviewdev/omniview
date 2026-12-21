@@ -362,7 +362,7 @@ func TestRunOriginRefusedOnRawDeleteBeforeRecordingOrAsking(t *testing.T) {
 	approver := &countedApprover{approved: true}
 	hub.SetBroker(NewBroker(approver))
 	native := recorderInstanceRequest(fixture, "object", new("delete-uid"))
-	target := referenceTarget(pipelineGuardPlugin, native.Route, native.Reference)
+	target := referenceInvocation(pipelineGuardPlugin, native.Route, native.Reference)
 	target.Action = "delete"
 	ctx, err := invocation.NewBoundary(nil).Admit(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "resource.Mutate", target)
 	require.NoError(t, err)
@@ -578,7 +578,7 @@ func TestRunHistoryRawDeleteBindsExactTargetWithHostDigest(t *testing.T) {
 		startsAtConsent <- len(history.starts)
 		return false, nil
 	})))
-	target := referenceTarget(pipelineGuardPlugin, native.Route, native.Reference)
+	target := referenceInvocation(pipelineGuardPlugin, native.Route, native.Reference)
 	target.Action = "delete"
 	ctx, err := invocation.NewBoundary(nil).Admit(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "resource.Mutate", target)
 	require.NoError(t, err)

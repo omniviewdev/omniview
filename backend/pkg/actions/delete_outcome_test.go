@@ -160,7 +160,7 @@ func runShutdownDeleteBatch(f bulkTestFixture, dispatches chan<- string) error {
 			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
 			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
-				target := referenceTarget(pipelineGuardPlugin, request.Route, request.Reference)
+				target := referenceInvocation(pipelineGuardPlugin, request.Route, request.Reference)
 				target.Action = request.Operation
 				child, err := f.hub.host.Admit(ctx, "resource.Mutate", target)
 				if err != nil {
@@ -222,7 +222,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
 			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
-				target := referenceTarget(plugin, request.Route, request.Reference)
+				target := referenceInvocation(plugin, request.Route, request.Reference)
 				target.Action = request.Operation
 				child, admitErr := host.Admit(ctx, "resource.Mutate", target)
 				if admitErr != nil {

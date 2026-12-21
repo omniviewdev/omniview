@@ -51,8 +51,10 @@ func (h *Hub) AdoptStreamAction(ctx context.Context, pluginID string, input reso
 }
 
 func (h *Hub) streamAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, observer func(ActionSnapshot)) (string, error) {
-	ctx, diagnostic := h.beginActionDiagnostic(ctx, "resource.StreamAction.Admission", pluginID, input)
-	var err error
+	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.StreamAction.Admission", pluginID, input)
+	if err != nil {
+		return "", err
+	}
 	defer func() { diagnostic.finish(ctx, "admission", err) }()
 	ctx, err = h.admitActionPolicy(ctx, "resource.StreamAction", diagnostic.target)
 	if err != nil {
