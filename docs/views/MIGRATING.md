@@ -181,6 +181,25 @@ Why: a detail opened its own watch of the whole collection beside the list that 
 
 No plugin change is required. A page needs no special handling for a detail moving to its own watch.
 
+## Part 2: the flags of a page are one `DataState`
+
+A page that read a collection through `useResources` derived its own flags from the words of the source's status: `isSyncing`, `isSynced`, `isLive`, `sourceError`, and the status and error of the query. `useBinding` answers one `state` (`DataState`) instead, and the host writes it once, from each owner's own words (`viewdata.StateOfSession`, with one test for every row). The page contract keeps `ListSourceState` and `DetailState`, and the runtime exports one mapping from `DataState` to each (`listSourceStateOf`, `detailStateOf`), so that no plugin writes its own.
+
+| Flag of `useResources` | `state` of `useBinding` |
+| --- | --- |
+| `source.state` is `opening`, `snapshotting` or `resetRequired` (`isSyncing`) | `phase: 'loading'`, `freshness: 'stale'`, `coverage: 'unknown'` |
+| `source.state` is `following` (`isLive`, `isSynced`) | `phase: 'ready'`, `freshness: 'live'`, and the coverage of the snapshot (`complete`, `partial` or `unknown`). A window over its byte budget is `stale`. |
+| `source.state` is `finished` (`isSynced`) | `phase: 'ready'`, `freshness: 'stale'`, and the coverage of the snapshot |
+| `source.state` is `failed`, or `sourceError` | `phase: 'failed'`, `'unavailable'` or `'denied'`, by the code of the error; `freshness: 'stale'`, `coverage: 'unknown'`, and `error` with a code and the host's own sentence, never a plugin's text |
+| `source.state` is `closed` | `phase: 'idle'` |
+| `resources.isPending` or `isLoading` before the first answer | `phase: 'loading'` (an early page of a `first: 'page'` binding is `loading` and `stale` with `coverage: 'partial'`) |
+| `resources.isError` and `resources.error` | `phase` and `error` of `state`, as for `sourceError`. A denial never has a retry. |
+| `view.coverage` and `sourcePage.coverage`, which a page compared with `'complete'` | `coverage`. Only `complete` says that the rows are all of the list: `partial` and `unknown` never read as healthy. |
+| `sourcePage.count` | not in `state`: the count is the data's (`data.length`). A partial enumeration says so in `coverage: 'partial'`. `truncated` is set only where a bound cut the data: `limit` for the early first page of a binding that asked for one (`first: 'page'`) when the source offered more rows than the page holds. A source session says no other truncation. |
+| A page that tells a missing object from a failure by the error's code | `phase: 'not-found'` (the object is gone), `'replaced'` (another object has its address) or `'denied'`, which `detailStateOf` maps to `DetailState` |
+
+What a plugin changes: a page that moves from `useResources` to `useBinding` reads `state` where it read these flags, and passes it to `listSourceStateOf` or `detailStateOf` for the page contract. A page that has not moved is unchanged. The main-entry `useResources` keeps its signature and its flags for the old app, and reads through the binding store.
+
 ## One cell vocabulary for lists, sections and documents
 
 Added:

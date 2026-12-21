@@ -111,6 +111,11 @@ func WithSchemaClock(now func() time.Time) SchemaOption {
 	return func(a *SchemaArm) { a.now = now }
 }
 
+// WithSchemaAfter sets the timer that arms the pause of a hidden panel, so that a test counts the timers that the arm sets.
+func WithSchemaAfter(afterFunc func(time.Duration, func()) func() bool) SchemaOption {
+	return func(a *SchemaArm) { a.after = afterFunc }
+}
+
 // WithSchemaLimit sets the most JSON bytes that one answer holds.
 func WithSchemaLimit(most int) SchemaOption {
 	return func(a *SchemaArm) { a.limit = min(most, MaxSchemaBytes) }
