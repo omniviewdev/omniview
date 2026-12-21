@@ -1388,7 +1388,7 @@ func main() {
 		application.NewService(themeService),
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
-		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}),
+		application.NewService(relayService),
 		application.NewService(report.NewBinding(reportService, func(ctx context.Context) bool {
 			if serverBuild || !window.OwnsReportPage(ctx, windowService) {
 				return false
