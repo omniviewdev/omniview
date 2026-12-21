@@ -69,6 +69,7 @@ import * as missingValueModule from '../components/MissingValue/MissingValue.exa
 import * as navListModule from '../components/NavList/NavList.examples';
 import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
+import * as objectTreeModule from '../components/ObjectTree/ObjectTree.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
@@ -199,6 +200,7 @@ export const partExamples = {
   NavList: navListModule,
   Notice: noticeModule,
   NumberInput: numberInputModule,
+  ObjectTree: objectTreeModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
   PathTree: pathTreeModule,

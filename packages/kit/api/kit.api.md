@@ -3461,6 +3461,49 @@ export type NumberInputProps = {
 } & DataAttributes;
 
 // @public
+export type ObjectCopy = {
+    readonly kind: 'path' | 'value';
+    readonly text: string;
+    readonly path: ObjectPath;
+};
+
+// @public
+export type ObjectField = {
+    readonly type?: string | readonly string[] | undefined;
+    readonly description?: string | undefined;
+    readonly enum?: ReadonlyArray<string | number | boolean | null> | undefined;
+    readonly required?: boolean | undefined;
+    readonly readOnly?: boolean | undefined;
+    readonly listKeys?: readonly string[] | undefined;
+};
+
+// @public (undocumented)
+export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'object' | 'array';
+
+// @public
+export type ObjectPath = ReadonlyArray<string | number>;
+
+// @public
+export function ObjectTree(input: ObjectTreeProps): ReactElement;
+
+// @public (undocumented)
+export type ObjectTreeProps = {
+    readonly label: string;
+    readonly value: ObjectValue;
+    readonly field?: ((path: ObjectPath) => ObjectField | undefined) | undefined;
+    readonly onCopy: (copy: ObjectCopy) => void;
+    readonly expandDepth?: number | undefined;
+    readonly search?: boolean | undefined;
+    readonly height?: 'fill' | 'content' | undefined;
+    readonly surface?: 'pane' | 'bordered' | undefined;
+} & DataAttributes;
+
+// @public
+export type ObjectValue = null | boolean | number | string | readonly ObjectValue[] | {
+    readonly [key: string]: ObjectValue;
+};
+
+// @public
 export function observedBandsOf(input: {
     readonly coverage: AxisCoverage;
     readonly range: TimeSpan;
