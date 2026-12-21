@@ -163,6 +163,8 @@ export const ROLLUP = CARD;
 const PILL_MAX_WIDTH = 120;
 const PILL_HEIGHT = 22;
 export const DOCKED_LIMIT = 3;
+/** What a card's padding and edge take from the width of its box, on both sides together (8 and 1 on each: `FlowCard.module.css`): its lines are this much narrower than the card. */
+export const CARD_INSET = 18;
 
 /** Leave room for the glyph and status mark. A standalone pill has 28 units of padding and glyph. */
 export function flowLabel(label: string, form: GraphNodeForm): string {

@@ -13,7 +13,7 @@ import { place } from './placement';
  *            or when there is no card for its key
  *   persist  while the trigger is `:focus-visible` or focus is inside the card, or either is hovered; leaving both closes the card after a 120 ms
  *            grace, so that crossing the 8 px gap to the card, or from one trigger to the next, does not flicker (the stylesheet bridges the gap)
- *   close    Escape; a press outside the card; a click on a link or button in it; a scroll of anything that holds the trigger; a resize; the window
+ *   close    Escape; a press outside the card; a click on a link or button in it (not on one that only opens or closes a part of the card in place, which says so with `aria-expanded`: a disclosure has not done the card's work); a scroll of anything that holds the trigger; a resize; the window
  *            losing focus; the trigger leaving the page, going hidden or inert, or changing its key; a dialog opening; the host having no card for the key now
  *   Escape   closes the card and prevents the key only for an open resolver-backed card. A declarative preview leaves the trigger's
  *            key handling alone. The same hover or focus does not bring it back; leaving the trigger with both pointer and focus does
@@ -55,8 +55,16 @@ type CardTrigger = {
 };
 
 /** A single focus stop can move among many logical items. Resolve only the one the person rests on. */
-type Rest<Preview> = { readonly entry: 'pointer' | 'focus'; readonly resolve: () => Preview | undefined };
-type Waiting<Preview> = CardTrigger & { readonly resolve?: Rest<Preview>['resolve'] };
+type Rest<Preview> = {
+  readonly entry: 'pointer' | 'focus';
+  readonly resolve: () => Preview | undefined;
+  /**
+   * Where the focus goes back to when the card ends with the focus inside it: the part's own focus stop. The trigger of a part is an empty element that cannot take it, and the focus would fall to the page.
+   * Without it the focus goes back to the trigger, or to the control inside it that held it.
+   */
+  readonly focusBack?: HTMLElement | undefined;
+};
+type Waiting<Preview> = CardTrigger & { readonly resolve?: Rest<Preview>['resolve']; readonly focusBack?: HTMLElement | undefined };
 /** What a part with its own items says about one trigger element: an item to rest on, or what became of the item it rested on. */
 type Request<Preview> = Rest<Preview> | 'leave' | 'cancel' | 'restart';
 
@@ -67,6 +75,8 @@ export type CardState<Preview = never> = (CardTrigger & {
   readonly entry: CardEntry;
   /** Committed content for a declarative preview. Resolver-backed cards draw from the host's render prop. */
   readonly preview: Preview | undefined;
+  /** For the card of a part's own item: where the focus goes back to when the card ends with it inside (`HoverCards.track`). */
+  readonly focusBack?: HTMLElement | undefined;
 }) | null;
 
 export type HoverCards<Preview = never> = {
@@ -81,7 +91,8 @@ export type HoverCards<Preview = never> = {
    * Drives one trigger element that stands for many items of a part (a graph's nodes and lines): the part sets the element's `data-ov-card` to the key of the
    * item it is on and then says what happened to it. A rest waits the whole delay even when another item's card is open (items are dense: only the one the
    * person rests on is resolved), then asks `resolve` for the content, once; a rest on the item that already waits or shows continues it. `leave` is the pointer
-   * going, with the grace; `cancel` closes at once; `restart` waits the delay again for the item that waits or shows (nothing is brought back after Escape).
+   * going, with the grace, and says that the item was left; `cancel` closes at once; `restart` waits the delay again for the item that waits or shows (nothing is brought back after Escape: not by a rest of
+   * the same item reached the same way, such as the focus that the card gave back to the part, but by the item having been left or another having been rested on).
    */
   readonly track: (trigger: Element, request: Request<Preview>) => void;
   /**
@@ -92,9 +103,10 @@ export type HoverCards<Preview = never> = {
   readonly attach: (host: HTMLElement, region: HTMLElement) => () => void;
   /**
    * The content of the card in the snapshot is in the DOM: show the popover, measure it and place it; enter the card when the Down arrow asked;
-   * say `announce` when keyboard focus opened a card that has controls. Safe to call after every commit: it only does what is still to do.
+   * say `announce` when keyboard focus opened a card that has controls, and, for the card of a part's own item, `name` (what card it is) once: the focus is on the part, which says the item and not that a card opened.
+   * Safe to call after every commit: it only does what is still to do.
    */
-  readonly settle: (announce: string | undefined) => void;
+  readonly settle: (announce: string | undefined, name: string) => void;
   /** Closes the card, if one is open. */
   readonly close: () => void;
 };
@@ -159,6 +171,11 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     let release: ReturnType<typeof setTimeout> | undefined;
     /** The trigger whose card was dismissed (Escape, a press): it stays quiet until pointer and focus have left it. */
     let dismissed: Element | null = null;
+    /**
+     * For a trigger that stands for the items of a part: which item was dismissed on it, and how it was reached. The part reports every rest it starts, so the rest of that same item reached the same way
+     * (the ring that the card gave the focus back to) is the rest the person closed and no new one.
+     */
+    let dismissedRest: { readonly key: string; readonly entry: CardEntry } | undefined;
     /** The popover is in the top layer. */
     let shown = false;
     /** The Down arrow's request to enter the card has been served; the announcement has been said. Both are once per card. */
@@ -273,14 +290,18 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     function end(dismiss = false) {
       const owner = state?.trigger ?? null;
       const waiting = pending?.trigger ?? null;
+      const focusBack = state?.focusBack;
       const inside = host.contains(doc.activeElement);
+      if (dismiss && (owner ?? waiting) !== null) {
+        dismissed = owner ?? waiting;
+        const item = state ?? pending;
+        dismissedRest = item === null ? undefined : { key: item.key, entry: state === null ? pendingEntry : state.entry };
+      }
+
       clearGrace();
       clearTimeout(release);
       release = undefined;
       cancel();
-      if (dismiss && (owner ?? waiting) !== null) {
-        dismissed = owner ?? waiting;
-      }
 
       const had = state !== null;
       state = null;
@@ -302,9 +323,9 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       resize?.disconnect();
       stopWatching();
       if (inside && owner instanceof windowElement && owner.isConnected) {
-        // A trigger that wraps its link or button cannot take the focus itself: the control inside it that held the focus before the card took it does.
-        const back = returnTo !== null && returnTo.isConnected && owner.contains(returnTo) ? returnTo : owner;
-        back.focus({ preventScroll: true });
+        // A part's own trigger cannot take the focus: the part says where it goes. A trigger that wraps its link or button cannot either: the control inside it that held the focus before the card took it does.
+        const wrapped = returnTo !== null && returnTo.isConnected && owner.contains(returnTo) ? returnTo : owner;
+        (focusBack?.isConnected === true ? focusBack : wrapped).focus({ preventScroll: true });
         // The focus handler may queue the card again for this trigger: ending a card is not a request for another one.
         cancel();
       }
@@ -335,7 +356,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       }
     }
 
-    const settle: HoverCards['settle'] = (announce) => {
+    const settle: HoverCards['settle'] = (announce, name) => {
       const card = state;
       if (card === null) {
         return;
@@ -361,9 +382,15 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
         focusControl(0);
       }
 
-      if (card.entry === 'focus' && !announced && announce !== undefined && announce.trim() !== '' && controls().length > 0) {
-        announced = true;
-        region.textContent = announce;
+      if (card.entry === 'focus' && !announced) {
+        const actions = controls().length > 0 ? announce : undefined;
+        // The card of a part's own item is news to the person whose keyboard rests on the item: nothing else said that a card opened.
+        const own = card.attribute === CARD_ATTRIBUTE && card.preview !== undefined;
+        const said = (own ? [name, actions] : [actions]).filter((part) => part !== undefined && part.trim() !== '').join('. ');
+        if (said !== '') {
+          announced = true;
+          region.textContent = said;
+        }
       }
     };
 
@@ -400,7 +427,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
 
       // Ending the old card cancels what handing its focus back to the trigger queued (it cancels itself): the card opened now is the only one.
       end();
-      state = { trigger: owner, key, attribute, anchor: owner.closest(ANCHOR) ?? owner, entry, preview };
+      state = { trigger: owner, key, attribute, anchor: owner.closest(ANCHOR) ?? owner, entry, preview, focusBack: candidate.focusBack };
       watch();
       notify();
       return true;
@@ -586,10 +613,18 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       end(target !== null && active.contains(target));
     };
 
-    /** A control of the card was used: the card has done its work. It closes once the click has been handled. */
+    /**
+     * A control of the card was used: the card has done its work. It closes once the click has been handled. A control that only opens or closes a part of the card in place (`aria-expanded`: a disclosure, a menu button) has not:
+     * the card stays, with the focus where the click put it.
+     */
     const onClick = (event: MouseEvent) => {
       const target = elementOf(event);
-      if (state !== null && target !== null && host.contains(target) && target.closest(CONTROLS) !== null) {
+      if (state === null || target === null || !host.contains(target)) {
+        return;
+      }
+
+      const control = target.closest(CONTROLS);
+      if (control !== null && !control.hasAttribute('aria-expanded')) {
         clearTimeout(release);
         release = setTimeout(() => {
           release = undefined;
@@ -701,6 +736,11 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       track: (owner, request) => {
         const alive = pending?.trigger === owner || state?.trigger === owner;
         if (request === 'leave') {
+          // The item was left: what was dismissed on it is over, and the next rest of it is a new one.
+          if (dismissed === owner) {
+            dismissed = null;
+          }
+
           if (alive) {
             leave();
           }
@@ -752,6 +792,11 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
         }
 
         if (dismissed === owner) {
+          // The rest of the item that was dismissed, reached the same way, is the one the person closed: the focus that the card gave back to the part's ring does not ask for the card again.
+          if (dismissedRest?.key === candidate.key && dismissedRest.entry === request.entry) {
+            return;
+          }
+
           dismissed = null;
         }
 
@@ -759,7 +804,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
           end();
         }
 
-        latest = { candidate: { ...candidate, resolve: request.resolve }, entry: request.entry };
+        latest = { candidate: { ...candidate, resolve: request.resolve, focusBack: request.focusBack }, entry: request.entry };
         delay(latest.candidate, request.entry);
       },
       checkPending: () => {
@@ -819,8 +864,8 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       bound?.track(trigger, request);
     },
     attach,
-    settle: (announce) => {
-      bound?.settle(announce);
+    settle: (announce, name) => {
+      bound?.settle(announce, name);
     },
     close: () => {
       bound?.close();

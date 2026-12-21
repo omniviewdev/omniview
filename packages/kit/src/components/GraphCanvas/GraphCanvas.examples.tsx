@@ -1041,7 +1041,7 @@ export const LiveStatus = () => (
 );
 
 // ---- the facts of a card: chips, the findings badge and the hover card ----------------------------------------------------------------------------
-// A card says what the caller read of a resource beside its name: up to three chips in priority order and "+N" for the rest (every chip, whole, is in the card's name, in its tips, in the list and in the hover
+// A card says what the caller read of a resource beside its name: the chips its line has room for, in priority order and at most three, each whole, and "+N" for the rest (every chip, whole, is in the card's name, in its tips, in the list and in the hover
 // card), and the open findings as one badge of the severity scale on the corner: how many there are, and the step of the highest. A fact that is not given is not drawn. Nothing here moves a card: every card
 // keeps its third line, and a chip or a count repaints in place. The hover card and the inspector say the same, because one function writes the rows of both.
 
@@ -1054,7 +1054,7 @@ const fact = (id: string, kind: string, label: string, sublabel: string | undefi
 const flowEdge = (id: string, from: string, to: string, label: string, role: NonNullable<CanvasEdge['role']>, rest: Partial<CanvasEdge> = {}): CanvasEdge => ({ id, from, to, label, role, state: 'present', ...rest });
 
 /**
- * One release with what a plugin read of it. The checkout application has all that a card can say: three of five chips, its open findings, two settings docked on it, connections that are not shown, the pip of a failure below it. The six instances hold
+ * One release with what a plugin read of it. The checkout application has all that a card can say: two of five chips, its open findings, two settings docked on it, connections that are not shown, the pip of a failure below it. The six instances hold
  * one step of the severity scale each. A second reading changes only the facts: no card moves.
  */
 function factGraph(reading: Reading, expanded: boolean): FlowSample {
@@ -1071,7 +1071,7 @@ function factGraph(reading: Reading, expanded: boolean): FlowSample {
       hiddenConnections: expanded ? 0 : 4,
       findings: reading === 0 ? { count: 3, severity: 'warning' } : { count: 4, severity: 'error' },
       chips: [
-        { id: 'restarts', text: `${String(restarts)} restarts`, icon: 'rotate-ccw', tone: 'warning', tip: `Restarted ${String(restarts)} times since the last release` },
+        { id: 'restarts', text: `${String(restarts)} restarts`, tone: 'warning', tip: `Restarted ${String(restarts)} times since the last release` },
         { id: 'ready', text: `${String(2 + reading)}/3 ready`, tone: reading === 0 ? 'warning' : 'success', tip: `${String(2 + reading)} of 3 instances are ready` },
         { id: 'age', text: '12 d', tip: 'Created 12 days ago' },
         { id: 'region', text: 'eu-west-1' },
@@ -1200,7 +1200,7 @@ function FactsGallery() {
 }
 
 /**
- * What a card says besides its name, and what a rest on it opens. The checkout application shows three of its five chips and counts the rest (the full text of each is in its tip, the hover card and the list), the badge on its right corner is
+ * What a card says besides its name, and what a rest on it opens. The checkout application shows two of its five chips, the two that its line has room for, and counts the rest (the full text of each is in its tip, the hover card and the list), the badge on its right corner is
  * its open findings at the highest step of the severity scale, and the failure below it, the connections that are not shown and the two settings docked on it keep their own places on the other corners. Each instance holds one step of the
  * scale, from trace to fatal. The application and its standby copy are one resource seen from two places, so the line between them is double. Rest the pointer on a card or a line, or move the keyboard to one, for half a second: the hover card says what the
  * inspector says when you select it. Read again changes the chips and the count of findings in place.

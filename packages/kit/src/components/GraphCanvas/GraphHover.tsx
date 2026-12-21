@@ -188,6 +188,18 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     }
   });
 
+  /**
+   * The keyboard's ring went away. A press on the card takes the focus from the canvas and so takes the ring: the card is then the pointer's or the focus's, which the host keeps it for. The card has its grace,
+   * as when the pointer leaves, and goes after it when neither is on it, and a card that has not opened never does.
+   */
+  const release = useEffectEvent(() => {
+    const element = anchor.current;
+    episode.current = undefined;
+    if (element !== null) {
+      track?.(element, 'leave');
+    }
+  });
+
   /** What the host asks, once, when a rest has lasted: the caller's content for the exact original, if it is still there to be seen. */
   const read = useEffectEvent((): HoverCardContent | undefined => {
     const current = episode.current;
@@ -218,8 +230,9 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
 
     episode.current = { target, entry, point, rect, viewport };
     put(element, target, rect);
-    // The host keeps the wait that is already for this item, and the episode is replaced when the picture moves under a rest that goes on: what it asks is the item's, from the latest episode.
-    track(element, { entry, resolve: () => read() });
+    // The host keeps the wait that is already for this item, and the episode is replaced when the picture moves under a rest that goes on: what it asks is the item's, from the latest episode. The anchor cannot take the
+    // focus: when a card closes with it inside, it goes back to the canvas.
+    track(element, { entry, resolve: () => read(), focusBack: box.current ?? undefined });
   });
 
   /** The scene or the pose changed under a rest: the item may be gone, or it may be somewhere else. */
@@ -356,7 +369,7 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     } else if (focusedId !== undefined) {
       begin({ kind: 'node', id: focusedId }, 'focus', undefined);
     } else if (episode.current?.entry === 'focus') {
-      stop();
+      release();
     }
   }, [focusedId, focusedEdgeId, track]);
 

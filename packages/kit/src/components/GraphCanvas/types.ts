@@ -164,7 +164,7 @@ export type CanvasNode = {
     /** Stack matching siblings that share this threshold once there are this many. Default 4. */
     readonly stackAt?: number;
   } | undefined;
-  /** Facts for a present flow card, in priority order. Only the first three appear on the card. */
+  /** Facts for a present flow card, in priority order. The card draws as many of the first three as its line has room for, whole, and counts the rest as "+N". */
   readonly chips?: readonly GraphChip[] | undefined;
   /** Open findings on this original: how many, and the highest step of the severity scale among them. Independent of status and activity. */
   readonly findings?: { readonly count: number; readonly severity: Severity } | undefined;
@@ -356,7 +356,10 @@ export type GraphCanvasReady = {
   readonly onViewChange?: ((view: GraphView) => void) | undefined;
   /** The pan or zoom changed, once a gesture or a key is done. */
   readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
-  /** Present originals with cards in the live flow viewport, in id order. Excludes folded members, docked leaves and overscan. An empty list releases the previous set. */
+  /**
+   * Present originals with cards in the live flow viewport, in id order, while cards draw their facts (full detail: below it no card draws a chip, so the list is empty). Excludes folded members, docked leaves and overscan.
+   * An empty list releases the previous set.
+   */
   readonly onVisibleNodes?: ((ids: readonly string[]) => void) | undefined;
   /** Preview of a present original on pointer rest or keyboard focus in a flow. Return `undefined` when no preview is available. */
   readonly renderNodeHover?: ((id: string) => HoverCardContent | undefined) | undefined;

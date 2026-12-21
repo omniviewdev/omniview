@@ -1,7 +1,7 @@
 import { formatUnit, isSeverity, parseInstant, type GraphChip } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 import type { GraphChipHint, GraphHints } from '../visuals/types';
-import { graphChips } from './graphChips';
+import { graphAgesMatter, graphChips } from './graphChips';
 import { graphHintAttributes, nodeHint } from './hints';
 import { graphVisuals } from './hints.fixtures';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadPopulation, ReadResource } from './read';
@@ -114,6 +114,52 @@ describe('the chips the host says of a node', () => {
     const trap = { valueOf: () => { throw new Error('coerced'); }, toString: () => { throw new Error('coerced'); } };
     expect(graphChips({ restarts: trap, readyReplicas: trap, desiredReplicas: trap, createdAt: trap }, undefined, chipWords, picture)).toBeUndefined();
     expect(graphChips(Object.create({ restarts: 3, readyReplicas: 2, createdAt: AT }) as Record<string, unknown>, undefined, chipWords, picture)).toBeUndefined();
+  });
+});
+
+describe('when the instant of a picture matters to what its cards say', () => {
+  const made = (created: unknown, state: ReadNode['state'] = 'live') => [{ state, attributes: { createdAt: created } }] as const;
+  const words: SceneWords['chips'] = chipWords;
+
+  it('matters while a live resource was made less than an hour before it, and until the instant has passed the moment it was made', () => {
+    expect(graphAgesMatter(made(AT), picture)).toBe(true);
+    expect(graphAgesMatter(made(AT - 1_999), picture)).toBe(true);
+    expect(graphAgesMatter(made(AT - 3_599_999), picture)).toBe(true);
+    // Not made yet at this instant: it says nothing now, and an age at a later one.
+    expect(graphAgesMatter(made(AT + 1), picture)).toBe(true);
+    expect(graphAgesMatter([...made(AT - 7_200_000), ...made(AT - 1_000)], picture), 'one is enough').toBe(true);
+  });
+
+  it('does not matter for a read of resources made an hour ago or more, nor for what says no creation, no instant or is not live', () => {
+    expect(graphAgesMatter(made(AT - 3_600_000), picture)).toBe(false);
+    expect(graphAgesMatter(made(AT - 7_200_000), picture)).toBe(false);
+    expect(graphAgesMatter([], picture)).toBe(false);
+    expect(graphAgesMatter([{ state: 'live' as const }, { state: 'live' as const, attributes: { restarts: 1 } }], picture)).toBe(false);
+    expect(graphAgesMatter(made(AT - 1_000), undefined), 'without an instant nothing says an age').toBe(false);
+    for (const state of ['removed', 'historical', ''] as const) {
+      expect(graphAgesMatter(made(AT - 1_000, state), picture), state).toBe(false);
+    }
+
+    for (const created of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 60, String(AT - 1_000), null, true, BigInt(AT - 1_000)]) {
+      expect(graphAgesMatter(made(created), picture), String(created)).toBe(false);
+    }
+  });
+
+  it('says exactly when the chips of the card move with it: where it does not matter, they are the same at every later instant', () => {
+    const created = [AT, AT - 1_000, AT - 3_599_999, AT - 3_600_000, AT - 86_400_000, AT + 5_000, 0, 'now'];
+    const later = [0, 1_000, 59_000, 3_599_999, 3_600_000, 86_400_000].map((millis) => picture + BigInt(millis) * 1_000n);
+    for (const at of created) {
+      const matters = graphAgesMatter(made(at), picture);
+      if (!matters) {
+        for (const instant of later) {
+          expect(graphChips({ createdAt: at }, undefined, words, instant), `created ${String(at)}, drawn as of ${String(instant)}`).toBeUndefined();
+        }
+      }
+    }
+
+    // And where it matters, the chip does move.
+    expect(graphAgesMatter(made(AT - 1_000), picture)).toBe(true);
+    expect(graphChips({ createdAt: AT - 1_000 }, undefined, words, picture)).not.toEqual(graphChips({ createdAt: AT - 1_000 }, undefined, words, picture + 5_000_000n));
   });
 });
 

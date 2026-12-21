@@ -9,7 +9,7 @@ import { tip } from '../TooltipHost';
 import { nodeDetails } from './describe';
 import type { GraphRect, GraphSceneIcon, GraphSceneNode } from './engine';
 import styles from './FlowCard.module.css';
-import { CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle } from './geometry';
+import { CARD_INSET, CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle } from './geometry';
 import { GraphChips } from './GraphChips';
 import { FailurePip, GraphStatus, statusDescription } from './GraphStatus';
 import type { GraphZoom } from './levels';
@@ -288,7 +288,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
               ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
               {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
             </span>
-            {chips !== undefined && chips.length > 0 ? <GraphChips chips={chips} /> : null}
+            {chips !== undefined && chips.length > 0 ? <GraphChips chips={chips} room={box.x1 - box.x0 - CARD_INSET} /> : null}
             {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
             {full && form === 'summary' && aggregate !== undefined ? (
               <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate.affected, aggregate.total)}</span>

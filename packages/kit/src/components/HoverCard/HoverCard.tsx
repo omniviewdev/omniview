@@ -5,7 +5,10 @@ import styles from './HoverCard.module.css';
 
 /** What the card of one key says and holds. */
 export type HoverCardContent = {
-  /** The accessible name of the card: it becomes the `aria-label` of its `dialog`. */
+  /**
+   * The accessible name of the card: it becomes the `aria-label` of its `dialog`. The card of a part's own item (a graph's node or line), which the keyboard's ring opens, is said once by it, politely, since the focus
+   * stays on the part and nothing else says that a card opened. What a card holds is never read out as it changes.
+   */
   readonly label: string;
   /**
    * What the card holds. React draws it inside the host's own element, so the providers above the host apply to it (a link needs its provider),
@@ -119,7 +122,7 @@ export function HoverCardHost({ render, children }: HoverCardHostProps): ReactEl
     if (content === undefined) {
       cards.close();
     } else {
-      cards.settle(content.announce);
+      cards.settle(content.announce, content.label);
     }
   });
 
@@ -128,7 +131,7 @@ export function HoverCardHost({ render, children }: HoverCardHostProps): ReactEl
       {children}
       <div ref={popover} role="dialog" popover="manual" hidden={content === undefined} aria-label={content?.label} className={styles.root} data-ov-part="hover-card">
         {card === null || content === undefined ? null : (
-          <div key={`${card.attribute}:${card.key}`} className={styles.body} aria-live={card.entry === 'focus' && card.preview !== undefined && card.attribute !== CARD_BINDING_ATTRIBUTE ? 'polite' : undefined}>
+          <div key={`${card.attribute}:${card.key}`} className={styles.body}>
             {content.content}
           </div>
         )}

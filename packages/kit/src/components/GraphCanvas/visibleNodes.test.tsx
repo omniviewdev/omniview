@@ -194,6 +194,22 @@ describe('visible flow cards', () => {
     expect(send).toHaveBeenCalledTimes(10);
   });
 
+  it('names no card below full detail, where no chip is drawn, and names them again when the zoom comes back', () => {
+    const send = listener();
+    const props = { ...flow, onSelect: vi.fn(), onVisibleNodes: send };
+    const at = (k: number): GraphViewport => ({ x: 300, y: 200, k });
+    const { rerender } = render(<GraphCanvas {...props} viewport={at(1)} />);
+    expect(send).toHaveBeenLastCalledWith(['root']);
+    // The card is as much in view as before; the drawing at this level has no chip to read a signal for.
+    rerender(<GraphCanvas {...props} viewport={at(0.4)} />);
+    expect(send).toHaveBeenLastCalledWith([]);
+    rerender(<GraphCanvas {...props} viewport={at(0.2)} />);
+    expect(send).toHaveBeenCalledTimes(2);
+    rerender(<GraphCanvas {...props} viewport={at(1)} />);
+    expect(send).toHaveBeenLastCalledWith(['root']);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
   it('draws no demand for rings, which have no cards', () => {
     const send = listener();
     render(<GraphCanvas {...flow} layout="rings" onSelect={vi.fn()} onVisibleNodes={send} />);

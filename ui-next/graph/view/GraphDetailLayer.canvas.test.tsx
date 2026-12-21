@@ -193,8 +193,16 @@ it('opens the card of a line with its facts, and reads why it links its ends onl
   }
 
   expect(made.explained, 'nothing is read for a card that stays closed').toHaveLength(0);
+  // The host takes a card down in the task after a click on one of its controls, unless the control only unfolds the card: that task has to run, on the clock the page has.
+  vi.useRealTimers();
   fireEvent.click(within(preview).getByRole('button', { name: 'Why linked' }));
   expect(made.explained).toHaveLength(1);
+  const task = Promise.withResolvers<void>();
+  setTimeout(task.resolve, 0);
+  await act(async () => {
+    await task.promise;
+  });
+  expect(screen.getByRole('dialog', { name: 'w1 owns s1, details' }), 'unfolding the explanation does not close the card').toBe(preview);
   await act(async () => {
     made.explained[0]?.resolve({ related: true, nodes: [...made.nodes], edges: [{ ...STORED, label: '' }], coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
     await Promise.resolve();

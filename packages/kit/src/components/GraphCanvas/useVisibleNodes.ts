@@ -126,7 +126,7 @@ function observe(element: HTMLElement, painted: RefObject<GraphViewport>, report
 /**
  * Report, in id order, the present originals whose cards are on screen in a live flow: from the boxes the scene drew and the camera pose actually painted, not the settled pose and not the
  * mounted overscan. Folded members and docked leaves own no card, so they never appear. The list is reported when it changes and released (`[]`) when the canvas stops being watched:
- * no nodes (a list, rings, a history), no callback, no size, a hidden document or a canvas that is not on screen, and on unmount.
+ * no nodes (a list, rings, a history, a zoom below full detail that draws no chip), no callback, no size, a hidden document or a canvas that is not on screen, and on unmount.
  *
  * Call it after the commit that installs the camera pose, and call the returned notifier after each preview paint: a pan changes the answer without a React commit.
  * The function passed as `report` may change on every render; it is the same consumer. The consumer owns demand limits and timing: nothing is capped or delayed here.

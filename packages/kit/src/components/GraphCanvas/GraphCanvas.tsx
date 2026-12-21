@@ -1424,7 +1424,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     painted.current = at;
   }, [viewport, size, stays, crowded, cameraNodes, engineOn, fitKey, controlled]);
 
-  const notifyVisible = useVisibleNodes(view === 'graph' && !stays && time === 'live' ? scene?.nodes : undefined, size, painted, viewport, canvas.onVisibleNodes, box);
+  // Only the cards that draw their chips are named: below full detail a card draws none, so nothing in view is worth a signal.
+  const notifyVisible = useVisibleNodes(view === 'graph' && !stays && time === 'live' && zoom === 'full' ? scene?.nodes : undefined, size, painted, viewport, canvas.onVisibleNodes, box);
 
   const paintCamera = () => {
     cameraFrame.current = undefined;

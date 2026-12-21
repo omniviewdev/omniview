@@ -25,9 +25,10 @@ const answer = (centre: Record<string, unknown> = {}, child: Record<string, unkn
 });
 
 type Explained = Deferred<GraphExplanation> & { readonly request: GraphExplainRequest };
+type Flow = World & { readonly detach: () => void; readonly explained: readonly Explained[] };
 
 /** A page that draws a flow, with the setting of live status as the test says, and the explanations of the host as a test answers them. */
-async function flow(options: { readonly status?: boolean; readonly params?: Record<string, Json>; readonly explain?: boolean } = {}) {
+async function flow(options: { readonly status?: boolean; readonly params?: Record<string, Json>; readonly explain?: boolean } = {}): Promise<Flow> {
   const explained: Explained[] = [];
   const explain = options.explain === true
     ? (request: GraphExplainRequest) => {
@@ -82,6 +83,72 @@ describe('the chips of the host on a flow', () => {
     await settle();
     expect(nodeOf(unsaid)?.chips, 'there is no clock to ask instead').toEqual([{ id: 'restarts', text: '1 restart' }]);
     unsaid.detach();
+  });
+
+  /** The host reads again for a change and answers what it answered, complete up to a later instant: `made` is a flow whose first read is already in. */
+  async function readAgain(made: Flow, nth: number, centre: Record<string, unknown>, settled: number): Promise<void> {
+    made.advance(FACTS_GAP_MS);
+    made.signal({ data: true });
+    made.host.calls.neighbourhood[nth]?.resolve(answer(centre, {}, settled));
+    await settle();
+  }
+
+  it('keeps the scene of a read that says what the last said while no resource is young enough to say an age, though the instant moved', async () => {
+    const made = await flow();
+    const old = { attributes: { restarts: 1, createdAt: START - 7_200_000 } };
+    made.host.calls.neighbourhood[0]?.resolve(answer(old));
+    await settle();
+    const before = made.model.getSnapshot().scene;
+    expect(nodeOf(made)?.chips).toEqual([{ id: 'restarts', text: '1 restart' }]);
+
+    await readAgain(made, 1, old, START + 2_000);
+    await readAgain(made, 2, old, START + 4_000);
+    expect(made.host.calls.neighbourhood, 'the host was asked each time').toHaveLength(3);
+    expect(made.model.getSnapshot().scene, 'two hours old is two hours old two seconds later: nothing drawn is made again').toBe(before);
+    made.detach();
+  });
+
+  it('makes the scene again while a resource is young enough to say an age, and says the age as of the new instant', async () => {
+    const made = await flow();
+    const young = { attributes: { createdAt: START - 30_000 } };
+    made.host.calls.neighbourhood[0]?.resolve(answer(young));
+    await settle();
+    const before = made.model.getSnapshot().scene;
+    expect(nodeOf(made)?.chips).toEqual([{ id: 'createdAt', text: 'Age 30 s' }]);
+
+    await readAgain(made, 1, young, START + 2_000);
+    expect(made.model.getSnapshot().scene).not.toBe(before);
+    expect(nodeOf(made)?.chips).toEqual([{ id: 'createdAt', text: 'Age 32 s' }]);
+    made.detach();
+  });
+
+  it('makes it once more when the last young resource grows old, and keeps it after that', async () => {
+    const made = await flow();
+    const nearly = { attributes: { createdAt: START - 3_599_000 } };
+    made.host.calls.neighbourhood[0]?.resolve(answer(nearly));
+    await settle();
+    expect(nodeOf(made)?.chips).toEqual([{ id: 'createdAt', text: 'Age 59 min' }]);
+
+    await readAgain(made, 1, nearly, START + 2_000);
+    expect(nodeOf(made)?.chips, 'an hour is no longer recent').toBeUndefined();
+    const old = made.model.getSnapshot().scene;
+    await readAgain(made, 2, nearly, START + 4_000);
+    expect(made.model.getSnapshot().scene).toBe(old);
+    made.detach();
+  });
+
+  it('makes it again for a resource made just after the instant, since its first age is the next one the picture says', async () => {
+    const made = await flow();
+    const skewed = { attributes: { createdAt: START + 5_000 } };
+    made.host.calls.neighbourhood[0]?.resolve(answer(skewed));
+    await settle();
+    expect(nodeOf(made)?.chips, 'it is not made yet at the instant of the picture').toBeUndefined();
+
+    await readAgain(made, 1, skewed, START + 2_000);
+    expect(nodeOf(made)?.chips).toBeUndefined();
+    await readAgain(made, 2, skewed, START + 6_000);
+    expect(nodeOf(made)?.chips).toEqual([{ id: 'createdAt', text: 'Age 1 s' }]);
+    made.detach();
   });
 
   it('draws none in rings, which ask for none of the facts', async () => {

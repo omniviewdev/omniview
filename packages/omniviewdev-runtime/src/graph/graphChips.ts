@@ -17,18 +17,39 @@ function countOf(facts: ReadNode['attributes'], name: string): number | undefine
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
+/** The recorded creation of a resource, in Unix milliseconds, when it says one. */
+function createdOf(facts: ReadNode['attributes']): number | undefined {
+  const created = fact(facts, 'createdAt');
+  return typeof created === 'number' && Number.isSafeInteger(created) && created > 0 ? created : undefined;
+}
+
 /**
  * Whole seconds from the recorded creation (Unix milliseconds) to the picture's instant, while that is recent. An instant
  * the caller did not certify says nothing, and neither does a creation after it.
  */
 function ageOf(facts: ReadNode['attributes'], pictureAt: bigint | undefined): number | undefined {
-  const created = fact(facts, 'createdAt');
-  if (pictureAt === undefined || typeof created !== 'number' || !Number.isSafeInteger(created) || created <= 0) {
+  const created = createdOf(facts);
+  if (pictureAt === undefined || created === undefined) {
     return undefined;
   }
 
   const elapsed = pictureAt - BigInt(created) * 1_000n;
   return elapsed >= 0n && elapsed < RECENT ? Number(elapsed / 1_000_000n) : undefined;
+}
+
+/**
+ * Whether the instant that a picture is drawn as of can change what its cards say: a live resource was made less than an hour before it, or after it, so it says an age at that instant or will say one at a later one.
+ * A read of resources that were all made longer ago than that says the same at that instant and at every one after it, so a caller that holds the scene of such a read need not make it again when only the instant moves.
+ */
+export function graphAgesMatter(nodes: readonly Pick<ReadNode, 'state' | 'attributes'>[], pictureAt: bigint | undefined): boolean {
+  if (pictureAt === undefined) {
+    return false;
+  }
+
+  return nodes.some(({ state, attributes }) => {
+    const created = state === 'live' ? createdOf(attributes) : undefined;
+    return created !== undefined && pictureAt - BigInt(created) * 1_000n < RECENT;
+  });
 }
 
 /**

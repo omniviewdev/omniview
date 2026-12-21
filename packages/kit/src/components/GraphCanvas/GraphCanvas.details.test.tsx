@@ -89,15 +89,16 @@ afterEach(() => {
 });
 
 describe('GraphCanvas details', () => {
-  it('shows three chips and an overflow count while speaking and tipping the full words', () => {
+  it('shows the chips the card has room for and an overflow count while speaking and tipping the full words', () => {
     const props = { ...FLOW, nodes: [{ ...primary, chips }], edges: [], onSelect: vi.fn() };
     const { rerender } = render(<><TooltipHost /><GraphCanvas {...props} /></>);
     const graph = canvas();
     const card = within(graph).getByRole('img', {
       name: /Primary worker.*Bandwidth accepted during backfill \(Measured over the last minute\).*Regional flags.*Cold path.*Work queued \(Waiting for approval\).*Shared owner/u,
     });
-    expect([...card.querySelectorAll('[data-ov-part="chip"]')].map((chip) => chip.textContent)).toEqual(['Bandwidth acc…', 'Regional flags', 'Cold path']);
-    expect(card.querySelector('[data-ov-part="chips-more"]')?.textContent).toBe('+2');
+    // Two chips of fourteen characters do not share a line of a card: the first is whole, the others are counted (the name, the list and the hover card say them all).
+    expect([...card.querySelectorAll('[data-ov-part="chip"]')].map((chip) => chip.textContent)).toEqual(['Bandwidth acc…']);
+    expect(card.querySelector('[data-ov-part="chips-more"]')?.textContent).toBe('+4');
     expect(card.getAttribute('aria-label')?.match(/Cold path/gu)).toHaveLength(1);
 
     fireEvent.keyDown(graph, { key: 'Home' });
@@ -275,7 +276,7 @@ describe('GraphCanvas details', () => {
 });
 
 describe('the card facts example', () => {
-  it('shows three of five chips and counts the rest, a badge for every step of the severity scale and a double line, says in its hover card what its inspector says, and moves no card when it reads again', () => {
+  it('shows two of five chips and counts the rest, a badge for every step of the severity scale and a double line, says in its hover card what its inspector says, and moves no card when it reads again', () => {
     // The whole release has to fit at full detail, where cards draw their chips and badges.
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1600);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1000);
@@ -284,8 +285,8 @@ describe('the card facts example', () => {
     const graph = screen.getByRole('group', { name: 'Checkout release with what was read of it' });
     const card = (id: string) => graph.querySelector<HTMLElement>(`[data-ov-id="${id}"][data-ov-form]`)!;
     const checkout = card('checkout');
-    expect([...checkout.querySelectorAll('[data-ov-part="chip"]')].map((chip) => chip.getAttribute('data-ov-chip'))).toEqual(['restarts', 'ready', 'age']);
-    expect(checkout.querySelector('[data-ov-part="chips-more"]')?.textContent).toBe('+2');
+    expect([...checkout.querySelectorAll('[data-ov-part="chip"]')].map((chip) => chip.getAttribute('data-ov-chip'))).toEqual(['restarts', 'ready']);
+    expect(checkout.querySelector('[data-ov-part="chips-more"]')?.textContent).toBe('+3');
     const steps = [...graph.querySelectorAll('[data-ov-part="findings"] [data-ov-part="badge"]')].map((badge) => badge.getAttribute('data-ov-severity'));
     expect([...new Set(steps)].sort()).toEqual(['debug', 'error', 'fatal', 'info', 'trace', 'warning']);
     expect(graph.querySelector('svg g[data-ov-id="same"]')?.getAttribute('data-ov-equivalent')).toBe('true');

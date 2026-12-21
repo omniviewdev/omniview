@@ -15,7 +15,7 @@ export type NodeFacts = {
   readonly status: StatusFact | undefined;
   /** The open findings and the highest step of the scale among them, as the card badges them. */
   readonly findings: NonNullable<CanvasNode['findings']> | undefined;
-  /** Every chip the card holds, in its order (the card draws the first three and counts the rest): the host's, the plugin's, then the values of the live measures. */
+  /** Every chip the card holds, in its order (the card draws as many of the first three as its line has room for and counts the rest): the host's, the plugin's, then the values of the live measures. */
   readonly chips: readonly GraphChip[];
   readonly relations: readonly RelationCount[];
 };

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Activity, StrictMode, useRef, type ComponentProps, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HoverCardHost, hoverCard } from '../HoverCard';
@@ -154,6 +154,9 @@ const open = (): HTMLElement | null => screen.queryByRole('dialog');
 const key = (name: string) => fireEvent.keyDown(document.body, { key: name });
 
 const tooltip = (): HTMLElement => document.querySelector<HTMLElement>('[role="tooltip"]')!;
+/** What the window's one polite live region says now: the only thing a card says aloud by itself. */
+const region = (): HTMLElement => document.querySelector<HTMLElement>('[aria-live="polite"][aria-atomic="true"]')!;
+const said = (): string => region().textContent;
 const place = (element: HTMLElement) => ({ left: element.style.left, top: element.style.top, width: element.style.width, height: element.style.height });
 
 describe('what the drawing offers to the pointer', () => {
@@ -370,8 +373,37 @@ describe('a rest of the keyboard', () => {
     advance(1);
     expect(props.renderNodeHover.mock.calls).toEqual([['cache']]);
     const dialog = screen.getByRole('dialog', { name: 'Details of cache' });
-    expect(dialog.firstElementChild?.getAttribute('aria-live')).toBe('polite');
+    expect(dialog.firstElementChild?.hasAttribute('aria-live'), 'what the card holds is not announced as it changes').toBe(false);
+    expect(said()).toBe('Details of cache');
     expect(place(anchor())).toEqual({ left: '108px', top: '298px', width: '184px', height: '64px' });
+  });
+
+  it('says which card opened once, through the window’s live region, and neither the pointer nor a change of what it holds says it', async () => {
+    const props = authority();
+    const { update } = mount(props);
+    reach(cardOf('api'));
+    advance(500);
+    expect(said(), 'a pointer is not told of a card it asked for').toBe('');
+    leave(cardOf('api'));
+    advance(120);
+
+    update({ ...props, focusedId: 'database' });
+    expect(said()).toBe('');
+    const records: MutationRecord[] = [];
+    const observer = new MutationObserver((list) => records.push(...list));
+    observer.observe(region(), { childList: true, characterData: true, subtree: true });
+    advance(500);
+    expect(said()).toBe('Details of database');
+    // The host draws again, as it does when what the card holds changes: the sentence is not said again.
+    update({ ...props, focusedId: 'database' });
+    update({ ...props, focusedId: 'database' });
+    await Promise.resolve();
+    expect(records).toHaveLength(1);
+    observer.disconnect();
+
+    update({ ...props, focusedId: undefined });
+    advance(120);
+    expect(said(), 'a closed card leaves nothing to hear').toBe('');
   });
 
   it('closes on Escape without the key reaching the canvas, and stays closed until the ring moves', () => {
@@ -399,12 +431,15 @@ describe('a rest of the keyboard', () => {
     expect(props.renderNodeHover.mock.calls).toEqual([['api'], ['database']]);
   });
 
-  it('closes when the ring goes away', () => {
+  it('closes when the ring goes away, after the grace that lets the pointer or the focus take the card over', () => {
     const props = authority();
     const { update } = mount(props);
     update({ ...props, focusedId: 'api' });
     advance(500);
     update({ ...props, focusedId: undefined });
+    advance(119);
+    expect(open()).not.toBeNull();
+    advance(1);
     expect(open()).toBeNull();
     update({ ...props, focusedId: 'api' });
     advance(200);
@@ -424,7 +459,7 @@ describe('a rest of the keyboard', () => {
     expect(open()).toBeNull();
     advance(1);
     expect(props.renderNodeHover.mock.calls).toEqual([['api']]);
-    expect(screen.getByRole('dialog').firstElementChild?.getAttribute('aria-live')).toBe('polite');
+    expect(said(), 'the ring came first: the card is the keyboard’s').toBe('Details of api');
   });
 
   it('opens no card for what the picture does not show', () => {
@@ -1008,6 +1043,44 @@ describe('in a GraphCanvas', () => {
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+  });
+
+  it('keeps the card of the ring when a click takes the focus into it, gives the focus back to the canvas when Escape closes it, and does not open it again for the focus that came back', () => {
+    const unfold = (id: string) => ({ label: `Details of ${id}`, content: <button type="button">Unfold</button> });
+    const input = { ...props(), renderNodeHover: vi.fn(unfold), renderEdgeHover: vi.fn(unfold) };
+    render(<HoverCardHost><GraphCanvas {...input} /></HoverCardHost>);
+    act(() => {
+      canvas().focus();
+    });
+    advance(500);
+    const card = screen.getByRole('dialog', { name: 'Details of primary' });
+    // A click on the card gives its button the focus and takes it from the canvas, whose ring goes away: the card is the person's now.
+    act(() => {
+      within(card).getByRole('button', { name: 'Unfold' }).focus();
+    });
+    advance(1000);
+    expect(open()).toBe(card);
+
+    fireEvent.keyDown(within(card).getByRole('button', { name: 'Unfold' }), { key: 'Escape' });
+    expect(open()).toBeNull();
+    expect(document.activeElement, 'the focus goes back to what the card is of').toBe(canvas());
+    // The ring is on the same item again. That is no request for its card: the person has just closed it.
+    advance(5000);
+    expect(open()).toBeNull();
+    expect(input.renderNodeHover.mock.calls.filter(([id]) => id === 'primary')).toHaveLength(1);
+
+    // Leaving the item and coming back to it is a new rest, and so is the ring going to another item.
+    act(() => {
+      canvas().blur();
+    });
+    act(() => {
+      canvas().focus();
+    });
+    advance(500);
+    expect(screen.getByRole('dialog', { name: 'Details of primary' })).toBeTruthy();
+    fireEvent.keyDown(canvas(), { key: 'ArrowRight' });
+    advance(500);
+    expect(screen.getByRole('dialog', { name: 'Details of receiver' })).toBeTruthy();
   });
 
   it('closes the card on the first Escape and leaves the selection to the second', () => {

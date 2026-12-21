@@ -6,6 +6,7 @@ import {
   defaultVersionRow,
   gapSpansOf,
   ghostOf,
+  graphAgesMatter,
   joinTail,
   joinVersions,
   membersOf,
@@ -842,6 +843,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     emit();
   });
 
+  /** What the instant of a picture says to its cards: the instant while a resource was made lately enough to say an age as of it (`graphAgesMatter`), else nothing, which is what a card of such a read says at any instant. */
+  let aged: { readonly read: GraphData['read']; readonly instant: string | undefined; readonly says: string | undefined } | undefined;
+  const instantSaid = (read: GraphData['read'], instant: string | undefined): string | undefined => {
+    if (aged?.read !== read || aged.instant !== instant) {
+      aged = { read, instant, says: instant !== undefined && graphAgesMatter(read.nodes, parseInstant(instant)) ? instant : undefined };
+    }
+
+    return aged.says;
+  };
+
   /** The scene of what was read, with the resource that was selected and is no longer read drawn where it was, as one that is gone, until another is selected. */
   const sceneNow = (): Scene<GraphResource> | undefined => {
     if (graph.kind !== 'ready') {
@@ -856,8 +867,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const liveStatus = fresh && projection.liveStatus && graph.data.liveStatus === true;
     const recordedStatus = fresh && projection.recordedStatus && recordedStatusRead;
     const { layout, lens, groupBy, direction } = projection.active;
-    // The picture's own instant, for the age a flow's card says of what was made lately: the one asked for, or the host's watermark of the read of now, never the clock. Rings draw no age, so it never makes them again.
-    const pictureAt = layout === 'flow' ? graph.data.at ?? (graph.data.settled === '' ? undefined : graph.data.settled) : undefined;
+    // The picture's own instant, for the age a flow's card says of what was made lately: the one asked for, or the host's watermark of the read of now, never the clock. It moves with every read, and moves the picture only while a resource is young
+    // enough to say an age: a read of nothing so new is not drawn again for it. Rings draw no age, so it never makes them again.
+    const pictureAt = layout === 'flow' ? instantSaid(read, graph.data.at ?? (graph.data.settled === '' ? undefined : graph.data.settled)) : undefined;
     if (scene?.read !== read || scene.marks !== marks || scene.liveStatus !== liveStatus || scene.recordedStatus !== recordedStatus || scene.pictureAt !== pictureAt || scene.ghost !== kept || scene.hiddenKinds !== ui.hiddenKinds || scene.hiddenRelationships !== ui.hiddenRelationships || scene.showRemoved !== ui.showRemoved || scene.names !== kindNames) {
       const drawn = sceneOf(read, {
         hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName, words: SCENE_WORDS,
