@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -106,28 +107,33 @@ func TestSourceTraceDistinguishesProviderCancellationFromClose(t *testing.T) {
 				}
 				require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 				synctest.Wait()
-				for _, span := range exporter.GetSpans() {
-					if span.Name != telemetrykeys.SpanResourceSourceSnapshot {
-						continue
-					}
-					attrs := make(map[string]string)
-					for _, attr := range span.Attributes {
-						attrs[string(attr.Key)] = attr.Value.AsString()
-					}
-					require.Equal(t, "CANCELED", attrs["omniview.error.code"])
-					if providerFailure {
-						require.Equal(t, codes.Error, span.Status.Code)
-						require.Equal(t, "provider_failure", attrs["stage"])
-					} else {
-						require.Equal(t, codes.Unset, span.Status.Code)
-						require.NotContains(t, attrs, "stage")
-					}
-					return
-				}
-				t.Fatal("missing source snapshot")
+				requireCanceledSnapshot(t, exporter.GetSpans(), providerFailure)
 			})
 		})
 	}
+}
+
+func requireCanceledSnapshot(t *testing.T, spans tracetest.SpanStubs, providerFailure bool) {
+	t.Helper()
+	for _, span := range spans {
+		if span.Name != telemetrykeys.SpanResourceSourceSnapshot {
+			continue
+		}
+		attrs := make(map[string]string)
+		for _, attr := range span.Attributes {
+			attrs[string(attr.Key)] = attr.Value.AsString()
+		}
+		require.Equal(t, "CANCELED", attrs["omniview.error.code"])
+		if providerFailure {
+			require.Equal(t, codes.Error, span.Status.Code)
+			require.Equal(t, "provider_failure", attrs["stage"])
+		} else {
+			require.Equal(t, codes.Unset, span.Status.Code)
+			require.NotContains(t, attrs, "stage")
+		}
+		return
+	}
+	t.Fatal("missing source snapshot")
 }
 
 func TestSourceTraceRejectsProviderDimensions(t *testing.T) {
