@@ -1,0 +1,304 @@
+[
+  {
+    "name": "a resource that two sweeps reach gains a relationship that the other sweep follows beyond its limit",
+    "steps": 2,
+    "maxNodes": 0,
+    "links": false,
+    "since": "1700000000000004",
+    "readAgain": true,
+    "before": {
+      "next": "",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000001",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": false,
+        "causes": []
+      },
+      "settled": "1700000000000004",
+      "nodes": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-c1",
+                "type": "pods",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "default"
+                  }
+                ],
+                "id": "web-0"
+              },
+              "incarnation": "uid-web-0"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+          },
+          "depth": 0,
+          "state": "live",
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-c1",
+                "type": "nodes",
+                "scope": [],
+                "id": "node-1"
+              },
+              "incarnation": "uid-node-1"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-c1\",\"nodes\",[],\"node-1\"]"
+          },
+          "depth": 1,
+          "state": "live",
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-c1",
+                "type": "nodes",
+                "scope": [],
+                "id": "node-2"
+              },
+              "incarnation": "uid-node-2"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-c1\",\"nodes\",[],\"node-2\"]"
+          },
+          "depth": -1,
+          "state": "live",
+          "unresolved": false
+        }
+      ],
+      "edges": [
+        {
+          "source": 2,
+          "target": 0,
+          "type": "uses",
+          "label": "",
+          "sense": "forward",
+          "origin": "stored",
+          "from": "1700000000000001",
+          "to": ""
+        },
+        {
+          "source": 0,
+          "target": 1,
+          "type": "runs_on",
+          "label": "",
+          "sense": "forward",
+          "origin": "stored",
+          "from": "1700000000000003",
+          "to": ""
+        },
+        {
+          "source": 1,
+          "target": 2,
+          "type": "uses",
+          "label": "",
+          "sense": "forward",
+          "origin": "stored",
+          "from": "1700000000000001",
+          "to": ""
+        }
+      ]
+    },
+    "changes": {
+      "cursor": "",
+      "more": false,
+      "settled": "1700000000001005",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000001",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": false,
+        "causes": []
+      },
+      "nodes": [
+        {
+          "kind": "modified",
+          "at": "1700000000001005",
+          "atGap": "",
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-c1",
+                "type": "nodes",
+                "scope": [],
+                "id": "node-1"
+              },
+              "incarnation": "uid-node-1"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-c1\",\"nodes\",[],\"node-1\"]"
+          },
+          "depth": 1
+        }
+      ],
+      "edges": [],
+      "keys": [],
+      "runs": [],
+      "state": {
+        "recording": false,
+        "record": false
+      }
+    },
+    "after": {
+      "next": "",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000001",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": true,
+        "causes": [
+          "depth"
+        ]
+      },
+      "settled": "1700000000001005",
+      "nodes": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-c1",
+                "type": "pods",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "default"
+                  }
+                ],
+                "id": "web-0"
+              },
+              "incarnation": "uid-web-0"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+          },
+          "depth": 0,
+          "state": "live",
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-c1",
+                "type": "nodes",
+                "scope": [],
+                "id": "node-1"
+              },
+              "incarnation": "uid-node-1"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-c1\",\"nodes\",[],\"node-1\"]"
+          },
+          "depth": 1,
+          "state": "live",
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-c1",
+                "type": "nodes",
+                "scope": [],
+                "id": "node-2"
+              },
+              "incarnation": "uid-node-2"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-c1\",\"nodes\",[],\"node-2\"]"
+          },
+          "depth": -1,
+          "state": "live",
+          "unresolved": false
+        }
+      ],
+      "edges": [
+        {
+          "source": 2,
+          "target": 0,
+          "type": "uses",
+          "label": "",
+          "sense": "forward",
+          "origin": "stored",
+          "from": "1700000000000001",
+          "to": ""
+        },
+        {
+          "source": 0,
+          "target": 1,
+          "type": "runs_on",
+          "label": "",
+          "sense": "forward",
+          "origin": "stored",
+          "from": "1700000000000003",
+          "to": ""
+        },
+        {
+          "source": 1,
+          "target": 2,
+          "type": "uses",
+          "label": "",
+          "sense": "forward",
+          "origin": "stored",
+          "from": "1700000000000001",
+          "to": ""
+        }
+      ]
+    },
+    "why": "the page tells the modification alone, and a read gains the mark that the walk goes on"
+  }
+]

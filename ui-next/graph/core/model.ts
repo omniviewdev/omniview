@@ -37,7 +37,7 @@ import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeIns
 import { readCarriers, type Carrier } from './carriers';
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
 import { readJoins, type Join } from './joins';
-import { applyChanges, holdsChange, type Changes } from './delta';
+import { readsAgain, type Changes } from './delta';
 import { cancellable, createLane, type Cancellable } from './lane';
 import type { createCheck } from './language/check';
 import { explainOf } from './names';
@@ -95,7 +95,7 @@ import type {
 //
 // FOLLOWING LIVE. The host keeps the page told, through two bindings of its graph arm that the page binds while it is attached (`follows`, `hearInfo`, `hearFeed`): what the host records of the connection, and the changes of what the page shows. Nothing is read by the clock, and the
 // model holds no watch: the host holds one for every reader of a binding in the window, follows the connections that the links of what the page shows reach, and tells the page only what is new. A graph that shows now is read once, and the changes around its centre that come after it
-// are checked against it (`applyChanges`): the graph is kept only for a modification of a resource it holds that moved no key, and read again for every other change (the host decides what a neighbourhood holds), when the host has not kept the page told for a while, and
+// are checked against it (`readsAgain`): the client applies nothing, and the graph is read again for every change that the read does not already cover (the host decides what a neighbourhood holds), when the host has not kept the page told for a while, and
 // when the feed is read again from its start. Each other part of the page that is kept current (the changes and the coverage of the axis while it is shown, the versions of the selected resource and of the History view, what is recorded in the Query view and on the map, the finder's
 // list while it is drawn) reads again once a change has been told since its last read began and none of its reads is in flight, so that any number of changes while a read is in flight is one more read, and never a pile. A page that is not told (the host does not keep it current,
 // or the page is hidden and so holds nothing) reads nothing again, and reads once when it is told, for what came while it was not. What the host records of the connection (`recording`) is asked again when the host says it changed, which is how a history that is starting, or was
@@ -513,6 +513,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let feedHeld: FeedHeld | undefined;
   /** The instant the graph that is drawn was read as of: what the feed asks the changes from, so that nothing between the read and the host's watch is lost. */
   let baseSettled = '';
+  /** The host read the first page of the feed again, from the instant it began (it keeps so many deltas): the feed is bound again, from the instant the read that answers is complete up to, and not before. */
+  let rebindFeed = false;
   /** The graph is to be read again though no signal came: what the host told cannot be applied to it, or the host did not keep the page told for a while. */
   let graphOwed = false;
   /**
@@ -2332,6 +2334,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     graph = { kind: 'idle' };
     graphBase = '';
     baseSettled = '';
+    rebindFeed = false;
     graphOwed = false;
     made = invalidations;
     denied.info.clear();
@@ -2418,13 +2421,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     if (request.view === 'explore' && request.at === undefined && request.compare === undefined && subject !== undefined) {
       // The graph is followed from the instant it was read as of. Until it is read, there is nothing to follow it from, and a graph that cannot be read (the access failed, or the host is not reading the kind) or that names no instant is read again for each change of the
       // connection that is told: the page follows the connection, so that no change that is told is missed.
+      // A page that moves to another resource lets go of the graph in the same step (`syncGraph` starts the read of it), so the feed is never bound from the instant that another resource was read as of.
       if (graph.kind === 'ready' && baseSettled !== '') {
         const depth = depthOf(accessOf(setupFor()));
         const feedFrom = (from: string): FeedBinding => ({ source: 'graph', read: 'changes', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: subject } }, up: depth, down: depth, relationships: [], from, limit: FEED_PAGE } });
         const held = followed.feed;
         // The feed stays bound through the reads that answer it, from the instant it began: what it told before a read is covered by the read (the instant the read is complete up to, and what the feed held when the read began), and what comes after arrives as the deltas of the
         // host's watch, which tell the changes of keys. A feed that is bound again after every read would begin with a page of changes that was read, which does not, and a modification would then read the graph once more for each read.
-        const kept = held !== undefined && 'target' in held.request ? feedFrom(held.request.from ?? baseSettled) : undefined;
+        const kept = !rebindFeed && held !== undefined && 'target' in held.request ? feedFrom(held.request.from ?? baseSettled) : undefined;
         return { info, feed: kept !== undefined && bindingKey(kept) === bindingKey(held) ? kept : feedFrom(baseSettled) };
       }
     }
@@ -2533,6 +2537,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     if (feedChanged) {
       heardState.feed = undefined;
       feedHeld = undefined;
+      rebindFeed = false;
     }
 
     followed = next;
@@ -2629,6 +2634,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       const fresh = !held.ready && projection.attributes.length > 0 && 'target' in binding.request;
       if (held.ready && (data.first !== held.first || data.deltas.length < held.counted)) {
         again = true;
+        // The host keeps so many deltas and then reads the first page again from the instant the feed began, which it scans from further back each time: the read that answers is the point to bind the feed again, from the instant that read is complete up to.
+        rebindFeed = true;
         held.counted = 0;
         held.applied = 0;
         held.firstApplied = false;
@@ -2637,7 +2644,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       held.first = data.first;
       held.ready = true;
       held.latest = data;
-      news = data.deltas.length > held.counted || (fresh && holdsChange(data.first, parseInstant(baseSettled)));
+      news = data.deltas.length > held.counted || (fresh && readsAgain([data.first], parseInstant(baseSettled)));
       held.counted = data.deltas.length;
     }
 
@@ -2663,8 +2670,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /**
-   * Applies what the host told of the changes around the centre to the graph the page holds, once it is read and while nothing waits to read it again: the first page of the feed (what came between the instant the graph was read as of and the host's watch) once, and then each
-   * delta, in order. What the graph already holds is not applied again (`applyChanges`). Whether it did anything.
+   * Checks what the host told of the changes around the centre against the graph the page holds, once it is read and while nothing waits to read it again: the first page of the feed (what came between the instant the graph was read as of and the host's watch) once, and then each
+   * delta, in order. The page applies none of it: what the read already covers is skipped, and anything else is a read again (`readsAgain`). Whether the instant the graph is complete up to moved.
    */
   function applyFeed(): boolean {
     const held = feedHeld;
@@ -2681,10 +2688,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const { data } = graph;
-    // What the graph is complete up to moves with the pages that are applied: a page that is told again, at or before it, is in it. The page is the graph's only once it is applied, or the read that replaces the graph has answered.
-    // The graph follows the walk of the host as it is asked for it: the one it asks for, which follows the links that keys make.
-    const done = applyChanges(data.read, pages, { after: parseInstant(data.settled), steps: depthOf(accessOf(setupFor())) });
-    if (done.kind === 'again') {
+    // What the graph is complete up to moves with the pages that are covered: a page that is told again, at or before it, is in it. The page is consumed only once it is covered, or the read that replaces the graph has answered.
+    if (readsAgain(pages, parseInstant(data.settled))) {
       graphOwed = true;
       invalidations += 1;
       return false;
@@ -2698,7 +2703,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return false;
     }
 
-    // What the page keeps is the graph it held (`done.read` is it): no resource came or went, so the scene, the selection and the types that the packs hint are as they were, and only the instant it is complete up to moves.
+    // Nothing that the pages told is a change of what the graph holds, so the graph is as it was and only the instant it is complete up to moves.
     graph = { kind: 'ready', data: { ...data, settled }, stale: undefined };
     nowMs = millisOf(settled) ?? nowMs;
     return true;

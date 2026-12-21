@@ -5,7 +5,7 @@
     "maxNodes": 0,
     "links": true,
     "since": "",
-    "readAgain": false,
+    "readAgain": true,
     "before": {
       "next": "",
       "coverage": {
@@ -218,7 +218,7 @@
         }
       ]
     },
-    "why": "a modification of a held resource that the watch tells moved no key: it joins nothing and takes nothing from the graph"
+    "why": "the delta tells that no key moved and the graph is the same: still a read, because the same page of a resource at the walk's last step or of one that two sweeps reach hides what a read gains (see the depth and cycle cases)"
   },
   {
     "name": "a resource gains a key that links it, with links followed",

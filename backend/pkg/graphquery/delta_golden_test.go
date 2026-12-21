@@ -13,10 +13,11 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
 )
 
-// The cases that the Graph page's applier of changes is held to. Each is a neighbourhood as the hub answers it, the changes that the hub tells of what happened next, and the neighbourhood
-// as the hub answers it then. The page applies the changes to the first in place only when the result is the third, and reads again otherwise; a case that says `readAgain` is one where
-// the changes cannot say what the hub's answer is, and the page must not apply it. The window reads the file as the hub's own words: the page's test (`ui-next/graph/core/delta.golden.test.ts`)
-// loads it, and `GRAPHQUERY_UPDATE_GOLDEN=1 go test ./backend/pkg/graphquery/ -run TestTheDeltaCases` writes it again from the hub.
+// The corpus that says why the Graph page applies no change of a neighbourhood itself. Each case is a neighbourhood as the hub answers it, the changes that the hub tells of what happened next
+// (a page of changes that was read, or a delta of a watch), and the neighbourhood as the hub answers it then: where the three differ, the changes do not say what the hub's answer is (a
+// relationship beyond the walk that a modification opens is told by nothing, a resource that two sweeps reach at two distances, the marks that the answer carries). The page reads again for
+// every change after the instant its read is complete up to, and the case says so: `readAgain` is true in every case. The page's test (`ui-next/graph/core/delta.golden.test.ts`) loads
+// the files, and `GRAPHQUERY_UPDATE_GOLDEN=1 go test ./backend/pkg/graphquery/ -run TestTheDeltaCases` writes them again from the hub.
 
 // deltaCase is one case of the file.
 type deltaCase struct {
@@ -221,8 +222,8 @@ func TestTheDeltaCasesOfALinkedNeighbourhoodAreWhatTheHubSays(t *testing.T) {
 		change    func(r *ingressRig, shared string)
 	}{
 		{
-			name: "a fact of a held resource changes, with links followed", readAgain: false,
-			why:    "a modification of a held resource that the watch tells moved no key: it joins nothing and takes nothing from the graph",
+			name: "a fact of a held resource changes, with links followed", readAgain: true,
+			why:    "the delta tells that no key moved and the graph is the same: still a read, because the same page of a resource at the walk's last step or of one that two sweeps reach hides what a read gains (see the depth and cycle cases)",
 			setup:  func(r *ingressRig, shared string) { r.securityGroup(shared, true) },
 			change: func(r *ingressRig, shared string) { r.relabel(shared, "2") },
 		},
@@ -311,4 +312,44 @@ func TestTheDeltaCasesAtTheDepthLimitAreWhatTheHubSays(t *testing.T) {
 	}
 
 	requireGoldenOf(t, "deltaCasesDepth.json", cases)
+}
+
+// R reaches A, A reaches B and B reaches R, and the walk goes two steps each way: A is drawn at +1 and is also reached at -2 by the other sweep. A is modified so that it gains a relationship that
+// reads from C to A, which the sweep up would follow from A to C at -3, beyond its limit. The page tells the modification of A alone, and a fresh read gains the mark that the walk goes on.
+func TestTheDeltaCaseOfACycleIsWhatTheHubSays(t *testing.T) {
+	rig := newWatchRig(t, true)
+	nodeRef := func(name string) graphhistory.Ref {
+		return graphhistory.Ref{Environment: rig.env, Type: "nodes", Scope: "", Name: name}
+	}
+	root := graphhistory.Ref{Environment: rig.env, Type: "pods", Scope: namespaceDefault, Name: "web-0"}
+	require.NoError(t, rig.ref.BeginSnapshot(rig.nodes()))
+	require.NoError(t, rig.ref.SnapshotPart(rig.nodes(), []graphhistory.Upsert{
+		upsertOf("", "node-1", "1", "uid-node-1", edgeOf(nodeRef("node-2"), "uses", graphhistory.SenseForward)),
+		upsertOf("", "node-2", "1", "uid-node-2", edgeOf(root, "uses", graphhistory.SenseForward)),
+		upsertOf("", "node-3", "1", "uid-node-3"),
+	}))
+	require.NoError(t, rig.ref.EndSnapshot(rig.nodes(), true))
+	require.NoError(t, rig.ref.BeginSnapshot(rig.pods()))
+	require.NoError(t, rig.ref.SnapshotPart(rig.pods(), []graphhistory.Upsert{upsertOf(namespaceDefault, "web-0", "1", "uid-web-0", edgeOf(nodeRef("node-1"), "runs_on", graphhistory.SenseForward))}))
+	require.NoError(t, rig.ref.EndSnapshot(rig.pods(), true))
+	rig.settle()
+	changes := rig.rootOf("web-0", false)
+	changes.Root.Up, changes.Root.Down = 2, 2
+	request := NeighbourhoodRequest{Target: changes.Root.Target, Up: 2, Down: 2}
+	before := rig.read(request)
+	window, ctx := rig.window()
+	watched := rig.watchRoot(window, ctx, changes)
+
+	rig.ref.Pass()
+	require.NoError(t, rig.ref.Update(rig.nodes(), []graphhistory.Upsert{
+		upsertOf("", "node-1", "2", "uid-node-1", edgeOf(nodeRef("node-2"), "uses", graphhistory.SenseForward), edgeOf(nodeRef("node-3"), "owns", graphhistory.SenseInverse)),
+	}, nil))
+	rig.settle()
+	rig.step()
+	delta := rig.next(window, ctx, watched, watched.Cursor)
+	delta.Cursor = ""
+	requireGoldenOf(t, "deltaCasesCycle.json", []deltaCase{{
+		Name: "a resource that two sweeps reach gains a relationship that the other sweep follows beyond its limit", Steps: 2, MaxNodes: 0, Links: false, Since: before.Settled, ReadAgain: true,
+		Before: before, Changes: delta, After: rig.read(request), Why: mustJSON(t, "the page tells the modification alone, and a read gains the mark that the walk goes on"),
+	}})
 }

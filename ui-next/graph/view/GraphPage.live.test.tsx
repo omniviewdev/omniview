@@ -760,7 +760,7 @@ describe('the Graph page, while it updates', () => {
     }
   });
 
-  it('applies a delta of twenty modifications with no read of the graph, moves no node, and fits the view again never', async () => {
+  it('reads the graph once for a delta of twenty modifications, moves no node when the answer is the same, and fits the view again never', async () => {
     const made = await explored(paramsOf(REQUEST), around(range(0, 22)));
     const first = pictureOf(made.container);
     const reads = counts(made).neighbourhood;
@@ -769,7 +769,12 @@ describe('the Graph page, while it updates', () => {
       await settle();
     });
 
-    expect(counts(made).neighbourhood, 'what the host tells is applied, and the graph is not read for it').toBe(reads);
+    expect(counts(made).neighbourhood, 'the page applies nothing: the graph is read once').toBe(reads + 1);
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 22)), settled: instant(3_000) });
+      await settle();
+    });
+    expect(counts(made).neighbourhood).toBe(reads + 1);
     const after = pictureOf(made.container);
     expect(after.view).toEqual(first.view);
     expect(first.places.size).toBe(23);
