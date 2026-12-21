@@ -1,5 +1,5 @@
 import { LinkProvider, type LinkHandler, type ResourceLinkHandler } from '@omniviewdev/kit';
-import * as RuntimeApi from '@omniviewdev/runtime/api';
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { GraphEdge, GraphIndexing, GraphNeighbourhood, GraphNode, GraphVia } from '@omniviewdev/runtime/models';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

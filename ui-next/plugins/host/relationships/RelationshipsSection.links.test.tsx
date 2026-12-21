@@ -1,5 +1,5 @@
 import { LinkProvider, type LinkHandler, type ResourceLinkHandler } from '@omniviewdev/kit';
-import * as RuntimeApi from '@omniviewdev/runtime/api';
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { GraphEdge, GraphIndexing, GraphNeighbourhood, GraphNode, GraphVia } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -67,8 +67,7 @@ describe('how a row matched', () => {
     const double = await open(neighbourhood([alpha, gadget], [keyed(1, { from: '1700000000000000' })]));
 
     const [row] = rowsOf('Uses');
-    expect(row).toBeDefined();
-    fireEvent.click(within(row!).getByRole('button', { name: 'Why linked' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Why linked' }));
 
     // The panel is in the top layer through the popover API, which the test engine does not draw, so it has no accessible name here: it is found as it is, open, by its label.
     const why = screen.getByRole('dialog', { hidden: true });
@@ -84,8 +83,8 @@ describe('how a row matched', () => {
     const double = await open(neighbourhood([alpha, gadget], [keyed(1, { via: via({ with: { kind: 'acme.origin', value: 'O-9' } }) }), keyed(1, { via: via({ kind: 'acme.tag', value: 'T-1', rule: 'uses-acme.tag' }) })]));
 
     const [row] = rowsOf('Uses');
-    expect(within(row!).getByRole('button', { name: 'Why linked' })).toHaveTextContent('+1');
-    fireEvent.click(within(row!).getByRole('button', { name: 'Why linked' }));
+    expect(within(row).getByRole('button', { name: 'Why linked' })).toHaveTextContent('+1');
+    fireEvent.click(within(row).getByRole('button', { name: 'Why linked' }));
 
     const why = screen.getByRole('dialog', { hidden: true });
     expect(within(why).getByText('acme.origin · O-9')).toBeInTheDocument();
@@ -97,20 +96,20 @@ describe('how a row matched', () => {
     await open(neighbourhood([alpha, gadget, other], [keyed(1, { via: via({ strength: 'weak', rule: 'uses-acme.shared' }) }), keyed(2)]));
 
     const [first, second] = rowsOf('Uses');
-    expect(within(first!).getByRole('img', { name: 'Probable' })).toBeInTheDocument();
-    expect(within(second!).queryByRole('img', { name: 'Probable' })).toBeNull();
+    expect(within(first).getByRole('img', { name: 'Probable' })).toBeInTheDocument();
+    expect(within(second).queryByRole('img', { name: 'Probable' })).toBeNull();
   });
 
   it('says a conflict between the resources that are one thing', async () => {
     await open(neighbourhood([alpha, gadget], [keyed(1, { conflict: true })]));
 
-    expect(within(rowsOf('Uses')[0]!).getByRole('img', { name: 'Conflict' })).toBeInTheDocument();
+    expect(within(rowsOf('Uses')[0]).getByRole('img', { name: 'Conflict' })).toBeInTheDocument();
   });
 
   it('opens a resource of another plugin under that plugin and its connection, not the page\'s', async () => {
     const double = await open(neighbourhood([alpha, abroad('balancers', 'lb-1')], [keyed(1)]));
 
-    await double.user.click(within(rowsOf('Uses')[0]!).getByRole('link', { name: /lb-1/u }));
+    await double.user.click(within(rowsOf('Uses')[0]).getByRole('link', { name: /lb-1/u }));
 
     expect(double.onOpen).toHaveBeenCalledTimes(1);
     expect(double.onOpen.mock.calls[0]?.[0]).toMatchObject({ plugin: 'cloud', connection: 'c1', reference: { address: { type: 'balancers', id: 'lb-1' } } });
@@ -120,8 +119,8 @@ describe('how a row matched', () => {
     await open(neighbourhood([alpha, gadget], [link(0, 1, 'uses')]));
 
     const [row] = rowsOf('Uses');
-    expect(within(row!).queryByRole('button', { name: /Why linked/u })).toBeNull();
-    expect(within(row!).queryByRole('img', { name: 'Probable' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /Why linked/u })).toBeNull();
+    expect(within(row).queryByRole('img', { name: 'Probable' })).toBeNull();
     expect(screen.queryByRole('img', { name: 'Links incomplete' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Refresh links' })).toBeNull();
   });
@@ -136,10 +135,10 @@ describe('what the caller may not read', () => {
 
     const [row] = rowsOf('Not readable');
     expect(row).toHaveTextContent('balancers');
-    expect(within(row!).getByRole('img', { name: 'Not readable' })).toBeInTheDocument();
-    expect(within(row!).queryByRole('link')).toBeNull();
+    expect(within(row).getByRole('img', { name: 'Not readable' })).toBeInTheDocument();
+    expect(within(row).queryByRole('link')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Uses' })).toBeNull();
-    await user.click(row!);
+    await user.click(row);
     expect(onOpen).not.toHaveBeenCalled();
   });
 

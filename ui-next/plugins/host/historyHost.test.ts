@@ -129,7 +129,9 @@ function made(options: { readonly offered?: boolean; readonly provider?: string 
   // The names of the kinds are the Relationships section's, which these tests do not draw.
   // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
   const catalog: HistorySource['catalog'] = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
-  const source: HistorySource = { reads: host.reads, changes: follower.follower, authority: host.authority, catalog, recorded, offered: () => options.offered ?? true };
+  // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
+  const refreshLinks: HistorySource['refreshLinks'] = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+  const source: HistorySource = { reads: host.reads, changes: follower.follower, authority: host.authority, catalog, refreshLinks, recorded, offered: () => options.offered ?? true };
   const hosts = historyHostsOf(source, open);
   const handle = (connection: string | undefined = NORTH, plugin = PLUGIN): HistoryHostV1 | undefined => hosts.handleOf(recorded.getSnapshot(), plugin, connection);
   return { ...host, hosts, recorded, open, handle, follower };

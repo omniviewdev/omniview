@@ -3,6 +3,15 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## The Relationships section lists the links of other plugins (G5b PR 11a)
+
+Nothing is renamed or removed. A resource detail page's Relationships section now asks the hub for the links that keys make, and draws what the hub says.
+
+- **Added: the setting `graphHistory.weakLinks`** ("Show probable links", a toggle, off). Off, the section binds its neighbourhood with `links: 'strong'`: the sure links, which an identity both ends hold proves. On, it binds with `links: 'all'` and marks each row that only probable links reach as `Probable`. The binding is made again when the setting changes. A change that only probable links make is not told: the page's Refresh reads them again. `RecordedState.weakLinks` (`ui-next/shell/settings/model/recordedConnections.ts`) reads it; a host that declares no such setting reads as off.
+- **Changed: `RelationshipsPort.binding(request, weak)`** takes the mode, and `RelationshipsSource` (what `historyHostsOf(...).relationships` hands the section) gains `weakLinks` (`subscribe`, `getSnapshot`) and `refreshLinks` (the generated `GraphQueryService.RefreshLinks`). A source made elsewhere must supply both.
+- **Changed: a kind of another plugin is named by its own token,** not by the page's plugin's catalog. The names of the catalog are the page's plugin's; a linked resource of another plugin whose kind shares a token with one of them used to be called by the page's plugin's name for it.
+- **Added: the words are the Graph page's.** `Sure` and `Probable` for how sure a link is, `Not readable` for a resource that the window may not read (its kind and plugin's mark, no name, nothing to open), `Links incomplete` while the hub's index of keys does not know every type it was asked of, `Links as of` for a type that nothing keeps current, and `Refresh links`, which asks a connection to list again, once for each press: a refusal is a mark with the time it may be asked again.
+
 ## Chips, findings, hover cards and cards of one size (F11)
 
 Nothing is renamed or removed: a flow now draws what a caller could already give it, and its cards are taller.

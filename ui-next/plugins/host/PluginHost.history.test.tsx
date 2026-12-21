@@ -105,6 +105,7 @@ function sourceOf(recorded: HistorySource['recorded']): HistorySource {
     changes: createGraphDouble().changes.follower,
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
     catalog: never,
+    refreshLinks: never,
     recorded,
     offered: () => true,
   };

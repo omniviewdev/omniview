@@ -33,6 +33,7 @@ const (
 	accountConnection = "c-account"
 )
 
+//nolint:gochecknoglobals // The types of the AWS plugin that the fixture lists, which the tests only read.
 var awsFixtureTypes = []string{"securitygroups", "certificates", "loadbalancers", "listeners"}
 
 // ingressWorld lays the Ingress fixture out as the host holds it: the Kubernetes plugin's resources are recorded, and the AWS plugin's are recorded as well, or are live only and held by the live
@@ -407,8 +408,8 @@ func TestEstateProducesEveryExpectedLinkThroughBothJoins(t *testing.T) {
 							t.Skip("the live key index holds the keys of the connections' resources and not those of the host's own nodes: a link between a node of the host and a resource that is live only is joined by neither end (reported with the PR)")
 						}
 					}
-					hood, err := w.read(invocation.NewScope(kind), near, NeighbourhoodRequest{Up: 1, Down: 1})
-					require.NoError(t, err)
+					hood, readErr := w.read(invocation.NewScope(kind), near, NeighbourhoodRequest{Up: 1, Down: 1})
+					require.NoError(t, readErr)
 					edge := keyEdgesAt(w, &hood, 0)[far]
 					require.NotNil(t, edge, "linked through %s (%s)", strings.Join(one.Via, "+"), one.Plan)
 					require.NotNil(t, edge.Via)
