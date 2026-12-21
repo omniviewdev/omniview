@@ -729,7 +729,7 @@ func TestReadLaneIsMarkedAndNarrowedByTheService(t *testing.T) {
 	// Reads take no place in the count of runs: more of them than a window may run at once, all in flight, are all taken.
 	var inFlight sync.WaitGroup
 	hold := make(chan struct{})
-	slow := pageLaneController{action: func(ctx context.Context, _ string, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+	slow := pageLaneController{action: func(_ context.Context, _ string, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
 		inFlight.Done()
 		<-hold
 		return resourcev2.Value{Kind: "null"}, nil
