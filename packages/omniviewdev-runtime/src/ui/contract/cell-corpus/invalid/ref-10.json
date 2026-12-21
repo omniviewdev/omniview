@@ -1,0 +1,25 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "ref",
+    "text": "orders-api",
+    "to": {
+      "resource": {
+        "plugin": "orders",
+        "connection": "north",
+        "reference": {
+          "address": {
+            "provider": "orders",
+            "type": "services",
+            "scope": [
+              {
+                "dimension": "d0",
+                "value": "v0"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -37,7 +37,7 @@ const view = (): DetailView => ({
     overview: {
       kind: 'overview',
       sections: [
-        { id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'east' }] },
+        { id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', cell: { kind: 'text', text: 'east' } }] },
         { id: 'empty', kind: 'kv', title: 'Nothing here', rows: [] },
         { id: 'labels', kind: 'tags', title: 'Labels', placement: 'aside', items: [{ key: 'app', value: 'sprocket' }] },
       ],

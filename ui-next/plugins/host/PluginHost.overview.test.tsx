@@ -1,4 +1,4 @@
-import { Link, type KeyValueRow } from '@omniviewdev/kit';
+import type { DetailKvRow, DetailTableColumn } from '@omniviewdev/runtime/ui/pages/v1';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,23 +35,16 @@ const world: { mode: Mode } = { mode: 'ready' };
 /** What the host told the page's hook, in the order it asked. */
 let asked: ContextV1[] = [];
 
-/** The cell of the Widgets table is the plugin's code: in the mode `cell-throws` it throws when the table draws a row. */
-const columns = [
-  {
-    id: 'name',
-    header: 'Name',
-    fit: 'flex' as const,
-    width: 160,
-    text: (row: Widget) => row.name,
-    cell: (row: Widget) => {
-      if (world.mode === 'cell-throws') {
-        throw new Error('SECRET the cell of the plugin');
-      }
+const columns: ReadonlyArray<DetailTableColumn<Widget>> = [{ id: 'name', header: 'Name', cell: (row) => ({ kind: 'text', text: row.name }) }];
 
-      return row.name;
-    },
-  },
-];
+/** The key of a row of the Widgets table is the plugin's code: in the mode `cell-throws` it throws when the table draws a row (a failure of the section; a cell that throws is only the cell's). */
+const widgetKey = (row: Widget): string => {
+  if (world.mode === 'cell-throws') {
+    throw new Error('SECRET the key of the plugin');
+  }
+
+  return row.key;
+};
 
 const view = (name: string): DetailView => ({
   state: { role: 'healthy', label: 'Connected' },
@@ -61,10 +54,10 @@ const view = (name: string): DetailView => ({
     overview: {
       kind: 'overview',
       sections: [
-        { id: 'attention', kind: 'list', title: 'Needs attention', rows: [{ id: 'behind', title: <Link to={{ page: 'widgets' }}>alpha is behind</Link>, detail: 'Two writes are waiting', meta: '2' }] },
-        { id: 'widgets', kind: 'table', title: 'Widgets', columns, rows: WIDGETS, getRowKey: (row: Widget) => row.key },
+        { id: 'attention', kind: 'list', title: 'Needs attention', rows: [{ id: 'behind', title: { kind: 'ref', text: 'alpha is behind', to: { page: 'widgets' } }, detail: 'Two writes are waiting', meta: { kind: 'text', text: '2' } }] },
+        { id: 'widgets', kind: 'table', title: 'Widgets', columns, rows: WIDGETS, getRowKey: widgetKey },
         // In the mode `rows-malformed` the plugin gives a section whose rows are not there.
-        { id: 'details', kind: 'kv', title: 'Details', rows: world.mode === 'rows-malformed' ? (undefined as unknown as readonly KeyValueRow[]) : [{ label: 'Name', value: name }] },
+        { id: 'details', kind: 'kv', title: 'Details', rows: world.mode === 'rows-malformed' ? (undefined as unknown as readonly DetailKvRow[]) : [{ label: 'Name', cell: { kind: 'text', text: name } }] },
       ],
     },
     metrics: { kind: 'custom', content: 'the metrics' },

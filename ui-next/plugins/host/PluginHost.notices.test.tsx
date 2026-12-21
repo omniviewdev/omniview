@@ -38,7 +38,7 @@ const view = (): DetailView => ({
     primary: { id: 'scale', label: 'Scale', onSelect: scale },
     secondary: [{ id: 'restart', label: 'Restart', onSelect: restart }, { id: 'pause', label: 'Pause', onSelect: fine }],
   },
-  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'east' }] }] } },
+  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', cell: { kind: 'text', text: 'east' } }] }] } },
 });
 
 const sprocket: DetailPageV1 = {

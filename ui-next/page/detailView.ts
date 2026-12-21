@@ -1,4 +1,5 @@
 import type { PageHeaderCommands, PageHeaderFact, PageHeaderState, PageOperation, TabsItem } from '@omniviewdev/kit';
+import type { ReactNode } from 'react';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTab, DetailTabContent, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ArrangedItem, DetailArrangement } from './columnLayout';
 import { headingOf, nameOf, type RouteParams } from './detailIdentity';
@@ -41,6 +42,8 @@ export type DetailModel = {
   /** The tab on screen: the one asked for when the definition has it, else the first. */
   readonly selected: string;
   readonly body: DetailBody;
+  /** The sheets and dialogs the plugin's sections open: mounted once for the page, while the object is on screen. */
+  readonly layer: ReactNode;
 };
 
 /** What the person asked of the page: the tab they chose. */
@@ -140,6 +143,16 @@ export function arrangeItems<T extends { readonly id?: unknown }>(items: readonl
   return [...items.slice(0, pinned), ...[...named, ...fresh].filter((item) => !hidden.has(item.id as string))];
 }
 
+/** The layer the plugin gave, read as data: an own data member, never a getter, so a view that cannot give its layer gives none and the page is drawn all the same. */
+function layerOf(view: DetailView | undefined): ReactNode {
+  if (view === undefined) {
+    return undefined;
+  }
+
+  const found = Object.getOwnPropertyDescriptor(view, 'layer');
+  return found !== undefined && 'value' in found ? (found.value as ReactNode) : undefined;
+}
+
 /** The page, decided. `arranged` is what the person arranged for the page's scope (`columnLayout`): the order and hiding of the owner's tabs, the first of which stays first and shown. */
 export function deriveDetailModel(definition: DetailPageDefinition, params: RouteParams, source: DetailSource, query: DetailQuery, arranged: DetailArrangement = NOTHING_ARRANGED): DetailModel {
   const name = nameOf(definition, params);
@@ -168,6 +181,7 @@ export function deriveDetailModel(definition: DetailPageDefinition, params: Rout
     })),
     selected,
     body: bodyOf(definition, name, source, view, selected),
+    layer: layerOf(view),
   };
 }
 

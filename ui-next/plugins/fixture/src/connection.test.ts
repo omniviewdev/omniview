@@ -57,7 +57,7 @@ describe('the connections fixture', () => {
     const sections = content?.kind === 'overview' ? content.sections : [];
     const table = sections.find((section) => section.kind === 'table');
     expect(table?.kind === 'table' ? table.rows.map((row: { readonly name: string }) => row.name) : []).toEqual(FACTS.north.items);
-    expect(sections.find((section) => section.kind === 'kv')).toMatchObject({ rows: [{ label: 'Name', value: 'North prod' }, { label: 'Description', value: FACTS.north.description }, { label: 'Items', value: '3' }] });
+    expect(sections.find((section) => section.kind === 'kv')).toMatchObject({ rows: [{ label: 'Name', cell: { kind: 'text', text: 'North prod' } }, { label: 'Description', cell: { kind: 'text', text: FACTS.north.description } }, { label: 'Items', cell: { kind: 'text', text: '3' } }] });
     expect(sections.find((section) => section.kind === 'list')).toMatchObject({ count: 1 });
   });
 
@@ -77,7 +77,7 @@ describe('the connections fixture', () => {
       expect(view.facts).toEqual([{ text: FACTS[name].description }]);
       expect(sections.map((section) => [section.id, section.kind])).toEqual([['attention', 'list'], ['items', 'table'], ['connection', 'kv']]);
       expect(table?.kind === 'table' ? table.rows.map((row: { readonly name: string }) => row.name) : []).toEqual(FACTS[name].items);
-      expect(sections.find((section) => section.kind === 'kv')).toMatchObject({ rows: [{ label: 'Name', value: name }, { label: 'Description', value: FACTS[name].description }, { label: 'Items', value: '3' }] });
+      expect(sections.find((section) => section.kind === 'kv')).toMatchObject({ rows: [{ label: 'Name', cell: { kind: 'text', text: name } }, { label: 'Description', cell: { kind: 'text', text: FACTS[name].description } }, { label: 'Items', cell: { kind: 'text', text: '3' } }] });
     }
   });
 

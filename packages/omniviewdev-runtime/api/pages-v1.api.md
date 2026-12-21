@@ -4,24 +4,26 @@
 
 ```ts
 
+import type { Cell } from '@omniviewdev/kit';
 import type { ChipTone } from '@omniviewdev/kit';
 import type { ComponentType } from 'react';
 import type { DataColor } from '@omniviewdev/kit';
+import type { DataTableAlign } from '@omniviewdev/kit';
 import type { DataTableColumn } from '@omniviewdev/kit';
 import type { DataTableLayout } from '@omniviewdev/kit';
 import type { DataTableSort } from '@omniviewdev/kit';
 import type { DonutPart } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import type { FacetVisual } from '@omniviewdev/kit';
+import type { FindingCell } from '@omniviewdev/kit';
 import type { HistoryHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { IconName } from '@omniviewdev/kit';
-import type { KeyValueRow } from '@omniviewdev/kit';
 import type { KindTileTone } from '@omniviewdev/kit';
 import type { LineChartHeight } from '@omniviewdev/kit';
 import type { LineChartSeries } from '@omniviewdev/kit';
 import type { LineChartThreshold } from '@omniviewdev/kit';
-import type { ListRow } from '@omniviewdev/kit';
+import type { LinkTarget } from '@omniviewdev/kit';
 import type { LogFeed } from '@omniviewdev/kit';
 import type { LogFeedSnapshot } from '@omniviewdev/kit';
 import type { LogFeedSourceReplay } from '@omniviewdev/kit';
@@ -41,6 +43,7 @@ import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import type { ScopeEntry } from '@omniviewdev/runtime/ui/v2';
 import type { StackBarPart } from '@omniviewdev/kit';
 import type { StatItem } from '@omniviewdev/kit';
+import type { StatusCell } from '@omniviewdev/kit';
 import type { StatusRefinement } from '@omniviewdev/kit';
 import type { StatusRole } from '@omniviewdev/kit';
 import type { TagItem } from '@omniviewdev/kit';
@@ -232,19 +235,39 @@ export type DetailIdentity = {
 };
 
 // @public
+export type DetailKvRow = {
+    readonly id?: string | undefined;
+    readonly label: string;
+    readonly cell: Cell;
+    readonly wide?: boolean | undefined;
+};
+
+// @public
 export type DetailKvSection = DetailSectionBase & {
     readonly kind: 'kv';
     readonly placement?: DetailPlacement | undefined;
-    readonly rows: readonly KeyValueRow[];
+    readonly rows: readonly DetailKvRow[];
     readonly columns?: 1 | 2 | 3 | undefined;
     readonly labelWidth?: 96 | 130 | 160 | undefined;
+};
+
+// @public
+export type DetailListRow = {
+    readonly id: string;
+    readonly lead?: StatusCell | FindingCell | undefined;
+    readonly title: Cell;
+    readonly detail?: string | undefined;
+    readonly meta?: Cell | undefined;
+    readonly to?: LinkTarget | undefined;
+    readonly tip?: string | undefined;
+    readonly removed?: boolean | undefined;
 };
 
 // @public
 export type DetailListSection = DetailSectionBase & {
     readonly kind: 'list';
     readonly placement?: DetailPlacement | undefined;
-    readonly rows: readonly ListRow[];
+    readonly rows: readonly DetailListRow[];
 };
 
 // @public
@@ -339,10 +362,20 @@ export type DetailTabContent =
 };
 
 // @public
+export type DetailTableColumn<TRow> = {
+    readonly id: string;
+    readonly header: string;
+    readonly width?: number | undefined;
+    readonly align?: DataTableAlign | undefined;
+    readonly keepEnd?: ((row: TRow) => number) | undefined;
+    readonly cell: (row: TRow) => Cell;
+};
+
+// @public
 export type DetailTableSection<TRow> = DetailSectionBase & {
     readonly kind: 'table';
     readonly placement?: 'main' | undefined;
-    readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
+    readonly columns: ReadonlyArray<DetailTableColumn<TRow>>;
     readonly rows: readonly TRow[];
     readonly getRowKey: (row: TRow) => string;
     readonly lines?: 1 | 2 | undefined;
@@ -364,6 +397,7 @@ export type DetailView = {
     readonly extensionRoot?: ExtensionRootV1 | undefined;
     readonly tabOutlet?: DetailOutlet | undefined;
     readonly headerMenuOutlet?: DetailOutlet | undefined;
+    readonly layer?: ReactNode;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;
     readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;

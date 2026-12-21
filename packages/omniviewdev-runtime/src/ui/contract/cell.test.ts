@@ -80,12 +80,14 @@ function measures(value: unknown, into = new Set<string>()): Set<string> {
 // What each limit bounds, so that the corpus can be asked for a file at it and a file over it. A limit added to `CELL_LIMITS` and left out here does not compile, and the corpus is then missing a file.
 const BOUNDS = {
   word: 'string',
+  text: 'string',
   tip: 'string',
   tags: 'list',
   thresholds: 'list',
   sparkline: 'list',
   stackbar: 'list',
   page: 'string',
+  scope: 'list',
   params: 'keys',
   paramName: 'name',
   paramValue: 'string',

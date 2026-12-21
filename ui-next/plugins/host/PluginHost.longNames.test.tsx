@@ -40,7 +40,7 @@ const overviewPage: OverviewPageV1 = {
       state: { kind: 'ready' },
       refreshing: false,
       refresh: async () => undefined,
-      view: { tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Region', value: 'one' }] }] } } },
+      view: { tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Region', cell: { kind: 'text', text: 'one' } }] }] } } },
     },
   }),
 };

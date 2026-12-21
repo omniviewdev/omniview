@@ -20,7 +20,8 @@ export class DetailFocus extends Component<Props> {
       }
     }
 
-    if (panel && (panel.contains(active) || (active.getAttribute('role') === 'tab' && active.getAttribute('aria-controls') === panel.id))) {
+    // The page's layer (the sheets and dialogs its sections open) is outside the panel's box and is part of the page's focus.
+    if (active.closest('[data-detail-layer]') !== null || (panel && (panel.contains(active) || (active.getAttribute('role') === 'tab' && active.getAttribute('aria-controls') === panel.id)))) {
       return { node: active, inDialog: active.closest('dialog') !== null };
     }
 

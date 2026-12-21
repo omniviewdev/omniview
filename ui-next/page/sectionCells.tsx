@@ -1,0 +1,406 @@
+import { CellView, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
+import type { ReactNode } from 'react';
+import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { clipCell, clipText } from './sectionClip';
+import styles from './sectionCells.module.css';
+import { own, SECTION_LIMITS } from './sectionLimits';
+
+// The rows of the sections that hold cells (key-value, list, table), turned into the kit's rows and columns. What a plugin sends is DATA from outside, so the host reads it as data and nothing else: a member is read from the object's own enumerable
+// properties (a getter is never run), a cell is copied into an object nobody else holds before it is checked (`admitCell`) and drawn from that copy, so that what is drawn is what was checked, and a text that is not plain and bounded is refused. A refusal is
+// the dash and a log line that holds its code, the kind of section and nothing the plugin sent, once for each pair of them.
+
+export type SectionKind = 'key-value' | 'list' | 'table';
+
+/** The words of a section's refusals already told of: one log line for each kind of section and code, however many cells a plugin gives. */
+const told = new Set<string>();
+
+/** Forgets what was told of, so that a test starts from nothing. */
+export function forgetRefusals(): void {
+  told.clear();
+}
+
+function refuse(kind: SectionKind, code: CellRefusal): void {
+  const key = `${kind}|${code}`;
+  if (!told.has(key)) {
+    told.add(key);
+    console.warn(`[detail] a cell of a ${kind} section was refused: ${code}`);
+  }
+}
+
+/** The dash, as the label of a pair that has none the host can draw. */
+const DASH = '—';
+
+/**
+ * What a value measures at the most when it is copied: the depth of a cell (a resource destination in a tag is eight deep), the members of a list and of an object, and the values visited in all. The last is what bounds the work: an object
+ * that holds one part many times over is a few members and a hundred million visits, and the copy stops at `nodes` whatever shape it has. The largest cell the vocabulary admits (64 tags, each with a resource destination of eight scope
+ * entries) is about 3,000 values.
+ */
+const COPY = Object.freeze({ depth: 10, list: 1024, members: 256, nodes: 8192 });
+
+/** A value that cannot be copied as data, and why. */
+class Fault extends Error {
+  constructor(readonly code: CellRefusal) {
+    super(code);
+  }
+}
+
+/**
+ * A copy of a value, read as data: an object of the language's own (`Object.prototype` or none) or a list, its own enumerable data members, numbers, texts, booleans, `null` and `undefined`; a getter is a member left out, a function, a symbol or an
+ * object of any other class is no data. The copy is frozen. A value over `COPY` is refused whole.
+ */
+function snapshot(value: unknown, visits: { left: number }, depth = 0): unknown {
+  visits.left -= 1;
+  if (visits.left < 0) {
+    throw new Fault('cap');
+  }
+
+  if (value === null || value === undefined || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value;
+  }
+
+  if (typeof value !== 'object' || depth > COPY.depth) {
+    throw new Fault('field');
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length > COPY.list) {
+      throw new Fault('cap');
+    }
+
+    const items: unknown[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+      items.push(snapshot(own(value, String(index)), visits, depth + 1));
+    }
+
+    return Object.freeze(items);
+  }
+
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new Fault('field');
+  }
+
+  const names = Object.keys(value);
+  if (names.length > COPY.members) {
+    throw new Fault('cap');
+  }
+
+  return Object.freeze(Object.fromEntries(names.map((name) => [name, snapshot(own(value, name), visits, depth + 1)])));
+}
+
+/** A copy of a value with the whole of `COPY.nodes` to spend on it. */
+const copyOf = (value: unknown): unknown => snapshot(value, { left: COPY.nodes });
+
+/** The cells the host admitted, by the object the plugin gave and the tail its text keeps (a clip depends on it, and two columns may share a cell): a cell is read once for each, when the host first meets the object, and drawn from the copy it checked. */
+const admittedCells = new WeakMap<WeakKey, Map<number, Cell | undefined>>();
+
+function readCell(value: unknown, kind: SectionKind, tail: number): Cell | undefined {
+  try {
+    // A length is clipped, never refused (`sectionClip`); what is refused is the shape, a kind, and a cell that costs more than the copy's budget.
+    const result = admitCell(clipCell(copyOf(value), tail));
+    if (typeof result === 'string') {
+      refuse(kind, result);
+      return undefined;
+    }
+
+    return result;
+  } catch (fault) {
+    if (fault instanceof Fault) {
+      refuse(kind, fault.code);
+      return undefined;
+    }
+
+    throw fault;
+  }
+}
+
+/** The cell a plugin sent, or nothing when the host refuses it. `tail` is how many trailing units a text cell keeps when it is clipped (a column's `keepEnd`). */
+function admitted(value: unknown, kind: SectionKind, tail = 0): Cell | undefined {
+  if (typeof value !== 'object' || value === null) {
+    return readCell(value, kind, tail);
+  }
+
+  const known = admittedCells.get(value);
+  if (known?.has(tail) === true) {
+    return known.get(tail);
+  }
+
+  const cell = readCell(value, kind, tail);
+  if (known === undefined) {
+    admittedCells.set(value, new Map([[tail, cell]]));
+  } else {
+    known.set(tail, cell);
+  }
+
+  return cell;
+}
+
+/** A cell the row may leave out: absent is none, and anything else is checked. */
+const optionalCell = (value: unknown, kind: SectionKind): Cell | undefined => (value === undefined ? undefined : admitted(value, kind));
+
+/** The destination a plugin resolved, checked as a cell's `to` is. */
+function destination(value: unknown, kind: SectionKind): LinkTarget | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  try {
+    const target = admitLinkTarget(copyOf(value));
+    if (typeof target === 'string') {
+      refuse(kind, target);
+      return undefined;
+    }
+
+    return target;
+  } catch (fault) {
+    if (fault instanceof Fault) {
+      refuse(kind, fault.code);
+      return undefined;
+    }
+
+    throw fault;
+  }
+}
+
+/** A text that may be left out: plain text, clipped to `limit` units with the mark when it is longer. An empty one is left out; a node or a number is refused. */
+function optionalText(value: unknown, limit: number, kind: SectionKind): string | undefined {
+  if (value === undefined || value === '') {
+    return undefined;
+  }
+
+  if (typeof value !== 'string') {
+    refuse(kind, 'field');
+    return undefined;
+  }
+
+  return clipText(value, limit);
+}
+
+/** A text the row needs: the text, or the fallback when there is none the host can draw. */
+function requiredText(value: unknown, limit: number, kind: SectionKind, fallback: string): string {
+  const text = optionalText(value, limit, kind);
+  if (text !== undefined) {
+    return text;
+  }
+
+  if (value === undefined || value === '') {
+    refuse(kind, 'field');
+  }
+
+  return fallback;
+}
+
+const drawn = (cell: Cell | undefined, missing: string): ReactNode => (cell === undefined ? <MissingValue name={missing} /> : <CellView cell={cell} />);
+
+/** The pairs of a key-value section. A refused value is a pair with no value, which the kit's list draws as the dash named for its label. A `text` cell is the row's own text, not `CellView`'s one clipped line: a value of this list (a selector, a command, an address) is read whole and wraps in its column. */
+export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
+  return rows.map((row) => {
+    const label = requiredText(own(row, 'label'), CELL_LIMITS.word, 'key-value', DASH);
+    const id = optionalText(own(row, 'id'), CELL_LIMITS.word, 'key-value');
+    const wide = own(row, 'wide') === true ? true : undefined;
+    const shown = admitted(own(row, 'cell'), 'key-value');
+    if (shown === undefined) {
+      return { id, label, value: undefined, wide };
+    }
+
+    if (shown.kind === 'text') {
+      return { id, label, value: shown.tip === undefined ? shown.text : <span data-ov-tip={shown.tip}>{shown.text}</span>, mono: shown.mono, wide };
+    }
+
+    return { id, label, value: <CellView cell={shown} />, wide };
+  });
+}
+
+const bareTag = ({ text, value, tone, icon }: CellTag): CellTag => ({
+  text,
+  ...(value === undefined ? {} : { value }),
+  ...(tone === undefined ? {} : { tone }),
+  ...(icon === undefined ? {} : { icon }),
+});
+
+/** The cells already drawn without a link, by the cell they are made from. */
+const bareCells = new WeakMap<Cell, Cell>();
+
+/** A cell with no link of its own: a row that is one link holds none, and an anchor in an anchor is not HTML. */
+function unlinked(cell: Cell | undefined): Cell | undefined {
+  if (cell === undefined || (cell.kind !== 'ref' && cell.kind !== 'tags')) {
+    return cell;
+  }
+
+  let bare = bareCells.get(cell);
+  if (bare === undefined) {
+    bare = cell.kind === 'ref' ? { kind: 'ref', text: cell.text, ...(cell.tip === undefined ? {} : { tip: cell.tip }) } : { kind: 'tags', items: cell.items.map(bareTag) };
+    bareCells.set(cell, bare);
+  }
+
+  return bare;
+}
+
+/** The rows of a list section: a state before the title, the title and the trailing value as cells, and a row with a destination is one link. */
+export function listRows(rows: readonly unknown[]): readonly ListRow[] {
+  return rows.map((row, index) => {
+    const to = destination(own(row, 'to'), 'list');
+    const hold = (cell: Cell | undefined): Cell | undefined => (to === undefined ? cell : unlinked(cell));
+    const lead = optionalCell(own(row, 'lead'), 'list');
+    const state = lead?.kind === 'status' || lead?.kind === 'finding' ? lead : undefined;
+    if (lead !== undefined && state === undefined) {
+      refuse('list', 'field');
+    }
+
+    const cells = {
+      id: requiredText(own(row, 'id'), CELL_LIMITS.word, 'list', `row-${String(index)}`),
+      icon: state === undefined ? undefined : <CellView cell={state} />,
+      title: drawn(hold(admitted(own(row, 'title'), 'list')), 'No title'),
+      detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
+      meta: own(row, 'meta') === undefined ? undefined : drawn(hold(admitted(own(row, 'meta'), 'list')), 'No value'),
+      tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),
+      removed: own(row, 'removed') === true ? true : undefined,
+    };
+    return to === undefined ? cells : { ...cells, to };
+  });
+}
+
+/** What the sampled measure of a column reads of a cell: its words in the face the cell draws them in, and room for the glyph a state draws. A kind that is not words measures none. */
+function runsOf(cell: Cell | undefined): string | readonly TextRun[] {
+  if (cell === undefined) {
+    return '';
+  }
+
+  if (cell.kind === 'text') {
+    return [{ text: cell.text, ...(cell.mono === true ? { font: 'mono' as const } : {}) }];
+  }
+
+  if (cell.kind === 'ref') {
+    return cell.text;
+  }
+
+  if (cell.kind === 'status') {
+    return [{ text: cell.label, extra: 22 }];
+  }
+
+  if (cell.kind === 'bool') {
+    return [{ text: cell.value ? (cell.trueLabel ?? 'Yes') : (cell.falseLabel ?? 'No'), extra: 22 }];
+  }
+
+  if (cell.kind === 'finding') {
+    return [{ text: String(cell.count), extra: 22 }];
+  }
+
+  if (cell.kind === 'number') {
+    return [{ text: formatUnit(cell.value, cell.unit ?? 'none', cell.precision === undefined ? undefined : { precision: cell.precision }), font: 'mono' }];
+  }
+
+  if (cell.kind === 'quantity') {
+    return formatUnit(cell.value, cell.unit);
+  }
+
+  return cell.kind === 'age' ? '99d' : '';
+}
+
+/** What a column says for a row: the cell the host admitted, and how many trailing characters of its text stay whole (none for a cell that is not text, and for a column that says nothing). */
+type Read = { readonly cell: Cell | undefined; readonly keep: number };
+
+const NOTHING_READ: Read = { cell: undefined, keep: 0 };
+
+/**
+ * What a column's functions say for a row, asked once for each row that is kept: the table asks for it to draw the cell, to measure the column and to cut its text, and the plugin's functions are called, and a refusal logged, once. A row that is an
+ * object is kept by the object; a row that is not (a table of strings) by its value, in a table that holds at most a section's rows. A function that throws is that cell's dash and its code in the log: it never takes the section with it. The
+ * host cannot interrupt a function that is slow, so `cell` and `keepEnd` have to be cheap and pure (the contract says so). `keepEnd` is asked only for a text cell that was admitted.
+ */
+function reader(cellOf: ((row: unknown) => unknown) | undefined, tailOf: ((row: unknown) => unknown) | undefined): (row: unknown) => Read {
+  const byObject = new WeakMap<WeakKey, Read>();
+  const byValue = new Map<unknown, Read>();
+  const ask = (row: unknown): Read => {
+    try {
+      const raw = cellOf === undefined ? undefined : cellOf(row);
+      // The tail a text keeps is asked of a cell that says it is text, before the cell is clipped, for the clip keeps it.
+      const asked = tailOf !== undefined && own(raw, 'kind') === 'text' ? tailOf(row) : 0;
+      const kept = typeof asked === 'number' && Number.isInteger(asked) && asked > 0 ? asked : 0;
+      const cell = admitted(raw, 'table', kept);
+      return { cell, keep: cell?.kind === 'text' ? kept : 0 };
+    } catch {
+      refuse('table', 'field');
+      return NOTHING_READ;
+    }
+  };
+
+  return (row) => {
+    if (typeof row === 'object' && row !== null) {
+      let found = byObject.get(row);
+      if (found === undefined) {
+        found = ask(row);
+        byObject.set(row, found);
+      }
+
+      return found;
+    }
+
+    let found = byValue.get(row);
+    if (found === undefined) {
+      if (byValue.size >= SECTION_LIMITS.tableRows) {
+        byValue.clear();
+      }
+
+      found = ask(row);
+      byValue.set(row, found);
+    }
+
+    return found;
+  };
+}
+
+/** A column's function of a row, when the plugin gave one. */
+function functionOf(member: unknown): ((row: unknown) => unknown) | undefined {
+  return typeof member === 'function' ? (row) => Reflect.apply(member, undefined, [row]) : undefined;
+}
+
+/**
+ * The kit's columns of a table section: the first names the row and keeps its words whole, a column with a width is fixed at it, the others share what is left, and every column has its alignment. A table keeps the identity of its columns across
+ * renders, so the caller builds them once for the columns the plugin gave.
+ */
+export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTableColumn<unknown>> {
+  return columns.map((column, index): DataTableColumn<unknown> => {
+    const id = requiredText(own(column, 'id'), CELL_LIMITS.word, 'table', `column-${String(index)}`);
+    const header = requiredText(own(column, 'header'), CELL_LIMITS.word, 'table', DASH);
+    const width = own(column, 'width');
+    const given = own(column, 'align');
+    const align: DataTableAlign | undefined = given === 'start' || given === 'end' ? given : undefined;
+    const tail = functionOf(own(column, 'keepEnd'));
+    const read = reader(functionOf(own(column, 'cell')), tail);
+    const missing = `No ${header.toLowerCase()}`;
+
+    const draw = (row: unknown): ReactNode => {
+      const { cell, keep } = read(row);
+      if (cell === undefined) {
+        return <MissingValue name={missing} />;
+      }
+
+      if (cell.kind !== 'text' || keep === 0) {
+        return <CellView cell={cell} />;
+      }
+
+      return (
+        <div className={cell.mono === true ? styles.code : styles.tail}>
+          <MiddleEllipsis tail={keep} data-ov-tip={cell.tip ?? cell.text}>
+            {cell.text}
+          </MiddleEllipsis>
+        </div>
+      );
+    };
+
+    const shared = {
+      id,
+      header,
+      text: (row: unknown) => runsOf(read(row).cell),
+      cell: draw,
+      ...(align === undefined ? {} : { align }),
+      ...(tail === undefined ? {} : { keepEnd: (row: unknown) => read(row).keep }),
+    };
+    // The first column names the row and keeps its words whole; a column with a width has it; the rest share what is left.
+    if (index === 0) {
+      return { ...shared, fit: 'id' };
+    }
+
+    return typeof width === 'number' && Number.isFinite(width) && width > 0 ? { ...shared, fit: 'fixed', width } : { ...shared, fit: 'flex' };
+  });
+}

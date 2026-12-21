@@ -281,7 +281,7 @@ describe('deriveDetailModel: the states', () => {
   });
 });
 
-const kv = (id: string, over: Partial<Extract<DetailSection, { kind: 'kv' }>> = {}): DetailSection => ({ id, kind: 'kv', title: id, rows: [{ label: 'A', value: 'b' }], ...over });
+const kv = (id: string, over: Partial<Extract<DetailSection, { kind: 'kv' }>> = {}): DetailSection => ({ id, kind: 'kv', title: id, rows: [{ label: 'A', cell: { kind: 'text', text: 'b' } }], ...over });
 
 describe('hasContent: a section that has nothing to say is not drawn', () => {
   it('is false for no rows, no items, and a kind this version does not know', () => {
@@ -299,7 +299,7 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
   it('is true for one row, one item', () => {
     expect(hasContent(kv('a'))).toBe(true);
     expect(hasContent({ id: 'g', kind: 'tags', title: 'g', items: [{ key: 'a' }] })).toBe(true);
-    expect(hasContent({ id: 'l', kind: 'list', title: 'l', rows: [{ id: 'r', title: 'r' }] })).toBe(true);
+    expect(hasContent({ id: 'l', kind: 'list', title: 'l', rows: [{ id: 'r', title: { kind: 'text', text: 'r' } }] })).toBe(true);
     expect(hasContent({ id: 't', kind: 'table', title: 't', columns: [], rows: [{}], getRowKey: () => '' })).toBe(true);
     expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [{ label: 'Bays', value: 2 }] })).toBe(true);
     expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [{ label: 'north', value: 1, tone: 'blue' }] })).toBe(true);

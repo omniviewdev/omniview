@@ -19,7 +19,7 @@ const view = (over: Partial<DetailView> = {}): DetailView => ({
   state: { role: 'running', label: 'Running' },
   extraTabs: [{ id: 'log', label: 'Log' }],
   tabs: {
-    overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'north' }] }] },
+    overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', cell: { kind: 'text', text: 'north' } }] }] },
     log: { kind: 'custom', content: <p>the log of lathe-4</p> },
   },
   ...over,

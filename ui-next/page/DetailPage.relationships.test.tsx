@@ -19,7 +19,7 @@ const definition: DetailPageDefinition = {
 const view: DetailView = {
   state: { role: 'running', label: 'Running' },
   tabs: {
-    overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Site', value: 'north' }] }] },
+    overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Site', cell: { kind: 'text', text: 'north' } }] }] },
     parts: { kind: 'custom', content: <p>the parts</p> },
   },
 };

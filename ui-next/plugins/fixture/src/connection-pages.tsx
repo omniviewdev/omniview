@@ -1,6 +1,6 @@
-import { Button, Link, Text, type DataTableColumn } from '@omniviewdev/kit';
+import { Button, Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useMemo } from 'react';
-import type { ContextV1, DetailPageViewV1, DetailSource, DetailView, FrameV1, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContextV1, DetailPageViewV1, DetailSource, DetailTableColumn, DetailView, FrameV1, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionFace, useChosenConnection, type PageConnection } from './connection';
 import { connectionLogTargetOf } from './logs';
 
@@ -147,9 +147,9 @@ const ATTENTION: Readonly<Record<string, ReadonlyArray<{ readonly item: string; 
 const OVERVIEW_TITLE = 'Overview';
 
 /** The overview's table: the connection's items, as the list names them, with the name as text (the Logs sessions are the list's). */
-const ITEM_COLUMNS: ReadonlyArray<DataTableColumn<ConnectionItem>> = [
-  { id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => <Text>{row.name}</Text> },
-  { id: 'connection', header: 'Connection', fit: 'fixed', width: 140, cell: (row) => <Text tone="muted">{row.connection}</Text> },
+const ITEM_COLUMNS: ReadonlyArray<DetailTableColumn<ConnectionItem>> = [
+  { id: 'name', header: 'Name', cell: (row) => ({ kind: 'text', text: row.name }) },
+  { id: 'connection', header: 'Connection', width: 140, cell: (row) => ({ kind: 'text', text: row.connection }) },
 ];
 
 /** The overview of the connection called `name`, found by `source` (the name it has at its source, `name` unless a person gave it another: LH3b), with the line its process says under the name (the SDK's `Description`): what the header and the three sections say. */
@@ -168,7 +168,7 @@ export function overviewViewOf(name: string, description: string, source: string
             kind: 'list',
             title: 'Needs attention',
             count: attention.length,
-            rows: attention.map(({ item, why, age }) => ({ id: item, title: <Link to={{ page: 'items' }}>{item}</Link>, detail: why, meta: age })),
+            rows: attention.map(({ item, why, age }) => ({ id: item, title: { kind: 'ref', text: item, to: { page: 'items' } }, detail: why, meta: { kind: 'text', text: age } })),
           },
           { id: 'items', kind: 'table', title: 'Items', count: items.length, columns: ITEM_COLUMNS, rows: items, getRowKey: (row) => row.id },
           {
@@ -176,9 +176,9 @@ export function overviewViewOf(name: string, description: string, source: string
             kind: 'kv',
             title: 'Connection',
             rows: [
-              { label: 'Name', value: name },
-              { label: 'Description', value: description },
-              { label: 'Items', value: String(items.length) },
+              { label: 'Name', cell: { kind: 'text', text: name } },
+              { label: 'Description', cell: description === '' ? { kind: 'none' } : { kind: 'text', text: description } },
+              { label: 'Items', cell: { kind: 'text', text: String(items.length) } },
             ],
           },
         ],

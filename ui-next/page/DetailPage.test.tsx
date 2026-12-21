@@ -23,7 +23,7 @@ const params = { name: 'lathe-4' };
 
 const view: DetailView = {
   state: { role: 'running', label: 'Running' },
-  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'north' }] }] } },
+  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', cell: { kind: 'text', text: 'north' } }] }] } },
 };
 
 const source = (state: DetailState, shown: DetailView | undefined = view, over: Partial<DetailSource> = {}): DetailSource => ({

@@ -84,7 +84,7 @@ const scope = { tag: 'enabled' };
 function view(key = 'first', context: Readonly<Record<string, string>> = scope, overview: boolean | 'duplicate' = false): DetailView {
   return { extensionScopeKey: key, tabOutlet: { point: 'panels', context }, headerMenuOutlet: { point: 'actions', context },
     commands: { menu: [{ id: 'copy', label: 'Copy name', onSelect: () => undefined }] }, tabs: {
-      main: { kind: 'overview', sections: [{ kind: 'kv', id: 'info', title: 'Owner facts', rows: [{ label: 'Type', value: 'Wheel' }] }],
+      main: { kind: 'overview', sections: [{ kind: 'kv', id: 'info', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }],
         ...(overview ? { outlets: [{ point: 'facts', context: { used: 0, capacity: 3 } },
           ...(overview === 'duplicate' ? [{ point: 'facts', context: { used: 9, capacity: 10 } }] : [])] } : {}) },
       activity: { kind: 'custom', content: 'Owner activity' },

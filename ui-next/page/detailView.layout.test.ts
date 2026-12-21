@@ -50,7 +50,7 @@ describe('the tabs of a detail page', () => {
 
 describe('the sections of an Overview', () => {
   const section = (id: string, over: Partial<DetailSection> = {}): DetailSection => {
-    const made: unknown = { kind: 'kv', id, title: id, rows: [{ label: 'k', value: 'v' }], ...over };
+    const made: unknown = { kind: 'kv', id, title: id, rows: [{ label: 'k', cell: { kind: 'text', text: 'v' } }], ...over };
     return made as DetailSection;
   };
 
