@@ -238,7 +238,7 @@ describe('Group 3: Load Operations', () => {
     it('#19 import rejects with non-Error', async () => {
       s.importer.register('A', () => {
         // The test is about a non-Error throw.
-        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        // oxlint-disable-next-line typescript/only-throw-error
         throw 'fail';
       });
       await s.service.load('A');

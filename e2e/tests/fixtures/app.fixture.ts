@@ -52,6 +52,23 @@ async function closeSessions(request: APIRequestContext): Promise<void> {
   }
 }
 
+// Keep the scenario failure when teardown also fails.
+async function withCleanup(run: () => Promise<void>, cleanup: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (error) {
+    try {
+      await cleanup();
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Scenario and cleanup failed');
+    }
+
+    throw error;
+  }
+
+  await cleanup();
+}
+
 async function rememberBaseline(workspace: ApplicationWorkspace): Promise<void> {
   await workspace.rememberSetting({ scope: 'host', id: 'appearance.theme' });
   await workspace.rememberSetting({ scope: 'host', id: 'terminal.fontSize' });
@@ -93,9 +110,7 @@ const profileTest = base.extend<ProfileFixtures>({
       return operation;
     };
 
-    try {
-      await use({ open });
-    } finally {
+    await withCleanup(async () => use({ open }), async () => {
       closing = true;
       await Promise.allSettled(operations);
       const failures: unknown[] = [];
@@ -125,7 +140,7 @@ const profileTest = base.extend<ProfileFixtures>({
       if (failures.length) {
         throw new AggregateError(failures, 'Actual profile reset/drain failed; parent retains private ownership');
       }
-    }
+    });
   },
 });
 
@@ -163,9 +178,7 @@ export const test = profileTest.extend<AppFixtures>({
     await workspace.verify();
     await rememberBaseline(workspace);
     const before = await hostSettingsValues(request);
-    try {
-      await use(); 
-    } finally {
+    await withCleanup(use, async () => {
       await workspace.verify();
       const after = await hostSettingsValues(request);
       const changed = Object.fromEntries(Object.entries(before).filter(([id, value]) => JSON.stringify(after[id]) !== JSON.stringify(value)));
@@ -178,7 +191,7 @@ export const test = profileTest.extend<AppFixtures>({
       }
 
       await workspace.restoreSettings();
-    }
+    });
   }, { auto: true }],
   closeTerminals: [async ({ request, workspace }, use) => {
     await workspace.verify();

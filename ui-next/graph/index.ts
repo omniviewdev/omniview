@@ -17,9 +17,9 @@ export const graphHistoryOffer = createHistoryOffer(reads.info);
 export const graphPage = createGraphPage({
   history: reads,
   kinds: createKindsPort({
-    /* eslint-disable @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
+    /* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
     catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),
-    /* eslint-enable @typescript-eslint/promise-function-async */
+    /* oxlint-enable typescript/promise-function-async */
   }),
   // The list of the connections whose history is recorded, made when the first Graph page opens and shared by every Graph tab of the window.
   recorded: recordedConnections,

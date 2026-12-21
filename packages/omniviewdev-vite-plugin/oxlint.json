@@ -1,0 +1,10 @@
+{
+  "rules": {
+    "no-debugger": "error",
+    "no-dupe-keys": "error",
+    "no-unsafe-finally": "error",
+    "no-duplicate-case": "error",
+    "no-cond-assign": "error",
+    "no-constant-binary-expression": "error"
+  }
+}

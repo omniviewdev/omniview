@@ -7,7 +7,7 @@ import type { CompletionResponse, CompletionRequest } from '../../../packages/om
 
 declare global {
   // Window augmentation requires an interface for declaration merging.
-  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+  // oxlint-disable-next-line typescript/consistent-type-definitions
   interface Window {
     __probeCompletionSession?: (options: { pluginID: string; documentID: string }) => CompletionSession;
   }

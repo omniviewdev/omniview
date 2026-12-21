@@ -197,7 +197,11 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-n]') : null;
     // Only a row of this grid is a line: `data-*` passes through to the root of the view, so an ancestor of the list may carry a `data-n` that is its caller's.
-    if (row !== null && row !== event.currentTarget && event.currentTarget.contains(row)) {
+    if (row === null) {
+      return;
+    }
+
+    if (row !== event.currentTarget && event.currentTarget.contains(row)) {
       // The control of a line that is cut is its own: it expands that one line or cuts it again, and does not select it.
       if (event.target instanceof Element && event.target.closest('[data-ov-more]') !== null) {
         model.toggleLine(Number(row.dataset.n));

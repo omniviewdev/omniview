@@ -90,10 +90,10 @@ const historySource: HistorySource = {
   reads: createGraphReads(),
   changes: windowFollower,
   authority: {
-    // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
+    // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
     resolve: (plugin, request) => ResourceClient.ResolveTarget(plugin, request),
   },
-  // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
+  // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
   catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),
   recorded: recordedConnections(),
   offered: () => graphHistoryOffer.unavailable() === undefined,

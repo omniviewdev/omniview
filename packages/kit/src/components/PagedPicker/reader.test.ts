@@ -34,7 +34,7 @@ function setup(cap = 100) {
           },
           fail: async (error) => {
             // A loader may reject with any value, and the reader tells it by its text.
-            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+            // oxlint-disable-next-line typescript/prefer-promise-reject-errors
             reject(error);
             await settle();
           },
