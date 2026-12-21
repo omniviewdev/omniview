@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
@@ -159,6 +160,8 @@ type Manager interface {
 	AddUninstallObserver(observer UninstallObserver)
 	// SetVisualPacks loads every running plugin's declared visual packs into the derived store. Native composition only.
 	SetVisualPacks(engine *derived.Engine)
+	// SetCheckPacks loads running plugins' declared checks into the checks engine. Native composition only.
+	SetCheckPacks(engine *checks.Engine)
 	// SetCredentialRecords wires the registry of every bind to the credentials that users enter by hand, which are kept in
 	// these records; StoredCredentials is the host-internal API of them, nil before.
 	SetCredentialRecords(records *CredentialRecords)
@@ -326,7 +329,9 @@ type pluginManager struct {
 	activities           *activityBinding
 	telemetry            telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
 	credentialBinds      credentialBinds
+	packs                packQueue
 	visualPacks          *visualPacks
+	checkPacks           *checkPacks
 	phases               phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
@@ -581,13 +586,18 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 // lifecycle transitions for diagnostics and frontend events. Call once per runtime.
 // Phase subscribers may read the committed record and the state machine.
 func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.PluginStateMachine) {
+	pm.retireCheckPacks(pluginID, nil)
 	pm.recordPluginActivation(pluginID)
 	sm.AddObserver(func(pluginID string, t lifecycle.Transition) {
 		pm.recordPluginTransition(pluginID, t)
+		pm.observePacks(pluginID, sm, t)
 		emitStateChange(pm.emitter, pluginID, t)
-		pm.observeVisualPacks(pluginID, t)
 		pm.phases.notify(pm.logger)
 	})
+	// Archive rollback can resume a live backend with an already-running machine.
+	if sm.Phase() == lifecycle.PhaseRunning {
+		pm.queuePacks(pluginID)
+	}
 }
 
 // Shutdown stops all plugins and persists state.

@@ -362,6 +362,21 @@ describe('GraphCanvas connections', () => {
     expect(props.onSelect).toHaveBeenLastCalledWith(undefined);
   });
 
+  it('draws the line of an equivalent pair double, along the same route as a single line, and no other line', () => {
+    const props = ready();
+    // A reference to a leaf would dock on its owner: a flow line and an equivalent pair stay lines.
+    const edges = [{ ...props.edges.at(0)!, directed: false, equivalent: true }, { ...props.edges.at(1)!, role: 'flow' as const }];
+    const { container } = render(<GraphCanvas {...props} layout="flow" edges={edges} />);
+    const double = container.querySelector('svg g[data-ov-id="e1"]')!;
+    const [line, core] = double.querySelectorAll('path');
+    expect(double.getAttribute('data-ov-equivalent')).toBe('true');
+    expect(double.querySelectorAll('path')).toHaveLength(2);
+    expect(core?.getAttribute('d')).toBe(line?.getAttribute('d'));
+    const single = container.querySelector('svg g[data-ov-id="e2"]')!;
+    expect(single.hasAttribute('data-ov-equivalent')).toBe(false);
+    expect(single.querySelectorAll('path')).toHaveLength(1);
+  });
+
   it('draws the selected connection in the accent', () => {
     const { container } = render(<GraphCanvas {...ready()} selectedEdgeId="e2" onSelectEdge={vi.fn()} />);
     expect(container.querySelector('svg g[data-ov-id="e2"]')?.getAttribute('data-ov-picked')).toBe('true');

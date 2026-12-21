@@ -991,6 +991,10 @@ func main() {
 	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
 	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)
+	if graphHistoryErr == nil && graphhistory.InBuild() {
+		// Only the native ingest owns checks and the observed sources they run on.
+		pluginManager.SetCheckPacks(graphIngest.EnableChecks(context.Background()))
+	}
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)

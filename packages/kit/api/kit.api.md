@@ -274,6 +274,10 @@ export type CanvasNode = {
         readonly stackAt?: number;
     } | undefined;
     readonly chips?: readonly GraphChip[] | undefined;
+    readonly findings?: {
+        readonly count: number;
+        readonly severity: Severity;
+    } | undefined;
 };
 
 // @public
@@ -1586,6 +1590,9 @@ export type GraphCanvasReady = {
     readonly onDirectionChange?: ((direction: GraphFlowDirection) => void) | undefined;
     readonly onViewChange?: ((view: GraphView) => void) | undefined;
     readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
+    readonly onVisibleNodes?: ((ids: readonly string[]) => void) | undefined;
+    readonly renderNodeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
+    readonly renderEdgeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
     readonly onEngineFailure?: ((reason: string) => void) | undefined;
 };
 
@@ -1920,6 +1927,7 @@ export type GraphRow = {
     readonly slots: readonly string[];
     readonly group?: string | undefined;
     readonly context?: string | undefined;
+    readonly details?: readonly string[];
     readonly reduction?: string | undefined;
     readonly waiting?: boolean | undefined;
     readonly connections: readonly GraphConnectionRow[];
@@ -1975,6 +1983,7 @@ export type GraphSceneEdge = {
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
     readonly weak: boolean;
+    readonly equivalent?: boolean;
 };
 
 // @public
@@ -2026,6 +2035,8 @@ export type GraphSceneNode = {
     readonly state: GraphNodeState;
     readonly activity?: CanvasNode['activity'];
     readonly status?: NonNullable<CanvasNode['status']>;
+    readonly chips?: CanvasNode['chips'];
+    readonly findings?: CanvasNode['findings'];
     readonly rollup?: {
         readonly role: StatusRole;
         readonly affected: number;
@@ -2539,6 +2550,9 @@ export const isKindTileTone: (name: string) => name is KindTileTone;
 
 // @public (undocumented)
 export const isRangePresetValue: (value: unknown) => value is RangePresetValue;
+
+// @public
+export const isSeverity: (name: string) => name is Severity;
 
 // @public
 export function isStatusRefinement(value: unknown): value is StatusRefinement;

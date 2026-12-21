@@ -19,7 +19,7 @@ import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
-import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
+import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { STRUCTURE_ROOM } from './useStructure';
 import type * as Api from '@omniviewdev/runtime/api';
@@ -201,7 +201,7 @@ describe('the Graph page', () => {
     expect(within(regions[0]).getByRole('checkbox', { name: 'sprockets 2' })).toBeDefined();
   });
 
-  it('changes structure without losing the original selection or rereading, and keeps the choices in this tab only', async () => {
+  it('changes structure without losing the original selection, and keeps the choices in this tab only', async () => {
     const made = mount();
     const up = node('sprockets', 'before', -1);
     const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
@@ -233,7 +233,8 @@ describe('the Graph page', () => {
     expect(pane.getByRole('combobox', { name: 'Group by' })).toHaveDisplayValue('Connection');
     expect(pick()).toHaveAttribute('aria-pressed', 'true');
     expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'before' })).toBeDefined();
-    expect(made.history.calls.neighbourhood).toHaveLength(1);
+    // Only a change of drawing asks again, for the facts that drawing says: not the lens, the frames or the list.
+    expect(made.history.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([undefined, HOST_FACTS, undefined, HOST_FACTS]);
     cleanup();
 
     await ready(mount());
@@ -279,7 +280,7 @@ describe('the Graph page', () => {
     expect(lenses.getByRole('option', { name: 'Regional' })).toBeDefined();
     expect(lenses.queryByRole('option', { name: 'Traffic' })).toBeNull();
     expect(lenses.queryByRole('option', { name: 'Dependencies' })).toBeNull();
-    expect(made.history.calls.neighbourhood[1]?.request.attributes).toEqual(['pool']);
+    expect(made.history.calls.neighbourhood[1]?.request.attributes).toEqual(['pool', ...HOST_FACTS]);
     const graph = screen.getByRole('group', { name: /^Graph, /u });
     act(() => {
       graph.focus();
@@ -300,7 +301,7 @@ describe('the Graph page', () => {
     expect(pane.getAllByRole('rowheader')).toHaveLength(2);
   });
 
-  it('draws a cycle of dependencies in both directions: every resource and each line once from each end, the selection kept, nothing read again', async () => {
+  it('draws a cycle of dependencies in both directions: every resource and each line once from each end, the selection kept, nothing read again but the facts of the flow', async () => {
     const made = mount();
     const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
     const other = node('sprockets', 's1', 1);
@@ -330,7 +331,7 @@ describe('the Graph page', () => {
     }
 
     expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 's1' })).toBeDefined();
-    expect(made.history.calls.neighbourhood).toHaveLength(1);
+    expect(made.history.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([undefined, HOST_FACTS]);
   });
 
   it('says history is off by a glyph, a title and the one way to turn it on, keeps the sentence off the page, and turns it on', async () => {

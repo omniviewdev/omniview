@@ -317,6 +317,23 @@
     min-inline-size: 0;
   }
 
+  /* The card of a resource or a relationship that the window's hover host draws over the canvas: what it is, and then the facts that the inspector says of it. */
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 240px;
+    max-inline-size: 360px;
+  }
+
+  .cardHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
   /* A row of marks: glyphs and counts with names, which wrap when the pane is narrow. */
   .marks {
     display: inline-flex;

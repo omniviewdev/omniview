@@ -21,10 +21,14 @@ import (
 type readUpstream struct {
 	arm     *ReadArm
 	key     Key
+	id      upstreamKey // the name of the upstream in the arm: key, and the window that reads it when it follows types
 	plugin  string
 	binding ReadBinding
-	// ctx is the upstream's: it carries the principal that it runs under, and it ends with the upstream.
+	// ctx is the upstream's: it carries the principal that it runs under, and it ends with the upstream. followCtx is what the watch of the followed types is made under: ctx, for an upstream that
+	// the audience shares, and for one that is a window's the principal and the transport's stamp of the call that opened it, which the hub asks of a window that follows a source. It ends with
+	// the upstream as well.
 	ctx           context.Context
+	followCtx     context.Context
 	cancel        context.CancelFunc
 	openingWindow string
 	auditStart    sync.Once
@@ -90,27 +94,52 @@ func (u *readUpstream) audit(started bool) {
 	})
 }
 
-// The opener can retire between registration and begin. Even then the two
-// records belong to the original opener, in order, and only to the winning upstream.
-func (u *readUpstream) auditStarted() {
-	u.auditStart.Do(func() { u.audit(true) })
-}
-
-func followIssue(err error) *StateError {
+func (u *readUpstream) followIssueLocked(ctx context.Context, err error) {
 	message := "Changes to the resources this action follows are unavailable."
-	if errors.Is(err, graphquery.ErrFollowNotCovered) {
+	if capacity, ok := errors.AsType[*graphquery.FollowCapacityError](err); ok {
+		message = "This window is following too many live sources."
+		go u.retryFollow(ctx, u.followGen, capacity)
+	} else if errors.Is(err, graphquery.ErrFollowNotCovered) {
 		message = "Changes to a followed resource type are not being recorded."
 	}
-	return &StateError{Code: "UNAVAILABLE", Message: message, Reason: ""}
+	u.followIssue = &StateError{Code: "UNAVAILABLE", Message: message, Reason: ""}
+	u.recomputeLocked()
+}
+
+// A returned slot is a reason to establish the watch again, not evidence that
+// the previous answer is live. Recheck the target and run under the new watch.
+func (u *readUpstream) retryFollow(ctx context.Context, generation uint64, capacity *graphquery.FollowCapacityError) {
+	if !capacity.Wait(ctx) {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.closing && generation == u.followGen {
+		u.oweLocked(false)
+	}
 }
 
 // begin starts what the upstream follows, and its first run, which does not wait for the interval.
 func (u *readUpstream) begin() {
-	u.auditStarted()
-	u.mu.Lock()
-	u.oweLocked(false)
-	u.recomputeLocked()
-	u.mu.Unlock()
+	u.auditStart.Do(func() {
+		u.audit(true)
+		u.mu.Lock()
+		if !u.closing {
+			u.oweLocked(false)
+			u.recomputeLocked()
+		}
+		u.mu.Unlock()
+	})
+}
+
+// invalidateFollowLocked fences callbacks, including a capacity retry. Stopping
+// the old interests can wait for a callback and must happen outside the lock.
+func (u *readUpstream) invalidateFollowLocked() {
+	u.followGen++
+	if u.cancelFollow != nil {
+		u.cancelFollow()
+		u.cancelFollow = nil
+	}
 }
 
 // follow makes the plan what the upstream follows: it lets go of what it followed, and starts the follows of the plan, before any run, so that a change while the run is in flight is a change
@@ -123,35 +152,37 @@ func (u *readUpstream) follow(pin *sdkaction.Descriptor) bool {
 	}
 	old, plan := u.stops, u.plan
 	u.stops, u.followIssue = nil, nil
-	if u.cancelFollow != nil {
-		u.cancelFollow()
-		u.cancelFollow = nil
-	}
-	ctx := u.ctx
+	u.invalidateFollowLocked()
+	ctx, typesCtx := u.ctx, u.followCtx
 	if plan.any() {
-		ctx, u.cancelFollow = context.WithCancel(ctx)
+		var cancel, cancelTypes context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		typesCtx, cancelTypes = context.WithCancel(typesCtx)
+		u.cancelFollow = func() {
+			cancel()
+			cancelTypes()
+		}
 	}
-	u.followGen++
 	generation := u.followGen
 	u.mu.Unlock()
 	for _, stop := range old {
 		stop()
 	}
-	tell := func(err error) { u.followed(generation, err) }
+	tell := func(err error) { u.followed(ctx, generation, err) }
 	var stops []func()
-	var issue *StateError
+	var issue error
 	if plan.record != nil {
 		stop, err := u.arm.host.FollowRecord(ctx, *plan.record, tell)
 		if err != nil {
-			issue = followIssue(err)
+			issue = err
 		} else {
 			stops = append(stops, stop)
 		}
 	}
 	if plan.types != nil {
-		stop, err := u.arm.host.FollowChanges(ctx, *plan.types, tell)
+		stop, err := u.arm.host.FollowChanges(typesCtx, *plan.types, tell)
 		if err != nil {
-			issue = followIssue(err)
+			issue = err
 		} else {
 			stops = append(stops, stop)
 		}
@@ -166,8 +197,7 @@ func (u *readUpstream) follow(pin *sdkaction.Descriptor) bool {
 	}
 	u.stops = stops
 	if issue != nil {
-		u.followIssue = issue
-		u.recomputeLocked()
+		u.followIssueLocked(ctx, issue)
 	}
 	// A repaired follow does not certify the previous answer. Let the next
 	// completed run publish the live state.
@@ -177,15 +207,14 @@ func (u *readUpstream) follow(pin *sdkaction.Descriptor) bool {
 
 // followed is what a follow says: that what it follows changed, which owes a run, or that it ended, which says that nothing keeps the answer current. A follow of a plan that was replaced is
 // let go.
-func (u *readUpstream) followed(generation uint64, err error) {
+func (u *readUpstream) followed(ctx context.Context, generation uint64, err error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.closing || generation != u.followGen {
 		return
 	}
 	if err != nil {
-		u.followIssue = followIssue(err)
-		u.recomputeLocked()
+		u.followIssueLocked(ctx, err)
 		return
 	}
 	u.oweLocked(true)
@@ -217,7 +246,7 @@ func (u *readUpstream) startLocked() {
 		u.timer()
 		u.timer = nil
 	}
-	establish := len(u.recheck) > 0 || u.plan.any() && (u.lastStart.IsZero() || u.immediate && u.followIssue != nil)
+	establish := len(u.recheck) > 0 || u.plan.any() && (u.cancelFollow == nil || u.immediate && u.followIssue != nil)
 	u.running, u.owed, u.immediate, u.lastStart = true, false, false, now
 	go u.execute(u.request, establish)
 }
@@ -246,9 +275,10 @@ func (u *readUpstream) refresh() {
 func (u *readUpstream) execute(request resourcev2.ActionRequest, establish bool) {
 	value, err := u.run(request, establish)
 	if err != nil && runFailureCode(err) == codeResetRequired && u.ctx.Err() == nil {
-		request, establish, err = u.rediscover(request)
+		var repinned bool
+		request, repinned, err = u.rediscover(request)
 		if err == nil {
-			value, err = u.run(request, establish)
+			value, err = u.run(request, repinned || establish && u.id.window != "")
 		}
 	}
 	u.finish(request.ExpectedDescriptor, value, err)
@@ -259,6 +289,13 @@ func (u *readUpstream) run(request resourcev2.ActionRequest, establish bool) (re
 		// A Self baseline may wait for the first synchronized source snapshot.
 		// Never block Open or Refresh on it; a new pin or Close cancels the wait.
 		u.recheckReaders(request.ExpectedDescriptor)
+		// A watch names a connection, not the authority of the action's target.
+		// Do not follow a replacement authority on the strength of an old pin.
+		if u.id.window != "" {
+			if err := u.arm.host.CheckRead(u.ctx, u.plugin, request); err != nil {
+				return resourcev2.Value{}, err
+			}
+		}
 		if !u.follow(request.ExpectedDescriptor) {
 			return resourcev2.Value{}, context.Canceled
 		}
@@ -275,6 +312,21 @@ func (u *readUpstream) rediscover(request resourcev2.ActionRequest) (resourcev2.
 	plan, err := u.arm.planFollows(u.ctx, u.binding, desc)
 	if err != nil {
 		return request, false, err
+	}
+	if windowed := plan.types != nil; windowed != (u.id.window != "") {
+		// A newer join may already have superseded this run. Fence the pin
+		// with the arm lock before closing every partition of the binding.
+		a := u.arm
+		a.mu.Lock()
+		u.mu.Lock()
+		current := !u.closing && request.ExpectedDescriptor == u.request.ExpectedDescriptor
+		u.mu.Unlock()
+		if current {
+			a.switchModeLocked(u.key, a.groups[u.key], windowed)
+		} else {
+			a.mu.Unlock()
+		}
+		return request, false, context.Canceled
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -293,11 +345,7 @@ func (u *readUpstream) rediscover(request resourcev2.ActionRequest) (resourcev2.
 // already attached need rechecking; later joins validate the new pin at Open.
 func (u *readUpstream) repinLocked(request resourcev2.ActionRequest, plan followPlan) {
 	u.request, u.interval, u.plan = request, request.ExpectedDescriptor.MinInterval(), plan
-	u.followGen++
-	if u.cancelFollow != nil {
-		u.cancelFollow()
-		u.cancelFollow = nil
-	}
+	u.invalidateFollowLocked()
 	u.clearAnswerLocked()
 	u.failure, u.followIssue = "", nil
 	u.recheck = make([]*readView, 0, len(u.views))
@@ -357,6 +405,7 @@ func (u *readUpstream) finish(pin *sdkaction.Descriptor, value resourcev2.Value,
 		u.mu.Unlock()
 		return
 	}
+	var stops []func()
 	if err == nil {
 		if !u.answered || !bytes.Equal(u.answerJSON, encoded) {
 			u.value, u.answerJSON, u.answered = value, encoded, true
@@ -368,10 +417,19 @@ func (u *readUpstream) finish(pin *sdkaction.Descriptor, value resourcev2.Value,
 		if u.failure == codeNotFound {
 			u.clearAnswerLocked()
 		}
+		if u.failure == codeResetRequired && u.id.window != "" {
+			// Rediscovery did not repair the target. A later refresh must
+			// qualify again before it takes a replacement watch.
+			u.invalidateFollowLocked()
+			stops, u.stops = u.stops, nil
+		}
 	}
 	u.recomputeLocked()
 	u.startLocked()
 	u.mu.Unlock()
+	for _, stop := range stops {
+		stop()
+	}
 }
 
 // admitReaders retires refused readers before publication. It holds no lock while it asks the host.
@@ -467,7 +525,9 @@ func (u *readUpstream) settledLocked() bool { return u.answered || u.failure != 
 
 // stop ends the upstream: its runs, its follows and its timer. It is called once, when the last view left, and with no lock held, because stopping a follow waits for its call.
 func (u *readUpstream) stop() {
-	u.auditStarted()
+	// Even if no open settled, the winning registration gets one ordered
+	// audit pair for the original opener, without starting a run.
+	u.auditStart.Do(func() { u.audit(true) })
 	defer u.audit(false)
 	u.mu.Lock()
 	stops, timer := u.stops, u.timer

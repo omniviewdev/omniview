@@ -2,6 +2,7 @@ import type { LinkedResource, VisualRef } from '@omniviewdev/kit';
 import { recordedOfVersion, versionAt, visualOf, type RecordedVersion, type RecordedWhen, type Scene, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
 import type { GraphEndReason, GraphHistoryNodeState, GraphResource, GraphVersion } from '@omniviewdev/runtime/models';
 import { GRAPH_KIT } from '../kit';
+import { edgeFactsOf, nodeFactsOf, type EdgeFacts, type NodeFacts } from './disclosure';
 
 // What the inspector says of the node or the relationship that is selected, as data: the facts of its identity, its labels, the details the history recorded with the version that was current at the instant shown, and the relationships it
 // has in what is drawn. The views draw it with the kit's parts; the words are in `words.ts`. What the history recorded of a version is the runtime's (`recordedOfVersion`). Pure.
@@ -33,6 +34,8 @@ export type NodeInspector = {
   readonly node: SceneNode<GraphResource>;
   readonly visual: VisualRef;
   readonly relations: readonly Relation[];
+  /** What the card says of it, made here and by nothing else. */
+  readonly facts: NodeFacts;
 };
 
 export type EdgeInspector = {
@@ -40,6 +43,8 @@ export type EdgeInspector = {
   readonly edge: SceneEdge;
   readonly source: Other;
   readonly target: Other;
+  /** What the card says of it, made here and by nothing else. */
+  readonly facts: EdgeFacts;
 };
 
 function otherOf(node: SceneNode<GraphResource>): Other {
@@ -67,7 +72,7 @@ export function inspectNode(scene: Scene<GraphResource>, id: string): NodeInspec
   }
 
   relations.sort((a, b) => (a.direction === b.direction ? 0 : a.direction === 'up' ? -1 : 1) || a.type.localeCompare(b.type) || a.other.name.localeCompare(b.other.name));
-  return { kind: 'node', node, visual: visualOf(node.resource), relations };
+  return { kind: 'node', node, visual: visualOf(node.resource), relations, facts: nodeFactsOf(scene, node, relations) };
 }
 
 /** The relationship the canvas has selected, with its two ends. One whose ends the scene does not hold is no selection. */
@@ -75,7 +80,7 @@ export function inspectEdge(scene: Scene<GraphResource>, id: string): EdgeInspec
   const edge = scene.edgeById.get(id);
   const source = edge === undefined ? undefined : scene.byId.get(edge.source);
   const target = edge === undefined ? undefined : scene.byId.get(edge.target);
-  return edge === undefined || source === undefined || target === undefined ? undefined : { kind: 'edge', edge, source: otherOf(source), target: otherOf(target) };
+  return edge === undefined || source === undefined || target === undefined ? undefined : { kind: 'edge', edge, source: otherOf(source), target: otherOf(target), facts: edgeFactsOf(edge) };
 }
 
 /**

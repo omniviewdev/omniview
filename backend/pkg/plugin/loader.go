@@ -1037,6 +1037,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 
 	ctx := context.Background()
 	pluginID := record.ID
+	pm.retireCheckPacks(pluginID, record.StateMachine)
 	pm.retireExtension(pluginID)
 	pm.retireThemeFamilies(pluginID)
 	pm.retireConnectionSharing(pluginID)
@@ -1045,7 +1046,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 	pm.detachTelemetryConfig(pluginID)
 
 	// The data-only load path never initializes runtime managers or controllers.
-	if themepack.IsDataOnly(record.Metadata) {
+	if record.Origin != builtinPluginOrigin && sdktypes.HasOnlyDataCapabilities(record.Metadata.Capabilities) {
 		return nil
 	}
 	var errs []error
@@ -1078,6 +1079,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	if record == nil {
 		return errors.New("record is nil")
 	}
+	pm.retireCheckPacks(pluginID, record.StateMachine)
 	pm.retireExtension(pluginID)
 	pm.retireThemeFamilies(pluginID)
 	pm.retireConnectionSharing(pluginID)
@@ -1090,7 +1092,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	_, endShutdown := pm.lifecycleScope("plugin.Shutdown", pluginID)
 
 	var result error
-	if !themepack.IsDataOnly(record.Metadata) {
+	if record.Origin == builtinPluginOrigin || !sdktypes.HasOnlyDataCapabilities(record.Metadata.Capabilities) {
 		result = pm.shutdownPluginRuntime(ctx, pluginID, record)
 	}
 	phase := lifecycle.PhaseStopped

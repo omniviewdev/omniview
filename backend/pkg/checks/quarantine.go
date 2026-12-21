@@ -21,6 +21,12 @@ const (
 	// quarantined at once: a check that fires on that many objects is a wrong check, and a half of its findings would be
 	// a dishonest one. 5,000 is the open findings of the memory budget.
 	MaxOpenFindings = 5000
+	// MaxPluginFindings is how many findings, live and resolved, the checks of one plugin may hold on one connection: the
+	// open findings of four checks that are each at their cap. The store takes no more, and the first it has to refuse
+	// quarantines every check of the plugin on the connection. A plugin can name as many objects as it likes, every check it
+	// ships can fire on each of them (and on each part, with Each), and the store keeps what resolved for Retention: without
+	// it one plugin would choose how many findings the host holds.
+	MaxPluginFindings = 4 * MaxOpenFindings
 )
 
 // breachKey names a check on a connection.
@@ -54,24 +60,35 @@ func (e *Engine) breached(c *connState, run *checkRun, n uint64) {
 	over := e.breaches.add(breachKey{connection: c.conn.ID, check: run.fc.ID}, n, now)
 	e.mu.Unlock()
 	if over {
-		e.quarantine(c, run, QuarantineBreaches)
+		e.quarantine(c, QuarantineBreaches, run)
 	}
 }
 
-// quarantine stops a check on a connection. Its live findings are marked stale and the sink is told, once. It waits for the
-// turns that are recording what they found, so that none of them lifts the mark afterwards.
-func (e *Engine) quarantine(c *connState, run *checkRun, cause QuarantineCause) {
+// quarantine stops checks on a connection. Their live findings are marked stale and the sink is told, once for each. It waits
+// for the turns that are recording what they found, so that none of them lifts the mark afterwards.
+func (e *Engine) quarantine(c *connState, cause QuarantineCause, runs ...*checkRun) {
 	c.turns.Lock()
 	defer c.turns.Unlock()
-	if run.quarantined.CompareAndSwap(false, true) {
-		e.store.Quarantine(c.conn.ID, run.fc.ID, cause)
+	for _, run := range runs {
+		if run.quarantined.CompareAndSwap(false, true) {
+			e.store.Quarantine(c.conn.ID, run.fc.ID, cause)
+		}
 	}
 }
 
 // capped quarantines a check that holds more live findings on a connection than one check may.
 func (e *Engine) capped(c *connState, run *checkRun) {
 	if e.store.Open(c.conn.ID, run.fc.ID) > MaxOpenFindings {
-		e.quarantine(c, run, QuarantineFindings)
+		e.quarantine(c, QuarantineFindings, run)
+	}
+}
+
+// crowded quarantines every check of the plugins whose findings the store had no room for on a connection. Which of the
+// checks of a plugin to stop would be arbitrary: its findings together are more than the store may hold, and the ones that
+// it kept are not a fair half of them.
+func (e *Engine) crowded(c *connState) {
+	for _, plugin := range e.store.Refused(c.conn.ID) {
+		e.quarantine(c, QuarantineBudget, c.runsOf(plugin)...)
 	}
 }
 

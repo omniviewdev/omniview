@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 4,
+  "revision": 5,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -434,6 +434,14 @@
     {
       "key": "export:GraphSelector",
       "since": 2
+    },
+    {
+      "key": "export:GraphSignalDemand",
+      "since": 4
+    },
+    {
+      "key": "export:GraphSignalSubject",
+      "since": 4
     },
     {
       "key": "export:GraphTypeHint",
@@ -1290,6 +1298,10 @@
     {
       "key": "export:useConnections",
       "since": 0
+    },
+    {
+      "key": "export:useGraphSignalDemand",
+      "since": 4
     },
     {
       "key": "export:useMetricCatalog",
@@ -2688,6 +2700,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphHistoryNode.findings",
+      "since": 5
+    },
+    {
       "key": "member:GraphHistoryNode.resource",
       "since": 0
     },
@@ -2984,6 +3000,14 @@
       "since": 0
     },
     {
+      "key": "member:GraphKit.formatUnit",
+      "since": 4
+    },
+    {
+      "key": "member:GraphKit.isSeverity",
+      "since": 4
+    },
+    {
       "key": "member:GraphKit.isStatusRole",
       "since": 3
     },
@@ -3150,6 +3174,22 @@
     {
       "key": "member:GraphSelector.values",
       "since": 2
+    },
+    {
+      "key": "member:GraphSignalDemand.measures",
+      "since": 4
+    },
+    {
+      "key": "member:GraphSignalDemand.subjects",
+      "since": 4
+    },
+    {
+      "key": "member:GraphSignalSubject.id",
+      "since": 4
+    },
+    {
+      "key": "member:GraphSignalSubject.resource",
+      "since": 4
     },
     {
       "key": "member:GraphTypeHint.chips",
@@ -4592,6 +4632,10 @@
       "since": 0
     },
     {
+      "key": "member:ReadNode.findings",
+      "since": 4
+    },
+    {
       "key": "member:ReadNode.resource",
       "since": 0
     },
@@ -5100,8 +5144,16 @@
       "since": 1
     },
     {
+      "key": "member:SceneNode.chips",
+      "since": 4
+    },
+    {
       "key": "member:SceneNode.depth",
       "since": 0
+    },
+    {
+      "key": "member:SceneNode.findings",
+      "since": 4
     },
     {
       "key": "member:SceneNode.id",
@@ -5110,6 +5162,10 @@
     {
       "key": "member:SceneNode.resource",
       "since": 0
+    },
+    {
+      "key": "member:SceneNode.signalAlerts",
+      "since": 4
     },
     {
       "key": "member:SceneNode.state",
@@ -5148,6 +5204,10 @@
       "since": 0
     },
     {
+      "key": "member:SceneOptions.isSeverity",
+      "since": 4
+    },
+    {
       "key": "member:SceneOptions.isStatusRole",
       "since": 3
     },
@@ -5170,6 +5230,14 @@
     {
       "key": "member:SceneOptions.marks",
       "since": 0
+    },
+    {
+      "key": "member:SceneOptions.parseInstant",
+      "since": 4
+    },
+    {
+      "key": "member:SceneOptions.pictureAt",
+      "since": 4
     },
     {
       "key": "member:SceneOptions.recordedStatus",
@@ -5198,6 +5266,10 @@
     {
       "key": "member:SceneRelationshipFacet.label",
       "since": 0
+    },
+    {
+      "key": "member:SceneWords.chips",
+      "since": 4
     },
     {
       "key": "member:SceneWords.relationship",

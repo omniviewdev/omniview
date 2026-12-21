@@ -1,5 +1,7 @@
+import { SEVERITY_PRESENTATION } from '../../signals/severity';
+import { countText } from '../Count/Count';
 import type { StatusRole } from '../Status';
-import type { CanvasNode, GraphMark, GraphNodeState, GraphNoun, GraphNouns } from './types';
+import type { CanvasNode, GraphChip, GraphMark, GraphNodeState, GraphNoun, GraphNouns } from './types';
 
 // The words of the graph canvas that are the part's own: its tools, the headings of its list, and the plain sentences a screen reader hears, in the product's voice (plain sentences, sentence case, no storage terms), kept
 // in the kit as the time parts keep theirs. A string a caller should own is a prop and never a word here: what the things are called is `nouns`, the name of the graph is `label`, the name of a kind is its `label`, and
@@ -34,6 +36,8 @@ export type Words = {
   readonly selected: string;
   /** What a "+N" pill stands for: "3 more connections". */
   readonly more: (count: number) => string;
+  /** The status line's count of connections that the layout draws back against its ranks to close a cycle: "2 connections loop back". */
+  readonly cycles: (count: number) => string;
   /** The label of a ring when the caller gives none: "1 step", "2 steps". */
   readonly ring: (step: number) => string;
   /** Generic names when a group cannot disclose metadata about all its members. */
@@ -121,7 +125,7 @@ const waiting = (count: number): string => `${String(count)} waiting`;
 const waitingPill = (count: number): string => `+${waiting(count)}`;
 
 /** The words that do not depend on what the things are called. */
-export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'listSummary'> = {
+export const WORDS: Omit<Words, 'more' | 'cycles' | 'listResource' | 'listConnections' | 'listSummary'> = {
   tools: 'Graph tools',
   layout: 'Layout',
   layoutRings: 'Rings',
@@ -230,6 +234,30 @@ export function statusFailuresLabel(count: number): string {
   return `${String(count)} ${plural(count, 'failure', 'failures')} below`;
 }
 
+/** The full chip and its note, without repeating text supplied as its own tip. */
+export function chipLabel({ text, tip }: GraphChip): string {
+  if (tip === undefined) {
+    return text;
+  }
+
+  const note = tip.trim();
+  return note === '' || note === text.trim() ? text : `${text} (${tip})`;
+}
+
+export function moreChipsLabel(count: number): string {
+  return `${String(count)} more ${plural(count, 'chip', 'chips')}`;
+}
+
+type Findings = NonNullable<CanvasNode['findings']>;
+
+/** What a badge of findings is of. With a step of the severity scale it is read "Error findings: 3". */
+export const FINDINGS_NOUN = 'findings';
+
+/** The count is for all findings, not just those at the highest severity. The step is said as the severity scale says it everywhere. */
+export function findingsLabel({ count, severity }: Findings): string {
+  return `${String(count)} ${plural(count, 'finding', 'findings')} (highest severity: ${lowerFirst(SEVERITY_PRESENTATION[severity].word)})`;
+}
+
 const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** The noun for a count: the singular for exactly one, the plural for every other count, zero included. */
@@ -240,6 +268,7 @@ export function wordsFor({ node, edge }: GraphNouns): Words {
   return {
     ...WORDS,
     more: (count) => `${String(count)} more ${named(count, edge)}`,
+    cycles: (count) => `${countText(count)} ${named(count, edge)} ${plural(count, 'loops', 'loop')} back`,
     listResource: upperFirst(node.noun),
     listConnections: upperFirst(edge.plural),
     listSummary: (nodes, edges) => `${String(nodes)} ${named(nodes, node)} and ${String(edges)} ${named(edges, edge)}`,

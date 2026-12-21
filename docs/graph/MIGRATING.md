@@ -3,6 +3,21 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Chips, findings, hover cards and cards of one size (F11)
+
+Nothing is renamed or removed: a flow now draws what a caller could already give it, and its cards are taller.
+
+- **Chips.** The Kit draws `CanvasNode.chips` on the card of a present original: as many of the first three as the card's line has room for (166 units: two chips of ordinary words and the count, or three of a few characters), each whole, cut at fourteen characters with its whole text in its tip, and "+N" for the rest. Put the chips that matter first: a chip is never skipped for a later one that is shorter. The whole text of every chip is in the card's name, the list row and the hover card. Keep a chip's `id` stable: a chip repaints in place, a card at most once a frame and four times a second.
+- **Findings.** Set `CanvasNode.findings` to `{ count, severity }`: how many findings are open, and the highest step of the severity scale. The Kit's `isSeverity` guards a step that arrives as text. The card draws one `Badge` of that step on its top right corner and says it in its name and in the list. A graph read by the person's own window carries `findings` on each live node (`ReadNode.findings`).
+- **Hover cards.** Pass `renderNodeHover(id)` and `renderEdgeHover(id)` inside a `HoverCardHost` to give a card to a present original and to a connection of its own. Each is called once, when a rest of half a second has lasted or when the keyboard's ring stays on the item; a stack, a folded group, a merged line and a node that is not present have none. A flow with `renderEdgeHover` lets `C` move the keyboard along the connections even without `onSelectEdge`; selecting one still needs `onSelectEdge`. Make the content from the same facts as the inspector, so that the card says nothing the inspector does not.
+- **Cards in view.** `onVisibleNodes(ids)` names, in id order, the present originals whose cards are on screen in a live flow, at full detail, where a card draws its chips (below it the list is empty). In a window, give them to `useGraphSignalDemand(subjects, measures, enabled)` from `@omniviewdev/runtime/ui/v2`: it publishes at most 256 subjects, 120 ms after the view goes quiet and no more than once per 250 ms, and nothing while the tab is hidden or `enabled` is off.
+- **`sceneOf`.** Give it the Kit's `isSeverity`, and `pictureAt` and `parseInstant` for the instant a status began. `SceneWords.chips` says the host's restarts, ready and age chips (`restarts(count)`, `ready(count, desired?)`, `age(seconds)`); `graphHintAttributes` takes `hostFacts` to ask for the recorded facts they read. A `SceneNode` carries `chips`, `findings` and `signalAlerts`. With `liveStatus` on, a live node carries its findings and the alerts that a pack's `attentionAbove` sets; with it off, or on a removal ghost, it carries neither.
+- **Sizes.** A card, a stack and a summary are 184 by 64, so a custom engine reads `box` and never assumes a card's height. The count of the hidden connections of a card with leaves stands inside its upper left corner, and the failures pip says "99+" beyond 99.
+- **The double line.** `CanvasEdge.equivalent` is drawn: the line is double. A host engine reads `GraphSceneEdge.equivalent` and draws two rails of the line's ink and dashes with the canvas between them.
+- **The Graph page.** Nothing is asked of a plugin. The page draws a flow's chips, findings, cards and cards in view from `core/inspector.ts` and `view/GraphDetailLayer.tsx`, and a flow always asks the host's chip facts (`graphHintAttributes(…, hostFacts)`). A graph that carries facts is read again for each change the host tells, at most once in 1.5 s (`FACTS_GAP_MS`), where a graph without facts applies the change as a delta: a change tells no fact, so there is nothing to apply. See "What it costs" in `ui-next/graph/README.md`.
+- **`GraphNode.findings`.** The runtime's `GraphNode` (`@omniviewdev/runtime/models`) now types what the host sends on a live neighbourhood of the person's own window: `findings?: GraphFindings | null`, with `GraphFindings` as `{ count, severity }`, the severity as text. A fixture or a double that builds nodes may leave it out. Absence says nothing about whether the resource has been checked, so no reader takes it for "no findings".
+- **`useGraphSignalDemand` for a plugin's contribution.** It is among the helpers that a contribution is given as it is, with `sceneOf` (`GRAPH` in `ui-next/plugins/host/extensionRuntime.ts`): it schedules the subjects that the caller supplies and reads no metric, and the observation hooks stay bound to the contribution's own plugin.
+
 ## Offer Structure on a page's own graph (F8)
 
 Nothing is renamed or removed, and one type is wider (the last item below). A page that draws its own graph, as the Kubernetes history topology and the Helm release do, can offer the Graph page's Rings or Structure choice with the parts below instead of keeping copies of them.
@@ -34,11 +49,11 @@ No migration is needed. To advise the graph, add `graph` to a declared `omniview
 }
 ```
 
-Use `omniview-dev plugin verify --path <plugin-directory>` to check declared visual packs and assets. A tier outside 0–15 or a fold threshold outside 2–50 produces a warning and is clamped. Unknown fields and attempts to change a core relationship are errors. Custom roles belong in the pack, not the relationship descriptor. Drawing code and arbitrary styling are not supported.
+Use `omniview-dev plugin verify --path <plugin-directory>` to check declared visual packs and assets. A tier outside 0–15 or a fold threshold outside 2–50 produces a warning and is clamped. Unknown fields and attempts to change a core relationship are errors. Custom roles belong in the pack, not the relationship descriptor. Drawing code and arbitrary styling are not supported. The [plugin author guide to graph hints](../plugins/graph-hints.md) has every field, the bounds and who wins.
 
 A personal choice wins over a lens, which wins over the pack. Use at most four chips per type and fourteen distinct chip facts per pack. A duration is in milliseconds; other formats use the Kit unit registry. Missing facts are not zero. Supply the window’s visual reader to `sceneOf` and use `graphHintAttributes` for the next neighbourhood read after the first answer identifies the types. `graphLensChoices` includes the centre provider’s presets.
 
-`CanvasNode.chips` carries the facts a pack asks to show. The Kit does not draw them on cards yet: they are drawn from F11, and until then a node that carries them is drawn as before.
+`CanvasNode.chips` carries the facts a pack asks to show. The Kit draws them on cards (F11).
 
 ## Project a neighbourhood through a lens (F7)
 
@@ -46,7 +61,22 @@ Import `sceneOf`, `graphLenses`, `sameNeighbourhood` and `settledMillis` from `@
 
 Pass `graphAttributes(lens, status)` as `attributes` on the neighbourhood request. Read only the returned facts. An omitted fact is not an empty or healthy value. Changing the lens can change the facts needed by the drawing.
 
-`CanvasEdge.equivalent` marks the two ends of an equivalent pair, and a bundle keeps it only when every connection in it does. The Kit does not draw the double line yet: it is drawn from F11.
+`CanvasEdge.equivalent` marks the two ends of an equivalent pair, and a bundle keeps it only when every connection in it does. The Kit draws the line of an equivalent pair double (F11).
+
+## Steady placement, Tidy and Re-arrange (F5)
+
+A `flow` no longer lays itself out again for every change. It keeps the last layout and applies each change to it: a resource that stays keeps its place, a new one takes a free place beside its siblings or the frame grows to hold it, and one with no room waits. The status line counts what waits, its parent shows "+N waiting", and the list marks it "Waiting for space". Nothing else moves and no change fits the view again.
+
+- **To make room**, the person presses Tidy (closes holes and places what waits, in the current order) or Re-arrange (a full layout again). Both are in the canvas's toolbar, neither moves the camera, and the canvas never runs either by itself.
+- **A caller that relied on a fresh layout for each change** gives the canvas a new `fit` key when the picture is another one (a new centre, lens or grouping; a different direction, spine, lanes or frame arrangement also start one). A resize, a live change and opening or closing a frame never do.
+- **Fit** changes only the camera. A canvas that is drawn in rings keeps the rule it had.
+
+## Cards and the camera (F4)
+
+A `flow` draws cards in place of circles, and its detail follows the zoom (full, compact, overview) instead of dropping names above 150 resources. Pass `form: 'dot'` on a node to keep a dot, or `'pill'` where a smaller shape makes sense. Rings keep their circles and the limit of 150 labelled resources (`LABELLED_NODE_LIMIT`).
+
+- **A custom engine** reads `GraphSceneNode.box` and `form` and never assumes a circle for a flow. The baseline drawing now moves pan and zoom with one composited wrapper instead of a transform on an inner element, so that a pan commits nothing in React; the frames of a host engine still go through React.
+- **The status line** counts what shaping did (docked, stacked, collapsed, merged and over budget) and each count opens the list on what it hid.
 
 ## Connection paths in a custom engine (F3)
 
@@ -1274,10 +1304,10 @@ The hub no longer passes the envelope of the history through. It reads the one t
   included. Read again what the watch follows, as for `links`. `graphquery.Config.Ticks` (`graphquery.Ticks`, `graphquery.LivePopulation`), the host's means to follow a source; a hub with none follows only what the history records, as before.
 - **Who can follow live data.** Only the host and the person's authenticated native windows. Browser pages, audit-gateway sessions, plugins, agents and automations have no live interests. Plugin UIs cannot watch the graph.
 - **For a caller.** Name every type and scope the view depends on. A connection without types follows only recorded history. A neighbourhood follows its root's type and scope, not every type it crosses.
-  `WatchFollow` requires available history and, for each selection, a recording or an active stream of updates. Handle `ErrFollowNotCovered` at registration and from `NextFollow`, including a wait interrupted by lost coverage.
+  `WatchFollow` requires available history and, for each selection, a recording or an active stream of updates. Handle `ErrFollowNotCovered` at registration and from `NextFollow`, including a wait interrupted by lost coverage. A window or hub interest limit returns `*graphquery.FollowCapacityError` instead. Its `Wait(ctx)` reports when to try again without polling.
   An ordinary watch still opens without live coverage. Snapshot-only sources are not polled.
 - **Admission and limits.** Configure `WholePopulation` as well as `Ticks`. Every read must prove it can read every member under its own admitted operation. A reach refresh keeps streams still readable and unrecorded; a `live` reset prompts a new proof when a lost population becomes eligible again.
-  A window can hold 16 interests and a hub 256, from before session lookup through release. A waiting page retries on a returned place. A full connection needs another admitted request or a changed reach. Other refusals and terminal loss are not retried on an unchanged population decision.
+  A window can hold 64 interests and a hub 256, from before session lookup through release. A waiting page or read binding retries when enough places are returned. A full connection needs another admitted request or a changed reach. Other refusals and terminal loss are not retried on an unchanged population decision.
   Concurrent follows wait for the same initial listing, each under its own call context. The pump's five-second read timeout does not limit that listing.
 - **For an implementer of `graphquery.Ticks`.** Share the resolved list session and one reader identity per audience. Do not allocate a window view or request linked visual sources. Return success only after the update stream synchronizes.
   Honor cancellation while opening. The interest outlives the open call, not its watch. Call `changed` on updates and `ended` once after cleanup on terminal failure, denial, invalidation, connection stop or plugin restart.

@@ -82,8 +82,8 @@ func (h *readHost) FollowChanges(ctx context.Context, changes graphquery.WatchCh
 	return viewdata.FollowChanges(ctx, readWatcher{c: h.c, hub: h.hub}, changes, changed)
 }
 
-// readWatcher is the graph hub as a follow of changes asks it, for one principal: each call is admitted for that principal as a window's call of the graph service is, for the operation of
-// the call, and the hub is asked under the admitted call. It asks for no nudge: nothing is told to a window.
+// readWatcher admits Watch and Next as a window's calls of the graph service.
+// Releasing the token reads nothing and requires only the original owner.
 type readWatcher struct {
 	c   *controller
 	hub *graphquery.Hub
@@ -128,11 +128,13 @@ func (w readWatcher) Next(ctx context.Context, token, cursor string) (graphquery
 }
 
 func (w readWatcher) Unwatch(ctx context.Context, token string) error {
-	admitted, principal, err := w.admitted(ctx, operationUnwatch)
-	if err != nil {
-		return err
+	// FollowChanges keeps the opening call for cleanup. The hub checks that
+	// this principal holds the token, even after all read access was revoked.
+	opener, ok := invocation.FromContext(ctx)
+	if !ok || !opener.OwnedBy(ctx) {
+		return resourcev2.NewError("FORBIDDEN", "Only the opening window can release this watch.")
 	}
-	return w.hub.Unwatch(admitted, principal, token)
+	return w.hub.Unwatch(ctx, opener.Principal(), token)
 }
 
 // FollowRecord follows the record that the reference names, for the principal of ctx, through an interest in the object's source: the session that the host keeps for the object, which is the

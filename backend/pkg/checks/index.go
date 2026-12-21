@@ -357,6 +357,19 @@ func (c *connState) typeStates() []*typeState {
 	return states
 }
 
+// runsOf returns the runs of the connection whose check belongs to a plugin, or to user, ordered by check id.
+func (c *connState) runsOf(plugin string) []*checkRun {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var runs []*checkRun
+	for _, id := range slices.Sorted(maps.Keys(c.runs)) {
+		if run := c.runs[id]; run.fc.Plugin == plugin {
+			runs = append(runs, run)
+		}
+	}
+	return runs
+}
+
 // run returns the run of a check on the connection, or nil.
 func (c *connState) run(checkID string) *checkRun {
 	c.mu.Lock()

@@ -4,7 +4,7 @@ import { graphLenses, typeVisualKey, type VisualReader, type VisualStyle } from 
 import { describe, expect, it, vi } from 'vitest';
 import { createGraphDouble, deltaOf, LIVE_STATE, NO_CHANGES } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
-import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, version, versions, world, type World } from '../testing';
+import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, HOST_FACTS, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, STATUS_SINCE, version, versions, world, type World } from '../testing';
 import { CHANGES_PAGE, CHANGES_PAGES, createGraphModel, FACTS_GAP_MS, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
 import { createWindowMemory } from './windowMemory';
 
@@ -97,12 +97,12 @@ describe('the resolved visuals of a neighbourhood', () => {
     host.calls.info[0]?.resolve(info());
     await settle();
     expect(listeners.size).toBe(0);
-    expect(calls[0]?.request.attributes).toEqual(['status', 'statusRole']);
+    expect(calls[0]?.request.attributes).toEqual(['status', 'statusRole', ...HOST_FACTS, STATUS_SINCE]);
     calls[0]?.resolve(READ);
     await settle();
     // The types of the answer say which facts their packs hint: they are asked once, and asking does not loop.
     expect(calls).toHaveLength(2);
-    expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole', 'owner', 'elapsed']);
+    expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole', 'owner', 'elapsed', ...HOST_FACTS, STATUS_SINCE]);
     expect(model.getSnapshot().graphLensChoices.map(({ id }) => id)).toContain(preset.id);
     expect(model.getSnapshot().graphLensChoices.map(({ id }) => id)).not.toContain('acme.neighbour');
     const id = keyOf(address('sprockets', 's1'));
@@ -123,7 +123,7 @@ describe('the resolved visuals of a neighbourhood', () => {
     styles.delete(nextKey);
     listeners.get(nextKey)?.();
     expect(calls[2]?.cancelled()).toBe(true);
-    expect(calls[3]?.request.attributes).toEqual(['status', 'statusRole']);
+    expect(calls[3]?.request.attributes).toEqual(['status', 'statusRole', ...HOST_FACTS, STATUS_SINCE]);
     expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.chips).toBeUndefined();
     expect(model.getSnapshot().selection).toEqual({ kind: 'node', id });
     calls[3]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]));
@@ -142,11 +142,11 @@ describe('the resolved visuals of a neighbourhood', () => {
     const detach = model.attach();
     host.calls.info[0]?.resolve(info());
     await settle();
-    expect(calls[0]?.request).not.toHaveProperty('attributes');
+    expect(calls[0]?.request.attributes, 'a flow asks for the facts of the host, at a fixed instant too').toEqual(HOST_FACTS);
     calls[0]?.resolve(READ);
     await settle();
     expect(calls).toHaveLength(2);
-    expect(calls[1]?.request.attributes).toEqual(['owner']);
+    expect(calls[1]?.request.attributes).toEqual(['owner', ...HOST_FACTS]);
     calls[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), { ...node('sprockets', 's1', 1), attributes: { owner: 'East' } }], [edge(0, 1)]));
     await settle();
     expect(calls).toHaveLength(2);
@@ -154,8 +154,8 @@ describe('the resolved visuals of a neighbourhood', () => {
     detach();
   });
 
-  it('learns the types that applied changes bring, and asks once for the facts their packs hint', async () => {
-    const { model, host, styles, calls } = page();
+  it('learns the types that a read again brings, and asks once for the facts their packs hint', async () => {
+    const { model, host, styles, calls, advance } = page();
     styles.set(typeVisualKey(PLUGIN, 'gadgets'), { id: 3, graph: { types: [{ target: { provider: PLUGIN, type: 'gadgets' }, chips: [{ fact: 'owner' }] }] } });
     model.setProjection(undefined, false, 'flow');
     const detach = model.attach();
@@ -165,10 +165,15 @@ describe('the resolved visuals of a neighbourhood', () => {
     await settle();
     expect(calls).toHaveLength(1);
 
+    // A flow carries facts, so a change is read again (once the gap since the last read has gone by) and never applied to what is held.
     host.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(2_000), 'gadgets', 'g1')], edges: [edgeChange('added', instant(2_000), ['sprockets', 's1'], ['gadgets', 'g1'])] }));
-    expect(model.getSnapshot().scene?.nodes.map(({ label }) => label).sort(), 'the change is applied').toEqual(['g1', 's1', 's2', 'w1']);
-    expect(calls, 'and the facts of the type it brought are asked once').toHaveLength(2);
-    expect(calls[1]?.request.attributes).toEqual(['owner']);
+    advance(FACTS_GAP_MS);
+    expect(calls).toHaveLength(2);
+    calls[1]?.resolve(settledAt(neighbourhood([...READ.nodes, node('gadgets', 'g1', 2)], [...READ.edges, edge(1, 3)]), 2_000));
+    await settle();
+    expect(model.getSnapshot().scene?.nodes.map(({ label }) => label).sort()).toEqual(['g1', 's1', 's2', 'w1']);
+    expect(calls, 'and the facts of the type it brought are asked once').toHaveLength(3);
+    expect(calls[2]?.request.attributes).toEqual(['owner', ...HOST_FACTS]);
     detach();
   });
 
@@ -214,27 +219,31 @@ describe('the resolved visuals of a neighbourhood', () => {
     styles.set(centreKey, { id: 3, graph: { lenses: [{ ...preset, direction: 'right' }] } });
     listeners.get(centreKey)?.();
     expect(model.getSnapshot().scene?.direction).toBe('right');
-    expect(calls).toHaveLength(1);
+    expect(calls, 'choosing a flow asked once for the facts of the host, and a lens that changed asks for no other').toHaveLength(2);
+    expect(calls[1]?.request.attributes).toEqual(HOST_FACTS);
     detach();
     expect(listeners.size).toBe(0);
     styles.clear();
     const stop = model.attach();
     expect(model.getSnapshot().graphLensChoices).not.toContainEqual(expect.objectContaining({ id: preset.id }));
     expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.form).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(calls[1]?.cancelled(), 'a hidden tab cancels the read that was running').toBe(true);
+    expect(calls, 'and resumes it when shown').toHaveLength(3);
+    expect(calls[2]?.request.attributes).toEqual(HOST_FACTS);
 
-    // Enabling a pack at a fixed instant asks once for the new facts. A hidden tab cancels that read and resumes it when shown.
+    // Enabling a pack at a fixed instant asks once for the new facts, which replaces the read that runs. A hidden tab cancels that read and resumes it when shown.
     styles.set(nextKey, { id: 4, graph: { types: [{ target, chips: [{ fact: 'owner' }] }] } });
     listeners.get(nextKey)?.();
-    expect(calls[1]?.request.attributes).toEqual(['owner']);
+    expect(calls[2]?.cancelled()).toBe(true);
+    expect(calls[3]?.request.attributes).toEqual(['owner', ...HOST_FACTS]);
     stop();
-    expect(calls[1]?.cancelled()).toBe(true);
+    expect(calls[3]?.cancelled()).toBe(true);
     const close = model.attach();
-    expect(calls[2]?.request.attributes).toEqual(['owner']);
-    calls[2]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), { ...node('sprockets', 's1', 1), attributes: { owner: 'East' } }], [edge(0, 1)]));
+    expect(calls[4]?.request.attributes).toEqual(['owner', ...HOST_FACTS]);
+    calls[4]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), { ...node('sprockets', 's1', 1), attributes: { owner: 'East' } }], [edge(0, 1)]));
     await settle();
     expect(model.getSnapshot().scene?.nodes.find((item) => item.id === id)?.chips).toEqual([{ id: 'owner', text: 'East' }]);
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(5);
     model.setView('query');
     expect(listeners.size).toBe(0);
     close();
@@ -262,7 +271,7 @@ describe('the resolved visuals of a neighbourhood', () => {
     model.setRoute(paramsOf({ ...REQUEST, resource: address('gadgets', 'g1') }));
     expect(calls[2]?.cancelled()).toBe(true);
     expect(calls[3]?.cancelled()).toBe(true);
-    expect(calls[4]?.request.attributes).toEqual(['status', 'statusRole']);
+    expect(calls[4]?.request.attributes).toEqual(['status', 'statusRole', ...HOST_FACTS, STATUS_SINCE]);
     expect(listeners.size).toBe(0);
     detach();
   });
@@ -461,7 +470,7 @@ describe('a signal that the history changed', () => {
     expect(made.model.getSnapshot().scene?.groups).toMatchObject([{ label: expect.stringContaining('East') }]);
 
     await refreshed(made, 3_000, read('West'));
-    expect(made.host.calls.neighbourhood.at(-1)?.request.attributes).toEqual(['team']);
+    expect(made.host.calls.neighbourhood.at(-1)?.request.attributes).toEqual(['team', ...HOST_FACTS]);
     expect(made.model.getSnapshot().scene?.groups).toMatchObject([{ label: expect.stringContaining('West') }]);
   });
 
@@ -1086,7 +1095,7 @@ describe('a comparison that ends now, followed', () => {
     expect(calls[2]?.cancelled()).toBe(true);
     expect(calls[3]?.cancelled()).toBe(true);
     expect(oldChanges?.cancelled()).toBe(true);
-    const attributes = ['status', 'statusRole', 'zone'];
+    const attributes = ['status', 'statusRole', 'zone', ...HOST_FACTS, STATUS_SINCE];
     expect(calls[4]?.request).toMatchObject({ at: ROUTE.at, attributes });
     expect(calls[5]?.request).toMatchObject({ at: '', attributes });
     expect(windowOf(made)?.request).not.toHaveProperty('attributes');

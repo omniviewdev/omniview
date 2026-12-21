@@ -1,4 +1,4 @@
-import { GraphCanvas } from '@omniviewdev/kit';
+import { GraphCanvas, graphPathData } from '@omniviewdev/kit';
 import { createElement, useState } from 'react';
 
 const nodes = [
@@ -27,13 +27,7 @@ const engine = {
         context.scale(viewport.k, viewport.k);
         context.strokeStyle = palette.edge;
         context.lineWidth = 4 / viewport.k;
-        for (const edge of scene.edges) {
-          context.beginPath();
-          context.moveTo(edge.x1, edge.y1);
-          if (edge.cx === undefined || edge.cy === undefined) context.lineTo(edge.x2, edge.y2);
-          else context.quadraticCurveTo(edge.cx, edge.cy, edge.x2, edge.y2);
-          context.stroke();
-        }
+        for (const edge of scene.edges) context.stroke(new Path2D(graphPathData(edge.path)));
         context.fillStyle = palette.text;
         for (const node of scene.nodes) {
           context.beginPath();
