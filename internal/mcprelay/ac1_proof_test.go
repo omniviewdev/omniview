@@ -79,7 +79,7 @@ func TestAC1Proof(t *testing.T) {
 	require.Positive(t, small.Cut.Omitted)
 	require.Equal(t, askSmallerLimit, small.Cut.Ask)
 	require.Nil(t, small.Continuation, "a cut page has no continuation: it would skip records")
-	require.Equal(t, small.Returned, len(small.Records))
+	require.Len(t, small.Records, small.Returned)
 	require.Equal(t, 500, small.Returned+small.Cut.Omitted, "every record that was read is shown or counted")
 
 	// 4. The person raises the size. The question is put to the native window, the fake approver agrees, and the same call returns more.
