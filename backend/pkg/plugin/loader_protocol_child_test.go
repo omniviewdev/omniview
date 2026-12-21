@@ -54,6 +54,8 @@ const (
 	modeImpostor = "impostor"
 	// modeRaw writes protocolChildRawEnv to its stdout and then says nothing: a plugin whose handshake line never ends.
 	modeRaw = "raw"
+	// modeReportsUnknown serves a lifecycle service whose capabilities include a name that is not on the host's list, as a plugin built on a newer SDK does.
+	modeReportsUnknown = "reports-unknown"
 )
 
 // protocolChildHeard writes down one thing the host said to the child.
@@ -182,6 +184,9 @@ func TestProtocolChildProcess(t *testing.T) {
 	}
 	plugins := goplugin.PluginSet{
 		"lifecycle": &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil}},
+	}
+	if mode == modeReportsUnknown {
+		plugins["lifecycle"] = &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: []string{"resource", "gadgets"}}}
 	}
 	if mode == modeHangForward || mode == modeForward {
 		_, err = sdkcrash.Install(os.Getenv(crashDirEnv), sdkcrash.Options{

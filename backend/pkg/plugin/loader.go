@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -978,14 +979,22 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 
 	// Detect capabilities via the backend.
 	var detectedCaps []capability.Capability
+	record.UndeclaredCapabilities = nil
 	if detector, ok := backend.(plugintypes.CapabilityDetector); ok {
 		capStrings, err := detector.DetectCapabilities()
 		if err != nil {
 			return fmt.Errorf("detect plugin capabilities: %w", err)
 		}
-		detectedCaps, err = capStringsToCapabilities(capStrings)
+		reported, err := capStringsToCapabilities(capStrings)
 		if err != nil {
 			return fmt.Errorf("detect plugin capabilities: %w", err)
+		}
+		var undeclared []capability.Capability
+		detectedCaps, undeclared = activeCapabilities(record.Metadata, reported)
+		record.UndeclaredCapabilities = undeclared
+		if len(undeclared) != 0 {
+			pm.logger.Warnw(ctx, "plugin reports capabilities its manifest does not declare; they are not active",
+				"pluginID", pluginID, "capabilities", undeclared)
 		}
 	}
 
@@ -1038,6 +1047,22 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 
 	committed = true
 	return nil
+}
+
+// activeCapabilities is what the host activates of what a process reports: a capability that the manifest also
+// declares. Two rules stay as they were. Settings is registered by the SDK for a plugin that has settings, and no
+// manifest declares it, so a reported settings is active. Credential has no controller: its own path binds it from
+// the manifest (declaresCredential), and it is listed here only when declared. What a process reports that the
+// manifest does not declare is returned apart, in the order reported; a name in it is on the host's list.
+func activeCapabilities(meta config.PluginMeta, reported []capability.Capability) (active, undeclared []capability.Capability) {
+	for _, c := range reported {
+		if c == capability.Settings || slices.Contains(meta.Capabilities, string(c)) {
+			active = append(active, c)
+			continue
+		}
+		undeclared = append(undeclared, c)
+	}
+	return active, undeclared
 }
 
 // errUnknownDetectedCapability is the failure of a plugin that reports a capability this host does not

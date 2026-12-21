@@ -83,6 +83,16 @@ func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
 		isolation := *meta.StateIsolation
 		meta.StateIsolation = &isolation
 	}
+	if meta.Checks != nil {
+		checks := *meta.Checks
+		checks.Packs = slices.Clone(checks.Packs)
+		meta.Checks = &checks
+	}
+	if meta.Visuals != nil {
+		visuals := *meta.Visuals
+		visuals.Packs = slices.Clone(visuals.Packs)
+		meta.Visuals = &visuals
+	}
 	if meta.Exports != nil {
 		exports := *meta.Exports
 		if exports.Connections != nil {

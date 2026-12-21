@@ -1,6 +1,11 @@
 // The words the Plugins page says that are the host's own, in the house voice (a full sentence with contractions, ch16 X3). The state sentences of a plugin that stopped, did not start or timed out are NOT here: they are
 // the window's (`ui-next/plugins/loader/failure.ts`, the same ones the rail's tip and a failed tab say), so one failure is worded one way on every surface.
 
+/** What the page says of the capabilities a plugin's process reports and its manifest does not declare. `names` are the host's own capability names, never a plugin's text. */
+export function undeclaredCapabilitiesSentence(names: readonly string[]): string {
+  return `This plugin reports capabilities its manifest does not declare: ${names.join(', ')}. They are not active.`;
+}
+
 /** What the header's chip says of a plugin that runs: the list says nothing of one (its row has no chip), so the state has no word of its own. */
 export const RUNNING = 'Running';
 

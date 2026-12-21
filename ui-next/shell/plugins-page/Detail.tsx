@@ -3,7 +3,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { channelOf, isPortableTheme, registryInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
-import { RUNNING } from './core/words';
+import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
 import styles from './Detail.module.css';
 import { DetailsCard } from './DetailsCard';
 import { ExtensionsCard } from './ExtensionsCard';
@@ -166,6 +166,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
             <div><dt>Enabled</dt><dd>{health.plugin.enabled ? 'Yes' : 'No'}</dd></div>
           </dl>
           <Text>{health.state.sentence}</Text>
+          {health.plugin.undeclaredCapabilities.length === 0 ? null : <Text data-pl-part="undeclared-capabilities">{undeclaredCapabilitiesSentence(health.plugin.undeclaredCapabilities)}</Text>}
           {open === undefined ? null : <Button icon="external-link" onClick={open}>{`Open ${health.plugin.name}`}</Button>}
           {development === undefined || !health.plugin.devMode ? null : <Development client={development} id={health.id} events={events} />}
         </div>

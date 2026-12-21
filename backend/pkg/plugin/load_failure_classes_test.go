@@ -133,10 +133,7 @@ func failedLoadClasses() []failedLoadClass {
 		{
 			name: "the process reports a capability that is not on this host's list",
 			install: func(t *testing.T, pm *pluginManager) {
-				installPluginFixture(t, pm, "acme", []string{"resource"}, true)
-				pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) {
-					return &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"resource", "gadgets"}}, nil
-				}
+				installProtocolPlugin(t, pm, "acme", 1, modeReportsUnknown)
 			},
 			cause: "failed", title: "Failed to start plugin", says: "unknown capability reported by the plugin",
 		},

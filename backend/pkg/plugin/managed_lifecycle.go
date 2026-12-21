@@ -154,6 +154,7 @@ func (pm *pluginManager) StopDevPlugin(id string) error {
 	stopped := *record
 	stopped.Backend = nil
 	stopped.Capabilities = nil
+	stopped.UndeclaredCapabilities = nil
 	stopped.ProtocolVersion = 0
 	stopped.Phase = lifecycle.PhaseStopped
 	stopped.LastError = ""

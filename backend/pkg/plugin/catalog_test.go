@@ -358,6 +358,30 @@ func TestCatalogAdmitsEveryCapabilityOnTheListAndNothingElse(t *testing.T) {
 	require.ErrorContains(t, err, `duplicate capability "ui"`)
 }
 
+// The catalog keeps its own copy of the data declarations a built-in is admitted with.
+func TestCatalogSnapshotsChecksAndVisualsDeclarations(t *testing.T) {
+	packs := []string{"checks/rules.json"}
+	visuals := []string{"visuals/pack.json"}
+	entry := CatalogEntry{Metadata: config.PluginMeta{
+		ID: "native", Version: "1.0.0", Capabilities: []string{"checks", "visuals"},
+		Checks:  &config.ChecksSpec{Packs: packs},
+		Visuals: &config.VisualsSpec{Packs: visuals},
+	}}
+	catalog, err := NewCatalog([]CatalogEntry{entry})
+	require.NoError(t, err)
+
+	packs[0] = "checks/other.json"
+	visuals[0] = "visuals/other.json"
+	entry.Metadata.Checks.Packs = nil
+	entry.Metadata.Visuals.Packs = nil
+
+	held := catalog.entries["native"].Metadata
+	require.Equal(t, []string{"checks/rules.json"}, held.Checks.Packs)
+	require.Equal(t, []string{"visuals/pack.json"}, held.Visuals.Packs)
+	require.NotSame(t, entry.Metadata.Checks, held.Checks)
+	require.NotSame(t, entry.Metadata.Visuals, held.Visuals)
+}
+
 func TestBuiltinShutdownErrorRetainsTruthfulInventory(t *testing.T) {
 	stops := 0
 	pm := catalogManager(t, []CatalogEntry{{

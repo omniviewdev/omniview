@@ -625,7 +625,7 @@ func TestStartPlugin_SettingsNotCalledTwice(t *testing.T) {
 	record := &plugintypes.PluginRecord{
 		ID:       "test",
 		Phase:    lifecycle.PhaseStarting,
-		Metadata: config.PluginMeta{ID: "test", Name: "test"},
+		Metadata: config.PluginMeta{ID: "test", Name: "test", Capabilities: []string{"exec", "settings"}},
 	}
 
 	err := pm.startPlugin(record, backend)
@@ -648,7 +648,7 @@ func TestStartPlugin_DoesNotStartUndeclaredSettings(t *testing.T) {
 	pm.connlessControllers[capability.Settings] = settings
 	pm.connlessControllers[capability.Exec] = exec
 	backend := &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"exec"}}
-	record := &plugintypes.PluginRecord{ID: "test", Phase: lifecycle.PhaseStarting, Metadata: config.PluginMeta{ID: "test"}}
+	record := &plugintypes.PluginRecord{ID: "test", Phase: lifecycle.PhaseStarting, Metadata: config.PluginMeta{ID: "test", Capabilities: []string{"exec"}}}
 	require.NoError(t, pm.startPlugin(record, backend))
 	settings.mu.Lock()
 	defer settings.mu.Unlock()
@@ -890,6 +890,91 @@ func TestCapStringsToCapabilities_TableDriven(t *testing.T) {
 	}
 }
 
+// The detected path accepts every name on the one list, in the order the plugin reported them.
+func TestCapStringsToCapabilitiesAcceptsEveryNameOnTheList(t *testing.T) {
+	names := capability.Names()
+	got, err := capStringsToCapabilities(names)
+	require.NoError(t, err)
+	require.Len(t, got, len(names))
+	for i, name := range names {
+		assert.Equal(t, capability.Capability(name), got[i])
+	}
+}
+
+// startedWith starts a plugin whose manifest declares `declared` and whose process reports `reported`, with a
+// spy on every controller, and returns the record and the spies by capability.
+func startedWith(t *testing.T, declared, reported []string) (*plugintypes.PluginRecord, map[capability.Capability]*trackingController) {
+	t.Helper()
+	pm := newTestManager(t)
+	pm.ctx = context.Background()
+	spies := map[capability.Capability]*trackingController{}
+	for _, name := range capability.Names() {
+		c := capability.Capability(name)
+		spies[c] = &trackingController{}
+		if c == capability.Resource {
+			pm.connfullControllers[c] = spies[c]
+			continue
+		}
+		pm.connlessControllers[c] = spies[c]
+	}
+	record := &plugintypes.PluginRecord{
+		ID: "acme", Phase: lifecycle.PhaseStarting,
+		Metadata: config.PluginMeta{ID: "acme", Name: "acme", Capabilities: declared},
+	}
+	backend := &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: reported}
+	require.NoError(t, pm.startPlugin(record, backend))
+	return record, spies
+}
+
+func capabilityStartsOf(spies map[capability.Capability]*trackingController, c capability.Capability) int {
+	spies[c].mu.Lock()
+	defer spies[c].mu.Unlock()
+	return len(spies[c].startCalls)
+}
+
+func TestStartPluginActivatesWhatTheManifestDeclaresAndTheProcessReports(t *testing.T) {
+	record, spies := startedWith(t, []string{"resource", "exec"}, []string{"resource", "exec"})
+
+	assert.Equal(t, []capability.Capability{capability.Resource, capability.Exec}, record.Capabilities)
+	assert.Empty(t, record.UndeclaredCapabilities)
+	assert.Equal(t, 1, capabilityStartsOf(spies, capability.Resource))
+	assert.Equal(t, 1, capabilityStartsOf(spies, capability.Exec))
+}
+
+func TestStartPluginDoesNotActivateWhatTheProcessReportsAndTheManifestDoesNotDeclare(t *testing.T) {
+	record, spies := startedWith(t, []string{"resource"}, []string{"resource", "exec", "networker"})
+
+	assert.Equal(t, []capability.Capability{capability.Resource}, record.Capabilities)
+	assert.Equal(t, []capability.Capability{capability.Exec, capability.Networker}, record.UndeclaredCapabilities,
+		"the record names them, from the host's own list, so that the window can say so")
+	assert.Equal(t, 1, capabilityStartsOf(spies, capability.Resource))
+	assert.Zero(t, capabilityStartsOf(spies, capability.Exec), "no provider is started for a capability the manifest does not declare")
+	assert.Zero(t, capabilityStartsOf(spies, capability.Networker))
+}
+
+func TestStartPluginDoesNotActivateWhatTheManifestDeclaresAndTheProcessDoesNotReport(t *testing.T) {
+	record, spies := startedWith(t, []string{"resource", "exec"}, []string{"resource"})
+
+	assert.Equal(t, []capability.Capability{capability.Resource}, record.Capabilities)
+	assert.Empty(t, record.UndeclaredCapabilities, "declaring more than the process reports is not a mismatch of the kind the window names")
+	assert.Zero(t, capabilityStartsOf(spies, capability.Exec))
+}
+
+// Settings is registered by the SDK on its own for a plugin that has settings, and no manifest declares it, so a
+// reported settings is active whether or not it is declared. Credential is bound by its own path from the manifest
+// (declaresCredential), so a reported one that the manifest does not declare is not active.
+func TestStartPluginKeepsTheSettingsAndCredentialRules(t *testing.T) {
+	record, spies := startedWith(t, []string{"resource"}, []string{"resource", "settings", "credential"})
+
+	assert.Equal(t, []capability.Capability{capability.Resource, capability.Settings}, record.Capabilities)
+	assert.Equal(t, []capability.Capability{capability.Credential}, record.UndeclaredCapabilities)
+	assert.Equal(t, 1, capabilityStartsOf(spies, capability.Settings), "an undeclared settings that the process reports is started, as before")
+
+	record, _ = startedWith(t, []string{"resource", "credential"}, []string{"resource", "credential"})
+	assert.Equal(t, []capability.Capability{capability.Resource, capability.Credential}, record.Capabilities)
+	assert.Empty(t, record.UndeclaredCapabilities)
+}
+
 func TestCapStringsToCapabilitiesRefusesWhatIsNotOnTheList(t *testing.T) {
 	for _, input := range [][]string{{"unknown_cap"}, {"resource", "unknown_cap"}, {"Resource"}, {""}} {
 		result, err := capStringsToCapabilities(input)
@@ -902,12 +987,12 @@ func TestStartPluginFailsOnAReportedCapabilityTheHostDoesNotKnowAndNamesNoCapabi
 	pm := newTestManager(t)
 	pm.ctx = context.Background()
 	resourceCtrl := &trackingController{}
-	pm.connlessControllers[capability.Resource] = resourceCtrl
+	pm.connfullControllers[capability.Resource] = resourceCtrl
 
 	record := &plugintypes.PluginRecord{
 		ID:       "acme",
 		Phase:    lifecycle.PhaseStarting,
-		Metadata: config.PluginMeta{ID: "acme", Name: "acme"},
+		Metadata: config.PluginMeta{ID: "acme", Name: "acme", Capabilities: []string{"resource"}},
 	}
 	backend := &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"resource", "gadgets"}}
 

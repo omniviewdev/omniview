@@ -44,7 +44,7 @@ func startedAndStopped(t *testing.T, registered []string) (*trackingController, 
 	pm.connlessControllers[capability.LogV2] = v2
 
 	record := &plugintypes.PluginRecord{
-		ID: "logs", Phase: lifecycle.PhaseStarting, Metadata: config.PluginMeta{ID: "logs", Name: "logs"},
+		ID: "logs", Phase: lifecycle.PhaseStarting, Metadata: config.PluginMeta{ID: "logs", Name: "logs", Capabilities: registered},
 	}
 	backend := &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: registered}
 	require.NoError(t, pm.startPlugin(record, backend))

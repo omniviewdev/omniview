@@ -25,6 +25,7 @@ const plugin = (patch: Partial<Installed> = {}): Installed => ({
   dependencies: [],
   capabilities: [],
   declarationsKnown: true,
+  undeclaredCapabilities: [],
   iconUrl: '',
   hasSettings: false,
   builtin: false,

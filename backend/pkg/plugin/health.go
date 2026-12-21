@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"time"
@@ -602,6 +603,13 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 // attempt would read the same number from the same process, so no attempt, backoff or timer follows. The plugin keeps the failed record the refused load stored, with its facts; EventCrashRecoveryFailed carries the host's
 // own sentence for the refusal, which is composed from two numbers and holds no word of the plugin's or go-plugin's.
 func (hc *HealthChecker) refusedForGood(pluginID string, err error) bool {
+	if errors.Is(err, errUnknownDetectedCapability) {
+		// The process will report the same name again. The plugin keeps the failed record the refused load stored, with its reason.
+		hc.logger.Errorw(hc.pm.ctx, "crash recovery stopped: the plugin reports a capability this host does not know",
+			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+		hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{PluginID: pluginID, Error: errUnknownDetectedCapability.Error()})
+		return true
+	}
 	facts, refused := plugintypes.IncompatibilityOf(err)
 	if !refused {
 		return false

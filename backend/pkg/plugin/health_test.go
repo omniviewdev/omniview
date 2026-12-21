@@ -781,6 +781,43 @@ func TestProbedCrashRetriesFailedReload(t *testing.T) {
 	}
 }
 
+// A plugin that reports a capability the host does not know will report it again: the host makes one attempt,
+// stops, and keeps the reason the load gave, not "max crash recovery attempts reached".
+func TestRecoveryStopsAtOnceForAPluginThatReportsAnUnknownCapabilityAndKeepsItsReason(t *testing.T) {
+	starts := 0
+	entry := CatalogEntry{
+		Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"resource"}},
+		NewBackend: func(context.Context) (plugintypes.PluginBackend, error) {
+			starts++
+			providers := map[string]interface{}{}
+			if starts > 1 {
+				providers["gadgets"] = struct{}{}
+			}
+			return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: providers}), nil
+		},
+	}
+	pm := catalogManager(t, []CatalogEntry{entry})
+	require.NoError(t, pm.Initialize(t.Context()))
+	_, err := pm.LoadPlugin("native", nil)
+	require.NoError(t, err)
+	hc := NewHealthChecker(testLogger(t), pm)
+	pm.healthChecker = hc
+	events := &testRecordingEmitter{}
+	pm.emitter = events
+	record := pm.records["native"]
+	record.Phase = lifecycle.PhaseRecovering
+	hc.recoveryStates["native"] = &CrashRecoveryState{NextBackoff: time.Millisecond}
+
+	hc.handleCrashWithBackoff("native", &probedCrash{record: record, backend: record.Backend})
+
+	require.Equal(t, 2, starts, "the first load, and one attempt of recovery")
+	require.Equal(t, lifecycle.PhaseFailed, pm.records["native"].Phase)
+	require.Contains(t, pm.records["native"].LastError, errUnknownDetectedCapability.Error())
+	recorded := events.getEvents()
+	require.Equal(t, EventCrashRecoveryFailed, recorded[len(recorded)-1].event)
+	require.NotContains(t, fmt.Sprint(recorded[len(recorded)-1].data), "max crash recovery attempts reached")
+}
+
 func TestProbedCrashDoesNotRetryReplacementAfterFailedReload(t *testing.T) {
 	starts := 0
 	failed := make(chan struct{})
