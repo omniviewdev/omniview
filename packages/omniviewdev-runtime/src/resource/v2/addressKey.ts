@@ -74,7 +74,7 @@ function compareText(a: string, b: string): number {
 }
 
 /** The scope in order of dimension, or `undefined` when a dimension is named twice. The scope given is not changed. */
-function orderedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[] | undefined {
+export function orderedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[] | undefined {
   // The usual scope is in order already, and one pass proves it: strictly ascending dimensions are in order and never repeat.
   let ascending = true;
   for (let at = 1; at < scope.length && ascending; at += 1) {

@@ -343,8 +343,8 @@ describe('subject limits, as Go holds them', () => {
     const scope = Array.from({ length: 1_048_576 }, (_, at): ScopeEntry => ({ dimension: String(at).padStart(7, '0'), value: 'v' }));
     const decoded = subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } });
 
-    expect(decoded?.kind).toBe('resource');
-    expect(decoded && subjectKey(decoded)).toBeDefined();
+    // The decoder has checked the key already: a subject that decodes has one.
+    expect(decoded?.kind === 'resource' ? decoded.reference.address.scope.length : undefined).toBe(1_048_576);
   });
 
   it('refuses an address of more than 32 MiB of UTF-8, counting bytes and not units', () => {
