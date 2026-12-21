@@ -8,7 +8,7 @@ import "context"
 // policy is spent: one instance spends one budget on all the pointers it is asked about, so a caller walking a record is bounded as a whole.
 type PointerPrivacy struct {
 	n navigator
-	// closed says the scope does not model the document: no pointer of it is known to be safe.
+	// closed says the scope does not model the document, or the budget is spent: no pointer is known to be safe, and none asked after it is.
 	closed bool
 	root   NodeID
 }
@@ -33,15 +33,25 @@ func (p *PointerPrivacy) Root() PrivacyScope {
 	if p.closed {
 		return sensitiveScope()
 	}
-	return PrivacyScope{s: p.n.rootScope(p.root)}
+	return p.answer(p.n.rootScope(p.root))
+}
+
+// answer latches a spent budget: a walk that ran out is not the only one it cuts short, since a later pointer can be answered from a scope that was
+// itself cut, so every answer from then on withholds.
+func (p *PointerPrivacy) answer(s scope) PrivacyScope {
+	if p.n.scopeVisits >= p.n.policy.MaxNavigationVisits {
+		p.closed = true
+		return sensitiveScope()
+	}
+	return PrivacyScope{s: s}
 }
 
 // Child is the privacy of the member or item that token names below parent. Below a sensitive pointer every pointer is sensitive.
 func (p *PointerPrivacy) Child(parent PrivacyScope, token string) PrivacyScope {
-	if parent.s.sensitive {
+	if p.closed || parent.s.sensitive {
 		return sensitiveScope()
 	}
-	return PrivacyScope{s: p.n.childScope(parent.s, scopeKey{token: token, any: ""})}
+	return p.answer(p.n.childScope(parent.s, scopeKey{token: token, any: ""}))
 }
 
 // Sensitive says that the value at the pointer, and everything beneath it, is never shown.

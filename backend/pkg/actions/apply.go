@@ -476,6 +476,10 @@ func (d *applyDiff) walkMap(path string, scope ApplyScope, before, after map[str
 		if stored && kept && sameValue(b, a) {
 			continue
 		}
+		if d.full() {
+			d.countKey(len(path), key, b, a, stored, kept)
+			continue
+		}
 		child, ok := childPointer(path, key)
 		if !ok {
 			// A key that cannot be read as it is could read like another: its change is counted, and its siblings are listed as they are.
@@ -489,6 +493,10 @@ func (d *applyDiff) walkMap(path string, scope ApplyScope, before, after map[str
 func (d *applyDiff) walkList(path string, scope ApplyScope, before, after []resourcev2.Value) {
 	shared := min(len(before), len(after))
 	element := func(i int, b, a resourcev2.Value, stored, kept bool) {
+		if d.full() {
+			d.countElement(len(path), i, b, a, stored, kept)
+			return
+		}
 		index := strconv.Itoa(i)
 		child := path + "/" + index
 		if len(child) > sdkaction.MaxPreviewPathBytes {
@@ -519,7 +527,7 @@ func noValue() resourcev2.Value {
 // member lists the change of one member or element of parent. A hidden one says only where and how it changes. Past the display bound it is counted.
 func (d *applyDiff) member(path string, parent ApplyScope, token string, before, after resourcev2.Value, stored, kept bool) {
 	if d.full() {
-		d.omitted++
+		d.count(len(path), before, after, stored, kept)
 		return
 	}
 	scope := d.memberScope(parent, token)
@@ -542,6 +550,72 @@ func (d *applyDiff) member(path string, parent ApplyScope, token string, before,
 	default:
 		d.walk(path, scope, before, after)
 	}
+}
+
+// count counts the changes the diff would list for a member that differs, at a path of pathLen bytes, by structure alone: no scope is asked, no value
+// encoded and no path built. A key that cannot be shown, or a path past the bound, is counted apart, as the listing does.
+func (d *applyDiff) count(pathLen int, before, after resourcev2.Value, stored, kept bool) {
+	switch {
+	case !stored || !kept:
+		d.omitted++
+	case before.Kind == mcpMapKind && after.Kind == mcpMapKind:
+		d.countMap(pathLen, before.Map, after.Map)
+	case before.Kind == applyListKind && after.Kind == applyListKind:
+		d.countList(pathLen, before.List, after.List)
+	default:
+		d.omitted++
+	}
+}
+
+func (d *applyDiff) countMap(pathLen int, before, after map[string]resourcev2.Value) {
+	for key, b := range before {
+		a, remains := after[key]
+		if !remains || !sameValue(b, a) {
+			d.countKey(pathLen, key, b, a, true, remains)
+		}
+	}
+	for key, a := range after {
+		if _, existed := before[key]; !existed {
+			d.countKey(pathLen, key, noValue(), a, false, true)
+		}
+	}
+}
+
+func (d *applyDiff) countList(pathLen int, before, after []resourcev2.Value) {
+	shared := min(len(before), len(after))
+	for i := range shared {
+		if !sameValue(before[i], after[i]) {
+			d.countElement(pathLen, i, before[i], after[i], true, true)
+		}
+	}
+	for i := shared; i < len(before); i++ {
+		d.countElement(pathLen, i, before[i], noValue(), true, false)
+	}
+	for i := shared; i < len(after); i++ {
+		d.countElement(pathLen, i, noValue(), after[i], false, true)
+	}
+}
+
+func (d *applyDiff) countKey(parentLen int, key string, before, after resourcev2.Value, stored, kept bool) {
+	childLen := parentLen + 1 + len(key) + strings.Count(key, "~") + strings.Count(key, "/")
+	if !plainKey(key) || childLen > sdkaction.MaxPreviewPathBytes {
+		d.unshown++
+		return
+	}
+	d.count(childLen, before, after, stored, kept)
+}
+
+func (d *applyDiff) countElement(parentLen, index int, before, after resourcev2.Value, stored, kept bool) {
+	digits := 1
+	for rest := index; rest >= 10; rest /= 10 {
+		digits++
+	}
+	childLen := parentLen + 1 + digits
+	if childLen > sdkaction.MaxPreviewPathBytes {
+		d.unshown++
+		return
+	}
+	d.count(childLen, before, after, stored, kept)
 }
 
 // replace lists a value replaced whole. Two sides that would read the same while the values differ (a number of another kind, a timestamp for a string)

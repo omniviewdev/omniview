@@ -51,6 +51,47 @@ func TestPointerPrivacyFollowsTheScopeOfEveryPointer(t *testing.T) {
 	}
 }
 
+// Once the budget is spent, every later answer withholds, the scope of an undeclared member of a root asked before included.
+func TestPointerPrivacyExhaustionIsSticky(t *testing.T) {
+	schema := fixtureSchema(t, resourcev2.DialectJSONSchema202012, `{"type":"object","properties":{
+		"a": {"allOf":[{"type":"string"},{"type":"string"},{"type":"string"}]},
+		"b": {"type":"string"}}}`)
+	policy := DefaultPolicy()
+	policy.MaxNavigationVisits = 3
+	privacy := NewPointerPrivacy(context.Background(), schema, policy)
+	root := privacy.Root()
+	require.False(t, root.Sensitive())
+	require.True(t, privacy.Child(root, "a").Sensitive(), "the walk of a runs past the budget")
+	require.True(t, privacy.Child(root, "undeclared").Sensitive())
+	require.True(t, privacy.Child(root, "b").Sensitive())
+}
+
+// The document gate knows where it is: the members of a map from names to schemas are schemas whatever they are named, and enum, const, default,
+// examples and example are data only as keywords of a schema. A component or a property named after a keyword that hides a sensitive or unmodelled
+// schema closes the gate.
+func TestTheDocumentGateReadsNamesAsNames(t *testing.T) {
+	hidden := map[string]string{
+		"sensitive":  `{"type":"object","additionalProperties":{"type":"string","format":"password"}}`,
+		"unmodelled": `{"type":"object","x-kubernetes-preserve-unknown-fields":true,"additionalProperties":{"type":"string"}}`,
+	}
+	for _, name := range []string{"enum", "const", "default", "examples", "example", "properties", "items", "not", "if"} {
+		for kind, subschema := range hidden {
+			t.Run("component "+name+" "+kind, func(t *testing.T) {
+				document := `{"components":{"schemas":{"Fixture":{"type":"object","properties":{"a":{"type":"string"}}},"` + name + `":` + subschema + `}}}`
+				_, serves := gateResults(t, []byte(document))
+				require.False(t, serves)
+			})
+			t.Run("property "+name+" "+kind, func(t *testing.T) {
+				schema := fixtureSchema(t, d2020, `{"type":"object","properties":{"`+name+`":`+subschema+`}}`)
+				require.True(t, schema.Document.hintsWithheld)
+			})
+		}
+	}
+	// A document whose names are only names still serves hints.
+	_, serves := gateResults(t, []byte(`{"components":{"schemas":{"Fixture":{"type":"object","properties":{"enum":{"type":"string"},"not":{"type":"string"}}}}}}`))
+	require.True(t, serves)
+}
+
 // A document with a keyword the scope does not model, and a walk past the budget, are taken as sensitive everywhere: their privacy is not known.
 func TestPointerPrivacyFailsClosed(t *testing.T) {
 	unmodelled := fixtureSchema(t, resourcev2.DialectJSONSchema202012, `{"type":"object","properties":{

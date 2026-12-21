@@ -52,6 +52,9 @@ const (
 	keywordDefinitions = "definitions"
 	keywordAllOf       = "allOf"
 	keywordDependent   = "dependentSchemas"
+	keywordDefault     = "default"
+	keywordExample     = "example"
+	keywordExamples    = "examples"
 )
 
 // childContext is the context of the value of key inside ctx.

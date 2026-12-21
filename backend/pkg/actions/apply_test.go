@@ -285,6 +285,28 @@ func TestApplyDiffOnlyCountsPastTheDisplayBound(t *testing.T) {
 	require.Equal(t, 1+sdkaction.MaxPreviewChanges, asked, "one scope for the list and one for each listed element")
 	require.Equal(t, diff.scopes, asked)
 	require.Equal(t, 2*sdkaction.MaxPreviewChanges, diff.encodes, "two values for each listed element")
+
+	// Past the bound a changed object counts each change within it, as the list would have: 33 objects changing two fields each are 66 changes.
+	objects := func(value string) resourcev2.Value {
+		list := make([]resourcev2.Value, 33)
+		for i := range list {
+			list[i] = applyTestMap(map[string]resourcev2.Value{"a": applyTestString(value), "b": applyTestString(value), "c": applyTestString("same")})
+		}
+		return applyTestMap(map[string]resourcev2.Value{"items": applyTestList(list...)})
+	}
+	asked = 0
+	nested := diffApply(objects("old"), objects("new"), applyTestScope{asked: &asked})
+	require.Len(t, nested.changes, sdkaction.MaxPreviewChanges)
+	require.Equal(t, 2, nested.omitted)
+	require.Equal(t, 2*sdkaction.MaxPreviewChanges, nested.encodes)
+
+	// A key past the bound that cannot be shown is still counted apart.
+	odd := objects("old")
+	changed := objects("new")
+	changed.Map["items"].List[32].Map["a\u0007b"] = applyTestString("added")
+	counted := diffApply(odd, changed, nil)
+	require.Equal(t, 2, counted.omitted)
+	require.Equal(t, 1, counted.unshown)
 }
 
 // A value too long for the bound or holding a character a person would not see is withheld: the change says where, not what.
