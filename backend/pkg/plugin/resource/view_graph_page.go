@@ -3,6 +3,7 @@ package resource
 import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -20,6 +21,58 @@ import (
 // the history does not record, and a browser window reads and is told that it is not followed. The plugin of a page is an attribution and no proof (a page shares its window's JS realm, and so has its
 // reach until the permissions phase gives pages an identity the transport can prove): this narrowing is hygiene and a stable contract, and becomes enforcement when the read moves to the
 // plugin-ui principal.
+
+// pageNeed is what a page's read depends on, which it is told it follows only when the history records all of it (see [graphquery.Recorded]); ok is false for a read that has no such need
+// (an info), and impossible for one whose dependencies cannot be shown (a count of 32 or more types, a find of no type, a coverage that names none).
+func pageNeed(read graphRead) (graphquery.Recorded, bool, bool) {
+	var need graphquery.Recorded
+	var impossible bool
+	switch r := read.(type) {
+	case findRead:
+		target := r.request.Target
+		need = graphquery.Recorded{PluginID: target.PluginID, Connection: target.Route.Connection, Types: nil, Scope: pageScope(r.request.Scope), Whole: false}
+		switch {
+		case r.request.Count != nil:
+			need.Types = r.request.Count.Types
+			impossible = len(need.Types) == 0 || len(need.Types) >= graphquery.MaxCountTypes
+		case r.request.Type != "":
+			need.Types = []string{r.request.Type}
+		default:
+			impossible = true
+		}
+		return need, impossible, true
+	case coverageRead:
+		target := r.request.Target
+		need = graphquery.Recorded{PluginID: target.PluginID, Connection: target.Route.Connection, Types: nil, Scope: nil, Whole: false}
+		if r.request.Type != "" {
+			need.Types = []string{r.request.Type}
+		}
+		for _, unit := range r.request.Units {
+			if !slices.Contains(need.Types, unit.Type) {
+				need.Types = append(need.Types, unit.Type)
+			}
+		}
+		return need, len(need.Types) == 0, true
+	case neighbourhoodRead:
+		// Which types the walk can reach is the plugin's declared relationships, which the host does not hold here: the whole connection must be recorded.
+		target := r.request.Target
+		return graphquery.Recorded{PluginID: target.PluginID, Connection: target.Route.Connection, Types: nil, Scope: nil, Whole: true}, false, true
+	}
+	return graphquery.Recorded{PluginID: "", Connection: "", Types: nil, Scope: nil, Whole: false}, false, false
+}
+
+// pageScope is the scope that selects exactly the values of an address.
+func pageScope(entries []resourcev2.ScopeEntry) resourcev2.QueryScope {
+	if len(entries) == 0 {
+		return nil
+	}
+	scope := make(resourcev2.QueryScope, len(entries))
+	for i, entry := range entries {
+		values := []string{entry.Value}
+		scope[i] = resourcev2.ScopeConstraint{Dimension: entry.Dimension, Match: resourcev2.ScopeOneOf, Values: &values}
+	}
+	return scope
+}
 
 // graphPageVerb says whether a read is one of those the reads that a page of a plugin may bind.
 func graphPageVerb(read string) bool {
@@ -64,7 +117,6 @@ func narrowToPage(plugin, verb string, read graphRead) (graphRead, error) {
 	}
 	if r, ok := read.(neighbourhoodRead); ok {
 		r.request.Links = graphquery.LinksOff
-		r.page = true
 		return r, nil
 	}
 	return read, nil

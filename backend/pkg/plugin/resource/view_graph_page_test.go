@@ -106,9 +106,8 @@ func TestPagesOfTwoPluginsInOneWindowKeepSeparateUpstreams(t *testing.T) {
 		for _, up := range rig.upstreamsOf(reader) {
 			tokens[up.token()] = true
 		}
-		// p2 has no population that the history records or the host holds live, so its page is read and is not followed: no watch is held that would tell nothing.
-		assert.Len(t, tokens, 3, "p1's page and the window's own binding hold a watch of their own, and p2's holds none")
-		assert.Contains(t, tokens, "")
+		assert.NotContains(t, tokens, "", "each holds a watch of its own")
+		assert.Len(t, tokens, 3)
 	})
 }
 
@@ -179,7 +178,7 @@ func TestPageBindingsDifferingOnlyInLinksShareOneUpstream(t *testing.T) {
 		}
 		require.Len(t, views, 4)
 		require.Len(t, rig.upstreamsOf(reader), 1, "the links are narrowed away before the key is made")
-		assert.Equal(t, 2, rig.reads(graphquery.OperationNeighbourhood), "one read of the answer, and one more once the watch names the types of its nodes: not one for each view")
+		assert.Equal(t, 1, rig.reads(graphquery.OperationNeighbourhood), "one read")
 		assert.NotEmpty(t, rig.upstreamOf(reader).token(), "and the one upstream holds the one watch")
 		assert.Equal(t, len(views), rig.slotsHeld(reader.owner), "each view holds its own slot, as views of one upstream do")
 	})

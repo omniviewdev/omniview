@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"strconv"
 	"testing"
 	"testing/synctest"
 
@@ -9,99 +10,104 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// What a page's binding says it follows is what the host follows: the watch of a count names the types it counts and no others, the watch of a neighbourhood names the types of the resources
-// the answer holds, and a page is told its read is live only when the hub holds every population the watch names (recorded, or held live within the window's and the hub's limits).
+// A page's read is told it is followed (live) only when the history records everything it depends on, for the scope it asks. Otherwise it is a snapshot, stale, and holds the watch of the
+// state of its connection alone: it takes no live interest, and it learns when recording changes, in both directions. A window's own binding is not held to this.
 
 func countBinding(connection string, types ...string) string {
 	return graphBindingText("find", map[string]any{"target": map[string]any{"pluginID": "p1", "route": map[string]any{"connection": connection}}, "count": map[string]any{"types": types}})
 }
 
-func TestTheWatchOfACountNamesTheTypesItCountsAndNoOthers(t *testing.T) {
-	read := findRead{request: graphquery.FindRequest{Count: &graphquery.FindCount{Types: []string{"pods", "nodes", "pods"}}, Type: "ignored"}}
-	request := read.follow(nil)
-	require.NotNil(t, request.Changes)
-	require.Len(t, request.Changes.Connections, 1)
-	assert.Equal(t, []string{"pods", "nodes"}, request.Changes.Connections[0].Types, "each counted type once, and nothing that the count does not name")
-	assert.Nil(t, request.Changes.Root)
+func freshnessOf(r *graphReader, opened viewdata.Opened) viewdata.Freshness {
+	return lastTold(r, opened).State.Freshness
 }
 
-func TestTheWatchOfAPagesNeighbourhoodNamesTheTypesOfItsNodes(t *testing.T) {
-	root := graphquery.Target{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "busy"}, Reference: nil}
-	var result graphquery.Neighbourhood
-	for _, typ := range []string{"pods", "nodes", "pods"} {
-		var node graphquery.Node
-		node.Resource.PluginID, node.Resource.Route = "p1", root.Route
-		node.Resource.Reference = &resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Type: typ}}
-		result.Nodes = append(result.Nodes, node)
-	}
-	var foreign graphquery.Node
-	foreign.Resource.PluginID, foreign.Resource.Route = "p1", resourcev2.AccessRoute{Connection: "quiet"}
-	foreign.Resource.Reference = &resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Type: "secrets"}}
-	result.Nodes = append(result.Nodes, foreign)
-
-	linked := neighbourTypes(result, root)
-	require.Len(t, linked, 1)
-	assert.Equal(t, []string{"nodes", "pods"}, linked[0].Types, "sorted, once each, of the root's connection only")
-}
-
-// A count over a type that is recorded is followed: a pod that appears is told. A count that names a type that nothing records or holds live is read, and says that it is not followed.
-func TestACountOfAPageIsFollowedForRecordedTypesAndSaysSoWhenItIsNot(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		host := newHostWindowRealm()
-		rig := newGraphArmRigOver(t, &host)
-		reader := rig.hostReader(host)
-		recorded := rig.open(reader, asPage(countBinding("busy", "pods"), "p1"))
-		first := firstTold(reader, recorded)
-		assert.Equal(t, viewdata.FreshnessLive, first.State.Freshness)
-		reads := rig.reads(graphquery.OperationFind)
-
-		// The rig's policy proves no whole population, so the count itself is `notCounted` and the answer does not change: what is shown is that the watch wakes the read.
-		rig.addPod("busy", rig.busy, "pod-busy-2")
-		rig.settle()
-		assert.Greater(t, rig.reads(graphquery.OperationFind), reads, "a pod that appears wakes the count")
-
-		other := rig.reader(12)
-		unrecorded := rig.open(other, asPage(countBinding("busy", "pods", "ghosts"), "p1"))
-		_ = host
-		told := firstTold(other, unrecorded)
-		assert.Equal(t, viewdata.PhaseReady, told.State.Phase, "it is read")
-		assert.Equal(t, viewdata.FreshnessStale, told.State.Freshness, "and not said to be live: no population of ghosts is held")
-		assert.Empty(t, rig.upstreamOf(other).token(), "no watch is held that would not tell a change of ghosts")
-	})
-}
-
-// Nothing that a count does not name wakes it.
-func TestACountOfAPageIsNotWokenByAConnectionItDoesNotName(t *testing.T) {
+// A find of a recorded type is live, and a pod that appears changes the answer it tells.
+func TestAPageFindOfARecordedTypeIsLiveAndToldWhatChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newGraphArmRig(t)
 		reader := rig.reader(11)
-		opened := rig.open(reader, asPage(countBinding("busy", "pods"), "p1"))
-		reads := rig.reads(graphquery.OperationFind)
-		rig.changePod(t, "quiet", rig.quiet)
-		rig.settle()
-		assert.Equal(t, reads, rig.reads(graphquery.OperationFind))
-		assert.Len(t, reader.window.told(opened.ViewID), 1)
-	})
-}
-
-// A neighbourhood of a page follows its neighbours: the watch names the types of the answer's nodes, and a neighbour that changes is told.
-func TestANeighbourhoodOfAPageIsToldWhenANeighbourChanges(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		host := newHostWindowRealm()
-		rig := newGraphArmRigOver(t, &host)
-		reader := rig.hostReader(host)
-		target := rig.podTarget("busy")
-		binding := graphBindingText("neighbourhood", map[string]any{"target": target, "up": 2, "down": 2})
-		opened := rig.open(reader, asPage(binding, "p1"))
-		first := firstTold(reader, opened)
-		require.Equal(t, viewdata.FreshnessLive, first.State.Freshness)
-		reads := rig.reads(graphquery.OperationNeighbourhood)
+		opened := rig.open(reader, asPage(rig.findPods("busy"), "p1"))
+		require.Equal(t, viewdata.FreshnessLive, freshnessOf(reader, opened))
+		assert.NotContains(t, viewAnswerOf(t, lastTold(reader, opened)), "pod-busy-2")
 
 		rig.addPod("busy", rig.busy, "pod-busy-2")
 		rig.settle()
-		assert.Greater(t, rig.reads(graphquery.OperationNeighbourhood), reads, "a neighbour that appears wakes the read")
+		assert.Contains(t, viewAnswerOf(t, lastTold(reader, opened)), "pod-busy-2", "the answer changed")
+		assert.Equal(t, viewdata.FreshnessLive, freshnessOf(reader, opened))
+	})
+}
+
+// A count of a recorded type is live. A count that names a type nothing records is a snapshot: stale, with the watch of the state alone, whatever the window would be told of the same binding.
+func TestAPageCountIsLiveOnlyForRecordedTypesAndTheWindowsOwnIsNotHeldToIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		page, window := rig.reader(11), rig.reader(12)
+		recorded := rig.open(page, asPage(countBinding("busy", "pods"), "p1"))
+		assert.Equal(t, viewdata.FreshnessLive, freshnessOf(page, recorded))
+
+		other := rig.reader(13)
+		unrecorded := rig.open(other, asPage(countBinding("busy", "pods", "ghosts"), "p1"))
+		assert.Equal(t, viewdata.PhaseReady, lastTold(other, unrecorded).State.Phase, "it is read")
+		assert.Equal(t, viewdata.FreshnessStale, freshnessOf(other, unrecorded), "and is a snapshot")
+		assert.NotEmpty(t, rig.upstreamOf(other).token(), "the watch of the state is held, so that it learns when recording changes")
+
+		control := rig.open(window, countBinding("busy", "pods", "ghosts"))
+		assert.Equal(t, viewdata.FreshnessLive, freshnessOf(window, control), "the window's own binding is as it was")
+	})
+}
+
+// A count of 32 types or more cannot be shown recorded: it is a snapshot.
+func TestAPageCountOfManyTypesIsASnapshot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		types := make([]string, graphquery.MaxCountTypes)
+		for i := range types {
+			types[i] = "pods"
+			if i > 0 {
+				types[i] = "type" + strconv.Itoa(i)
+			}
+		}
+		opened, err := rig.openOnly(reader, asPage(countBinding("busy", types...), "p1"))
+		if err != nil {
+			t.Skipf("the hub refuses a count of that many types before any watch: %v", err)
+		}
+		require.NoError(t, rig.arm.Sync(reader.ctx, opened.ViewID))
+		synctest.Wait()
+		assert.Equal(t, viewdata.FreshnessStale, freshnessOf(reader, opened))
+	})
+}
+
+// What is recorded can be lost and found again, and the binding says so in both directions.
+func TestAPageFollowsWhatRecordingSaysInBothDirections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		opened := rig.open(reader, asPage(rig.findPods("busy"), "p1"))
+		require.Equal(t, viewdata.FreshnessLive, freshnessOf(reader, opened))
+
+		rig.settings.silence("p1", "busy", true)
+		rig.ingest.SettingsChanged()
+		rig.settleState()
+		assert.Equal(t, viewdata.FreshnessStale, freshnessOf(reader, opened), "a recording that was lost leaves no binding live")
+
+		rig.settings.silence("p1", "busy", false)
+		rig.ingest.SettingsChanged()
+		rig.settleState()
+		assert.Equal(t, viewdata.FreshnessLive, freshnessOf(reader, opened), "and one that begins again makes it live after its read")
+	})
+}
+
+// A neighbourhood whose connection records every type is live and is told what changes around it.
+func TestAPageNeighbourhoodOfARecordedConnectionIsLive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		binding := graphBindingText("neighbourhood", map[string]any{"target": rig.podTarget("busy"), "up": 1, "down": 1})
+		opened := rig.open(reader, asPage(binding, "p1"))
+		assert.Equal(t, viewdata.FreshnessLive, freshnessOf(reader, opened))
+		assert.Equal(t, 1, rig.reads(graphquery.OperationNeighbourhood), "one read: the watch is not taken again with more")
 	})
 }

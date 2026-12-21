@@ -88,7 +88,7 @@ func graphVerbOf(read string) (graphVerb, bool) {
 	case "neighbourhood":
 		return graphVerb{operation: graphquery.OperationNeighbourhood, decode: func(b viewdata.GraphBinding) (graphRead, error) {
 			return decodeGraphRead(b, func(r graphquery.NeighbourhoodRequest) (graphRead, error) {
-				return neighbourhoodRead{request: r, unwatched: false, page: false}, nil
+				return neighbourhoodRead{request: r, unwatched: false}, nil
 			})
 		}}, true
 	case "find":
@@ -318,26 +318,6 @@ func (r graphReaches) connections() []graphquery.WatchConnection {
 	return linked
 }
 
-// neighbourTypes names the types of the resources of a page's neighbourhood in the root's own connection, so that the watch follows a change of each of them, a type that the history does
-// not record included. A page's neighbourhood crosses no link, so every node is of the root's connection. Sorted, so that the same answer names the same types.
-func neighbourTypes(result graphquery.Neighbourhood, root graphquery.Target) []graphquery.WatchConnection {
-	var types []string
-	for i := range result.Nodes {
-		node := &result.Nodes[i]
-		if node.Stub != nil || node.Resource.Reference == nil || node.Resource.PluginID != root.PluginID || node.Resource.Route.Connection != root.Route.Connection {
-			continue
-		}
-		if typ := node.Resource.Reference.Address.Type; typ != "" && !slices.Contains(types, typ) {
-			types = append(types, typ)
-		}
-	}
-	if len(types) == 0 {
-		return nil
-	}
-	slices.Sort(types)
-	return []graphquery.WatchConnection{{PluginID: root.PluginID, Connection: root.Route.Connection, Types: types, Scope: nil}}
-}
-
 // linkedConnections are the connections, other than the root's, that the links of a neighbourhood reach: the ends of its edges that keys made, each once. The arm names them in the watch of
 // the read, as a window's own page once did. A stub stands for a resource that the reader may not read and names no connection.
 func linkedConnections(result graphquery.Neighbourhood, root graphquery.Target) []graphquery.WatchConnection {
@@ -367,8 +347,6 @@ func followsWeakLinks(mode graphquery.LinkMode) bool { return mode == graphquery
 type neighbourhoodRead struct {
 	request   graphquery.NeighbourhoodRequest
 	unwatched bool
-	// page says that a plugin's page reads it: its watch names the types of the resources the answer holds, and is followed only for as much as the host really follows.
-	page bool
 }
 
 func (r neighbourhoodRead) targets() []graphquery.Target {
@@ -414,9 +392,6 @@ func (r neighbourhoodRead) read(ctx context.Context, q *GraphQueryService, princ
 	}
 	answer := neighbourhoodAnswer(result)
 	answer.badges = badges
-	if r.page {
-		answer.linked = neighbourTypes(result, r.request.Target)
-	}
 	if followsLinks(r.request.Links) {
 		answer.linked = linkedConnections(result, r.request.Target)
 		for i := range result.Nodes {
@@ -442,15 +417,7 @@ func (r findRead) fixed() bool { return r.request.At != "" }
 
 func (r findRead) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
 	var types []string
-	switch {
-	case r.request.Count != nil:
-		// A count depends on every type it counts, and on no other.
-		for _, typ := range r.request.Count.Types {
-			if !slices.Contains(types, typ) {
-				types = append(types, typ)
-			}
-		}
-	case r.request.Type != "":
+	if r.request.Type != "" {
 		types = []string{r.request.Type}
 	}
 	return watchConnections(r.request.Target.PluginID, r.request.Target.Route.Connection, types, nil, true)

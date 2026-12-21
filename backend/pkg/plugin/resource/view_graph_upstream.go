@@ -168,6 +168,9 @@ type graphUpstream struct {
 	// unwatched says that no watch is to be taken until a reader asks again: the hub refused it, or let go of it to make room for another of the window's. The read is made all the same, and
 	// says that it is not followed.
 	unwatched bool
+	// coverage is, for a page's read that depends on what the history records (pageNeed), whether it recorded all of it when the read was last made: the read is followed (live) only then, and
+	// otherwise it holds the watch of the state of its connection alone, which tells it when what is recorded changes. It is set before the read is made, so that no answer is told as live without it.
+	coverage, covered bool
 	// current is the read that is made: the binding's own, or the one with the smaller page that an answer too large for a window was cut to, until a reader asks again.
 	current graphRead
 	// refreshedAt is when a reader last asked for a read.
@@ -482,6 +485,7 @@ func (u *graphUpstream) refresh() {
 
 // step makes one read: the first page or the answer, or the deltas that came.
 func (u *graphUpstream) step() {
+	u.followRecorded()
 	u.ensureWatch()
 	if !u.feed {
 		u.readAnswer(false)
@@ -539,11 +543,58 @@ func (u *graphUpstream) ensureWatch() {
 	u.mu.Unlock()
 }
 
+// followRecorded makes the watch of a page's read the one that what is recorded now allows, in both directions: a read whose every dependency is recorded for the scope it asks holds the watch
+// of its read, and any other holds the watch of the state of its connection alone, which takes no live interest and tells it when recording starts or stops. It runs before every read, so that a
+// recording that was lost turns the binding stale, and one that began turns it live after its read.
+func (u *graphUpstream) followRecorded() {
+	if u.binding.Plugin == "" || u.fixed {
+		return
+	}
+	need, impossible, ok := pageNeed(u.read)
+	if !ok {
+		return
+	}
+	covered := !impossible && u.records(need)
+	u.mu.Lock()
+	changed := !u.coverage || covered != u.covered
+	old := u.watch
+	if changed && !u.closed {
+		u.coverage, u.covered = true, covered
+		u.watch, u.unwatched = noWatch(), false
+	}
+	u.mu.Unlock()
+	if changed && old.token != "" {
+		u.release(old)
+	}
+}
+
+// records asks the hub whether what the read depends on is recorded, as the window.
+func (u *graphUpstream) records(need graphquery.Recorded) bool {
+	q := u.arm.queries
+	var empty graphquery.Target
+	var recorded bool
+	err := q.serveWith(u.ctx, q.realm, graphquery.OperationWatch, empty, nil, q.readTimeout, false, requireWindow, func(ctx context.Context, _ *graphHistoryCall) error {
+		recorded = q.hub.Records(ctx, principalOf(ctx), need)
+		return nil
+	})
+	return err == nil && recorded
+}
+
 // takeWatch asks the hub for the watch of the read, admitted as a window's own watch is: the connections and the resource it names, then a place and a slot of the window. Its nudges are told
 // to the upstream and to no window.
 func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatch, error) {
 	q := u.arm.queries
 	request := u.read.follow(extra)
+	u.mu.Lock()
+	stateOnly := u.coverage && !u.covered
+	u.mu.Unlock()
+	if stateOnly {
+		// What the read depends on is not all recorded: it takes no population of its own, and learns when recording changes.
+		target := u.targets[0]
+		request = graphquery.WatchRequest{
+			Changes: nil, State: &graphquery.WatchState{PluginID: target.PluginID, Connection: target.Route.Connection}, Notify: true, Load: "", Replaces: "", Cursor: "", Findings: false,
+		}
+	}
 	var watched graphquery.Watch
 	var empty graphquery.Target
 	err := q.serveWith(u.ctx, q.realm, graphquery.OperationWatch, empty, nil, q.readTimeout, false, requireWindow, func(ctx context.Context, call *graphHistoryCall) error {
@@ -564,12 +615,7 @@ func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatc
 		}
 		var err error
 		request.Findings = u.followsFindings(ctx)
-		if u.binding.Plugin != "" {
-			// A page is told it is followed only for what the hub really follows: the populations it names are recorded, or held live within the window's and the hub's limits.
-			watched, err = q.hub.WatchCovered(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
-		} else {
-			watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
-		}
+		watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
 		if err == nil && request.State != nil {
 			feed.state.touch()
 		}
@@ -635,7 +681,7 @@ func (u *graphUpstream) followLinks(linked []graphquery.WatchConnection) {
 	}
 	u.mu.Lock()
 	same := slices.EqualFunc(u.watch.extra, linked, func(a, b graphquery.WatchConnection) bool {
-		return a.PluginID == b.PluginID && a.Connection == b.Connection && slices.Equal(a.Types, b.Types)
+		return a.PluginID == b.PluginID && a.Connection == b.Connection
 	})
 	text := graphConnectionsText(linked)
 	if u.closed || u.watch.token == "" || same || u.shed == text {
@@ -648,14 +694,6 @@ func (u *graphUpstream) followLinks(linked []graphquery.WatchConnection) {
 	if err != nil {
 		u.mu.Lock()
 		u.shed = text
-		if u.binding.Plugin != "" && !u.closed && u.watch.token == old.token {
-			// The watch that is held names less than the answer depends on: a page is not told it is followed. A reader that asks again is given the chance of a watch.
-			u.watch, u.unwatched, u.owed = noWatch(), true, true
-			u.startLocked()
-			u.mu.Unlock()
-			u.release(old)
-			return
-		}
 		u.mu.Unlock()
 		return
 	}
@@ -946,7 +984,7 @@ func (u *graphUpstream) fail(err error) {
 func (u *graphUpstream) observationLocked() viewdata.GraphObservation {
 	marks := u.first.merged(u.since)
 	var o viewdata.GraphObservation
-	o.Answered, o.Followed, o.Unavailable = u.answered, u.watch.token != "", u.unavailable
+	o.Answered, o.Followed, o.Unavailable = u.answered, u.watch.token != "" && (!u.coverage || u.covered), u.unavailable
 	o.Coverage, o.Truncation, o.Settled, o.ReadAt = marks.coverage, marks.truncation, marks.settled, u.readAt
 	o.Code, o.Reason = u.code, u.reason
 	return o

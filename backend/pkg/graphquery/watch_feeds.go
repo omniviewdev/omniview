@@ -51,11 +51,49 @@ func (h *Hub) WatchFollow(ctx context.Context, principal invocation.Principal, c
 	return h.watch(ctx, principal, request, DetailTrimmed, true)
 }
 
-// WatchCovered is [Hub.Watch] that is taken only if history or an active stream covers every population the changes name, as [Hub.WatchFollow] does, and that keeps the request's own
-// notify, state and load. A caller that is refused knows that nothing it asked to follow is followed; one that is given a token is told of every population it named. A request with no
-// changes is held as [Hub.Watch] holds it.
-func (h *Hub) WatchCovered(ctx context.Context, principal invocation.Principal, request WatchRequest, detail Detail) (Watch, error) {
-	return h.watch(ctx, principal, request, detail, request.Changes != nil)
+// Recorded names what a read depends on, for [Hub.Records]: the named types of one connection, in a scope (empty is every scope), or, with Whole, every type of the connection.
+type Recorded struct {
+	PluginID, Connection string
+	Types                []string
+	Scope                resourcev2.QueryScope
+	Whole                bool
+}
+
+// Records says whether the history records everything that need names, for the caller's reach, now: every named type in the scope that is asked (recording of one namespace says nothing of
+// another), or with Whole every type that the connection has. It has no effect: it takes no watch, no live interest and no slot, and it says false for what it cannot show.
+func (h *Hub) Records(ctx context.Context, principal invocation.Principal, need Recorded) bool {
+	if !h.gate.Active() || !h.gate.Enabled(need.PluginID, need.Connection) || len(need.Types) == 0 && !need.Whole {
+		return false
+	}
+	changes := WatchChanges{Connections: []WatchConnection{{PluginID: need.PluginID, Connection: need.Connection, Types: need.Types, Scope: need.Scope}}, Root: nil}
+	c := h.watchCall(principal, &changes, changes.targets())
+	var admission *invocation.Request
+	if windowOrHost(principal.Kind()) {
+		request, _ := invocation.FromContext(ctx)
+		admission = &request
+	}
+	reach, err := h.watchReach(ctx, principal, &changes, c.extra, admission)
+	if err != nil {
+		return false
+	}
+	key := access.Key{Plugin: need.PluginID, Connection: need.Connection}
+	if need.Whole {
+		if len(reach.Allow()) == 0 {
+			return false
+		}
+		for _, held := range reach.Connections() {
+			if held.Plugin == key.Plugin && held.Connection == key.Connection {
+				return len(held.Unobserved) == 0
+			}
+		}
+		return false
+	}
+	for _, typ := range need.Types {
+		if !recordedScope(reach, key, typ, need.Scope) {
+			return false
+		}
+	}
+	return true
 }
 
 // A connection with no type needs its own recorded population. A named type
