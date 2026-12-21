@@ -386,10 +386,10 @@ func bucketToSDK(b *metricspb.ExponentialHistogramDataPoint_Buckets) metricdata.
 	return metricdata.ExponentialBucket{Offset: b.GetOffset(), Counts: b.GetBucketCounts()}
 }
 
-// metricsToProto converts the metrics the policy kept back to OTLP.
+// MetricsToProto converts the metrics the policy kept back to OTLP.
 //
 //nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
-func metricsToProto(rm *metricdata.ResourceMetrics) *metricspb.ResourceMetrics {
+func MetricsToProto(rm *metricdata.ResourceMetrics) *metricspb.ResourceMetrics {
 	out := &metricspb.ResourceMetrics{Resource: store.ResourceToOTLP(rm.Resource)}
 	for _, sm := range rm.ScopeMetrics {
 		ps := &metricspb.ScopeMetrics{Scope: scopeProto(sm.Scope.Name, sm.Scope.Version)}

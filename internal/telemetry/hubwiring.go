@@ -73,7 +73,7 @@ func (s *Service) startHub(ctx context.Context) error {
 	}
 	state := s.cfg.Level()
 	level := privacy.Level(state.Level)
-	upload := privacy.NewPolicyExporter(keepOpen{SpanExporter: s.switchableTraceExp}, privacy.ExporterOptions{
+	upload := privacy.NewPolicyExporter(keepOpen{SpanExporter: s.switchableTraceExp, field: &s.field}, privacy.ExporterOptions{
 		Policy:        policy,
 		Level:         level,
 		Destination:   privacy.DestUpload,
@@ -82,7 +82,7 @@ func (s *Service) startHub(ctx context.Context) error {
 		MaxValueLen:   0,
 		OnDrop:        nil,
 	})
-	uploadLogs := privacy.NewPolicyLogExporter(keepOpenLogs{Exporter: s.switchableLogExp}, privacy.ExporterOptions{
+	uploadLogs := privacy.NewPolicyLogExporter(keepOpenLogs{Exporter: s.switchableLogExp, field: &s.field}, privacy.ExporterOptions{
 		Policy:        policy,
 		Level:         level,
 		Destination:   privacy.DestUpload,
@@ -170,6 +170,14 @@ func hubLevelSource(source string) hub.LevelSource {
 // service's tracer provider owns it.
 type keepOpen struct {
 	sdktrace.SpanExporter
+	field *fieldDelivery
+}
+
+func (e keepOpen) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	if dst := e.field.active.Load(); dst != nil {
+		return dst.spans(spans)
+	}
+	return e.SpanExporter.ExportSpans(ctx, spans)
 }
 
 func (keepOpen) Shutdown(context.Context) error { return nil }
@@ -178,6 +186,14 @@ func (keepOpen) Shutdown(context.Context) error { return nil }
 // service's logger provider owns it.
 type keepOpenLogs struct {
 	sdklog.Exporter
+	field *fieldDelivery
+}
+
+func (e keepOpenLogs) Export(ctx context.Context, records []sdklog.Record) error {
+	if dst := e.field.active.Load(); dst != nil {
+		return dst.logs(records)
+	}
+	return e.Exporter.Export(ctx, records)
 }
 
 func (keepOpenLogs) Shutdown(context.Context) error { return nil }

@@ -307,8 +307,32 @@ func (s *Store) Token() (string, time.Time) {
 func (s *Store) SetToken(token string, expiresAt time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setTokenLocked(s.st.InstallID, token, expiresAt)
+}
+
+// TokenFor reads credentials only if an in-flight batch still belongs to the current install.
+func (s *Store) TokenFor(installID string) (string, time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if installID == "" || installID != s.st.InstallID {
+		return "", time.Time{}, false
+	}
+	return s.st.Token, s.st.TokenExpiresAt, true
+}
+
+// SetTokenFor rejects a late gateway response if consent or deletion rotated the install id.
+func (s *Store) SetTokenFor(installID, token string, expiresAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setTokenLocked(installID, token, expiresAt)
+}
+
+func (s *Store) setTokenLocked(installID, token string, expiresAt time.Time) error {
 	if s.st.InstallID == "" {
 		return errors.New("identity: token without install id")
+	}
+	if s.st.InstallID != installID {
+		return errors.New("identity: install id changed during registration")
 	}
 	next := s.st.clone()
 	next.Token, next.TokenExpiresAt = token, expiresAt.UTC()

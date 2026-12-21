@@ -73,7 +73,8 @@ type Service struct {
 	diagnostics *diagnostics.Service
 	mu          sync.RWMutex
 	level       levelPublisher
-	hubs        hubState                  // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
+	hubs        hubState // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
+	field       fieldDelivery
 	heartbeat   atomic.Pointer[Heartbeat] // the IPC heartbeat, once StartHeartbeat ran (heartbeat.go)
 	startup     *startup.Join             // this launch's startup phases, once StartStartup ran (startupwiring.go)
 	cohort      cohortState               // the host's profiling cohort (cohort.go)
@@ -104,6 +105,7 @@ func New(cfg Config, version, commit, date string, isDev bool, logDir string) *S
 		mu:                  sync.RWMutex{},
 		level:               levelPublisher{}, //nolint:exhaustruct // The other fields start at their zero values.
 		hubs:                hubState{},       //nolint:exhaustruct // Set by SetHubDir and Init.
+		field:               fieldDelivery{},
 		heartbeat:           atomic.Pointer[Heartbeat]{},
 		startup:             nil,
 		cohort:              cohortState{}, //nolint:exhaustruct // The fields start at their zero values.
@@ -162,18 +164,10 @@ func (s *Service) Init(ctx context.Context) error {
 	if s.diagnostics != nil {
 		s.diagnostics.SetRemote(withClientIDMetrics(s.switchableMetricExp, clientIDFromResource(s.resource)))
 		s.updateDiagnosticsIdentity(s.cfg)
-		s.meterProvider = sdkmetric.NewMeterProvider(
-			sdkmetric.WithResource(s.resource),
-			sdkmetric.WithCardinalityLimit(metricCardinalityLimit),
-			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(
-				s.diagnostics, sdkmetric.WithInterval(runtimeMetricsInterval), pluginDiagnosticsReaderOption(),
-			)),
-			sdkmetric.WithView(ExponentialViews()...),
-		)
+		reader := sdkmetric.NewPeriodicReader(s.diagnostics, sdkmetric.WithInterval(runtimeMetricsInterval), pluginDiagnosticsReaderOption())
+		s.meterProvider = s.buildMeters(reader)
 	} else {
-		s.meterProvider = NewMeterProvider(
-			s.resource, withClientIDMetrics(s.switchableMetricExp, clientIDFromResource(s.resource)),
-		)
+		s.meterProvider = s.buildMeters(sdkmetric.NewPeriodicReader(withClientIDMetrics(s.switchableMetricExp, clientIDFromResource(s.resource))))
 	}
 	otel.SetMeterProvider(s.meterProvider)
 	if err = otelruntime.Start(otelruntime.WithMinimumReadMemStatsInterval(runtimeMetricsInterval)); err != nil {
@@ -211,6 +205,9 @@ func (s *Service) Init(ctx context.Context) error {
 		s.profiler = profiler
 	}
 	s.startCohortDraw()
+	if err := s.configureField(ctx, s.cfg, time.Time{}); err != nil {
+		s.hubError(err)
+	}
 
 	return nil
 }
@@ -290,6 +287,16 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 	if s.zapLogger != nil {
 		_ = s.zapLogger.Sync()
+	}
+	if dst := s.field.active.Load(); dst != nil {
+		// Give the final delta a bounded chance to leave. Offline batches
+		// remain on disk; a slow endpoint must not hold the window open.
+		drain, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		dst.queue.Drain(drain)
+		cancel()
+	}
+	if err := s.field.stop(false); err != nil {
+		errs = append(errs, err)
 	}
 	// The exporters have flushed: nothing more is sent, so nothing more is recorded.
 	sentTarget.Set(nil, nil)
@@ -414,6 +421,11 @@ func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { /
 		return errors.New("invalid telemetry client ID")
 	}
 
+	// Stop hosted delivery before changing destination, even if a replacement
+	// collector fails validation. Never fall back to the gateway on failure.
+	if err := s.stopFieldIfChanged(cfg); err != nil {
+		return err
+	}
 	// Below the level the exporters need — swap all to noop.
 	if !cfg.Exporting() {
 		s.disableAll()
@@ -422,7 +434,7 @@ func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { /
 		s.logExporterConfig("trace", modeOTLP, false, "")
 		s.logExporterConfig("metric", modeOTLP, false, "")
 		s.logExporterConfig("log", modeOTLP, false, "")
-		return nil
+		return s.configureField(ctx, cfg, time.Now())
 	}
 
 	wasEnabled := s.cfg.Exporting()
@@ -513,7 +525,7 @@ func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { /
 	s.updateDiagnosticsIdentity(cfg)
 	applied = true
 	s.logConfigChange(cfg, needTraceSwap, needMetricSwap, needLogSwap)
-	return nil
+	return s.configureField(ctx, cfg, time.Now())
 }
 
 // releaseUnapplied shuts down exporters and stops a profiler that ApplyConfig

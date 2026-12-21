@@ -443,6 +443,24 @@ func TestResetRetiresInstallID(t *testing.T) {
 	assert.Equal(t, privacy.LevelAll, s.Consent().Level, "reset keeps the consent answer")
 }
 
+func TestLateRegistrationCannotReplaceNewInstallToken(t *testing.T) {
+	s := open(t, t.TempDir(), newClock())
+	first, err := s.InstallID()
+	require.NoError(t, err)
+	require.NoError(t, s.Reset())
+	second, err := s.InstallID()
+	require.NoError(t, err)
+	expires := time.Now().UTC().Add(time.Hour)
+	require.NoError(t, s.SetTokenFor(second, "current", expires))
+	require.Error(t, s.SetTokenFor(first, "late", expires))
+	require.Error(t, s.SetTokenFor(first, "", time.Time{}))
+	_, _, current := s.TokenFor(first)
+	assert.False(t, current)
+	token, until := s.Token()
+	assert.Equal(t, "current", token)
+	assert.Equal(t, expires, until)
+}
+
 func TestRotationMovesTokenWithItsID(t *testing.T) {
 	dir := t.TempDir()
 	clock := newClock()

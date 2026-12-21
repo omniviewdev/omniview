@@ -1,0 +1,227 @@
+package telemetry
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/fieldgateway"
+	"github.com/omniviewdev/omniview/internal/telemetry/fieldspool"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
+	"github.com/omniviewdev/omniview/internal/telemetry/sent"
+	hostregistry "github.com/omniviewdev/omniview/telemetry"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
+)
+
+// The hub feeds only its policy-filtered batches here. The ordinary zap, trace
+// and diagnostics exporters remain exclusively for a user or policy collector.
+type fieldDelivery struct {
+	base   string
+	reader *sdkmetric.PeriodicReader
+	active atomic.Pointer[fieldSession]
+}
+
+type fieldSession struct {
+	level    privacy.Level
+	since    time.Time
+	resource *resourcepb.Resource
+	queue    *fieldspool.Queue
+	metrics  *privacy.PolicyMetricExporter
+}
+
+// SetFieldGateway selects the hosted fallback for a packaged UI Next installation before Init.
+func (s *Service) SetFieldGateway(base string) { s.field.base = base }
+
+func fieldLevel(c Config) privacy.Level {
+	if c.OTLPEndpoint != "" || c.policyEndpoint() || c.LevelInputs.PolicyWarning != "" || !c.UserLevel.AtLeast(privacy.LevelError) {
+		return privacy.LevelOff
+	}
+	level := privacy.Level(c.Level().Level)
+	if !level.AtLeast(privacy.LevelError) {
+		return privacy.LevelOff
+	}
+	if !c.UserLevel.AtLeast(level) {
+		return privacy.LevelOff
+	}
+	return level
+}
+
+func (f *fieldDelivery) stop(purge bool) error {
+	if dst := f.active.Swap(nil); dst != nil {
+		return dst.queue.Close(purge)
+	}
+	return nil
+}
+
+func (s *Service) stopFieldIfChanged(cfg Config) error {
+	if dst := s.field.active.Load(); dst != nil && dst.level != fieldLevel(cfg) {
+		return s.field.stop(true)
+	}
+	return nil
+}
+
+// configureField runs under s.mu. Never replay performance batches after a
+// downgrade, including a change made while the application was not running.
+func (s *Service) configureField(ctx context.Context, cfg Config, since time.Time) error {
+	f := &s.field
+	if f.base == "" || f.active.Load() != nil || s.hubs.dir == "" {
+		return nil
+	}
+	root := filepath.Join(s.hubs.dir, "spool", "field")
+	level := fieldLevel(cfg)
+	if level == privacy.LevelOff || MachineEmulated() {
+		// Settings and environment changes do not pass through the consent
+		// sheet. Retire the installation token on a local-only transition too.
+		purgeErr := fieldspool.Purge(root)
+		ids, err := s.Identity()
+		if err != nil {
+			return errors.Join(purgeErr, err)
+		}
+		state := cfg.Level()
+		_, err = ids.SetLevel(privacy.Level(state.Level), identitySource(state.Source))
+		return errors.Join(purgeErr, err)
+	}
+	if s.hubs.hub == nil || f.reader == nil {
+		return errors.New("field delivery requires telemetry hub")
+	}
+	other := privacy.LevelAll
+	if level == privacy.LevelAll {
+		other = privacy.LevelError
+	}
+	if err := fieldspool.Purge(filepath.Join(root, string(other))); err != nil {
+		return err
+	}
+	ids, err := s.Identity()
+	if err != nil {
+		return err
+	}
+	state := cfg.Level()
+	if _, err = ids.SetLevel(privacy.Level(state.Level), identitySource(state.Source)); err != nil {
+		return err
+	}
+	policy, err := hostregistry.Policy()
+	if err != nil {
+		return err
+	}
+	// Drop the partial interval accumulated before consent. The local cumulative
+	// reader is independent and must not be reset with this reader.
+	if level == privacy.LevelAll {
+		if err = f.reader.ForceFlush(ctx); err != nil {
+			return err
+		}
+	}
+	client := fieldgateway.New(f.base, ids, &sentTarget)
+	q, err := fieldspool.New(filepath.Join(root, string(level)), client.Send)
+	if err != nil {
+		return err
+	}
+	// Rebuild resource metadata from trusted, low-cardinality values only. Do
+	// not forward environment attributes, the local session or deployment tag.
+	attrs := append(Machine().Attributes(), attribute.String("service.name", "omniview"),
+		attribute.String("service.version", s.version), attribute.String("omniview.channel", "feature-ui-next"))
+	dst := &fieldSession{level: level, since: since, queue: q, resource: &resourcepb.Resource{Attributes: store.AttributesToOTLP(attrs)}}
+	dst.metrics = privacy.NewPolicyMetricExporter(fieldMetrics{dst: dst}, privacy.ExporterOptions{Policy: policy, Level: level, Destination: privacy.DestUpload})
+	// A downgrade takes effect before the new destination becomes visible.
+	s.hubs.upload.SetLevel(level)
+	s.hubs.uploadLogs.SetLevel(level)
+	f.active.Store(dst)
+	return nil
+}
+
+func (d *fieldSession) enqueue(signal string, msg proto.Message) error {
+	body, err := proto.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	return d.queue.Enqueue(signal, body)
+}
+
+func (d *fieldSession) spans(spans []sdktrace.ReadOnlySpan) error {
+	// Policy exporters own these filtered slices. A mixed batch can span an
+	// opt-in; retain only the new records, not the preceding local interval.
+	spans = slices.DeleteFunc(spans, func(span sdktrace.ReadOnlySpan) bool { return span.StartTime().Before(d.since) })
+	if len(spans) == 0 {
+		return nil
+	}
+	req := store.SpansToOTLP(spans)
+	for _, batch := range req.ResourceSpans {
+		batch.Resource = d.resource
+	}
+	return d.enqueue(sent.SignalTraces, req)
+}
+
+func (d *fieldSession) logs(records []sdklog.Record) error {
+	records = slices.DeleteFunc(records, func(r sdklog.Record) bool { return r.ObservedTimestamp().Before(d.since) })
+	if len(records) == 0 {
+		return nil
+	}
+	req := store.LogsToOTLP(records)
+	for _, batch := range req.ResourceLogs {
+		batch.Resource = d.resource
+	}
+	return d.enqueue(sent.SignalLogs, req)
+}
+
+func (s *Service) buildMeters(local sdkmetric.Reader) *sdkmetric.MeterProvider {
+	opts := []sdkmetric.Option{sdkmetric.WithResource(s.resource), sdkmetric.WithCardinalityLimit(metricCardinalityLimit),
+		sdkmetric.WithReader(local), sdkmetric.WithView(ExponentialViews()...)}
+	if s.field.base != "" {
+		s.field.reader = sdkmetric.NewPeriodicReader(&fieldReader{service: s}, sdkmetric.WithInterval(time.Minute))
+		opts = append(opts, sdkmetric.WithReader(s.field.reader))
+	}
+	return sdkmetric.NewMeterProvider(opts...)
+}
+
+type fieldReader struct {
+	noopMetricExporter
+	service *Service
+	last    fieldspool.Stats
+}
+
+func (fieldReader) Temporality(sdkmetric.InstrumentKind) metricdata.Temporality {
+	return metricdata.DeltaTemporality
+}
+func (r *fieldReader) Export(ctx context.Context, rm *metricdata.ResourceMetrics) error {
+	dst := r.service.field.active.Load()
+	if dst == nil {
+		return nil
+	}
+	stats := dst.queue.Stats()
+	if stats != r.last {
+		r.last = stats
+		if log := r.service.hubs.log.Load(); log != nil {
+			log.Info("field telemetry delivery", zap.Int("pending", stats.Pending), zap.Int64("bytes", stats.Bytes),
+				zap.Uint64("sent", stats.Sent), zap.Uint64("retried", stats.Retried), zap.Uint64("failed", stats.Failed), zap.Uint64("dropped", stats.Dropped))
+		}
+	}
+	if dst.level != privacy.LevelAll {
+		return nil
+	}
+	return dst.metrics.Export(ctx, rm)
+}
+
+type fieldMetrics struct {
+	noopMetricExporter
+	dst *fieldSession
+}
+
+func (e fieldMetrics) Export(_ context.Context, rm *metricdata.ResourceMetrics) error {
+	data := bundle.MetricsToProto(rm)
+	data.Resource = e.dst.resource
+	return e.dst.enqueue(sent.SignalMetrics, &colmetricpb.ExportMetricsServiceRequest{ResourceMetrics: []*metricspb.ResourceMetrics{data}})
+}

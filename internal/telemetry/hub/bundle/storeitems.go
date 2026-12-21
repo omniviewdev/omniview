@@ -347,7 +347,7 @@ func (s *metricCapture) Aggregation(sdkmetric.InstrumentKind) sdkmetric.Aggregat
 func (s *metricCapture) Export(_ context.Context, rm *metricdata.ResourceMetrics) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	pm := metricsToProto(rm)
+	pm := MetricsToProto(rm)
 	for _, sm := range pm.GetScopeMetrics() {
 		s.n += len(sm.GetMetrics())
 	}

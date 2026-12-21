@@ -51,6 +51,7 @@ env:
   STATE_DIR_LDFLAGS: ${{ inputs.state-dir != '' && format('-X github.com/omniviewdev/omniview/internal/appstate.buildStateDir={0}', inputs.state-dir) || '' }}
   OMNIVIEW_UI: ${{ inputs.ui }}
   HOST_BUILD_TAGS: ${{ inputs.ui == 'next' && 'production,ui_next' || 'production' }}
+  FIELD_LDFLAGS: ${{ inputs.ui == 'next' && inputs.channel == 'feature-ui-next' && '-X main.fieldGateway=https://ingest.omniview.dev' || '' }}
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────────
@@ -222,7 +223,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
-              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
+              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}"
 
@@ -447,7 +448,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
-              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
+              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview .
@@ -536,7 +537,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
-              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} \
+              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview.exe .
