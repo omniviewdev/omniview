@@ -51,6 +51,7 @@ const (
 	keywordDefs        = "$defs"
 	keywordDefinitions = "definitions"
 	keywordAllOf       = "allOf"
+	keywordDependent   = "dependentSchemas"
 )
 
 // childContext is the context of the value of key inside ctx.
@@ -58,7 +59,7 @@ func childContext(ctx schemaContext, key string) schemaContext {
 	switch ctx {
 	case ctxSchema:
 		switch key {
-		case keywordProperties, patternProperties, keywordDefs, keywordDefinitions, "dependentSchemas":
+		case keywordProperties, patternProperties, keywordDefs, keywordDefinitions, keywordDependent:
 			return ctxSchemaMap
 		case "items", "additionalProperties", "additionalItems", "not", "if", "then", "else", "contains",
 			"propertyNames", "unevaluatedItems", "unevaluatedProperties":

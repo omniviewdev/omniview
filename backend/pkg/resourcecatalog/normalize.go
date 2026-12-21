@@ -116,6 +116,7 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 		return nil, err
 	}
 	n.markSensitiveWithin()
+	n.doc.hintsWithheld = n.withholdsHints(tree)
 	n.doc.retainedBytes = retainedSize(n.doc, len(raw))
 	return n.doc, nil
 }

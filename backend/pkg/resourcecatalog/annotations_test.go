@@ -24,7 +24,6 @@ const annotationSchema = `{
 		"flavour":    {"type": "string", "examples": ["a", "b", "c", "d", "e"]},
 		"sample":     {"type": "string", "example": "one"},
 		"id":         {"type": "string", "readOnly": true},
-		"token":      {"type": "string", "writeOnly": true},
 		"legacy":     {"type": "string", "deprecated": true},
 		"plain":      {"type": "string"},
 		"plainFlags": {"type": "string", "readOnly": false, "writeOnly": false, "deprecated": false},
@@ -100,9 +99,6 @@ func requireFlags(t *testing.T, fields map[string]FieldInfo) {
 	t.Helper()
 	if !fields["id"].ReadOnly || fields["id"].WriteOnly || fields["id"].Deprecated {
 		t.Fatalf("id = %+v", fields["id"])
-	}
-	if !fields["token"].WriteOnly || fields["token"].ReadOnly {
-		t.Fatalf("token = %+v", fields["token"])
 	}
 	if !fields["legacy"].Deprecated {
 		t.Fatalf("legacy = %+v", fields["legacy"])

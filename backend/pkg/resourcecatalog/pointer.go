@@ -37,7 +37,13 @@ func PathOfPointer(ctx context.Context, schema *Schema, pointer string, policy P
 		if len(group.decls) == 0 {
 			return nil, nil, invalidf("schema pointer does not resolve at step %d", i)
 		}
-		path = append(path, group.segment)
+		segment := group.segment
+		if segment.Kind == SegmentMapValue {
+			// The path keeps the key, so that navigating it again reads the
+			// key's scope and not that of any key.
+			segment.Name = token
+		}
+		path = append(path, segment)
 		at = n.childScope(at, scopeKey{token: token, any: ""})
 		if i+1 < len(tokens) {
 			positions = n.positionsOf(group.decls)

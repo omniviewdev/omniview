@@ -156,6 +156,9 @@ type Document struct {
 	// maxDocumentBytes is the policy MaxDocumentBytes the document was
 	// normalized under; it also bounds the rendered editor JSON (editor.go).
 	maxDocumentBytes int
+	// hintsWithheld says that no field of the document serves a default or
+	// examples (see withholdsHints in hint_gate.go).
+	hintsWithheld bool
 
 	// views holds lazily built branch views, one slot per union node
 	// (branchview.go). Admission and CEL never create views.

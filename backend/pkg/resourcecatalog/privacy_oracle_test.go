@@ -49,7 +49,9 @@ func (o *schemaOracle) resolve(ref string) map[string]any {
 	return target
 }
 
-// closure adds every schema reached through $ref, allOf, anyOf and oneOf.
+// closure adds every schema reached through $ref, allOf, anyOf and oneOf, and,
+// conservatively, through if, then, else, not, propertyNames and the schemas
+// of dependentSchemas: each of them may apply to the same value.
 func (o *schemaOracle) closure(nodes []map[string]any) []map[string]any {
 	seen := map[uintptr]bool{}
 	var out []map[string]any
@@ -70,6 +72,15 @@ func (o *schemaOracle) closure(nodes []map[string]any) []map[string]any {
 				visit(b)
 			}
 		}
+		for _, keyword := range []string{"if", "then", "else", "not", "propertyNames"} {
+			b, _ := m[keyword].(map[string]any)
+			visit(b)
+		}
+		dependent, _ := m["dependentSchemas"].(map[string]any)
+		for _, schema := range dependent {
+			b, _ := schema.(map[string]any)
+			visit(b)
+		}
 	}
 	for _, m := range nodes {
 		visit(m)
@@ -85,12 +96,7 @@ func (o *schemaOracle) children(nodes []map[string]any, token string) []map[stri
 		if err != nil || index < 0 {
 			continue
 		}
-		prefix, _ := node["prefixItems"].([]any)
-		if index < len(prefix) {
-			out = append(out, prefix[index])
-		} else {
-			out = append(out, node["items"])
-		}
+		out = append(out, itemSchemas(node, index)...)
 	}
 	var schemas []map[string]any
 	for _, v := range out {
@@ -101,7 +107,8 @@ func (o *schemaOracle) children(nodes []map[string]any, token string) []map[stri
 	return schemas
 }
 
-// memberSchemas are the schemas one schema applies to its member token.
+// memberSchemas are the schemas one schema applies to its member token;
+// unevaluatedProperties conservatively always.
 func memberSchemas(node map[string]any, token string) []any {
 	var out []any
 	properties, _ := node["properties"].(map[string]any)
@@ -117,7 +124,25 @@ func memberSchemas(node map[string]any, token string) []any {
 	if len(out) == 0 {
 		out = append(out, node["additionalProperties"])
 	}
-	return out
+	return append(out, node["unevaluatedProperties"])
+}
+
+// itemSchemas are the schemas one schema applies to its item at index: a
+// tuple position (prefixItems, or the array form of items) or the schema
+// after the tuple, and conservatively contains and unevaluatedItems.
+func itemSchemas(node map[string]any, index int) []any {
+	out := []any{node["contains"], node["unevaluatedItems"]}
+	tuple, isTuple := node["items"].([]any)
+	if !isTuple {
+		tuple, _ = node["prefixItems"].([]any)
+	}
+	switch {
+	case index < len(tuple):
+		return append(out, tuple[index])
+	case isTuple:
+		return append(out, node["additionalItems"])
+	}
+	return append(out, node["items"])
 }
 
 // set is the closed set of schemas that apply to pointer.
@@ -204,6 +229,20 @@ func (o *schemaOracle) speaksFor(prefixes [][]string, segment PathSegment) [][]s
 	return out
 }
 
+// isStructured decodes a hint and says whether it is an object or an array.
+func isStructured(t *testing.T, hint json.RawMessage) bool {
+	t.Helper()
+	var value any
+	if err := json.Unmarshal(hint, &value); err != nil {
+		t.Fatalf("hint %s is not JSON: %v", hint, err)
+	}
+	switch value.(type) {
+	case map[string]any, []any:
+		return true
+	}
+	return false
+}
+
 // privacyCheck holds what a check of one schema saw.
 type privacyCheck struct {
 	t        *testing.T
@@ -221,7 +260,8 @@ func (c *privacyCheck) require(where string, f FieldInfo, pointers [][]string) {
 		return
 	}
 	c.served++
-	structuredHint := structured(f.Default) || slices.ContainsFunc(f.Examples, structured)
+	structuredHint := f.Default != nil && isStructured(c.t, f.Default) ||
+		slices.ContainsFunc(f.Examples, func(e json.RawMessage) bool { return isStructured(c.t, e) })
 	for _, pointer := range pointers {
 		if c.o.sensitive(pointer) {
 			c.t.Fatalf("%s serves default %s examples %q for /%s, which is sensitive\n%s", where, f.Default, texts(f.Examples), strings.Join(pointer, "/"), c.document)
@@ -275,18 +315,28 @@ func (c *privacyCheck) replays(prefix []string) {
 }
 
 // checkPrivacy checks one document by navigation, listing and replay, and
-// says how many hints it served.
-func checkPrivacy(t *testing.T, document string) int {
+// says how many hints it served: as served, behind the document gate, and,
+// when the document holds only keywords the scope models, under the scope
+// alone with the gate lifted.
+func checkPrivacy(t *testing.T, document string, modelled bool) (int, int) {
 	t.Helper()
 	var root map[string]any
 	if err := json.Unmarshal([]byte(document), &root); err != nil {
 		t.Fatal(err)
 	}
-	c := &privacyCheck{t: t, o: newSchemaOracle(root), document: document}
-	c.schema = resolvedSchema(t, NewCatalog(DefaultPolicy()), "a", d2020, document, "")
-	c.listings(nil, [][]string{{}})
-	c.replays(nil)
-	return c.served
+	o := newSchemaOracle(root)
+	served := &privacyCheck{t: t, o: o, document: document}
+	served.schema = resolvedSchema(t, NewCatalog(DefaultPolicy()), "a", d2020, document, "")
+	served.listings(nil, [][]string{{}})
+	served.replays(nil)
+	if !modelled {
+		return served.served, 0
+	}
+	inner := &privacyCheck{t: t, o: o, document: document}
+	inner.schema = scopeOnly(resolvedSchema(t, NewCatalog(DefaultPolicy()), "a", d2020, document, ""))
+	inner.listings(nil, [][]string{{}})
+	inner.replays(nil)
+	return served.served, inner.served
 }
 
 func TestNoHintIsServedForAPointerThatAnySchemaMarksSensitive(t *testing.T) {
@@ -303,9 +353,12 @@ func TestNoHintIsServedForAPointerThatAnySchemaMarksSensitive(t *testing.T) {
 		"an index that is also a member name": `{"type":"object","properties":{"spec":{"oneOf":[
 			{"type":"object","properties":{"0":{"type":"object","properties":{"b":{"type":"string","default":"d"}}}}},
 			{"type":"array","items":{"type":"object","writeOnly":true}}]}}}`,
+		"a map key that another branch declares": `{"type":"object","allOf":[
+			{"properties":{"a":{"type":"object","additionalProperties":{"type":"object","properties":{"c":{"type":"string","default":"d"}}}}}},
+			{"additionalProperties":{"type":"object","properties":{"b":{"type":"object","writeOnly":true}}}}]}`,
 	}
 	for name, document := range cases {
-		t.Run(name, func(t *testing.T) { checkPrivacy(t, document) })
+		t.Run(name, func(t *testing.T) { checkPrivacy(t, document, true) })
 	}
 }
 
@@ -329,10 +382,41 @@ func TestAScopeOverItsBudgetServesNoHint(t *testing.T) {
 }
 
 // schemaGenerator builds small schemas from every keyword that decides which
-// schemas apply to a pointer, with random sensitive marks and hints.
+// schemas apply to a pointer, with random sensitive marks and hints, and
+// sometimes a keyword that the scope does not model.
 type schemaGenerator struct {
 	r    *rand.Rand
 	defs int
+	// unmodelled: the document holds a keyword that the scope does not model;
+	// allowUnmodelled: the document may.
+	unmodelled, allowUnmodelled bool
+}
+
+// unmodelledKeyword adds, sometimes, one keyword that the scope does not
+// model, in the documents that may hold one.
+func (g *schemaGenerator) unmodelledKeyword(s map[string]any, child func() map[string]any) {
+	if !g.allowUnmodelled || !g.chance(15) {
+		return
+	}
+	g.unmodelled = true
+	switch g.r.IntN(8) {
+	case 0:
+		s["if"], s["then"] = child(), child()
+	case 1:
+		s["else"] = child()
+	case 2:
+		s["not"] = child()
+	case 3:
+		s["contains"] = child()
+	case 4:
+		s["dependentSchemas"] = map[string]any{"a": child()}
+	case 5:
+		s["unevaluatedProperties"] = child()
+	case 6:
+		s["unevaluatedItems"] = child()
+	default:
+		s["x-kubernetes-preserve-unknown-fields"] = true
+	}
 }
 
 func (g *schemaGenerator) chance(percent int) bool { return g.r.IntN(100) < percent }
@@ -402,13 +486,14 @@ func (g *schemaGenerator) schema(depth, minDef int) map[string]any {
 	if minDef < g.defs && g.chance(20) {
 		s["$ref"] = fmt.Sprintf("#/$defs/d%d", minDef+g.r.IntN(g.defs-minDef))
 	}
+	g.unmodelledKeyword(s, child)
 	return s
 }
 
 // document builds a root schema and its definitions. A definition refers
 // only to later ones, so $ref chains never cycle.
 func (g *schemaGenerator) document() string {
-	g.defs = 2
+	g.defs, g.unmodelled, g.allowUnmodelled = 2, false, g.chance(30)
 	defs := map[string]any{}
 	for i := g.defs - 1; i >= 0; i-- {
 		defs[fmt.Sprintf("d%d", i)] = g.schema(2, i+1)
@@ -424,13 +509,19 @@ func (g *schemaGenerator) document() string {
 
 func TestGeneratedSchemasServeNoHintForASensitivePointer(t *testing.T) {
 	const documents = 400
-	g := &schemaGenerator{r: rand.New(rand.NewPCG(1532, 4))}
-	served := 0
+	g := &schemaGenerator{r: rand.New(rand.NewPCG(1532, 4)), defs: 0, unmodelled: false, allowUnmodelled: false}
+	served, inner, unmodelled := 0, 0, 0
 	for range documents {
-		served += checkPrivacy(t, g.document())
+		document := g.document()
+		if g.unmodelled {
+			unmodelled++
+		}
+		s, i := checkPrivacy(t, document, !g.unmodelled)
+		served, inner = served+s, inner+i
 	}
-	// The check is not vacuous: the generated schemas serve hints.
-	if served < documents {
-		t.Fatalf("served %d hints over %d documents", served, documents)
+	// The check is not vacuous: documents behind the gate and under the
+	// scope alone serve hints, and some hold unmodelled keywords.
+	if served == 0 || inner < documents || unmodelled == 0 {
+		t.Fatalf("served %d hints, %d under the scope alone, %d documents with unmodelled keywords of %d", served, inner, unmodelled, documents)
 	}
 }

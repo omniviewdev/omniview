@@ -49,7 +49,7 @@ func requireHints(t *testing.T, name string, f FieldInfo, def string) {
 }
 
 func TestSensitiveFieldsCarryNoDefaultAndNoExamples(t *testing.T) {
-	schema := fixtureSchema(t, d2020, `{"type":"object","properties":{
+	schema := scopeSchema(t, d2020, `{"type":"object","properties":{
 		"password": {"type": "string", "writeOnly": true, "default": "x", "examples": ["a"]},
 		"marked":   {"type": "string", "x-sensitive": true, "default": "x"},
 		"pw":       {"type": "string", "format": "password", "default": "x", "examples": ["a"]},
@@ -71,7 +71,7 @@ func TestSensitiveFieldsCarryNoDefaultAndNoExamples(t *testing.T) {
 }
 
 func TestNothingBeneathASensitiveAncestorCarriesAHint(t *testing.T) {
-	schema := fixtureSchema(t, d2020, `{"type":"object","properties":{
+	schema := scopeSchema(t, d2020, `{"type":"object","properties":{
 		"creds": {"type": "object", "writeOnly": true, "properties": {
 			"user":   {"type": "string", "default": "u", "examples": ["e"]},
 			"nested": {"type": "object", "properties": {"deep": {"type": "string", "default": "d"}}}}},
@@ -105,7 +105,7 @@ func TestNothingBeneathASensitiveAncestorCarriesAHint(t *testing.T) {
 }
 
 func TestReferencesToSensitiveSchemasCarryNoHint(t *testing.T) {
-	schema := fixtureSchema(t, d2020, `{"type":"object","properties":{
+	schema := scopeSchema(t, d2020, `{"type":"object","properties":{
 		"viaRef":    {"$ref": "#/$defs/secretString", "default": "x"},
 		"viaRefObj": {"$ref": "#/$defs/secretObject"},
 		"okRef":     {"$ref": "#/$defs/plain"}
@@ -121,7 +121,7 @@ func TestReferencesToSensitiveSchemasCarryNoHint(t *testing.T) {
 }
 
 func TestEveryBranchOfASensitiveSchemaCarriesNoHint(t *testing.T) {
-	schema := fixtureSchema(t, d2020, `{"type":"object","properties":{
+	schema := scopeSchema(t, d2020, `{"type":"object","properties":{
 		"choice": {"oneOf": [
 			{"type": "object", "writeOnly": true, "properties": {"a": {"type": "string", "default": "d"}}},
 			{"type": "object", "properties": {"b": {"type": "string", "default": "d"}}}]},
@@ -159,7 +159,7 @@ func pointerField(t *testing.T, schema *Schema, pointer string) FieldInfo {
 }
 
 func TestPrivacyMergesAcrossEveryDeclarationBeforeDescent(t *testing.T) {
-	schema := fixtureSchema(t, d2020, `{"type":"object",
+	schema := scopeSchema(t, d2020, `{"type":"object",
 		"oneOf": [
 			{"properties": {"a": {"type": "object", "writeOnly": true}}},
 			{"properties": {"a": {"type": "object", "properties": {"b": {"type": "string", "default": "x", "examples": ["e"]}}}}}],
@@ -184,7 +184,7 @@ func TestPrivacyMergesAcrossEveryDeclarationBeforeDescent(t *testing.T) {
 }
 
 func TestMatchingPatternAndAdditionalSchemasShareTheirPrivacy(t *testing.T) {
-	schema := fixtureSchema(t, d2020, `{"type":"object",
+	schema := scopeSchema(t, d2020, `{"type":"object",
 		"properties": {
 			"apiToken": {"type": "string", "default": "x", "examples": ["e"]},
 			"creds":    {"type": "object", "properties": {"user": {"type": "string", "default": "u"}}},
@@ -222,7 +222,7 @@ func TestASensitiveFormatBesideAnIgnoredRefStillWithholdsHints(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.dialect, func(t *testing.T) {
-			schema := resolvedSchema(t, NewCatalog(DefaultPolicy()), "a", tc.dialect, tc.document, tc.root)
+			schema := scopeOnly(resolvedSchema(t, NewCatalog(DefaultPolicy()), "a", tc.dialect, tc.document, tc.root))
 			root := fieldsAt(t, schema)
 			requireNoHints(t, "p", root["p"])
 			requireHints(t, "q", root["q"], `"x"`)
@@ -231,7 +231,7 @@ func TestASensitiveFormatBesideAnIgnoredRefStillWithholdsHints(t *testing.T) {
 }
 
 func TestAStructuredHintThatCouldHoldASensitiveValueIsWithheld(t *testing.T) {
-	schema := fixtureSchema(t, d2020, `{"type":"object","properties":{
+	schema := scopeSchema(t, d2020, `{"type":"object","properties":{
 		"spec":   {"type": "object", "default": {"password": "hunter2", "replicas": 1}, "examples": [{"password": "x"}],
 		           "properties": {"password": {"type": "string", "writeOnly": true}, "replicas": {"type": "integer", "default": 1}}},
 		"list":   {"type": "array", "default": [{"key": "k"}], "items": {"type": "object", "properties": {"key": {"type": "string", "format": "password"}}}},

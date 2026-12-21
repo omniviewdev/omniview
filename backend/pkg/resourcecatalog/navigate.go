@@ -513,6 +513,16 @@ func (n *navigator) step(positions []position, segment PathSegment) ([]position,
 		group := n.pointerGroup(positions, segment.Name, segment.Kind)
 		return n.positionsOf(group.decls), nil
 	}
+	if segment.Kind == SegmentMapValue && segment.Name != "" {
+		// A named map value is the key's, resolved as a pointer token is, so
+		// that its positions and its scope (keyOf) follow the same edges. A
+		// key that a schema declares, patterns or indexes is no map value.
+		group := n.pointerGroup(positions, segment.Name, "")
+		if group.segment.Kind != SegmentMapValue {
+			return nil, invalidf("schema path map value %q names a declared member or an item", segment.Name)
+		}
+		return n.positionsOf(group.decls), nil
+	}
 	var decls []declaration
 	for _, p := range positions {
 		exp := n.expand(p)
@@ -708,9 +718,12 @@ func (n *navigator) fieldInfo(group *fieldGroup) FieldInfo {
 	}
 	info.Format, info.Title, info.Description, info.Enum = shared.format, shared.title, shared.description, shared.enum
 	info.ListKeys, info.MapKind = fitHints(info.Types, shared)
-	// The caller withholds what the scope of the field's pointer forbids
-	// (withholdHints).
-	info.Default, info.Examples = shared.def, shared.examples
+	// A document behind the hint gate serves no hint (hint_gate.go); in one
+	// that passes, the caller withholds what the scope of the field's pointer
+	// forbids (withholdHints).
+	if !n.doc.hintsWithheld {
+		info.Default, info.Examples = shared.def, shared.examples
+	}
 	info.ReadOnly, info.WriteOnly, info.Deprecated = shared.readOnly, shared.writeOnly, shared.deprecated
 
 	switch {
