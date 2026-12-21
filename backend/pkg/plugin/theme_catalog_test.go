@@ -10,11 +10,14 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -44,6 +47,39 @@ func themeArchive(t *testing.T, version, family string, extra ...tarEntry) strin
 	return writeTestTarball(t, append(entries, extra...))
 }
 
+func TestThemeListBindingPhases(t *testing.T) {
+	pm := newTestManager(t)
+	service := &ThemeService{Mgr: pm, Cache: NewCompiledThemeStore(pm, nil)}
+	_, err := pm.InstallPluginFromPath(themeArchive(t, "1.0.0", themeFamily("#81A1C1")))
+	require.NoError(t, err)
+	want := service.ListThemeFamilies(t.Context())
+	rec := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
+	t.Cleanup(func() { _ = tp.Shutdown(t.Context()) })
+	ctx, parent := tp.Tracer("test").Start(t.Context(), telemetrykeys.SpanBindingHandle)
+	got := service.ListThemeFamilies(ctx)
+	parent.End()
+	require.Equal(t, want, got)
+	names := []string{
+		telemetrykeys.SpanBindingThemeRecordsWait, telemetrykeys.SpanBindingThemeCatalogLocked,
+		telemetrykeys.SpanBindingThemeClone, telemetrykeys.SpanBindingThemeReceiptRead,
+	}
+	spans := rec.Ended()
+	require.Len(t, spans, len(names)+1)
+	handle := spans[len(names)]
+	last := handle.StartTime()
+	for i, name := range names {
+		phase := spans[i]
+		require.Equal(t, name, phase.Name())
+		require.True(t, phase.Parent().Equal(handle.SpanContext()))
+		require.Empty(t, phase.Attributes())
+		require.False(t, phase.StartTime().Before(last))
+		require.False(t, phase.EndTime().Before(phase.StartTime()))
+		last = phase.EndTime()
+	}
+	require.False(t, handle.EndTime().Before(last))
+}
+
 func TestThemeArchiveCatalogLifecycle(t *testing.T) {
 	pm := newTestManager(t)
 	service := &ThemeService{Mgr: pm}
@@ -53,7 +89,7 @@ func TestThemeArchiveCatalogLifecycle(t *testing.T) {
 	pm.emitter = extensionEventFunc(func(event string, data ...any) {
 		if event == EventThemesChanged {
 			require.Equal(t, []any{themeOwner}, data)
-			notified = append(notified, service.ListThemeFamilies())
+			notified = append(notified, service.ListThemeFamilies(t.Context()))
 		}
 	})
 
@@ -62,14 +98,14 @@ func TestThemeArchiveCatalogLifecycle(t *testing.T) {
 	info, err := pm.GetPlugin(themeOwner)
 	require.NoError(t, err)
 	require.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
-	started := service.ListThemeFamilies()
+	started := service.ListThemeFamilies(t.Context())
 	require.Equal(t, old, onlyThemeDocument(t, started))
 	started.Owners[0].Families[0][0] = '['
-	require.Equal(t, old, onlyThemeDocument(t, service.ListThemeFamilies()), "snapshot callers cannot change the published family")
+	require.Equal(t, old, onlyThemeDocument(t, service.ListThemeFamilies(t.Context())), "snapshot callers cannot change the published family")
 
 	_, err = pm.InstallPluginFromPath(themeArchive(t, "2.0.0", fresh))
 	require.NoError(t, err)
-	updated := service.ListThemeFamilies()
+	updated := service.ListThemeFamilies(t.Context())
 	require.Equal(t, fresh, onlyThemeDocument(t, updated))
 	require.Len(t, notified, 2, "same-ID update replaces the published family once, without a gap")
 	require.Equal(t, old, onlyThemeDocument(t, notified[0]))
@@ -88,7 +124,7 @@ func TestThemeArchiveCatalogLifecycle(t *testing.T) {
 	require.True(t, admitFixedTheme(pm, themeID, reinstalled.Revision))
 
 	pm.Shutdown()
-	require.Empty(t, service.ListThemeFamilies().Owners)
+	require.Empty(t, service.ListThemeFamilies(t.Context()).Owners)
 	require.Len(t, notified, 4)
 	require.Empty(t, notified[3].Owners)
 
@@ -96,22 +132,22 @@ func TestThemeArchiveCatalogLifecycle(t *testing.T) {
 	restarted.stateRoot, restarted.pluginsRoot, restarted.pidTracker = pm.stateRoot, pm.pluginsRoot, pm.pidTracker
 	service.Mgr = restarted
 	require.NoError(t, restarted.Initialize(t.Context()))
-	require.Equal(t, fresh, onlyThemeDocument(t, service.ListThemeFamilies()), "restart loads the persisted archive version")
+	require.Equal(t, fresh, onlyThemeDocument(t, service.ListThemeFamilies(t.Context())), "restart loads the persisted archive version")
 
 	restarted.emitter = extensionEventFunc(func(event string, _ ...any) {
 		if event == EventUnloaded {
-			require.Empty(t, service.ListThemeFamilies().Owners, "disabled families must be retired before announcing unload")
+			require.Empty(t, service.ListThemeFamilies(t.Context()).Owners, "disabled families must be retired before announcing unload")
 		}
 	})
 	_, err = restarted.SetPluginEnabled(themeOwner, false)
 	require.NoError(t, err)
-	require.Empty(t, service.ListThemeFamilies().Owners)
+	require.Empty(t, service.ListThemeFamilies(t.Context()).Owners)
 	_, err = restarted.InstallPluginFromPath(themeArchive(t, "4.0.0", fresh))
 	require.NoError(t, err)
 	info, err = restarted.GetPlugin(themeOwner)
 	require.NoError(t, err)
 	require.False(t, info.Enabled, "replacement must preserve the enablement choice")
-	require.Empty(t, service.ListThemeFamilies().Owners)
+	require.Empty(t, service.ListThemeFamilies(t.Context()).Owners)
 	family := filepath.Join(themeOwner, themePath)
 	require.NoError(t, restarted.pluginsRoot.Remove(family))
 	persisted := restarted.records[themeOwner].ToStateRecord()
@@ -123,10 +159,10 @@ func TestThemeArchiveCatalogLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	_, err = restarted.LoadPlugin(themeOwner, nil)
 	require.NoError(t, err)
-	require.Equal(t, fresh, onlyThemeDocument(t, service.ListThemeFamilies()))
+	require.Equal(t, fresh, onlyThemeDocument(t, service.ListThemeFamilies(t.Context())))
 	_, err = restarted.UninstallPlugin(themeOwner)
 	require.NoError(t, err)
-	require.Empty(t, service.ListThemeFamilies().Owners)
+	require.Empty(t, service.ListThemeFamilies(t.Context()).Owners)
 }
 
 func onlyThemeDocument(t *testing.T, snapshot ThemeFamiliesSnapshot) string {
@@ -359,7 +395,7 @@ func TestThemeFamilyArchivePublishesOriginalDocuments(t *testing.T) {
 	_, err = pm.InstallPluginFromPath(archive(string(yaml), string(family)))
 	require.NoError(t, err)
 	service := &ThemeService{Mgr: pm}
-	snapshot := service.ListThemeFamilies()
+	snapshot := service.ListThemeFamilies(t.Context())
 	require.Equal(t, string(family), onlyThemeDocument(t, snapshot))
 	require.Equal(t, "fjord", snapshot.Owners[0].OwnerID)
 	wire, err := json.Marshal(snapshot)
@@ -384,7 +420,7 @@ func TestThemeFamilyArchivePublishesOriginalDocuments(t *testing.T) {
 		_, err = pm.InstallPluginFromPath(archive(strings.Replace(string(yaml), "1.2.0", "1.3.0", 1), invalid.source))
 		require.ErrorContains(t, err, path)
 		require.ErrorContains(t, err, invalid.member)
-		require.Equal(t, snapshot, service.ListThemeFamilies(), "rejection must preserve the running family and revision")
+		require.Equal(t, snapshot, service.ListThemeFamilies(t.Context()), "rejection must preserve the running family and revision")
 	}
 	info, err := pm.GetPlugin("fjord")
 	require.NoError(t, err)

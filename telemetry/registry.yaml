@@ -1017,6 +1017,18 @@ attributes:
     class: technical
     owner: core
     note: gRPC full method on plugin client spans (otelgrpc)
+  rpc.request.size_bucket:
+    type: enum
+    values: [empty, le_1k, le_16k, le_256k, le_4m, gt_4m]
+    class: technical
+    owner: core
+    note: uncompressed request size in binary byte ranges
+  rpc.response.size_bucket:
+    type: enum
+    values: [empty, le_1k, le_16k, le_256k, le_4m, gt_4m]
+    class: technical
+    owner: core
+    note: uncompressed response size in binary byte ranges
   rpc.response.status_code:
     type: string
     class: technical
@@ -3962,6 +3974,48 @@ spans:
     sources: [host, plugin]
     attributes: [error_code, mode, omniview.resource.kind_class, outcome, pages, resource_type, snapshot_items, source_id]
     note: "plugin-sdk library span, scope omniview.plugin.sdk"
+  plugin.rpc.receive:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [rpc.request.size_bucket, rpc.response.size_bucket]
+    note: inbound headers to decoded payload, including transport and decoding
+  plugin.rpc.complete:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: decoded inbound payload to gRPC stats end
+  binding.theme.records_wait:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: waiting for the theme catalog records read lock
+  binding.theme.catalog_locked:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: catalog snapshot under the records read lock
+  binding.theme.clone:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: copying immutable theme sources after releasing the records lock
+  binding.theme.receipt_read:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: reading and checking the last selected theme receipt
+  binding.response.write:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: []
+    note: first response body write through last write return, not client delivery
   binding.call:
     owner: core
     expires: never

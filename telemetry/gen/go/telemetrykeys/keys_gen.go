@@ -424,6 +424,10 @@ const (
 	AttrRPCGrpcStatusCode = attribute.Key("rpc.grpc.status_code")
 	// AttrRPCMethod is string, class technical. Note: gRPC full method on plugin client spans (otelgrpc).
 	AttrRPCMethod = attribute.Key("rpc.method")
+	// AttrRPCRequestSizeBucket is enum, class technical. Note: uncompressed request size in binary byte ranges.
+	AttrRPCRequestSizeBucket = attribute.Key("rpc.request.size_bucket")
+	// AttrRPCResponseSizeBucket is enum, class technical. Note: uncompressed response size in binary byte ranges.
+	AttrRPCResponseSizeBucket = attribute.Key("rpc.response.size_bucket")
 	// AttrRPCResponseStatusCode is string, class technical. Note: gRPC status code name on plugin client spans (otelgrpc).
 	AttrRPCResponseStatusCode = attribute.Key("rpc.response.status_code")
 	// AttrRPCSystemName is string, class technical.
@@ -974,6 +978,32 @@ const (
 // RouteCategoryValues lists the values of route_category.
 var RouteCategoryValues = []string{"home", "plugin", "resource", "settings", "extensions", "other"}
 
+// Values of rpc.request.size_bucket.
+const (
+	RPCRequestSizeBucketEmpty  = "empty"
+	RPCRequestSizeBucketLe1k   = "le_1k"
+	RPCRequestSizeBucketLe16k  = "le_16k"
+	RPCRequestSizeBucketLe256k = "le_256k"
+	RPCRequestSizeBucketLe4m   = "le_4m"
+	RPCRequestSizeBucketGt4m   = "gt_4m"
+)
+
+// RPCRequestSizeBucketValues lists the values of rpc.request.size_bucket.
+var RPCRequestSizeBucketValues = []string{"empty", "le_1k", "le_16k", "le_256k", "le_4m", "gt_4m"}
+
+// Values of rpc.response.size_bucket.
+const (
+	RPCResponseSizeBucketEmpty  = "empty"
+	RPCResponseSizeBucketLe1k   = "le_1k"
+	RPCResponseSizeBucketLe16k  = "le_16k"
+	RPCResponseSizeBucketLe256k = "le_256k"
+	RPCResponseSizeBucketLe4m   = "le_4m"
+	RPCResponseSizeBucketGt4m   = "gt_4m"
+)
+
+// RPCResponseSizeBucketValues lists the values of rpc.response.size_bucket.
+var RPCResponseSizeBucketValues = []string{"empty", "le_1k", "le_16k", "le_256k", "le_4m", "gt_4m"}
+
 // Values of transition.
 const (
 	TransitionCheck      = "check"
@@ -1003,6 +1033,11 @@ const (
 	SpanAppStartupPhase                                              = "app.startup.phase"
 	SpanBindingCall                                                  = "binding.call"
 	SpanBindingHandle                                                = "binding.handle"
+	SpanBindingResponseWrite                                         = "binding.response.write"
+	SpanBindingThemeCatalogLocked                                    = "binding.theme.catalog_locked"
+	SpanBindingThemeClone                                            = "binding.theme.clone"
+	SpanBindingThemeReceiptRead                                      = "binding.theme.receipt_read"
+	SpanBindingThemeRecordsWait                                      = "binding.theme.records_wait"
 	SpanExecAttachSession                                            = "exec.attach_session"
 	SpanExecAttachTerminal                                           = "exec.attach_terminal"
 	SpanExecChannelTerminalBusy                                      = "exec.channel_terminal_busy"
@@ -1288,6 +1323,8 @@ const (
 	SpanPluginRecoveryAttempt                                        = "plugin.recovery_attempt"
 	SpanPluginReload                                                 = "plugin.reload"
 	SpanPluginRetry                                                  = "plugin.retry"
+	SpanPluginRPCComplete                                            = "plugin.rpc.complete"
+	SpanPluginRPCReceive                                             = "plugin.rpc.receive"
 	SpanPluginSetEnabled                                             = "plugin.set_enabled"
 	SpanPluginShutdown                                               = "plugin.shutdown"
 	SpanPluginShutdownAll                                            = "plugin.shutdown_all"
@@ -1419,6 +1456,11 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanAppStartupPhase:                                              {AttrStartupKind, AttrStartupPhase},
 	SpanBindingCall:                                                  {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType, AttrSamplingReason, AttrTracePropagation},
 	SpanBindingHandle:                                                {AttrOpDomain, AttrOpName, AttrOutcome, AttrErrorType},
+	SpanBindingResponseWrite:                                         {},
+	SpanBindingThemeCatalogLocked:                                    {},
+	SpanBindingThemeClone:                                            {},
+	SpanBindingThemeReceiptRead:                                      {},
+	SpanBindingThemeRecordsWait:                                      {},
 	SpanExecAttachSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrSessionID},
 	SpanExecAttachTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrSessionID},
 	SpanExecChannelTerminalBusy:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
@@ -1704,6 +1746,8 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanPluginRecoveryAttempt:                                        {AttrAttempt, AttrBackoffMs, AttrBudgetRemaining, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanPluginReload:                                                 {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanPluginRetry:                                                  {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
+	SpanPluginRPCComplete:                                            {},
+	SpanPluginRPCReceive:                                             {AttrRPCRequestSizeBucket, AttrRPCResponseSizeBucket},
 	SpanPluginSetEnabled:                                             {AttrEnabled, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanPluginShutdown:                                               {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanPluginShutdownAll:                                            {AttrErrorType, AttrFailedCount, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginCount},
@@ -2267,6 +2311,8 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrRouteCategory:            true,
 	AttrRPCGrpcStatusCode:        true,
 	AttrRPCMethod:                true,
+	AttrRPCRequestSizeBucket:     true,
+	AttrRPCResponseSizeBucket:    true,
 	AttrRPCResponseStatusCode:    true,
 	AttrRPCSystemName:            true,
 	AttrSelectedReady:            true,
