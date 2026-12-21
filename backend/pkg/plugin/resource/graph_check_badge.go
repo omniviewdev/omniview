@@ -137,5 +137,5 @@ func (u *graphUpstream) clearBadgesLocked() {
 	}
 	u.pic.answer, u.pic.identity = clean.raw, clean.identity
 	u.pic.answerVersion++
-	u.pic.admission = &graphAdmission{up: u, far: u.pic.admission.far, badges: nil}
+	u.pic.admission = &graphAdmission{up: u, far: u.pic.admission.far, notice: u.pic.admission.notice, badges: nil}
 }
