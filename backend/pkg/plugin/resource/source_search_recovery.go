@@ -82,7 +82,7 @@ func (s *sourceSession) sourceStreamCatalog(ctx context.Context, request resourc
 		if stamp != refresh.catalog {
 			return ctx, resourcev2.ResourceType{}, stamp, errCatalogRevisionChanged
 		}
-		if !c.allowSearchWatch(ctx, s.pluginID, request.Target) {
+		if !c.allowSearchWatch(ctx, sourceAccess(s.pluginID, request.Target, s.object)) {
 			return ctx, resourcev2.ResourceType{}, stamp, resourcev2.NewError(errorCodeForbidden, "Source watch is no longer admitted.")
 		}
 		if c.observedSearchCatalogState(ctx, s.pluginID, generation, request.Target.Route) != stamp {

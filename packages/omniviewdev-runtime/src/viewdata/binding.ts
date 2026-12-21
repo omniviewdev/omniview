@@ -28,7 +28,8 @@ export interface ResourcesBinding {
 
 /**
  * One resource, named by its route and its reference. A reference that names an incarnation reads that one: another object at the same address answers `replaced`, and an address that holds nothing answers
- * `not-found`. The host serves it from the collection that already holds it when one does, and opens a watch of its own when none does.
+ * `not-found`. When the type declares the dimension that selects its ID, the host reads that one record from the plugin (a point read). Otherwise it reads the collection that holds
+ * the object, and serves it from a list of that collection that the window already holds when one does.
  */
 export interface ObjectBinding {
   readonly source: 'object';

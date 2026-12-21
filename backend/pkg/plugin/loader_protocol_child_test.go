@@ -22,6 +22,7 @@ import (
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devsession"
+	"github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdkcrash "github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
@@ -189,6 +190,7 @@ func TestProtocolChildProcess(t *testing.T) {
 		plugins["lifecycle"] = &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: []string{"resource", "gadgets"}}}
 	}
 	if mode == modeHangForward || mode == modeForward {
+		plugins["lifecycle"] = &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil, Activities: &activity.Binding{}}}
 		_, err = sdkcrash.Install(os.Getenv(crashDirEnv), sdkcrash.Options{
 			Meta: sdkcrash.Meta{PluginID: id, Service: "omniview.plugin." + id},
 		})

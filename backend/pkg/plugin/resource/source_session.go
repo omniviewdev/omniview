@@ -87,6 +87,7 @@ type sourceSession struct {
 	readCurrentStale   bool
 	readFailureCode    string
 	readBindingRetired bool
+	objectRetired      bool // Written under both the session's and the coordinator's lock (retireObjectReadLocked): nothing opens the session again.
 	readObservedAt     time.Time
 	readLastRefreshAt  time.Time
 	memberBytes        int
@@ -275,7 +276,8 @@ func (s *sourceSession) run() {
 }
 
 func (s *sourceSession) startLocked() {
-	if s.closed {
+	// A retired object session is never opened again, even by a start delayed past its retirement.
+	if s.closed || s.objectRetired {
 		return
 	}
 	s.retireAttemptLocked()
@@ -326,6 +328,7 @@ func (s *sourceSession) sourceOpenRequest(binding sourceBinding, sessionID, gene
 		Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate, Language: "", Query: nil},
 		Limits:      resourcev2.SourceLimits{MaxFrameBytes: defaultSourceMaxFrameBytes, MaxBatchItems: defaultSourceMaxBatchItems},
 		Binding:     resourcev2.RepresentationBinding{Representation: binding.Representation},
+		Point:       s.object.pointAddress(),
 	}
 }
 
@@ -341,6 +344,9 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	}
 	accepted := resourcev2.WithCatalogRevision(ctx, binding.CatalogRevision)
 	selected := validatedTypeCatalog(catalog, target.Type)
+	if !s.object.readsAsCatalog(selected, target.Type) || !s.objectReadCurrent() {
+		return resourcev2.Catalog{}, resourcev2.ResourceType{}, errObjectReadChanged
+	}
 	if err = resourcev2.CheckSourceCatalog(accepted, selected, request, binding.Descriptor); err != nil {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
 	}
@@ -351,11 +357,16 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	if catalog.Provider != target.Provider || authority.Authority != target.Authority {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, resourcev2.NewError("RESET_REQUIRED", "Source authority changed.")
 	}
+	var descriptor resourcev2.ResourceType
+	if request.Point != nil {
+		descriptor, err = resourcev2.AdmitPointRead(selected, request)
+		return catalog, descriptor, err
+	}
 	var operation any = resourcev2.EnumerateRequest{Target: target}
 	if request.Mode == resourcev2.SourceModeSnapshotAndUpdates {
 		operation = target
 	}
-	descriptor, err := resourcev2.AdmitCatalogOperation(selected, operation)
+	descriptor, err = resourcev2.AdmitCatalogOperation(selected, operation)
 	return catalog, descriptor, err
 }
 
@@ -410,11 +421,22 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	s.mu.Unlock()
 	if err != nil {
 		failure = sourceTraceError(err)
-		if !searchResnapshot && resourcev2.ErrorCode(err) == scopeCodeResetRequired {
+		switch {
+		case errors.Is(err, errObjectReadChanged):
+			s.retireObjectRead(request.Generation)
+		case !searchResnapshot && resourcev2.ErrorCode(err) == scopeCodeResetRequired:
 			s.invalidateBinding(request.Generation, expected, binding.Epoch)
-		} else {
+		default:
 			s.receiveError(request.Generation, nil, err)
 		}
+		return
+	}
+	if !s.admitPointOpen(attempt, request.Generation) {
+		return
+	}
+	// The last check before the plugin is asked: a catalog committed since the session read its own may have changed how its object reads.
+	if !s.objectReadCurrent() {
+		s.retireObjectRead(request.Generation)
 		return
 	}
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
@@ -571,6 +593,13 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				failure = sourceTraceError(applyErr)
 				if errors.Is(applyErr, errSourceReadTransition) {
 					return true, true
+				}
+				if errors.Is(applyErr, errObjectReadChanged) {
+					// A catalog committed since the session read its own changed how its object reads: the frame applied nothing, and the session is retired.
+					s.coordinator.mu.Lock()
+					s.retireObjectReadLocked()
+					s.coordinator.mu.Unlock()
+					return true, false
 				}
 				s.statusLocked("failed", applyErr)
 				return true, false
@@ -831,6 +860,9 @@ func (s *sourceSession) refreshBoundLocked(ctx context.Context) error {
 }
 
 func (s *sourceSession) refreshLocked(ctx context.Context, refresh *sourceSearchRefresh) error {
+	if s.objectRetired {
+		return errObjectReadChanged
+	}
 	c := s.coordinator.ctrl
 	s.attempts = nil
 	s.autoReopening = false
@@ -1093,6 +1125,11 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 		provenance.release()
 		return err
 	}
+	if !s.objectReadFencedLocked() {
+		c.pluginsMu.RUnlock()
+		provenance.release()
+		return errObjectReadChanged
+	}
 	var upserts []sourceMember
 	var removes []resourcev2.ResourceReference
 	if handover {
@@ -1304,6 +1341,12 @@ func (s *sourceSession) sourceRemovalApplies(touched map[string]*sourceMember, k
 }
 
 func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sourceFrameContext) (bool, error) {
+	// A point read keeps none of the plugin's limitation text, and its frame is charged as the transport holds it: the reservation the frame was received under
+	// (frameReserved) counted the plugin's frame, so each estimate here counts it too.
+	transport := frame
+	if s.object != nil && s.object.point {
+		frame = pointFrame(frame)
+	}
 	var frameContext sourceFrameContext
 	if len(frames) != 0 {
 		frameContext = frames[0]
@@ -1335,7 +1378,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		var costs [resourcev2.MaxSourceBatchItems]sourceMemberCost
 		reserved := s.stagingBytes
-		frameBytes, err := sourceFrameEnvelopeTransientEstimate(frame, maxSourceTransientBytes)
+		frameBytes, err := sourceFrameEnvelopeTransientEstimate(transport, maxSourceTransientBytes)
 		if err != nil {
 			return true, err
 		}
@@ -1425,7 +1468,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		var costs [resourcev2.MaxSourceBatchItems]sourceMemberCost
 		reserved := s.memberBytes
 		unassignedItems := 0
-		transient, err := sourceFrameEnvelopeTransientEstimate(frame, maxSourceTransientBytes)
+		transient, err := sourceFrameEnvelopeTransientEstimate(transport, maxSourceTransientBytes)
 		if err != nil {
 			return true, err
 		}
@@ -1598,6 +1641,13 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				provenance.release()
 			}
 			return true, err
+		}
+		if !s.objectReadFencedLocked() {
+			c.pluginsMu.RUnlock()
+			if provenance != previous {
+				provenance.release()
+			}
+			return true, errObjectReadChanged
 		}
 		if s.object != nil {
 			nextBytes -= s.object.selectChanges(touched)

@@ -157,7 +157,7 @@ func (t *graphWatchTicks) open(ctx context.Context, population graphquery.LivePo
 		Plugin: population.Plugin, Connection: population.Connection, Type: population.Type, Scope: resolved.Target.Scope,
 		Representation: resolved.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone,
 	}
-	interest, err := t.ctrl.sources.acquireInterestFor(admitted, population.Plugin, resolved.Target, "required", binding, joinTick)
+	interest, err := t.ctrl.sources.acquireInterestFor(admitted, population.Plugin, resolved.Target, "required", binding, false, joinTick)
 	if err != nil {
 		return nil, err
 	}

@@ -15,9 +15,22 @@ const (
 	// Includes the credential drain, controller retirement and go-plugin close,
 	// across all processes. Local retirement and reaping still run to completion.
 	remoteQuitBudget = 5 * time.Second
+	// Local RPCs after credential revocation share the same failure policy:
+	// the first missed deadline retires that process, not its healthy peers.
+	retirementRPCBudget = 200 * time.Millisecond
 	// go-plugin's internal controller uses process lifetime as its only deadline.
 	controllerShutdown = "/plugin.GRPCController/Shutdown"
 )
+
+// callbackServer stops an optional broker server whose authority has already
+// been revoked. Calling stop synchronously joins the transport.
+type callbackServer func()
+
+func (s callbackServer) stop() {
+	if s != nil {
+		s()
+	}
+}
 
 // pluginQuit owns the process context independently of the application context:
 // cancelling Wails must leave working plugins time to close their sessions.
@@ -54,20 +67,36 @@ func (q *pluginQuit) finish() {
 // Bound go-plugin's close even outside application quit (reload, uninstall,
 // failed startup). During quit, a failed transport must not receive further
 // optional work from later controllers, including SDK StopAll's session loop.
-func (q *pluginQuit) intercept(ctx context.Context, method string, req, reply any, conn *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-	if method != controllerShutdown && !q.retiring.Load() {
-		return invoke(ctx, method, req, reply, conn, opts...)
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	err := invoke(ctx, method, req, reply, conn, opts...)
-	// go-plugin closes the channel itself after this RPC. A healthy server
-	// can exit before its reply arrives; double-close would fail the unload.
-	if method == controllerShutdown {
+func (q *pluginQuit) interceptor(stopProcess func() error) grpc.UnaryClientInterceptor {
+	return func(ctx context.Context, method string, req, reply any, conn *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		retiring := q.retiring.Load()
+		if method != controllerShutdown && !retiring {
+			return invoke(ctx, method, req, reply, conn, opts...)
+		}
+		budget := time.Second
+		if retiring {
+			budget = retirementRPCBudget
+		}
+		deadline := time.Now().Add(budget)
+		if caller, ok := ctx.Deadline(); ok && !caller.After(deadline) {
+			// A shorter caller deadline says nothing about process health.
+			return invoke(ctx, method, req, reply, conn, opts...)
+		}
+		ctx, cancel := context.WithDeadline(ctx, deadline)
+		defer cancel()
+		err := invoke(ctx, method, req, reply, conn, opts...)
+		code := status.Code(err)
+		if retiring && code == codes.DeadlineExceeded && ctx.Err() == context.DeadlineExceeded {
+			// Even ClientConn.Close waits on transport writers. Interrupt the
+			// owned child first; go-plugin still joins and reaps it.
+			_ = stopProcess()
+		}
+		// go-plugin closes the channel itself after this RPC. A healthy server
+		// can exit before its reply arrives; double-close would fail the unload.
+		// The peer may report the propagated deadline before our timer fires.
+		if method != controllerShutdown && (code == codes.Unavailable || code == codes.DeadlineExceeded) {
+			_ = conn.Close()
+		}
 		return err
 	}
-	if code := status.Code(err); code == codes.Unavailable || code == codes.DeadlineExceeded {
-		_ = conn.Close()
-	}
-	return err
 }

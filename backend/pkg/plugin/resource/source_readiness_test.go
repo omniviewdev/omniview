@@ -238,8 +238,8 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 		resolved := admittedReadTarget(t, ctrl, plugin, connection, resourceKey)
 		admitted, admitErr := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget(plugin, resolved.Target))
 		require.NoError(t, admitErr)
-		_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported")
-		require.NoError(t, err)
+		_, generation, ctx, cancel, mode, prepareErr := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported", nil)
+		require.NoError(t, prepareErr)
 		t.Cleanup(cancel)
 		reader, _ := invocation.FromContext(admitted)
 		session := &sourceSession{

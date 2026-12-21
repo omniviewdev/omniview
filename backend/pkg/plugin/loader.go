@@ -713,7 +713,7 @@ func (pm *pluginManager) createBackend(
 		// host. This does not contain a hostile plugin. Brokered callback
 		// connections use the same certificates.
 		AutoMTLS:         true,
-		GRPCDialOptions:  append(dialOptions, grpc.WithStatsHandler(newPluginRPCTrace()), grpc.WithChainUnaryInterceptor(pm.quit.intercept)),
+		GRPCDialOptions:  append(dialOptions, grpc.WithStatsHandler(newPluginRPCTrace()), grpc.WithChainUnaryInterceptor(pm.quit.interceptor(cmd.Cancel))),
 		Cmd:              cmd,
 		Stderr:           pm.newStderrRing(id),
 		SkipHostEnv:      true,
@@ -1144,9 +1144,12 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	pm.retireCheckPacks(pluginID, record.StateMachine)
 	pm.retireExtension(pluginID)
 	pm.retireThemeFamilies(pluginID)
-	pm.retireConnectionSharing(pluginID)
-	pm.retireActivities(pluginID)
-	pm.retireHostGraph(pluginID)
+	// Revoke each generation now, but join the callback servers only after
+	// reaping the child. gRPC Stop can wait for the peer to close its side of
+	// a multiplexed stream, preventing us from ever sending that peer Shutdown.
+	sharing := pm.detachConnectionSharing(pluginID)
+	activities := pm.detachActivities(pluginID)
+	graph := pm.detachHostGraph(pluginID)
 	pm.retireCredential(pluginID)
 	pm.detachTelemetryConfig(pluginID)
 
@@ -1158,6 +1161,9 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	if record.Origin == builtinPluginOrigin || !record.Metadata.IsDataOnly() {
 		result = pm.shutdownPluginRuntime(ctx, pluginID, record)
 	}
+	sharing.stop()
+	activities.stop()
+	graph.stop()
 	phase := lifecycle.PhaseStopped
 	detail := ""
 	if result != nil {
@@ -1226,10 +1232,15 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 	pm.recordsMu.RUnlock()
 	var stopErr error
 	if backend != nil {
-		stopErr = backend.Stop()
-		if stopErr != nil {
-			pm.logger.Debugw(ctx, "plugin backend stop reported an error", "pluginID", pluginID,
-				"errorClass", telemetryutil.ErrorClass(stopErr))
+		// go-plugin's Kill already requests a graceful RPC close and waits
+		// for exit. Closing twice makes even a healthy exit look like a
+		// transport failure and forces a kill before the child can finish.
+		if _, external := backend.(*plugintypes.ExternalBackend); !external || !pm.quit.retiring.Load() {
+			stopErr = backend.Stop()
+			if stopErr != nil {
+				pm.logger.Debugw(ctx, "plugin backend stop reported an error", "pluginID", pluginID,
+					"errorClass", telemetryutil.ErrorClass(stopErr))
+			}
 		}
 		backend.Kill()
 		pm.discardPluginCrashSessions(pluginID)

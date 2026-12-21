@@ -228,14 +228,14 @@ func (a *observedSearchActor) batchScopeLocked(now time.Time, key observedSearch
 	return scope
 }
 
-// Recheck the host's window policy before taking a source or publication lock.
+// Recheck the host's window policy for what the source reads (sourceAccess) before taking a source or publication lock.
 // This does not call the plugin, open a view, or change delivery to the view.
-func (c *controller) allowSearchWatch(ctx context.Context, pluginID string, target resourcev2.ReadTarget) bool {
+func (c *controller) allowSearchWatch(ctx context.Context, read invocation.Target) bool {
 	request, ok := invocation.FromContext(ctx)
 	if !ok || request.Principal().Kind() != invocation.KindWindow {
 		return false
 	}
-	_, err := c.boundary.Admit(ctx, observedWatchOperation, readTarget(pluginID, target))
+	_, err := c.boundary.Admit(ctx, observedWatchOperation, read)
 	return err == nil
 }
 
