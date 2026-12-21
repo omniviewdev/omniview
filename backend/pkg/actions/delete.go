@@ -42,12 +42,28 @@ func inHostNamespace(id string) bool {
 	return strings.HasPrefix(id, reservedActionNamespace)
 }
 
+// DeleteHubEntry is the host's delete as the catalog lists it. This is the descriptor of the Go side; the UI still holds a copy of its own until P9 PR 5b deletes
+// it and reads this one through Service.ListHost. It has no parameters: the review a window
+// shows supplies them, so the schema is closed and empty. The palette default of an instance action holds (a delete needs the verified page request that the
+// review builds), and the relay's resource lane offers a delete to an agent by its own rule, so the entry opts out of the agent list.
+func DeleteHubEntry() HubEntry {
+	return HubEntry{Descriptor: sdkaction.Descriptor{
+		ID: DeleteActionID, Label: deleteLabel, Description: "Delete the selected resources.", Icon: "trash", Scope: sdkaction.ScopeInstance, Streaming: false,
+		Effect: sdkaction.EffectDestructive, ParamsSchema: sdkaction.Schema{Properties: nil, Required: nil, Description: "", AdditionalProperties: new(false)}.Ptr(),
+		OutputSchema: nil, Hidden: false, Group: "", Order: 0,
+		Confirmation: &sdkaction.Confirmation{Title: "Delete resources?", Message: "The selected resources will be deleted.", Label: deleteLabel},
+		Availability: nil, Cancellation: "", DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: false, OpenWorld: false, Keybinding: "",
+		Presentation: &sdkaction.Presentation{Primary: false, Palette: nil, Agent: new(false)}, Bulk: true, Preview: "", Follows: nil, MinIntervalMs: 0, ConnectionOwner: "",
+	}}
+}
+
 const (
 	deleteAccepted      = "accepted"
 	deleteFailed        = "failed"
 	deleteUncertain     = "uncertain"
 	deleteSkipped       = "skipped"
 	deleteResourceTitle = "Delete resource"
+	deleteLabel         = "Delete"
 )
 
 // DeleteBatchRequest carries exact targets for one route. It cannot supply
@@ -352,7 +368,7 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 
 func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest) (access.Confirmation, []resourcev2.ActionRequest, error) {
 	first := requests[0]
-	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: "Delete"}
+	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: deleteLabel}
 	incarnation := first.Reference.Incarnation
 	if len(requests) > 1 {
 		target.Object, target.Scope, incarnation = "", nil, nil

@@ -11,29 +11,6 @@ import (
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
-// HostTools is a family of tools the host serves itself, beside the plugins'
-// own. A family declares descriptors with host-only handlers that report a
-// native outcome. The relay lists and governs them as it does a plugin's: the
-// policy's switch keyed by ID, the same presets and consent. It names them by
-// the host id rule, not a plugin's: the id of a descriptor is
-// omniview/<area>.<verb>.v<major> and its name in MCP is omniview_<area>_<verb>
-// (ident.HostActionID). A descriptor with an id of any other form is not
-// offered. What differs from a plugin's is trust: a family is host code, so its
-// annotations are the host's word, which the read-only preset and the defaults
-// of consent rely on, and a plugin's tool cannot take one of its names.
-type HostTools interface {
-	// ID names the family in the policy, as a plugin's ID does. The families of the host are all ident.HostPlugin, the plugin id that every host id is under.
-	ID() string
-	// Name is what a person reads for the family.
-	Name() string
-	// Tools are the family's tools now. They are asked again after the
-	// function given to Subscribe is called.
-	Tools() []actions.MCPHostTool
-	// Subscribe calls changed after Tools changed, and answers the function
-	// that stops it.
-	Subscribe(changed func()) func()
-}
-
 // PluginGated is a family whose tools list or act on the host's plugins (a development tool names the plugin it builds). The relay gives it, once, its rule
 // for them: the user's per-plugin switches (Settings, AI Tools), so that a plugin the user keeps from agents is neither listed nor acted on by a host tool.
 type PluginGated interface {
@@ -96,7 +73,7 @@ func compileHostCall(tool actions.MCPHostTool, digest string) (hostCall, bool) {
 // each of them by MCP name. A tool whose descriptor or schema is invalid, or
 // whose id is not a host id, is listed with its status, as a plugin's is, and
 // runs nothing.
-func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
+func hostCatalog(families []actions.HostFamily) ([]ToolInfo, map[string]hostCall) {
 	var catalog []ToolInfo
 	calls := map[string]hostCall{}
 	for _, family := range families {

@@ -81,8 +81,8 @@ type Options struct {
 	// BorrowedChanged subscribes changed to the changes of what BorrowedConnections answers that the connections' own inventory does not tell (Connections.OnInventoryChange does): a plugin that a grant joins started,
 	// stopped or was replaced. It answers the function that stops the calls. nil: none.
 	BorrowedChanged func(changed func()) (stop func())
-	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go).
-	HostTools []HostTools
+	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, actions.HostFamily).
+	HostTools []actions.HostFamily
 	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
 	Names func(pluginID string) string
 	// Resources and Prompts are the providers of the resources and prompts the host serves to agents (providers.go). The
@@ -120,7 +120,7 @@ type Relay struct {
 	metrics              ResourceMetricsReader
 	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
-	hostTools            []HostTools
+	hostTools            []actions.HostFamily
 	names                func(pluginID string) string
 	access               *access.Policy
 	resourceProviders    []ResourceProvider

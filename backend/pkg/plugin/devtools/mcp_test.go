@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,6 +83,55 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 	}
 	assert.Equal(t, ident.HostPlugin, tools.ID())
 	assert.Equal(t, "Omniview", tools.Name())
+}
+
+// The catalog may be read first, while a plugin is linked: the family's first read makes the service's first snapshot, which tells the subscribers, and the
+// catalog is one of them. That call comes back into the catalog during the read it is in, and must neither wait for it nor be lost.
+func TestTheHostCatalogReadFirstWhileAPluginIsLinkedDoesNotWaitOnItself(t *testing.T) {
+	host := newFakeHost(devPlugin("p", "Plugin", "resource"))
+	service, _ := newService(t, host)
+	catalog := actions.NewHostCatalog(service.MCPTools())
+	t.Cleanup(catalog.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	listed := make(chan int, 1)
+	go func() {
+		entries, _ := catalog.List()
+		listed <- len(entries)
+	}()
+	select {
+	case count := <-listed:
+		assert.Equal(t, 7, count)
+	case <-ctx.Done():
+		t.Fatal("the first read of the catalog waits for itself")
+	}
+}
+
+// The host catalog is built before the host loads its plugins. It reads nothing then: a read at that moment would make the service's first snapshot an empty one,
+// and the relay's first discovery would be told of the plugins as a change, after it listed the tools.
+func TestBuildingTheHostCatalogBeforeThePluginsLoadCostsTheRelayNoNotification(t *testing.T) {
+	// first discovery is what the relay sees when it first asks, after the bootstrap loaded a plugin linked for development: the tools it lists, and how often it
+	// was told to ask again.
+	firstDiscovery := func(t *testing.T, withCatalog bool) [2]int {
+		t.Helper()
+		heard := 0
+		host := newFakeHost()
+		service, _ := newService(t, host)
+		tools := service.MCPTools()
+		if withCatalog {
+			catalog := actions.NewHostCatalog(tools)
+			t.Cleanup(catalog.Close)
+		}
+		stop := tools.Subscribe(func() { heard++ })
+		defer stop()
+		host.set(func(h *fakeHost) { h.plugins["p"] = devPlugin("p", "Plugin", "resource") })
+		return [2]int{len(tools.Tools()), heard}
+	}
+	base := firstDiscovery(t, false)
+	require.Equal(t, 7, base[0])
+	with := firstDiscovery(t, true)
+	assert.Equal(t, base[0], with[0], "the relay's first discovery lists the tools of the linked plugin, as it does without the catalog")
+	assert.Equal(t, base[1], with[1], "and is told of no change that it is not told of without the catalog")
 }
 
 // An agent calls a tool, and a person keeps a switch or an override for it, by its name in MCP. The id of a tool is the host's form, and the name is

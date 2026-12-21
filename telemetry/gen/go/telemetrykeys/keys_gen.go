@@ -100,6 +100,8 @@ const (
 	AttrDurationMs = attribute.Key("duration_ms")
 	// AttrEnabled is bool, class technical.
 	AttrEnabled = attribute.Key("enabled")
+	// AttrEntries is int, class technical.
+	AttrEntries = attribute.Key("entries")
 	// AttrErrorClassLegacy is string, class technical. Note: legacy dialect of a contract key; migrate.
 	AttrErrorClassLegacy = attribute.Key("error.class")
 	// AttrErrorReason is string, class local. Note: legacy, free-text reason from the API server.
@@ -372,6 +374,8 @@ const (
 	AttrReasonClass = attribute.Key("reason_class")
 	// AttrRecords is int, class technical.
 	AttrRecords = attribute.Key("records")
+	// AttrRefused is int, class technical.
+	AttrRefused = attribute.Key("refused")
 	// AttrRemotePort is int, class technical.
 	AttrRemotePort = attribute.Key("remote_port")
 	// AttrReplayBytes is string, class technical.
@@ -956,6 +960,7 @@ var WindowKindValues = []string{"main", "detached", "other"}
 
 // Span names.
 const (
+	SpanActionsHostCatalogObserve                                    = "actions.host_catalog.observe"
 	SpanAppStall                                                     = "app.stall"
 	SpanAppStartup                                                   = "app.startup"
 	SpanAppStartupPhase                                              = "app.startup.phase"
@@ -1361,6 +1366,7 @@ const (
 
 // SpanAttributes lists the attribute keys each span may carry.
 var SpanAttributes = map[string][]attribute.Key{
+	SpanActionsHostCatalogObserve:                                    {AttrEntries, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrRefused},
 	SpanAppStall:                                                     {AttrStallSource, AttrStallDurationClass, AttrFlightSnapshotRef},
 	SpanAppStartup:                                                   {AttrStartupKind},
 	SpanAppStartupPhase:                                              {AttrStartupKind, AttrStartupPhase},
@@ -2066,6 +2072,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrDomain:                   true,
 	AttrDurationMs:               true,
 	AttrEnabled:                  true,
+	AttrEntries:                  true,
 	AttrErrorClassLegacy:         true,
 	AttrErrorType:                true,
 	AttrErrorClassSnake:          true,
@@ -2181,6 +2188,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrProviderCount:            true,
 	AttrReason:                   true,
 	AttrRecords:                  true,
+	AttrRefused:                  true,
 	AttrRemotePort:               true,
 	AttrReplayBytes:              true,
 	AttrReplayLines:              true,

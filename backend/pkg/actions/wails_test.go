@@ -65,7 +65,7 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 			time.Sleep(3 * sweep)
 			synctest.Wait()
 		}()
-		service := NewService(&wailsLaneController{Hub: hub, bulk: nil, retry: nil, delete: nil, withdrawDelete: nil, command: nil}, invocation.NewAuthenticatedWindows(realm), nil)
+		service := NewService(&wailsLaneController{Hub: hub, bulk: nil, retry: nil, delete: nil, withdrawDelete: nil, command: nil}, invocation.NewAuthenticatedWindows(realm), nil, NewHostCatalog())
 		route := CatalogRoute{Connection: "conn-1"}
 		pageCall := func(page *wailsTestPage) context.Context {
 			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, page), page.client)
@@ -172,7 +172,7 @@ func newWailsLaneFixture(t *testing.T, controller wailsController) (*Service, co
 	ctx := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
 	_, scope, err := windows.AdmitCaller(ctx)
 	require.NoError(t, err)
-	return NewService(controller, windows, nil), ctx, scope.Principal()
+	return NewService(controller, windows, nil, NewHostCatalog()), ctx, scope.Principal()
 }
 
 const wailsTestActionJSON = `{"action":"restart","input":{"kind":"int64","value":"9007199254740993"}}`
@@ -422,7 +422,7 @@ func TestWailsTrackedStreamRefreshesOnlyIssuingCatalog(t *testing.T) {
 				register(other)
 			}))
 			controller := &wailsLaneController{Hub: hub, bulk: nil, retry: nil, delete: nil, withdrawDelete: nil, command: nil}
-			service := NewService(controller, invocation.NewAuthenticatedWindows(realm), nil)
+			service := NewService(controller, invocation.NewAuthenticatedWindows(realm), nil, NewHostCatalog())
 			ctx := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, issuer), issuer.ID())
 			token := uuid.NewString()
 			request := pipelineGuardRequest(fixture)

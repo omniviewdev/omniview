@@ -91,10 +91,11 @@ type Service struct {
 	controller      wailsController
 	windows         invocation.AuthenticatedWindows
 	commandResolver CommandResolver
+	hostCatalog     *HostCatalog
 }
 
-func NewService(controller wailsController, windows invocation.AuthenticatedWindows, commandResolver CommandResolver) *Service {
-	return &Service{controller: controller, windows: windows, commandResolver: commandResolver}
+func NewService(controller wailsController, windows invocation.AuthenticatedWindows, commandResolver CommandResolver, hostCatalog *HostCatalog) *Service {
+	return &Service{controller: controller, windows: windows, commandResolver: commandResolver, hostCatalog: hostCatalog}
 }
 
 func (s *Service) admit(ctx context.Context) (context.Context, *invocation.Scope, error) {
@@ -217,6 +218,20 @@ func encodeActionDescriptors(value any) (string, error) {
 		return "", apperror.ForResource(err, "")
 	}
 	return string(encoded), nil
+}
+
+// ListHost carries the host entries a window may see as JSON text: the pinned catalog of the entries the hub runs itself, and of a family's tool only when
+// its descriptor sets Presentation.Palette (none does today), in an object with the revision they were read at. It reads no plugin.
+func (s *Service) ListHost(ctx context.Context) (string, error) {
+	_, scope, err := s.admit(ctx)
+	if err != nil {
+		return "", err
+	}
+	entries, revision, err := s.hostCatalog.Visible(scope.Principal().Kind())
+	if err != nil {
+		return "", apperror.ForResource(err, uuid.NewString())
+	}
+	return encodeHostCatalog(entries, revision)
 }
 
 // Run decodes the existing request envelope for the selected lane.

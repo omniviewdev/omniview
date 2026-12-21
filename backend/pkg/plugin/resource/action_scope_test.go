@@ -53,7 +53,7 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
 			windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
 			owner := open(1)
-			service := actions.NewService(ctrl, windows, nil)
+			service := actions.NewService(ctrl, windows, nil, actions.NewHostCatalog())
 			descriptor := sdkaction.Descriptor{
 				ID: "inspect", Scope: tc.scope, Effect: sdkaction.EffectRead,
 				Confirmation: &sdkaction.Confirmation{Title: "Inspect", Message: "Inspect the selected scope?", Label: "Continue"},
@@ -272,7 +272,7 @@ func TestPluginScopeActionStreamKeepsProviderLifetime(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	windows, open := newActionTestWindows(ctx, t, ctrl.RetireSourceOwner)
 	owner, foreign := open(1), open(2)
-	service := actions.NewService(ctrl, windows, nil)
+	service := actions.NewService(ctrl, windows, nil, actions.NewHostCatalog())
 	descriptor := sdkaction.Descriptor{ID: "inspect", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, Streaming: true}
 	ended := make(chan error, 1)
 	type event = sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]

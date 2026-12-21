@@ -302,6 +302,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3070378093: '_exec_servicewrapper.AttachTerminal',
   3071199936: '_mcprelay_servicewrapper.RotateToken',
   3080945141: '_resource_servicewrapper.GetSchemaFields',
+  3082684931: '_actions_service.ListHost',
   3090157158: '_report_service.IssueURL',
   3098255555: 'WindowClient.CancelDrag',
   3104582886: '_logs_servicewrapper.ListPlugins',

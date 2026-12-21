@@ -273,6 +273,21 @@ This changes host code. A plugin is not rebuilt for it. No SDK change goes with 
 - **Plugins.** A plugin that advertised an id of the host form was already refused, and still is, and so is every id that begins with `omniview/`. No plugin of the Kubernetes (its Helm package included), AWS, Vault or Containers repositories declares an id with that prefix or the retired one.
 - **Keymaps, pins and saved menus.** None holds the delete's id or a menu id. The delete is not in the action catalog, so it has no shortcut, and menu ids are made when a menu is drawn.
 
+## List the host's own entries in one catalog
+
+This changes host code. A plugin is not rebuilt for it. No SDK change goes with it.
+
+| Before | Now |
+| --- | --- |
+| `mcprelay.HostTools` is the interface of a family of host tools, and `mcprelay.Options.HostTools` is a list of it. | The interface is `actions.HostFamily`, with the same four methods (`ID`, `Name`, `Tools`, `Subscribe`). `mcprelay.HostTools` is deleted, and `Options.HostTools` is `[]actions.HostFamily`. `PluginGated` and `SessionEnder` stay in `mcprelay`. |
+| The host's delete descriptor is a frozen object in the UI, and the Go side has no descriptor for it. | The Go side declares it (`actions.DeleteHubEntry`). The UI copy stays until the next change (P9 PR 5b) deletes it and reads the catalog through `Service.ListHost`. |
+| Nothing lists the host's own entries. | `actions.HostCatalog` lists the entries the hub runs itself and every tool of every host family, with the validation and the digest of a plugin's descriptor. A window reads the entries it may see through `actions.Service.ListHost`. |
+
+- **Families.** A family that changes its tools calls the function it was given in `Subscribe`, as before. The catalog subscribes when it is built and reads each family at the first use of its list, not before (a family can answer from a host that has not loaded its plugins yet). It reads the family again at each later call, never on a timer. The relay lists the same tools by its own rules and is not changed.
+- **Finite and bounded.** A family tool that streams is not listed. An entry whose descriptor does not fit the window's JSON transport is not listed either. Neither can take the name of a valid entry.
+- **The delete.** A family that declares `omniview/resource.delete.v1` has no entry in the catalog, and the relay still refuses the name. The hub's entry is the only one.
+- **Names.** Two family tools that write one MCP name are both left out of the catalog. `RegisterHub` refuses a second hub entry with the id or the MCP name of one it holds, and keeps the first. A hub entry beats a family tool: a family tool that writes the id or the MCP name of a hub entry is left out, whichever came first.
+
 ## Check the migration
 
 - Run the plugin and matching host together. Exercise discovery and execution for each scope and lane you use. Verify that incompatible wire versions and stale descriptors, resource identities, and declared revisions are refused. After stale catalog rejection, check that refreshed actions require fresh selection and do not dispatch by themselves. A warm menu should not request the action catalog again.

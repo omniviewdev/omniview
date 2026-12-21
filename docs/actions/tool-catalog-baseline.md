@@ -100,7 +100,7 @@ GOMAXPROCS=2 ./mcprelay.test -test.short -test.run='^$' -test.benchtime=1x -test
 | --- | --- | --- |
 | an import of `pkg/v1/tools`, or `CapabilityTools` | host tree | TC1 |
 | `BuildCatalog` | host tree | TC1 |
-| a `HostTools` interface | `internal/mcprelay` | TC2 |
+| a `HostFamily` interface | `backend/pkg/actions` | TC2 |
 | `_resource_discover` or `_list_connections` | `internal/mcprelay` | TC5 |
 | `resourceToolName` | host tree | TC5 |
 | the instructions text that sends agents to the `catalog` operation | host tree | TC5 |

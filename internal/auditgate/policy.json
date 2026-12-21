@@ -18,6 +18,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Cancel", "decision": "deny", "reason": "cancels an action run owned by a local window"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Get", "decision": "deny", "reason": "reads an action descriptor on the authenticated action surface, not the audit gateway"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.List", "decision": "deny", "reason": "reads action descriptors on the authenticated action surface, not the audit gateway"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.ListHost", "decision": "deny", "reason": "reads the host's own action entries on the authenticated action surface, not the audit gateway"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.ListPinned", "decision": "deny", "reason": "reads action descriptors and their digests on the authenticated action surface, not the audit gateway"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Preview", "decision": "deny", "reason": "asks a plugin what an action would change, with the exact inputs of a window, on the authenticated action surface, not the audit gateway"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run", "decision": "deny", "reason": "dispatches a provider action that can mutate resources or reveal sensitive data"},

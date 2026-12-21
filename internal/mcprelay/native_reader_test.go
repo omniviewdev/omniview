@@ -22,8 +22,8 @@ import (
 
 // The graph family is a host family that reads through the hub, names the operations it asks the boundary to admit, and lets go of what it holds when a session ends.
 var (
-	_ HostTools    = (*graphtools.Family)(nil)
-	_ SessionEnder = (*graphtools.Family)(nil)
+	_ actions.HostFamily = (*graphtools.Family)(nil)
+	_ SessionEnder       = (*graphtools.Family)(nil)
 )
 
 const (
@@ -110,7 +110,7 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 func TestGraphAuditRecordsMalformedAndDisabledAttemptsWithoutArguments(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
 	h := hostHarness(t, family, nil)
-	catalog, _ := hostCatalog([]HostTools{family})
+	catalog, _ := hostCatalog([]actions.HostFamily{family})
 	var find ToolInfo
 	for _, tool := range catalog {
 		if tool.MCPName == "omniview_graph_find" {
@@ -140,7 +140,7 @@ func TestGraphAuditRecordsMalformedAndDisabledAttemptsWithoutArguments(t *testin
 
 func TestGraphFindCannotAdmitActionRuns(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
-	catalog, _ := hostCatalog([]HostTools{family})
+	catalog, _ := hostCatalog([]actions.HostFamily{family})
 	a, _ := reachFixture(t)
 	a.UpdateCatalog(catalog)
 	session := openSession(t, a)
@@ -165,7 +165,7 @@ func TestGraphFindCannotAdmitActionRuns(t *testing.T) {
 // A tool that declares two operations, as the changes tool does for its window and its follow, is certified for a whole population in each of them, and in none that it did not declare.
 func TestGraphPopulationIsCertifiedForEachOperationAToolDeclares(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
-	catalog, _ := hostCatalog([]HostTools{family})
+	catalog, _ := hostCatalog([]actions.HostFamily{family})
 	a, _ := reachFixture(t)
 	a.UpdateCatalog(catalog)
 	session := openSession(t, a)
@@ -216,7 +216,7 @@ func TestEachGraphToolIsAdmittedForItsOwnOperationsAndNoOther(t *testing.T) {
 		graphquery.OperationLinked, graphquery.OperationDependents, graphquery.OperationWatch,
 	}
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
-	catalog, _ := hostCatalog([]HostTools{family})
+	catalog, _ := hostCatalog([]actions.HostFamily{family})
 	a, _ := reachFixture(t)
 	a.UpdateCatalog(catalog)
 	session := openSession(t, a)

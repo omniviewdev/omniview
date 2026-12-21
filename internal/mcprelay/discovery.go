@@ -22,7 +22,7 @@ import (
 //	input of discover                     told by                                                    where
 //	the tools of the plugins              the tools controller: a plugin's tools registered or       Options.Tools
 //	                                      retired, or the plugin published as running
-//	the tools of the host's families      HostTools.Subscribe                                        Options.HostTools
+//	the tools of the host's families      HostFamily.Subscribe                                       Options.HostTools
 //	the connections each plugin lists     the connections' OnInventoryChange: a plugin started       Options.Connections
 //	                                      or stopped, a profile saved, imported, reset or removed,
 //	                                      connections found again

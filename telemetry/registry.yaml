@@ -186,6 +186,10 @@ attributes:
     type: bool
     class: technical
     owner: core
+  entries:
+    type: int
+    class: technical
+    owner: core
   error.class:
     ident: ErrorClassLegacy
     type: string
@@ -739,6 +743,10 @@ attributes:
     class: local
     owner: core
     note: plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyReasonClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it
+  refused:
+    type: int
+    class: technical
+    owner: core
   remote_port:
     type: int
     class: technical
@@ -1605,6 +1613,12 @@ spans:
     sources: [frontend]
     attributes: [family, kind]
     note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
+  actions.host_catalog.observe:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [entries, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, refused]
+    note: one read of the host's families into the host catalog (at start and after a family changed); counts the entries listed and the entries left out, and carries no id or name
   app.startup:
     owner: core
     expires: never

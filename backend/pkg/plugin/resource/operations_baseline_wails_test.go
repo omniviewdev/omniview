@@ -69,7 +69,7 @@ func newActionBaselineWailsFixture(ctx context.Context, t *testing.T, catalog sd
 	})
 	return actionBaselineWailsFixture{
 		owner: owner, other: other, resource: &ServiceWrapper{Ctrl: ctrl, Realm: windows.WindowRealm, MutationWindows: windows},
-		actions:  actions.NewService(ctrl, windows, nil),
+		actions:  actions.NewService(ctrl, windows, nil, actions.NewHostCatalog()),
 		activity: &hostactivity.FrontendService{Service: service, Realm: windows.WindowRealm}, wire: wire, events: events,
 		complete: complete, activityChanged: activityChanged,
 	}

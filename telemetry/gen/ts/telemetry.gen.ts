@@ -49,6 +49,7 @@ export const Attr = {
   Domain: "domain",
   DurationMs: "duration_ms",
   Enabled: "enabled",
+  Entries: "entries",
   ErrorClassLegacy: "error.class",
   ErrorReason: "error.reason",
   ErrorType: "error.type",
@@ -185,6 +186,7 @@ export const Attr = {
   Reason: "reason",
   ReasonClass: "reason_class",
   Records: "records",
+  Refused: "refused",
   RemotePort: "remote_port",
   ReplayBytes: "replay.bytes",
   ReplayLines: "replay.lines",
@@ -300,6 +302,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "domain": "technical",
   "duration_ms": "technical",
   "enabled": "technical",
+  "entries": "technical",
   "error.class": "technical",
   "error.reason": "local",
   "error.type": "technical",
@@ -436,6 +439,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "reason": "technical",
   "reason_class": "local",
   "records": "technical",
+  "refused": "technical",
   "remote_port": "technical",
   "replay.bytes": "technical",
   "replay.lines": "technical",
@@ -607,6 +611,7 @@ export const WindowKindValues = ["main", "detached", "other"] as const;
 export type WindowKind = (typeof WindowKindValues)[number];
 
 export const Span = {
+  ActionsHostCatalogObserve: "actions.host_catalog.observe",
   AppStall: "app.stall",
   AppStartup: "app.startup",
   AppStartupPhase: "app.startup.phase",
@@ -1012,6 +1017,7 @@ export const Span = {
 export type SpanName = (typeof Span)[keyof typeof Span];
 
 export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
+  "actions.host_catalog.observe": ["entries", "error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "refused"],
   "app.stall": ["omniview.stall.source", "omniview.stall.duration_class", "omniview.flight.snapshot_ref"],
   "app.startup": ["omniview.startup.kind"],
   "app.startup.phase": ["omniview.startup.kind", "omniview.startup.phase"],
