@@ -343,11 +343,8 @@ func committedPlugin(ctx context.Context, common, repo, commit, expected string,
 	}
 	var meta sdkconfig.PluginMeta
 	if err = meta.Load(strings.NewReader(raw)); err != nil {
-		reason := "SDK rejected committed metadata; check plugin schema and data declarations"
-		if err.Error() == `plugin manifest key "theme" has been renamed to "accent"` {
-			reason = err.Error()
-		}
-		return fail(devcontract.Fail(workspaceUsageExit, "invalid_plugin_metadata", reason))
+		// The strict SDK reports the location and key, not the field value.
+		return fail(devcontract.Fail(workspaceUsageExit, "invalid_plugin_metadata", "cannot decode plugin "+identity.ID+": "+err.Error()))
 	}
 	if meta.ID != identity.ID {
 		return fail(devcontract.Fail(workspaceUsageExit, "invalid_plugin_metadata", "SDK decoded a different plugin ID"))

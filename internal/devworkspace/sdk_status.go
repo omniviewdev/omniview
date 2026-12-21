@@ -98,7 +98,7 @@ func worktreeModuleFiles(w Workspace) moduleFileSource {
 			}
 			root := filepath.Join(w.Root, repository.Directory)
 			if id != hostRepositoryID {
-				only, err := workspaceSourceDataOnly(root)
+				only, _, err := pluginParticipation(root)
 				if err != nil || only {
 					return files, false, err
 				}

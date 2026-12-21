@@ -628,16 +628,8 @@ func validateCapturedPlugins(ctx context.Context, w Workspace, r *resource, p Re
 		if plugin.RepositoryID != p.ID {
 			continue
 		}
-		raw, err := git(ctx, r.CommonDir, "", "show", p.TargetSHA+":plugin.yaml")
-		if err != nil {
-			return devcontract.Fail(sourceUpdateConflictExitCode, "plugin_identity_changed", "captured target lacks plugin.yaml for "+plugin.ID)
-		}
-		id, refusal := committedPluginID(plugin.ID, raw)
-		if refusal != nil {
+		if _, refusal := committedPlugin(ctx, r.CommonDir, p.ID, p.TargetSHA, plugin.ID, nil); refusal != nil {
 			return refusal
-		}
-		if id != plugin.ID {
-			return devcontract.Fail(sourceUpdateConflictExitCode, "plugin_identity_changed", "captured target changes selected plugin identity for "+plugin.ID)
 		}
 	}
 	return nil

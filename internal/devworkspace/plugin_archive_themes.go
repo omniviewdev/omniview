@@ -122,11 +122,6 @@ func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
 	return meta, raw, nil
 }
 
-func archiveSourceThemeOnly(source string) (bool, error) {
-	dataOnly, _, err := pluginParticipation(source)
-	return dataOnly, err
-}
-
 func openArchiveRoot(source string) (*os.Root, error) {
 	parent, err := os.OpenRoot(filepath.Dir(source))
 	if err != nil {

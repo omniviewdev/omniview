@@ -310,9 +310,8 @@ func (m *Manager) localPinChoice(ctx context.Context, name string, w Workspace, 
 		return nil
 	}
 	var probe RepositoryUpdatePlan
-	probe.TargetSHA = target
-	validatePlannedPlugins(ctx, w, *owned, repository.ID, &probe)
-	if probe.BlockedReason != "" {
+	probe.ID, probe.TargetSHA = repository.ID, target
+	if validateCapturedPlugins(ctx, w, owned, probe) != nil {
 		return nil
 	}
 	argv := []string{"omniview-dev", "workspace", "edit", name, "--root", m.Root, "--ref", repository.ID + "=" + target}
@@ -376,7 +375,7 @@ func (m *Manager) planRepository(
 		p.SelectionKind = "commit"
 		p.Classification = updatePinned
 		p.TargetSHA = p.ActualHEAD
-		validatePlannedPlugins(ctx, w, r, repository.ID, &p)
+		validatePlannedPlugins(ctx, w, r, &p)
 		return p
 	}
 	tag := strings.TrimPrefix(repository.BaseRef, "refs/tags/")
@@ -384,7 +383,7 @@ func (m *Manager) planRepository(
 		p.SelectionKind = "tag"
 		p.Classification = updatePinned
 		p.TargetSHA = p.ActualHEAD
-		validatePlannedPlugins(ctx, w, r, repository.ID, &p)
+		validatePlannedPlugins(ctx, w, r, &p)
 		return p
 	}
 	return planTrackingRepository(ctx, w, r, repository, p)
@@ -431,11 +430,7 @@ func planTrackingRepository(
 	p.TreesEqual = refValue(ctx, r.CommonDir, p.ActualHEAD+"^{tree}") ==
 		refValue(ctx, r.CommonDir, p.TargetSHA+"^{tree}")
 	classifyUpstreamAncestry(ctx, r, &p)
-	if refusal := validateCapturedPlugins(ctx, w, &r, p); refusal != nil {
-		p.BlockedReason = refusal.Code
-		p.BlockedDetail = refusal.Message
-		p.BlockerPaths = append(p.BlockerPaths, "plugin.yaml")
-	}
+	validatePlannedPlugins(ctx, w, r, &p)
 	return p
 }
 
@@ -461,16 +456,11 @@ func classifyUpstreamAncestry(ctx context.Context, r resource, p *RepositoryUpda
 	}
 }
 
-func validatePlannedPlugins(ctx context.Context, w Workspace, r resource, id string, p *RepositoryUpdatePlan) {
-	for _, plugin := range w.Manifest.Plugins {
-		if plugin.RepositoryID != id {
-			continue
-		}
-		if _, problem := committedPlugin(ctx, r.CommonDir, id, p.TargetSHA, plugin.ID, nil); problem != nil {
-			p.BlockedReason = problem.Code
-			p.BlockedDetail = problem.Message
-			p.BlockerPaths = append(p.BlockerPaths, "plugin.yaml")
-		}
+func validatePlannedPlugins(ctx context.Context, w Workspace, r resource, p *RepositoryUpdatePlan) {
+	if refusal := validateCapturedPlugins(ctx, w, &r, *p); refusal != nil {
+		p.BlockedReason = refusal.Code
+		p.BlockedDetail = refusal.Message
+		p.BlockerPaths = append(p.BlockerPaths, pluginMetadataFile)
 	}
 }
 

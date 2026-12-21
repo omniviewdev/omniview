@@ -357,7 +357,7 @@ func workspaceOwner(dir string, configs map[string]map[string]any) string {
 // capabilities. An explicit list, even an empty one, is authoritative.
 // It returns whether the plugin is data-only and whether to include its UI.
 func PluginParticipation(meta *sdkconfig.PluginMeta) (bool, bool) {
-	if themepack.IsDataOnly(*meta) {
+	if meta.IsDataOnly() {
 		return true, false
 	}
 	return false, meta.Capabilities == nil || meta.HasUICapabilities()
@@ -388,7 +388,7 @@ func skipPluginRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, r
 	// excluded class changes the hash map.
 	dataOnly, includeUI := PluginParticipation(&projection)
 	if dataOnly {
-		sources.hashes[relative(w.Root, path)] = "theme-only"
+		sources.hashes[relative(w.Root, path)] = "data-only"
 	} else if !includeUI {
 		sources.hashes[relative(w.Root, path)] = "no-ui"
 	}
