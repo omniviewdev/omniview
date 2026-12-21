@@ -57,9 +57,13 @@ export function browserEnv(): PageEnv {
     },
     onScreenChange(cb) {
       const screen = w.screen;
-      if (screen instanceof EventTarget) screen.addEventListener('change', cb);
+      if (screen instanceof EventTarget) {
+        screen.addEventListener('change', cb);
+      }
       return () => {
-        if (screen instanceof EventTarget) screen.removeEventListener('change', cb);
+        if (screen instanceof EventTarget) {
+          screen.removeEventListener('change', cb);
+        }
       };
     },
     observeMutations(cb) {
