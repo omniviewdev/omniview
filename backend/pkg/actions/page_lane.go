@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -151,14 +154,18 @@ func pageDeclineKeyOf(ctx context.Context, pluginID string, request resourcev2.A
 	}
 	var typeTarget []any
 	if target := request.TypeTarget; target != nil {
+		// The key names the target, not how its scope was written: dimensions and the values of a selection are sorted (on copies).
 		scope := make([][]any, 0, len(target.Scope))
 		for _, constraint := range target.Scope {
 			var values []string
 			if constraint.Values != nil {
-				values = *constraint.Values
+				values = slices.Sorted(slices.Values(*constraint.Values))
 			}
 			scope = append(scope, []any{constraint.Dimension, string(constraint.Match), constraint.Values != nil, values})
 		}
+		slices.SortFunc(scope, func(a, b []any) int {
+			return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+		})
 		typeTarget = []any{target.Provider, target.Authority, target.Type, scope}
 	}
 	place, err := json.Marshal([]any{pluginID, request.Action, request.Route.Connection, instance, typeTarget})

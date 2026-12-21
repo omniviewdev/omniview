@@ -116,10 +116,13 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	if line == nil || line.approver == nil {
 		return false, confirmationUnavailable
 	}
+	// A page's question holds a place in the share for as long as it holds its place in the line, and both are given back at one point (lane.leave): a question
+	// whose asker has gone still holds its place until the approver lets go of it.
+	var share chan struct{}
 	if pageLaneOf(ctx) == laneRun {
 		select {
 		case b.pageShare <- struct{}{}:
-			defer func() { <-b.pageShare }()
+			share = b.pageShare
 		default:
 			return false, confirmationBusy
 		}
@@ -128,6 +131,11 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	select {
 	case line.admitted <- struct{}{}:
 	default:
+		if share != nil {
+			// A page is told the limit, whatever the line is full of; a press in a menu keeps the answer it had.
+			<-share
+			return false, confirmationBusy
+		}
 		return false, confirmationUnavailable
 	}
 
@@ -135,7 +143,7 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	defer span.End()
 	originalScope := req.Target.Scope
 	req.Target.Scope = maps.Clone(originalScope)
-	reason := line.wait(ctx, &req)
+	reason := line.wait(ctx, &req, share)
 	if reason == confirmationApproved && req.Kind == string(invocation.KindAgent) && req.Stage == "exact" {
 		if run := agentRunFromContext(ctx); run != nil && run.origin != nil {
 			// The approver owns its copy, not the authority's admitted target.
@@ -147,14 +155,22 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	return reason == confirmationApproved, reason
 }
 
-func (l *lane) wait(ctx context.Context, req *access.Confirmation) string {
+// leave gives back the place of a question in the line and, for a page's question, its place in the share.
+func (l *lane) leave(share chan struct{}) {
+	<-l.admitted
+	if share != nil {
+		<-share
+	}
+}
+
+func (l *lane) wait(ctx context.Context, req *access.Confirmation, share chan struct{}) string {
 	presentCtx, cancel := context.WithDeadline(ctx, req.RequestedAt.Add(confirmationTimeout))
 	defer cancel()
 
 	select {
 	case l.presenting <- struct{}{}:
 	case <-presentCtx.Done():
-		<-l.admitted
+		l.leave(share)
 		return confirmationStopReason(ctx, presentCtx)
 	}
 
@@ -163,7 +179,7 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation) string {
 		reason := l.present(ctx, presentCtx, req)
 		// Hold the presentation slot until Approve returns, even if Ask has
 		// already timed out. An uncooperative approver cannot pile up workers.
-		<-l.admitted
+		l.leave(share)
 		<-l.presenting
 		reply <- reason
 	}()

@@ -417,3 +417,105 @@ func TestPageQuestionsCannotFillTheLineOfTheirPerson(t *testing.T) {
 func TestConsentRefusalOfAFullPageShareIsTheLimit(t *testing.T) {
 	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(consentRefusal(confirmationBusy)))
 }
+
+// A question that its asker gave up on still holds its place in the line until the approver lets go of it, so it must hold its place in the pages' share for as long:
+// otherwise nine pages' questions can be in the line at once.
+func TestPageShareIsHeldUntilTheApproverLetsGo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		broker := NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			<-release // an approver that does not look at its context
+			return true, nil
+		}))
+		ask := func(ctx context.Context) (bool, string) { return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)}) }
+		page := pageRunContext(context.Background())
+
+		first, giveUp := context.WithCancel(page)
+		var wg sync.WaitGroup
+		wg.Go(func() { ask(first) })
+		synctest.Wait() // it is on screen
+		for range confirmationPageLimit - 1 {
+			wg.Go(func() { ask(page) })
+		}
+		synctest.Wait()
+		giveUp()
+		synctest.Wait() // its caller has gone, and the approver has not let go of it
+		require.Len(t, broker.person.admitted, confirmationPageLimit)
+
+		approved, reason := ask(page)
+		require.False(t, approved)
+		require.Equal(t, confirmationBusy, reason, "the place of the question on screen is still a page's")
+		require.Len(t, broker.person.admitted, confirmationPageLimit)
+
+		close(release)
+		wg.Wait()
+		require.Empty(t, broker.pageShare, "every place is given back")
+		require.Empty(t, broker.person.admitted)
+	})
+}
+
+// A page's run that finds the whole line full of other questions is refused as the limit, the class the docs promise a page, and gives its place in the share back.
+// A press in a menu that finds the line full keeps the answer it always had.
+func TestAFullLineRefusesAPageAsTheLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		broker := NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			<-release
+			return true, nil
+		}))
+		ask := func(ctx context.Context) (bool, string) { return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)}) }
+		var wg sync.WaitGroup
+		for range 1 + confirmationQueueLimit {
+			wg.Go(func() { ask(context.Background()) })
+		}
+		synctest.Wait()
+		require.Len(t, broker.person.admitted, 1+confirmationQueueLimit)
+
+		_, reason := ask(pageRunContext(context.Background()))
+		require.Equal(t, confirmationBusy, reason)
+		require.Empty(t, broker.pageShare, "a refused question takes no place in the share")
+		_, reason = ask(context.Background())
+		require.Equal(t, confirmationUnavailable, reason)
+
+		close(release)
+		wg.Wait()
+	})
+}
+
+// The memory of a decline names the target, not the order its scope was written in.
+func TestDeclineMemoryIgnoresTheOrderOfAScope(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	request := pipelineGuardRequest(fixture)
+	a := resourcev2.ScopeConstraint{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: new([]string{"b", "a"})}
+	b := resourcev2.ScopeConstraint{Dimension: "cluster", Match: resourcev2.ScopeOneOf, Values: new([]string{"x"})}
+	page := pageRunContext(context.Background())
+	keyOf := func(scope resourcev2.QueryScope) pageDeclineKey {
+		target := *request.TypeTarget
+		target.Scope = scope
+		asked := request
+		asked.TypeTarget = &target
+		key, named := pageDeclineKeyOf(page, pipelineGuardPlugin, asked)
+		require.True(t, named)
+		return key
+	}
+	reordered := resourcev2.ScopeConstraint{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: new([]string{"a", "b"})}
+	require.Equal(t, keyOf(resourcev2.QueryScope{a, b}), keyOf(resourcev2.QueryScope{b, reordered}))
+	other := resourcev2.ScopeConstraint{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: new([]string{"a", "c"})}
+	require.NotEqual(t, keyOf(resourcev2.QueryScope{a, b}), keyOf(resourcev2.QueryScope{b, other}))
+	require.Equal(t, []string{"b", "a"}, *a.Values, "the caller's request is not reordered")
+}
+
+// A call whose window is not admitted never reaches the hub, and the page reads that as a refusal before dispatch.
+func TestRunLaneAdmissionRefusalSaysNothingWasDispatched(t *testing.T) {
+	service, _, _ := newWailsLaneFixture(t, pageLaneController{action: func(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		t.Fatal("an unadmitted call reached the controller")
+		return resourcev2.Value{}, nil
+	}})
+	_, err := service.Run(t.Context(), "p1", laneRun, pageLaneRequestJSON(t, nil))
+	refusal := requireActionBindingFailure(t, err)
+	require.Equal(t, "FORBIDDEN", refusal.Code)
+	require.True(t, refusal.NotDispatched)
+
+	_, err = service.Run(t.Context(), "p1", laneUnary, pageLaneRequestJSON(t, nil))
+	require.False(t, requireActionBindingFailure(t, err).NotDispatched, "a window's own run keeps what it always said")
+}
