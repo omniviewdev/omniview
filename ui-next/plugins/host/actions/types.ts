@@ -1,5 +1,7 @@
 import type { AccessRoute, ActionDescriptor, ResourceRecord, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 
+import type { PartV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+
 /** The plugin id the host's own entries are listed under, and the prefix of their action ids: every id that begins with it is the host's (the Go `ident.HostPlugin`). */
 export const HOST_PLUGIN = 'omniview';
 
@@ -14,9 +16,6 @@ export const HOST_CATALOG_CHANGED = 'action/host-catalog/changed';
 /** Names the entry of the host catalog that the delete flow reads. It declares nothing: the descriptor is the one `Service.ListHost` answers, and a catalog without it offers no delete. */
 export const HOST_DELETE_ENTRY = 'omniview/resource.delete.v1';
 
-/** One part of a resource that has no address of its own (the Go `resourcev2.Part`). It is for display: no action request carries it. */
-export type ActionPartV1 = { readonly kind: string; readonly name: string };
-
 /**
  * What an action is run on: the Go `actions.Target`. A graph result's resource, a signals subject and a finding's subject are one of these
  * without a conversion (`targetOfSubject`). A target with no `reference` and no `typeTarget` is a connection.
@@ -25,8 +24,8 @@ export type ActionTargetV1 = {
   readonly pluginID: string;
   readonly route: AccessRoute;
   readonly reference?: ResourceReference;
-  /** Narrows what is meant for the person who reads it. The plugin is not sent it and no run records it. */
-  readonly part?: ActionPartV1;
+  /** Narrows what is meant for the person who reads it: one part of a resource that has no address of its own (the Go `resourcev2.Part`). The plugin is not sent it and no run records it. */
+  readonly part?: PartV1;
   readonly typeTarget?: TypeActionTarget;
   /** Evidence for this reference only. Never carried by a projected action. */
   readonly record?: ResourceRecord;
