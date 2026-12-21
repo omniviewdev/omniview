@@ -603,3 +603,63 @@ it('releases a window and can attach with new stores on StrictMode replay', asyn
   expect(oldStore.items(pluginTarget)).toEqual([]);
   expect(actions.store.items(pluginTarget).map(item => item.ref.action)).toEqual(['New']);
 });
+
+it('projects the evidence of the foreground page, the same frozen object while the publication is the same', () => {
+  const { actions, open, tabs } = windowHost();
+  expect(actions.evidence()).toBeUndefined();
+  const place = open('north');
+  expect(actions.evidence()).toBeUndefined();
+  const slot = {};
+  const route = { connection: 'north' };
+  const type: ActionTargetV1 = { pluginID: owner.id, route, typeTarget: widget };
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' }, incarnation: 'first' } };
+  actions.publish(slot, place, { type, instance, current: () => true });
+  const visit = tabs.getSnapshot().activeVisit;
+  const held = actions.evidence();
+  expect(held).toEqual({ tabId: place.tabId, visit, type, instance });
+  expect(Object.isFrozen(held)).toBe(true);
+  // The page publishes again with what it published: nothing changed, and nobody is given a new object.
+  actions.publish(slot, place, { type: { ...type }, instance: { ...instance }, current: () => true });
+  expect(actions.evidence()).toBe(held);
+  // A focus that moves is a new publication; one that goes leaves the type.
+  const other: ActionTargetV1 = { ...instance, reference: { address: { ...instance.reference!.address, id: 'b' } } };
+  actions.publish(slot, place, { type, instance: other, instanceRevision: 'second', current: () => true });
+  expect(actions.evidence()).toEqual({ tabId: place.tabId, visit, type, instance: other });
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toEqual({ tabId: place.tabId, visit, type });
+  actions.clear(slot);
+  expect(actions.evidence()).toBeUndefined();
+});
+
+it('projects nothing for the publication of a tab that is not on screen', () => {
+  const { actions, open, tabs } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const type: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toBeDefined();
+  open('south');
+  expect(actions.evidence()).toBeUndefined();
+  // A page of the tab that went to the background publishes late: the foreground is not its tab, so it is refused and nothing is projected.
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toBeUndefined();
+  tabs.activate(place.tabId);
+  expect(actions.evidence()).toBeUndefined();
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toMatchObject({ tabId: place.tabId, type });
+});
+
+it('projects the evidence of a new visit of the same tab as another visit', () => {
+  const { actions, open, tabs } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const type: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type, current: () => true });
+  const first = actions.evidence();
+  open('south');
+  tabs.activate(place.tabId);
+  actions.publish(slot, place, { type, current: () => true });
+  const second = actions.evidence();
+  expect(second?.tabId).toBe(first?.tabId);
+  expect(second?.visit).not.toBe(first?.visit);
+});
