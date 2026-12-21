@@ -131,7 +131,7 @@ export class FieldInfo {
      * The members are omitted from the JSON of a field that has none, under
      * both encoding/json and encoding/json/v2: v2 omits a false boolean only
      * for omitzero.
-     * compact JSON; a hint, never applied
+     * compact JSON; a hint, never applied; null, "", {} and [] are defaults
      */
     "Default"?: json$0.RawMessage;
 
