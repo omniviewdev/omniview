@@ -169,7 +169,7 @@ function previewFor(
     const request = requestFor(item, revision === undefined ? value : bindSourceRevision(value, revision));
     let sent = false;
     try {
-      return await withHostActionConnectionReady(pluginID, request.route, () => {
+      return await withHostActionConnectionReady(pluginID, request.route, async () => {
         signal.throwIfAborted();
         check();
         sent = true;

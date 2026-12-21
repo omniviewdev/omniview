@@ -1,6 +1,6 @@
 import { Button, Field, FormActions, Notice, Select, Sheet, Stack, Text, TextArea, TextInput, type FieldMessage } from '@omniviewdev/kit';
 import { parseAppError, type SchemaProperty, type Value } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
 import {
@@ -271,7 +271,29 @@ function previewKey(input: Value): string {
   });
 }
 
-function previewFailure(code: string | undefined): string {
+/** Read the form's input as the run would send it, or say why it cannot be sent. Reads and sets nothing. */
+function inputOf(
+  descriptor: ActionItemV1['descriptor'], draft: ObjectDraft | undefined, validateInput: ((input: Value) => void) | undefined,
+): { readonly input: Value } | { readonly problem: SubmissionProblem } {
+  const result = draft === undefined ? { input: emptyParameters(descriptor) } : readParameters(draft);
+  if ('issues' in result) {
+    return { problem: { kind: 'fields', issues: new Map(result.issues.map((issue) => [JSON.stringify(issue.path), issue])) } };
+  }
+
+  try {
+    validateInput?.(result.input);
+  } catch (error) {
+    if (!(error instanceof RangeError || error instanceof TypeError)) {
+      throw error;
+    }
+
+    return { problem: { kind: 'envelope' } };
+  }
+
+  return { input: result.input };
+}
+
+function previewFailure(code: string): string {
   switch (code) {
     case 'FORBIDDEN': case 'DECLINED': case 'UNAUTHORIZED': return 'The preview was refused.';
     case 'UNSUPPORTED': return 'This action cannot preview here.';
@@ -297,8 +319,16 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
   const schema = descriptor.paramsSchema;
   const revision = requiresSourceRevision(descriptor) ? item.expectedSourceRevision : undefined;
   const [draft, setDraft] = useState(() => schema === undefined ? undefined : objectDraft(schema, revision));
-  const [problem, setProblem] = useState<SubmissionProblem>();
-  const [step, setStep] = useState<PreviewStep>({ status: 'idle' });
+  // A dialog opened to preview starts from the answer to its first question, so no effect has to set it.
+  const [opening] = useState(() => {
+    if (!autoPreview || preview === undefined) {
+      return undefined;
+    }
+
+    return inputOf(descriptor, draft, validateInput);
+  });
+  const [problem, setProblem] = useState<SubmissionProblem | undefined>(opening !== undefined && 'problem' in opening ? opening.problem : undefined);
+  const [step, setStep] = useState<PreviewStep>(opening !== undefined && 'input' in opening ? { status: 'loading' } : { status: 'idle' });
   const [previewable, setPreviewable] = useState(preview !== undefined);
   const question = useRef<{ key: string; abort: AbortController } | undefined>(undefined);
   // Only remember inputs that must remain blocked, and only for this dialog.
@@ -321,38 +351,22 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
 
   /** The exact input of the dialog now, or nothing after showing why not. */
   const readInput = (): Value | undefined => {
-    const result = draft === undefined ? { input: emptyParameters(descriptor) } : readParameters(draft);
-    if ('issues' in result) {
-      setProblem({ kind: 'fields', issues: new Map(result.issues.map((issue) => [JSON.stringify(issue.path), issue])) });
-      return undefined;
-    }
-
-    try {
-      validateInput?.(result.input);
-    } catch (error) {
-      if (!(error instanceof RangeError || error instanceof TypeError)) {
-        throw error;
-      }
-
-      setProblem({ kind: 'envelope' });
+    const result = inputOf(descriptor, draft, validateInput);
+    if ('problem' in result) {
+      setProblem(result.problem);
       return undefined;
     }
 
     return result.input;
   };
 
-  const startPreview = () => {
-    const input = readInput();
-    if (input === undefined || preview === undefined) {
-      return;
-    }
-
+  /** Ask the host about this input. The caller says "loading" if it is not already. */
+  const ask = (input: Value, asked: PreviewAsk) => {
     question.current?.abort.abort();
     const abort = new AbortController();
     const key = previewKey(input);
     question.current = { key, abort };
-    setStep({ status: 'loading' });
-    preview(input, abort.signal).then(
+    asked(input, abort.signal).then(
       (answer) => {
         if (question.current?.abort !== abort) {
           return;
@@ -377,7 +391,7 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
           return;
         }
 
-        const { code } = parseAppError(error);
+        const code = parseAppError(error).code ?? '';
         if (code === 'UNSUPPORTED' && !autoPreview) {
           // Dropping an optional step must not erase an earlier blocker.
           setPreviewable(false);
@@ -392,12 +406,24 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
     );
   };
 
-  useEffect(() => {
-    if (autoPreview) {
-      startPreview();
+  const startPreview = () => {
+    const input = readInput();
+    if (input === undefined || preview === undefined) {
+      return;
     }
-    // The first draft is the one the person chose to preview; later edits clear it instead.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
+    setStep({ status: 'loading' });
+    ask(input, preview);
+  };
+
+  // The first draft is the one the person chose to preview; later edits clear it instead.
+  const openWithPreview = useEffectEvent(() => {
+    if (opening !== undefined && 'input' in opening && preview !== undefined) {
+      ask(opening.input, preview);
+    }
+  });
+  useEffect(() => {
+    openWithPreview();
   }, []);
 
   const block = previewBlock(step);

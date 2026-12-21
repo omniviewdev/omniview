@@ -188,10 +188,14 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
 
   function services() {
     // Feature discovery is advisory. When it fails, let the preview binding decide.
-    const store = createActionStore(loadCatalog, pluginID => Features(pluginID).then(
-      ({ traits }) => traits?.includes('actionPreview') ?? false,
-      () => undefined,
-    ));
+    const store = createActionStore(loadCatalog, async pluginID => {
+      try {
+        const { traits } = await Features(pluginID);
+        return traits?.includes('actionPreview') ?? false;
+      } catch {
+        return undefined;
+      }
+    });
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
     return { store, runner: createActionRunner({ ...store, subscribe }) };
