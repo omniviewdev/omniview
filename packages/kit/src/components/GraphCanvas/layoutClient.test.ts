@@ -3,6 +3,7 @@ import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './la
 import { createLayoutEngine, type LayoutWorker } from './layoutClient';
 import { serveLayouts, type FromWorker, type LayoutJob, type ToWorker } from './layoutJob';
 import { buildModel } from './model';
+import { shapeGraph, type ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode } from './types';
 
 const node = (id: string): CanvasNode => ({ id, label: id, kind: 'item', state: 'present', step: 1 });
@@ -162,5 +163,29 @@ describe('the layout client', () => {
     const got = answers();
     channel.request(layoutOf(first), got.answer);
     expect(got.done).toEqual([layoutGraph(first, 'flow', 0, undefined, flow)]);
+  });
+
+  it('shapes in the worker and gives back the caller\'s own nodes, lines and frames, with the shaper\'s stacks as made', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const leaves = Array.from({ length: 6 }, (_, i) => node(`leaf-${i}`));
+    const groups = [{ id: 'g', label: 'Frame' }];
+    const input = { nodes: [{ ...node('root'), groupId: 'g' }, ...leaves], edges: leaves.map(({ id }) => link('root', id)), groups };
+    const shaped: ShapedGraph[] = [];
+    channel.request({ op: 'shape', input }, { done: (result) => shaped.push(result), fail: (error) => {
+      throw error; 
+    } });
+    fake.step();
+    const [got] = shaped;
+    const local = shapeGraph(input);
+    expect(got).toEqual(local);
+    const inputs = new Set<object>([...input.nodes, ...input.edges, ...groups]);
+    for (const [index, item] of [...got!.nodes, ...got!.edges, ...got!.groups].entries()) {
+      const mine = [...local.nodes, ...local.edges, ...local.groups][index]!;
+      expect(inputs.has(item), JSON.stringify(item)).toBe(inputs.has(mine));
+    }
+
+    expect(local.nodes.some((item) => !inputs.has(item))).toBe(true);
+    expect(got!.nodes.some((item) => inputs.has(item))).toBe(true);
   });
 });

@@ -65,6 +65,8 @@ export default defineConfig({
   // TanStack Table's store reaches React's CommonJS with-selector shim, which a bundle cannot call in a browser (`require("react")`); React 19
   // has the hook, so the specifier points at an ES module of the kit's own (src/table/useSyncExternalStoreWithSelector.ts).
   resolve: { alias: { 'use-sync-external-store/shim/with-selector': path.join(root, 'src/table/useSyncExternalStoreWithSelector.ts') } },
+  // The layout worker is fetched by URL, so a consumer's bundler copies it as it is and never minifies it: the kit does (`base` above).
+  worker: { rolldownOptions: { output: { minify: true } } },
   css: {
     transformer: 'lightningcss',
     lightningcss: { cssModules: { pattern: '[name]_[local]_[hash]' } },

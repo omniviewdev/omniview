@@ -1,5 +1,6 @@
 import type { GraphLayout } from './layout';
-import { runJob, type FromWorker, type LayoutJob, type ToWorker, type WireJob, type WireLayout } from './layoutJob';
+import { rebind, runJob, type EngineJob, type FromWorker, type JobResult, type ToWorker, type WireJob, type WireLayout } from './layoutJob';
+import type { ShapedGraph } from './shape';
 
 /** What the client needs of a `Worker`; a test passes a fake. */
 export type LayoutWorker = {
@@ -10,17 +11,17 @@ export type LayoutWorker = {
   terminate(): void;
 };
 
-export type LayoutAnswer = { readonly done: (layout: GraphLayout) => void; readonly fail: (error: Error) => void };
+export type LayoutAnswer<R = GraphLayout | ShapedGraph> = { readonly done: (result: R) => void; readonly fail: (error: Error) => void };
 
 /** One canvas's requests: at most one in the worker and one waiting, the newest. */
 export type LayoutChannel = {
   /** Returns a cancel: a waiting request is never sent, and the answer of a sent one is dropped. */
-  request(job: LayoutJob, answer: LayoutAnswer): () => void;
+  request<J extends EngineJob>(job: J, answer: LayoutAnswer<JobResult<J>>): () => void;
 };
 
 export type LayoutEngine = { open(): LayoutChannel };
 
-type Entry = LayoutAnswer & { readonly job: LayoutJob; readonly channel: Channel; cancelled: boolean };
+type Entry = LayoutAnswer & { readonly job: EngineJob; readonly channel: Channel; cancelled: boolean };
 
 type Channel = LayoutChannel & { sent: Entry | undefined; waiting: Entry | undefined };
 
@@ -61,12 +62,12 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
     return { token, layout };
   };
 
-  const settle = (entry: Entry, outcome: { readonly layout: GraphLayout } | { readonly error: Error }) => {
+  const settle = (entry: Entry, outcome: { readonly result: GraphLayout | ShapedGraph } | { readonly error: Error }) => {
     const { channel } = entry;
     channel.sent = undefined;
     if (!entry.cancelled) {
-      if ('layout' in outcome) {
-        entry.done(outcome.layout);
+      if ('result' in outcome) {
+        entry.done(outcome.result);
       } else {
         entry.fail(outcome.error);
       }
@@ -103,12 +104,15 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
           sent.delete(data.id);
           if (data.type === 'failed') {
             settle(entry, { error: new Error(data.message) });
+          } else if (data.type === 'shaped') {
+            const { job } = entry;
+            settle(entry, { result: entry.cancelled || job.op !== 'shape' ? data.shaped : rebind(data.shaped, data.origins, job.input) });
           } else if (entry.cancelled) {
             post({ type: 'drop', tokens: [data.id] });
-            settle(entry, { layout: data.layout });
+            settle(entry, { result: data.layout });
           } else {
             hold(data.layout, data.id);
-            settle(entry, { layout: data.layout });
+            settle(entry, { result: data.layout });
           }
         };
 
@@ -131,9 +135,9 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
     }
 
     if (start() === undefined) {
-      let outcome: { readonly layout: GraphLayout } | { readonly error: Error };
+      let outcome: { readonly result: GraphLayout | ShapedGraph } | { readonly error: Error };
       try {
-        outcome = { layout: runJob(entry.job) };
+        outcome = { result: runJob(entry.job) };
       } catch (error) {
         outcome = { error: error instanceof Error ? error : new Error(String(error)) };
       }
@@ -144,7 +148,7 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
 
     const id = next++;
     const { job } = entry;
-    const message: WireJob = job.op === 'tidy'
+    const message: WireJob = job.op === 'shape' ? job : job.op === 'tidy'
       ? { op: 'tidy', model: job.model, flow: job.flow, previous: wire(job.previous) }
       : { op: 'layout', model: job.model, steps: job.steps, flow: job.flow, seed: job.seed === undefined ? undefined : wire(job.seed) };
     sent.set(id, entry);
@@ -157,7 +161,8 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
         sent: undefined,
         waiting: undefined,
         request(job, answer) {
-          const entry: Entry = { ...answer, job, channel, cancelled: false };
+          // The answer of a job is the result its op makes (`JobResult`).
+          const entry: Entry = { ...(answer as LayoutAnswer), job, channel, cancelled: false };
           if (channel.sent === undefined) {
             send(entry);
           } else {

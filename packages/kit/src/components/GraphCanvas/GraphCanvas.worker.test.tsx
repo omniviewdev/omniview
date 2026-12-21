@@ -3,16 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import type { LayoutAnswer } from './layoutClient';
-import { runJob, type LayoutJob } from './layoutJob';
+import { runJob, type EngineJob } from './layoutJob';
 import type { CanvasEdge, CanvasNode, GraphCanvasProps } from './types';
 
 // A layout engine that answers when the test says, in any order, including an answer that arrives after its request was cancelled.
-const requests = vi.hoisted(() => [] as Array<{ readonly job: LayoutJob; readonly answer: LayoutAnswer; cancelled: boolean }>);
+const requests = vi.hoisted(() => [] as Array<{ readonly job: EngineJob; readonly answer: LayoutAnswer; cancelled: boolean; answered: boolean }>);
 vi.mock('./layoutClient', () => ({
   layoutEngine: () => ({
     open: () => ({
-      request(job: LayoutJob, answer: LayoutAnswer) {
-        const entry = { job, answer, cancelled: false };
+      request(job: EngineJob, answer: LayoutAnswer) {
+        const entry = { job, answer, cancelled: false, answered: false };
         requests.push(entry);
         return () => {
           entry.cancelled = true;
@@ -46,52 +46,61 @@ const drawn = (root: HTMLElement) => Array.from(camera(root)?.querySelectorAll<H
 const boxOf = (root: HTMLElement, id: string) => camera(root)!.querySelector<HTMLElement>(`[data-ov-form][data-ov-id="${id}"]`)!.style.cssText;
 
 /** Answers a request as the worker would: with the same pure function. */
-function answer(index: number) {
-  const entry = requests.at(index)!;
+function answer(entry: (typeof requests)[number]) {
+  entry.answered = true;
   act(() => {
     entry.answer.done(runJob(entry.job));
   });
 }
 
-const latest = () => requests.length - 1;
+/** Answers every live request, and the ones those answers lead to, in order: a shaping, then its layout. */
+function settle() {
+  for (let entry = requests.find((item) => !item.answered && !item.cancelled); entry !== undefined; entry = requests.find((item) => !item.answered && !item.cancelled)) {
+    answer(entry);
+  }
+}
 
-describe('GraphCanvas: a flow laid out in a worker', () => {
-  it('draws nothing until the first answer, then keeps the drawing on screen until the next one arrives', () => {
-    const input = props(['hub', 'a', 'b']);
-    const { container, rerender } = render(<GraphCanvas {...input} />);
+const ops = () => requests.map(({ job }) => job.op);
+const last = () => requests.at(-1)!;
+
+describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
+  it('draws nothing until the answers arrive, then keeps the drawing on screen until the next one does', () => {
+    const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a', 'b'])} />);
     expect(drawn(container)).toEqual([]);
-    expect(requests.every(({ job }) => job.op === 'layout' && job.seed === undefined)).toBe(true);
-    answer(latest());
+    expect(ops()).toEqual(['shape']);
+    settle();
+    expect(ops()).toEqual(['shape', 'layout']);
     expect(drawn(container)).toEqual(['a', 'b', 'hub']);
     const a = boxOf(container, 'a');
 
-    const grown = props(['hub', 'a', 'b', 'c']);
-    rerender(<GraphCanvas {...grown} />);
+    rerender(<GraphCanvas {...props(['hub', 'a', 'b', 'c'])} />);
     expect(drawn(container)).toEqual(['a', 'b', 'hub']);
-    const update = requests.at(latest())!.job;
-    expect(update.op === 'layout' && update.seed).toBeTruthy();
-    answer(latest());
+    answer(last());
+    expect(drawn(container)).toEqual(['a', 'b', 'hub']);
+    const update = last().job;
+    expect(update.op === 'layout' && update.seed !== undefined).toBe(true);
+    answer(last());
     expect(drawn(container)).toEqual(['a', 'b', 'c', 'hub']);
     expect(boxOf(container, 'a')).toBe(a);
   });
 
   it('never draws an answer for inputs it no longer has, even one that arrives late', () => {
     const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a'])} />);
-    answer(latest());
+    settle();
     rerender(<GraphCanvas {...props(['hub', 'a', 'b'])} />);
-    const stale = latest();
+    const stale = last();
     rerender(<GraphCanvas {...props(['hub', 'a', 'c'])} />);
-    expect(requests.at(stale)!.cancelled).toBe(true);
+    expect(stale.cancelled).toBe(true);
     answer(stale);
     expect(drawn(container)).toEqual(['a', 'hub']);
-    answer(latest());
+    settle();
     expect(drawn(container)).toEqual(['a', 'c', 'hub']);
   });
 
   it('repaints a status without a request', () => {
     const input = props(['hub', 'a']);
     const { container, rerender } = render(<GraphCanvas {...input} />);
-    answer(latest());
+    settle();
     const asked = requests.length;
     rerender(<GraphCanvas {...input} nodes={input.nodes.map((item) => item.id === 'a' ? { ...item, status: { role: 'error', label: 'Failing' } } : item)} />);
     expect(requests).toHaveLength(asked);
@@ -100,7 +109,7 @@ describe('GraphCanvas: a flow laid out in a worker', () => {
 
   it('keeps keyboard focus on a card while the next drawing is on its way', () => {
     const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a', 'b'])} />);
-    answer(latest());
+    settle();
     const graph = screen.getByRole('group', { name: LABEL });
     act(() => {
       graph.focus();
@@ -111,44 +120,43 @@ describe('GraphCanvas: a flow laid out in a worker', () => {
     expect(before).toBeDefined();
     rerender(<GraphCanvas {...props(['hub', 'a', 'b', 'c'])} />);
     expect(focused()).toBe(before);
-    answer(latest());
+    settle();
     expect(focused()).toBe(before);
   });
 
-  it('keeps a Tidy pressed while a layout is on its way, and tidies the drawing that arrives', () => {
+  it('keeps a Tidy pressed while a drawing is on its way, and tidies the drawing that arrives', () => {
     const input = props(['hub', 'a', 'b', 'c', 'd', 'e']);
     const without = (gone: readonly string[]) => ({ nodes: input.nodes.filter(({ id }) => !gone.includes(id)), edges: input.edges.filter(({ to }) => !gone.includes(to)) });
     const { container, rerender } = render(<GraphCanvas {...input} />);
-    answer(latest());
+    settle();
     rerender(<GraphCanvas {...input} {...without(['b'])} />);
-    answer(latest());
+    settle();
     rerender(<GraphCanvas {...input} {...without(['b', 'd'])} />);
-    const update = latest();
-    fireEvent.click(screen.getByRole('button', { name: 'Tidy' }));
-    expect(requests.filter(({ job }) => job.op === 'tidy')).toHaveLength(0);
-    answer(update);
     const holed = boxOf(container, 'e');
-    const tidy = requests.at(latest())!;
-    expect(tidy.job.op).toBe('tidy');
-    expect(tidy.job.model.byId.has('d')).toBe(false);
-    answer(latest());
+    fireEvent.click(screen.getByRole('button', { name: 'Tidy' }));
+    expect(ops()).not.toContain('tidy');
+    settle();
+    const tidy = requests.find(({ job }) => job.op === 'tidy')!.job;
+    expect(tidy.op === 'tidy' && tidy.model.byId.has('d')).toBe(false);
+    expect(tidy.op).toBe('tidy');
     expect(boxOf(container, 'e')).not.toBe(holed);
   });
 
   it('tidies through a request and draws its answer', () => {
     const input = props(['hub', 'a', 'b', 'c', 'd']);
+    const reduced = { nodes: input.nodes.filter(({ id }) => id !== 'b'), edges: input.edges.filter(({ to }) => to !== 'b') };
     const { container, rerender } = render(<GraphCanvas {...input} />);
-    answer(latest());
-    rerender(<GraphCanvas {...input} nodes={input.nodes.filter(({ id }) => id !== 'b')} edges={input.edges.filter(({ to }) => to !== 'b')} />);
-    answer(latest());
+    settle();
+    rerender(<GraphCanvas {...input} {...reduced} />);
+    settle();
     const holed = boxOf(container, 'c');
     fireEvent.click(screen.getByRole('button', { name: 'Tidy' }));
-    expect(requests.at(latest())!.job.op).toBe('tidy');
+    expect(last().job.op).toBe('tidy');
     expect(boxOf(container, 'c')).toBe(holed);
-    answer(latest());
+    settle();
     expect(boxOf(container, 'c')).not.toBe(holed);
     const settled = requests.length;
-    rerender(<GraphCanvas {...input} nodes={input.nodes.filter(({ id }) => id !== 'b')} edges={input.edges.filter(({ to }) => to !== 'b')} />);
+    rerender(<GraphCanvas {...input} {...reduced} />);
     expect(requests).toHaveLength(settled);
   });
 });
