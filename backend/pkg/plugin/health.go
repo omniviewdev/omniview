@@ -69,6 +69,8 @@ func (hc *HealthChecker) Start(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-hc.pm.quit.processContext().Done():
+			return
 		case <-ticker.C:
 			hc.checkAll()
 		}
@@ -94,6 +96,9 @@ func (hc *HealthChecker) checkAll() {
 	hc.pm.recordsMu.RUnlock()
 
 	for _, id := range probes {
+		if hc.pm.quit.started.Load() {
+			return
+		}
 		// Skip if recovery is already in progress for this plugin.
 		hc.mu.Lock()
 		_, recovering := hc.recoveryStates[id]
@@ -340,6 +345,13 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		hc.pm.recordsMu.RUnlock()
 	}
 	hc.mu.Lock()
+	if hc.pm.quit.started.Load() {
+		hc.mu.Unlock()
+		if unlock != nil {
+			unlock()
+		}
+		return
+	}
 
 	// Enforce a global crash budget to prevent infinite recovery cycles.
 	// If a plugin keeps crashing immediately after recovery, the per-cycle
