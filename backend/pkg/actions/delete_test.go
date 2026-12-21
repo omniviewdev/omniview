@@ -2,11 +2,14 @@ package actions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -75,8 +79,46 @@ func TestDeleteTargetRejectsAliasesAndInjectedEvidence(t *testing.T) {
 	}
 }
 
+// The delete id is the host id form: the string the rule writes for resource.delete major 1, and one the rule reads back.
+func TestDeleteActionIDIsTheHostIDForm(t *testing.T) {
+	parsed, err := ident.ParseHostActionID(DeleteActionID)
+	require.NoError(t, err)
+	require.Equal(t, ident.HostActionID{Area: "resource", Verb: "delete", Major: 1}, parsed)
+	require.Equal(t, DeleteActionID, parsed.String())
+	require.True(t, isHostActionID(DeleteActionID))
+}
+
+// The history digest of a delete run is the hash of the native action namespace and the delete id, and of nothing a catalog pins.
+func TestDeleteRunDigestIsTheHashOfTheDeleteID(t *testing.T) {
+	sum := sha256.Sum256([]byte("omniview/native/action/v1:" + DeleteActionID))
+	require.Equal(t, hex.EncodeToString(sum[:]), deleteRunDigest)
+
+	request := resourcev2.ActionRequest{Action: DeleteActionID}
+	digest, _ := (&keyedRunHistory{params: sync.OnceValue(newRunParamsHasher)}).digests(&request, nil)
+	require.Equal(t, deleteRunDigest, digest)
+
+	// A run recorded before the id changed carries the hash of the old string. Nothing matches it to a run of the delete now.
+	old := sha256.Sum256([]byte("omniview/native/action/v1:" + "@" + "host/delete"))
+	require.Equal(t, "c2f92e7e549aec1ff5b1ab6378a3cee0748eb37dd37095a710abbea8440c482a", hex.EncodeToString(old[:]), "the digest a run of the old id carried")
+	require.NotEqual(t, hex.EncodeToString(old[:]), deleteRunDigest)
+}
+
+// The old delete string is no longer the host's. It is an id no provider advertises, so a request with it is refused as an action that does not exist, and not as a reserved one.
+func TestTheOldDeleteStringIsAnUnknownAction(t *testing.T) {
+	oldDeleteID := "@" + "host/delete" // Written in two parts so that a search for the old prefix finds only the migration note.
+	require.False(t, isHostActionID(oldDeleteID))
+	fixture := newRegistryFixture(t, 1, 1)
+	ctx := t.Context()
+	source := fixture.source(ctx)
+	request := fixture.request()
+	request.Action = oldDeleteID
+	_, err := NewRegistry().Resolve(ctx, source, registryTestPlugin, request, nil)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "reserved for the host")
+}
+
 func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
-	for _, id := range []string{DeleteActionID, "@host/other", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v2147483647"} {
+	for _, id := range []string{DeleteActionID, "omniview/resource.apply.v1", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v2147483647"} {
 		t.Run(id, func(t *testing.T) {
 			fixture := newRegistryFixture(t, 1, 1)
 			fixture.list[0].ID = id

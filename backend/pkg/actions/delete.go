@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -19,14 +18,14 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const hostActionPrefix = "@host/"
+// DeleteActionID belongs to the host, never to a provider action handler. It is the host id form
+// `ident.HostActionID{Area: "resource", Verb: "delete", Major: 1}` writes.
+const DeleteActionID = "omniview/resource.delete.v1"
 
-// DeleteActionID belongs to the host, never to a provider action handler.
-const DeleteActionID = hostActionPrefix + "delete"
-
-func reservedHostActionID(id string) bool {
+// isHostActionID reports whether id is in the host's id form. A provider can neither advertise nor be asked for such an id.
+func isHostActionID(id string) bool {
 	_, err := ident.ParseHostActionID(id)
-	return err == nil || strings.HasPrefix(id, hostActionPrefix)
+	return err == nil
 }
 
 const (

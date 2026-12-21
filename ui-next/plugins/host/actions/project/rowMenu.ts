@@ -6,7 +6,7 @@ type RowMenuSections = {
   readonly destructive: readonly MenuItem[];
 };
 
-const PREFIX = '@host/action:row';
+const PREFIX = 'omniview.menu:row';
 const ACTIONS: MenuItem = { kind: 'separator', id: `${PREFIX}:actions` };
 const DANGER: MenuItem = { kind: 'separator', id: `${PREFIX}:danger` };
 
