@@ -172,6 +172,7 @@ export function createResize(): Resize {
     }
 
     bound.style.width = '';
+    bound.removeAttribute('data-ov-drag-overflow');
     for (const col of bound.querySelector('colgroup')?.children ?? []) {
       (col as HTMLElement).style.width = '';
     }
@@ -220,6 +221,7 @@ export function createResize(): Resize {
 
       if (plan.total !== (drag.total ?? current.plan.total)) {
         table.style.width = `${plan.total}px`;
+        table.toggleAttribute('data-ov-drag-overflow', plan.total > current.available);
         drag.total = plan.total;
       }
     };

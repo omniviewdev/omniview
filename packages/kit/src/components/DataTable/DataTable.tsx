@@ -316,6 +316,7 @@ export function DataTable<TRow>({
           '--_pin-4': offset(4),
         }}
         aria-rowcount={sorted.length + 1}
+        data-ov-fits={!scrolled && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}
         data-ov-loading={placeholder ? '' : undefined}
       >
