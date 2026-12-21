@@ -87,7 +87,7 @@ messages; never uploaded).
 | `frontend.port_forward.operation` | head | frontend | `error_class`, `operation`, `outcome`, `plugin_id`, `protocol` | - | core | never |
 | `frontend.query.failure` | head | frontend | `canceled`, `category`, `error_class`, `failure_count`, `outcome` | `kind` | core | never |
 | `frontend.resource.call` | head | frontend | `error_class`, `operation`, `outcome`, `plugin_id` | `resource_type` | core | never |
-| `frontend.source_view.sync` | head | frontend | `attempt`, `error_class`, `mode`, `outcome`, `plugin_id`, `reason`, `records` | `resource_type` | core | never |
+| `frontend.source_view.sync` | always_keep_errors | frontend | `attempt`, `error.type`, `http.response.status_code`, `mode`, `omniview.error.code`, `omniview.op.name`, `omniview.outcome`, `omniview.resource.kind`, `plugin_id`, `reason`, `records` | - | core | never |
 | `frontend.startup` | head | frontend | - | - | core | never |
 | `frontend.window.resolve` | head | frontend | `error_class`, `fallback`, `outcome`, `window_count`, `window_kind` | - | core | never |
 | `frontend.window.restore` | head | frontend | `error_class`, `fallback`, `outcome`, `window_count`, `window_kind` | - | core | never |
@@ -127,6 +127,7 @@ messages; never uploaded).
 | `kubernetes.connection.request` | head | plugin | - | - | core | never |
 | `kubernetes.connection.response` | head | plugin | - | - | core | never |
 | `kubernetes.connection.retry` | head | plugin | - | - | core | never |
+| `kubernetes.resource.request` | always_keep_errors | plugin | `attempt`, `error.type`, `http.request.method`, `http.response.status_code`, `omniview.error.code`, `omniview.op.name`, `omniview.outcome`, `omniview.resource.kind`, `plugin_id` | - | core | never |
 | `logs.close_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `logs.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `logs.get_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
@@ -404,7 +405,8 @@ messages; never uploaded).
 | `resource.retry_connection_sources` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.save_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.scope_values` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.source_open` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.source_open` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.connection.present`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.source_snapshot` | always_keep_errors | host | `attempt`, `error.type`, `http.response.status_code`, `omniview.error.code`, `omniview.resource.kind`, `omniview.outcome`, `plugin_id` | - | core | never |
 | `resource.start_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.stop_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.stream_action` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
@@ -440,9 +442,9 @@ messages; never uploaded).
 | `tools.on_plugin_stop` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `ui.interaction` | head | frontend | `omniview.ui.interaction.type`, `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.sampling.reason` | - | core | never |
 | `viewdata.close` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `viewdata.open` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `viewdata.refresh` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `viewdata.sync` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `viewdata.open` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.connection.present`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `viewdata.refresh` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `viewdata.sync` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `viewdata.visible` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `window.restore_session` | head | host | `error.type`, `error_class`, `failed`, `omniview.outcome`, `outcome`, `restored`, `window_count` | `omniview.error.go_type` | core | never |
 | `window.save_state` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `window_count` | `omniview.error.go_type` | core | never |
@@ -703,6 +705,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.report.mode` | enum | retro, record | technical | yes, at the consented level | core | how a slowness capture was taken - from the buffers that already existed, or by recording a window (plans/05 section 2.8) |
 | `omniview.report.trace_ids` | string | - | pseudonymous | crash reports, bundles, sampled traces | core | comma-separated ids of the traces with a slow or failed span in the capture window; at most 20 (plans/05 section 2.8) |
 | `omniview.resource.id` | string | - | local | no (local only) | core | legacy, object name |
+| `omniview.resource.kind` | enum | pod, deployment, cronjob, statefulset, daemonset, replicaset, job, service, namespace, node, other | technical | yes, at the consented level | core | Built-in resource category only. Custom and unknown kinds collapse to other. |
 | `omniview.resource.kind_class` | enum | core, apps, batch, k8s, crd, other | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.resource.type` | string | - | local | no (local only) | core | legacy, raw resource type incl. CRDs; migrate to omniview.resource.kind_class |
 | `omniview.sampling.reason` | enum | head, error, slow | technical | yes, at the consented level | core | why a page span was kept (head-sampled, failed, or slower than its threshold) |

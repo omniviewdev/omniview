@@ -141,6 +141,7 @@ export const Attr = {
   ReportMode: "omniview.report.mode",
   ReportTraceIds: "omniview.report.trace_ids",
   ResourceID: "omniview.resource.id",
+  ResourceKindSafe: "omniview.resource.kind",
   ResourceKindClass: "omniview.resource.kind_class",
   ResourceType: "omniview.resource.type",
   SamplingReason: "omniview.sampling.reason",
@@ -400,6 +401,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.report.mode": "technical",
   "omniview.report.trace_ids": "pseudonymous",
   "omniview.resource.id": "local",
+  "omniview.resource.kind": "technical",
   "omniview.resource.kind_class": "technical",
   "omniview.resource.type": "local",
   "omniview.sampling.reason": "technical",
@@ -574,6 +576,9 @@ export type QueryCategory = (typeof QueryCategoryValues)[number];
 export const ReportModeValues = ["retro", "record"] as const;
 export type ReportMode = (typeof ReportModeValues)[number];
 
+export const ResourceKindSafeValues = ["pod", "deployment", "cronjob", "statefulset", "daemonset", "replicaset", "job", "service", "namespace", "node", "other"] as const;
+export type ResourceKindSafe = (typeof ResourceKindSafeValues)[number];
+
 export const ResourceKindClassValues = ["core", "apps", "batch", "k8s", "crd", "other"] as const;
 export type ResourceKindClass = (typeof ResourceKindClassValues)[number];
 
@@ -738,6 +743,7 @@ export const Span = {
   KubernetesConnectionRequest: "kubernetes.connection.request",
   KubernetesConnectionResponse: "kubernetes.connection.response",
   KubernetesConnectionRetry: "kubernetes.connection.retry",
+  KubernetesResourceRequest: "kubernetes.resource.request",
   LogsCloseSession: "logs.close_session",
   LogsCreateSession: "logs.create_session",
   LogsGetSession: "logs.get_session",
@@ -1016,6 +1022,7 @@ export const Span = {
   ResourceSaveConnectionProfile: "resource.save_connection_profile",
   ResourceScopeValues: "resource.scope_values",
   ResourceSourceOpen: "resource.source_open",
+  ResourceSourceSnapshot: "resource.source_snapshot",
   ResourceStartConnection: "resource.start_connection",
   ResourceStopConnection: "resource.stop_connection",
   ResourceStreamAction: "resource.stream_action",
@@ -1121,7 +1128,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "frontend.port_forward.operation": ["error_class", "operation", "outcome", "plugin_id", "protocol"],
   "frontend.query.failure": ["canceled", "category", "error_class", "failure_count", "kind", "outcome"],
   "frontend.resource.call": ["error_class", "operation", "outcome", "plugin_id", "resource_type"],
-  "frontend.source_view.sync": ["attempt", "error_class", "mode", "outcome", "plugin_id", "reason", "records", "resource_type"],
+  "frontend.source_view.sync": ["attempt", "error.type", "http.response.status_code", "mode", "omniview.error.code", "omniview.op.name", "omniview.outcome", "omniview.resource.kind", "plugin_id", "reason", "records"],
   "frontend.startup": [],
   "frontend.window.resolve": ["error_class", "fallback", "outcome", "window_count", "window_kind"],
   "frontend.window.restore": ["error_class", "fallback", "outcome", "window_count", "window_kind"],
@@ -1161,6 +1168,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "kubernetes.connection.request": [],
   "kubernetes.connection.response": [],
   "kubernetes.connection.retry": [],
+  "kubernetes.resource.request": ["attempt", "error.type", "http.request.method", "http.response.status_code", "omniview.error.code", "omniview.op.name", "omniview.outcome", "omniview.resource.kind", "plugin_id"],
   "logs.close_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "logs.create_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "logs.get_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
@@ -1438,7 +1446,8 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "resource.retry_connection_sources": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.save_connection_profile": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.scope_values": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
-  "resource.source_open": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
+  "resource.source_open": ["attempt", "error.type", "error_class", "http.response.status_code", "omniview.connection.present", "omniview.error.code", "omniview.error.go_type", "omniview.outcome", "omniview.resource.kind", "outcome", "plugin_id", "resource_type"],
+  "resource.source_snapshot": ["attempt", "error.type", "http.response.status_code", "omniview.error.code", "omniview.resource.kind", "omniview.outcome", "plugin_id"],
   "resource.start_connection": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "plugin_id"],
   "resource.stop_connection": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "plugin_id"],
   "resource.stream_action": ["action", "error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
@@ -1474,9 +1483,9 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "tools.on_plugin_stop": ["error.type", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "ui.interaction": ["omniview.ui.interaction.type", "omniview.ui.surface", "omniview.ui.measure.source", "omniview.sampling.reason"],
   "viewdata.close": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
-  "viewdata.open": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
-  "viewdata.refresh": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
-  "viewdata.sync": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
+  "viewdata.open": ["attempt", "error.type", "error_class", "http.response.status_code", "omniview.connection.present", "omniview.error.code", "omniview.error.go_type", "omniview.outcome", "omniview.resource.kind", "outcome", "plugin_id", "resource_type"],
+  "viewdata.refresh": ["attempt", "error.type", "error_class", "http.response.status_code", "omniview.error.code", "omniview.error.go_type", "omniview.outcome", "omniview.resource.kind", "outcome", "plugin_id"],
+  "viewdata.sync": ["attempt", "error.type", "error_class", "http.response.status_code", "omniview.error.code", "omniview.error.go_type", "omniview.outcome", "omniview.resource.kind", "outcome", "plugin_id"],
   "viewdata.visible": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "window.restore_session": ["error.type", "error_class", "failed", "omniview.error.go_type", "omniview.outcome", "outcome", "restored", "window_count"],
   "window.save_state": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "window_count"],
