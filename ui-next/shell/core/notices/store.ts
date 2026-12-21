@@ -63,6 +63,8 @@ export type NoticesOptions = NoticesSeam & {
   readonly onError?: ErrorHook | undefined;
   /** The bounds of the history: how many finished records, and how old (milliseconds). Defaults: 500 and seven days (S74; the lead's ruling of 2026-11-20 for the owner's decision B7). */
   readonly history?: { readonly max?: number | undefined; readonly age?: number | undefined } | undefined;
+  /** How long a toast that closes by itself stays, in milliseconds, read each time a toast appears (the person's notification duration). Default: `TIMING.toast`. A value that is not a positive finite number is the default. */
+  readonly toastMs?: (() => number) | undefined;
 };
 
 /** One selector for each consumer; each answers the same object while its part of the snapshot is the same. */
@@ -166,6 +168,10 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   const historyMax = Math.max(1, Math.floor(options.history?.max ?? LIMITS.history));
   const historyAge = options.history?.age ?? LIMITS.age;
   const now = (): number => scheduler.now();
+  const toastMs = (): number => {
+    const wanted = options.toastMs?.();
+    return wanted !== undefined && Number.isFinite(wanted) && wanted > 0 ? wanted : TIMING.toast;
+  };
 
   const recs = new Map<string, Rec>();
   let order: string[] = [];
@@ -471,14 +477,14 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       act(() => {
         expire(toast.id);
       });
-    }, toast.remaining ?? TIMING.toast);
+    }, toast.remaining ?? toastMs());
   }
 
   function retime(toast: ToastState, sticky: boolean): void {
     scheduler.clearTimeout(toast.timer);
     toast.timer = undefined;
     toast.sticky = sticky;
-    toast.remaining = sticky ? null : TIMING.toast;
+    toast.remaining = sticky ? null : toastMs();
     if (!sticky && !paused()) {
       startClock(toast);
     }

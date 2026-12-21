@@ -6,12 +6,14 @@ import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW } from '../../shell/session/window';
-import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
+import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
 import { openExternal } from './openExternal';
+import { appToastDuration } from './notices';
+import { readRestoreSession } from './restoreSession';
 import { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -148,7 +150,7 @@ const windowName = async (): Promise<string> => resolveWindowName({ name: async 
 /** The host's window service over the runtime's calls: `WindowClient` and the runtime's events. */
 const windowService: WindowService = {
   name: windowName,
-  open: async (session, at) => WindowClient.Open({ kind: windowModels.Kind.KindWorkspace, initialState: { session }, anchorWindow: at?.window ?? '', clientX: at?.x ?? 0, clientY: at?.y ?? 0, hasPosition: at !== undefined, width: 0, height: 0 }),
+  open: async (session, at) => WindowClient.Open({ kind: windowModels.Kind.KindWorkspace, initialState: { session, [SUPPLIED_SLOT]: 'true' }, anchorWindow: at?.window ?? '', clientX: at?.x ?? 0, clientY: at?.y ?? 0, hasPosition: at !== undefined, width: 0, height: 0 }),
   close: async (name) => WindowClient.Close(name),
   focus: async (name) => WindowClient.Focus(name),
   place: async (name, x, y) => WindowClient.MoveToPointer(name, x, y),
@@ -169,12 +171,20 @@ const windowService: WindowService = {
  * This window's saved session, read through the host's window service: the slots the Go side keeps for the window this page is in (`backend/window`, persisted to `windows.json` in the
  * instance's state root). It never rejects: a window that cannot name itself, or whose slots cannot be read, starts empty and saves nothing, with a note on the console (`shell/session`).
  */
-const loadWindowSession = async (): Promise<LoadedSession> => loadSession(windowStorage({ client: WindowClient, name: windowName }));
+const loadWindowSession = async (): Promise<LoadedSession> => {
+  // The person's "Reopen tabs on launch" is read beside the session, bounded and yes by default (`restoreSession.ts`). It decides what comes back from an earlier run, not the tabs a new window was opened with.
+  const storage = { client: WindowClient, name: windowName };
+  const [session, reopen, supplied] = await Promise.all([loadSession(windowStorage(storage)), readRestoreSession(), takeSuppliedSession(storage)]);
+  return reopen || supplied ? session : withoutTabs(session);
+};
 
 /**
  * This window's saved notification history, read beside its session and from the same place, in a slot of its own (`shell/notices/storage.ts`). It never rejects either: a history that cannot be read or used is a window
  * that starts with none, with a note on the console.
  */
+/** The person's notification duration, followed while the window is on screen: the settings client loads with the first attach. */
+const toastDuration = appToastDuration();
+
 const loadWindowNotices = async (): Promise<LoadedNotices> => loadNotices(noticesStorage({ client: WindowClient, name: windowName }));
 
 /**
@@ -335,6 +345,7 @@ export function PluginHostScreen() {
                   openReportWindow={openReportWindow}
                   session={loaded.session}
                   savedNotices={loaded.notices}
+                  toastDuration={toastDuration}
                   scopes={loaded.scopes}
                   connections={productionApi}
                   resourceSearch={observedResourceTransport}

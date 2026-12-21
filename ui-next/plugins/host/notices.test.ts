@@ -3,7 +3,9 @@ import { createTabsStore } from '../../shell';
 import type { FrameV1, PaletteCommandV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { contributorName, createHostNotices, failureNotice, type HostNotices } from './notices';
+import { contributorName, createHostNotices, failureNotice, toastMsOf, type HostNotices } from './notices';
+import { setting } from '../../shell/settings/model/testing';
+import type { HostCategory } from '../../shell/settings/model/types';
 import { createHostPalette, type HostPalette } from './palette';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -306,5 +308,47 @@ describe('what a plugin is called wherever the host says a contributor', () => {
     const tabs = createTabsStore({ contributions });
     const notices = createHostNotices({ tabs, plugins, contributions, platform: 'other', authority: { sourceName: (id) => (id === 'route-less' ? 'Route Less' : undefined) } });
     expect(notices.store.forSource('route-less').notify({ title: 'Hello' }).record).toMatchObject({ sourceName: 'Route Less' });
+  });
+});
+
+describe('the notification duration the host holds', () => {
+  const category = (value: unknown): HostCategory => ({ id: 'notifications', label: '', description: '', icon: '', settings: { toastDuration: { ...setting('toastDuration', 'integer', 'Duration', '', 8), value } } });
+
+  it('is a whole number of seconds inside the host\'s bounds, in milliseconds', () => {
+    expect(toastMsOf(category(2))).toBe(2000);
+    expect(toastMsOf(category(15))).toBe(15_000);
+    expect(toastMsOf(category(60))).toBe(60_000);
+  });
+
+  it('is eight seconds when the host has said nothing, or something outside its own bounds', () => {
+    expect(toastMsOf(undefined)).toBe(8000);
+    expect(toastMsOf({ ...category(8), settings: {} })).toBe(8000);
+    for (const bad of [1, 61, 0, -4, 2.5, '12', null, Number.NaN]) {
+      expect(toastMsOf(category(bad))).toBe(8000);
+    }
+  });
+});
+
+describe('the toast duration in the host\'s notices', () => {
+  it('is followed while the window is attached, and sets how long a calm toast stays', async () => {
+    const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
+    const contributions = createContributions({ plugins, frames: new Published<FrameV1>() });
+    const tabs = createTabsStore({ contributions });
+    const stopped = vi.fn();
+    const start = vi.fn(() => stopped);
+    const notices = createHostNotices({ tabs, plugins, contributions, platform: 'other', toastDuration: { get: () => 3000, start } });
+    expect(start).not.toHaveBeenCalled();
+
+    const detach = notices.attach({ subscribe: () => () => undefined, open: () => false });
+    expect(start).toHaveBeenCalledTimes(1);
+    notices.store.notify({ title: 'Saved' });
+    expect(notices.store.getSnapshot().toasts.items).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(notices.store.getSnapshot().toasts.items).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(notices.store.getSnapshot().toasts.items).toHaveLength(0);
+
+    detach();
+    expect(stopped).toHaveBeenCalledTimes(1);
   });
 });
