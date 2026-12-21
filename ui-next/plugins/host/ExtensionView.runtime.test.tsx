@@ -43,7 +43,8 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
   }
 };
 
-/* eslint-disable @typescript-eslint/promise-function-async, @typescript-eslint/naming-convention -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away; and `ByID` and `ByName` are Wails' names */
+/* eslint-disable @typescript-eslint/naming-convention */
+/* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away; and `ByID` and `ByName` are Wails' names */
 const settle = (method: string, args: readonly unknown[]) => Object.assign(
   wire.failing.has(method) ? Promise.reject(new Error('The backend said no.')) : Promise.resolve(answer(method, args)), { cancel: async () => Promise.resolve() });
 
@@ -71,7 +72,8 @@ vi.mock('@wailsio/runtime', async importOriginal => {
     } },
   };
 });
-/* eslint-enable @typescript-eslint/promise-function-async, @typescript-eslint/naming-convention */
+/* eslint-enable @typescript-eslint/naming-convention */
+/* oxlint-enable typescript/promise-function-async */
 
 const OWNER = 'workspace';
 const PEER = 'peer';
@@ -169,7 +171,7 @@ const withProviders = (client: QueryClient) => (children: ReactElement) => (
       <NotificationCountContext.Provider value={0}>{children}</NotificationCountContext.Provider>
     </ActivityActionsContext.Provider>
   </QueryClientProvider>);
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the context is only read for its plugin ID, so its meta is never built
+// oxlint-disable-next-line typescript/consistent-type-assertions -- the context is only read for its plugin ID, so its meta is never built
 const ownerContext: PluginContextType = { pluginId: OWNER, meta: { name: 'Owner' } as PluginContextType['meta'], settings: {} };
 const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 

@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { useChordRoute, withinChordTarget } from './chords/router';
 import type { Keymap } from './core/keymap/keymap';
 import { cycle, escapeTarget } from './core/regions';
+import { focusShownPage } from './tabs/pageFocus';
 
 // The keyboard between the shell's regions (ch16 S12): F6 and Shift+F6 cycle them in reading order, Escape from any region but the page
 // returns the focus to the page. Reading order is the DOM order, and the DOM says what is a region and where its focus goes:
@@ -45,7 +46,11 @@ function regionOf(root: HTMLElement, node: EventTarget | null): string | undefin
 function move(event: KeyboardEvent, target: HTMLElement | undefined): void {
   if (target !== undefined) {
     event.preventDefault();
-    target.focus();
+    if (target.dataset.shellRegion === PAGE) {
+      focusShownPage(target);
+    } else {
+      target.focus();
+    }
   }
 }
 

@@ -199,6 +199,8 @@ Where a first update at 250 nodes goes (ms, quiet load): 5.0 in all. A 60-node g
 
 The `changes` row is a window around one pod, with the runs of the pod and the nodes it holds, on the same fixture. It was measured in its own session with the same flags (median of 5 runs of 300 ms) on `main` at `4ef4809a3` with this change. Its tool overhead is 0.0362 ms, which is more than the hub's own read on this small fixture, as it is for the other small leaves.
 
+The `statement` leaf was added to `BenchmarkGraphTools` with the statement tool (G7 PR 8) and is not in the table below: it has not been measured yet.
+
 These are local measurements of the graph family on the in-memory reference, not graph-store on the Large dataset. The first ten rows use the small graph of the tool examples, including a pod whose name is withheld. The `large/` rows add 250 pods and 1,005 versions to exercise fitting at the page limits. History was the most expensive answer to fit: the handler allocated 10.8 MB per read for a 31,994-byte reply.
 
 Median of five runs per leaf in `ci2-linux-arm64:latest` with `--cpus 2` and `GOMAXPROCS=2`, using `go test -run '^$' -bench '^BenchmarkGraphTools$' -benchmem -count=5 ./backend/pkg/graphtools/...`. Times are milliseconds. Overhead is the tool median minus the corresponding hub median before rounding, not a percentile of paired differences.

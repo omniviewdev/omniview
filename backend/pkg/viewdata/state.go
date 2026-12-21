@@ -200,6 +200,25 @@ func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState 
 	return s
 }
 
+// StateOfPage maps the early first page that a reader asked for ([FirstPage]) onto a [DataState], for the reader of the binding whose upstream key is key. The page is the first rows of the
+// source while the snapshot is still being read, so the binding is loading, and what the reader holds is the last that the owner confirmed and not kept current. The rows are some of what
+// the binding names, never all that is known to exist: coverage is partial, and when the owner offered more than the page holds a cap on the size of the answer cut it, so that truncated says limit.
+// A page never says an exact count, and its state is never told after the snapshot's own.
+//
+//	page   loading  stale  coverage partial  truncated limit when the source offered more, none otherwise
+//
+// asOf is when the page was read.
+func StateOfPage(key Key, asOf time.Time, more bool) DataState {
+	s := DataState{
+		Phase: PhaseLoading, Freshness: FreshnessStale, Coverage: CoveragePartial, Truncated: TruncationNone, AsOf: asOf,
+		Source: StateSource{Owner: OwnerSessions, Key: key.String()}, Error: nil,
+	}
+	if more {
+		s.Truncated = TruncationLimit
+	}
+	return s
+}
+
 // coverageOf maps the enumeration that a snapshot reported. Anything but a word that says exhausted or partial, and a coverage that was never reported, is unknown.
 func coverageOf(coverage *resourcev2.SourceCoverage) Coverage {
 	if coverage == nil {

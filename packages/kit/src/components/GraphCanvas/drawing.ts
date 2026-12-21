@@ -4,8 +4,9 @@ import { sceneGroup } from './flowFrames';
 import { DOCKED_LIMIT, flowBox } from './geometry';
 import { hiddenOf, layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
+import type { MotionIntent } from './motion';
 import { buildScene, repaintEdges, repaintNodes } from './scene';
-import { isOverloaded, shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
+import { isOverloaded, orderedGroups, shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
 import { graphStatus, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphCanvasReady, GraphGroup } from './types';
 import { useNodeIcons } from './useNodeIcons';
@@ -19,6 +20,8 @@ type Projection = {
 };
 
 export type Drawing = {
+  /** Why this drawing replaced the one before it: a watch update (`live`), a command, or a frame or stack the person closed or opened. Only an animated canvas reads it. */
+  readonly intent: MotionIntent;
   readonly graph: GraphObservation;
   /** The originals as the caller gave them, read only while some node or line carries a live status. */
   readonly observation: GraphObservation | undefined;
@@ -164,6 +167,25 @@ function sameExpansion(a: ShapeInput['expanded'], b: ShapeInput['expanded']): bo
   }
 
   return true;
+}
+
+/** A frame the person closed or opened, or a stack or summary they opened, is not a watch update: its members fade as the frame resizes. */
+function foldIntent(before: ShapeInput | undefined, after: ShapeInput | undefined): MotionIntent {
+  if (before === undefined || after === undefined || before === after) {
+    return 'live';
+  }
+
+  if (before.groups !== after.groups && before.groups !== undefined && after.groups !== undefined) {
+    const prior = byId(before.groups);
+    for (const group of orderedGroups(after.groups)) {
+      const previous = prior.get(group.id);
+      if (previous !== undefined && (previous.collapsed === true) !== (group.collapsed === true)) {
+        return group.collapsed === true ? 'collapse' : 'expand';
+      }
+    }
+  }
+
+  return sameExpansion(before.expanded, after.expanded) && sameExpansion(before.expandedGroups, after.expandedGroups) ? 'live' : 'expand';
 }
 
 /** Selection and verdicts only change membership when a hidden original needs to come out. In
@@ -486,7 +508,7 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const placed = overloaded ? undefined : place(seed, graph, flow, layout, steps);
   const iconSource = overloaded ? basis : visibleIcons(laid, basis, docked, originals);
   const { icons, onImageError } = useNodeIcons(iconSource, kinds);
-  const draw = (next: GraphLayout, arranged: FlowOptions = flow): Drawing => {
+  const draw = (next: GraphLayout, arranged: FlowOptions = flow, command?: MotionIntent): Drawing => {
     const same = laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.docked === docked && laid.ringLabels === ringLabels && laid.slots === slots;
     if (same && laid.graph === graph && laid.projection === projection && laid.flow === arranged && laid.paint === paint) {
       return laid;
@@ -508,7 +530,8 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
       hitEdges = scene.edges;
     }
 
-    return { graph, observation, paint, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow: arranged, kinds, icons, ringLabels, slots, scene, hitEdges };
+    const intent = command ?? (canvas.animate === true && laid?.layout !== next ? foldIntent(laid?.projection?.input, projection?.input) : 'live');
+    return { intent, graph, observation, paint, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow: arranged, kinds, icons, ringLabels, slots, scene, hitEdges };
   };
 
   const arrange = (command: 'tidy' | 'rearrange') => {
@@ -517,13 +540,13 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
     }
 
     if (command === 'tidy') {
-      return draw(tidyGraph(model, placed, flow));
+      return draw(tidyGraph(model, placed, flow), flow, command);
     }
 
     // A new arrangement packs for the pane as it is now, as a new drawing would. The drawing keeps that aspect for the updates after it.
     const current = size.width / size.height;
     const arranged: FlowOptions = rings || !measured || flow.aspect === current ? flow : { ...flow, aspect: current };
-    return draw(layoutGraph(model, layout, steps, undefined, arranged), arranged);
+    return draw(layoutGraph(model, layout, steps, undefined, arranged), arranged, command);
   };
 
   const drawing = placed === undefined ? undefined : draw(placed);

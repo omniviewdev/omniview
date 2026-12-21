@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
-import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
+import { DURATIONS, EASINGS, TOKEN_NAMES } from '../src/generated/tokenNames.ts';
 import { contrastRatio } from './contrast.ts';
 import { COLOR_ROLES, SPACING, SURFACE_FILLS } from './manifest.ts';
 import { renderThemePalettes, renderTokenNames, renderTokensCss, tokenNames } from './render.ts';
@@ -107,11 +107,35 @@ describe('the generated token files', () => {
         }
       });
     });
-    // Reduced motion stops every movement at the token: a duration of 0 ms runs no transition.
-    expect(overrides.get('(prefers-reduced-motion: reduce)')).toEqual({ '--ov-duration-short': '0ms' });
     for (const query of ['(forced-colors: active)', '(prefers-contrast: more)', '(prefers-reduced-transparency: reduce)']) {
       expect(overrides.get(query), query).toMatchObject({ '--_material-floor': '100%', '--ov-surface-backdrop': 'var(--_opaque-window)' });
     }
+  });
+
+  it('keeps the scripted durations and the CSS ones the same, and zeroes every one under either reduced-motion gate', () => {
+    const stylesheet = postcss.parse(renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID));
+    const timing: Record<string, Record<string, string>> = {};
+    stylesheet.walkDecls(/^--ov-(?:duration|easing)-/, (decl) => {
+      const rule = decl.parent;
+      if (rule?.type !== 'rule') {
+        return;
+      }
+
+      const scope = rule.parent;
+      const media = scope?.type === 'atrule' && scope.name === 'media' ? `${scope.params} ` : '';
+      (timing[media + rule.selector] ??= {})[decl.prop] = decl.value;
+    });
+
+    // The names and numbers of the scripted constants (`DURATIONS`, which `GraphCanvas` plays its sequence with) are the manifest's own.
+    expect(DURATIONS).toEqual({ short: 150, exit: 120, move: 240, pulse: 600 });
+    const normal = Object.fromEntries(Object.entries(DURATIONS).map(([role, ms]) => [`--ov-duration-${role}`, `${String(ms)}ms`]));
+    const reduced = Object.fromEntries(Object.keys(normal).map((name) => [name, '0ms']));
+    // The app stops motion by itself. The system stops it too, unless the app says `normal`: the truth table of every part's own CSS.
+    expect(timing).toEqual({
+      ':root': { ...normal, '--ov-easing-standard': EASINGS.standard },
+      ':root[data-ov-motion=\'reduced\']': reduced,
+      '(prefers-reduced-motion: reduce) :root:not([data-ov-motion=\'normal\'])': reduced,
+    });
   });
 
   it('declare the closed scales and nothing beside them', async () => {

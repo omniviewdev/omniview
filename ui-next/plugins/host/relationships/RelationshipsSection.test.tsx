@@ -1,11 +1,11 @@
 import { LinkProvider, type LinkHandler, type ResourceLinkHandler } from '@omniviewdev/kit';
-import type * as RuntimeApi from '@omniviewdev/runtime/api';
+import * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
-import type { DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import type { DataState, HistoryShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { info, neighbourhood, node, recording } from '../../../graph/testing';
+import { incarnate, info, neighbourhood, node, recording } from '../../../graph/testing';
 import { NOT_LIVE } from '../../../shell/core/history/NotLive';
 import type { RelationshipsRequest } from './read';
 import { createRefreshes } from './refreshes';
@@ -38,10 +38,10 @@ function hostOf() {
   return { links, onOpen, hrefs };
 }
 
-type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly request?: RelationshipsRequest };
+type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly request?: RelationshipsRequest; readonly openInGraph?: () => HistoryShowResultV1 };
 
 /** Draws the section over a binding that says `answer` in `state`, once what it asks at once has answered. */
-async function open(answer: GraphNeighbourhood | undefined, { state, catalog, request = REQUEST }: Options = {}) {
+async function open(answer: GraphNeighbourhood | undefined, { state, catalog, request = REQUEST, openInGraph }: Options = {}) {
   const binding = createBindingDouble(answer, state);
   hub.use = binding.use as (binding: unknown) => unknown;
   const double = createPortDouble({ catalog });
@@ -49,7 +49,7 @@ async function open(answer: GraphNeighbourhood | undefined, { state, catalog, re
   const refreshes = createRefreshes();
   const element = (given: RelationshipsRequest) => (
     <LinkProvider handler={host.links}>
-      <RelationshipsSection port={double.port} request={given} refreshes={refreshes} />
+      <RelationshipsSection port={double.port} request={given} refreshes={refreshes} openInGraph={openInGraph} />
     </LinkProvider>
   );
   let view!: RenderResult;
@@ -207,6 +207,148 @@ describe('what is drawn', () => {
   });
 });
 
+describe('the one-step relationship graph', () => {
+  const graph = () => screen.getByRole('group', { name: /^Relationship graph/ });
+  const showGraph = () => screen.getByRole('radio', { name: 'Graph' });
+  const showList = () => screen.getByRole('radio', { name: 'List' });
+
+  it('keeps the grouped list first, draws both directions of just its rows and returns to all rows from the keyboard', async () => {
+    const owner = node('widgets', 'owner', -1);
+    const privateNode = { ...node('gadgets', 'withheld', 1), stub: { plugin: 'other', type: 'gadgets' } };
+    const answer = neighbourhood(
+      [alpha, owner, ...gadgets(6), privateNode, node('widgets', 'second step', 2)],
+      [link(1, 0, 'owns', { sense: 'inverse' }), ...Array.from({ length: 6 }, (_, index) => link(0, index + 2, 'owns')),
+        link(0, 2, 'uses'), link(0, 8, 'owns'), link(2, 9, 'owns')],
+      { skipped: [{ plugin: 'other', connection: 'south', reason: 'notPermitted' }], unread: [{ connection: 'north', type: 'sprockets', reason: 'refused' }] },
+    );
+    const { user, binding, bound, named } = await open(answer);
+    expect(showList()).toBeChecked();
+    expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
+    expect(rowsOf('Owns')).toHaveLength(5);
+    showList().focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(showGraph()).toBeChecked();
+    expect(graph()).toHaveAccessibleName(/Ownership.*alpha.*8 resources.*8 relationships/);
+    expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
+    expect(section()).not.toHaveTextContent(/withheld|second step/);
+    expect(screen.getByRole('img', { name: /Not permitted/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Refused' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open in Graph' })).toBeNull();
+
+    await user.click(screen.getByRole('radio', { name: 'Down' }));
+    expect(screen.getByRole('radio', { name: 'Down' })).toBeChecked();
+    act(() => {
+      graph().focus(); 
+    });
+    await user.keyboard('l');
+    expect(showList()).toHaveFocus();
+    expect(rowsOf('Owned by')[0]).toHaveTextContent('owner');
+    expect(rowsOf('Owns')).toHaveLength(6);
+    expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
+    await user.click(showGraph());
+    expect(screen.getByRole('radio', { name: 'Down' })).toBeChecked();
+    await user.click(showList());
+    expect(binding.asked).toMatchObject([{ up: 1, down: 1 }]);
+    expect(binding.infos).toHaveLength(1);
+    expect(binding.refreshed()).toBe(0);
+    expect(bound).toHaveLength(1);
+    expect(named()).toBe(1);
+  });
+
+  it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
+    const child = incarnate(node('gadgets', 'g', 1, 'live', [['bay', 'east']]), 'child');
+    const linked = { ...child, resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } } };
+    const edges = [link(0, 1, 'owns')];
+    const { user, binding } = await open(neighbourhood([alpha, linked], edges));
+    const navigate = vi.fn<RuntimeApi.ResourceOpener>(() => 'opened');
+    const withdraw = RuntimeApi.provideResourceOpener(navigate);
+    try {
+      await user.click(showGraph());
+      const canvas = graph();
+      act(() => {
+        canvas.focus(); 
+      });
+      await user.keyboard('n{Enter}');
+      expect(screen.getByRole('link', { name: 'Gadget g' })).toHaveAttribute('href', '#/other/gadget?connection=south&name=g');
+      await user.keyboard('{Enter}');
+      expect(navigate).toHaveBeenCalledExactlyOnceWith({
+        plugin: 'other', connection: 'south',
+        reference: { address: { provider: 'acme', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'g' }, incarnation: 'child' },
+      }, undefined);
+
+      for (const [state, unresolved, mark] of [['removed', false, 'Removed'], ['historical', false, 'Replaced'], ['removed', true, 'Not found']] as const) {
+        act(() => {
+          binding.say(neighbourhood([alpha, { ...linked, state, unresolved }], edges)); 
+        });
+        expect(canvas).toHaveFocus();
+        expect(screen.getByRole('img', { name: mark })).toBeInTheDocument();
+        expect(screen.queryByRole('link')).toBeNull();
+        await user.keyboard('{Enter}');
+        expect(navigate).toHaveBeenCalledTimes(1);
+      }
+
+      act(() => {
+        binding.say(neighbourhood([alpha, { ...linked, unresolved: true }], edges)); 
+      });
+      expect(screen.getByRole('img', { name: 'Only referenced' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Gadget g' })).toBeInTheDocument();
+      act(() => {
+        binding.say(neighbourhood([alpha, incarnate(linked, 'replacement')], edges)); 
+      });
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(navigate).toHaveBeenCalledTimes(1);
+    } finally {
+      withdraw();
+    }
+  });
+
+  it('can continue only from the original live centre, reports a refused tab and stops drawing while paused or denied', async () => {
+    const openInGraph = vi.fn<() => HistoryShowResultV1>(() => ({ ok: false, reason: 'No more tabs.' }));
+    const centre = incarnate(alpha, 'original');
+    const request = { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'original' } };
+    const answer = (root = centre) => neighbourhood([root, node('sprockets', 'part', 1)], [link(0, 1, 'owns')]);
+    const { user, binding } = await open(answer(), { request, openInGraph });
+    await user.click(showGraph());
+    act(() => {
+      graph().focus(); 
+    });
+    await user.keyboard('n{Enter}');
+    expect(screen.getByRole('img', { name: 'No page' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open in Graph' }));
+    expect(openInGraph).toHaveBeenCalledExactlyOnceWith();
+    expect(screen.getByRole('alert')).toHaveTextContent('No more tabs.');
+
+    for (const root of [{ ...centre, state: 'removed' as const }, { ...centre, unresolved: true }, incarnate(alpha, 'replacement')]) {
+      act(() => {
+        binding.say(answer(root)); 
+      });
+      expect(screen.queryByRole('button', { name: 'Open in Graph' })).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
+
+    // The graph is withheld, never the relationships: while the answer is paused or being read again the list stands in, and the switch stays, still on the choice the person made.
+    for (const withheld of [stateOf({ freshness: 'paused' }), stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' })]) {
+      act(() => {
+        binding.say(answer(), withheld); 
+      });
+      expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
+      expect(rowsOf('Owns')).toHaveLength(1);
+      expect(showGraph()).toBeChecked();
+      act(() => {
+        binding.say(answer()); 
+      });
+      expect(graph()).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
+    }
+
+    act(() => {
+      binding.say(answer(), stateOf({ phase: 'denied', error: { code: 'FORBIDDEN', message: 'Access refused.' } })); 
+    });
+    expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Access refused.');
+  });
+});
+
 describe('what a row opens', () => {
   const GADGET = { plugin: 'acme', connection: 'north', reference: { address: { provider: 'acme', type: 'gadgets', scope: [], id: 'g' } } };
 
@@ -244,6 +386,8 @@ describe('what a row opens', () => {
 
     const [row] = rowsOf('Uses');
     const link = within(row).getByRole('link');
+    await double.user.tab();
+    expect(screen.getByRole('radio', { name: 'List' })).toHaveFocus();
     await double.user.tab();
     expect(link).toHaveFocus();
     await double.user.keyboard('{Enter}');
@@ -352,6 +496,8 @@ describe('what it says of the resource and of how far to trust what it lists', (
   it('lets the marks of a row take focus from the keyboard, so that what they say can be reached', async () => {
     const double = await open(neighbourhood([alpha, node('sprockets', 's', 1, 'live', [], true)], uses(1)));
 
+    await double.user.tab();
+    expect(screen.getByRole('radio', { name: 'List' })).toHaveFocus();
     await double.user.tab();
     expect(within(screen.getByRole('list', { name: 'Uses' })).getByRole('img', { name: 'Only referenced' })).toHaveFocus();
   });

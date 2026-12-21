@@ -318,7 +318,12 @@ export type GraphCanvasReady = {
   readonly viewToggle?: 'canvas' | 'external' | undefined;
   /** Pan and zoom, when the caller keeps them. Without it the part keeps them (see `fit` for when it fits the graph again) and reports them when a gesture is done. */
   readonly viewport?: GraphViewport | undefined;
-  /** Lets a change of the graph and a fit move what is drawn instead of replacing it. Ignored when the person asks for reduced motion. Default off. */
+  /**
+   * Lets a change of the graph and a fit move what is drawn instead of replacing it. A fit glides the camera. A live flow plays each batch of changes as one short sequence of at most 600 ms: what leaves fades out, Tidy, Re-arrange and
+   * closing or opening a frame or a stack move the cards that stay (a live update never does), what arrives fades in and its line draws in, and a status cross-fades, with one pulse of the border for a card that turns to error or
+   * attention. A glyph in progress turns only while its card is in view and for 30 seconds after its last change. Rings, a past time and a host engine play none of it. Nothing plays when the window's motion setting says reduced or,
+   * unless it says normal, when the system asks for reduced motion. Default off: the caller turns it on.
+   */
   readonly animate?: boolean | undefined;
   /** What the canvas says politely when it changes, for a screen reader ("Showing 250 of at least 612 resources"). */
   readonly status?: string | undefined;

@@ -289,7 +289,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const installed = id === null ? undefined : model.row(id);
   const releaseFailure = staleSelection !== null && id === staleSelection
     ? { title: 'The plugin changed', detail: 'Review its current version and try again.' }
-    : failed !== null && id === failed.change.id && chosenRegistry?.id === failed.change.registry?.id ? {
+    : id === failed?.change.id && chosenRegistry?.id === failed.change.registry?.id ? {
       ...failed.failure,
       settings: failed.settings && openSettings !== undefined ? () => {
         openSettings('/settings?category=developer');

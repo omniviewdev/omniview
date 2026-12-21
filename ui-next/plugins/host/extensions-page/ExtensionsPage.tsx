@@ -1,5 +1,5 @@
 import {
-  Button, DataView, EmptyState, Field, IdentityCell, KindTile, Notice, PageHeader, SearchField, Status, Toggle, WorkspaceToolbar, tip,
+  Button, DataView, EmptyState, Field, IdentityCell, KindTile, Notice, PageHeader, SearchField, Status, Toggle, WorkspaceToolbar, focusEntry, tip,
   type ChipTone, type DataTableColumn, type FieldMessage, type QuickFilter,
 } from '@omniviewdev/kit';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
@@ -37,9 +37,6 @@ const TONE: Readonly<Record<ExtensionState, ChipTone>> = { active: 'success', wa
 
 /** The switch of an extension's row: what the focus is kept on when the row goes. */
 const SWITCH = '[data-ext-part="row-switch"]';
-
-/** The search, which is always on the page: the focus goes to it when no switch is left. */
-const SEARCH = 'input[type="search"]';
 
 /** A first line and a muted second, each clipped on its own: the cell of a row that is not an identity. `full`, when there is one, is the whole of what the row says, as the tip of both lines. */
 function Lines({ first, second = '', full }: { readonly first: ReactNode; readonly second?: string; readonly full?: string | undefined }) {
@@ -162,8 +159,12 @@ function useKeepFocus(root: RefObject<HTMLElement | null>, rows: readonly Extens
     }
 
     const switches = [...(root.current?.querySelectorAll<HTMLElement>(SWITCH) ?? [])];
-    const next = switches.length === 0 ? root.current?.querySelector<HTMLElement>(SEARCH) : switches[Math.min(was.index, switches.length - 1)];
-    next?.focus();
+    const next = switches[Math.min(was.index, switches.length - 1)];
+    if (next) {
+      next.focus();
+    } else if (root.current) {
+      focusEntry(root.current);
+    }
   }, [rows, root]);
 }
 

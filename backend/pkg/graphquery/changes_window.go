@@ -47,6 +47,9 @@ func (r *ChangesRequest) validate() error {
 	return validateChangesPage(r.Limit, r.Cursor)
 }
 
+// ValidateChanges applies the hub's request checks before a view admits any of the named connections or takes a watch.
+func ValidateChanges(request ChangesRequest) error { return request.validate() }
+
 // validatePopulations checks a request of populations: it names its connections, and no resource, depth, relationship or links, which only a read around a resource has.
 func (r *ChangesRequest) validatePopulations() error {
 	if r.Target.PluginID != "" || r.Target.Route.Connection != "" || r.Up != 0 || r.Down != 0 || len(r.Relationships) != 0 || r.Links != "" {
@@ -117,6 +120,9 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 	if request.populations() {
 		chosen.targets = append(chosen.targets, (&WatchChanges{Connections: request.Connections, Root: nil}).targets()...)
 	}
+	if !request.populations() && !h.linkCaller(ctx, principal) {
+		request.Links = LinksOff
+	}
 	c := h.begin(OperationChanges, principal, request.Target, chosen)
 	c.bound = request.bindChanges(c.request()).digest()
 	position := positionAfter(graphhistory.Instant(request.From), 0)
@@ -151,7 +157,7 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 		return nil, c.words(ctx, graphhistory.Unavailable(graphhistory.ReasonOff))
 	}
 	if !request.populations() {
-		c.beginLinks(request.Links, request.Relationships)
+		c.beginLinks(ctx, request.Links, request.Relationships)
 		if c.link != nil {
 			if err := c.reachLinked(ctx); err != nil {
 				return nil, err

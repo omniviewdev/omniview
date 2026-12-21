@@ -1,4 +1,4 @@
-import { MenuHost } from '@omniviewdev/kit';
+import { MenuHost, Sheet } from '@omniviewdev/kit';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -17,6 +17,7 @@ import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, Overview
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { DetailFocus } from './DetailFocus';
 import { detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
@@ -347,6 +348,28 @@ it('opens an independent destination from the header menu, and leaves out an ite
   await user.click(screen.getByRole('menuitem', { name: 'Show inspection' }));
   expect(await screen.findByText(/^Inspect /)).toBeVisible();
   expect(screen.getByRole('tabpanel', { name: /peer\/inspect/ })).toHaveFocus();
+});
+
+it('lets a closing detail sheet restore its opener before falling back to the section tab', async () => {
+  const view = (open: boolean, available: boolean) => (
+    <DetailFocus id="record" selected="overview">
+      <button type="button" id="record-tab-overview">Overview</button>
+      <div id="record-panel">
+        {available && <button type="button">Open shell</button>}
+        {open && <Sheet title="Confirm" onClose={() => undefined}><button type="button">Cancel</button></Sheet>}
+      </div>
+    </DetailFocus>
+  );
+  const page = render(view(false, true));
+  const opener = screen.getByText('Open shell');
+  opener.focus();
+  for (const available of [true, false]) {
+    page.rerender(view(true, true));
+    screen.getByText('Cancel').focus();
+    page.rerender(view(false, available));
+    await Promise.resolve();
+    expect(available ? opener : screen.getByText('Overview')).toHaveFocus();
+  }
 });
 
 it('dismisses an open header menu when a contributor is withdrawn, and gives the focus back to its trigger', async () => {

@@ -1,4 +1,5 @@
 export type { DataAttributes } from './dataAttributes';
+export { focusEntry, requestEntry } from './entry';
 export type { VisualRef } from './visualRef';
 export {
   MAX_WORDS as TEXT_MATCH_MAX_WORDS,

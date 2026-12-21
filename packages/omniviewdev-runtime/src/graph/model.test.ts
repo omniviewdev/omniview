@@ -39,7 +39,10 @@ import type {
   GraphHistoryUsage,
   GraphIndexState,
   GraphIndexing,
+  GraphKeyEnd,
   GraphKeyKind,
+  GraphKeyReason,
+  GraphKeyReasonKind,
   GraphKeysLeft,
   GraphLeftOut,
   GraphLinkCut,
@@ -215,6 +218,7 @@ describe('what the model says of the hub’s answers', () => {
     agrees<Hub.CatalogResult, GraphCatalogResult>();
     agrees<Hub.Path, GraphPath>();
     agrees<Hub.Explanation, GraphExplanation>();
+    agrees<Hub.KeyReason, GraphKeyReason>();
     agrees<Hub.ActionRun, GraphActionRun>();
     agrees<Hub.ActionRunsResult, GraphActionRunsResult>();
   });
@@ -263,6 +267,8 @@ describe('what the model says of the hub’s answers', () => {
     expectTypeOf<Sent<Hub.LinkMode>>().toEqualTypeOf<GraphLinkMode>();
     expectTypeOf<Sent<Hub.PathDirection>>().toEqualTypeOf<GraphPathDirection>();
     expectTypeOf<Sent<Hub.ExplainReason>>().toEqualTypeOf<GraphExplainReason>();
+    expectTypeOf<Sent<Hub.KeyReasonKind>>().toEqualTypeOf<GraphKeyReasonKind>();
+    expectTypeOf<Sent<Hub.KeyEnd>>().toEqualTypeOf<GraphKeyEnd>();
     expectTypeOf<Sent<Hub.CountDirection>>().toEqualTypeOf<GraphCountDirection>();
     expectTypeOf<Sent<Hub.CountReason>>().toEqualTypeOf<GraphCountReason>();
     expectTypeOf<Sent<Hub.ResetCause>>().toEqualTypeOf<GraphWatchResetCause>();

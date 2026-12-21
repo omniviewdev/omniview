@@ -1477,7 +1477,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const graph = historyHosts?.relationships;
   const relationships = graph === undefined || readIn === undefined || resourceReference === undefined
     ? undefined
-    : <RelationshipsSlot source={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} />;
+    : <RelationshipsSlot source={graph} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} history={state.kind === 'ready' && view !== undefined ? history : undefined} />;
   const list = definition.list;
   const listKind = list === undefined ? undefined : entry.contribution.pages[list.page]?.kind;
   const returnToList = gone && list !== undefined && (listKind === 'list' || listKind === 'filter-list')

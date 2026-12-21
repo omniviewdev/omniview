@@ -67,8 +67,12 @@ export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, .
   // The cleanup runs before the element leaves the document, so it still holds the focus it had.
   useLayoutEffect(() => {
     const element = mark.current;
+    if (element === null) {
+      return;
+    }
+
     return () => {
-      if (element !== null && element.ownerDocument.activeElement === element) {
+      if (element.ownerDocument.activeElement === element) {
         neighbour(element)?.focus({ preventScroll: true });
       }
     };

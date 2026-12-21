@@ -12,6 +12,7 @@ import { FailurePip, GraphStatus, statusDescription } from './GraphStatus';
 import type { GraphZoom } from './levels';
 import { nodeStatus } from './status';
 import type { CanvasNode, GraphMark } from './types';
+import { useProgressTarget } from './useProgressMotion';
 import { nodeStatusLabel, statusRoleLabel, statusRollupLabel, WORDS } from './words';
 
 type FlowCardProps = {
@@ -22,7 +23,6 @@ type FlowCardProps = {
   readonly hovered?: boolean | undefined;
   readonly muted?: boolean | undefined;
   readonly inGap?: boolean | undefined;
-  readonly motion?: 'auto' | 'still' | undefined;
   readonly onImageError: (src: string) => void;
 };
 
@@ -118,10 +118,12 @@ function Art({ icon, node, small, inGap, onImageError }: {
   );
 }
 
-function Verdict({ activity, moving }: { readonly activity: Activity; readonly moving: boolean }) {
+/** The work under way turns only while the canvas animates, its card is in view and for as long after its last change as `useProgressMotion` says. `progressId` is the card or leaf it belongs to; without it the glyph is still. */
+function Verdict({ activity, progressId }: { readonly activity: Activity; readonly progressId?: string | undefined }) {
+  const target = useProgressTarget(activity === 'progress' ? progressId : undefined);
   return (
-    <span className={statusPaintClass(styles.verdict, activity)} data-ov-role={activity}>
-      <StatusGlyph role={activity} size={16} motion={moving ? 'auto' : 'still'} />
+    <span ref={target} className={statusPaintClass(styles.verdict, activity)} data-ov-role={activity}>
+      <StatusGlyph role={activity} size={16} />
     </span>
   );
 }
@@ -148,7 +150,7 @@ export function WaitingPill({ parent, count, activity, onTidy }: {
       style={{ '--_x': `${parent?.x ?? 0}px`, '--_y': `${parent?.y ?? 0}px` }}
       onClick={onTidy}
     >
-      {activity === undefined ? null : <Verdict activity={activity} moving={false} />}
+      {activity === undefined ? null : <Verdict activity={activity} />}
       {WORDS.waitingPill(count)}
     </button>
   );
@@ -192,7 +194,7 @@ function dockName(text: string, box: GraphRect): string {
   return characters.length <= room ? text : `…${characters.slice(1 - room).join('')}`;
 }
 
-function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false, motion = 'auto', onImageError }: FlowCardProps) {
+function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false, onImageError }: FlowCardProps) {
   const { form, members, docked } = node;
   // Only non-dot flow nodes reach this layer. Their box is the same at every level.
   const box = node.box!;
@@ -216,7 +218,7 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
   const statusText = word === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
   const spoken = [title, description, describe(node, activity), statusText, hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
   // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
-  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus role={role} word={word} full={full && !small} />;
+  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={word} full={full && !small} />;
   const detailLine = full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(detail))}>{detail}</span> : null;
   return (
     <>
@@ -256,7 +258,7 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
                   {`${String(aggregate.affected)}/${String(aggregate.total)}`}
                 </span>
               ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
-              {activity === undefined ? null : <Verdict activity={activity} moving={motion === 'auto' && !inGap && node.state === 'present'} />}
+              {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
             </span>
             {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
             {full && form === 'summary' && aggregate !== undefined ? (
@@ -311,8 +313,8 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
             <span className={styles.line}>
               <Art icon={visual.icon} node={leaf} small inGap={inGap} onImageError={onImageError} />
               <span className={styles.end}><bdi>{dockName(leaf.label, bounds)}</bdi></span>
-              {leafStatus?.role === undefined ? null : <GraphStatus role={leafStatus.role} word={leafStatus.label} full={false} />}
-              {leaf.activity === undefined ? null : <Verdict activity={leaf.activity} moving={false} />}
+              {leafStatus?.role === undefined ? null : <GraphStatus id={leaf.id} role={leafStatus.role} word={leafStatus.label} full={false} />}
+              {leaf.activity === undefined ? null : <Verdict activity={leaf.activity} progressId={!inGap && leaf.state === 'present' && leafStatus?.role !== 'progress' ? leaf.id : undefined} />}
             </span>
           </Item>
         );

@@ -58,6 +58,7 @@ export function FacetFilter({ dimension, facet, chosen, onChange, loadFacetValue
       <button
         ref={anchor}
         type="button"
+        tabIndex={0}
         className={`${commandStyles.root} ${styles.facetButton}`}
         data-ov-variant="secondary"
         data-ov-tone="neutral"
@@ -66,7 +67,11 @@ export function FacetFilter({ dimension, facet, chosen, onChange, loadFacetValue
         aria-expanded={open}
         aria-controls={open ? popupId : undefined}
         onClick={() => {
-          setOpen(!open);
+          if (open) {
+            close(true);
+          } else {
+            setOpen(true);
+          }
         }}
       >
         <span className={styles.facetText}>{say(dimension, chosen)}</span>
@@ -172,6 +177,7 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
   const view = useListbox(list, probe, { keys, rowFallback: 24, onToggle: toggle });
   const { popup, placement } = usePopup({
     anchor,
+    list,
     width: WIDTH,
     onAway: () => {
       onClose(false);
@@ -185,15 +191,6 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
       reader.more();
     }
   }, [all, reader, view.window.end, keys.length, snapshot.hasMore, snapshot.failure]);
-
-  // The focus goes in once the popup is placed: a box that is not drawn yet takes no focus.
-  const placed = placement !== undefined;
-  useLayoutEffect(() => {
-    if (placed) {
-      const field = popup.current?.querySelector<HTMLElement>('input[type="search"]');
-      (field ?? list.current)?.focus({ preventScroll: true });
-    }
-  }, [placed, popup]);
 
   const searchable = canMore || all;
   const size = all && (snapshot.hasMore || snapshot.capped) ? -1 : values.length;

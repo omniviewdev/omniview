@@ -4,6 +4,7 @@ import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import type { GraphSceneNode } from './engine';
 import styles from './FlowCard.module.css';
+import { useProgressTarget } from './useProgressMotion';
 import { nodeStatusLabel, statusFailuresLabel, statusRoleLabel, statusRollupLabel } from './words';
 
 function failureDescription({ count, role }: NonNullable<GraphSceneNode['failures']>): string {
@@ -23,10 +24,11 @@ export function statusDescription(status: GraphSceneNode['status'], rollup: Grap
   return own === undefined ? below : `${own}, ${below}`;
 }
 
-/** At compact zoom, and on a pill, the glyph stands alone. Without a role there is only the caller's word. */
-export function GraphStatus({ role, word, full }: { readonly role: StatusRole | undefined; readonly word: string; readonly full: boolean }) {
+/** At compact zoom, and on a pill, the glyph stands alone. Without a role there is only the caller's word. A glyph in progress turns while `useProgressMotion` allows it, for the card or leaf `id`. */
+export function GraphStatus({ id, role, word, full }: { readonly id: string; readonly role: StatusRole | undefined; readonly word: string; readonly full: boolean }) {
+  const target = useProgressTarget(role === 'progress' ? id : undefined);
   return (
-    <span className={statusPaintClass(styles.status, role)} data-ov-part="status" data-ov-role={role} {...dataAttributes(tip(word))}>
+    <span ref={target} className={statusPaintClass(styles.status, role)} data-ov-part="status" data-ov-role={role} {...dataAttributes(tip(word))}>
       {role === undefined ? null : <StatusGlyph role={role} size={12} />}
       {full || role === undefined ? <span className={styles.statusWord} data-ov-part="status-word">{word}</span> : null}
     </span>

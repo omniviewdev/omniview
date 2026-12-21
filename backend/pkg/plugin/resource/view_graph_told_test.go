@@ -148,38 +148,358 @@ func TestTheHostsOwnWindowAndEveryOtherWindowAreToldAsTheHubTellsThem(t *testing
 	})
 }
 
-// connectionFeed is a read that no verb of the table makes: a feed of the changes of a whole connection, whose deltas also tell the action runs that touched what it follows. It is the one
-// place where a delta can carry a run, so it proves what the arm tells of one.
-type connectionFeed struct{ connection string }
+// The Graph page follows this feed outside Explore. Its first page is only a signal; subsequent changes come from the watch, never from polling the page again.
+func TestGraphConnectionChangesFeed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		opened := rig.open(reader, graphBindingText("changes", map[string]any{
+			"connections": []map[string]string{{"pluginID": "p1", "connection": "busy"}}, "from": rig.history.Clock(), "limit": 1,
+		}))
+		first := firstTold(reader, opened)
+		require.Equal(t, viewdata.KindAnswer, first.Kind)
+		require.Equal(t, viewdata.FreshnessLive, first.State.Freshness)
+		require.Equal(t, 1, rig.slotsHeld(reader.owner))
+		next := rig.reads(operationWatchNext)
+		rig.changePod(t, "quiet", rig.quiet)
+		rig.settle()
+		assert.Equal(t, next, rig.reads(operationWatchNext), "nothing outside the connection wakes the watch")
 
-func (r connectionFeed) target() graphquery.Target {
-	return graphquery.Target{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: r.connection}, Reference: nil}
-}
-func (r connectionFeed) targets() []graphquery.Target { return []graphquery.Target{r.target()} }
-func (r connectionFeed) validate() error              { return nil }
-func (r connectionFeed) feed() bool                   { return true }
-func (r connectionFeed) fixed() bool                  { return false }
-func (r connectionFeed) smaller() (graphRead, bool)   { return nil, false }
-func (r connectionFeed) follow([]graphquery.WatchConnection) graphquery.WatchRequest {
-	return watchConnections("p1", r.connection, nil, nil, false)
+		rig.changePod(t, "busy", rig.busy)
+		rig.settle()
+		told := reader.window.told(opened.ViewID)
+		require.Equal(t, []string{viewdata.KindAnswer, viewdata.KindDelta}, kindsOf(told))
+		assert.Equal(t, first.ViewGeneration, told[1].ViewGeneration)
+		assert.Contains(t, string(told[1].Graph.Delta), "pod-busy")
+		require.NoError(t, rig.arm.Close(reader.ctx, opened.ViewID))
+		assert.Zero(t, rig.slotsHeld(reader.owner))
+	})
 }
 
-func (r connectionFeed) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, _ graphquery.Detail) (graphAnswer, error) {
-	found, err := q.hub.Find(ctx, principal, graphquery.FindRequest{Target: r.target(), Type: "pods"})
-	if err != nil {
-		return graphAnswer{}, err
+// A configured connection can be idle when the page opens or stop while the page is following it. Neither is a loss of permission.
+func TestGraphConnectionChangesSurviveDisconnectAndOpenBeforeConnect(t *testing.T) {
+	for _, connection := range []string{"busy", "waiting"} {
+		t.Run(connection, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newGraphArmRig(t)
+				reader := rig.reader(11)
+				opened := rig.open(reader, graphBindingText("changes", map[string]any{
+					"connections": []map[string]string{{"pluginID": "p1", "connection": connection}}, "from": rig.history.Clock(), "limit": 1,
+				}))
+				up := rig.upstreamOf(reader)
+				require.NotEmpty(t, up.token())
+				if connection == "busy" {
+					rig.changePod(t, connection, rig.busy)
+					rig.settle()
+					require.Equal(t, viewdata.KindDelta, lastTold(reader, opened).Kind)
+					// Fence the old source sessions before dropping the ingest's interests, as the controller does on stop.
+					release, err := rig.ingest.ctrl.fenceStoppedRoute(nil, "p1", connection, nil)
+					require.NoError(t, err)
+					rig.ingest.connectionStopped("p1", connection)
+					rig.ingest.ctrl.sources.closeConnectionInterests("p1", connection)
+					release()
+					delete(rig.sessions, connection+"/pods")
+					delete(rig.sessions, connection+"/nodes")
+					rig.settle()
+				}
+				require.Equal(t, 1, rig.slotsHeld(reader.owner))
+				require.Same(t, up, rig.upstreamOf(reader))
+				before := reader.window.told(opened.ViewID)
+				rig.changePod(t, "quiet", rig.quiet)
+				rig.settle()
+				require.Equal(t, before, reader.window.told(opened.ViewID), "an idle connection is not a watch of everything")
+
+				rig.ingest.connectionReady("p1", connection)
+				nodes, pods := rig.session(t, connection, "nodes"), rig.session(t, connection, "pods")
+				ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
+				ingestSnapshot(pods, resourcev2.EnumerationExhausted, rig.pod(connection, "connected"))
+				synctest.Wait()
+				require.True(t, rig.observed(connection, "pods"))
+				require.True(t, rig.history.Drain(time.Minute))
+				rig.settle()
+				resumed := lastTold(reader, opened)
+				require.Equal(t, viewdata.KindAnswer, resumed.Kind)
+				require.NotEqual(t, before[len(before)-1].ViewGeneration, resumed.ViewGeneration)
+
+				// A watch that had no cursor gets a reach reset on its first Next. The page hears that change too, and thereafter receives deltas.
+				environment := rig.sink.named(connection)
+				rig.tick()
+				rig.changePod(t, connection, environment)
+				rig.settle()
+				changed := lastTold(reader, opened)
+				require.NotNil(t, changed.Graph)
+				require.NotEqual(t, resumed, changed)
+				rig.tick()
+				rig.changePod(t, connection, environment)
+				rig.settle()
+				last := lastTold(reader, opened)
+				require.Equal(t, viewdata.KindDelta, last.Kind)
+				assert.Equal(t, changed.ViewGeneration, last.ViewGeneration)
+				assert.NotEqual(t, changed.Sequence, last.Sequence)
+				assert.Contains(t, string(last.Graph.Delta), "pod-"+connection)
+				for _, event := range reader.window.told(opened.ViewID) {
+					if event.State != nil {
+						assert.NotEqual(t, viewdata.PhaseDenied, event.State.Phase)
+					}
+				}
+				require.NoError(t, rig.arm.Close(reader.ctx, opened.ViewID))
+				assert.Zero(t, rig.slotsHeld(reader.owner))
+			})
+		})
 	}
-	return pagedAnswer(found, func(m *graphquery.Matches) *graphquery.Page { return &m.Page }), nil
+}
+
+// Only a committed removal, never a stopped connection or a removal that failed, ends the views. A later connection can reuse the name but never the watch.
+func TestGraphConnectionChangesEndWhenTheConnectionIsRemoved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		native, page := rig.reader(11), rig.reader(12)
+		rig.windows.windows[page.owner] = &watchPage{watchWindow: newWatchWindow(12), client: "page"}
+		one, two := rig.open(native, changesInBoth), rig.open(native, changesInBoth)
+		pending := rig.open(page, changesInBoth)
+		first, last := rig.viewOf(one), rig.viewOf(pending)
+		up, other := rig.upstreamOf(native), rig.upstreamOf(page)
+		remaining := rig.open(native, graphBindingText("changes", map[string]any{"connections": []map[string]string{{"pluginID": "p1", "connection": "quiet"}}}))
+		require.NotEmpty(t, up.token())
+		require.NotEmpty(t, other.token())
+
+		rig.ingest.connectionRemoving("p1", "busy")
+		rig.ingest.connectionKept("p1", "busy")
+		rig.changePod(t, "busy", rig.busy)
+		rig.settle()
+		require.Equal(t, viewdata.KindDelta, lastTold(native, one).Kind)
+
+		rig.ingest.connectionRemoving("p1", "busy")
+		rig.ingest.connectionRemoved("p1", "busy", "Busy")
+		rig.settle()
+		checkEnd := func(event viewdata.Event) {
+			t.Helper()
+			require.Equal(t, viewdata.KindStatus, event.Kind)
+			require.NotNil(t, event.State)
+			assert.Equal(t, viewdata.PhaseNotFound, event.State.Phase)
+			assert.Nil(t, event.Graph)
+		}
+		for _, opened := range []viewdata.Opened{one, two} {
+			checkEnd(lastTold(native, opened))
+			require.Equal(t, "NOT_FOUND", graphErrorCode(rig.arm.Sync(native.ctx, opened.ViewID)))
+		}
+		require.Empty(t, up.token())
+		require.Empty(t, other.token())
+		assert.Equal(t, 1, rig.slotsHeld(native.owner))
+		assert.Zero(t, rig.slotsHeld(page.owner))
+		pulled := rig.delivery.Pull(page.owner, []string{pending.ViewID}, map[string]string{pending.ViewID: pending.PullCursor})
+		require.Len(t, pulled.Events, 1, "the old page and deltas are withdrawn before the final status")
+		checkEnd(pulled.Events[0])
+		assert.Equal(t, "1", pulled.Events[0].Sequence, "the page never received the earlier generation")
+		assert.True(t, first.Standing().Closed)
+		retry := rig.delivery.Pull(page.owner, []string{pending.ViewID}, map[string]string{pending.ViewID: pending.PullCursor})
+		assert.Equal(t, pulled, retry)
+		rig.delivery.Pull(page.owner, []string{pending.ViewID}, pulled.Cursors)
+		synctest.Wait()
+		assert.True(t, last.Standing().Closed, "once acknowledged, a terminal view needs no further delivery")
+
+		rig.ingest.connectionReady("p1", "busy")
+		rig.changePod(t, "quiet", rig.quiet)
+		rig.settle()
+		checkEnd(lastTold(native, one))
+		assert.Equal(t, viewdata.KindDelta, lastTold(native, remaining).Kind)
+	})
+}
+
+func TestGraphConnectionChangesShareOneWatchPerEffectiveSet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		busy := map[string]any{"pluginID": "p1", "connection": "busy"}
+		quiet := map[string]any{"pluginID": "p1", "connection": "quiet"}
+		missing := map[string]any{"pluginID": "p1", "connection": "removed"}
+		pods := map[string]any{"pluginID": "p1", "connection": "busy", "types": []string{"pods"}}
+		nodes := map[string]any{"pluginID": "p1", "connection": "busy", "types": []string{"nodes"}}
+		open := func(named ...map[string]any) viewdata.Opened {
+			return rig.open(reader, graphBindingText("changes", map[string]any{"connections": named}))
+		}
+		one, two := open(busy, quiet), open(quiet, busy)
+		three := open(busy, missing, quiet, busy)
+		require.Len(t, rig.upstreamsOf(reader), 1)
+		assert.Equal(t, 1, rig.readsOf(graphquery.OperationWatch, ""))
+		open(busy)
+		open(busy, busy)
+		require.Len(t, rig.upstreamsOf(reader), 2, "a duplicate alone must not add a second connection")
+		typed := open(pods, nodes)
+		open(nodes, pods, pods)
+		require.Len(t, rig.upstreamsOf(reader), 3, "different filters on the same connection must survive deduplication")
+		page := viewAnswerOf(t, firstTold(reader, typed))
+		assert.Contains(t, page, "pod-busy")
+		assert.Contains(t, page, "node-1")
+		open(map[string]any{"pluginID": "p1", "connection": "busy", "types": []string{"nodes", "pods"}})
+		open(map[string]any{"pluginID": "p1", "connection": "busy", "types": []string{"pods", "nodes"}})
+		require.Len(t, rig.upstreamsOf(reader), 4, "the order of the types does not change the watch")
+		rig.changePod(t, "quiet", rig.quiet)
+		rig.settle()
+		for _, opened := range []viewdata.Opened{one, two, three} {
+			assert.Equal(t, viewdata.KindDelta, lastTold(reader, opened).Kind)
+		}
+		assert.Equal(t, []string{viewdata.KindAnswer}, kindsOf(reader.window.told(typed.ViewID)))
+	})
+}
+
+func TestGraphConnectionChangesReadAndWatchOnlyEachWindowsConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		wide, narrow := rig.reader(11), rig.reader(12)
+		rig.refuseConnectionTo(narrow.owner, "busy")
+		binding := graphBindingText("changes", map[string]any{"connections": []graphquery.WatchConnection{
+			{PluginID: "p1", Connection: "busy", Types: []string{}}, {PluginID: "p1", Connection: "absent", Types: []string{}}, {PluginID: "p1", Connection: "quiet", Types: []string{"pods"}},
+		}})
+		one := rig.open(narrow, binding)
+		page := viewAnswerOf(t, firstTold(narrow, one))
+		assert.Contains(t, page, "pod-quiet")
+		assert.NotContains(t, page, "busy")
+		assert.NotContains(t, page, "absent")
+		assert.Zero(t, rig.readsOf(graphquery.OperationWatch, "absent"))
+		assert.Zero(t, rig.readsOf(graphquery.OperationChanges, "absent"))
+		assert.Positive(t, rig.readsOf(graphquery.OperationWatch, "quiet"))
+
+		two := rig.open(wide, binding)
+		require.NotSame(t, rig.upstreamOf(wide), rig.upstreamOf(narrow))
+		page = viewAnswerOf(t, firstTold(wide, two))
+		assert.Contains(t, page, "pod-busy")
+		assert.Contains(t, page, "pod-quiet")
+		assert.NotContains(t, page, "absent")
+		rig.changePod(t, "busy", rig.busy)
+		rig.settle()
+		assert.Equal(t, []string{viewdata.KindAnswer, viewdata.KindDelta}, kindsOf(wide.window.told(two.ViewID)))
+		assert.Equal(t, []string{viewdata.KindAnswer}, kindsOf(narrow.window.told(one.ViewID)))
+		rig.changePod(t, "quiet", rig.quiet)
+		rig.settle()
+		told := narrow.window.told(one.ViewID)
+		require.Equal(t, []string{viewdata.KindAnswer, viewdata.KindDelta}, kindsOf(told))
+		assert.Contains(t, string(told[1].Graph.Delta), "pod-quiet")
+	})
+}
+
+func TestGraphConnectionChangesRefuseMissingAndDeniedAlikeWithoutAView(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		rig.refuseConnectionTo(reader.owner, "busy")
+		busy := graphquery.WatchConnection{PluginID: "p1", Connection: "busy", Types: []string{}}
+		missing := graphquery.WatchConnection{PluginID: "p1", Connection: "absent", Types: []string{}}
+		var refused string
+		for _, connections := range [][]graphquery.WatchConnection{{missing}, {busy}, {busy, missing}} {
+			_, err := rig.openOnly(reader, graphBindingText("changes", map[string]any{"connections": connections}))
+			require.Equal(t, "NOT_FOUND", graphErrorCode(err))
+			if refused == "" {
+				refused = err.Error()
+			}
+			require.EqualError(t, err, refused)
+		}
+		assert.Empty(t, rig.upstreamsOf(reader))
+		assert.Zero(t, rig.slotsHeld(reader.owner))
+		assert.Zero(t, rig.reads(graphquery.OperationWatch), "no empty watch of every connection")
+	})
+}
+
+func TestGraphConnectionChangesValidateBeforeAdmission(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		connection := graphquery.WatchConnection{PluginID: "p1", Connection: "busy", Types: []string{}}
+		many := make([]graphquery.WatchConnection, graphquery.MaxWatchTargets+1)
+		for i := range many {
+			many[i] = connection
+		}
+		for _, request := range []map[string]any{
+			{"connections": many},
+			{"connections": many[:1], "target": rig.podTarget("busy")},
+			{"connections": many[:1], "up": 1},
+			{"connections": many[:1], "from": "20", "to": "10"},
+			{"connections": []graphquery.WatchConnection{{PluginID: "p1", Connection: "quiet", Types: []string{""}}}},
+		} {
+			_, err := rig.openOnly(reader, graphBindingText("changes", request))
+			require.Equal(t, "INVALID_REQUEST", graphErrorCode(err))
+		}
+		assert.Zero(t, rig.reads(viewdata.OperationOpen))
+		assert.Zero(t, rig.slotsHeld(reader.owner))
+	})
+}
+
+// A page of one need not name every connection admitted for the feed. Losing either one must still stop delivery at both sinks, including a retry of an already offered page.
+func TestGraphConnectionChangesRecheckAllConnectionsAtHandOffAndPull(t *testing.T) {
+	for _, lost := range []string{"busy", "quiet"} {
+		t.Run(lost+"/native", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newGraphArmRig(t)
+				reader := rig.reader(11)
+				gate := &graphBudgetGate{Delivery: rig.delivery, entered: make(chan struct{}), resume: make(chan struct{})}
+				rig.arm.delivery = gate
+				opened, err := rig.openOnly(reader, changesInBoth)
+				require.NoError(t, err)
+				synctest.Wait()
+				require.NoError(t, rig.arm.Sync(reader.ctx, opened.ViewID))
+				<-gate.entered
+				rig.refuseConnectionTo(reader.owner, lost)
+				close(gate.resume)
+				synctest.Wait()
+				told := reader.window.told(opened.ViewID)
+				require.Equal(t, []string{viewdata.KindStatus}, kindsOf(told))
+				assert.Equal(t, viewdata.PhaseDenied, told[0].State.Phase)
+				assert.Nil(t, told[0].Graph)
+				assert.Zero(t, rig.slotsHeld(reader.owner))
+			})
+		})
+		t.Run(lost+"/page", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newGraphArmRig(t)
+				reader := rig.reader(11)
+				rig.windows.windows[reader.owner] = &watchPage{watchWindow: newWatchWindow(11), client: "page"}
+				opened := rig.open(reader, changesInBoth)
+				pull := func() []viewdata.Event {
+					return rig.delivery.Pull(reader.owner, []string{opened.ViewID}, map[string]string{opened.ViewID: opened.PullCursor}).Events
+				}
+				require.Equal(t, []string{viewdata.KindAnswer}, kindsOf(pull()))
+				rig.refuseConnectionTo(reader.owner, lost)
+				for _, event := range pull() {
+					assert.Nil(t, event.Graph, "a retry of the same cursor must not replay the page")
+				}
+				synctest.Wait()
+				assert.Zero(t, rig.slotsHeld(reader.owner))
+			})
+		})
+	}
+}
+
+const changesInBoth = `{"binding":"omniview.binding/v1","source":"graph","read":"changes","request":{"connections":[{"pluginID":"p1","connection":"busy"},{"pluginID":"p1","connection":"quiet"}],"limit":1}}`
+
+func TestGraphFeedReleasesTheTapOfAnUnknownWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		opened := rig.open(reader, graphBindingText("changes", map[string]any{"target": rig.podTarget("busy")}))
+		up := rig.upstreamOf(reader)
+		lost := up.token()
+		require.NotEmpty(t, lost)
+		require.NoError(t, rig.queries.Unwatch(reader.ctx, lost))
+		up.nudge()
+		synctest.Wait()
+		require.NotEmpty(t, up.token())
+		require.NotEqual(t, lost, up.token(), "the hub no longer knew the token, so the arm took another watch")
+		require.NoError(t, rig.arm.Close(reader.ctx, opened.ViewID))
+		windows := rig.ingest.watchFeed().windows
+		windows.mu.Lock()
+		defer windows.mu.Unlock()
+		assert.Empty(t, windows.taps)
+	})
 }
 
 // A view carries no detail of an action run, whichever window reads it: what a run says of its session and its parameters is never told through an upstream, and the run's identifier is
-// the hub's name for it and never its own. The verbs of the table follow a root, whose deltas hold no run; a feed of a whole connection does, and it is read as the others are.
+// the hub's name for it and never its own. A watch of a whole connection follows the runs that touched its resources.
 func TestAViewCarriesNoDetailOfAnActionRunEvenForTheHostsOwnWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host := newHostWindowRealm()
 		rig := newGraphArmRigOver(t, &host)
 		own := rig.hostReader(host)
-		opened := rig.attachRead(own, connectionFeed{connection: "busy"}, graphquery.DetailFull)
+		opened := rig.open(own, graphBindingText("changes", map[string]any{"connections": []map[string]string{{"pluginID": "p1", "connection": "busy"}}}))
 		up := rig.upstreamOf(own)
 		require.True(t, rig.queries.ownWindow(rig.admitted(own)), "the reader is the authenticated window of the host")
 

@@ -135,7 +135,8 @@ describe('the bell', () => {
   it('holds no listener for a press on the document while the centre is closed, however many notices come, and lets go of it when the centre closes', async () => {
     const add = vi.spyOn(document, 'addEventListener');
     const remove = vi.spyOn(document, 'removeEventListener');
-    const m = mountWindow();
+    // A ready page has no pending entry request listening for a pointer press.
+    const m = mountWindow({ page: <input aria-label="Search" data-page-entry="" /> });
     const presses = () => add.mock.calls.filter(([type]) => type === 'pointerdown').length - remove.mock.calls.filter(([type]) => type === 'pointerdown').length;
     act(() => {
       m.f.store.notify({ title: 'Timed out', severity: 'error', source: 'cloud' });

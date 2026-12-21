@@ -248,11 +248,15 @@ export type RevocationStakes = {
   readonly unrevoked: number;
   /** The latest instant one of those can be valid at the service. */
   readonly unrevokedUntil: number | undefined;
-  /** The latest instant any of the three can be valid at the service. */
+  /** Leases that cannot be revoked by design: the issuer cannot end this kind of lease (or gave nothing to end it by), so it ends at its expiry, and that is no failure. Not counted in `unrevoked`. */
+  readonly unrevocable: number;
+  /** The latest instant one of those can be valid at the service. */
+  readonly unrevocableUntil: number | undefined;
+  /** The latest instant any of these can be valid at the service. */
   readonly until: number | undefined;
 };
 
-const NO_STAKES: RevocationStakes = { waiting: 0, waitingUntil: undefined, inUse: 0, inUseUntil: undefined, unrevoked: 0, unrevokedUntil: undefined, until: undefined };
+const NO_STAKES: RevocationStakes = { waiting: 0, waitingUntil: undefined, inUse: 0, inUseUntil: undefined, unrevoked: 0, unrevokedUntil: undefined, unrevocable: 0, unrevocableUntil: undefined, until: undefined };
 
 const latest = (before: number | undefined, at: number | undefined): number | undefined => (at !== undefined && (before === undefined || at > before) ? at : before);
 
@@ -265,6 +269,8 @@ export function stakesOf(entries: readonly RevocationFacts[], now: number): Revo
       stakes = { ...stakes, waiting: stakes.waiting + 1, waitingUntil: latest(stakes.waitingUntil, entry.notAfter), until: latest(stakes.until, entry.notAfter) };
     } else if (entry.state === 'serving') {
       stakes = { ...stakes, inUse: stakes.inUse + 1, inUseUntil: latest(stakes.inUseUntil, entry.notAfter), until: latest(stakes.until, entry.notAfter) };
+    } else if (entry.state === 'unknown' && (entry.reason === 'issuer-cannot' || entry.reason === 'no-state') && live) {
+      stakes = { ...stakes, unrevocable: stakes.unrevocable + 1, unrevocableUntil: latest(stakes.unrevocableUntil, entry.notAfter), until: latest(stakes.until, entry.notAfter) };
     } else if ((entry.state === 'unknown' || entry.state === 'failed') && live) {
       stakes = { ...stakes, unrevoked: stakes.unrevoked + 1, unrevokedUntil: latest(stakes.unrevokedUntil, entry.notAfter), until: latest(stakes.until, entry.notAfter) };
     }
@@ -308,9 +314,13 @@ export const resetLossSaid = (loss: ResetLoss): string => {
   return said.join(' ');
 };
 
-/** The leases that could not be revoked, said once for every dialog. */
-const unrevokedSaid = (stakes: RevocationStakes): readonly RevocationSaid[] =>
-  stakes.unrevoked === 0 ? [] : [{ tone: 'warning', text: `${leases(stakes.unrevoked)} could not be revoked.${until(stakes.unrevoked, stakes.unrevokedUntil)}` }];
+/**
+ * The leases that could not be revoked, said once for every dialog, and, apart from them and without the word of a failure, the ones that cannot be revoked by design (the issuer cannot end this kind of lease): they end at their expiry.
+ */
+const unrevokedSaid = (stakes: RevocationStakes): readonly RevocationSaid[] => [
+  ...(stakes.unrevoked === 0 ? [] : [{ tone: 'warning', text: `${leases(stakes.unrevoked)} could not be revoked.${until(stakes.unrevoked, stakes.unrevokedUntil)}` } as const]),
+  ...(stakes.unrevocable === 0 ? [] : [{ tone: 'info', text: `${leases(stakes.unrevocable)} can't be revoked: this kind of lease ends at ${stakes.unrevocable === 1 ? 'its' : 'their'} expiry.${until(stakes.unrevocable, stakes.unrevocableUntil)}` } as const]),
+];
 
 /**
  * What deleting a credential does about the leases that concern it. A credential a plugin issues: the host drops the lease it holds and asks the issuer to revoke it, and keeps asking for the ones that are owed. A credential that was entered, which issuers sign in
@@ -339,7 +349,7 @@ export function deleteRevocationsSaid(issued: boolean, stakes: RevocationStakes)
  */
 export function resetRevocationsSaid(stakes: RevocationStakes, usable: boolean): readonly RevocationSaid[] {
   if (!usable) {
-    const open = stakes.waiting + stakes.inUse + stakes.unrevoked;
+    const open = stakes.waiting + stakes.inUse + stakes.unrevoked + stakes.unrevocable;
     return open === 0 ? [] : [{ tone: 'warning', text: `The store can't be read, so Omniview may not be able to revoke ${leases(open)} before it is erased.${until(open, stakes.until, true)}` }];
   }
 

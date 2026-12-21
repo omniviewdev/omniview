@@ -49,9 +49,6 @@ func (a *ViewArm) Open(ctx context.Context, binding viewdata.Binding, reader vie
 }
 
 func (a *ViewArm) openResources(ctx context.Context, b viewdata.ResourcesBinding, reader viewdata.Reader) (viewdata.Opened, error) {
-	if b.First == viewdata.FirstPage {
-		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"first\" asks for an early first page, which the host does not give yet.")
-	}
 	resolved, err := a.c.ResolveTarget(ctx, b.Plugin, ResolveTargetRequest{
 		Route: resourcev2.AccessRoute{Connection: b.Connection}, Type: b.Type, Representation: b.Representation, Scope: b.Scope,
 	})

@@ -232,7 +232,7 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
 
     const error = failures.get(name)?.shift();
     if (error !== undefined) {
-      // eslint-disable-next-line @typescript-eslint/only-throw-error -- the host rejects with its parsed envelope, a plain object, and that is what the store reads
+      // oxlint-disable-next-line typescript/only-throw-error -- the host rejects with its parsed envelope, a plain object, and that is what the store reads
       throw error;
     }
   }

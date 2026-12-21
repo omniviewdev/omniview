@@ -165,17 +165,17 @@ type TerminalBodyProps = {
 export function TerminalBody({ sessions, session, visible, load, screenReader, preferences, bells, pastes, name, onNewHere, onSplit, canSplit }: TerminalBodyProps) {
   const feed = useSyncExternalStore(sessions.subscribeFeeds, () => sessions.feedOf(session.id));
   // The person pressed a control in the lane (Take it back) and wants the keyboard in the screen the registry makes for it: the request lives here, which that screen does not replace.
-  const keyboard = useRef(false);
+  const keyboard = useRef<Element | null>(null);
   if (feed === undefined) {
     return <PanelEmpty icon={TERMINAL_ICON} title={TERMINAL_GONE.title} hint={TERMINAL_GONE.hint} />;
   }
 
   const takeBack = () => {
-    keyboard.current = true;
+    keyboard.current = document.activeElement;
     // The registry says whether it gave the session another feed. A press that left the feed as it was leaves no new screen to take the keyboard, and the request must not wait for another feed that comes by itself.
     void sessions.takeBack(session.id).then((swapped) => {
       if (!swapped) {
-        keyboard.current = false;
+        keyboard.current = null;
       }
     });
   };
@@ -183,19 +183,21 @@ export function TerminalBody({ sessions, session, visible, load, screenReader, p
   // The person restarts the session (the lane's Restart, or Enter in its screen) and wants the keyboard in the new shell: the request lives here, which the screen that goes on with the new feed does not replace. A press that starts nothing
   // leaves no request behind.
   const restart = (): boolean => {
-    keyboard.current = true;
+    keyboard.current = document.activeElement;
     const done = sessions.restart(session.id);
     if (!done) {
-      keyboard.current = false;
+      keyboard.current = null;
     }
 
     return done;
   };
 
   const takeKeyboard = () => {
-    const asked = keyboard.current;
-    keyboard.current = false;
-    return asked;
+    const owner = keyboard.current;
+    keyboard.current = null;
+    // Replacing the screen removes its focused control. A different control,
+    // even another panel button, is a new choice and keeps the keyboard.
+    return owner !== null && (document.activeElement === owner || (!owner.isConnected && document.activeElement === document.body));
   };
 
   return (
@@ -378,11 +380,12 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
 
   // The user started this session and wants to type in it (S116a), or pressed Take it back in the lane and wants to type in the terminal the registry made a screen for: once its screen is there and its process is, the
   // keyboard goes in, unless the person went somewhere else meanwhile. Both requests are spent when the keyboard is due, wherever it goes.
-  const running = status.state === 'running';
+  // Finished screens still accept pane navigation for scrollback and restart.
+  const canEnter = status.state === 'running' || status.state === 'ended' || status.state === 'failed';
   // A press can ask for the keyboard of a terminal that is already on screen and running (the same command pressed twice, its tab chosen again): nothing else changes for this body then, so it watches the panel's asks and wakes on one.
   const keyboardAsked = useSyncExternalStore(sessions.subscribeKeyboard, sessions.keyboardAsks);
   useEffect(() => {
-    if (!visible || !view.ready || !running) {
+    if (!visible || !view.ready || !canEnter) {
       return;
     }
 
@@ -391,7 +394,7 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
     if (started || (pressed && focusIsFree())) {
       screen.focus();
     }
-  }, [screen, sessions, session.id, visible, view.ready, running, takeKeyboard, keyboardAsked]);
+  }, [screen, sessions, session.id, visible, view.ready, canEnter, takeKeyboard, keyboardAsked]);
   // A request to show a command (the finished-command notice's Show): once this body is on screen and its screen is there, the view moves to the command, and the keyboard goes in the terminal, which the person asked for by pressing Show,
   // wherever it was. The registry keeps the request until it is taken; a command the screen no longer holds is said, and the request is spent all the same.
   const jump = useSyncExternalStore(sessions.subscribeJumps, () => sessions.pendingJump(session.id));

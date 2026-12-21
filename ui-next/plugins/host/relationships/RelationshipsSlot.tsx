@@ -2,9 +2,7 @@ import { ErrorBody, SectionCard } from '@omniviewdev/kit';
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
-import type { RelationshipsSource } from './port';
-import type { RelationshipsRequest } from './read';
-import type { Refreshes } from './refreshes';
+import type { RelationshipsSlotProps } from './port';
 import { FAILED_TO_DISPLAY, SECTION_ID, TITLE } from './section';
 
 // What a detail page is given to draw its Relationships section with (`DetailPage`'s `relationships`): the section in a boundary of its own, so that what it does while it draws is its failure and no other part of the page's, and read after the page's first
@@ -12,19 +10,11 @@ import { FAILED_TO_DISPLAY, SECTION_ID, TITLE } from './section';
 
 const ConnectedSection = lazy(async () => import('./ConnectedSection').then(({ ConnectedSection: Section }) => ({ default: Section })));
 
-type Props = {
-  /** The window's reads, follower, authority and catalog: the section makes its port of them when its code has come. */
-  readonly source: RelationshipsSource;
-  readonly request: RelationshipsRequest;
-  /** The page's Refresh: the section reads again when it is asked. */
-  readonly refreshes: Refreshes;
-};
-
-/** What names the object a section is for: the same text for the same object, whatever order its address was written in. */
-const identityOf = ({ plugin, connection, reference }: RelationshipsRequest): string => JSON.stringify([plugin, connection, addressKey(reference.address) ?? '', reference.incarnation ?? '']);
-
-export function RelationshipsSlot({ source, request, refreshes }: Props) {
-  const identity = identityOf(request);
+export function RelationshipsSlot({ source, request, refreshes, history }: RelationshipsSlotProps) {
+  const { plugin, connection, reference } = request;
+  // The same key names this section and the resource in the Graph route. Without it, opening Graph would land on the finder instead.
+  const address = addressKey(reference.address);
+  const identity = JSON.stringify([plugin, connection, address ?? '', reference.incarnation ?? '']);
   return (
     <PlacementBoundary
       placement={SECTION_ID}
@@ -36,7 +26,7 @@ export function RelationshipsSlot({ source, request, refreshes }: Props) {
       )}
     >
       <Suspense fallback={null}>
-        <ConnectedSection key={identity} source={source} request={request} refreshes={refreshes} />
+        <ConnectedSection key={identity} source={source} request={request} refreshes={refreshes} history={address ? history : undefined} />
       </Suspense>
     </PlacementBoundary>
   );

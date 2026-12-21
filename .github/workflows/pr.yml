@@ -225,6 +225,18 @@ jobs:
       - name: Install dependencies
         run: task check:ui-install
 
+      # PRs can restore default-branch caches, but cannot share caches with one another.
+      - uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/ui-lint
+          key: ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-
+      - name: Prime file-local lint checks
+        run: |
+          node scripts/lint-compat.mjs
+          pnpm lint:css
+
   # One canonical application execution; the exact required check name stays
   # stable even though reusable workflow checks have a caller/job prefix.
   e2e-application:

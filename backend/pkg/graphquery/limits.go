@@ -71,6 +71,8 @@ const (
 const (
 	// MaxAttributeNames is the most recorded facts a read may name.
 	MaxAttributeNames = graphhistory.MaxAttributeNames
+	// MaxAttributesDepth bounds nested objects and arrays in a recorded fact.
+	MaxAttributesDepth = graphhistory.MaxAttributesDepth
 	// MaxCount bounds a count that reads no node: the resources of a type in a scope, the first hop around a resource, the versions of a resource in a window. Past it a count is at least that many.
 	MaxCount = graphhistory.MaxCount
 	// MaxTally bounds a count that reads nodes: by the value of a fact, deeper than one hop, the dependents of a resource. Past it a count is at least that many.

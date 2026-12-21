@@ -241,7 +241,7 @@ type FixtureApi = {
 };
 
 declare global {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augmenting the global Window takes an interface
+  // oxlint-disable-next-line typescript/consistent-type-definitions -- augmenting the global Window takes an interface
   interface Window {
     __fixture?: FixtureApi;
   }

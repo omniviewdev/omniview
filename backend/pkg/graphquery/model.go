@@ -509,6 +509,11 @@ type FindRequest struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// Key matches the resources that hold this key, or that refer to its value under its relationship. The host normalizes the value and hashes it for sensitive kinds.
 	Key *FindKey `json:"key,omitempty"`
+	// Identifier finds holders of a value in every non-sensitive kind that recognizes it. It takes a prefix, type or scope but no name, labels, key, count or cursor.
+	// A host or authenticated host window can also find holders across admitted connections, including current live holders. The answer is one page.
+	Identifier string `json:"identifier,omitempty"`
+	// Links is a host-only restriction on cross-connection identifier reads, not a wire option.
+	Links LinkMode `json:"-"`
 	// Attributes names the recorded facts to return on each match, at most MaxAttributeNames of them. Empty asks for none.
 	Attributes []string `json:"attributes,omitempty"`
 	// Count asks for the resources of some types to be counted instead of listed (see [FindCount]): the request then names the scope and the instant, and nothing else.
@@ -702,6 +707,10 @@ type StatementRequest struct {
 	Explain bool `json:"explain"`
 	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows. It is part of what the plan costs: a caller whose budget allows fewer rows asks for no more than that.
 	MaxRows int `json:"maxRows"`
+	// Links opts into strong key links with [LinksStrong] and weak ones as well with [LinksAll]. Empty and [LinksOff] follow declared relationships alone.
+	// A named connection still selects its own environments. Omit it to cross connections. Only the host and its authenticated windows may follow links,
+	// and only over populations they may read whole. The plan and the run use the same mode and reach.
+	Links LinkMode `json:"links,omitempty"`
 }
 
 // Diagnostic says what is wrong with a statement that was refused, and where. It describes the statement the caller wrote and holds nothing else.
