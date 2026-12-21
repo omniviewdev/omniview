@@ -75,7 +75,14 @@ type generations struct {
 }
 
 func newGenerations() *generations {
-	return &generations{retiring: map[*generation]struct{}{}, byID: map[string]*genSession{}}
+	return &generations{
+		mu:       sync.Mutex{},
+		newest:   nil,
+		live:     nil,
+		retiring: map[*generation]struct{}{},
+		byID:     map[string]*genSession{},
+		made:     0,
+	}
 }
 
 // install makes g the newest. It answers the sessions that the relay is to close: those of the generations that this one
@@ -138,8 +145,8 @@ func (gs *generations) liveGenerations() []*generation {
 	return slices.Clone(gs.live)
 }
 
-// counts says how many generations are live and how many retiring ones are still held by a call or a request.
-func (gs *generations) counts() (live, retiring int) {
+// counts says how many generations are live, and how many retiring ones are still held by a call or a request.
+func (gs *generations) counts() (int, int) {
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
 	return len(gs.live), len(gs.retiring)
@@ -357,7 +364,7 @@ func closeAll(sessions []*mcp.ServerSession) {
 // so a session of an old one is told that its list changed.
 type generationListing struct{ gens *generations }
 
-var _ toolListing = generationListing{}
+var _ toolListing = generationListing{gens: nil}
 
 func (l generationListing) AddTool(tool *mcp.Tool, handler mcp.ToolHandler) {
 	for _, g := range l.gens.liveGenerations() {
@@ -383,6 +390,7 @@ func (r *Relay) newGeneration(text string) *generation {
 		InitializedHandler: r.onInitialized,
 	}
 	r.advertise(options)
+	//nolint:exhaustruct // Unset SDK fields of the implementation are optional.
 	server := mcp.NewServer(&mcp.Implementation{Name: "omniview", Version: r.version}, options)
 	g := &generation{
 		serial:   0,

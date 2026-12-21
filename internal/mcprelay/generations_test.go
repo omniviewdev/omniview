@@ -283,8 +283,8 @@ func TestASessionWithACallInFlightIsNotClosedByRetirementAndIsClosedAfterTheCall
 	require.False(t, got.result.IsError)
 	_ = busyServer.Wait()
 	waitUntil(t, "the retired generation is dropped after its call", func() bool {
-		_, retiring := h.relay.gens.counts()
-		return retiring == 0
+		_, stillRetiring := h.relay.gens.counts()
+		return stillRetiring == 0
 	})
 }
 
