@@ -257,7 +257,7 @@ func newConformanceWorld(t *testing.T, writes bool) *conformanceWorld {
 		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
 	}
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "c1", AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", AccessAllowed))
 	h.relay.resync()
 	return &conformanceWorld{
 		h: h, say: say, session: h.connect(t, nil), graphNames: len(named), writes: writes,
