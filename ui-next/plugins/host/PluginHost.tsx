@@ -67,6 +67,7 @@ import {
   type TabsStore,
 } from '../../shell';
 import type { ExtensionViewRoute, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
+import { createTabContextStore, type TabContextStore } from '../../shell/core/context';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
@@ -99,7 +100,9 @@ import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, reachOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
-import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { createPageContext, PageContextSourceContext, type PageContextSource } from './context';
+import { choiceOfList } from './context/connection';
+import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -288,6 +291,10 @@ type Host = {
   /** The route each plugin was last shown at, by plugin: where its sidebar picks up when the rail shows it while another plugin's tab is on screen. */
   readonly routes: Published<TabRoute>;
   readonly tabs: TabsStore;
+  /** What a page says it is focused on and what is selected in it, for each open tab: never saved, and dropped with the tab (`shell/core/context`). Attached to the tabs while the window is on screen. */
+  readonly parts: TabContextStore;
+  /** The window's record of the page on screen, and the page facts the window's readers share (`context.ts`). Host-internal: it is not given to a plugin. */
+  readonly pageContext: PageContextSource;
   readonly navigation: TabNavigation;
   /** The window's bottom panel. Its tools and sessions come from the plugins that are ready (`panel.ts`). */
   readonly panel: PanelStore;
@@ -366,13 +373,8 @@ function choiceOf(connections: HostConnections | undefined, plugin: string): Plu
     return undefined;
   }
 
-  const { loaded, failed, connections: listed } = connections.store.getSnapshot();
-  return {
-    // A first read that failed leaves no list: nothing is known. A read that failed after one that worked leaves the earlier list, which is what the window goes by.
-    state: !loaded ? 'unread' : failed && listed.length === 0 ? 'failed' : 'ready',
-    keys: listed.flatMap((connection) => (connection.plugin === plugin ? [connection.key] : [])),
-    last: connections.recents.getSnapshot().find((use) => use.plugin === plugin)?.key,
-  };
+  const choice = choiceOfList(connections.store.getSnapshot(), plugin);
+  return choice && { ...choice, last: connections.recents.getSnapshot().find((use) => use.plugin === plugin)?.key };
 }
 
 /**
@@ -715,6 +717,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   }, navigation.ask);
   known.current = connections;
   const actions = createActionHost({ plugins, tabs, connections: connections?.store, contributors: authority ?? undefined });
+  // What the page on screen is, worked out once for the window (`context.ts`): the per-tab store is attached to the tabs by the window's effect, and the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
+  const parts = createTabContextStore();
+  const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, panel: store, actions: () => actions });
   const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: reachOf(tabs, store) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
@@ -807,6 +812,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
 
   return {
     frames,
+    parts,
+    pageContext,
     inspectors: new Inspectors(),
     names,
     nodes,
@@ -904,9 +911,6 @@ type FrameInputs = {
   /** The quick view the custom page on screen shows (LH4c), as the shell's right region takes it: absent when the page shows none. Only a custom page's registration has it. */
   readonly inspector: ShellInspector | undefined;
 };
-
-/** The page of a contribution a route names, as the host draws it: the plugin's own first page for one it does not have. */
-const pageOf = (contribution: ContributionV1, route: Route): string => (Object.hasOwn(contribution.pages, route.contribution) ? route.contribution : contribution.home);
 
 /**
  * What a tab's page is drawn from scratch for (`Shell`'s `pageKey`, KL7): the tab's place, which holds the route's parameters, except for a custom page, whose Body keeps what it keeps in state across a change of its own parameters (`context.setParams`, a link or an entry of the sidebar to the same
@@ -2317,19 +2321,22 @@ function WindowActionDialogs({ actions, pluginName }: { readonly actions: Action
   return <ActionDialogs runner={runner} pluginName={pluginName} />;
 }
 
-function WindowProviders({ actions, commands, navigation, children }: {
+function WindowProviders({ actions, pageContext, commands, navigation, children }: {
   readonly actions: ActionHost;
+  readonly pageContext: PageContextSource;
   readonly commands: () => readonly BindableCommand[];
   readonly navigation: ExtensionMenuNavigation;
   readonly children: ReactNode;
 }) {
   return (
     <ActionHostContext value={actions}>
-      <HostCommandsContext value={commands}>
-        <ExtensionMenuNavigationContext.Provider value={navigation}>
-          {children}
-        </ExtensionMenuNavigationContext.Provider>
-      </HostCommandsContext>
+      <PageContextSourceContext value={pageContext}>
+        <HostCommandsContext value={commands}>
+          <ExtensionMenuNavigationContext.Provider value={navigation}>
+            {children}
+          </ExtensionMenuNavigationContext.Provider>
+        </HostCommandsContext>
+      </PageContextSourceContext>
     </ActionHostContext>
   );
 }
@@ -2351,6 +2358,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
+  useLayoutEffect(() => host.parts.attach(tabs), [host, tabs]);
   useLayoutEffect(() => frames.attach(), [frames]);
   useLayoutEffect(() => authority ? watchViewFaces(tabs, authority, [host.connections?.store, nodes, host.pluginScopeNodes]) : undefined, [tabs, authority, host, nodes]);
   // The connections the window knows (HM1): the scope lane's picker, Home and the palette are made from them, and a link that names no connection waits for them (below).
@@ -2928,7 +2936,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
   return (
-    <WindowProviders actions={host.actions} commands={host.palette.commands} navigation={menuNavigation}>
+    <WindowProviders actions={host.actions} pageContext={host.pageContext} commands={host.palette.commands} navigation={menuNavigation}>
       {history?.offered() && scopeConnected && knownConnections && scopeIn && onScreen?.phase === 'ready' && onScreenRoute
         && onScreen.contribution.pages[pageOf(onScreen.contribution, onScreenRoute)]?.kind !== 'detail'
         ? <RecordingStatus plugin={onScreen.id} connection={scopeIn} />

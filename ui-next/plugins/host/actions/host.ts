@@ -12,6 +12,14 @@ import { createActionRunner, type ActionRunner } from './run';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
 
+/** What the page on screen published as action targets: the one projection of the foreground that a reader outside the action code may take. It carries the tab and the visit it is for, and no lease, runner or callback. */
+export type ActionEvidence = {
+  readonly tabId: TabId;
+  readonly visit: number;
+  readonly type?: ActionTargetV1;
+  readonly instance?: ActionTargetV1;
+};
+
 export type ActionHost = {
   readonly store: ActionStore;
   readonly runner: ActionRunner;
@@ -20,6 +28,11 @@ export type ActionHost = {
   active(): readonly ActionItemV1[];
   /** Whether this exact foreground projection can still be invoked. */
   current(item: ActionItemV1): boolean;
+  /**
+   * The targets the page on screen published (`type`: the list's kind of resource, `instance`: the focused or pressed row, or the detail page's resource), while the publication is for the live foreground, and nothing else of the host. `undefined`
+   * for no page, a page that published none, and a publication of a tab that is not on screen. The same frozen object for as long as the foreground and the targets are the same.
+   */
+  evidence(): ActionEvidence | undefined;
 };
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -173,6 +186,7 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
   let dirty = false;
   let foreground: Foreground | undefined;
   let publication: Publication | undefined;
+  let projectedEvidence: { readonly foreground: Foreground; readonly type: ActionTargetV1 | undefined; readonly instance: ActionTargetV1 | undefined; readonly value: ActionEvidence } | undefined;
   let typeEvidence = 0;
   let instanceEvidence = 0;
   let bindingRevision = 0;
@@ -588,6 +602,26 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
         sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === pluginID), lease.owner);
     },
     visit: livePage,
+    evidence() {
+      const page = publication;
+      if (page === undefined || foreground === undefined || page.foreground !== foreground || readForeground() !== foreground || (page.type === undefined && page.instance === undefined)) {
+        return undefined;
+      }
+
+      const held = projectedEvidence;
+      if (held?.foreground === foreground && held.type === page.type && held.instance === page.instance) {
+        return held.value;
+      }
+
+      const value: ActionEvidence = Object.freeze({
+        tabId: foreground.tabId,
+        visit: foreground.visit,
+        ...(page.type === undefined ? {} : { type: page.type }),
+        ...(page.instance === undefined ? {} : { instance: page.instance }),
+      });
+      projectedEvidence = { foreground, type: page.type, instance: page.instance, value };
+      return value;
+    },
     binding,
     publish(slot, place, evidence) {
       const visit = livePage(place);
