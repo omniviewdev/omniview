@@ -15,6 +15,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // listChanges is a client that counts what the relay tells it of its lists. Each notification is one value on a channel.
@@ -344,12 +346,16 @@ func TestListChangesReachTheSessionsOfEveryGeneration(t *testing.T) {
 	}
 	require.ElementsMatch(t, listed(old), listed(fresh), "the new generation starts with every entry that the old one holds")
 
-	extra := append(fixtureResources(), ResourceSpec{Area: AreaContext, URI: "omniview://context/extra", Name: "extra", MIMEType: "text/plain"})
+	extra := append(fixtureResources(),
+		ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://context/extra", Name: "extra", MIMEType: "text/plain"})
 	f.resources.set(extra...)
+	// The list changed only if the relay took the entry: a pass that refused it tells no session, so that is asserted first and
+	// the wait below is for a notification that is owed.
+	f.relay.refresh.passes.Wait()
+	require.Contains(t, listed(old), "omniview://context/extra", "the relay serves the new entry")
+	require.ElementsMatch(t, listed(old), listed(fresh))
 	told(t, oldChanges.resources, "resources/list_changed on the old session")
 	told(t, freshChanges.resources, "resources/list_changed on the new session")
-	require.ElementsMatch(t, listed(old), listed(fresh))
-	require.Contains(t, listed(old), "omniview://context/extra")
 }
 
 func TestASubscriptionOfAnOldSessionIsToldOfAnUpdateAndEndsWithTheSession(t *testing.T) {
