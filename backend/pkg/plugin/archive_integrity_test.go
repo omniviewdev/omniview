@@ -281,7 +281,7 @@ func reviewedIntegrityPair(t *testing.T, pm *pluginManager, private bool, candid
 	}
 	review := func(version string) RegistryRelease {
 		return RegistryRelease{Version: version, Channel: "stable", RegistrySource: origin.Source,
-			ArtifactChecksum: releases[version].checksum, DataOnlyTheme: true}
+			ArtifactChecksum: releases[version].checksum, RequireDataOnly: true}
 	}
 	return origin, review("1.0.0"), review("2.0.0")
 }
@@ -374,7 +374,7 @@ func TestReviewedDataOnlyThemeRejectsSignedMixedPackage(t *testing.T) {
 			require.Equal(t, apperror.TypePluginThemeConsentMismatch, problem.Type, "a version number alone cannot grant code execution")
 			require.Equal(t, previous, listedPlugin(t, pm, themeOwner))
 			require.Equal(t, files, archiveDeadRuntimeTree(t, pm.pluginsRoot.ResolvePath("")))
-			update.DataOnlyTheme = false // Control: a user explicitly agreed to plugin code.
+			update.RequireDataOnly = false // Control: a user explicitly agreed to plugin code.
 			_, err = pm.InstallRegistryRelease(themeOwner, update)
 			require.NoError(t, err)
 			require.FileExists(t, pm.pluginsRoot.ResolvePath(themeOwner+"/assets/entry.js"))

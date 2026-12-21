@@ -56,7 +56,7 @@ func (pm *pluginManager) PickNewLocalPlugin(dev bool) (*LocalPluginPreview, erro
 }
 
 func (pm *pluginManager) previewLocalPlugin(path string, dev bool) (*LocalPluginPreview, error) {
-	selection, err := inspectLocalPlugin(path, dev)
+	selection, err := pm.inspectLocalPlugin(path, dev)
 	if errors.Is(err, errInvalidPluginManifest) {
 		return nil, incompatibleManifestError(err)
 	}
@@ -99,7 +99,7 @@ func (pm *pluginManager) rememberLocalSelection(selection *localPluginSelection)
 	pm.localSelections[selection.token] = selection
 }
 
-func inspectLocalPlugin(path string, dev bool) (*localPluginSelection, error) {
+func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPluginSelection, error) {
 	canonical, err := devcontract.CanonicalPath(path)
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func inspectLocalPlugin(path string, dev bool) (*localPluginSelection, error) {
 	switch {
 	case dev && stat.IsDir():
 		selection.folder = stat
-		selection.meta, err = parseMetadataFromPluginPath(canonical)
+		selection.meta, _, err = pm.readDevInstallManifest(canonical)
 	case !dev && stat.Mode().IsRegular():
 		selection.meta, selection.digest, err = inspectLocalArchive(canonical)
 	default:

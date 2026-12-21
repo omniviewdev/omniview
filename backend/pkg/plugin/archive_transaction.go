@@ -201,6 +201,8 @@ func (pm *pluginManager) preflightArchive(metadata config.PluginMeta, candidate 
 		}); archiveErr != nil {
 			return nil, archiveErr
 		}
+	} else if metadata.IsDataOnly() && entries.executableErr != nil {
+		return nil, entries.executableErr
 	}
 	if !metadata.HasBackendCapabilities() {
 		return pack.Documents, nil
@@ -622,13 +624,16 @@ type archiveInstallCheck func(*plugintypes.PluginRecord, *config.PluginMeta) err
 
 func themeConsentMismatch() error {
 	return apperror.New(apperror.TypePluginThemeConsentMismatch, http.StatusUnprocessableEntity,
-		"Package is not a data-only theme", "This change would exceed the accepted theme capabilities. Nothing was installed. Review the release and contact the registry administrator.")
+		"Package is not data-only", "This change requires consent to install plugin code. Nothing was installed. Review the release and contact the registry administrator.")
 }
 
-// A direct or automatic version update cannot grant code execution to an
-// installed data-only theme. The user must explicitly review the mixed release.
-func keepUnreviewedThemeDataOnly(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
-	if current != nil && current.Metadata.DeclaresThemes() && current.Metadata.IsDataOnly() && !candidate.IsDataOnly() {
+// A version number alone cannot grant permission to run plugin code.
+func keepUnreviewedUpdateDataOnly(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
+	return checkCodeConsent(current != nil && current.Metadata.IsDataOnly(), candidate)
+}
+
+func checkCodeConsent(requireDataOnly bool, candidate *config.PluginMeta) error {
+	if requireDataOnly && !candidate.IsDataOnly() {
 		return themeConsentMismatch()
 	}
 	return nil
@@ -719,8 +724,8 @@ func (pm *pluginManager) installArchiveCandidate(
 	// The loader consumes the extracted file, not an earlier tar entry.
 	// All capability, trust, publication and event decisions use that same data.
 	*metadata = actualMetadata
-	if verification.dataOnlyTheme && (!actualMetadata.DeclaresThemes() || !actualMetadata.IsDataOnly()) {
-		return false, themeConsentMismatch()
+	if err = checkCodeConsent(verification.requireDataOnly, metadata); err != nil {
+		return false, err
 	}
 	if version != "" {
 		// Registry verification already authenticated the downloaded archive.
@@ -856,7 +861,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	return true, nil
 }
 
-// Preserve unknown manifest fields while making the registry version durable
+// Preserve comments, layout and key order while making the registry version durable
 // before the candidate can replace the canonical installation.
 func persistArchiveVersion(path, version string) error {
 	data, err := os.ReadFile(path)

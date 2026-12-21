@@ -134,21 +134,27 @@ func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin h
 	}
 
 	pm.recordsMu.RLock()
-	current := pm.records[plugin.id]
-	eligible := followsHostChannel(current) && current.Revision == plugin.revision && current.Metadata.Version == plugin.version
-	dataOnlyTheme := eligible && current.Metadata.DeclaresThemes() && current.Metadata.IsDataOnly()
+	selection, eligible := plugin.selection(pm.records[plugin.id], version)
 	pm.recordsMu.RUnlock()
 	if !eligible {
 		return nil
 	}
-	selection := RegistryRelease{
+	_, err := pm.installPluginVersionLocked(plugin.id, version.Version, "", &selection, true)
+	return err
+}
+
+// Automatic updates have no per-release review. Bind the execution boundary
+// to the same installed revision as the update, not to the registry listing.
+func (plugin hostChannelCandidate) selection(current *plugintypes.PluginRecord, version registry.VersionInfo) (RegistryRelease, bool) {
+	if !followsHostChannel(current) || current.Revision != plugin.revision || current.Metadata.Version != plugin.version {
+		return RegistryRelease{}, false
+	}
+	return RegistryRelease{
 		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: "",
 		Version: version.Version, Channel: version.Channel, PinChannel: false,
 		RegistrySource: version.RegistrySource, ArtifactChecksum: version.ArtifactChecksum,
-		DataOnlyTheme: dataOnlyTheme,
-	}
-	_, err := pm.installPluginVersionLocked(plugin.id, version.Version, "", &selection, true)
-	return err
+		RequireDataOnly: current.Metadata.IsDataOnly(),
+	}, true
 }
 
 // Run once in the background after each successful startup. The old profile

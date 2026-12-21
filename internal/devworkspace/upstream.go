@@ -18,7 +18,6 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
-	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
@@ -59,6 +58,7 @@ type RepositoryUpdatePlan struct {
 	TreesEqual           bool                          `json:"treesEqual"`
 	BlockerPaths         []string                      `json:"blockerPaths,omitempty"`
 	BlockedReason        string                        `json:"blockedReason,omitempty"`
+	BlockedDetail        string                        `json:"blockedDetail,omitempty"`
 	ConfigurationChoices []UpstreamConfigurationChoice `json:"configurationChoices,omitempty"`
 }
 
@@ -380,7 +380,11 @@ func planTrackingRepository(
 	p.TreesEqual = refValue(ctx, r.CommonDir, p.ActualHEAD+"^{tree}") ==
 		refValue(ctx, r.CommonDir, p.TargetSHA+"^{tree}")
 	classifyUpstreamAncestry(ctx, r, &p)
-	validatePlannedPlugins(ctx, w, r, repository.ID, &p)
+	if refusal := validateCapturedPlugins(ctx, w, &r, p); refusal != nil {
+		p.BlockedReason = refusal.Code
+		p.BlockedDetail = refusal.Message
+		p.BlockerPaths = append(p.BlockerPaths, "plugin.yaml")
+	}
 	return p
 }
 
@@ -403,20 +407,6 @@ func classifyUpstreamAncestry(ctx context.Context, r resource, p *RepositoryUpda
 	p.Classification = updateDivergent
 	if p.BlockedReason == "" {
 		p.BlockedReason = "non_fast_forward"
-	}
-}
-
-func validatePlannedPlugins(ctx context.Context, w Workspace, r resource, id string, p *RepositoryUpdatePlan) {
-	for _, plugin := range w.Manifest.Plugins {
-		if plugin.RepositoryID != id {
-			continue
-		}
-		raw, err := git(ctx, r.CommonDir, "", "show", p.TargetSHA+":plugin.yaml")
-		var meta sdkconfig.PluginMeta
-		if err != nil || meta.Load(strings.NewReader(raw)) != nil || meta.ID != plugin.ID {
-			p.BlockedReason = "plugin_identity_changed"
-			p.BlockerPaths = append(p.BlockerPaths, "plugin.yaml")
-		}
 	}
 }
 

@@ -656,9 +656,9 @@ the delta with a call. No alias is left: every caller moved.
 - **Runtime:** `GraphClient` (`@omniviewdev/runtime/api`), `useRelatedResources`, `useDependencyTree`, `useResourceGraph`, `useGraphObservation`, `relationshipLabel`, `toRelatedResources`, `sameGraphNode` and the
   types of `resource/v2/graph.ts` (`GraphNode`, `GraphEdge`, `DependencyTree`, `Subgraph` and the `HostGraphObservation*` and `RelatedRequest`/`RelatedResult` models). The vite plugin's shims no longer list them.
 - `graphextract.Selector.Pairs` and `Selector.Bytes`, which only the deleted cache used.
-- **`ResolveRelationships`**, which nothing called: `controller.ResolveRelationships`, the `Service` and `ServiceWrapper` methods (its Wails binding and its row in `internal/auditgate/policy.json`),
-  `ResourceClient.ResolveRelationships` and the runtime's `ResolvedRelationship` and `RelationshipTarget` types, and the target builder they stood on (`relationship_bindings.go`), with their tests. The plugin SDK's own
-  `RelationshipProvider.ResolveRelationships` stayed until plugin-sdk v0.56.0, which removes it with its request and result types and the `resolveRelationships` ancillary operation; the host's test provider no longer has it.
+- **The unused relationship resolver**: its controller, service and resource client methods, Wails binding, audit policy entry,
+  runtime types, target builder and tests. The SDK kept the corresponding provider method until v0.56.0, which removed
+  it along with its request and result types and ancillary operation.
 
 ### Kept, and moved
 

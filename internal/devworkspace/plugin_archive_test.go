@@ -485,7 +485,23 @@ func TestThemeAndVisualWorkspaceArchiveUsesDeclaredFileGraph(t *testing.T) {
 	require.Equal(t, want, readArchiveFiles(t, archive), "a failed rebuild leaves the prior archive published")
 }
 
-func TestThemeToolingExcludedFromLinkPlan(t *testing.T) {
+func TestDevDataOnlyToolingExcludedFromLinkPlan(t *testing.T) {
+	const checks = "checks: {packs: [checks/rules.yaml]}\n"
+	const themes = "themes: {families: [themes/arctic.theme.json]}\n"
+	for name, declaration := range map[string]string{
+		"T":  "capabilities: [themes]\n" + themes,
+		"C":  "capabilities: [checks]\n" + checks,
+		"TC": "capabilities: [themes, checks]\n" + themes + checks,
+		"V":  "capabilities: [visuals]\nvisuals: {packs: [visuals/brand.json]}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			checkDataOnlyTooling(t, "id: plugin\n"+declaration)
+		})
+	}
+}
+
+func checkDataOnlyTooling(t *testing.T, manifest string) {
+	t.Helper()
 	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
 	w := g.workspace
 	plugin := w.Manifest.Plugins[0]
@@ -493,8 +509,7 @@ func TestThemeToolingExcludedFromLinkPlan(t *testing.T) {
 	require.NoError(t, err)
 	host, err := w.RepositoryPath("omniview")
 	require.NoError(t, err)
-	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"),
-		"id: plugin\ncapabilities: [themes]\nthemes: {families: [themes/arctic.theme.json]}\n")
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest)
 	writeGraphFixture(t, filepath.Join(source, "themes/arctic.theme.json"),
 		`{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`)
 	writeGraphFixture(t, filepath.Join(source, "go.mod"), "module tools")
@@ -511,6 +526,12 @@ func TestThemeToolingExcludedFromLinkPlan(t *testing.T) {
 		require.NotEqual(t, frontend, consumer.Path)
 	}
 	require.NoError(t, validateRuntimeUIContracts(w, plan))
+	nodes, err := planBuildNodes(w)
+	require.NoError(t, err)
+	for _, node := range nodes {
+		require.NotEqual(t, source, node.Directory)
+		require.NotEqual(t, frontend, node.Directory)
+	}
 	writeGraphFixture(t, filepath.Join(frontend, "package.json"), "changed incidental tooling")
 	require.NoError(t, devcompose.CheckInputs(*plan.Composition))
 }

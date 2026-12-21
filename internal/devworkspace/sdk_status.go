@@ -55,7 +55,7 @@ type SDKStatus struct {
 	// RepositoryID is the selected SDK repository in source mode.
 	RepositoryID string `json:"repositoryID,omitempty"`
 	// Consumers lists the published mode's Go consumers: the host and every
-	// selected plugin repository with a Go module.
+	// selected non-data-only plugin repository with a Go module.
 	Consumers []SDKConsumer `json:"consumers,omitempty"`
 }
 
@@ -98,7 +98,7 @@ func worktreeModuleFiles(w Workspace) moduleFileSource {
 			}
 			root := filepath.Join(w.Root, repository.Directory)
 			if id != hostRepositoryID {
-				only, err := archiveSourceThemeOnly(root)
+				only, err := workspaceSourceDataOnly(root)
 				if err != nil || only {
 					return files, false, err
 				}

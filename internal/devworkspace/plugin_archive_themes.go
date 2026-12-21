@@ -122,7 +122,9 @@ func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
 	return meta, raw, nil
 }
 
-func archiveSourceThemeOnly(source string) (bool, error) {
+// Tooling in a data-only repository is not a host build input. Archive
+// membership is a separate decision made by readArchiveSource.
+func workspaceSourceDataOnly(source string) (bool, error) {
 	root, err := openArchiveRoot(source)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -136,7 +138,7 @@ func archiveSourceThemeOnly(source string) (bool, error) {
 		// Planning also supports source skeletons without plugin.yaml.
 		return false, nil
 	}
-	return themepack.IsThemeBundle(meta), err
+	return meta.IsDataOnly(), err
 }
 
 func openArchiveRoot(source string) (*os.Root, error) {

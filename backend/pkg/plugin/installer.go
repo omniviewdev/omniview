@@ -74,6 +74,10 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 			l.Errorw(pm.ctx, "panic in dev install", "panic", r, "stack", string(debug.Stack()))
 			err = apperror.Internal(fmt.Errorf("panic: %v", r), "Install in dev mode failed")
 		}
+		if errors.Is(err, errInvalidPluginManifest) {
+			err = incompatibleManifestError(err)
+			return
+		}
 		if err != nil && !errors.Is(err, reservedPluginIDError{}) {
 			var appErr *apperror.AppError
 			if !errors.As(err, &appErr) {
@@ -107,6 +111,9 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 		return info, apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Invalid plugin source path")
 	}
 	metadata, manifest, err := pm.readDevInstallManifest(path)
+	if errors.Is(err, errInvalidPluginManifest) {
+		return info, err
+	}
 	if err != nil {
 		return info, apperror.Wrap(err, apperror.TypePluginInstallFailed, http.StatusUnprocessableEntity, "Failed to parse plugin metadata")
 	}
@@ -406,7 +413,7 @@ type RegistryRelease struct {
 	Channel          string  `json:"channel"`
 	RegistrySource   string  `json:"registrySource"`
 	ArtifactChecksum string  `json:"artifactChecksum"`
-	DataOnlyTheme    bool    `json:"dataOnlyTheme,omitempty"`
+	RequireDataOnly  bool    `json:"requireDataOnly,omitempty"`
 	PreviousChannel  string  `json:"previousChannel"`
 	PreviousRevision string  `json:"previousRevision"`
 	PinChannel       bool    `json:"pinChannel"`
@@ -456,9 +463,9 @@ func (pm *pluginManager) installRegistryRelease(pluginID string, selection Regis
 // Local review also hashes the selected file. Only the signed download path can
 // attach a registry identity to that digest and issue a verified install receipt.
 type archiveVerification struct {
-	digest        string
-	registry      Registry
-	dataOnlyTheme bool // The user's reviewed execution boundary, not a publisher-supplied grant.
+	digest          string
+	registry        Registry
+	requireDataOnly bool // No consent to install code, whether reviewed as data or updated automatically.
 }
 
 func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
@@ -542,7 +549,7 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 		return "", archiveVerification{}, apperror.New(apperror.TypePluginSelectionChanged, http.StatusConflict,
 			"Registry package changed", "Refresh and review the newly published package before installing it.")
 	}
-	return path, archiveVerification{digest: digest, registry: origin, dataOnlyTheme: selection != nil && selection.DataOnlyTheme}, nil
+	return path, archiveVerification{digest: digest, registry: origin, requireDataOnly: selection != nil && selection.RequireDataOnly}, nil
 }
 
 // installPluginVersionLocked requires the plugin's installation lock.
@@ -578,7 +585,7 @@ func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel s
 	}
 	installSpanEnd(downloadSpan, nil)
 	defer os.Remove(tmpPath) // DownloadPlugin transfers ownership of this temporary archive.
-	check := keepUnreviewedThemeDataOnly
+	check := keepUnreviewedUpdateDataOnly
 	if selection != nil {
 		check = selection.checkInstalled
 	}
@@ -697,8 +704,9 @@ func (pm *pluginManager) installPluginArchive(
 // incompatibleManifestError reports a package whose plugin.yaml this host
 // refuses. Only a release built for this host, not a new download, fixes it.
 func incompatibleManifestError(err error) *apperror.AppError {
-	return apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Incompatible plugin manifest").
-		WithSuggestions("Install a version of the plugin built for this Omniview release, or ask its publisher for one")
+	problem := apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Incompatible plugin manifest")
+	problem.Code = "INVALID_PLUGIN_MANIFEST"
+	return problem.WithSuggestions("Install a version of the plugin built for this Omniview release, or ask its publisher for one")
 }
 
 // UninstallPlugin uninstalls a plugin from the manager and removes it from the filesystem.

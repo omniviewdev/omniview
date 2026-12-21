@@ -67,7 +67,7 @@ const primary: RegistryClient = {
     channel: channelOf(release),
     registrySource: release.registry_source,
     artifactChecksum: release.artifact_checksum,
-    dataOnlyTheme: isPortableTheme(release.capabilities),
+    requireDataOnly: isPortableTheme(release.capabilities),
     pinChannel: explicitChannel,
     previousVersion: previous?.version ?? null,
     previousChannel: previous?.channel ?? '',

@@ -845,9 +845,9 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 
 // devPluginEntry is a dev-mode plugin whose dev server Initialize starts.
 type devPluginEntry struct {
-	pluginID  string
-	devPath   string
-	themeOnly bool
+	pluginID string
+	devPath  string
+	dataOnly bool
 }
 
 // pluginLoadEntry is a plugin Initialize loads, with its load options.
@@ -896,7 +896,7 @@ func (pm *pluginManager) planPluginLoads(
 		// A supervised host restores inventory only. Its supervisor links each
 		// selected source after host readiness through the canonical transaction.
 		if selectionErr == nil && state.Enabled && !supervisorOwnsStartup {
-			devPlugins = append(devPlugins, devPluginEntry{pluginID: state.ID, devPath: state.DevPath, themeOnly: state.Metadata.IsDataOnly()})
+			devPlugins = append(devPlugins, devPluginEntry{pluginID: state.ID, devPath: state.DevPath, dataOnly: state.Metadata.IsDataOnly()})
 		}
 	}
 
@@ -926,6 +926,7 @@ func (pm *pluginManager) planPluginLoads(
 				devPlugins = append(devPlugins, devPluginEntry{
 					pluginID: state.ID,
 					devPath:  state.DevPath,
+					dataOnly: state.Metadata.IsDataOnly(),
 				})
 
 				// If the dev binary doesn't exist (and the plugin has a backend;
@@ -1048,7 +1049,7 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 	var wg sync.WaitGroup
 	for _, dp := range devPlugins {
 		wg.Add(1)
-		go func(pluginID, devPath string, themeOnly bool) {
+		go func(pluginID, devPath string, dataOnly bool) {
 			defer wg.Done()
 			pm.logger.Infow(pm.ctx, "starting dev server (background)", "pluginID", pluginID)
 			constrained, selectionErr := pm.validateManagedSource(pluginID, devPath, nil)
@@ -1058,7 +1059,7 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 				return
 			}
 			var startErr error
-			if constrained && !themeOnly {
+			if constrained && !dataOnly {
 				_, startErr = pm.InstallDevPluginFromPath(devPath)
 			} else {
 				_, startErr = pm.devServerMgr.StartDevServerForPath(pluginID, devPath)
@@ -1070,7 +1071,7 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 			if startErr != nil {
 				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to start selected dev source", startErr, "pluginID", pluginID)
 			}
-		}(dp.pluginID, dp.devPath, dp.themeOnly)
+		}(dp.pluginID, dp.devPath, dp.dataOnly)
 	}
 	wg.Wait()
 	pm.logger.Infow(pm.ctx, "all dev servers started")
