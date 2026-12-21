@@ -344,7 +344,7 @@ describe('list bulk actions', () => {
 
   it.each([
     ['duplicate addresses with distinct row keys and incarnations', row('copy of api', { id: 'api' }), 'Select each resource only once.'],
-    ['an unavailable member', row('copy of api', { restartable: false }), 'Some deployments cannot be restarted.'],
+    ['an unavailable member', row('copy of api', { restartable: false }), 'acme says: “Some deployments cannot be restarted.”'],
     ['a member from another scope', row('copy of api', { bay: 'other' }), 'Some selected resources are unavailable for this action.'],
   ])('keeps the selection and reports %s instead of sending a partial batch', async (_label, second, reason) => {
     scenario([deployments[0], second]);
@@ -397,6 +397,22 @@ describe('list bulk actions', () => {
     expect(await screen.findByRole('dialog', { name: 'Action failed' })).toBeVisible();
     expect(cancel).toHaveBeenCalledOnce();
     expect(screen.getByText('2 selected')).toBeVisible();
+  });
+
+  it('offers a command that declares the provider arm before and after a selection, and leaves the provider to the batch check of the host', async () => {
+    const armed: ActionDescriptor = {
+      ...restart, availability: { ...restart.availability!, provider: { operations: ['deployments:restart'] } },
+    };
+    scenario(deployments, armed);
+    // Targets are unknown before a selection: the command is there, not disabled for want of an answer.
+    expect(await screen.findByRole('checkbox', { name: 'Select api' })).toBeVisible();
+    await selectAll();
+    expect(screen.getByRole('button', { name: 'Restart' })).not.toHaveAccessibleDescription(/unavailable|checked/i);
+    run();
+    await admitted();
+    // No menu asked the provider: the hub asks about every child before it asks the person.
+    expect(native.runBulkAction).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/unavailable for this action/i)).toBeNull();
   });
 
   it('keeps the selection when native consent is declined', async () => {

@@ -66,6 +66,11 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 		return sdkactivity.Record{}, err
 	}
 	defer release()
+	// Before the batch's question: every armed child is put to the provider in one bounded pass, and a denial of any of
+	// them refuses the whole batch. Nobody is asked to confirm a batch that the provider says its credential cannot do.
+	if err = h.checkBulkProviderAccess(admitted, pluginID, requests, pin); err != nil {
+		return sdkactivity.Record{}, err
+	}
 	var counts []access.DependentCounts
 	if asksDependents(admitted, first.ExpectedDescriptor) {
 		counting, stop := countingContext(admitted)

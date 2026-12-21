@@ -2,6 +2,7 @@ package apperror
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 )
@@ -27,6 +28,50 @@ type AppError struct {
 	Location    *Location `json:"location,omitempty"`
 	// NotDispatched is a host attestation, never copied from provider errors.
 	NotDispatched bool `json:"notDispatched,omitempty"`
+	// ProviderAccess is set when a plugin said that the person's own credential does not allow the action. It is the
+	// structured home of the plugin's sentence: FORBIDDEN shows the class's words in Detail, whatever a plugin says.
+	ProviderAccess *ProviderAccessDenial `json:"providerAccess,omitempty"`
+}
+
+// ProviderAccessDenial is what a plugin's "denied" answer comes to for one run or one batch. Reason is the plugin's own
+// sentence, cleaned by [PublicText] and at most 200 characters: show it as quoted data under the plugin's name, never as
+// the host's prose. Denied and Targets are the host's counts: a run is 1 of 1, a batch N of M.
+type ProviderAccessDenial struct {
+	Reason  string `json:"reason,omitempty"`
+	Denied  int    `json:"denied"`
+	Targets int    `json:"targets"`
+}
+
+// ProviderAccessDenied is implemented by an error that carries a plugin's denial. [ForResource] copies it into
+// [AppError.ProviderAccess], cleaned again, wherever the error is made into an AppError.
+type ProviderAccessDenied interface {
+	ProviderAccessDenial() ProviderAccessDenial
+}
+
+const (
+	maxDenialReasonRunes = 200
+	maxDenialTargets     = 1024
+)
+
+// carriedDenial returns the denial an error carries, or one an AppError in its chain already holds, cleaned again: the
+// reason by [PublicText], and counts that make no sense dropped to zero. It is nil for an error that carries none.
+func carriedDenial(err error) *ProviderAccessDenial {
+	var carried ProviderAccessDenial
+	var denied ProviderAccessDenied
+	var prior *AppError
+	switch {
+	case errors.As(err, &denied):
+		carried = denied.ProviderAccessDenial()
+	case errors.As(err, &prior) && prior.ProviderAccess != nil:
+		carried = *prior.ProviderAccess
+	default:
+		return nil
+	}
+	reason, _ := PublicText(carried.Reason, maxDenialReasonRunes)
+	if carried.Denied < 0 || carried.Denied > carried.Targets || carried.Targets > maxDenialTargets {
+		carried.Denied, carried.Targets = 0, 0
+	}
+	return &ProviderAccessDenial{Reason: reason, Denied: carried.Denied, Targets: carried.Targets}
 }
 
 // Error returns a JSON-encoded representation so the structured fields

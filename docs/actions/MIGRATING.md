@@ -321,6 +321,26 @@ This changes the host and the plugin runtime. No SDK change goes with it, and a 
 - **What the host holds.** The same admission, target check and policy as a row-menu run. The person is asked in the native window when the action is destructive or declares a confirmation, and a write is recorded in Activity. A preview is a separate request that `runAction` does not make. A window has at most four `runAction` runs in flight, from the call to its outcome, and the questions of all pages together hold at most eight places in the confirmation line, so that pages alone cannot fill the line (the agents' questions share the rest): a run past either, or one that finds the whole line full, is an `error` of class `RESOURCE_LIMIT`. After the person declines a page's run (or lets it expire, which is also `denied`), the same window, action and target are answered as `denied` for 30 seconds without a question; a press in a menu is never held back by it. An action of the host (`omniview/…`) and a connection or plugin action are refused, and an action that opens the host's view is refused by the registry. The Wails `Run` method gains one lane, `run`; the `unary` lane is unchanged.
 - **Not a boundary.** A page shares its window's JavaScript realm. The lanes narrow what the sanctioned calls ask for. Code in the page can still call the host's bindings as the window.
 - **Not yet.** The confirmation window does not say which plugin asked: that needs a plugin-UI caller kind that the permission phases add.
+## Ask the provider what the person's credential allows
+
+Host and plugin SDK v0.57.0. Nothing breaks: a descriptor with no `Availability.Provider` is read, hashed and run as before.
+
+| Before | Now |
+| --- | --- |
+| `Availability` is `Representation`, `When` and `Reason`, all evaluated by the UI over the displayed record. | It may also declare `Provider` (`ProviderAccess{Operations}`). Then `Representation` and `When` may be absent, and the UI asks the plugin. |
+| An availability with only a provider arm is shown as unavailable evidence. | The menu asks once when it opens, and shows the item disabled until the plugin says `allowed`. |
+| No call asks a provider about a credential. | `actions.Service.Access` and `Hub.Access` ask one `ActionAccess` call for the arm-declaring actions of one target. It is admitted for a window and the host only, under `resource.ActionAccess`, with one span, `resource.action.access`. |
+| A run asks the person and then the plugin. | A run of an action with the arm asks the plugin first, before any question, record or dispatch. `denied` ends it with `FORBIDDEN`. An action without the arm costs no extra call. |
+
+- **A plugin that does not state the trait.** Each answer is `unknown`. The plugin is sent nothing.
+- **`Provider` with `ConnectionOwner`.** The SDK refuses the descriptor. The host adds no rule.
+- **Menus other than a row menu.** A page header and detail page actions, the palette, Problems fixes and keyboard shortcuts do not ask, so an action that declares the arm shows as disabled there ("unavailable until it has been checked") and a shortcut for it does nothing. It still runs from a row menu, and the run asks the plugin again.
+- **What is sent.** The connection, the one target of the menu and the ids of its arm-declaring actions, in requests of at most 32 ids. Nothing of the other rows, the parameters or the record. The host stops waiting after five seconds whatever the plugin does, drops a late reply, cancels the call when the menu closes, and allows one caller four calls at once, apart from the previews' bound.
+- **A reason that a plugin wrote** is shown as `<plugin id> says: “…”` on every path, a failed condition included: `ActionAvailability.reason` was shown as it was before. At run time a denial rides on the error as `AppError.providerAccess` (`reason`, `denied`, `targets`); its `detail` stays the host's words.
+- **Batches.** The window's bulk command for an armed action is offered before a selection, because its targets are not known yet. `RunBulk` asks about every child that declares the arm once they are selected, before the confirmation. One denial refuses the batch (`FORBIDDEN`, `providerAccess.denied` of `targets`), and an unanswered pass runs on.
+- **Agents.** The relay asks the provider about an agent's exact action before it asks for the exact consent and before it records the attempt. The refusal text an agent reads is the host's fixed sentence. An agent has no access endpoint.
+- **A failed access call is not a catalog reset.** `RESET_REQUIRED` from an access call answers `unknown` and retires no pin of the route.
+- **Not changed.** No grant, prompt or principal. `Service.Access` admits the callers `Service.Run` admits: an authenticated window of the host, and an authenticated server-mode browser page.
 
 ## Check the migration
 

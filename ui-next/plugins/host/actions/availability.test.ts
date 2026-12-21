@@ -12,6 +12,8 @@ const record: ResourceRecord = {
   body: { kind: 'map', value: {} },
 };
 const failure = 'Widget state does not allow this action.';
+// Every sentence a plugin wrote is shown quoted and attributed to it, whichever arm gave it.
+const attributed = `example says: “${failure}”`;
 const availability = (...when: ActionCondition[]): ActionAvailability => ({ representation: 'native', when, reason: failure });
 
 function reason(condition: ActionCondition, body: Readonly<Record<string, Value>> = {}, coverage = record.coverage) {
@@ -32,24 +34,24 @@ describe('action availability evidence', () => {
   it('uses exact scalar tags and integer strings without numeric coercion', () => {
     const equals: ActionCondition = { field: ['value'], op: 'equals', value: { kind: 'int64', value: '9007199254740993' } };
     expect(reason(equals, { value: equals.value })).toBeUndefined();
-    expect(reason(equals, { value: { kind: 'int64', value: '9007199254740992' } })).toBe(failure);
-    expect(reason(equals, { value: { kind: 'uint64', value: '9007199254740993' } })).toBe(failure);
-    expect(reason(equals, { value: { kind: 'string', value: '9007199254740993' } })).toBe(failure);
-    expect(reason(equals, { value: { kind: 'double', value: 9007199254740992 } })).toBe(failure);
-    expect(reason({ field: ['value'], op: 'equals', value: { kind: 'double', value: -0 } }, { value: { kind: 'double', value: 0 } })).toBe(failure);
+    expect(reason(equals, { value: { kind: 'int64', value: '9007199254740992' } })).toBe(attributed);
+    expect(reason(equals, { value: { kind: 'uint64', value: '9007199254740993' } })).toBe(attributed);
+    expect(reason(equals, { value: { kind: 'string', value: '9007199254740993' } })).toBe(attributed);
+    expect(reason(equals, { value: { kind: 'double', value: 9007199254740992 } })).toBe(attributed);
+    expect(reason({ field: ['value'], op: 'equals', value: { kind: 'double', value: -0 } }, { value: { kind: 'double', value: 0 } })).toBe(attributed);
   });
 
   it('implements null, missing and map-only paths without inherited properties', () => {
     const field = ['state'];
     const nullable = { state: { kind: 'null' } } as const;
     expect(reason({ field, op: 'equals', value: { kind: 'null' } }, nullable)).toBeUndefined();
-    expect(reason({ field, op: 'equals', value: { kind: 'null' } })).toBe(failure);
+    expect(reason({ field, op: 'equals', value: { kind: 'null' } })).toBe(attributed);
     expect(reason({ field, op: 'notEquals', value: { kind: 'null' } })).toBeUndefined();
-    expect(reason({ field, op: 'notEquals', value: { kind: 'null' } }, nullable)).toBe(failure);
-    expect(reason({ field, op: 'present' }, nullable)).toBe(failure);
+    expect(reason({ field, op: 'notEquals', value: { kind: 'null' } }, nullable)).toBe(attributed);
+    expect(reason({ field, op: 'present' }, nullable)).toBe(attributed);
     expect(reason({ field, op: 'present' }, { state: { kind: 'bool', value: false } })).toBeUndefined();
     expect(reason({ field, op: 'absent' }, nullable)).toBeUndefined();
-    expect(reason({ field: ['state', '0'], op: 'present' }, { state: { kind: 'list', value: [{ kind: 'null' }] } })).toBe(failure);
+    expect(reason({ field: ['state', '0'], op: 'present' }, { state: { kind: 'list', value: [{ kind: 'null' }] } })).toBe(attributed);
     expect(reason({ field: ['constructor'], op: 'absent' })).toBeUndefined();
   });
 
@@ -63,7 +65,7 @@ describe('action availability evidence', () => {
     expect(reason(condition, {}, { kind: 'partial', paths: ['/a/b/~0field'], reason: 'Partial.' })).toBeUndefined();
     expect(reason(condition, { 'a/b': { kind: 'map', value: { '~field': { kind: 'null' } } } }, {
       kind: 'partial', paths: ['/other'], reason: 'Partial.',
-    })).toBe(failure);
+    })).toBe(attributed);
   });
 
   it('uses delivered projection fields, but never treats a cut field as absent', () => {
@@ -73,7 +75,7 @@ describe('action availability evidence', () => {
     const projected = { ...target, record: { ...record, body, coverage: { kind: 'partial', paths: [], projectedFrom: 'complete' } } };
     const running: ActionCondition = { field: ['status', 'phase'], op: 'equals', value: { kind: 'string', value: 'Running' } };
     expect(actionDisabledReason(availability(running, { field: ['status', 'stopped'], op: 'absent' }), projected)).toBeUndefined();
-    expect(actionDisabledReason(availability({ ...running, op: 'notEquals' }), projected)).toBe(failure);
+    expect(actionDisabledReason(availability({ ...running, op: 'notEquals' }), projected)).toBe(attributed);
     expect(actionDisabledReason(availability(running, { field: ['status', 'missing'], op: 'absent' }), projected)).toMatch(/unavailable/i);
   });
 
@@ -92,17 +94,90 @@ describe('action availability evidence', () => {
   it('requires every condition, and a known failed condition suffices when another is unavailable', () => {
     const rule = availability({ field: ['unknown'], op: 'absent' }, { field: ['state'], op: 'present' });
     const partial = { kind: 'partial', paths: ['/unknown'], reason: 'Partial.' };
-    expect(actionDisabledReason(rule, { ...target, record })).toBe(failure);
-    expect(actionDisabledReason(rule, { ...target, record: { ...record, coverage: partial } })).toBe(failure);
+    expect(actionDisabledReason(rule, { ...target, record })).toBe(attributed);
+    expect(actionDisabledReason(rule, { ...target, record: { ...record, coverage: partial } })).toBe(attributed);
     const body = { kind: 'map', value: { state: { kind: 'list', value: [] } } } as const;
     expect(actionDisabledReason(rule, { ...target, record: { ...record, body, coverage: partial } })).toMatch(/unavailable/i);
     expect(actionDisabledReason(rule, { ...target, record: { ...record, body } })).toBeUndefined();
   });
 
-  it('treats a provider-arm-only availability as unavailable evidence, with or without a record', () => {
-    // The SDK omits `representation` and `when` on the wire when only `provider` is declared. The host reads no provider arm yet, so the item stays disabled.
-    const providerOnly = { reason: failure, provider: { operations: ['widgets:update'] } } as unknown as ActionAvailability;
+  it('fails closed for a provider-arm-only availability until the provider has said allowed, with or without a record', () => {
+    // The SDK omits `representation` and `when` on the wire when only `provider` is declared.
+    const providerOnly: ActionAvailability = { reason: failure, provider: { operations: ['widgets:update'] } };
     expect(actionDisabledReason(providerOnly, target)).toMatch(/unavailable/i);
     expect(actionDisabledReason(providerOnly, { ...target, record })).toMatch(/unavailable/i);
+    expect(actionDisabledReason(providerOnly, target, { kind: 'pending' })).toMatch(/checking/i);
+    expect(actionDisabledReason(providerOnly, target, { kind: 'answered', state: 'unknown' })).toMatch(/could not be confirmed/i);
+    expect(actionDisabledReason(providerOnly, target, { kind: 'answered', state: 'allowed' })).toBeUndefined();
+    expect(actionDisabledReason(providerOnly, { ...target, record }, { kind: 'answered', state: 'allowed' })).toBeUndefined();
+  });
+
+  it('shows a denial as the plugin’s own quoted text under its name, and the declared reason when the plugin gave none', () => {
+    const providerOnly: ActionAvailability = { reason: failure, provider: { operations: ['widgets:update'] } };
+    const denied = (reason?: string) => actionDisabledReason(providerOnly, target, { kind: 'answered', state: 'denied', ...(reason === undefined ? undefined : { reason }) });
+    expect(denied('Your role cannot update widgets.')).toBe('example says: “Your role cannot update widgets.”');
+    expect(denied()).toBe(`example says: “${failure}”`);
+    expect(denied('  ')).toBe(`example says: “${failure}”`);
+    // Markup is text: the string is the whole answer, and a quote in it cannot end the quotation early.
+    expect(denied('<img src=x onerror=alert(1)> ”close“ it')).toBe('example says: “<img src=x onerror=alert(1)> "close" it”');
+    expect(denied('x'.repeat(500))).toBe(`example says: “${'x'.repeat(200)}”`);
+  });
+
+  it('cleans the action’s declared reason as it cleans an answer: no line breaks, no control or bidi characters, no split pair', () => {
+    const rule = (reason: string): ActionAvailability => ({ representation: 'native', when: [{ field: ['state'], op: 'absent' }], reason });
+    const busy = { ...record, body: { kind: 'map', value: { state: { kind: 'string', value: 'busy' } } } } as const;
+    const shown = (reason: string) => actionDisabledReason(rule(reason), { ...target, record: busy });
+    // A new line cannot start a line that reads as free-standing text, and a run of spaces is one.
+    expect(shown('First line.\n\nSecond   line.\t\u0007Third.')).toBe('example says: “First line. Second line. Third.”');
+    // A bidi override, an isolate and a zero-width joiner are format characters: they go.
+    expect(shown('Ready\u202E gnirts\u2066 here\u200D.')).toBe('example says: “Ready gnirts here.”');
+    // The cut is at 200 code points, and never inside a surrogate pair.
+    const whole = shown(`${'a'.repeat(199)}😀tail`)!;
+    expect(whole).toBe(`example says: “${'a'.repeat(199)}😀”`);
+    const cut = shown(`${'a'.repeat(200)}😀tail`)!;
+    expect(cut).toBe(`example says: “${'a'.repeat(200)}”`);
+    expect(/\p{Surrogate}/u.test(cut)).toBe(false); // with the u flag, only an unpaired surrogate matches
+    // A provider's answer goes through the same function.
+    const providerOnly: ActionAvailability = { reason: 'Declared.', provider: { operations: ['widgets:update'] } };
+    expect(actionDisabledReason(providerOnly, target, { kind: 'answered', state: 'denied', reason: 'No.\u202E\nNo.' })).toBe('example says: “No. No.”');
+  });
+
+  it('is disabled if either arm says so, and enabled only if neither does', () => {
+    const both: ActionAvailability = {
+      representation: 'native', when: [{ field: ['state'], op: 'absent' }], reason: failure, provider: { operations: ['widgets:update'] },
+    };
+    const allowed = { kind: 'answered', state: 'allowed' } as const;
+    const denied = { kind: 'answered', state: 'denied', reason: 'No.' } as const;
+    expect(actionDisabledReason(both, { ...target, record }, allowed)).toBeUndefined();
+    expect(actionDisabledReason(both, { ...target, record }, denied)).toBe('example says: “No.”');
+    const blocked = { ...record, body: { kind: 'map', value: { state: { kind: 'string', value: 'busy' } } } } as const;
+    expect(actionDisabledReason(both, { ...target, record: blocked }, allowed)).toBe(attributed);
+    // A conditions arm that cannot be evaluated is disabled whatever the provider says.
+    expect(actionDisabledReason(both, target, allowed)).toMatch(/unavailable/i);
+  });
+
+  it('quotes and attributes the plugin’s own reason when conditions fail beside a provider arm, whatever the provider says', () => {
+    const both: ActionAvailability = {
+      representation: 'native', when: [{ field: ['state'], op: 'absent' }], reason: failure, provider: { operations: ['widgets:update'] },
+    };
+    const busy = { ...record, body: { kind: 'map', value: { state: { kind: 'string', value: 'busy' } } } } as const;
+    // The condition fails and the provider denies at once: one answer, the plugin's reason quoted, never the raw sentence.
+    for (const access of [undefined, { kind: 'pending' }, { kind: 'answered', state: 'allowed' },
+      { kind: 'answered', state: 'denied', reason: 'Your role cannot update.' }] as const) {
+      const shown = actionDisabledReason(both, { ...target, record: busy }, access);
+      expect(shown).toBe(attributed);
+      expect(shown).not.toBe(failure);
+    }
+  });
+
+  it('quotes markup in a plugin’s reason of the conditions arm too: it is text', () => {
+    const rule: ActionAvailability = { representation: 'native', when: [{ field: ['state'], op: 'absent' }], reason: '<img src=x onerror=alert(1)> ”x“' };
+    const busy = { ...record, body: { kind: 'map', value: { state: { kind: 'string', value: 'busy' } } } } as const;
+    expect(actionDisabledReason(rule, { ...target, record: busy })).toBe('example says: “<img src=x onerror=alert(1)> "x"”');
+  });
+
+  it('leaves an availability with no provider arm alone, whatever answer is passed', () => {
+    const rule = availability({ field: ['state'], op: 'absent' });
+    expect(actionDisabledReason(rule, { ...target, record }, { kind: 'answered', state: 'denied', reason: 'No.' })).toBeUndefined();
   });
 });

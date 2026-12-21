@@ -415,6 +415,11 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = requireRuledCaller(ctx); err != nil {
 		return nil, err
 	}
+	// Before any question, record or dispatch: a person is not asked to confirm what the provider
+	// says their credential cannot do. The answer only ever refuses; it never skips a step below.
+	if err = h.checkProviderAccess(ctx, plugin, action); err != nil {
+		return nil, err
+	}
 	ask := asksBeforeRun(ctx, action.Request.ExpectedDescriptor)
 	origin := originOf(ctx)
 	if ask || origin != nil {

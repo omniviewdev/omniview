@@ -311,6 +311,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		action + "Get",
 		action + "Preview",
 		action + "ListHost",
+		action + "Access",
 		action + "Run",
 		action + "Attach",
 		action + "Cancel",

@@ -50,10 +50,19 @@ export type ActionCondition = { field: readonly string[] } & (
   | { op: 'equals' | 'notEquals'; value: ActionScalar }
   | { op: 'present' | 'absent'; value?: never }
 );
+/** Declares that the plugin is asked whether the person's own credential allows the action. The names are the provider's own words for what the action does. */
+export interface ActionProviderAccess {
+  readonly operations: readonly string[];
+}
+/**
+ * Advisory only: it can disable an item and say why, and it never enables one. `representation` and `when` go together and are
+ * absent when only `provider` is declared; `provider` is absent when only conditions are. `reason` is the plugin's text.
+ */
 export interface ActionAvailability {
-  representation: string;
-  when: readonly ActionCondition[];
+  representation?: string;
+  when?: readonly ActionCondition[];
   reason: string;
+  provider?: ActionProviderAccess;
 }
 export interface ActionPresentation {
   primary?: boolean;

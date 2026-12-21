@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 var (
@@ -22,6 +23,10 @@ var (
 )
 
 const toolCallOperation = "tools.call"
+
+// accessAuthorizationsPerPreflight is what one preflight allows: the admission of the question, and the one recheck that the hub
+// makes of it when the provider has answered. Authorize is not told which admission it is asked for, so the preflight allows no more.
+const accessAuthorizationsPerPreflight = 2
 
 type authorityContextKey struct{}
 type authorityCall struct {
@@ -39,10 +44,13 @@ type authorityCall struct {
 	incarnation             string
 	bound, dispatched       bool
 	confirm, approved       bool
-	config                  Config
-	delegation              *invocation.Delegation
-	sessionLifetime         context.Context
-	generationLifetime      context.Context
+	// accessPreflighted is set when the call's one provider access preflight began; accessOpen only while the relay asks it.
+	accessPreflighted, accessOpen bool
+	accessAuthorizations          int
+	config                        Config
+	delegation                    *invocation.Delegation
+	sessionLifetime               context.Context
+	generationLifetime            context.Context
 	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
 	read *readBinding
 	// native holds only the distinct routes the native boundary admitted.
@@ -330,6 +338,35 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	return resourceInvocation{args: args, target: readTarget}, c.confirm, nil
 }
 
+// beginAccessPreflight opens the one window in which the relay may ask the provider about the action this call resolved, before the person
+// is asked. It is bound to the resolved descriptor's id and the target's incarnation, it opens once for a call, and the function it returns
+// closes it: the same principal cannot ask again during or after dispatch.
+func (a *Authority) beginAccessPreflight(ctx context.Context, request resourcev2.ActionRequest) (func(), error) {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return nil, errAuthority
+	}
+	incarnation := ""
+	if request.Reference.Incarnation != nil {
+		incarnation = *request.Reference.Incarnation
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	resolved := c.resolved
+	if !c.dispatched || resolved == nil || resolved.Resource == nil || resolved.Resource.ActionDescriptor == nil || c.accessPreflighted ||
+		ctx.Err() != nil || !a.allowedLocked(c) || request.ExpectedDescriptor == nil ||
+		request.ExpectedDescriptor.ID != resolved.Resource.ActionDescriptor.ID || request.Action != request.ExpectedDescriptor.ID ||
+		request.Action != c.target.Action || incarnation != c.incarnation {
+		return nil, errAuthority
+	}
+	c.accessPreflighted, c.accessOpen = true, true
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		c.accessOpen = false
+	}, nil
+}
+
 func (a *Authority) approveResolvedResource(ctx context.Context) error {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
@@ -517,6 +554,14 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 			}
 		}
 		return errAuthority
+	}
+	// The provider's advisory answer about exactly the action this call resolved may be asked before the person is: it
+	// changes nothing, and a denial then spares the person a question for what the provider says cannot be done.
+	if c.dispatched && c.accessOpen && c.accessAuthorizations < accessAuthorizationsPerPreflight && c.resolved != nil &&
+		operation == actions.ProviderAccessOperation && c.operation == opResourceAction &&
+		reflect.DeepEqual(target, actions.ProviderAccessTarget(c.target, c.incarnation)) {
+		c.accessAuthorizations++
+		return nil
 	}
 	if c.resolved != nil && c.confirm && !c.approved {
 		return errAuthority

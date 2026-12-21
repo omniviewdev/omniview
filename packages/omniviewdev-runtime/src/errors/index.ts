@@ -9,6 +9,7 @@ export { ErrorTypes } from './types';
 export type {
   AppError,
   AppErrorAction,
+  AppErrorProviderAccess,
   AppErrorShellAttempt,
   AppErrorShellReason,
   AppErrorShellSource,

@@ -55,7 +55,7 @@ export { createNoticesStore } from './core/notices';
 export type { Availability as NoticeAvailability, CommandRef as NoticeCommandRef, NoticesOptions, NoticesStore, Producer as NoticesProducer } from './core/notices';
 export { createNoticesAnnouncer } from './notices/host';
 export type { NoticesAnnouncer, NoticesBindings } from './notices/host';
-export { useNotices } from './notices/context';
+export { useMaybeNotices, useNotices } from './notices/context';
 export { createCentre } from './notices/centreControl';
 export type { Centre } from './notices/centreControl';
 export { loadNotices, noticesStorage } from './notices/storage';

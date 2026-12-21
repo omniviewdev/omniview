@@ -21,6 +21,7 @@ function setup() {
     invalidate: () => undefined, refreshAfterReset: () => undefined, retryFailedDiscovery: () => undefined,
     catalogToken: () => undefined, dispose: () => undefined,
     instanceDescriptors: () => [], registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    requestAccess: () => () => undefined,
   };
   const runner = createActionRunner(store);
   render(<ActionDialogs runner={runner} />);

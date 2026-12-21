@@ -101,6 +101,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1017549667: '_resource_extensionreadservice.ReadRelatedV1',
   1020548995: 'PluginManager.InstallPluginFromPath',
   1024282280: '_resource_servicewrapper.Catalog',
+  1028769427: '_actions_service.Access',
   1074464833: '_resource_servicewrapper.RefreshConnectionMetadata',
   1083754477: 'PluginManager.GetPluginProfilingStatuses',
   1095988866: '_omniview_updateservice.Status',

@@ -62,6 +62,12 @@ export class AppError {
      */
     "notDispatched"?: boolean;
 
+    /**
+     * ProviderAccess is set when a plugin said that the person's own credential does not allow the action. It is the
+     * structured home of the plugin's sentence: FORBIDDEN shows the class's words in Detail, whatever a plugin says.
+     */
+    "providerAccess"?: ProviderAccessDenial | null;
+
     /** Creates a new AppError instance. */
     constructor($$source: Partial<AppError> = {}) {
         if (!("type" in $$source)) {
@@ -87,6 +93,7 @@ export class AppError {
         const $$createField5_0 = $$createType0;
         const $$createField6_0 = $$createType2;
         const $$createField10_0 = $$createType4;
+        const $$createField12_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField5_0($$parsedSource["suggestions"]);
@@ -96,6 +103,9 @@ export class AppError {
         }
         if ("location" in $$parsedSource) {
             $$parsedSource["location"] = $$createField10_0($$parsedSource["location"]);
+        }
+        if ("providerAccess" in $$parsedSource) {
+            $$parsedSource["providerAccess"] = $$createField12_0($$parsedSource["providerAccess"]);
         }
         return new AppError($$parsedSource as Partial<AppError>);
     }
@@ -134,9 +144,42 @@ export class Location {
     }
 }
 
+/**
+ * ProviderAccessDenial is what a plugin's "denied" answer comes to for one run or one batch. Reason is the plugin's own
+ * sentence, cleaned by [PublicText] and at most 200 characters: show it as quoted data under the plugin's name, never as
+ * the host's prose. Denied and Targets are the host's counts: a run is 1 of 1, a batch N of M.
+ */
+export class ProviderAccessDenial {
+    "reason"?: string;
+    "denied": number;
+    "targets": number;
+
+    /** Creates a new ProviderAccessDenial instance. */
+    constructor($$source: Partial<ProviderAccessDenial> = {}) {
+        if (!("denied" in $$source)) {
+            this["denied"] = 0;
+        }
+        if (!("targets" in $$source)) {
+            this["targets"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProviderAccessDenial instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProviderAccessDenial {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ProviderAccessDenial($$parsedSource as Partial<ProviderAccessDenial>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = Action.createFrom;
 const $$createType2 = $Create.Array($$createType1);
 const $$createType3 = Location.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = ProviderAccessDenial.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);

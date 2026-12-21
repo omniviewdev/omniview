@@ -49,14 +49,16 @@ export interface AcquiredResourcePage {
     request: HostEnumerateRequest;
 }
 
-// @public (undocumented)
+// @public
 export interface ActionAvailability {
+    // (undocumented)
+    provider?: ActionProviderAccess;
     // (undocumented)
     reason: string;
     // (undocumented)
-    representation: string;
+    representation?: string;
     // (undocumented)
-    when: readonly ActionCondition[];
+    when?: readonly ActionCondition[];
 }
 
 // @public (undocumented)
@@ -179,6 +181,12 @@ export interface ActionPresentation {
 // @public
 export type ActionPreviewMode = 'dryRun';
 
+// @public
+export interface ActionProviderAccess {
+    // (undocumented)
+    readonly operations: readonly string[];
+}
+
 // @public (undocumented)
 export type ActionRequest = {
     route: AccessRoute;
@@ -236,6 +244,7 @@ export interface AppError {
         unit: 'utf8-byte';
     };
     notDispatched?: true;
+    providerAccess?: AppErrorProviderAccess;
     // (undocumented)
     recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';
     // (undocumented)
@@ -259,6 +268,16 @@ export interface AppErrorAction {
     target?: string;
     // (undocumented)
     type: 'navigate' | 'retry' | 'open-url' | 'copy';
+}
+
+// @public (undocumented)
+export interface AppErrorProviderAccess {
+    // (undocumented)
+    denied: number;
+    // (undocumented)
+    reason?: string;
+    // (undocumented)
+    targets: number;
 }
 
 // @public

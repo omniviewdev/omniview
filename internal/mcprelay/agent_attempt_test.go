@@ -266,6 +266,80 @@ func TestGroupedInstanceActionKeepsIncarnationForConsentDispatchAndHistory(t *te
 	}
 }
 
+// armedProvider is the plugin's provider with the access trait: it states it and answers each question with answer, and
+// counts the questions.
+type armedProvider struct {
+	*lazyCatalogProvider
+	asked  atomic.Int32
+	answer func(resourcev2.ActionAccessRequest) resourcev2.ActionAccess
+}
+
+// Features is what the plugin's own SDK would state: every trait of the provider it wraps, and the access trait.
+func (p *armedProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	features, err := resourcev2.DetectFeatures(ctx, p.lazyCatalogProvider)
+	features.Traits = append(features.Traits, resourcev2.FeatureActionAccess)
+	return features, err
+}
+
+func (p *armedProvider) ActionAccess(_ context.Context, request resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error) {
+	p.asked.Add(1)
+	answer := p.answer(request)
+	answer.Action = request.Actions[0]
+	return []resourcev2.ActionAccess{answer}, nil
+}
+
+// An armed action is put to the provider before the person is asked for the exact consent and before the run is recorded:
+// a plugin's denial neither asks the person nor leaves a record, and the agent is told the host's own sentence, never the
+// plugin's.
+func TestArmedActionIsAskedOfTheProviderBeforeExactConsentAndRecord(t *testing.T) {
+	const plugin = "The plugin's private sentence."
+	for _, tc := range []struct {
+		name   string
+		answer resourcev2.ActionAccess
+		denied bool
+	}{
+		{"denied", resourcev2.ActionAccess{State: resourcev2.AccessDenied, Reason: plugin}, true},
+		{"unknown runs on", resourcev2.ActionAccess{State: resourcev2.AccessUnknown}, false},
+		{"allowed still asks the person", resourcev2.ActionAccess{State: resourcev2.AccessAllowed}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			descriptor := groupChangeDescriptor()
+			descriptor.Scope = sdkaction.ScopeInstance
+			descriptor.Availability = &sdkaction.Availability{Reason: "Declared.", Provider: &sdkaction.ProviderAccess{Operations: []string{"items:clean"}}}
+			var armed *armedProvider
+			h, provider, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, nil,
+				func(p *lazyCatalogProvider) any {
+					armed = &armedProvider{lazyCatalogProvider: p, answer: func(resourcev2.ActionAccessRequest) resourcev2.ActionAccess { return tc.answer }}
+					return armed
+				})
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+			incarnation := "uid"
+			call, _ := groupInstanceActionCall(t, h, &incarnation)
+			done := asyncRelayTool(t.Context(), h.connect(t, nil), call)
+			if tc.denied {
+				reply := receiveRelay(t, done)
+				require.NoError(t, reply.err)
+				require.True(t, reply.result.IsError)
+				text, err := json.Marshal(reply.result.Content)
+				require.NoError(t, err)
+				require.NotContains(t, string(text), plugin, "the plugin's reason is not sent to an agent")
+				require.Empty(t, h.presenter.shown, "the person is never asked to confirm what the provider denies")
+				require.Empty(t, h.activity.Snapshot().Records, "and no record of the attempt is left")
+				require.Zero(t, provider.completedActions())
+				require.EqualValues(t, 1, armed.asked.Load(), "asked before consent; the hub's own recheck is never reached")
+				return
+			}
+			exact := h.presenter.nextForCall(t.Context(), t, done)
+			require.EqualValues(t, 1, armed.asked.Load(), "asked before the exact question, and once more by the hub when it runs")
+			exact.decide <- true
+			reply := receiveRelay(t, done)
+			require.NoError(t, reply.err)
+			require.False(t, reply.result.IsError)
+			require.EqualValues(t, 2, armed.asked.Load())
+		})
+	}
+}
+
 func TestGroupedReadActionStaysQuietThroughExactConsent(t *testing.T) {
 	descriptor := groupChangeDescriptor()
 	descriptor.Scope, descriptor.Effect = sdkaction.ScopeInstance, sdkaction.EffectRead

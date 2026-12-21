@@ -14,6 +14,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/extensiondiagnostics/host.Service.Register", "decision": "deny", "reason": "registers or removes the extension diagnostics responder; not needed read-only"},
     {"fqn": "github.com/omniviewdev/omniview/backend/extensiondiagnostics/host.Service.Respond", "decision": "deny", "reason": "answers an extension diagnostics broker request; not needed read-only"},
     {"fqn": "github.com/omniviewdev/omniview/backend/extensiondiagnostics/host.Service.Unregister", "decision": "deny", "reason": "registers or removes the extension diagnostics responder; not needed read-only"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Access", "decision": "deny", "reason": "asks a plugin whether the person's own credential allows an action, for the target of one menu, on the authenticated action surface, not the audit gateway"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Attach", "decision": "deny", "reason": "reads an action run snapshot owned by a local window, including output and errors"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Cancel", "decision": "deny", "reason": "cancels an action run owned by a local window"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Get", "decision": "deny", "reason": "reads an action descriptor on the authenticated action surface, not the audit gateway"},

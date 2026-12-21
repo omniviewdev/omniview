@@ -1,5 +1,5 @@
 import { parseAppError, type AccessRoute, type ActionDescriptor, type ActionScope } from '@omniviewdev/runtime/ui/v2';
-import { actionDisabledReason, sameReference } from './availability';
+import { actionDisabledReason, DEFERRED_TO_BATCH_CHECK, sameReference, type ProviderAccessState } from './availability';
 import { requiresSourceRevision } from './parameters';
 import { HOST_DELETE_ENTRY, HOST_PLUGIN, isHostActionID, type ActionItemV1, type ActionTargetV1 } from './types';
 
@@ -15,7 +15,15 @@ export type ActionStore = {
   catalogToken(item: ActionItemV1): string | undefined;
   subscribe(listener: () => void): () => void;
   snapshot(): number;
-  items(target: ActionTargetV1): readonly ActionItemV1[];
+  /** With `batch`, the provider arm is left to the host's batch check (`DEFERRED_TO_BATCH_CHECK`): only a bulk command asks for it. */
+  items(target: ActionTargetV1, batch?: boolean): readonly ActionItemV1[];
+  /**
+   * Ask the plugin, once, whether the person's own credential allows the arm-declaring items of this target, and keep the answer
+   * until the returned release runs (the menu closing) or the catalog observation is renewed. It asks nothing for a target none
+   * of whose items declare the arm, and a second request for the same target while one is held joins it. Call it when a person
+   * opens a menu, never for a row on screen. The answer can only disable an item or say why.
+   */
+  requestAccess(target: ActionTargetV1): () => void;
   /** Discover instance declarations from a retained type without inventing a reference or evaluating availability. */
   instanceDescriptors(target: ActionTargetV1): readonly ActionDescriptor[];
   /** Only the host's verified delete path may register one. Its descriptor is the host catalog's entry, and it never enters plugin discovery. Nothing is registered while the catalog has no such entry. */
@@ -46,7 +54,23 @@ export type HostCatalogState = 'unread' | 'ready' | 'failed';
 /** What one read of the host's list answers: the descriptors, and the revision of the list they were read at. */
 type HostCatalogAnswer = { readonly revision: number; readonly actions: readonly ActionDescriptor[] };
 type LoadHostCatalog = () => Promise<HostCatalogAnswer>;
+/**
+ * One call for the target and the ids of its arm-declaring actions (at most 32, the SDK's bound of a request). A rejection answers unknown
+ * for each. The signal aborts when no menu is waiting for the answer any more: the call is cancelled and its slot given back.
+ */
+export type AskAccess = (target: ActionTargetV1, actions: readonly string[], signal: AbortSignal) => Promise<readonly AccessAnswer[]>;
+/** The SDK's bound of the action ids of one access request (`MaxActionAccessActions`). */
+const ACCESS_REQUEST_IDS = 32;
+/** The host's bound of provider access calls in flight for one caller (`accessRealmQuota`). */
+const ACCESS_CONCURRENCY = 4;
+export type AccessAnswer = {
+  readonly action: string;
+  readonly state: 'allowed' | 'denied' | 'unknown';
+  readonly reason?: string;
+};
 type Observation = { readonly key: string; token?: string; previewSupported?: boolean | undefined };
+/** The answers held for one menu's target. They belong to one catalog observation and die with it. */
+type Access = { readonly observation: Observation; readonly abort: AbortController; users: number; answers?: Map<string, ProviderAccessState> };
 type Catalog = {
   readonly pluginID: string;
   readonly route: AccessRoute;
@@ -60,6 +84,20 @@ const EMPTY: readonly never[] = Object.freeze([]);
 const noop = () => undefined;
 /** Every host entry is an item of this target: the host's own, with no connection and no resource. */
 const HOST_TARGET: ActionTargetV1 = Object.freeze({ pluginID: HOST_PLUGIN, route: Object.freeze({ connection: '' }) });
+const UNKNOWN_ACCESS: ProviderAccessState = Object.freeze({ kind: 'answered', state: 'unknown' });
+
+function scopeOf({ reference, typeTarget, route }: ActionTargetV1): ActionScope {
+  return reference ? 'instance' : typeTarget ? 'type' : route.connection ? 'connection' : 'plugin';
+}
+
+/**
+ * The answers are held for one target of one catalog observation: the same resource at the same incarnation and source revision.
+ * A recreated or changed object asks again.
+ */
+function accessKey({ pluginID, route, reference, typeTarget, record }: ActionTargetV1, observation: Observation): string {
+  return JSON.stringify([observation.key, pluginID, route.connection, reference === undefined ? null : [reference.address, reference.incarnation ?? null],
+    typeTarget ?? null, record?.sourceRevision ?? null]);
+}
 
 function catalogType({ route, reference, typeTarget }: ActionTargetV1): string | undefined {
   const instance = reference !== undefined;
@@ -124,9 +162,10 @@ function freezeDescriptorTree(value: unknown): void {
 
 /** Window-local discovery. The loader hands off admitted descriptors on each successful read. */
 export function createActionStore(
-  load: LoadCatalog, previewSupport?: (pluginID: string) => Promise<boolean | undefined>, loadHost?: LoadHostCatalog,
+  load: LoadCatalog, previewSupport?: (pluginID: string) => Promise<boolean | undefined>, loadHost?: LoadHostCatalog, askAccess?: AskAccess,
 ): ActionStore {
   const catalogs = new Map<string, Catalog>();
+  const accesses = new Map<string, Access>();
   const origins = new WeakMap<ActionItemV1, Observation>();
   const observationsByToken = new Map<string, Observation>();
   const failedDiscovery = new Set<Observation>();
@@ -255,6 +294,13 @@ export function createActionStore(
 
   function retireObservation(observation: Observation): void {
     failedDiscovery.delete(observation);
+    for (const [key, access] of accesses) {
+      if (access.observation === observation) {
+        accesses.delete(key);
+        access.abort.abort();
+      }
+    }
+
     if (observation.token !== undefined) {
       observationsByToken.delete(observation.token);
     }
@@ -266,6 +312,57 @@ export function createActionStore(
     const observation = { key: entry.observation.key };
     entry.observation = observation;
     return observation;
+  }
+
+  function accessOf(target: ActionTargetV1, observation: Observation, descriptor: ActionDescriptor): ProviderAccessState | undefined {
+    if (descriptor.availability?.provider === undefined) {
+      return undefined;
+    }
+
+    const held = accesses.get(accessKey(target, observation));
+    if (held === undefined || held.observation !== observation) {
+      return undefined;
+    }
+
+    return held.answers?.get(descriptor.id) ?? (held.answers === undefined ? { kind: 'pending' } : UNKNOWN_ACCESS);
+  }
+
+  async function ask(
+    send: AskAccess, access: Access, key: string, entry: Catalog, target: ActionTargetV1, ids: readonly string[],
+  ): Promise<void> {
+    const chunks: string[][] = [];
+    for (let start = 0; start < ids.length; start += ACCESS_REQUEST_IDS) {
+      chunks.push(ids.slice(start, start + ACCESS_REQUEST_IDS));
+    }
+
+    // The host lets one caller have four calls to a provider at once and answers `unknown` to a fifth without asking. Requests are
+    // queued within that bound, so that every id of a long menu gets a real answer as the slots free up; a menu that is gone starts
+    // no queued request. A request that fails is unknown for its own ids alone, never an answer of allowed or denied.
+    const answers = new Map<string, ProviderAccessState>();
+    const queue = [...chunks];
+    const work = async () => {
+      for (let chunk = queue.shift(); chunk !== undefined && !access.abort.signal.aborted; chunk = queue.shift()) {
+        try {
+          const received = await send(target, chunk, access.abort.signal);
+          for (const { action, state, reason } of received) {
+            if (chunk.includes(action)) {
+              answers.set(action, { kind: 'answered', state, ...(reason === undefined ? undefined : { reason }) });
+            }
+          }
+        } catch {
+          // Unknown for this request's ids.
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(ACCESS_CONCURRENCY, chunks.length) }, work));
+
+    if (access.abort.signal.aborted || liveCatalog(access.observation) !== entry || accesses.get(key) !== access) {
+      return;
+    }
+
+    access.answers = answers;
+    publish();
   }
 
   async function refresh(entry: Catalog, observation: Observation): Promise<void> {
@@ -447,6 +544,43 @@ export function createActionStore(
       };
     },
     snapshot: () => version,
+    requestAccess(target) {
+      const type = catalogType(target);
+      const entry = type === undefined ? undefined : catalogs.get(catalogKey(target.pluginID, target.route.connection, type));
+      const armed = (entry?.actions?.[scopeOf(target)] ?? EMPTY).filter(({ availability }) => availability?.provider !== undefined);
+      if (disposed || askAccess === undefined || entry === undefined || armed.length === 0) {
+        return noop;
+      }
+
+      const key = accessKey(target, entry.observation);
+      let access = accesses.get(key);
+      if (access === undefined || access.observation !== entry.observation) {
+        const created: Access = { observation: entry.observation, abort: new AbortController(), users: 0 };
+        access = created;
+        accesses.set(key, created);
+        void ask(askAccess, created, key, entry, ownTarget(target, entry.route), armed.map(({ id }) => id));
+        // Tell the open menus that the items now wait for an answer.
+        publish();
+      }
+
+      const held = access;
+      held.users++;
+      let released = false;
+      return () => {
+        if (released) {
+          return;
+        }
+
+        released = true;
+        if (--held.users === 0) {
+          if (accesses.get(key) === held) {
+            accesses.delete(key);
+          }
+
+          held.abort.abort();
+        }
+      };
+    },
     instanceDescriptors(target) {
       if (!target.typeTarget) {
         return EMPTY;
@@ -460,14 +594,14 @@ export function createActionStore(
       const key = catalogKey(target.pluginID, target.route.connection, type);
       return catalogs.get(key)?.actions?.instance ?? EMPTY;
     },
-    items(target) {
+    items(target, batch = false) {
       const type = catalogType(target);
       if (type === undefined) {
         return EMPTY;
       }
 
       const entry = catalogs.get(catalogKey(target.pluginID, target.route.connection, type));
-      const scope = target.reference ? 'instance' : target.typeTarget ? 'type' : target.route.connection ? 'connection' : 'plugin';
+      const scope = scopeOf(target);
       const descriptors = entry?.actions?.[scope];
       if (!entry || !descriptors) {
         return EMPTY;
@@ -480,7 +614,7 @@ export function createActionStore(
         const sourceRevision = needsRevision ? record?.sourceRevision : undefined;
         const revision = typeof sourceRevision === 'string' && sourceRevision.length > 0 && owned.reference !== undefined &&
           record !== undefined && sameReference(owned.reference, record.reference) ? sourceRevision : undefined;
-        const disabledReason = actionDisabledReason(descriptor.availability, target) ??
+        const disabledReason = actionDisabledReason(descriptor.availability, target, batch ? DEFERRED_TO_BATCH_CHECK : accessOf(target, entry.observation, descriptor)) ??
           (needsRevision && revision === undefined ? 'The current resource revision is unavailable.' : undefined);
         const item = projectItem(owned, descriptor, disabledReason, revision, entry.observation.previewSupported);
         origins.set(item, entry.observation);
@@ -537,6 +671,11 @@ export function createActionStore(
       }
 
       catalogs.clear();
+      for (const access of accesses.values()) {
+        access.abort.abort();
+      }
+
+      accesses.clear();
       observationsByToken.clear();
       failedDiscovery.clear();
       if (visible) {

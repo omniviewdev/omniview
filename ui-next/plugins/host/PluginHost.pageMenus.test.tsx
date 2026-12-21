@@ -52,6 +52,8 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 // page has. With `tool`, the owner also has a sidebar (point `tools`) and the contributor an `Open tool` item that opens its view there: offered where the page has the sidebar to open it in, and not on a page read in no connection.
 
 const readAsset = vi.fn();
+/** The window's polite live region, as the list of the last mount saw it. */
+let politeRegion: { getSnapshot: () => { readonly text: string; readonly serial: number } } | undefined;
 const nativeActions = vi.hoisted(() => ({
   callHostAction: vi.fn(), confirmExtensionCommand: vi.fn(), GetHostActions: async () => ({ revision: 0, actions: [] }),
   startResourceAction: vi.fn(), withHostActionConnectionReady: vi.fn(), watchHostActionReadiness: () => () => undefined,
@@ -63,6 +65,10 @@ const nativeCatalog = vi.hoisted(() => ({
   type: 'owner/item',
   encoded: '[]',
 }));
+const nativeAccess = vi.hoisted(() => ({
+  method: 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Access',
+  answer: '[]',
+}));
 // Keep native catalog decoding in the path. Stand in only for the host reply.
 vi.mock('@wailsio/runtime', async original => {
   const runtime = await original<typeof WailsRuntime>();
@@ -71,9 +77,15 @@ vi.mock('@wailsio/runtime', async original => {
     Call: {
       ...runtime.Call,
       // oxlint-disable-next-line typescript/promise-function-async -- The binding must return a cancellable promise.
-      ByName: vi.fn((name: string, ...args: unknown[]) => name === nativeCatalog.listPinned
-        ? runtime.CancellablePromise.resolve(args[2] === nativeCatalog.type ? nativeCatalog.encoded : '[]')
-        : runtime.Call.ByName(name, ...args)),
+      ByName: vi.fn((name: string, ...args: unknown[]) => {
+        if (name === nativeAccess.method) {
+          return runtime.CancellablePromise.resolve(nativeAccess.answer);
+        }
+
+        return name === nativeCatalog.listPinned
+          ? runtime.CancellablePromise.resolve(args[2] === nativeCatalog.type ? nativeCatalog.encoded : '[]')
+          : runtime.Call.ByName(name, ...args);
+      }),
       // eslint-disable-next-line @typescript-eslint/naming-convention -- Wails names the binding entry point ByID.
       ByID: vi.fn(runtime.Call.ByID),
       Call: vi.fn(runtime.Call.Call),
@@ -300,6 +312,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
   await authority.replaceSources(tool ? [peerTools, ownerTools] : [peer, owner]);
   let rows = initialRows;
   let notices: NoticesStore | undefined;
+  politeRegion = undefined;
   const listeners = new Set<() => void>();
   const set = (next: readonly Row[]) => {
     act(() => {
@@ -312,7 +325,9 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
 
   const usePage = (): ListPageViewV1<Row> => {
     counts.usePage += 1;
-    notices = useNotices().store;
+    const bindings = useNotices();
+    notices = bindings.store;
+    politeRegion = bindings.announcer.polite;
     const current = useSyncExternalStore((fn) => {
       listeners.add(fn);
       return () => {
@@ -543,6 +558,56 @@ it('combines local and contributed items with ordered row actions, and keeps des
     request: expect.objectContaining({ action: 'check', route: { connection: 'west' },
       reference: expect.objectContaining({ incarnation: 'observed-a', address: expect.objectContaining({ id: 'alpha' }) }) }),
   }));
+});
+
+const armedActions = [
+  { ...actionBase, id: 'rotate', label: 'Rotate item', availability: { reason: 'Declared reason.', provider: { operations: ['items:rotate'] } } },
+  { ...actionBase, id: 'seal', label: 'Seal item', availability: { reason: 'Declared reason.', provider: { operations: ['items:seal'] } } },
+] satisfies ActionDescriptor[];
+const accessCalls = () => vi.mocked(Call.ByName).mock.calls.filter(([method]) => method === nativeAccess.method);
+
+it('asks the provider once when a row menu opens, and draws its answer in the open menu', async () => {
+  serveRowActions([...rowActions, ...armedActions]);
+  nativeAccess.answer = '[{"action":"rotate","state":"allowed"},{"action":"seal","state":"denied","reason":"Your role cannot seal items."}]';
+  await mount('list', { rows: ROWS.map(row => observedRow(row)), record: row => row.record, filterList: true });
+  await act(async () => undefined);
+  expect(accessCalls()).toHaveLength(0);
+
+  openRow('alpha');
+  // The items wait for the answer, disabled; the call is made when the menu opens and not before.
+  expect(accessCalls()).toHaveLength(1);
+  const [, pluginID, connection, encoded] = accessCalls()[0] as [string, string, string, string];
+  expect([pluginID, connection]).toEqual(['owner', 'west']);
+  expect(JSON.parse(encoded)).toEqual({
+    reference: expect.objectContaining({ incarnation: 'observed-a', address: expect.objectContaining({ id: 'alpha' }) }), actions: ['rotate', 'seal'],
+  });
+  // While the call is in flight the menu says so, and not that nothing was asked.
+  expect(screen.getByRole('menuitem', { name: 'Rotate item' })).toHaveAttribute('aria-description', expect.stringMatching(/checking your access/i));
+  expect(screen.getByRole('menuitem', { name: 'Seal item' })).toHaveAttribute('aria-disabled', 'true');
+  const before = politeRegion?.getSnapshot().serial ?? 0;
+  await waitFor(() => {
+    expect(screen.getByRole('menuitem', { name: 'Rotate item' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+  expect(screen.getByRole('menuitem', { name: 'Seal item' })).toHaveAttribute('aria-disabled', 'true');
+  // The denial is the plugin's own sentence, quoted and attributed to it.
+  expect(screen.getByRole('menuitem', { name: 'Seal item' })).toHaveAttribute('aria-description', 'owner says: “Your role cannot seal items.”');
+  // The answers are told politely, once.
+  expect(politeRegion!.getSnapshot().serial).toBe(before + 1);
+  expect(politeRegion!.getSnapshot().text).toMatch(/access checked/i);
+  expect(accessCalls()).toHaveLength(1);
+
+  await userEvent.setup().keyboard('{Escape}');
+  openRow('beta');
+  expect(accessCalls()).toHaveLength(2);
+});
+
+it('makes no provider call when a row menu opens and none of its actions declares the arm', async () => {
+  serveRowActions(rowActions);
+  await mount('list', { rows: ROWS.map(row => observedRow(row)), record: row => row.record, filterList: true });
+  await act(async () => undefined);
+  openRow('alpha');
+  expect(drawn()).toContain('Inspect item');
+  expect(accessCalls()).toHaveLength(0);
 });
 
 it('does not offer actions for address-only or foreign-connection row evidence', async () => {

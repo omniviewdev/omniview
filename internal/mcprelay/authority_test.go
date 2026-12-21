@@ -122,6 +122,79 @@ func TestResourceGroupResolvedToolPolicyAndTarget(t *testing.T) {
 	}))
 }
 
+// The provider's advisory question about an agent's action is one preflight: bound to the action and incarnation the call resolved, open
+// only while the relay asks it, and never again for that call.
+func TestAccessPreflightIsOneAdmissionBoundToTheResolvedAction(t *testing.T) {
+	a, cfg, _, ctx := authorityFixture(t)
+	var group ToolInfo
+	for _, tool := range resourceGroupTools("alpha", "Alpha") {
+		if tool.Group == "action" {
+			group = tool
+			break
+		}
+	}
+	for _, scope := range []Scope{{}, {"alpha", "cluster"}} {
+		require.NoError(t, cfg.SetToolOverride(scope, group.MCPName, ToolOverride{Confirm: new(false)}))
+	}
+	a.UpdatePolicy(cfg)
+	a.UpdateCatalog([]ToolInfo{group})
+	bound, err := a.Bind(ctx, group, "cluster", []byte(`{}`))
+	require.NoError(t, err)
+	require.NoError(t, a.Approve(bound))
+	boundary := invocation.NewBoundary(a)
+	require.NoError(t, a.Dispatch(bound, func(call context.Context) error {
+		route := ResourceRoute{PluginID: "alpha", Route: resourcev2.AccessRoute{Connection: "cluster"}}
+		descriptor := &sdkaction.Descriptor{ID: "raise", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil)}
+		binding := ResourceBinding{
+			PluginID: "alpha", Route: route.Route, Type: "items", Operation: opResourceAction, Action: "raise", TypeAction: true,
+			Target:           resourcev2.ReadTarget{Route: route.Route, Provider: "alpha", Authority: "acme", Type: "items", Scope: nil, Representation: ""},
+			ActionDescriptor: descriptor,
+		}
+		_, _, resolveErr := a.resolveResourceGroup(call, actionToolInfo(route, binding, "raise"), []byte(`{"input":{"kind":"map","value":{}}}`))
+		require.NoError(t, resolveErr)
+		c, _ := call.Value(authorityContextKey{}).(*authorityCall)
+		probe := func(target invocation.Target) error {
+			_, admitErr := boundary.Admit(call, actions.ProviderAccessOperation, target)
+			return admitErr
+		}
+		request := resourcev2.ActionRequest{Route: route.Route, Action: "raise", ExpectedDescriptor: descriptor}
+
+		accessTarget := actions.ProviderAccessTarget(c.target, c.incarnation)
+		require.Error(t, probe(accessTarget), "no preflight was begun")
+		other := request
+		other.Action = "another"
+		_, err = a.beginAccessPreflight(call, other)
+		require.Error(t, err, "another action")
+		other = request
+		other.ExpectedDescriptor = &sdkaction.Descriptor{ID: "another", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite}
+		_, err = a.beginAccessPreflight(call, other)
+		require.Error(t, err, "a descriptor that is not the action's")
+		other = request
+		other.Reference.Incarnation = new("a different incarnation")
+		_, err = a.beginAccessPreflight(call, other)
+		require.Error(t, err, "another incarnation")
+		require.Error(t, probe(accessTarget), "a refused preflight opens nothing")
+
+		end, preflightErr := a.beginAccessPreflight(call, request)
+		require.NoError(t, preflightErr)
+		require.Error(t, probe(c.target), "the run target without the incarnation it is asked for is not the question")
+		require.Error(t, probe(actions.ProviderAccessTarget(c.target, "another incarnation")), "another incarnation")
+		wrong := c.target
+		wrong.Action = "another"
+		require.Error(t, probe(actions.ProviderAccessTarget(wrong, c.incarnation)), "only the resolved target")
+		require.NoError(t, probe(accessTarget), "the admission")
+		require.NoError(t, probe(accessTarget), "and its one recheck")
+		require.Error(t, probe(accessTarget), "and nothing more while the preflight is open")
+		end()
+		require.Error(t, probe(accessTarget), "closed once the relay has asked")
+		_, err = a.beginAccessPreflight(call, request)
+		require.Error(t, err, "one preflight for a call, never a second")
+		require.NoError(t, a.approveResolvedResource(call))
+		require.Error(t, probe(accessTarget), "nor after approval, nor during dispatch")
+		return nil
+	}))
+}
+
 func TestFixRunOverridesRelayWaiverAtBothGates(t *testing.T) {
 	a, cfg, _, ctx := authorityFixture(t)
 	var group ToolInfo

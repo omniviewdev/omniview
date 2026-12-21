@@ -31,6 +31,15 @@ type bulkTestProvider struct {
 	unary  func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error)
 	stream func(context.Context, resourcev2.ActionRequest, chan<- actionStreamEvent) error
 	stop   func(context.Context, string) (bool, error)
+	// access, when set, makes the provider state the access trait and answer the provider arm.
+	access func(context.Context, resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error)
+}
+
+func (p *bulkTestProvider) ActionAccess(ctx context.Context, request resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error) {
+	if p.access == nil {
+		return nil, resourcev2.NewError("UNSUPPORTED", "no access")
+	}
+	return p.access(ctx, request)
 }
 
 func (p *bulkTestProvider) Action(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -45,6 +54,9 @@ func (p *bulkTestProvider) Features(context.Context) (resourcev2.FeatureSet, err
 	traits := []resourcev2.Feature{resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions}
 	if p.stop != nil {
 		traits = append(traits, resourcev2.FeatureActionCancellation)
+	}
+	if p.access != nil {
+		traits = append(traits, resourcev2.FeatureActionAccess)
 	}
 	return resourcev2.FeatureSet{Traits: traits}, nil
 }

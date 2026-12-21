@@ -7,7 +7,7 @@ import type { ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { PluginSource } from '../contributions';
 import { placeNow, type PlaceHost } from '../detailScope';
 import { nativeWitness } from '../resourceDelete';
-import { actionDisabledReason } from './availability';
+import { actionDisabledReason, DEFERRED_TO_BATCH_CHECK } from './availability';
 import { useActionHost } from './context';
 import { MAX_BULK_TARGETS, projectBulk } from './project/bulk';
 import { pinActionReadiness } from './readiness';
@@ -198,7 +198,8 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
       }
 
       addresses.add(addressKey);
-      const item = store.items({ pluginID: entry.id, route: access, reference, record }).find(candidate => candidate.descriptor === descriptor);
+      // An armed command's provider arm is the hub's to check, for the whole batch, before its confirmation: a menu never asked here.
+      const item = store.items({ pluginID: entry.id, route: access, reference, record }, true).find(candidate => candidate.descriptor === descriptor);
       if (item === undefined || item.disabledReason !== undefined) {
         unavailable(item?.disabledReason ?? UNAVAILABLE);
         return;
@@ -250,7 +251,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
 
         // An admitted write can change versions. Completion still needs the same selected identities.
         return phase === 'success' || (record === pin.record.deref() && record.sourceRevision === pin.sourceRevision &&
-          actionDisabledReason(descriptor.availability, { pluginID: entry.id, route: access, reference: items[index].ref.target.reference, record }) === undefined);
+          actionDisabledReason(descriptor.availability, { pluginID: entry.id, route: access, reference: items[index].ref.target.reference, record }, DEFERRED_TO_BATCH_CHECK) === undefined);
       });
     };
 

@@ -1261,6 +1261,7 @@ const (
 	SpanRegistrySearchPlugins                                        = "registry.search_plugins"
 	SpanReportCapture                                                = "report.capture"
 	SpanResourceAction                                               = "resource.action"
+	SpanResourceActionAccess                                         = "resource.action.access"
 	SpanResourceActionBulk                                           = "resource.action.bulk"
 	SpanResourceActionBulkChild                                      = "resource.action.bulk_child"
 	SpanResourceActionConfirmWait                                    = "resource.action.confirm_wait"
@@ -1667,6 +1668,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanRegistrySearchPlugins:                                        {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrHasCategory, AttrHasQuery, AttrHasSort, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanReportCapture:                                                {AttrReportMode, AttrSessionID},
 	SpanResourceAction:                                               {AttrAction, AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
+	SpanResourceActionAccess:                                         {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanResourceActionBulk:                                           {AttrAction, AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
 	SpanResourceActionBulkChild:                                      {AttrAction, AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
 	SpanResourceActionConfirmWait:                                    {AttrErrorType, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
