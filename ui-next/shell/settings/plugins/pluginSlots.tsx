@@ -1,5 +1,5 @@
 import { Button, EmptyState, Text } from '@omniviewdev/kit';
-import { createElement, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { createElement, useEffect, useId, useMemo, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import type { SettingsEditorMetadataV2, SettingsEditorPropsV2, SettingsPagePropsV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 import type { FieldState, Scalar } from '../../core/fields';
 import type { EditorSlot, PageSlot, PageSlotContext, SlotResolver } from '../view/slots';
@@ -67,13 +67,15 @@ function PluginEditor({ handle, field, choose, standard }: EditorProps) {
   const waiting = useAfter(state.phase === 'idle' || state.phase === 'loading', LOADING_DELAY_MS);
   const base = useId();
   // The editor's own mount: what it calls after its row has left the screen is the old mount's and changes nothing, though the form and the view's epoch are still current.
-  const mounted = useRef(false);
+  const lease = useMemo(() => ({ live: false, bind(live: boolean): void {
+    this.live = live;
+  } }), []);
   useEffect(() => {
-    mounted.current = true;
+    lease.bind(true);
     return () => {
-      mounted.current = false;
+      lease.bind(false);
     };
-  }, []);
+  }, [lease]);
   if (state.phase === 'failed' || state.phase === 'disabled') {
     return (
       <div className={styles.fallback} data-settings-part="plugin-slot-fallback">
@@ -100,7 +102,7 @@ function PluginEditor({ handle, field, choose, standard }: EditorProps) {
     describedBy: `${base}-help`,
     onChange: (value) => {
       // A call from a view of an epoch that ended is the old plugin's: it changes nothing.
-      if (mounted.current && handle.valid(epoch)) {
+      if (lease.live && handle.valid(epoch)) {
         choose(value as Scalar);
       }
     },

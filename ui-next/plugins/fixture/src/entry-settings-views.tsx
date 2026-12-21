@@ -60,8 +60,8 @@ function Board({ settings }: SettingsPagePropsV1) {
       <Text variant="body">The page of the plugin: it reads {settings.ids().join(', ')} and nothing else.</Text>
       <Text variant="caption" tone="muted">accent = {accent}</Text>
       <div className={styles.boardActions}>
-        <Button onClick={() => write('accent', 'violet')}>Make it violet</Button>
-        <Button onClick={() => write('batch', 999)}>Try batch 999</Button>
+        <Button onClick={async () => write('accent', 'violet')}>Make it violet</Button>
+        <Button onClick={async () => write('batch', 999)}>Try batch 999</Button>
       </div>
       <div role="status"><Text variant="caption" tone="muted">{last}</Text></div>
     </section>
