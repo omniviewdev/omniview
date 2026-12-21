@@ -885,8 +885,8 @@ func TestAListenOnASessionDoesNotKeepItsGenerationAfterRetirement(t *testing.T) 
 	req.Header.Set("MCP-Protocol-Version", "2025-11-25")
 	opened := make(chan struct{})
 	go func() {
-		resp, err := h.bearer().Do(req)
-		if err == nil {
+		resp, doErr := h.bearer().Do(req)
+		if doErr == nil {
 			close(opened)
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
