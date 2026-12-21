@@ -189,6 +189,46 @@ func TestThePluginListFitsWhenAPluginHasManyProblems(t *testing.T) {
 	require.NotContains(t, string(whole.StructuredContent), `"note"`)
 }
 
+// A line that is cut is redacted whole first: a JSON log line that is cut in the middle no longer parses, and its credentials must not be left in what remains. The same holds for the
+// text of an error and the message of a problem.
+func TestATextIsRedactedWholeBeforeItIsClipped(t *testing.T) {
+	line := `{"privateKey":"opaque","step":"build","padding":"` + strings.Repeat("p", 20000) + `"}`
+	host := newFakeHost(devPlugin("p", "Plugin", "resource"))
+	host.states["p"] = ready("p", "g1")
+	host.logs["p"] = []devserver.LogEntry{{Seq: 1, Source: "vite", Message: line}}
+	host.problems["p"] = []devserver.Problem{{Source: "vite", Severity: devserver.SeverityError, Message: line, Line: 1}}
+	host.fail["rebuild"] = errors.New(line)
+	service, _ := newService(t, host)
+	tools := service.MCPTools()
+	for name, arguments := range map[string]string{toolLogs: `{"plugin_id":"p"}`, toolProblems: `{"plugin_id":"p"}`, toolRebuild: `{"plugin_id":"p"}`, toolPlugins: `{}`} {
+		result := callRaw(t, tools, agentout.MinPersonBytes, name, arguments)
+		require.False(t, result.IsError, name)
+		require.NotContains(t, string(result.StructuredContent), "opaque", name+": what the tool says, before the relay")
+		require.NotContains(t, string(agentout.RedactJSON(result.StructuredContent)), "opaque", name+": and after it")
+		if name != toolProblems { // a problem is at most 1000 bytes: one of 20000 is not cut, and the relay refuses the answer
+			require.LessOrEqual(t, redactedCost(result.StructuredContent), roomOf(agentout.MinPersonBytes), name)
+		}
+	}
+}
+
+// A plugin list that was compacted says where the problems are, and the answer pays for that note before it fits the plugins: at every number of plugins, whatever the cut falls on, the
+// answer is within the room.
+func TestACompactedPluginListIsWithinTheRoomWithItsNote(t *testing.T) {
+	for count := 1; count <= 45; count++ {
+		host := newFakeHost()
+		for i := range count {
+			id := fmt.Sprintf("plugin-%02d", i)
+			host.plugins[id] = devPlugin(id, "Plugin "+id, "resource")
+			host.states[id] = ready(id, "g1")
+			host.problems[id] = manyProblems(3, 900)
+		}
+		service, _ := newService(t, host)
+		result := callRaw(t, service.MCPTools(), agentout.MinPersonBytes, toolPlugins, `{}`)
+		require.False(t, result.IsError)
+		require.LessOrEqual(t, redactedCost(result.StructuredContent), roomOf(agentout.MinPersonBytes), "with %d plugins", count)
+	}
+}
+
 // One line of output that is longer than the room is shown cut, with a marker, and does not stop the tool: a read of the end of the output, a read of one line, and a follow that
 // would never get past it all go on.
 func TestALineLongerThanTheRoomIsClippedAndKept(t *testing.T) {

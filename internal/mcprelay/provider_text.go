@@ -35,7 +35,7 @@ func cut(text string, n int) string {
 // label makes a name or a title of an entry of a provider into what an agent is given: one line, its credentials removed,
 // defused as [agentout.Plain] says and cut to its cap.
 func label(text string) string {
-	text = agentout.Plain(agentout.Redact(cut(text, redactReach*maxLabelBytes)))
+	text = agentout.Plain(agentout.RedactShown(cut(text, redactReach*maxLabelBytes)))
 	return cut(strings.Join(strings.Fields(text), " "), maxLabelBytes)
 }
 
@@ -46,7 +46,7 @@ func describe(text string) string {
 	if text == "" {
 		return ""
 	}
-	return cut(agentout.Plain(agentout.Redact(cut(text, redactReach*maxDescriptionBytes))), maxDescriptionBytes)
+	return cut(agentout.Plain(agentout.RedactShown(cut(text, redactReach*maxDescriptionBytes))), maxDescriptionBytes)
 }
 
 // shown makes the text of a reply of a provider into what an agent is given. The relay does it for every reply, so that a
@@ -54,7 +54,7 @@ func describe(text string) string {
 // names by its plugin, is quoted as data. A reply of the host's own is not quoted, and a provider that quotes the parts of
 // a plugin's content itself has them defused inside the envelope that the relay writes.
 func shown(plugin, kind, text string) string {
-	text = agentout.Redact(text)
+	text = agentout.RedactShown(text)
 	if plugin == "" {
 		return text
 	}
@@ -66,5 +66,5 @@ func shown(plugin, kind, text string) string {
 // break, a control character or a tag of the envelope, or one that has a shape of a credential.
 func offerable(value string) bool {
 	return value != "" && len(value) <= maxCompletionValueBytes && !strings.ContainsAny(value, "\r\n") &&
-		agentout.Plain(value) == value && agentout.Redact(value) == value
+		agentout.Plain(value) == value && agentout.RedactShown(value) == value
 }

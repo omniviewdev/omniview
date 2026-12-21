@@ -86,6 +86,27 @@ func keep[T any](ctx context.Context, entries []T, shell func(kept []T, omitted 
 	return kept, nil
 }
 
+// The order of a text that is shown is canonical, then redacted, then measured, cut or clipped (see [agentout.Canonical]). A line of output that is JSON and is clipped in the middle
+// no longer parses, and the credentials in it could not be found: so a message and the text of an error are redacted whole before anything is cut from them.
+
+// redactedEntries is the lines of a page with their messages redacted.
+func redactedEntries(entries []devserver.LogEntry) []devserver.LogEntry {
+	out := slices.Clone(entries)
+	for i := range out {
+		out[i].Message = agentout.RedactText(out[i].Message)
+	}
+	return out
+}
+
+// redactedProblems is problems with the text of each redacted.
+func redactedProblems(problems []devserver.Problem) []devserver.Problem {
+	out := slices.Clone(problems)
+	for i := range out {
+		out[i].Message, out[i].File, out[i].Location = agentout.RedactText(out[i].Message), agentout.RedactText(out[i].File), agentout.RedactText(out[i].Location)
+	}
+	return out
+}
+
 // listedPlugin is a plugin of an answer that may leave its problems out: it says how many it left, and keeps the counts of errors and warnings.
 type listedPlugin struct {
 	Plugin
@@ -96,7 +117,7 @@ type listedPlugin struct {
 // compact is plugin without its problems, with its text of an error cut.
 func compact(plugin *Plugin) listedPlugin {
 	shown := listedPlugin{Plugin: *plugin, Problems: []devserver.Problem{}, ProblemsOmitted: len(plugin.Problems)}
-	shown.Error = clip(shown.Error, errorBytes)
+	shown.Error = clip(agentout.RedactText(shown.Error), errorBytes)
 	return shown
 }
 
@@ -130,17 +151,16 @@ func listAnswer(ctx context.Context, snapshot Snapshot) (any, error) {
 		return listedAnswer{Snapshot: snapshot, Omitted: 0}, nil
 	}
 	shorter := make([]listedPlugin, len(snapshot.Plugins))
+	note := ""
 	for i := range snapshot.Plugins {
 		shorter[i] = compact(&snapshot.Plugins[i])
-	}
-	answerOf := func(plugins []listedPlugin, omitted int) compactListing {
-		answer := compactListing{Revision: snapshot.Revision, Plugins: plugins, Worst: snapshot.Worst, Omitted: omitted, Note: ""}
-		for i := range plugins {
-			if plugins[i].ProblemsOmitted > 0 {
-				answer.Note = noteProblems
-			}
+		if shorter[i].ProblemsOmitted > 0 {
+			note = noteProblems
 		}
-		return answer
+	}
+	// The note is part of every size that is measured, so that the plugins are fitted with it in the answer.
+	answerOf := func(plugins []listedPlugin, omitted int) compactListing {
+		return compactListing{Revision: snapshot.Revision, Plugins: plugins, Worst: snapshot.Worst, Omitted: omitted, Note: note}
 	}
 	kept, err = keep(ctx, shorter, func(kept []listedPlugin, omitted int) any { return answerOf(kept, omitted) })
 	if err != nil {
@@ -151,6 +171,7 @@ func listAnswer(ctx context.Context, snapshot Snapshot) (any, error) {
 
 // problemsAnswer is the answer of the problems tool cut to the room by whole problems, the first ones kept.
 func problemsAnswer(ctx context.Context, answer problemsResult) (problemsResult, error) {
+	answer.Error, answer.Problems = agentout.RedactText(answer.Error), redactedProblems(answer.Problems)
 	kept, err := keep(ctx, answer.Problems, func(kept []devserver.Problem, omitted int) any {
 		shown := answer
 		shown.Problems, shown.Omitted = kept, omitted
@@ -191,7 +212,7 @@ func shortActionAnswer(plugin Plugin, failure error) shortAction {
 		Phase Phase  `json:"phase"`
 	}{ID: "", Phase: ""}, Omitted: len(plugin.Problems), Note: noteProblems}
 	if failure != nil {
-		short.Error = clip(summary(failure.Error()), echoBytes)
+		short.Error = clip(agentout.RedactText(summary(failure.Error())), echoBytes)
 	}
 	short.Plugin.ID, short.Plugin.Phase = clip(plugin.ID, idBytes), plugin.Phase
 	return short
@@ -209,10 +230,10 @@ func actionAnswer(ctx context.Context, plugin Plugin, failure error, whole actio
 	if size <= room {
 		return whole, nil
 	}
-	problems, bare := plugin.Problems, plugin
+	problems, bare := redactedProblems(plugin.Problems), plugin
 	bare.Problems = nil
 	shownOf := func(kept []devserver.Problem, omitted int) shownAction {
-		shown := shownAction{OK: whole.OK, Error: clip(whole.Error, errorBytes), Plugin: compact(&bare), Note: ""}
+		shown := shownAction{OK: whole.OK, Error: clip(agentout.RedactText(whole.Error), errorBytes), Plugin: compact(&bare), Note: ""}
 		shown.Plugin.Problems, shown.Plugin.ProblemsOmitted = append([]devserver.Problem{}, kept...), omitted
 		if omitted > 0 {
 			shown.Note = noteProblems
@@ -265,6 +286,7 @@ func clipEntry(entry devserver.LogEntry, space int) (devserver.LogEntry, error) 
 // logsAnswer is page cut to the room: the newest lines when the read is of the end of the output, and the first lines after the cursor when it is a follow, with the cursor moved to the last
 // line kept, so that the next read starts at the first line that was left out. A line that is more than the room alone is cut with a marker and kept, so that a line never stops the tool.
 func logsAnswer(ctx context.Context, page LogPage, tail bool) (loggedAnswer, error) {
+	page.Entries = redactedEntries(page.Entries)
 	shell := func(kept []devserver.LogEntry, omitted int) any {
 		shown := page
 		shown.Entries = kept

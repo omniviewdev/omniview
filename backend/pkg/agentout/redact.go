@@ -21,21 +21,18 @@ func Redact(text string) string {
 	return devdiag.RedactLines(text)
 }
 
-// RedactShown is [Redact] for text that [Quote] or [Plain] will write after it. Quote removes what
-// hides text (the controls, the tag characters, the directional controls), after the redaction, and
-// a key that such a character splits is whole once it is gone. RedactShown reads the text in both
-// spellings: as it is, and as Quote will write it. When the cleaned spelling holds a credential,
-// the text that RedactShown returns is that spelling, redacted. Text with nothing to remove is
-// redacted as it is. A caller that checks for itself that a spelling is safe (the graph tools do)
-// uses Redact.
+// Canonical is text as [Quote] and [Plain] write it before anything else: without what hides or moves other text (the
+// control characters, the escape sequences of a terminal, the directional controls, the tag characters), with a carriage
+// return and the separators of lines and paragraphs as line breaks, and a run of bytes that are not UTF-8 as one U+FFFD.
+// It is the one function that does it. Text that is shown is made canonical first, then redacted, then measured and cut:
+// redaction reads the text as the agent will read it, and Quote's cleaning has nothing left to change.
+func Canonical(text string) string { return clean(text) }
+
+// RedactShown is [Redact] for text that [Quote] or [Plain] will write after it, or that goes in the structured content of
+// a reply: the text is made canonical (see [Canonical]) and then redacted, so that a key that a control splits, or that a
+// control sets apart from the word before it, is found as the agent will read it. What it returns is canonical, and a
+// caller that quotes it changes nothing more. A caller that checks for itself that a spelling is safe (the graph tools
+// do) uses Redact.
 func RedactShown(text string) string {
-	redacted := devdiag.RedactLines(text)
-	cleaned := clean(text)
-	if cleaned == text {
-		return redacted
-	}
-	if again := devdiag.RedactLines(cleaned); again != clean(redacted) {
-		return again // the cleaned spelling holds a credential that the text as it is did not show
-	}
-	return redacted
+	return devdiag.RedactLines(clean(text))
 }
