@@ -112,7 +112,7 @@ func hostHarness(t *testing.T, family actions.HostFamily, plugins map[string][]s
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
 	options := Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{}, Connections: hub,
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: hub,
 		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []actions.HostFamily{family},
 		Recorder: actions.NewAgentRecorder(activity, nil),
 	}

@@ -10,9 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 func closedFixtureSchema(properties map[string]sdkaction.SchemaProperty, required ...string) *sdkaction.Schema {
@@ -29,22 +27,31 @@ func excludedAgentFixtures(base sdkaction.Descriptor) []sdkaction.Descriptor {
 	return []sdkaction.Descriptor{missing, disabled, hidden, openUI, streaming}
 }
 
-func TestBuildCatalogNamespacesAndInjectsConnection(t *testing.T) {
-	catalog := BuildCatalog(map[string]tools.PluginTools{
+// discoveredActionTools is the tools of the opted-in actions of each plugin, with the list_connections tool of every plugin that has a connection action, as discovery makes them.
+func discoveredActionTools(plugins ...string) func(map[string][]sdkaction.Descriptor, map[string]string) []ToolInfo {
+	return func(declared map[string][]sdkaction.Descriptor, names map[string]string) []ToolInfo {
+		var catalog []ToolInfo
+		for _, id := range plugins {
+			name := names[id]
+			if name == "" {
+				name = id
+			}
+			catalog = append(catalog, agentActionTools(id, name, declared[id])...)
+		}
+		return withListConnections(catalog)
+	}
+}
+
+func TestActionToolsAreNamedAndTakeTheConnection(t *testing.T) {
+	catalog := discoveredActionTools("alpha", "kubernetes")(map[string][]sdkaction.Descriptor{
 		"kubernetes": {
-			Meta: config.PluginMeta{ID: "kubernetes", Name: "Kubernetes"},
-			Tools: []sdkaction.Descriptor{
-				{ID: "list_pods", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
-					ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"namespace": {Type: sdkaction.SchemaString}}, "namespace"), OutputSchema: &sdkaction.Schema{}},
-				{ID: "bad schema", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-				{ID: "invalid_schema", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{Required: []string{"n", "n"}}},
-			},
+			optedIn(sdkaction.Descriptor{ID: "list_pods", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
+				ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"namespace": {Type: sdkaction.SchemaString}}, "namespace"), OutputSchema: &sdkaction.Schema{}}),
+			optedIn(sdkaction.Descriptor{ID: "bad schema", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}),
+			optedIn(sdkaction.Descriptor{ID: "invalid_schema", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{Required: []string{"n", "n"}}}),
 		},
-		"alpha": {
-			Meta:  config.PluginMeta{ID: "alpha"},
-			Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
-		},
-	})
+		"alpha": {optedIn(sdkaction.Descriptor{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)})},
+	}, map[string]string{"kubernetes": "Kubernetes"})
 
 	names := make([]string, 0, len(catalog))
 	for _, info := range catalog {
@@ -52,21 +59,21 @@ func TestBuildCatalogNamespacesAndInjectsConnection(t *testing.T) {
 	}
 	require.Equal(t, []string{
 		"alpha_ping:ok",
-		"kubernetes_list_connections:ok",
 		"kubernetes_bad schema:invalid-name",
 		"kubernetes_invalid_schema:invalid-schema",
 		"kubernetes_list_pods:ok",
+		"kubernetes_list_connections:ok",
 	}, names)
 
 	require.Equal(t, "alpha", catalog[0].PluginName, "plugin name falls back to the ID")
 
-	listConnections := catalog[1]
+	listConnections := catalog[4]
 	require.True(t, listConnections.BuiltIn)
 	require.True(t, listConnections.ReadOnly)
 	require.Equal(t, ScopePlugin, listConnections.Scope)
 	require.Equal(t, "Kubernetes", listConnections.PluginName)
 
-	listPods := catalog[4]
+	listPods := catalog[3]
 	require.Equal(t, ScopeConnection, listPods.Scope)
 	require.Equal(t, "Kubernetes", listPods.PluginName)
 	properties, ok := listPods.InputSchema["properties"].(map[string]any)
@@ -76,30 +83,28 @@ func TestBuildCatalogNamespacesAndInjectsConnection(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, connectionID["description"], "kubernetes_list_connections")
 	require.Equal(t, []any{"namespace", "connection_id"}, listPods.InputSchema["required"])
-	require.Equal(t, "object", listPods.OutputSchema["type"])
+	require.Nil(t, listPods.OutputSchema, "the answer of an action is a tagged value: no output schema is advertised, whatever the descriptor declares")
+	require.Nil(t, listPods.outputValidator)
 }
 
 func TestBorrowedConnectionOwnerSurvivesCatalog(t *testing.T) {
-	catalog := BuildCatalog(map[string]tools.PluginTools{
-		"flux": {Meta: config.PluginMeta{ID: "flux"}, Tools: []sdkaction.Descriptor{{
-			ID: "status", Scope: sdkaction.ScopeConnection, ConnectionOwner: "kubernetes",
-			Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil),
-		}}},
-	})
+	catalog := discoveredActionTools("flux")(map[string][]sdkaction.Descriptor{
+		"flux": {pluginAction("status", sdkaction.ScopeConnection, "kubernetes")},
+	}, nil)
 	require.Len(t, catalog, 2)
-	require.Equal(t, "kubernetes", catalog[1].ConnectionOwner)
-	require.Equal(t, StatusOK, catalog[1].Status)
+	require.Equal(t, "kubernetes", catalog[0].ConnectionOwner)
+	require.Equal(t, StatusOK, catalog[0].Status)
 }
 
-func TestBuildCatalogMarksConflicts(t *testing.T) {
-	catalog := BuildCatalog(map[string]tools.PluginTools{
-		"a":   {Meta: config.PluginMeta{ID: "a"}, Tools: []sdkaction.Descriptor{{ID: "b_c", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}}},
-		"a_b": {Meta: config.PluginMeta{ID: "a_b"}, Tools: []sdkaction.Descriptor{{ID: "c", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}}},
-	})
+func TestActionToolsMarkConflicts(t *testing.T) {
+	catalog := discoveredActionTools("a", "a_b")(map[string][]sdkaction.Descriptor{
+		"a":   {pluginAction("b_c", sdkaction.ScopePlugin, "")},
+		"a_b": {pluginAction("c", sdkaction.ScopePlugin, "")},
+	}, nil)
 	require.Len(t, catalog, 2)
 	for _, info := range catalog {
 		require.Equal(t, "a_b_c", info.MCPName)
-		require.Equal(t, StatusOK, info.Status, "BuildCatalog does not resolve names")
+		require.Equal(t, StatusOK, info.Status, "naming does not resolve names")
 	}
 	finalizeCatalog(catalog)
 	for _, info := range catalog {
@@ -107,10 +112,10 @@ func TestBuildCatalogMarksConflicts(t *testing.T) {
 	}
 }
 
-func TestBuildCatalogWithoutConnectionToolsHasNoListConnections(t *testing.T) {
-	catalog := BuildCatalog(map[string]tools.PluginTools{
-		"alpha": {Meta: config.PluginMeta{ID: "alpha"}, Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}}},
-	})
+func TestActionToolsWithoutConnectionActionsHaveNoListConnections(t *testing.T) {
+	catalog := discoveredActionTools("alpha")(map[string][]sdkaction.Descriptor{
+		"alpha": {pluginAction("ping", sdkaction.ScopePlugin, "")},
+	}, nil)
 	require.Len(t, catalog, 1)
 	require.Equal(t, "alpha_ping", catalog[0].MCPName)
 	require.Equal(t, false, catalog[0].InputSchema["additionalProperties"])
@@ -249,14 +254,11 @@ func TestActionToolsExcludeNonAgentDescriptorsEvenUnderAllowPolicy(t *testing.T)
 }
 
 func TestCatalogBuiltinWinsEarlierPluginCollision(t *testing.T) {
-	catalog := BuildCatalog(map[string]tools.PluginTools{
-		"a": {Tools: []sdkaction.Descriptor{
-			{ID: "b_list_connections", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-		}},
-		"a_b": {Tools: []sdkaction.Descriptor{
-			{ID: "read", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-		}},
-	})
+	catalog := discoveredActionTools("a", "a_b")(map[string][]sdkaction.Descriptor{
+		"a":   {pluginAction("b_list_connections", sdkaction.ScopePlugin, "")},
+		"a_b": {pluginAction("read", sdkaction.ScopeConnection, "")},
+	}, nil)
+	require.Len(t, catalog, 3)
 	finalizeCatalog(catalog)
 	require.Equal(t, StatusConflict, catalog[0].Status)
 	require.True(t, catalog[1].BuiltIn)

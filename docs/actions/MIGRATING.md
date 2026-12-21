@@ -131,7 +131,7 @@ The host, not the plugin, records resource history. Keep raw inputs, results, an
 
 ## Move agent-only tools to the shared schema
 
-Keep registering custom tools through `pkg/v1/tools`. Replace the tool's `Name`, `Title`, `InputSchema`, and `Annotations` with `ID`, `Label`, `ParamsSchema`, and an explicit effect.
+The relay no longer offers a custom tool to agents ([A plugin's custom tool is not offered to agents](#a-plugins-custom-tool-is-not-offered-to-agents)): move agent-only work to a connection or plugin action. A tool that is still registered through `pkg/v1/tools` has the shape below until the tools lane is deleted. Replace the tool's `Name`, `Title`, `InputSchema`, and `Annotations` with `ID`, `Label`, `ParamsSchema`, and an explicit effect.
 
 ```go
 // Before
@@ -388,7 +388,7 @@ This changes host code, and it asks a plugin for one new field to be offered. It
 | The tools lane alone mints the delegation of a borrowed connection. | The hub mints it too (`Hub.SetDelegator`, the same `beginDelegation`), after the person approved that exact call, and retires it when the call ends. The plugin's handler never sees the token. |
 | `Boundary.RegisterDelegation` accepts a call of the operation `tools.call`. | It accepts `resource.Action` as well. The authority still binds the grant to that call's operation, plugin, owner, connection and exact target. |
 
-- **A plugin that wants agents to run an action** sets `Presentation.Agent` to `new(true)` on a finite connection or plugin action. A plugin that has both a tool and a connection action of one name gets the status `conflict` for both, until the tools lane is removed.
+- **A plugin that wants agents to run an action** sets `Presentation.Agent` to `new(true)` on a finite connection or plugin action.
 - **No new error text.** The agent reads the relay's closed sentences. A delegation refusal (`OWNER_UNAVAILABLE`, `GRANT_DENIED`, `CONNECTION_NOT_STARTED`, `DELEGATION_NOT_ACTIVE`) is the same sentence as the tools lane's.
 - **Records.** A write or destructive run by an agent is one operation in Activity with the actor `agent`; no resource is listed, because the run has no target resource. For a borrowed run the row's title says `<tool> via <owner>/<connection>`, with the person's name for the owner's connection, and the row carries no connection id (an Activity source has no owner member, and the owner's id would point at a connection of the borrowing plugin). The audit line of every call has the owner and the connection id. An owner member of the Activity source needs the history seam, which this change does not touch.
 - **Borrowed connections are decided for their owner.** The relay's settings keep a borrowed connection's access, preset and tool overrides under the borrowing plugin, the owner and the connection id (`borrowedConnections` in the settings document; `Scope.ownerID`; `SetConnectionAccess(pluginID, ownerID, connectionID, level)`). A borrowed connection is reached by an agent only when the person allowed it explicitly under its owner: it has no default, and "inherit" on a borrowed row is not an allowance. A saved row under `connections` names no owner and applies only to the plugin's own connection. Where a document saved before this change has such a row for an id that an owner lends the plugin (the relay keeps those rows as `legacyConnections`, and a row saved since is never carried), its restrictions become the first owner-scoped row of that loan, for each owner that lends the id, the first time the relay's inventory sees the loan: a block, the preset "none" or "read-only", a disabled tool and a required confirmation are carried; an allowance, the preset "all", a preset of the person's (its tools may be writes that the global policy does not enable), an enabled tool and a waived confirmation are not. So a borrowed connection that was blocked, narrowed or allowed before is reached by no agent after the update until the person allows it under its owner, and then the carried restrictions still hold. The owner's block of its own connection still wins (`Config.BorrowAllowed`). The rule that an id lent by two owners is lent for neither is gone: a tool's descriptor says which owner's connection it uses. This holds for the tools lane too.
@@ -400,8 +400,24 @@ This changes host code, and it asks a plugin for one new field to be offered. It
 - **Replies.** A reply goes through the plugin reply path (redaction, the person's size, one quote with the borrowing plugin as source).
 - **Tool projection.** `Follows`, `MinIntervalMs` and a dry run of an opted-in action do not keep it out of the agent list. They have no effect on an agent's call.
 - **Streams.** A stream is not offered, and the SDK refuses an owner action that streams or previews.
-- **Follow-ups.** The tools lane (`pkg/v1/tools`) is removed by the tool catalog change, not by this one.
+- **Follow-ups.** The relay stopped offering the tools lane (`pkg/v1/tools`) in the tool catalog change: see [A plugin's custom tool is not offered to agents](#a-plugins-custom-tool-is-not-offered-to-agents).
 - **In the SDK.** Plugin SDK v0.57.0 gives `resourcev2.ActionRequest` a `DelegationToken`, which only the host sets, after the person agreed to the call. It has no JSON member, so a window's request cannot carry one, and the host refuses a request from any caller that does. The SDK server binds the borrowed client to the call's context and clears the token before it calls the provider, so a handler reads the connection with `hostconnections.FromContext(ctx)` and never holds the token. A request that carries a token for a descriptor with no `ConnectionOwner` is refused, and so is a `ConnectionOwner` action called with none. `Config.ConnectionActions` accepts a descriptor that names an owner, and the SDK refuses one that streams or previews.
+
+## A plugin's custom tool is not offered to agents
+
+The MCP relay no longer serves a tool that a plugin registered through `pkg/v1/tools`. This changes host code. A plugin changes nothing it builds today, because no first-party plugin registers a custom tool.
+
+| Before | Now |
+| --- | --- |
+| The relay listed each eligible custom tool as `<plugin id>_<tool id>` and ran a call through the tools controller. `mcprelay.BuildCatalog` built the list and `mcprelay.Options.Tools` fed it. | Both are gone. The relay's catalog is the host's families, the grouped resource tools, `list_connections`, and the connection and plugin actions of the hub that set `Presentation.Agent` to `new(true)`. |
+| A plugin and its owners were found for the grant inventory from the plugin's tools. | They are the running plugins (`ListPlugins`). An owner that a connection action borrows from is a running plugin. |
+| A plugin's display name fell back to the name its tools declared. | It is the host's name for the plugin, else its id. |
+| A reply with an error code was the relay's sentence for `CONFLICT`, `TIMEOUT` or `UNSUPPORTED`, and the plugin's text after it. | `delegatedToolFailure` and the error branch of `pluginToolResult` are gone: the hub's action returns no error reply, and its failure is the relay's closed sentence of the error's code (`safeToolFailure`). |
+| The reply of a plugin's tool was checked against the output schema it declared. | Only a host family's tool declares one. An action's tool advertises none, and `outputValidator` is not kept for it. |
+
+- **What a plugin that still registers custom tools sees.** It loads as before until the tools controller is deleted, and its tools are not listed or run: a call by their name is the answer to a name that never existed. The host then refuses the capability `tools` at load, with the sentence for an unknown capability.
+- **What to do.** Move agent-only work to a connection or plugin action and set `Presentation.Agent` to `new(true)` (see [Offer connection and plugin actions to agents](#offer-connection-and-plugin-actions-to-agents)).
+- **Kept.** `safeToolFailure`, which the hub's action uses, and `relayToolResult`, which now makes only the reply of a host family's tool. The consent request no longer reads a tool generation: only a tool of the lane had one.
 
 ## Delete `ResolveRelationships`
 

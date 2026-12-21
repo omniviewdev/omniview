@@ -46,7 +46,7 @@ func TestResponseSizeOnlyAnAbsentKeyTakesTheDefault(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			relay := New(Options{
-				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.response + "}")}, Tools: noTools{},
+				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.response + "}")},
 				Connections: &fakeConnections{}, Version: "test",
 			})
 			t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
@@ -66,7 +66,7 @@ func TestResponseSizeOnlyAnAbsentKeyTakesTheDefault(t *testing.T) {
 		saved.Response.Bytes = 131072
 		encoded, err := json.Marshal(saved)
 		require.NoError(t, err)
-		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test"})
+		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Connections: &fakeConnections{}, Version: "test"})
 		t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 		require.NoError(t, relay.loadConfig())
 		require.Equal(t, 131072, relaySettingsConfig(relay).Response.Bytes)

@@ -2,10 +2,8 @@ package mcprelay
 
 import (
 	"errors"
-	"sort"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -52,7 +50,6 @@ type ToolInfo struct {
 	OutputSchema    map[string]any
 	BuiltIn         bool
 	Status          string
-	Generation      uint64
 	// Group is the group of a grouped resource tool (resource_groups.go); empty for every other tool. Only the relay sets it.
 	Group string
 	// Host marks a tool of a host family (host_tools.go). Only the relay sets it.
@@ -65,7 +62,7 @@ type ToolInfo struct {
 	// discovery read it: the call pins it, and the hub checks it against its own cache. Nil for every other tool. Only the relay sets it.
 	actionPin *sdkaction.Descriptor
 
-	// These bind consent and dispatch to an admitted custom or host descriptor.
+	// These bind consent and dispatch to an admitted action or host descriptor.
 	descriptorDigest     string
 	explicitConfirmation bool
 	confirmation         *sdkaction.Confirmation
@@ -87,48 +84,6 @@ func (t *ToolInfo) applyHints(hints actions.MCPHints) {
 	t.Destructive = hints.Destructive
 	t.Idempotent = hints.Idempotent
 	t.OpenWorld = hints.OpenWorld
-}
-
-// BuildCatalog namespaces eligible plugin tools, injects connection_id into
-// connection-scoped schemas and adds one list_connections tool per plugin
-// with connection-scoped tools. The result is sorted by plugin, then name. It does not
-// resolve two tools of one name: finalizeCatalog does, for every kind of tool at once.
-func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
-	pluginIDs := make([]string, 0, len(all))
-	for id := range all {
-		pluginIDs = append(pluginIDs, id)
-	}
-	sort.Strings(pluginIDs)
-
-	var catalog []ToolInfo
-	for _, pluginID := range pluginIDs {
-		entry := all[pluginID]
-		pluginName := entry.Meta.Name
-		if pluginName == "" {
-			pluginName = pluginID
-		}
-		descriptors := append([]sdkaction.Descriptor(nil), entry.Tools...)
-		sort.SliceStable(descriptors, func(i, j int) bool { return descriptors[i].ID < descriptors[j].ID })
-
-		var infos []ToolInfo
-		hasConnectionScoped := false
-		for _, d := range descriptors {
-			if !actions.MCPEligible(&d) {
-				continue
-			}
-			info := toolInfo(pluginID, pluginName, d, pluginTool)
-			info.Generation = entry.Generation
-			if info.Scope == ScopeConnection && info.Status == StatusOK {
-				hasConnectionScoped = true
-			}
-			infos = append(infos, info)
-		}
-		if hasConnectionScoped {
-			infos = append([]ToolInfo{listConnectionsInfo(pluginID, pluginName)}, infos...)
-		}
-		catalog = append(catalog, infos...)
-	}
-	return catalog
 }
 
 // nameTool keeps a refused ID as <plugin>_<id> so a person can see which declaration is wrong. The host's native delete is a host id, and no tool is made of it: the
@@ -281,7 +236,7 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 	return true
 }
 
-// listConnectionsInfo is the tool that lists a plugin's connections. A plugin has one only when a tool of its own was named, so its id follows the rule.
+// listConnectionsInfo is the tool that lists a plugin's connections. A plugin has one only when the catalog holds a connection action of it or a grouped resource tool, so its id follows the rule.
 func listConnectionsInfo(pluginID, pluginName string) ToolInfo {
 	return ToolInfo{
 		MCPName:    ident.MCPName(pluginID, listConnectionsTool),

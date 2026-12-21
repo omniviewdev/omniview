@@ -199,7 +199,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 // settingsRelay is a relay with its settings window, which is how the relay's own questions are asked.
 func settingsRelay(t *testing.T, person *relayApprover) (*Relay, *ServiceWrapper, context.Context, func(), string) {
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test",
 		Broker: actions.NewBroker(person, automationNeverAnswers(t)), Notifier: new(recordingNotifier),
 	})
 	require.NoError(t, relay.loadConfig())

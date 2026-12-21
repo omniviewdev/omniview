@@ -777,21 +777,15 @@ func connectionsResult(ctx context.Context, pluginID string, listings []connecti
 	return answer.result, err
 }
 
-// pluginToolResult makes the reply of a tool of a plugin. Each block of text is redacted and quoted as data. The blocks and
-// the structured content together, as written, are the size of the reply; a plugin's text is never shortened into another fact,
-// so a reply over the size is refused. A reply that is an error is the host's sentence for its code, and the plugin's text in
-// the envelope after it.
+// pluginToolResult makes the reply of an action of a plugin that ran for an agent: its answer, which is a successful one (a failure is not a reply, it is the closed sentence of its
+// code: see [toolResponse]). Each block of text is redacted and quoted as data. The blocks and the structured content together, as written, are the size of the reply; a plugin's
+// text is never shortened into another fact, so a reply over the size is refused. The tool advertises no output schema: the answer of an action is a tagged value, which no output
+// schema of the descriptor describes.
 func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, result *actions.MCPReply) (*mcp.CallToolResult, error) {
 	frame := newReplyFrame(ctx, tool.PluginID, kindTool, connection)
-	if result.IsError {
-		return pluginErrorResult(frame, result), nil
-	}
 	var structured json.RawMessage
 	if len(result.StructuredContent) > 0 {
 		structured = agentout.RedactJSON(result.StructuredContent)
-		if outputBroken(tool.outputValidator, result.StructuredContent, structured) {
-			return frame.changedAnswer(structured), nil
-		}
 	}
 	blocks := make([]mcp.Content, 0, max(len(result.Content), 1))
 	for _, content := range result.Content {
@@ -807,10 +801,7 @@ func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, res
 		return nil, err
 	}
 	if size > frame.size {
-		refusal := frame.tooLarge("")
-		// A client that checks the output schema of a tool throws on a success that has no structured content: the refusal is an error.
-		refusal.IsError = len(tool.OutputSchema) > 0
-		return refusal, nil
+		return frame.tooLarge(""), nil
 	}
 	return out, nil
 }
@@ -900,28 +891,6 @@ func hostErrorResult(f replyFrame, result *actions.MCPReply) *mcp.CallToolResult
 
 // errorCut ends a text that was cut to fit.
 const errorCut = " [cut]"
-
-// pluginErrorResult is the reply to a tool of a plugin that failed. The host says what failed, in its own sentence for the code
-// that the result has. What the plugin said follows, in the envelope, redacted and cut with one marker to what the size holds.
-func pluginErrorResult(f replyFrame, result *actions.MCPReply) *mcp.CallToolResult {
-	var said []string
-	for _, content := range result.Content {
-		if content.Text != "" {
-			said = append(said, agentout.RedactText(content.Text))
-		}
-	}
-	sentence := delegatedToolFailure(result.ErrorCode)
-	text := strings.Join(said, "\n")
-	build := func(shown string) *mcp.CallToolResult {
-		out := errorResult(sentence)
-		if text != "" {
-			out.Content = append(out.Content, &mcp.TextContent{Text: agentout.Quote(f.source, shown), Meta: nil, Annotations: nil})
-		}
-		out.Meta = mcp.Meta{provenanceKey: provenance{Plugin: f.source.Plugin, Kind: f.source.Kind, Connection: f.source.Connection}}
-		return out
-	}
-	return fitText(f.size, text, build)
-}
 
 // fitText is build of text, cut with one marker when its result is longer than size bytes. The text is cut by what the result is
 // over, which is at least what the cut takes out of it, so the loop ends.

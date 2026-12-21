@@ -42,7 +42,7 @@ func newCatalogBenchmarkRelay(b *testing.B) (*Relay, *ServiceWrapper, context.Co
 		connections[pluginID] = []sdktypes.Connection{{ID: "main", Name: "Main"}}
 	}
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{},
+		Log: logging.NewNop(), Store: &memoryStore{},
 		Connections: &hubFake{declared: plugins, fakeConnections: &fakeConnections{connections: connections}, reply: fixtureReply}, Version: "bench",
 		Broker:   actions.NewBroker(withSettingsApproval(newControlledConsent())),
 		Recorder: actions.NewAgentRecorder(newRelayActivity(b), nil),

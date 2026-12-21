@@ -16,7 +16,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -339,25 +338,8 @@ func TestASessionListsTheActionsThatOptedInAndNoOther(t *testing.T) {
 	require.NotContains(t, string(tidy), "connection_id", "a plugin action takes no connection")
 }
 
-// A name that two sources claim is a conflict for both, as for the tools of a plugin: a plugin's tool of the lane that TC1
-// removes keeps its name only when no action of the hub has it, and no plugin's action takes a host family's name.
+// A name that two sources claim is a conflict for both: no plugin's action takes a host family's name.
 func TestAnActionToolNeverTakesAnotherSourcesName(t *testing.T) {
-	hubTool := agentActionTools("widgets", "Widgets", []sdkaction.Descriptor{actionDescriptor("inspect", sdkaction.ScopeConnection, sdkaction.EffectRead, new(true), "")})
-	laneTool := BuildCatalog(map[string]tools.PluginTools{"widgets": {
-		Meta:  config.PluginMeta{ID: "widgets", Name: "Widgets"},
-		Tools: []sdkaction.Descriptor{actionDescriptor("inspect", sdkaction.ScopeConnection, sdkaction.EffectRead, nil, "")},
-	}})
-	catalog := append(append([]ToolInfo{}, hubTool...), laneTool...)
-	finalizeCatalog(catalog)
-	conflicts := 0
-	for _, tool := range catalog {
-		if tool.MCPName == "widgets_inspect" {
-			require.Equal(t, StatusConflict, tool.Status)
-			conflicts++
-		}
-	}
-	require.Equal(t, 2, conflicts)
-
 	// The plugin named omniview is the host's own name space.
 	host := agentActionTools(ident.HostPlugin, "Omniview", []sdkaction.Descriptor{actionDescriptor("inspect", sdkaction.ScopePlugin, sdkaction.EffectRead, new(true), "")})
 	hosted := []ToolInfo{{MCPName: "omniview_inspect", PluginID: ident.HostPlugin, Host: true, Status: StatusOK}}

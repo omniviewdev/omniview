@@ -11,7 +11,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -36,8 +35,8 @@ func TestFallbacksFitTheSize(t *testing.T) {
 		tool := ToolInfo{PluginID: fixtureName}
 		large := mustReply(pluginToolResult(ctx, tool, id, textReply(huge)))
 		require.LessOrEqual(t, wireSize(t, large), size, "the notice at %d", size)
-		failed := mustReply(pluginToolResult(ctx, tool, id, &actions.MCPReply{IsError: true, Content: []actions.MCPText{{Text: strings.Repeat("&", 3*size)}}}))
-		require.LessOrEqual(t, wireSize(t, failed), size, "the cut error at %d", size)
+		cut := errorFitting(strings.Repeat("&", 3*size), size)
+		require.LessOrEqual(t, wireSize(t, cut), size, "the cut error at %d", size)
 		catalog := mustReply(catalogResult(ctx, fixtureName, id, askCatalog("", ""), someDescriptors(1, strings.Repeat("&", 3*size))))
 		require.LessOrEqual(t, wireSize(t, catalog), size, "the catalog notice at %d", size)
 	}
@@ -135,15 +134,20 @@ func TestCatalogSchemasAreNotRedactedByKey(t *testing.T) {
 	require.Contains(t, replyBlock(t, result), `"minLength":8`)
 }
 
-// TestATooLargeAnswerOfAToolWithAnOutputSchemaIsAnError: a client that checks output schemas throws on a successful reply with no structured content.
+// TestATooLargeAnswerOfAToolWithAnOutputSchemaIsAnError: a client that checks output schemas throws on a successful reply with no structured content. Only a host family's tool declares an
+// output schema: the tool of a plugin's action advertises none, so its refusal is never an error.
 func TestATooLargeAnswerOfAToolWithAnOutputSchemaIsAnError(t *testing.T) {
 	huge := textReply(strings.Repeat("x", 400<<10))
 	ctx := sizedContext(agentout.MinPersonBytes)
-	declared := mustReply(pluginToolResult(ctx, ToolInfo{PluginID: fixtureName, OutputSchema: map[string]any{"type": "object"}}, "", huge))
+	declared := mustReply(hostToolResult(ctx, ToolInfo{PluginID: fixtureName, Host: true, OutputSchema: map[string]any{"type": "object"}}, huge))
 	require.True(t, declared.IsError)
 	require.True(t, isRefusal(t, declared))
-	plain := mustReply(pluginToolResult(ctx, ToolInfo{PluginID: fixtureName}, "", huge))
+	plain := mustReply(hostToolResult(ctx, ToolInfo{PluginID: fixtureName, Host: true}, huge))
 	require.False(t, plain.IsError)
+	require.True(t, isRefusal(t, plain))
+	action := mustReply(pluginToolResult(ctx, ToolInfo{PluginID: fixtureName}, "", huge))
+	require.False(t, action.IsError)
+	require.True(t, isRefusal(t, action))
 }
 
 // TestCompletionIsMeasuredAsTheSDKWritesIt: the SDK writes a completion result without the escapes of HTML, so values of ampersands cost one byte each

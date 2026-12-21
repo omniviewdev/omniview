@@ -253,7 +253,7 @@ func benchmarkMCPProjection(b *testing.B, source *actionBaselineSource) {
 }
 
 func actionBaselineGroupList(relay *Relay, configured map[string][]string) []ToolInfo {
-	catalog := withListConnections(relay.resourceGroupCatalog(configured, nil))
+	catalog := withListConnections(relay.resourceGroupCatalog(configured))
 	finalizeCatalog(catalog)
 	return catalog
 }
