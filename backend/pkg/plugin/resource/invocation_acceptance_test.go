@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -373,6 +374,66 @@ func TestConnectionStateAggregateKeepsUnsupportedReadinessUnknown(t *testing.T) 
 	live := states["connected"][0]
 	if live.Readiness != types.ConnectionStatusConnected || live.ReadinessError != nil || len(live.Resources) != 0 {
 		t.Fatalf("unsupported peer prevented connected readiness: %+v", live)
+	}
+}
+
+func TestConnectionStateAggregateDeadlineAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		var deadline time.Time
+		ready := types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}
+		provider := &readinessTestProvider{mockProvider: &mockProvider{}, status: ready}
+		provider.statusFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+			end, ok := ctx.Deadline()
+			if !ok {
+				t.Fatal("unbounded provider read")
+			}
+			if id == "first" {
+				deadline = end
+				time.Sleep(time.Until(end) / 2)
+				return ready, nil
+			}
+			if !end.Equal(deadline) {
+				t.Fatal("second connection received a fresh budget")
+			}
+			<-ctx.Done()
+			return types.ConnectionStatus{}, ctx.Err()
+		}
+		registerMockPlugin(ctrl, "cloud", provider)
+		ctrl.connections["cloud"] = []types.Connection{{ID: "first"}, {ID: "second"}}
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		if states != nil || err == nil || !time.Now().Equal(deadline) {
+			t.Fatalf("expected whole read to fail at deadline, got %v, %v", states, err)
+		}
+		provider.statusFunc = nil
+		states, err = ctrl.GetAllConnectionStates(testInvocationContext())
+		if err != nil || len(states["cloud"]) != 2 {
+			t.Fatalf("retry did not return complete inventory: %v, %v", states, err)
+		}
+	})
+}
+
+func TestConnectionStateAggregateCallerCancellation(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctx, cancel := context.WithTimeout(testInvocationContext(), time.Second)
+	defer cancel()
+	want, _ := ctx.Deadline()
+	called := false
+	registerMockPlugin(ctrl, "cloud", &readinessTestProvider{
+		mockProvider: &mockProvider{},
+		statusFunc: func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+			called = true
+			if got, _ := ctx.Deadline(); !got.Equal(want) {
+				t.Fatal("caller deadline not preserved")
+			}
+			cancel()
+			return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
+		},
+	})
+	ctrl.connections["cloud"] = []types.Connection{{ID: "late"}}
+	if states, err := ctrl.GetAllConnectionStates(ctx); !called || states != nil || err == nil {
+		t.Fatalf("expected cancellation to discard late success: %v, %v", states, err)
 	}
 }
 
