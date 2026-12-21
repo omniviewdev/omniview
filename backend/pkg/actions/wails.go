@@ -244,8 +244,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	switch lane {
 	case laneUnary, laneStream:
 		return s.runAction(ctx, pluginID, lane, encoded)
-	case laneRead, laneRun:
-		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
+	case laneRun:
+		return s.runPageLane(ctx, scope.Principal(), pluginID, encoded)
 	case laneTracked:
 		return s.runTracked(ctx, scope.Principal(), pluginID, encoded)
 	case laneBulk:

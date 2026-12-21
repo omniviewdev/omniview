@@ -130,9 +130,6 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	if err == nil {
 		err = requireFiniteWrite(ctx, plan.Request.ExpectedDescriptor)
 	}
-	if err == nil {
-		err = requirePageLane(ctx, plan.Request.ExpectedDescriptor)
-	}
 	if err != nil {
 		cleanup()
 		return preparedAction{}, nil, err

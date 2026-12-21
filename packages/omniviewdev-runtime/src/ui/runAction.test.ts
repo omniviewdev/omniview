@@ -83,8 +83,8 @@ describe('runAction', () => {
   describe('denied', () => {
     it.each([
       ['the person declined the confirmation', problem('DECLINED', 'The request was not approved.', { type: ErrorTypes.ACTION_DECLINED, status: 499 })],
-      ['the confirmation expired before dispatch', problem('TIMEOUT', 'The confirmation expired.', { notDispatched: true, status: 408 })],
-      ['the host refused the request before dispatch', problem('FORBIDDEN', 'The operation is not permitted.', { notDispatched: true, status: 403 })],
+      ['the host refused permission before dispatch', problem('FORBIDDEN', 'The operation is not permitted.', { notDispatched: true, status: 403 })],
+      ['the host found no authority before dispatch', problem('UNAUTHORIZED', 'The provider requires authentication.', { notDispatched: true, status: 401 })],
     ])('when %s', async (_name, error) => {
       expect(await outcomeOf(error)).toEqual({ status: 'denied' });
     });
@@ -100,7 +100,22 @@ describe('runAction', () => {
 
     it('is not a plugin\'s own refusal after the action was sent: that is an error', async () => {
       expect(await outcomeOf(problem('FORBIDDEN', 'The operation is not permitted.', { status: 403 }))).toMatchObject({ status: 'error', code: 'FORBIDDEN' });
-      expect(await outcomeOf(problem('TIMEOUT', 'The operation exceeded its deadline.', { status: 408 }))).toMatchObject({ status: 'error', code: 'TIMEOUT' });
+    });
+
+    it('is not a deadline of the host\'s own work, even before dispatch: that is an error', async () => {
+      // The host turns an unanswered confirmation into DECLINED itself; a TIMEOUT is the host's slowness, not the person's answer.
+      expect(await outcomeOf(problem('TIMEOUT', 'The operation exceeded its deadline.', { notDispatched: true, status: 408 })))
+        .toMatchObject({ status: 'error', code: 'TIMEOUT' });
+    });
+
+    it('is a refusal of permission that the connection\'s readiness raised, in the host\'s fixed words and not the provider\'s', async () => {
+      const PRIVATE = 'provider-private-diagnostic-71c2';
+      transport.check.mockResolvedValue({ status: 'FORBIDDEN', error: PRIVATE, details: PRIVATE });
+
+      const outcome = await runAction({ pluginID, request });
+
+      expect(outcome).toEqual({ status: 'denied' });
+      expect(transport.call).not.toHaveBeenCalled();
     });
   });
 
@@ -111,10 +126,28 @@ describe('runAction', () => {
       expect(outcome).toEqual({ status: 'error', code: 'CONFLICT', message: 'The operation conflicts with current state.' });
     });
 
-    it('says the class of a limit that carries no code, so the page can tell it from a plugin failure', async () => {
-      const limit = new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_LIMIT, title: 'Resource limit', status: 429, detail: 'Too many active actions.', notDispatched: true }));
+    it.each(['error', 'details'] as const)('says only the fixed sentence of a connection that is not ready, never the provider\'s %s', async (member) => {
+      const PRIVATE = 'provider-private-diagnostic-71c2';
+      transport.check.mockResolvedValue({ status: 'ERROR', [member]: PRIVATE });
 
-      expect(await outcomeOf(limit)).toEqual({ status: 'error', code: ErrorTypes.RESOURCE_LIMIT, message: 'Too many active actions.' });
+      const outcome = await runAction({ pluginID, request });
+
+      expect(outcome).toEqual({ status: 'error', code: 'UNAVAILABLE', message: 'The connection is not ready.' });
+      expect(JSON.stringify(outcome)).not.toContain(PRIVATE);
+      expect(transport.call).not.toHaveBeenCalled();
+    });
+
+    it('says the fixed sentence of a connection that is not found or not connected', async () => {
+      transport.check.mockResolvedValue({ status: 'NOT_FOUND', error: 'private-text' });
+      expect(await runAction({ pluginID, request })).toEqual({ status: 'error', code: 'NOT_FOUND', message: 'The connection was not found.' });
+      transport.check.mockResolvedValue({ status: 'DISCONNECTED', details: 'private-text' });
+      expect(await runAction({ pluginID, request })).toEqual({ status: 'error', code: 'CONNECTION_ERROR', message: 'The connection is not connected.' });
+    });
+
+    it('is the host\'s class for a run past the limit of a window, and for a full confirmation line', async () => {
+      const limit = problem('RESOURCE_LIMIT', 'The operation exceeds a host resource limit.', { type: ErrorTypes.RESOURCE_LIMIT, status: 429, notDispatched: true });
+
+      expect(await outcomeOf(limit)).toEqual({ status: 'error', code: 'RESOURCE_LIMIT', message: 'The operation exceeds a host resource limit.' });
     });
 
     it.each([

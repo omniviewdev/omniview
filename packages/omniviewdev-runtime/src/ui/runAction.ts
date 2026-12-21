@@ -14,7 +14,8 @@ export type RunActionOptions = CallActionOptions;
  *   sent may have changed something before it failed: the outcome does not say that the action did not run.
  * - `cancelled`: the page's signal stopped the call, or the host cancelled it.
  * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
- *   of the page's own plugin, an action of the host, a target that is not a resource). A page cannot tell these apart, and is not meant to.
+ *   of the page's own plugin, an action of the host, a target that is not a resource, a permission the host refused). A page cannot tell these apart, and is not meant to. A decline is remembered for a
+ *   short time: the same call is `denied` again without asking the person again.
  */
 export type ActionOutcome =
   | { readonly status: 'ok'; readonly value: Value }
@@ -23,8 +24,9 @@ export type ActionOutcome =
   | { readonly status: 'denied' };
 
 /**
- * The outcome that a rejection of the run lane means. A refusal is `denied` only when the host says the call never reached the plugin: a plugin that answers FORBIDDEN or TIMEOUT after the action was sent
- * has failed, and says so as an `error`. The person's decline is the one class that is a denial wherever it is raised.
+ * The outcome that a rejection of the run lane means. The host decides the classes: the person's decline or silence is `DECLINED`, and a refusal of permission before dispatch is `FORBIDDEN`
+ * or `UNAUTHORIZED` with `notDispatched`. A plugin that answers FORBIDDEN after the action was sent has failed, and says so as an `error`, and so does a deadline of the host's own work, a connection that is not
+ * ready and a limit.
  */
 function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutcome {
   const problem: AppError = parseAppError(error);
@@ -33,7 +35,7 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
     return { status: 'cancelled' };
   }
 
-  if (code === 'DECLINED' || (problem.notDispatched === true && (code === 'FORBIDDEN' || code === 'TIMEOUT'))) {
+  if (code === 'DECLINED' || (problem.notDispatched === true && (code === 'FORBIDDEN' || code === 'UNAUTHORIZED'))) {
     return { status: 'denied' };
   }
 
@@ -44,17 +46,19 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
 /**
  * Asks the host to run one of the page's own plugin's catalog actions on a resource or a resource type, and answers what came of it (`ActionOutcome`). It never rejects for a failure of the call.
  *
- * The page requests and the person approves. The host treats the call as a run that the window started from a row menu: it admits and validates the target, applies its policy, shows the action's preview
- * where the descriptor declares one, asks for the confirmation that a write or a destructive action needs in the native window and for the consent that a plugin's action needs, and records the run in
- * the activity feed as it does for a person's press. The page cannot approve for the person, pass a flag that skips a question, name an action of the host or run an action of another plugin.
+ * The page requests and the person approves. The host treats the call as a run that the window started from a row menu: it admits and validates the target and applies its policy. When the action is
+ * destructive, or its descriptor declares a confirmation, the person is asked in the native window; an action that needs neither runs without a question, as it does from a row menu. A write is
+ * recorded in the activity feed as it is for a person's press. A preview is a separate request that this call does not make. The page cannot approve for the person, pass a flag that skips a
+ * question, name an action of the host or run an action of another plugin.
  *
  * It takes an instance or a type target and a finite action. A page that is given another plugin's id answers `denied`. The host holds each window to a small number of runs in flight, and
- * answers a run past it with an `error` of class `RESOURCE_LIMIT`.
+ * answers a run past it, or one that finds the person's confirmation line full, with an `error` of class `RESOURCE_LIMIT`.
  *
  * The page shares its window's JavaScript realm, so this is a narrowed call that the host sanctions, not a security boundary: code in the page can call the host's bindings without it. What the host decides for
  * the person (the question, and the record) it decides on its side of the call.
  *
- * `callAction` stays the quiet lane for reads: it rejects, and it refuses an action that changes anything. Use `runAction` to run one that does.
+ * `callAction` is the quiet lane for reads: it rejects instead of answering an outcome. It will refuse an action that changes anything in a following release, so a page runs a write with
+ * `runAction` now.
  */
 export async function runAction(input: RunActionOptions): Promise<ActionOutcome> {
   try {

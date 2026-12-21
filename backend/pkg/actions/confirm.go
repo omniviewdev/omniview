@@ -16,11 +16,14 @@ import (
 const (
 	confirmationTimeout    = 2 * time.Minute
 	confirmationQueueLimit = 16
+	// confirmationPageLimit is the most questions of pages' runs that wait for the person at once, on screen or in the line.
+	confirmationPageLimit = 8
 
 	confirmationApproved    = "approved"
 	confirmationDenied      = "denied"
 	confirmationUnavailable = "unavailable"
 	confirmationCancelled   = "cancelled"
+	confirmationBusy        = "busy"
 	confirmationTimedOut    = "timeout"
 	// confirmationInternal is the reason of a question that does not match its caller: the host built it wrongly, and nobody is asked.
 	confirmationInternal = "internal"
@@ -33,6 +36,9 @@ type Broker struct {
 	person     *lane
 	automation *lane
 	tracer     trace.Tracer
+	// pageShare holds a place for each question of a page's run that is waiting for the person. The line holds 1+confirmationQueueLimit questions of every kind,
+	// and the share is smaller than it, so that pages cannot take the whole line: the rest is for the person's own presses.
+	pageShare chan struct{}
 }
 
 // lane is the line of questions that one approver answers: one is presented at a time, up to confirmationQueueLimit wait behind it, and each
@@ -67,7 +73,7 @@ func WithAutomation(approver access.Approver) BrokerOption {
 // NewBroker creates a broker that puts every question but an automation's to person, the consent window on the desktop. A nil approver, which is
 // what a build with no native surface has, fails closed.
 func NewBroker(person access.Approver, options ...BrokerOption) *Broker {
-	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer()}
+	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer(), pageShare: make(chan struct{}, confirmationPageLimit)}
 	for _, option := range options {
 		option(broker)
 	}
@@ -109,6 +115,14 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	}
 	if line == nil || line.approver == nil {
 		return false, confirmationUnavailable
+	}
+	if pageLaneOf(ctx) == laneRun {
+		select {
+		case b.pageShare <- struct{}{}:
+			defer func() { <-b.pageShare }()
+		default:
+			return false, confirmationBusy
+		}
 	}
 	req.RequestedAt = time.Now()
 	select {

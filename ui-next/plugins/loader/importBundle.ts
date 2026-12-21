@@ -129,7 +129,7 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
 
   // A page's run is for its own plugin too. Another plugin's id is a denial, answered as the host answers a refusal before dispatch, and a page that was withdrawn starts nothing: its run is cancelled.
   const runAction: typeof Runtime.runAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
-    if (signal.aborted) {
+    if (signal.aborted || requestSignal?.aborted === true) {
       return { status: 'cancelled' };
     }
 

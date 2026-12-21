@@ -286,6 +286,12 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 	return consentRefusal(reason)
 }
 
+// expiredConfirmation is the error of a question that nobody answered in time. It is a TIMEOUT to every caller that reads only the class; a page's run tells it
+// from a deadline of the host's own work by its type, since the person's silence is the person's answer and the host's slowness is not.
+type expiredConfirmation struct{ error }
+
+func (e expiredConfirmation) Unwrap() error { return e.error }
+
 // consentRefusal is the error a question that was not approved ends its run with, by the reason the broker gives.
 func consentRefusal(reason string) error {
 	switch reason {
@@ -294,7 +300,9 @@ func consentRefusal(reason string) error {
 	case confirmationCancelled:
 		return context.Canceled
 	case confirmationTimedOut:
-		return resourcev2.NewError("TIMEOUT", "The confirmation expired.")
+		return expiredConfirmation{resourcev2.NewError("TIMEOUT", "The confirmation expired.")}
+	case confirmationBusy:
+		return resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
 	case confirmationInternal:
 		return resourcev2.NewError("INTERNAL", "The confirmation does not match its caller.")
 	default:

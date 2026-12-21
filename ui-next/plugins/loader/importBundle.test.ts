@@ -123,6 +123,22 @@ describe('importBundle', () => {
     }
   });
 
+  it('answers a run whose own signal is already aborted as cancelled and does not reject', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+    files[entryUrl(pluginID)] = { body: RUN };
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      const stopped = new AbortController();
+      stopped.abort(new DOMException('The page moved on', 'AbortError'));
+      await expect(page.run({ ...actionOptions, signal: stopped.signal })).resolves.toEqual({ status: 'cancelled' });
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
   it('answers a run from a page whose load was withdrawn as cancelled, and asks nothing', async () => {
     const { pluginID } = actionOptions;
     const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
