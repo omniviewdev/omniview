@@ -19,7 +19,7 @@ export function sourceTelemetryKind(pluginId: string, resourceType: string): str
   return kinds && !kinds.signal.aborted ? kinds.aliases.get(resourceType) ?? kinds.fallback : undefined;
 }
 
-function dataProperty(target: object, key: string): unknown {
+function dataProperty(target: unknown, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(target, key);
   return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
 }

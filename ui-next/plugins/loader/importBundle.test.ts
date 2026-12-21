@@ -458,7 +458,9 @@ describe('source telemetry kinds', () => {
     };
   }
 
-  afterEach(() => clearBundle(id));
+  afterEach(() => {
+    clearBundle(id);
+  });
 
   it('attributes exact keys only for the owning load and never forwards an unknown key', async () => {
     serve('Object.freeze({"Paper 42":"sheet"})');
