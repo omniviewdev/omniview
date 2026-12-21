@@ -144,8 +144,9 @@ type Relay struct {
 	instructionSource       InstructionSource
 	unsubscribeInstructions func()
 	// instructionsDirty says the source changed since the instructions were composed last.
-	instructionsDirty atomic.Bool
-	instructionsText  string // guarded by mu: the composed instructions
+	instructionsDirty   atomic.Bool
+	instructionsReading atomic.Bool // a snapshot can outlive the discovery that asked for it
+	instructionsText    string      // guarded by mu: the composed instructions
 
 	mu                    sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
 	cfg                   Config
@@ -231,10 +232,18 @@ func New(o Options) *Relay {
 		r.log.Infow(context.Background(), "MCP invocation audit", "event", event)
 	})
 	r.authority.OnSessionEnd(r.sessionEnded)
+	r.instructionsText = hostText()
 	r.instructionSource = o.Instructions
+	if r.instructionSource != nil {
+		r.unsubscribeInstructions = r.instructionSource.Subscribe(r.instructionsChanged)
+		r.instructionsDirty.Store(true)
+		ctx, cancel := context.WithTimeout(r.lifecycleCtx, r.discoveryTimeout)
+		r.recomposeInstructions(ctx)
+		cancel()
+	}
 	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
 	serverOptions := &mcp.ServerOptions{
-		Instructions:       r.composeNow(),
+		Instructions:       r.currentInstructions(),
 		KeepAlive:          keepAliveInterval,
 		InitializedHandler: r.onInitialized,
 	}
@@ -260,9 +269,6 @@ func New(o Options) *Relay {
 	}
 	if o.BorrowedChanged != nil {
 		r.unsubscribeBorrowed = o.BorrowedChanged(r.requestDiscovery)
-	}
-	if r.instructionSource != nil {
-		r.unsubscribeInstructions = r.instructionSource.Subscribe(r.instructionsChanged)
 	}
 	r.wireProviders()
 	r.wireSubscriptions()
@@ -660,7 +666,6 @@ func (r *Relay) discoverLoop() {
 }
 
 func (r *Relay) discover(revision uint64) {
-	r.recomposeInstructions()
 	hosted, hostCalls := hostCatalog(r.hostTools)
 	declared := r.tools.ListAll()
 	catalog := BuildCatalog(declared)
@@ -697,6 +702,7 @@ func (r *Relay) discover(revision uint64) {
 			}
 		}
 	}
+	r.recomposeInstructions(discoveryCtx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.stopped || r.discoveryDirty {
