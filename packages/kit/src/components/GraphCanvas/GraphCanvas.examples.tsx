@@ -1282,6 +1282,46 @@ export const Activity = () => {
   );
 };
 
+const deployment: SampleGraph = {
+  nodes: [
+    { id: 'route', label: 'Storefront', kind: 'route', step: 0, state: 'present' },
+    { id: 'api', label: 'checkout-api', kind: 'application', step: 1, state: 'present', activity: 'healthy' },
+    { id: 'host', label: 'worker-02', kind: 'host', step: 2, state: 'present' },
+  ],
+  edges: [
+    { id: 'traffic', from: 'route', to: 'api', label: 'routes to', role: 'flow', state: 'present' },
+    { id: 'placement', from: 'api', to: 'host', label: 'runs on', role: 'flow', state: 'present' },
+  ],
+};
+
+function DeploymentPanel() {
+  const [view, setView] = useState<GraphView>('graph');
+  const [nodeId, selectNode] = useState<string>();
+  const [edgeId, selectEdge] = useState<string>();
+  const edge = deployment.edges.find(item => item.id === edgeId);
+  const name = (id: string | undefined) => deployment.nodes.find(node => node.id === id)?.label;
+  return (
+    <div className={styles.column}>
+      <div className={`${styles.stage} ${styles.panel}`} data-view={view}>
+        <GraphCanvas state="ready" layout="flow" presentation="panel" label="Checkout deployment"
+          nodes={deployment.nodes} edges={deployment.edges} kinds={SAMPLE_KINDS} nouns={SAMPLE_NOUNS}
+          selectedId={nodeId} onSelect={selectNode} selectedEdgeId={edgeId} onSelectEdge={selectEdge}
+          view={view} onViewChange={setView} />
+      </div>
+      <span className={styles.summary} role="status">
+        {edge ? `${name(edge.from)} ${edge.label} ${name(edge.to)}` : name(nodeId) ?? 'Select a resource or connection to inspect it.'}
+      </span>
+    </div>
+  );
+}
+
+/** A compact dashboard flow. Select a connection in Graph or List to read its relationship below the drawing. */
+export const DashboardPanel = () => (
+  <OnRequest what="the dashboard panel">
+    <DeploymentPanel />
+  </OnRequest>
+);
+
 const NETWORK = networkGraph();
 
 /** A flow from the internet down, in frames: the network, its zones as columns through the tiers of subnets, and the subnets with what runs in them. The ranks are given; the frames nest by `parentId`. */

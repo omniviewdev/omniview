@@ -17,6 +17,7 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 describe('the examples of the graph canvas', () => {
   it('keeps the panel relationship beside the drawing after inspection in the list', () => {
     render(<examples.DashboardPanel />);
+    press('Draw the dashboard panel');
     fireEvent.click(screen.getByRole('radio', { name: 'List' }));
     fireEvent.click(screen.getByRole('button', { name: /^Runs on /u }));
     fireEvent.click(screen.getByRole('radio', { name: 'Graph' }));
