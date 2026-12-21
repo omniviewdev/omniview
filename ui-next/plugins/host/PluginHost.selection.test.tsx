@@ -61,6 +61,7 @@ const latest: { current: PageContextV1 | undefined } = { current: undefined };
 
 function scenario(initial: readonly Row[]) {
   let rows = initial;
+  let reads = 0;
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
@@ -72,7 +73,13 @@ function scenario(initial: readonly Row[]) {
     const current = useSyncExternalStore(subscribe, snapshot);
     latest.current = usePageContext().context;
     const list = answering(current)(context);
-    return { ...list, typeTarget, record: (item: Widget) => (item as Row).observed, selectionActions: [{ id: 'inspect', label: 'Inspect selected', onSelect: () => undefined }] };
+    return {
+      ...list, typeTarget, selectionActions: [{ id: 'inspect', label: 'Inspect selected', onSelect: () => undefined }],
+      record: (item: Widget) => {
+        reads += 1;
+        return (item as Row).observed;
+      },
+    };
   });
   const entry = {
     id: 'acme', name: 'Acme', phase: 'ready' as const, generation: 'fixture',
@@ -92,6 +99,7 @@ function scenario(initial: readonly Row[]) {
   const tab = () => seen.tabs?.getSnapshot().active ?? '';
   return {
     tab,
+    reads: () => reads,
     parts: () => seen.store?.get(tab()),
     update(next: readonly Row[]) {
       act(() => {
@@ -215,6 +223,14 @@ describe('what is selected in a list, in the per-tab store', () => {
     update([{ ...w01, observed: observed('w01', { displayName: 'Renamed' }) }, w02, w03]);
     expect(seen.told).toBe(told + 1);
     expect(parts()?.selection?.subjects[0]).toMatchObject({ label: 'Renamed' });
+  });
+
+  it('reads each selected row\'s record once, as selecting did before the store: naming the rows reads no record again', async () => {
+    const { parts, reads } = scenario(names(30).map((name) => row(name)));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
+    expect(parts()?.selection?.count).toBe(30);
+    expect(addressIds(parts()?.selection?.subjects)).toHaveLength(20);
+    expect(reads()).toBe(30);
   });
 
   it('holds nothing of the rows but their references and names', async () => {

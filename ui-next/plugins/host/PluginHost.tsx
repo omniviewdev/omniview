@@ -80,6 +80,7 @@ import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { credentialsPage } from '../../shell/credentials-page';
 import { openable } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { ActionDialogs } from './actions/ActionDialogs';
@@ -101,6 +102,7 @@ import { ConnectionQuestion, createConnectionActions, createConnectionsStore, cr
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
 import { createPageContext, PageContextSourceContext, type PageContextSource } from './context';
+import { remembering, SelectionCleared, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
@@ -1188,6 +1190,7 @@ function ListContribution(props: ListProps) {
     return (
       <>
         <Settled />
+        <SelectionCleared />
         <ListStatusPage definition={page.definition} state={{
           kind: 'error',
           title: 'Unavailable filter',
@@ -1244,11 +1247,16 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const { record: recordOf, typeTarget, delete: deletable } = view;
   // An accepted write can retire a displayed row's record before the next read of the source: for that moment a row object keeps the identity its record last proved, so that a batch that succeeded still finds the rows it was started on. A replacement object has no proof.
   const [proven] = useState(() => new WeakMap<WeakKey, unknown>());
+  // The record each row was last read with, for the identity it is selected by: what the page context names a selected row from, so that selecting reads each row's record once (`pageSelection.ts`).
+  const [seen] = useState(() => new WeakMap<WeakKey, HostRecord>());
+  const noting = useMemo(() => remembering(recordOf, seen), [recordOf, seen]);
   const ready = state.kind === 'ready' && !refreshing;
   const { getRowKey } = page.definition;
   const { one: rowKind } = page.definition.nouns;
   const rowDeleteTarget = useMemo(() => listDeleteTarget(recordOf, deletable, rowKind, readIn), [recordOf, deletable, rowKind, readIn]);
   const actionPage = useListActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen, view, getRowKey });
+  // What is selected in the list goes to the window's page context, as the rows an action from this page would target (`pageSelection.ts`).
+  const onSelected = useSelectionPublisher(actionPage.referenceOf, seen);
   const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => {
     bind({
       scope,
@@ -1283,14 +1291,14 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       actions,
       scope: selectionScope,
       getRowIdentity: row => {
-        const seen = listRowWitness(row, recordOf);
+        const witness = listRowWitness(row, noting);
         if (typeof row !== 'object' || row === null) {
-          return seen;
+          return witness;
         }
 
         // A record that is present decides; without one the row stands for what it last proved, else for itself.
-        if (seen !== row) {
-          proven.set(row, seen);
+        if (witness !== row) {
+          proven.set(row, witness);
         }
 
         return proven.get(row) ?? row;
@@ -1300,7 +1308,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       rowItemsRevision: deletion?.rowItemsRevision,
       subscribe: deletion?.subscribe,
     };
-  }, [commands, bulk, deletion, recordOf, selectionScope, proven]);
+  }, [commands, bulk, deletion, noting, selectionScope, proven]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
   const selectionHint = useMemo(() => state.kind === 'loading' || refreshing ? recallOffered(listKey) : undefined, [state.kind, refreshing, listKey]);
   useLayoutEffect(() => {
@@ -1337,19 +1345,19 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   }, [frames, route, frame, typeTarget, generation]);
 
   if (choosing) {
-    return <StatePage title={page.definition.title} state={{ kind: 'loading' }} />;
+    return <><SelectionCleared /><StatePage title={page.definition.title} state={{ kind: 'loading' }} /></>;
   }
 
   if (page.kind === 'filter-list') {
     if (!isFilterListSource(source)) {
-      return <ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} />;
+      return <><SelectionCleared /><ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} /></>;
     }
 
     return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
-      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} columnLayout={columnLayout} summary={view.summary} />;
+      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} columnLayout={columnLayout} summary={view.summary} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} columnLayout={columnLayout} summary={view.summary} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} columnLayout={columnLayout} summary={view.summary} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */

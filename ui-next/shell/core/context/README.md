@@ -67,6 +67,7 @@ Applied where data enters, so what is held is already within them.
 ## Who writes and who reads
 
 - Pages write the focus through `usePageContext().setFocus` (the page's own tab, never the active one), and the list writes its selection. Both go through `TabContextStore.set`.
+- The host's list page writes the selection (`plugins/host/pageSelection.ts`) from the table's own selection state: the whole count, and the first 20 checked rows, in the list's order, that an action from the same page could target (its displayed record, read in the page's connection, of a type the page lists). A checked row with no such record counts and is not named. A list that draws no table clears it. A page that is hidden keeps it.
 - The host reads: `derivePageContext` is pulled by `ui-next/plugins/host/context.ts`; nothing here pushes. Every recompute is caused by a change of a store, never by a clock.
 
 ## Cost

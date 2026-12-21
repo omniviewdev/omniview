@@ -23,6 +23,12 @@ export type ListSelectionAction<TRow> = Pick<ButtonProps, 'icon' | 'tone' | 'bus
   readonly onSelect: (batch: ListSelectionBatch<TRow>) => void;
 };
 
+/**
+ * What the host is told of a selection (`ListMenus.onSelected`): how many rows are selected, and the selected rows that are in the list now, in the list's order, read lazily. `count` includes the unavailable pins that fence a batch; `rows` holds only the rows that
+ * are checked. `rows` is valid for the call it is given in, and the host takes what it needs from it there.
+ */
+export type SelectedRows<TRow> = { readonly count: number; readonly rows: Iterable<TRow> };
+
 /** Internal host adapter. Action targets and row menu items are never part of selection state. */
 export type ListSelectionOptions<TRow> = {
   readonly actions: ReadonlyArray<ListSelectionAction<TRow>>;
@@ -104,6 +110,17 @@ export type ListSelectionState<TRow> = {
 };
 
 const NO_KEYS: ReadonlySet<string> = new Set();
+
+/** The checked rows of `rows`, in the order of `rows`. It stops at the last checked row, so a list whose selection is near its top is not walked to its end. */
+export function* checkedRows<TRow>(rows: readonly TRow[], getRowKey: (row: TRow) => string, checked: ReadonlySet<string>): Generator<TRow, void, undefined> {
+  let left = checked.size;
+  for (let at = 0; left > 0 && at < rows.length; at++) {
+    if (checked.has(getRowKey(rows[at]))) {
+      left--;
+      yield rows[at];
+    }
+  }
+}
 
 /** The kit's selection is a set of keys. Share the immutable pin map rather than copying every key. */
 class CheckedKeys<TRow> implements ReadonlySet<string> {
