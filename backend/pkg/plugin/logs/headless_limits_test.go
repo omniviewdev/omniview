@@ -56,15 +56,15 @@ func TestTheTailOfAHeadlessReadIsTheNumbersItWasBeforeTheTable(t *testing.T) {
 
 			_, err := ctrl.ReadResourceLogs(context.Background(), "plugin", headlessOptions(asked))
 
-			require.ErrorContains(t, err, "Tail must be between 1 and 5000 lines.")
+			require.EqualError(t, err, sdkresource.NewError("INVALID_REQUEST", "Tail must be between 1 and 5000 lines.").Error())
 			assert.Zero(t, provider.tail, "nothing reached the plugin")
 		})
 	}
 }
 
-// A limit is a constant of the table. The controller takes no number from its caller to say how
-// much a read may be asked for.
-func TestNoLimitOfAHeadlessReadIsAParameterOfTheController(t *testing.T) {
+// The signature of ReadResourceLogs has no integer parameter. This pins that shape and nothing
+// more: the boundary test above shows what the tail inside the options is bounded by.
+func TestReadResourceLogsHasNoIntegerParameter(t *testing.T) {
 	method, ok := reflect.TypeOf((*Controller)(nil)).Elem().MethodByName("ReadResourceLogs")
 	require.True(t, ok)
 	for i := range method.Type.NumIn() {

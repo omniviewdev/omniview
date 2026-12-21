@@ -44,15 +44,15 @@ func TestTheTailOfAHeadlessReadIsTheNumbersItWasBeforeTheTable(t *testing.T) {
 			_, err := h.reads(request)
 
 			assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
-			assert.ErrorContains(t, err, "Tail must be between 1 and 5000 lines.")
+			assert.EqualError(t, err, resourcev2.NewError("INVALID_REQUEST", "Tail must be between 1 and 5000 lines.").Error())
 		})
 	}
 }
 
-// A limit is a constant of the table. The controller takes no number from its caller to say how
-// much a read may be asked for, and the request has one number, the tail that is asked, which the
-// table bounds.
-func TestNoLimitOfAHeadlessReadIsAParameterOfTheController(t *testing.T) {
+// The signature of ReadResourceLogs has no integer parameter, and the request has one integer
+// field, the tail that is asked. This pins those two shapes and nothing more: the boundary test
+// above shows what the tail is bounded by.
+func TestReadResourceLogsHasNoIntegerParameterAndTheRequestHasOneIntegerField(t *testing.T) {
 	method, ok := reflect.TypeOf((*Controller)(nil)).Elem().MethodByName("ReadResourceLogs")
 	require.True(t, ok)
 	for i := range method.Type.NumIn() {
