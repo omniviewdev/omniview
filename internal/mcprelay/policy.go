@@ -641,9 +641,11 @@ func (c *Config) scopeAccess(scope Scope) bool {
 }
 
 // carriedPolicy is the first owner-scoped row of a borrowed connection: the restrictions of the row that a document saved before
-// borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, a preset that narrows,
-// a disabled tool and a required confirmation are carried; an allowance, a preset that widens, an enabled tool and a waived
-// confirmation are not. It answers false when there is nothing to carry.
+// borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, the preset "none" or
+// "read-only", a disabled tool and a required confirmation are carried; an allowance, the preset "all", a preset of the person's,
+// an enabled tool and a waived confirmation are not. A preset is carried only when it restricts whatever the global policy is or
+// becomes: a preset of the person's may hold writes that the global policy does not enable, and "all" restricts nothing. It answers
+// false when there is nothing to carry.
 func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 	var nothing ConnectionPolicy
 	legacy, saved := c.LegacyConnections[scope.PluginID][scope.ConnectionID]
@@ -654,7 +656,7 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 	if legacy.Access == AccessBlocked {
 		carried.Access = AccessBlocked
 	}
-	if legacy.Preset != "" && c.presetExists(legacy.Preset) && c.presetNarrows(scope, legacy.Preset) {
+	if legacy.Preset == PresetNone || legacy.Preset == PresetReadOnly {
 		carried.Preset = legacy.Preset
 	}
 	for name, override := range legacy.ToolOverrides {
@@ -673,17 +675,6 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 		return nothing, false
 	}
 	return carried, true
-}
-
-// presetNarrows says that applying preset to a borrowed scope enables nothing more there than the global policy does. Neither side
-// holds the old row, so neither carries anything.
-func (c *Config) presetNarrows(scope Scope, preset string) bool {
-	without, with := c.clone(), c.clone()
-	delete(without.LegacyConnections[scope.PluginID], scope.ConnectionID)
-	delete(with.LegacyConnections[scope.PluginID], scope.ConnectionID)
-	delete(without.connectionPolicies(scope), scope.ConnectionID)
-	with.connectionPolicies(scope)[scope.ConnectionID] = ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: preset, ToolOverrides: map[string]ToolOverride{}}}
-	return !presetWidens(&without, &with, scope)
 }
 
 // connectionRow is the row that an edit of a scope starts from: the scope's own, else, for a borrowed connection, what is carried

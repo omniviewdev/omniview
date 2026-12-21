@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -99,6 +100,44 @@ func TestAMainEraDecisionForABorrowedConnectionNeverWidens(t *testing.T) {
 	}
 }
 
+// A preset is carried only when it is a restriction whatever the global policy is or becomes: "none" and "read-only" always, never
+// "all", and never a preset of the person's, whose tools may be writes that the global policy does not enable. The global policy in
+// force, its preset and its overrides of other tools, change nothing.
+func TestOnlyARestrictivePresetIsCarriedWhateverTheGlobalPolicy(t *testing.T) {
+	borrowed := Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}
+	for _, tc := range []struct {
+		name    string
+		preset  string
+		carried bool
+	}{
+		{"none", PresetNone, true},
+		{"read-only", PresetReadOnly, true},
+		{"all", PresetAll, false},
+		{"a preset of the person's", "mine", false},
+	} {
+		for _, global := range []string{PresetAll, PresetReadOnly, PresetNone} {
+			for _, other := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s under %s, another tool disabled: %t", tc.name, global, other), func(t *testing.T) {
+					cfg := DefaultConfig("token")
+					cfg.Global.Preset = global
+					if other {
+						cfg.Global.ToolOverrides["sprockets_spin"] = ToolOverride{Enabled: new(false)} // a tool that the loan has nothing to do with
+					}
+					cfg.UserPresets["mine"] = UserPreset{Tools: []string{"gadgets_borrow"}}
+					cfg.LegacyConnections = map[string]map[string]ConnectionPolicy{"gadgets": {"c1": {Policy: Policy{Preset: tc.preset, ToolOverrides: map[string]ToolOverride{}}}}}
+					carried, ok := cfg.carriedPolicy(borrowed)
+					if !tc.carried {
+						require.False(t, ok, "nothing restrictive to carry: %+v", carried)
+						return
+					}
+					require.True(t, ok)
+					require.Equal(t, tc.preset, carried.Preset)
+				})
+			}
+		}
+	}
+}
+
 // Only a document saved before borrowed connections were decided for their owner is carried. A decision the person makes now for a
 // plugin's own connection is that connection's alone: a discovery never copies it to a connection that an owner lends under the
 // same id.
@@ -113,22 +152,33 @@ func TestADecisionForThePluginsOwnConnectionIsNeverCarriedToALoan(t *testing.T) 
 }
 
 // A discovery that changes nothing of what applies does not withdraw the question that the person is answering: a settings change
-// that waits on them is saved when they approve it.
+// that waits on them is saved when they approve it. The loan is first seen by the discovery that publishes while the person decides.
 func TestADiscoveryWhileThePersonDecidesKeepsTheQuestion(t *testing.T) {
 	var h *harness
-	var during atomic.Bool
+	var during, lending, discovered atomic.Bool
 	approver := settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
 		if during.Load() {
-			rediscover(h.relay) // the discovery that a change before this one asked for, published while the person decides
+			lending.Store(true)
+			rediscover(h.relay)
+			discovered.Store(true)
 		}
 		return true, nil
 	})
-	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}
-	h, _ = newHubHarnessWith(t, hubDeclared(), lent, func(o *Options) { o.Broker = actions.NewBroker(approver) })
+	h, _ = newHubHarnessWith(t, hubDeclared(), nil, func(o *Options) {
+		o.Broker = actions.NewBroker(approver)
+		o.BorrowedConnections = func(_ context.Context, consumer, owner string, _ bool) ([]sdktypes.Connection, error) {
+			if lending.Load() && consumer == "gadgets" && owner == "widgets" {
+				return []sdktypes.Connection{{ID: "c1", Name: "Widgets one"}}, nil
+			}
+			return nil, resourcev2.NewError("GRANT_DENIED", "Cross-plugin connection access is not permitted.")
+		}
+	})
 	require.NoError(t, h.service.SetBlockConnectionsByDefault(h.settingsCtx, true))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", AccessAllowed))
+	rediscover(h.relay)
 	during.Store(true)
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", AccessAllowed))
+	require.True(t, discovered.Load(), "the discovery published while the person decided")
 }
 
 // The restrictions carried from the old row stand once the person allows the borrowed connection under its owner.
