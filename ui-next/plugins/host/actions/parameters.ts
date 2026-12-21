@@ -1,3 +1,4 @@
+import type { SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
 import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 
 export const EXPECTED_SOURCE_REVISION = 'expectedSourceRevision';
@@ -22,79 +23,17 @@ export function emptyParameters(descriptor: ActionDescriptor): Value {
 
 type StringSchema = Extract<SchemaProperty, { type: 'string' }>;
 type NumberSchema = Extract<SchemaProperty, { type: 'integer' | 'number' }>;
-type ArraySchema = Extract<SchemaProperty, { type: 'array' }>;
 
-type ObjectField = {
-  readonly name: string;
-  readonly schema: SchemaProperty | undefined;
-  readonly required: boolean;
-  readonly value: ParameterDraft | undefined;
-};
-
-type Row = { readonly id: number; readonly value: ParameterDraft };
-type Extra = { readonly id: number; readonly name: string | undefined; readonly value: ChoiceDraft };
-type ChoiceDraft = { readonly kind: 'choice'; readonly value: TypedDraft | undefined };
-
-export type ObjectDraft = {
-  readonly kind: 'object';
-  readonly open: boolean;
-  readonly fields: readonly ObjectField[];
-  readonly extras: readonly Extra[];
-  readonly nextID: number;
-};
-
-export type TypedDraft = ObjectDraft
-  | { readonly kind: 'array'; readonly schema: ArraySchema; readonly rows: readonly Row[]; readonly nextID: number }
-  | { readonly kind: 'string'; readonly schema: StringSchema; readonly text: string | undefined }
-  | { readonly kind: 'numeric'; readonly schema: NumberSchema; readonly text: string }
-  | { readonly kind: 'boolean'; readonly value: boolean | undefined }
-  | { readonly kind: 'null' };
-
-export type ParameterDraft = TypedDraft | ChoiceDraft;
-
-export function objectDraft(schema: Schema, expectedSourceRevision?: string): ObjectDraft {
-  const required = new Set(schema.required);
-  const open = schema.additionalProperties !== false;
-  const fields: ObjectField[] = [];
-  for (const [name, property] of Object.entries(schema.properties ?? {})) {
-    const needed = required.delete(name);
-    const value = !needed ? undefined :
-      expectedSourceRevision !== undefined && name === EXPECTED_SOURCE_REVISION && property.type === 'string'
-        ? { kind: 'string' as const, schema: property, text: expectedSourceRevision }
-        : parameterDraft(property);
-    fields.push({ name, schema: property, required: needed, value });
-  }
-
-  for (const name of required) {
-    // An open schema can require a key without constraining its value. In a closed schema this is unsatisfiable.
-    fields.push({ name, schema: undefined, required: true, value: open ? parameterDraft(undefined) : undefined });
-  }
-
-  return { kind: 'object', open, fields, extras: [], nextID: 0 };
-}
-
-export function parameterDraft(schema: SchemaProperty): TypedDraft;
-export function parameterDraft(schema: undefined): ChoiceDraft;
-export function parameterDraft(schema: SchemaProperty | undefined): ParameterDraft;
-export function parameterDraft(schema: SchemaProperty | undefined): ParameterDraft {
-  if (schema === undefined) {
-    return { kind: 'choice', value: undefined };
-  }
-
-  switch (schema.type) {
-    case 'object': return objectDraft(schema);
-    case 'array': return { kind: 'array', schema, rows: [], nextID: 0 };
-    case 'string': return { kind: 'string', schema, text: schema.enum === undefined ? '' : undefined };
-    case 'integer':
-    case 'number': return { kind: 'numeric', schema, text: '' };
-    case 'boolean': return { kind: 'boolean', value: undefined };
-  }
-}
-
+/** Where a value is in the input: a member name for each object it goes through, an index for each list. */
 export type ParameterPath = ReadonlyArray<string | number>;
 
+/** The JSON Pointer of a path: the place the form draws an error for it. */
+export function pointerOf(path: ParameterPath): string {
+  return path.map((segment) => `/${String(segment).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
+}
+
 type Issue =
-  | { readonly code: 'required' | 'closed' | 'choice' | 'enum' | 'integer' | 'number' | 'finite' | 'integer-range' | 'duplicate-key' | 'invalid-key' | 'unicode' | 'depth' }
+  | { readonly code: 'required' | 'closed' | 'undeclared' | 'type' | 'enum' | 'integer' | 'number' | 'finite' | 'integer-range' | 'unicode' | 'depth' }
   | { readonly code: 'min-length' | 'minimum' | 'maximum'; readonly limit: string };
 
 export type ParameterIssue = Issue & { readonly path: ParameterPath };
@@ -166,9 +105,8 @@ function integralDecimal(match: RegExpExecArray): boolean {
   return true;
 }
 
-function readNumber(draft: Extract<TypedDraft, { kind: 'numeric' }>, path: ParameterPath, issue: Reader): Value | undefined {
-  const { type, minimum, maximum } = draft.schema;
-  const text = draft.text.trim();
+function readNumber({ type, minimum, maximum }: NumberSchema, typed: string, path: ParameterPath, issue: Reader): Value | undefined {
+  const text = typed.trim();
   const integer = INTEGER.test(text);
   if (text === '') {
     issue(path, { code: 'required' });
@@ -227,39 +165,144 @@ function readNumber(draft: Extract<TypedDraft, { kind: 'numeric' }>, path: Param
   return value;
 }
 
-function readObject(draft: ObjectDraft, path: ParameterPath, issue: Reader): Value {
-  const entries: Array<[string, Value]> = [];
-  const names = draft.extras.length === 0 ? undefined : new Set<string>();
-  for (const field of draft.fields) {
-    names?.add(field.name);
-    if (field.value === undefined) {
-      if (field.required) {
-        issue([...path, field.name], { code: 'closed' });
+function readString(schema: StringSchema, text: string, path: ParameterPath, issue: Reader): Value | undefined {
+  if (schema.enum !== undefined && !schema.enum.includes(text)) {
+    issue(path, { code: 'enum' });
+    return;
+  }
+
+  if (SURROGATE.test(text)) {
+    issue(path, { code: 'unicode' });
+    return;
+  }
+
+  if (schema.minLength !== undefined) {
+    const minimum = Number(schema.minLength);
+    if (minimum > 0) {
+      let length = 0;
+      for (const _ of text) {
+        if (++length >= minimum) {
+          break;
+        }
       }
 
-      continue;
-    }
-
-    const value = readDraft(field.value, [...path, field.name], issue);
-    if (value !== undefined) {
-      entries.push([field.name, value]);
+      if (length < minimum) {
+        issue(path, { code: 'min-length', limit: schema.minLength });
+        return;
+      }
     }
   }
 
-  for (const { id, name, value: child } of draft.extras) {
-    const keyPath = [...path, id, 'name'];
-    if (name === undefined || SURROGATE.test(name)) {
-      issue(keyPath, { code: 'invalid-key' });
+  return { kind: 'string', value: text };
+}
+
+const isMembers = (value: SchemaFormValue): value is SchemaFormObject => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** A value the form did not give: what a required object or list is when nobody touched it, and what is owed otherwise. */
+function readAbsent(property: SchemaProperty, path: ParameterPath, issue: Reader): Value | undefined {
+  if (path.length > MAX_PARAMETER_DEPTH) {
+    issue(path, { code: 'depth' });
+    return;
+  }
+
+  switch (property.type) {
+    case 'object': return readObject(property, undefined, path, issue, undefined);
+    case 'array': return { kind: 'list', value: [] };
+    case 'string':
+    case 'integer':
+    case 'number':
+    case 'boolean':
+      issue(path, { code: 'required' });
+      return;
+  }
+}
+
+function readValue(property: SchemaProperty, value: SchemaFormValue, path: ParameterPath, issue: Reader): Value | undefined {
+  if (path.length > MAX_PARAMETER_DEPTH) {
+    issue(path, { code: 'depth' });
+    return;
+  }
+
+  switch (property.type) {
+    case 'object':
+      if (!isMembers(value)) {
+        issue(path, { code: 'type' });
+        return;
+      }
+
+      return readObject(property, value, path, issue, undefined);
+    case 'array': {
+      if (!Array.isArray(value) || property.items === undefined) {
+        issue(path, { code: property.items === undefined ? 'undeclared' : 'type' });
+        return;
+      }
+
+      const list: Value[] = [];
+      for (const [index, element] of (value as readonly SchemaFormValue[]).entries()) {
+        const read = readValue(property.items, element, [...path, index], issue);
+        if (read !== undefined) {
+          list.push(read);
+        }
+      }
+
+      return { kind: 'list', value: list };
+    }
+
+    case 'boolean':
+      if (typeof value !== 'boolean') {
+        issue(path, { code: 'type' });
+        return;
+      }
+
+      return { kind: 'bool', value };
+    case 'string':
+      if (typeof value !== 'string') {
+        issue(path, { code: 'type' });
+        return;
+      }
+
+      return readString(property, value, path, issue);
+    case 'integer':
+    case 'number':
+      // The form holds a number as the text that was typed.
+      if (typeof value !== 'string') {
+        issue(path, { code: 'type' });
+        return;
+      }
+
+      return readNumber(property, value, path, issue);
+  }
+}
+
+/** The members the schema names, in its order: the described ones, then the required ones it does not describe. */
+function readObject(schema: Schema, members: SchemaFormObject | undefined, path: ParameterPath, issue: Reader, revision: string | undefined): Value {
+  const properties = schema.properties ?? {};
+  const required = new Set(schema.required);
+  const names = [...Object.keys(properties), ...[...required].filter((name) => !Object.hasOwn(properties, name))];
+  const entries: Array<[string, Value]> = [];
+  for (const name of names) {
+    const property = Object.hasOwn(properties, name) ? properties[name] : undefined;
+    const at = [...path, name];
+    // The revision the host binds is the one on display, never what the draft holds under that name.
+    const bound = revision !== undefined && path.length === 0 && name === EXPECTED_SOURCE_REVISION;
+    const member: SchemaFormValue | undefined = bound ? revision : members !== undefined && Object.hasOwn(members, name) ? members[name] : undefined;
+    let value: Value | undefined;
+    if (property === undefined) {
+      // Only a required name can get here: the form holds no member the schema does not describe, so nothing was typed for it.
+      issue(at, { code: schema.additionalProperties === false ? 'closed' : 'undeclared' });
       continue;
     }
 
-    if (names?.has(name)) {
-      issue(keyPath, { code: 'duplicate-key' });
-      continue;
+    if (member === undefined) {
+      if (!required.has(name)) {
+        continue;
+      }
+
+      value = readAbsent(property, at, issue);
+    } else {
+      value = readValue(property, member, at, issue);
     }
 
-    names?.add(name);
-    const value = readDraft(child, [...path, id], issue);
     if (value !== undefined) {
       entries.push([name, value]);
     }
@@ -269,80 +312,16 @@ function readObject(draft: ObjectDraft, path: ParameterPath, issue: Reader): Val
   return { kind: 'map', value: Object.fromEntries(entries) };
 }
 
-function readDraft(draft: ParameterDraft, path: ParameterPath, issue: Reader): Value | undefined {
-  if (path.length > MAX_PARAMETER_DEPTH) {
-    issue(path, { code: 'depth' });
-    return;
-  }
-
-  switch (draft.kind) {
-    case 'choice':
-      if (draft.value === undefined) {
-        issue(path, { code: 'choice' });
-        return;
-      }
-
-      return readDraft(draft.value, path, issue);
-    case 'object': return readObject(draft, path, issue);
-    case 'array': {
-      const value: Value[] = [];
-      for (const row of draft.rows) {
-        const item = readDraft(row.value, [...path, row.id], issue);
-        if (item !== undefined) {
-          value.push(item);
-        }
-      }
-
-      return { kind: 'list', value };
-    }
-
-    case 'boolean':
-      if (draft.value === undefined) {
-        issue(path, { code: 'choice' });
-        return;
-      }
-
-      return { kind: 'bool', value: draft.value };
-    case 'null': return { kind: 'null' };
-    case 'numeric': return readNumber(draft, path, issue);
-    case 'string': {
-      const { text, schema } = draft;
-      if (text === undefined || (schema.enum !== undefined && !schema.enum.includes(text))) {
-        issue(path, { code: 'enum' });
-        return;
-      }
-
-      if (SURROGATE.test(text)) {
-        issue(path, { code: 'unicode' });
-        return;
-      }
-
-      if (schema.minLength !== undefined) {
-        const minimum = Number(schema.minLength);
-        if (minimum > 0) {
-          let length = 0;
-          for (const _ of text) {
-            if (++length >= minimum) {
-              break;
-            }
-          }
-
-          if (length < minimum) {
-            issue(path, { code: 'min-length', limit: schema.minLength });
-            return;
-          }
-        }
-      }
-
-      return { kind: 'string', value: text };
-    }
-  }
-}
-
-export function readParameters(draft: ObjectDraft): { readonly input: Value } | { readonly issues: readonly ParameterIssue[] } {
+/**
+ * The input an action takes, read from the draft of the form against the action's schema, or the reasons it cannot be sent. It is the only place that turns what
+ * the person typed into what is dispatched, and it reads nothing but its two arguments. `revision` is the source revision the host binds, when the action has one.
+ */
+export function readParameters(
+  schema: Schema, draft: SchemaFormObject, revision?: string,
+): { readonly input: Value } | { readonly issues: readonly ParameterIssue[] } {
   const issues: ParameterIssue[] = [];
-  const input = readObject(draft, [], (path, problem) => {
+  const input = readObject(schema, draft, [], (path, problem) => {
     issues.push({ path, ...problem });
-  });
+  }, revision);
   return issues.length === 0 ? { input } : { issues };
 }

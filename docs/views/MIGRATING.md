@@ -323,6 +323,26 @@ Kept: the main entry, `@omniviewdev/runtime`, still exports `useResources` with 
 
 The Kubernetes plugin's last read through it moved with `Kind detail object reads through an object binding` (omniview-plugin-kubernetes #468), and the AWS plugin's with V3 PR 15 (omniview-plugin-aws #31). Neither imports it. The Vault plugin never did, and the Containers plugin imports it from the main entry.
 
+## The action parameters dialog draws with `SchemaForm`
+
+Removed, in `ui-next/plugins/host/actions`:
+
+- `objectDraft`, `parameterDraft` and the draft types only they used (`ObjectDraft`, `ParameterDraft`, `TypedDraft`), and the `ObjectFields`, `ArrayFields`, `ChoiceEditor` and `TypedEditor` editors of `ActionParameters.tsx`. `ActionParameters` draws the kit's `SchemaForm`. The dialog is the one place that moved: every action that takes input opens it through `ActionDialogs`, from whichever menu, palette entry or bulk run started it.
+- `readParameters(draft)` is `readParameters(schema, draft, revision)`: it reads the draft of the form against the action's schema. The issue codes `choice`, `invalid-key` and `duplicate-key` are gone (no untyped value or free-form property is entered any more); `undeclared` and `type` are new.
+
+Added: `schemaModel.ts` (`schemaFields`, the pure map from an action's input schema to the kit's field model).
+
+What a person sees:
+
+- A number is a text field, read exactly as before (signed and unsigned 64-bit, decimal bounds, `1e24` as a double). A boolean and a string with `enum` are a choice (`true` and `false`; an empty choice reads `(empty)`). An optional field is sent only when it has a value: clearing it removes it, where Add and Remove toggled an empty string. A required text field cannot be empty: the form holds the command back with "Required.".
+- An object or list that the schema requires is sent when nobody touched it (`{}` or `[]`), and the fields it owes are asked of its members, as before.
+- The form edits only what the schema describes. An object or list with no declared members or elements, a required name the schema does not describe, and the free-form properties of an open object are not edited here: the form says so on the field, and a required one stops the run with that sentence. An action that needs one of them cannot be run from this dialog.
+- `Preview`, `Continue` and Enter in a field all go through the form's own gate. They read the one draft the form reports and send or preview exactly that input.
+
+What a plugin changes: nothing in the contract. A descriptor whose schema needs a free-form property or an untyped value should describe it (properties, items) to be run from the dialog.
+
+Why: one form system for schemas (decision V5-17). D4 has no secret, default or condition keyword, so none is mapped; a secret parameter would need a keyword the SDK does not have.
+
 ## The record: a display name, facts, a body cut to what the reader names, and no route or label in each record
 
 Changed:
