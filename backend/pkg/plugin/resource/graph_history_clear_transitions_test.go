@@ -379,8 +379,21 @@ func TestWhateverOrderTheDiskRefusesTheHostsWritesARecordThatCouldNotWriteIsWhol
 	// records again, are written quietly, and the walk below, which is random, has them.
 	quiet := []string{"its step fails", "the connections record into the history again"}
 	ops := slices.DeleteFunc(diskOps(), func(op clearOp) bool { return slices.Contains(quiet, op.name) })
-	root, seed := appstate.NewTestService(t).RootDir(), newClearModel().encoded(t)
-	walk(ops, 3, func(tail []int) { replay(t, ops, tail, func() *clearModel { return newClearModelOver(t, root, seed) }) })
+	seed := newClearModel().encoded(t)
+	// Check the empty tail once, then give each first operation its own disk.
+	replay(t, ops, nil, func() *clearModel { return newClearModelOver(t, appstate.NewTestService(t).RootDir(), seed) })
+	for first, op := range ops {
+		t.Run(op.name, func(t *testing.T) {
+			t.Parallel()
+			root := appstate.NewTestService(t).RootDir()
+			var tail [3]int
+			tail[0] = first
+			walk(ops, len(tail)-1, func(rest []int) {
+				copy(tail[1:], rest)
+				replay(t, ops, tail[:1+len(rest)], func() *clearModel { return newClearModelOver(t, root, seed) })
+			})
+		})
+	}
 }
 
 func TestARandomWalkOfAClearingOverADiskThatRefusesLeavesTheRecordWholeAndTheFileReadable(t *testing.T) {

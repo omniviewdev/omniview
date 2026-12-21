@@ -80,13 +80,6 @@ func addFixturePluginTool(t *testing.T, f *subscriptionsFixture) {
 	require.NoError(t, f.service.SetToolOverride(f.settingsCtx, Scope{}, fixtureTool, ToolOverride{Enabled: new(true)}))
 }
 
-// closeIdleConnections closes, when the test ends and before its relay stops, the connections that the shared transport holds idle. One
-// that the transport dialed and never used would keep the relay's shutdown waiting for its first request, as long as the server does.
-func closeIdleConnections(t *testing.T) {
-	t.Helper()
-	t.Cleanup(http.DefaultClient.CloseIdleConnections)
-}
-
 // readsAsFound says whether a read of uri is served; a read that is not is told as the read of a URI that never existed.
 func readsAsFound(t *testing.T, c *watchingClient, uri, never string) bool {
 	t.Helper()
@@ -272,7 +265,6 @@ func TestContextPolicyWhoMayReadWhat(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			f := newSubscriptionsFixture(t)
-			closeIdleConnections(t)
 			addFixturePluginTool(t, f)
 			p := new(probe)
 			f.watched.read = func(ctx context.Context, call BoundRead, uri string) (agentout.Result, error) {
@@ -729,7 +721,6 @@ func TestContextPolicyABoundReadHoldsTheKeysItWasAdmittedUnder(t *testing.T) {
 
 func TestContextPolicyAReadAfterTheContentWasSwitchedOffBeforeTheListsCatchUpIsNotFound(t *testing.T) {
 	f := newProvidersFixture(t)
-	closeIdleConnections(t)
 	session := f.connect(t, nil)
 	cfg := f.relay.authority.cfg.clone()
 	cfg.AgentContent[fixturePlugin] = false
@@ -767,7 +758,6 @@ func TestContextPolicyALoweredKeyCancelsAReadAnsweredUnderIt(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newProvidersFixture(t)
-			closeIdleConnections(t)
 			session := f.connect(t, nil)
 			apply(f.settingsCtx, t, f.service, c.prepare...)
 			entered := make(chan struct{})
@@ -802,7 +792,6 @@ func TestContextPolicyALoweredKeyCancelsAReadAnsweredUnderIt(t *testing.T) {
 // the interval of the notifications. A subscription that the policy no longer admits ends, and its client is told nothing.
 func TestContextPolicyAKeyThatChangesTellsEverySubscriptionOnce(t *testing.T) {
 	f := newSubscriptionsFixture(t)
-	closeIdleConnections(t)
 	c := f.connectWatching(t, "")
 	c.subscribe(t, fixtureContext)
 	c.subscribe(t, fixtureInstructions)

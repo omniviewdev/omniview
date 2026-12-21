@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -175,6 +176,10 @@ func TestBlockedMainLoopGivesOneStallAndOneSnapshot(t *testing.T) {
 }
 
 func TestStallBeforeArmIsCountedWithoutASnapshot(t *testing.T) {
+	synctest.Test(t, stallBeforeArm)
+}
+
+func stallBeforeArm(t *testing.T) {
 	dir := t.TempDir()
 	h := newHarness(t, Options{FlightDir: dir, Getenv: func(string) string { return "" }})
 	loop := newMainLoop(t)
@@ -197,6 +202,10 @@ func TestStallBeforeArmIsCountedWithoutASnapshot(t *testing.T) {
 }
 
 func TestStopAndStartAgain(t *testing.T) {
+	synctest.Test(t, stopAndStartAgain)
+}
+
+func stopAndStartAgain(t *testing.T) {
 	h := newHarness(t, Options{})
 	loop := newMainLoop(t)
 	h.mon.WatchMainThread(loop.invoke)
@@ -413,6 +422,10 @@ func TestSnapshotNowObeysTheKillSwitch(t *testing.T) {
 
 // OnStall hears each counted stall once, with its source and length, and none that was dropped.
 func TestOnStallHearsACountedStall(t *testing.T) {
+	synctest.Test(t, onStallHearsACountedStall)
+}
+
+func onStallHearsACountedStall(t *testing.T) {
 	type heard struct {
 		source string
 		length time.Duration
