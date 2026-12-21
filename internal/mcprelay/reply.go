@@ -978,10 +978,12 @@ func echoed(plugin, value string) string {
 	return agentout.Quote(agentout.Source{Plugin: plugin, Kind: kindEcho, Connection: ""}, value)
 }
 
-// echoedName is value, as the error of a protocol request says it: redacted (before it is cut, so that a cut leaves no start of a credential), cut to
-// [echoBytes] with its marker inside them, in the quotes of Go.
+// echoedName is value, as the error of a protocol request says it: redacted as [agentout.RedactText] says, on the whole value, then cut to [echoBytes] with its
+// marker inside them, in the quotes of Go. Nothing is cut before the redaction: a cut before it could take away the end that a credential is known by (the
+// @ that ends the userinfo of a URL, the end of a document) and leave its start to be shown. The cost is bounded without it: a value is a member of a request,
+// and a request is at most [maxRequestBytes].
 func echoedName(value string) string {
-	value = agentout.RedactShown(cut(value, redactReach*echoBytes))
+	value = agentout.RedactText(value)
 	if len(value) > echoBytes {
 		value = cut(value, echoBytes-len(errorCut)) + errorCut
 	}

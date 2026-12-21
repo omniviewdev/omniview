@@ -67,6 +67,8 @@ func TestAC1Proof(t *testing.T) {
 	require.Contains(t, instructions, "`cut`")
 	require.Contains(t, instructions, "An action has run when its answer is cut: never run it again to see more", "the ask-again guidance is for reads only")
 	require.Contains(t, instructions, "`problemsOmitted` or `omitted`", "a development action reports what it left out by one of these names, the smallest answer by the second")
+	require.Contains(t, instructions, "a graph read says `omitted`; a development read says `omitted` or `problemsOmitted`", "a development read does not always say omitted")
+	require.Contains(t, instructions, "a line too long to show ends in ` [cut]`", "one oversized log line is returned cut, with no count")
 	require.Contains(t, instructions, "`cut.omitted` counts them", "in a connection list, omitted counts the rows that were shortened")
 	require.Contains(t, instructions, "it is `truncated` with the `budget` and an `ask`", "a connection list whose ids and names do not fit is the notice, which has all three")
 	require.Equal(t, 32<<10, agentout.DefaultResponseBytes, "the number that the paragraph gives")

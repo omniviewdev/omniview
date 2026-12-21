@@ -50,6 +50,14 @@ func TestAnEchoedNameIsRedactedBeforeItIsCut(t *testing.T) {
 	require.NotContains(t, echoed, "AKIAIOSF", "a cut through a credential leaves no start of it")
 	require.LessOrEqual(t, len(echoed), echoBytes+len(`""`))
 	require.Contains(t, echoedName("plain-name"), `"plain-name"`)
+
+	// A credential that ends after the point where a cut would have been made is found: the userinfo of a URL is a credential only when its end, the @, is read.
+	long := "https://user:" + strings.Repeat("p", 1100) + "@host.example/path"
+	require.NotContains(t, echoedName(long), "pppppppp", "a URL whose userinfo ends past byte 1024")
+	require.NotContains(t, echoedName("name "+strings.Repeat("a", 2000)+" "+long), "pppppppp", "and past byte 2000")
+	// A name that is a whole JSON document is read as one.
+	require.NotContains(t, echoedName(`{"token":["opaque"],"step":"build"}`), "opaque", "an array under a credential key")
+	require.NotContains(t, echoedName(`{"outer":{"password":{"list":["opaque"]}}}`), "opaque", "deeper")
 	require.NotContains(t, unknownConnection(ToolInfo{PluginID: "p"}, "x"+key), "FODNN7EXAMPLE")
 }
 
