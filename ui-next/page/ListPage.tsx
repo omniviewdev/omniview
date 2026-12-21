@@ -18,7 +18,7 @@ import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilter
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
-import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions } from './selection';
+import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type SelectedRows } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
@@ -48,6 +48,11 @@ type ListMenus<TRow> = {
   readonly onRowActivate?: ((row: TRow) => void) | undefined;
   /** Host-only: the ready row and its key from a table focus or press. The host owns the lifetime of this evidence. */
   readonly onRowFocus?: NonNullable<DataViewProps<TRow>['table']>['onRowFocus'];
+  /**
+   * Host-only: told what is selected when the selection, or the rows it is read from, change, and once when the list is drawn (nothing selected). It is not told when the list goes: a page that is hidden keeps its selection, and the host clears what it holds when
+   * it draws no list for the page. What it is given is valid for the call.
+   */
+  readonly onSelected?: ((selected: SelectedRows<TRow>) => void) | undefined;
 };
 
 type ListShellProps<TRow> = ListMenus<TRow> & {
@@ -666,7 +671,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -693,6 +698,11 @@ function ListCollection<TRow>({
     enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, capture,
   }, [selectionRows, selectionScope, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
   const selected = useListSelection(live, verifyFilter);
+  const { count: selectedCount, checkedRows } = selected;
+  // The host is told after the commit that the selection or its rows changed in: what it holds is the selection the person sees, and whether its rows may be acted on (`ready`, as the menus' rows are). The rows are read lazily, from where the selection knows them.
+  useLayoutEffect(() => {
+    onSelected?.({ count: selectedCount, ready, rows: checkedRows() });
+  }, [onSelected, selectedCount, ready, checkedRows]);
 
   const authority = useRef<SelectionAuthority | undefined>(undefined);
   useLayoutEffect(() => {

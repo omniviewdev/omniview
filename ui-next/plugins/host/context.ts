@@ -4,7 +4,7 @@ import { addressKey, addressOfKey } from '../../../packages/omniviewdev-runtime/
 import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { GRAPH_PAGE, requestOf, type GraphRequest } from '../../graph/route';
 import { useDrawnPage, type Location, type TabId, type TabsStore } from '../../shell';
-import { activePageOf, derivePageContext, type ActivePage, type PageContextV1, type PageInput, type PageInstance, type PageKindV1, type PanelToolV1, type TabContextStore, type TabParts } from '../../shell/core/context';
+import { activePageOf, derivePageContext, type ActivePage, type PageContextV1, type PageInput, type PageInstance, type PageKindV1, type PanelToolV1, type SelectionV1, type TabContextStore, type TabParts } from '../../shell/core/context';
 import type { PanelState, PanelStore } from '../../shell/core/panel';
 import type { TabContext, TabRoute, TabsState } from '../../shell/core/tabs';
 import type { ActionEvidence, ActionHost } from './actions/host';
@@ -54,7 +54,17 @@ export type PageContextSource = {
   readonly instanceOf: (tab: TabId, location: Location) => PageInstance | undefined;
   /** Writes the focus of a page's own tab and keeps the selection it holds: a page the tab left writes nothing. */
   readonly setFocus: (page: PageInstance, focus: SubjectV1 | undefined) => void;
+  /** Writes what is selected in a page's own tab and keeps the focus it holds: a page the tab left writes nothing. `scope` is what the selection was read in (`readInOf`): the record names the selection only while the page is read in that. */
+  readonly setSelection: (page: PageInstance, selection: SelectionV1 | undefined, scope: string | undefined) => void;
 };
+
+/**
+ * What a page is read in, as one text (`TabParts.selectionScope`): the connection and the scope choice of the window for it. A list writes it beside its selection, and the record names the selection only while the page on screen is read in the same: a change of the connection or the
+ * choice of scope retires what was selected before the list has been drawn again to say so, and a list of a tab that is not shown, which is not drawn, cannot hold it over.
+ */
+export function readInOf(readIn: string | undefined, scope: readonly ScopeSelectionV1[] | undefined): string {
+  return JSON.stringify([readIn ?? null, scope === undefined ? null : scope.map((entry) => (entry.match === 'any' ? [entry.dimension, 'any'] : [entry.dimension, 'oneOf', ...entry.values]))]);
+}
 
 export type PageContextDeps = {
   readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
@@ -243,7 +253,7 @@ function inputOf(facts: PageFacts, evidence: ActionEvidence | undefined, frame: 
     ...(place.connection === undefined ? {} : { connection: place.connection }),
     ...(subject === undefined ? {} : { subject }),
     ...(focus === undefined ? {} : { focus }),
-    ...(parts?.selection === undefined ? {} : { selection: parts.selection }),
+    ...(parts?.selection === undefined || (parts.selectionScope !== undefined && parts.selectionScope !== readInOf(facts.connection.readIn, facts.scope)) ? {} : { selection: parts.selection }),
     ...(scope === undefined || scope.length === 0 ? {} : { scope }),
     ...(panel === undefined ? {} : { panel }),
     unsaved: tab.flags.unsaved,
@@ -361,8 +371,12 @@ export function createPageContext({ tabs, plugins, connections, scopes, parts, f
     },
     instanceOf: (tab, location) => (Object.hasOwn(tabs.getSnapshot().tabs, tab) && tabs.getSnapshot().tabs[tab]?.location === location ? parts.instance(tab, location) : undefined),
     setFocus: (page, focus) => {
-      const kept = parts.get(page.tab)?.selection;
-      parts.set(page, { ...(focus === undefined ? {} : { focus }), ...(kept === undefined ? {} : { selection: kept }) });
+      const kept = parts.get(page.tab);
+      parts.set(page, { ...(focus === undefined ? {} : { focus }), ...(kept?.selection === undefined ? {} : { selection: kept.selection }), ...(kept?.selectionScope === undefined ? {} : { selectionScope: kept.selectionScope }) });
+    },
+    setSelection: (page, selection, scope) => {
+      const kept = parts.get(page.tab)?.focus;
+      parts.set(page, { ...(kept === undefined ? {} : { focus: kept }), ...(selection === undefined ? {} : { selection }), ...(selection === undefined || scope === undefined ? {} : { selectionScope: scope }) });
     },
   };
 }
@@ -388,21 +402,38 @@ export type UsePageContext = {
 export function usePageContext(): UsePageContext {
   const source = useContext(PageContextSourceContext);
   const context = useSyncExternalStore(source?.subscribe ?? quiet, source?.get ?? nothing);
+  const write = usePageWriter();
+  const setFocus = useCallback((focus: SubjectV1 | undefined) => {
+    write?.((page) => source?.setFocus(page, focus));
+  }, [source, write]);
+  return useMemo(() => ({ context, setFocus }), [context, setFocus]);
+}
+
+/**
+ * Says what is selected in the list this component is drawn in, for its own tab: the same page instance as the focus, never the tab on screen. It does not listen to the record, so a list that writes its selection is not drawn again by it. A list a tab has
+ * left writes nothing, and `undefined` clears the selection.
+ */
+export function useSelectionWriter(): (selection: SelectionV1 | undefined, scope: string | undefined) => void {
+  const source = useContext(PageContextSourceContext);
+  const write = usePageWriter();
+  return useCallback((selection, scope) => {
+    write?.((page) => source?.setSelection(page, selection, scope));
+  }, [source, write]);
+}
+
+/** Runs a write on the page instance of the `Location` this component was drawn for, asked the first time and held for as long as the page is drawn for that place. `undefined` outside a page host and a window with no page context. */
+function usePageWriter(): ((write: (page: PageInstance) => void) => void) | undefined {
+  const source = useContext(PageContextSourceContext);
   const drawn = useDrawnPage();
   const held = useRef<{ readonly location: Location; page: PageInstance | undefined } | undefined>(undefined);
-  const setFocus = useCallback((focus: SubjectV1 | undefined) => {
-    if (source === undefined || drawn === null) {
-      return;
-    }
-
+  return useMemo(() => source === undefined || drawn === null ? undefined : (write) => {
     if (held.current?.location !== drawn.location) {
       held.current = { location: drawn.location, page: undefined };
     }
 
     held.current.page ??= source.instanceOf(drawn.id, drawn.location);
     if (held.current.page !== undefined) {
-      source.setFocus(held.current.page, focus);
+      write(held.current.page);
     }
   }, [source, drawn]);
-  return useMemo(() => ({ context, setFocus }), [context, setFocus]);
 }

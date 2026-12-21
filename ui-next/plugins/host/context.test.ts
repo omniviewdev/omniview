@@ -9,7 +9,7 @@ import { createTabContextStore, type PageContextV1 } from '../../shell/core/cont
 import { boot, session, tool } from '../../shell/core/panel/testing';
 import { acme, widgetPage, WIDGETS } from '../testing';
 import type { ActionEvidence } from './actions/host';
-import { createPageContext, type PageContextSource } from './context';
+import { createPageContext, readInOf, type PageContextSource } from './context';
 import { routeKey, type PageFrame } from './contributions';
 import { connection, connectionStore, pluginSource } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
@@ -441,6 +441,45 @@ describe('what a page may write', () => {
     expect(s.parts.get(first)?.focus).toMatchObject({ reference: { address: { id: 'background' } } });
     s.tabs.activate(first);
     expect(record(s).focus).toMatchObject({ reference: { address: { id: 'background' } } });
+  });
+
+  it('names no selection that was read in another scope or connection than the page is read in, from the moment that changes', () => {
+    const s = scene();
+    const tab = s.open(route('widgets'));
+    const page = s.source.instanceOf(tab, s.tabs.getSnapshot().tabs[tab].location)!;
+    const selection = { count: 2, subjects: [resource('a'), resource('b')] };
+    const readIn = () => readInOf('north', s.scopes.get('acme', 'north', [zone]));
+    s.source.setSelection(page, selection, readIn());
+    expect(record(s).selection).toEqual(selection);
+    const told: Array<PageContextV1 | undefined> = [];
+    s.source.subscribe(() => {
+      told.push(s.source.get());
+    });
+    // The person chooses another zone: the record is of the new scope at once, and has none of what was selected in the old.
+    s.scopes.set('acme', 'north', zone, ['east']);
+    expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
+    expect(record(s).selection).toBeUndefined();
+    expect(told.at(-1)?.selection).toBeUndefined();
+    // The page that was in the other scope has not told the store yet, and a tab that is not shown can wait for ever: nothing of it comes back with the tab.
+    const other = s.open(route('gadgets'));
+    s.tabs.activate(tab);
+    expect(other).not.toBe(tab);
+    expect(record(s).selection).toBeUndefined();
+    // What is selected again in this scope is named.
+    s.source.setSelection(page, selection, readIn());
+    expect(record(s).selection).toEqual(selection);
+    // And one read in another connection is not this page's.
+    s.source.setSelection(page, selection, readInOf('south', s.scopes.get('acme', 'north', [zone])));
+    expect(record(s).selection).toBeUndefined();
+  });
+
+  it('names a selection that says no scope: its writer bound it to none', () => {
+    const s = scene();
+    const tab = s.open(route('widgets'));
+    const selection = { count: 1, subjects: [resource('a')] };
+    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, { selection });
+    s.scopes.set('acme', 'north', zone, ['east']);
+    expect(record(s).selection).toEqual(selection);
   });
 
   it('keeps the selection when the focus is written, and the focus when a page writes none', () => {
