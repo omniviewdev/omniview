@@ -295,6 +295,11 @@
     position: absolute;
     right: -4px;
     bottom: -6px;
+  }
+
+  /* Activity glyphs need a neutral ground over kind tints. */
+  .item[data-ov-form='pill'] .verdict,
+  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item .verdict {
     border-radius: 50%;
     background-color: var(--ov-bg-popup);
   }
