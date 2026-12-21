@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTabsStore } from '../../shell';
+import { createTabsStore, type TabsStore } from '../../shell';
 import type { FrameV1, PaletteCommandV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
@@ -27,6 +27,7 @@ type World = {
   readonly palette: HostPalette;
   /** What the tab model opened. */
   readonly opened: () => number;
+  readonly tabs: TabsStore;
   readonly set: (next: readonly PluginEntry[]) => void;
   readonly stop: () => void;
 };
@@ -65,6 +66,7 @@ function build(entry: PluginEntry = west()): World {
     notices,
     palette,
     opened: () => tabs.getSnapshot().order.length,
+    tabs,
     set: (next) => {
       entries = next;
       for (const listener of [...heard]) {
@@ -247,6 +249,45 @@ describe('an action that opens a page', () => {
     expect(toast).toMatchObject({ sticky: false });
     expect(toast?.record?.actions[0]?.disabled).not.toBe('');
     expect(toast?.record?.reason).toMatch(/^Open gadgets is unavailable\./);
+    w.stop();
+  });
+});
+
+describe('the page the person is on', () => {
+  const page = { plugin: 'west', contribution: 'widgets', params: {} };
+  const target = { label: 'Widgets', kind: 'page', route: page };
+  const opens = (w: World) => w.notices.store.getSnapshot().recent[0]?.actions.some((action) => action.kind === 'open');
+
+  it('is offered no Open while the tab on screen is at that page, and one once the tab moves on or another tab is on screen', () => {
+    const w = build();
+    const first = w.tabs.open({ route: page }, { how: 'new' });
+    expect(first.status).toBe('done');
+    w.notices.store.notify({ title: 'Synced', target });
+    expect(opens(w)).toBe(false);
+
+    // The tab on screen goes to another page: the notice asks again.
+    w.tabs.navigate(w.tabs.getSnapshot().active ?? '', { route: { plugin: 'west', contribution: 'gadgets', params: {} } });
+    expect(opens(w)).toBe(true);
+
+    // The page is on screen again, in another tab.
+    w.tabs.open({ route: page }, { how: 'new' });
+    expect(opens(w)).toBe(false);
+    w.tabs.activate(w.tabs.getSnapshot().order[0] ?? '');
+    expect(opens(w)).toBe(true);
+    w.stop();
+  });
+
+  it('is no longer the page on screen once a view an extension mounted is: such a view is not offered as a destination', () => {
+    const w = build();
+    const at = w.tabs.open({ route: page }, { how: 'new' });
+    w.notices.store.notify({ title: 'Synced', target });
+    expect(at.status).toBe('done');
+    expect(opens(w)).toBe(false);
+
+    const view = w.tabs.open({ route: { kind: 'extension-view', plugin: 'west', point: 'tools', offer: 'beta/inspect' } }, { how: 'new' });
+    expect(view.status).toBe('done');
+    expect(w.tabs.getSnapshot().tabs[w.tabs.getSnapshot().active ?? '']?.location.route.kind).toBe('extension-view');
+    expect(opens(w)).toBe(true);
     w.stop();
   });
 });

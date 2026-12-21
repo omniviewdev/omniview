@@ -11,6 +11,7 @@ A page writes part of it (its focus), and plugin code runs in the same JavaScrip
 | File | What it is |
 | --- | --- |
 | `active.ts` | `activePageOf(state, before?)`: the tab on screen, its visit, its location and the tab. The same object while those are the same objects, so a reader is told nothing by a change of another tab. |
+| `activeIn.ts` | `activePageIn(tabs, state?)` is the same answer for a reader that has the window's tab store: worked out once for a state of the store, however many readers ask (the key is the store's `getSnapshot`, which the window's wrapper of the store shares). `activePlaceIn(tabs)` is the tab, visit and location alone, the same object until one of them changes, for the window's frame. Every reader of the page on screen in the host (the palette, the notices, the warm-up, the window's frame, the filter button, the chrome facts, the right region and the page context's own facts) asks one of these. |
 | `store.ts` | `createTabContextStore()`: `TabParts` (`focus`, `selection`) for each open tab, bound to the page instance (below). Never saved: a restored tab has none. An equal `set` notifies nobody. A tab that leaves the strip, or the place its page was drawn for, loses its parts; a tab that is not open, or a store that is not attached, holds none. Views V8 adds hover, time and variables here. |
 | `derive.ts` | `derivePageContext(input, before)`: bounds the input, chooses what the page's kind may hold, measures the record, and answers `before` for an input that changes no member. |
 | `admit.ts` | Where data enters: own data members read once, no getter, no inherited member, no iterator; lists looked at only up to their bound. Used by the store and the deriver. |
@@ -28,9 +29,9 @@ A tab keeps its id through a navigation, a reload, and a close and reopen, and a
 
 ## Where a page's connection is still worked out on its own
 
-`ui-next/plugins/host/context/connection.ts` (`pageConnection`) answers `named`, `readIn`, `verified` and `connected` once for the page on screen, in `PageFacts`. These places still work a page's connection out themselves, from `connectionOf`, `panelConnectionOf`, `sidebarScope` or the route's `connection` parameter, and are for PRs 5a and 5b to move (or to leave, with the reason said):
+`ui-next/plugins/host/context/connection.ts` (`pageConnection`) answers `named`, `readIn`, `verified` and `connected` once for the page on screen, in `PageFacts`. These places still work a page's connection out themselves, from `connectionOf`, `panelConnectionOf`, `sidebarScope` or the route's `connection` parameter, and are for PR 5b to move (or to leave, with the reason said; the readers of the tab on screen moved in PR 5a):
 
-- `plugins/host/PluginHost.tsx`: the panel's connection (`usePanelConnection`, called for the page on screen and for the rail's route), the search's ranking (`observedRankingContext`), the warm-up, the page's own `HostPage` and its detail, list and overview contributions, the rail and the sidebar, and the chrome facts' reading of the tab.
+- `plugins/host/PluginHost.tsx`: the panel's connection (`usePanelConnection`, called for the page on screen and for the rail's route), the search's ranking (`observedRankingContext`), the warm-up's reach (`reachable`, `resolve`), the page's own `HostPage` and its detail, list and overview contributions, the rail and the sidebar.
 - `plugins/host/actions/host.ts`: `readForeground` (`sidebarScope`).
 - `plugins/host/palette.ts`, `plugins/host/detailScope.ts`, `plugins/host/sidebarMount.ts`, `plugins/host/contributions.ts` (the helpers `pageConnection` is built from, and `complete`, which fills a route's connection), `plugins/host/panel.ts`.
 - `plugins/host/connections/actions.ts`, `connections/reach.ts` and `connections/recents.ts`: they read the routes of the tabs, not the page on screen.

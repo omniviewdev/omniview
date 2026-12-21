@@ -1,5 +1,6 @@
 import type { PLACEMENTS, PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
-import { NO_CONTEXT, type Selectors, type TabContext, type TabsState, type TabsStore } from '../../../shell/core/tabs';
+import { activePageIn } from '../../../shell/core/context';
+import { NO_CONTEXT, type TabContext, type TabsState, type TabsStore } from '../../../shell/core/tabs';
 
 // The facts of the window's chrome points (`host/status-bar`, `host/top-bar`): what the tab on screen says of where it is. They are the host's own, made from the tab's context (`TabContext`), and no code of a plugin has a part in them. Every one is
 // optional: a tab that says nothing of a connection or a resource has none of it, and the member is absent, never an empty string, so that `projectExtension` takes it as unknown. What a fact is, and which facts a point has, is the catalogue's
@@ -44,10 +45,15 @@ export function chromeFacts(context: TabContext, before: ChromeFacts = NO_FACTS)
   return any ? Object.freeze(facts) : NO_FACTS;
 }
 
-/** The tab the chrome reads. Split tab groups change this one function to read the focused group's tab: no other file reads "the tab on screen" for the chrome. */
-const activeContext = (selectors: Selectors, state: TabsState): TabContext => {
-  const active = selectors.active(state);
-  return (active === null ? undefined : selectors.stripItem(state, active)?.context) ?? NO_CONTEXT;
+type ChromeTabs = Pick<TabsStore, 'getSnapshot' | 'subscribeTo' | 'selectors'>;
+
+/**
+ * The tab the chrome reads: the tab on screen, as the window's other readers have it (`activePageIn`), and the context the strip draws for it, which is the same object for as long as it says the same. Split tab groups change this one function to read the focused
+ * group's tab: no other file reads "the tab on screen" for the chrome.
+ */
+const activeContext = (tabs: ChromeTabs, state: TabsState): TabContext => {
+  const active = activePageIn(tabs, state)?.tabId;
+  return (active === undefined ? undefined : tabs.selectors.stripItem(state, active)?.context) ?? NO_CONTEXT;
 };
 
 /** The facts as an external store: the same object while they are the same, and the listener is called for a change of the tab on screen or of what it says, which may change none of them. */
@@ -56,11 +62,11 @@ export type ChromeFactsStore = {
   readonly getSnapshot: () => ChromeFacts;
 };
 
-export function createChromeFacts(tabs: Pick<TabsStore, 'getSnapshot' | 'subscribeTo' | 'selectors'>): ChromeFactsStore {
+export function createChromeFacts(tabs: ChromeTabs): ChromeFactsStore {
   let facts = NO_FACTS;
   return {
-    getSnapshot: () => (facts = chromeFacts(activeContext(tabs.selectors, tabs.getSnapshot()), facts)),
-    subscribe: (listener) => tabs.subscribeTo((state) => activeContext(tabs.selectors, state), () => {
+    getSnapshot: () => (facts = chromeFacts(activeContext(tabs, tabs.getSnapshot()), facts)),
+    subscribe: (listener) => tabs.subscribeTo((state) => activeContext(tabs, state), () => {
       listener();
     }),
   };
