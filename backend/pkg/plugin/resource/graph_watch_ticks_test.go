@@ -20,26 +20,26 @@ import (
 
 // withDefaultRepresentation gives the types of the test catalog the default representation that a population is resolved by: a watch names a type and no representation.
 func withDefaultRepresentation(provider *scriptedSourceProvider) {
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		out, err := catalog(ctx, request)
 		for i := range out.Types {
 			out.Types[i].DefaultRepresentation = out.Types[i].Representations[0].ID
 		}
 		return out, err
-	}
+	})
 }
 
 // withJobType adds a second type to the catalog of the test provider, a copy of its first.
 func withJobType(provider *scriptedSourceProvider) {
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		out, err := catalog(ctx, request)
 		job := out.Types[0]
 		job.Type, job.DisplayName = "native::Job", "Job"
 		out.Types = append(out.Types, job)
 		return out, err
-	}
+	})
 }
 
 type tickResult struct {
@@ -564,9 +564,9 @@ func TestGraphWatchTicksFullConnectionDoesNotDiscloseAnExistingList(t *testing.T
 
 func TestGraphWatchTicksRefuseSnapshotOnlyBeforeOpening(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t, func(provider *scriptedSourceProvider) {
-		provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			return canonicalTestCatalog("p1", "native::Pod"), nil
-		}
+		})
 		withDefaultRepresentation(provider)
 	})
 	_, err := newGraphWatchTicks(ctrl, nil).Follow(t.Context(), invocation.NewScope(invocation.KindHost).Principal(), tickPopulation(target), func() {}, func() {})

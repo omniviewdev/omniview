@@ -74,8 +74,8 @@ func estateSharedFixtureBounded(t *testing.T, namespaces []string, pagesPerNames
 	}
 	seen := new(estateSharedProvider)
 	seen.pages = make(map[string]int)
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		seen.catalogs.Add(1)
 		seen.mu.Lock()
 		planning := seen.planning
@@ -90,7 +90,7 @@ func estateSharedFixtureBounded(t *testing.T, namespaces []string, pagesPerNames
 		wide := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
 		typ.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: wide}, {Operation: resourcev2.OperationEnumerate, Scope: wide}}
 		return out, err
-	}
+	})
 	provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
 		seen.scopeValues.Add(1)
 		return slices.Clone(namespaces), nil
@@ -221,7 +221,7 @@ func testEstateInventoryProviderGrants(t *testing.T, first, proof string) {
 	}
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if grant(ctx) == first {
 			once.Do(func() { close(entered); <-release })
 		}
@@ -230,7 +230,7 @@ func testEstateInventoryProviderGrants(t *testing.T, first, proof string) {
 			catalog.Types = catalog.Types[:1]
 		}
 		return catalog, err
-	}
+	})
 	provider.ScopeValuesFunc = func(ctx context.Context, _ resourcev2.AccessRoute, _ string) ([]string, error) {
 		if grant(ctx) == "narrow" {
 			return []string{"shared"}, nil
@@ -353,7 +353,7 @@ func TestEstateInventoryRotatingWindowsSeeCreate(t *testing.T) {
 				catalog.Types[i].Capabilities = catalog.Types[i].Capabilities[:1]
 			}
 		}
-		provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+		provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 		var created atomic.Bool
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if created.Load() && req.Target.Type == catalog.Types[0].Type {
@@ -667,7 +667,7 @@ func testEstateInventoryDiscoveryFence(t *testing.T, op string) {
 		<-release
 		return true
 	}
-	provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := estateTestMixedCatalog(ctx, req)
 		catalog.Types = catalog.Types[:1]
 		if interim.Load() {
@@ -677,7 +677,7 @@ func testEstateInventoryDiscoveryFence(t *testing.T, op string) {
 			catalog.Types = nil
 		}
 		return catalog, err
-	}
+	})
 	provider.ScopeValuesFunc = func(ctx context.Context, _ resourcev2.AccessRoute, _ string) ([]string, error) {
 		if delay(ctx, "values") {
 			return []string{"stale"}, nil
@@ -718,15 +718,15 @@ func TestEstateInventoryLastDetachBeforeProviderRead(t *testing.T) {
 				<-release
 			}
 		}})
-		read := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		read := provider.currentCatalog()
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			call, _ := invocation.FromContext(ctx)
 			if call.Principal() == starter.Principal() {
 				<-ctx.Done()
 				return resourcev2.Catalog{}, ctx.Err()
 			}
 			return read(ctx, req)
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			return estateTestPage(req, "fresh-window", nil), nil
 		}

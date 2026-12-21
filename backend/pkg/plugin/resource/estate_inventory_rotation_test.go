@@ -40,7 +40,7 @@ func estateTestMixedCatalog(context.Context, resourcev2.CatalogRequest) (resourc
 func TestEstateInventoryRotatesBoundedScopesWithoutStarvingKinds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
-		provider.CatalogFunc = estateTestMixedCatalog
+		provider.setCatalog(estateTestMixedCatalog)
 		names := make([]string, estateInventoryScopesPerRoute+8)
 		for i := range names {
 			names[i] = fmt.Sprintf("team-%03d", i)
@@ -82,7 +82,7 @@ func TestEstateInventoryRotatesBoundedScopesWithoutStarvingKinds(t *testing.T) {
 func TestAutomaticEstateInventoryReachesLatePartitionsWithoutWrapping(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			catalog, err := estateTestMixedCatalog(ctx, req)
 			typ := &catalog.Types[0]
 			typ.QueryDimensions = []resourcev2.Dimension{{Name: "namespace"}, {Name: "name"}}
@@ -91,7 +91,7 @@ func TestAutomaticEstateInventoryReachesLatePartitionsWithoutWrapping(t *testing
 				typ.Capabilities[i].Scope = wide
 			}
 			return catalog, err
-		}
+		})
 		names := make([]string, estateInventoryScopesPerRoute+8)
 		for i := range names {
 			names[i] = fmt.Sprintf("team-%03d", i)
@@ -140,7 +140,7 @@ func TestAutomaticEstateInventoryReachesLatePartitionsWithoutWrapping(t *testing
 
 func TestEstateInventoryWithdrawsUnscheduledPartitionBeforeDiskPrune(t *testing.T) {
 	ctrl, provider := estateTestProvider(t, "route")
-	provider.CatalogFunc = estateTestMixedCatalog
+	provider.setCatalog(estateTestMixedCatalog)
 	values := []string{"kept", "withdrawn"}
 	var discoveryErr error
 	provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) { return values, discoveryErr }
@@ -236,14 +236,14 @@ func estateTestReboundCatalog(t *testing.T) resourcev2.Catalog {
 func TestEstateInventoryReplansAfterNativeBindingChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
-		ordinary, replacement := provider.CatalogFunc, estateTestReboundCatalog(t)
+		ordinary, replacement := provider.currentCatalog(), estateTestReboundCatalog(t)
 		var rebound atomic.Bool
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if rebound.Load() {
 				return replacement, nil
 			}
 			return ordinary(ctx, req)
-		}
+		})
 		var oldAuthority, newAuthority atomic.Pointer[string]
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if req.Cursor != nil {
@@ -284,11 +284,11 @@ func TestEstateInventoryReplansAfterNativeBindingChange(t *testing.T) {
 func TestEstateInventoryReportedStopRequiresFreshHostStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
-		catalog, replacement := provider.CatalogFunc, estateTestReboundCatalog(t)
+		catalog, replacement := provider.currentCatalog(), estateTestReboundCatalog(t)
 		var available, rebound atomic.Bool
 		var failed atomic.Int32
 		available.Store(true)
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if !available.Load() {
 				failed.Add(1)
 				return resourcev2.Catalog{}, resourcev2.NewError(scopeCodeConnectionNotStarted, "stopped")
@@ -297,7 +297,7 @@ func TestEstateInventoryReportedStopRequiresFreshHostStart(t *testing.T) {
 				return replacement, nil
 			}
 			return catalog(ctx, req)
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			return estateTestPage(req, "known-row", nil), nil
 		}
@@ -334,12 +334,12 @@ func TestEstateInventoryDeniedRouteAndUnavailablePartitionDoNotBroadenSetup(t *t
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "allowed", "denied")
 		var deniedCalls atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if req.Route.Connection == "denied" {
 				deniedCalls.Add(1)
 			}
 			return estateTestMixedCatalog(ctx, req)
-		}
+		})
 		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 			if operation == inventoryAttachOperation && target.Connection == "denied" {
 				return errors.New("background route denied")

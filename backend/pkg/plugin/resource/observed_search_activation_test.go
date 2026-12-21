@@ -33,12 +33,12 @@ func TestObservedSearchRejectsUnopenableHits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
 				if tc.enumerateOnly {
-					original := p.CatalogFunc
-					p.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+					original := p.currentCatalog()
+					p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 						catalog, err := original(ctx, request)
 						catalog.Types[0].Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationEnumerate}}
 						return catalog, err
-					}
+					})
 				}
 			})
 			owner := invocation.NewScope(invocation.KindWindow)
@@ -112,12 +112,12 @@ func TestObservedSearchDelayedStoppedGetKeepsOtherWindowObservations(t *testing.
 func TestObservedSearchPreservesCatalogKindLabelThroughActivation(t *testing.T) {
 	const kindLabel = "Workload Pod"
 	ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-		original := p.CatalogFunc
-		p.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		original := p.currentCatalog()
+		p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			catalog, err := original(ctx, request)
 			catalog.Types[0].DisplayName = kindLabel
 			return catalog, err
-		}
+		})
 	})
 	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)

@@ -164,12 +164,12 @@ func TestSourceCatalogRevisionOnReopenAndRefresh(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	var revision atomic.Value
 	revision.Store("r1")
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		catalog.Revision = revision.Load().(string)
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		return catalog, nil
-	}
+	})
 	view := sourceTestOpen(t, ctrl, target)
 	first := sourceNextOpen(t, provider)
 	_, catalog, err := ctrl.routeCatalog(testInvocationContext(), "p1", target.Target.Route)
@@ -258,13 +258,13 @@ func TestSourceAdmissionBindingMismatchRebinds(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	var revision atomic.Value
 	revision.Store("r1")
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		catalog.Revision = revision.Load().(string)
 		catalog.Types[0].Representations[0].Revision = revision.Load().(string)
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		return catalog, nil
-	}
+	})
 	view := sourceTestOpen(t, ctrl, target)
 	first := sourceNextOpen(t, provider)
 	sourceView, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
@@ -363,15 +363,15 @@ func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
 	entered := make(chan struct{})
 	resume := make(chan struct{})
 	var fail atomic.Bool
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if fail.CompareAndSwap(true, false) {
 			close(entered)
 			<-resume
 			return resourcev2.Catalog{}, resourcev2.NewError("FORBIDDEN", "Recovery denied.")
 		}
 		return catalog(ctx, request)
-	}
+	})
 	fail.Store(true)
 	ctrl.pluginsMu.Lock()
 	err := ctrl.invalidateSourceRoutesLocked("p1", []string{target.Target.Route.Connection}, false)
@@ -448,13 +448,13 @@ func TestRecoveringSourceKeyPreservesSourceIdentity(t *testing.T) {
 
 func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		catalog.Types[0].AcquireOnConnect = true
 		catalog.Types[0].DefaultRepresentation = catalog.Types[0].Representations[0].ID
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		return catalog, nil
-	}
+	})
 	interestCtx, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
 	interest, err := ctrl.sources.acquire(interestCtx, "p1", target.Target, "ifSupported")

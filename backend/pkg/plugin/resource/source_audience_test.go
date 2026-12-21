@@ -36,7 +36,7 @@ func newAudienceRig(t *testing.T, catalog func(context.Context, resourcev2.Catal
 	ctrl, events := newTestControllerWithEmitter(t)
 	provider := newRequesterProvider("p1")
 	if catalog != nil {
-		provider.CatalogFunc = catalog
+		provider.setCatalog(catalog)
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")

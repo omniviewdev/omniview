@@ -86,13 +86,13 @@ func catalogFailure(t *testing.T, code, title, message string, options ...grpc.S
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{}
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		return resource.Catalog{}, &resource.ResourceOperationError{
 			Err:  errors.New("Get \"https://10.0.0.1:6443/api/v1/pods?token=NATIVE-SECRET\": native diagnostic"),
 			Code: code, Title: title, Message: message,
 			Suggestions: []string{"Check your network connection"},
 		}
-	}
+	})
 	registerMockPlugin(ctrl, "kubernetes", setupGRPCProviderWith(t, provider, options...))
 	_, err := ctrl.Catalog(testInvocationContext(), "kubernetes", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "route"}})
 	return requireAppError(t, err)

@@ -164,13 +164,13 @@ func TestDeleteReviewListsWhatTheGraphOfTheHostSaysAHolderOwns(t *testing.T) {
 func TestDeleteReviewUnlistableStoredTypeKeepsOtherDependentsAndWarns(t *testing.T) {
 	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
 	provider.GetRelationshipsFunc = ownedByName
-	catalog, err := provider.CatalogFunc(t.Context(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(t.Context(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	unlistable := catalog.Types[0]
 	unlistable.Type, unlistable.Links = "native::Other", []string{resourcev2.LinkRelationOwns}
 	unlistable.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: resourcev2.QueryScope{}}}
 	catalog.Types = append(catalog.Types, unlistable)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 
 	evidence, err := reviewOf(t, provider, nil, threeOwned(t))
 

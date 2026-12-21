@@ -27,11 +27,11 @@ func searchObserved(t *testing.T, service *ObservedResourceSearch, query string,
 func TestObservedSearchFinitePageIsWindowScopedAndNeverQueriesUpstream(t *testing.T) {
 	var calls atomic.Int32
 	ctrl, _, provider, first := sourceTestFixture(t)
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		calls.Add(1)
 		return catalog(ctx, request)
-	}
+	})
 	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
 		calls.Add(1)
 		return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "No such resource.")
@@ -198,8 +198,8 @@ func observedSearchRankingProvider(pluginID, kind string) *mockProvider {
 
 func TestObservedSearchReportsNameWordsAndApprovedScope(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-		original := p.CatalogFunc
-		p.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		original := p.currentCatalog()
+		p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			catalog, err := original(ctx, request)
 			typ := &catalog.Types[0]
 			typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}, {Name: "region"}}
@@ -210,7 +210,7 @@ func TestObservedSearchReportsNameWordsAndApprovedScope(t *testing.T) {
 				{Operation: resourcev2.OperationGet, Scope: wide},
 			}
 			return catalog, err
-		}
+		})
 	})
 	const identifier = "system:controller:certificate-controller"
 	const phrase = "Cart worker"
@@ -456,15 +456,15 @@ func TestObservedSearchPageCannotCrossCatalogRevisionRoundTrip(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var alternate atomic.Bool
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			catalog := p.CatalogFunc
-			p.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog := p.currentCatalog()
+			p.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				out, err := catalog(ctx, req)
 				if alternate.Load() {
 					out.Revision = "r2"
 					out.Types[0].DisplayName = "Enriched Pod"
 				}
 				return out, err
-			}
+			})
 		})
 		owner := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, owner)
@@ -521,14 +521,14 @@ func TestObservedSearchPageCannotCrossCatalogRevisionRoundTrip(t *testing.T) {
 func TestObservedSearchResolutionPreservesListProofAndPinsCatalog(t *testing.T) {
 	var alternate, forbidResolve, roundTrip bool
 	ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-		catalog := p.CatalogFunc
-		p.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := p.currentCatalog()
+		p.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			out, err := catalog(ctx, req)
 			if alternate {
 				out.Revision = "r2"
 			}
 			return out, err
-		}
+		})
 	})
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 		if forbidResolve && operation == observedResolveOperation && target.Connection != "" {

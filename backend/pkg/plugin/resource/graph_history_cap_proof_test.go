@@ -114,7 +114,7 @@ func newCapPathRig(t testing.TB, history graphhistory.Backend) *capPathRig {
 		settings: &ingestSettings{}, sessions: make(map[string]scriptedSourceOpen),
 	}
 	base := &mockProvider{}
-	base.CatalogFunc = func(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	base.setCatalog(func(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = "r1"
 		pods, nodes := catalog.Types[0], catalog.Types[0]
@@ -131,7 +131,7 @@ func newCapPathRig(t testing.TB, history graphhistory.Backend) *capPathRig {
 		}
 		catalog.Types = []resourcev2.ResourceType{pods, nodes}
 		return catalog, nil
-	}
+	})
 	base.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error) {
 		rig.provider.mu.Lock()
 		defer rig.provider.mu.Unlock()

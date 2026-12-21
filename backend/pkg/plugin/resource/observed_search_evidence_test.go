@@ -417,8 +417,8 @@ func TestObservedSearchRetirementFencesInflightPages(t *testing.T) {
 }
 
 func observedEvidenceScopedCatalog(p *scriptedSourceProvider) {
-	read := p.CatalogFunc
-	p.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	read := p.currentCatalog()
+	p.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := read(ctx, req)
 		typ := &catalog.Types[0]
 		typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -430,7 +430,7 @@ func observedEvidenceScopedCatalog(p *scriptedSourceProvider) {
 			{Operation: resourcev2.OperationNativeQuery, Scope: wide},
 		}
 		return catalog, err
-	}
+	})
 }
 
 func observedEvidenceNamespace(ctx context.Context, t *testing.T, ctrl *controller, base ResolvedTarget, namespace string) ResolvedTarget {

@@ -214,13 +214,13 @@ func TestObservedProjectionMissingAndRetiredSourcesNeverFetchResource(t *testing
 	require.Error(t, err)
 	_, guard, err := ctrl.ReadObservedResource(testInvocationContext(), "p1", session.target.Route, record.Reference, []string{"/name"})
 	require.NoError(t, err)
-	original := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	original := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := original(ctx, request)
 		catalog.Revision += "-enrichment"
 		catalog.Types[0].DisplayName = "Enriched presentation"
 		return catalog, err
-	}
+	})
 	require.NoError(t, guard(testInvocationContext()), "unrelated catalog enrichment must not retire source projections")
 	identity, err := ctrl.GuardObservedReference(testInvocationContext(), "metric.Query", "p1", session.target.Route, record.Reference)
 	require.NoError(t, err)
@@ -236,8 +236,8 @@ func TestObservedProjectionMissingAndRetiredSourcesNeverFetchResource(t *testing
 
 func TestObservedIdentityDoesNotRequireGetCapability(t *testing.T) {
 	ctrl, provider, session, record, _, gets := observedProjectionFixture(t)
-	original := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	original := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := original(ctx, request)
 		var capabilities []resourcev2.Capability
 		for _, capability := range catalog.Types[0].Capabilities {
@@ -247,7 +247,7 @@ func TestObservedIdentityDoesNotRequireGetCapability(t *testing.T) {
 		}
 		catalog.Types[0].Capabilities = capabilities
 		return catalog, err
-	}
+	})
 	guard, err := ctrl.GuardObservedReference(testInvocationContext(), "metric.Query", "p1", session.target.Route, record.Reference)
 	require.NoError(t, err)
 	require.NoError(t, guard(testInvocationContext()))

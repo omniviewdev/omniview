@@ -521,7 +521,7 @@ func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...strin
 	ctrl.sources.linger = 0
 	rig := &ingestRig{ctrl: ctrl, sink: newIngestSink(), settings: &ingestSettings{}, clock: &ingestFakeClock{}, opens: make(map[string]scriptedSourceOpen)}
 	base := &mockProvider{}
-	base.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	base.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		rig.provider.mu.Lock()
 		defer rig.provider.mu.Unlock()
 		catalog := canonicalTestCatalog("p1", "pods")
@@ -562,7 +562,7 @@ func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...strin
 		}
 		catalog.KeyKinds = rig.provider.keyKinds
 		return catalog, nil
-	}
+	})
 	base.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error) {
 		rig.provider.mu.Lock()
 		defer rig.provider.mu.Unlock()

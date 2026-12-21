@@ -24,9 +24,9 @@ func TestC02ErrorTransportCorpus(t *testing.T) {
 		t.Run(tc.code, func(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
 			provider := &mockProvider{}
-			provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 				return resource.Catalog{}, &resource.ResourceOperationError{Code: tc.code, Title: "secret-title", Message: "secret-detail"}
-			}
+			})
 			registerMockPlugin(ctrl, "neutral", setupGRPCProvider(t, provider))
 			_, err := ctrl.Catalog(testInvocationContext(), "neutral", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "route"}})
 			app := requireAppError(t, err)

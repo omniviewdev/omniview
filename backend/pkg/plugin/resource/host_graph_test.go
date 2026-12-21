@@ -205,11 +205,11 @@ func TestHostGraphCatalogSharesTheCallDeadlineAndCancellation(t *testing.T) {
 	defer process.Retire()
 	entered := make(chan context.Context, 1)
 	release := make(chan struct{})
-	bench.provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	bench.provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		entered <- ctx
 		<-release
 		return resourcev2.Catalog{}, resourcev2.NewError(scopeCodeConnectionNotStarted, "stopped")
-	}
+	})
 	done := make(chan error, 1)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -396,10 +396,13 @@ func TestHostGraphAWatchHoldsItsPlaceOnlyUntilTheHostHoldsIt(t *testing.T) {
 		defer release()
 	}
 	request := sdkgraph.WatchRequest{Connections: []sdkgraph.WatchConnection{{Connection: rigConnection, Types: []string{"widgets"}}}}
-	for range 3 {
+	for taken := 1; taken <= 3; taken++ {
 		stream, err := graph.Watch(t.Context(), request)
 		require.NoError(t, err, "the place of the watch before it is given back to the generation")
 		defer stream.Close()
+		// The service reads the watch as soon as the host holds it, and that read holds a place of the plugin while it runs: a read is not the watch. The next watch is taken once the read of this one
+		// is over and it waits for a change, which is when it arms its wait.
+		require.Eventually(t, func() bool { return rig.clock.armed(graphquery.MaxWatchWait) >= taken }, 10*time.Second, time.Millisecond, "the read of the watch that was taken waits for a change")
 	}
 	events := rig.events.all()
 	require.Len(t, events, 3)

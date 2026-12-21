@@ -74,11 +74,11 @@ func TestFiniteOperations_Success(t *testing.T) {
 func TestFiniteOperations_CreateOnlyRejectsUnsupportedWrites(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	p := finiteTestProvider("native")
-	p.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	p.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := canonicalTestCatalog("native", "pods")
 		catalog.Types[0].Capabilities = []resource.Capability{{Operation: resource.OperationGet}, {Operation: resource.OperationCreate}}
 		return catalog, nil
-	}
+	})
 	calls := 0
 	p.MutateFunc = func(_ context.Context, request resource.MutationRequest) (resource.Record, error) {
 		calls++
@@ -302,11 +302,11 @@ func TestFiniteGet_RevalidatesCurrentCatalog(t *testing.T) {
 	provider := finiteTestProvider("native")
 	registerMockPlugin(ctrl, "p1", provider)
 	request := admittedGetRequest(t, ctrl, "p1", "conn-1", "pods", "pod-1")
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := canonicalTestCatalog("native", "pods")
 		catalog.Types[0].Capabilities = []resource.Capability{}
 		return catalog, nil
-	}
+	})
 	called := false
 	provider.GetFunc = func(context.Context, resource.GetRequest) (resource.Record, error) {
 		called = true

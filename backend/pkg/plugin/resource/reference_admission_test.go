@@ -17,12 +17,12 @@ func TestAdmitReferencePinsMetadataWithoutGetAndKeepsRequestLifetime(t *testing.
 	provider := &mockProvider{}
 	registerActionTestPlugin(ctrl, "p1", provider)
 	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = "utility-admission"
 		catalog.Types[0].Capabilities = nil
 		return catalog, nil
-	}
+	})
 	var targets []invocation.Target
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 		require.Equal(t, "exec.CreateSession", operation)
@@ -77,11 +77,11 @@ func TestAdmitReferenceBoundsAcceptedCatalogRevision(t *testing.T) {
 	provider := &mockProvider{}
 	registerActionTestPlugin(ctrl, "p1", provider)
 	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = strings.Repeat("r", resourcev2.MaxCatalogRevisionBytes+1)
 		return catalog, nil
-	}
+	})
 	ctx, err := ctrl.AdmitReference(testInvocationContext(), "metric.Query", "p1", input.Route, input.Reference)
 	require.NoError(t, err)
 	revision, ok := resourcev2.CatalogRevisionFromContext(ctx)
@@ -111,12 +111,12 @@ func TestAdmitReferenceDistinguishesProviderMismatchFromRetiredAuthority(t *test
 				provider := &mockProvider{}
 				registerActionTestPlugin(ctrl, "p1", provider)
 				input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
-				acquire := provider.CatalogFunc
+				acquire := provider.currentCatalog()
 				catalogCalls := 0
-				provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 					catalogCalls++
 					return acquire(ctx, request)
-				}
+				})
 				ctx := testInvocationContext()
 				if shared {
 					ctx = WithAdmissionBatch(ctx)
@@ -139,10 +139,10 @@ func TestAdmitReferenceBatchSharesCatalogButAuthorizesEveryReference(t *testing.
 	registerActionTestPlugin(ctrl, "p1", provider)
 	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
 	catalogCalls := 0
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalogCalls++
 		return canonicalTestCatalog("p1", "pods"), nil
-	}
+	})
 	authorized := 0
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
 		authorized++

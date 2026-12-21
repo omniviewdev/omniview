@@ -16,8 +16,8 @@ import (
 func TestObservedSearchOmittedLiveScopeStaysLimited(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, wide := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			original := p.CatalogFunc
-			p.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			original := p.currentCatalog()
+			p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				catalog, err := original(ctx, request)
 				typ := &catalog.Types[0]
 				typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -28,7 +28,7 @@ func TestObservedSearchOmittedLiveScopeStaysLimited(t *testing.T) {
 					{Operation: resourcev2.OperationSourceUpdates, Scope: scope, Guarantee: resourcev2.ContinuityBestEffort},
 				}
 				return catalog, err
-			}
+			})
 		})
 		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())

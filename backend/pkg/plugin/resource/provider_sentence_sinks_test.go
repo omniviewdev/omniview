@@ -341,14 +341,14 @@ func TestRPCFailureLogsCarryTheClassNotTheProviderSentence(t *testing.T) {
 func TestProviderSentenceInASourceAndAWatchFailureReachesNoUngatedSink(t *testing.T) {
 	ctrl, emitter, sink := newSinkController(t)
 	provider := &failingSourceProvider{mockProvider: failingProvider(providerFailure("NOT_FOUND", sinkHostile))}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		for i := range catalog.Types {
 			catalog.Types[i].DefaultRepresentation = "native"
 			catalog.Types[i].Capabilities = append(catalog.Types[i].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		}
 		return catalog, nil
-	}
+	})
 	provider.fail = providerFailure("NOT_FOUND", sinkHostile)
 	registerMockPlugin(ctrl, "p1", setupGRPCProvider(t, provider))
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
