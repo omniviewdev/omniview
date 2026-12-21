@@ -1,5 +1,6 @@
 import React from 'react';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitFor } from '../../../tests/waitFor';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, VIEW_LINGER_MS } from '../../viewdata/limits';
@@ -269,7 +270,8 @@ function mountRecorded(wrapper: Wrapper) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // Match the hook poll interval so successive query notifications need not wait for 20 ms ticks.
+  vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 });
   vi.clearAllMocks();
   native.phase = 'connected';
   native.generation = 1;

@@ -52,7 +52,7 @@ function browser() {
   const watchers = new Set<Viewport>();
   class Viewport {
     readonly targets = new Set<Element>();
-    // eslint-disable-next-line @typescript-eslint/parameter-properties -- `erasableSyntaxOnly` does not allow a parameter property
+    // oxlint-disable-next-line typescript/parameter-properties -- `erasableSyntaxOnly` does not allow a parameter property
     readonly notify: (entries: Visibility[]) => void;
 
     constructor(notify: (entries: Visibility[]) => void) {

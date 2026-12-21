@@ -148,7 +148,30 @@ const told = (notices: Fixture): string[] => notices.store.getSnapshot().toasts.
 
 const tableOf = () => screen.getByRole('region', { name: 'Credentials' });
 const detailOf = () => screen.getByRole('complementary', { name: 'Credential details' });
-const labels = () => within(tableOf()).queryAllByRole('button', { name: /^Show details of / }).map((button) => (button.getAttribute('aria-label') ?? '').replace('Show details of ', ''));
+const detailButtons = () => within(tableOf()).queryAllByRole('button', { name: /^Show details of / });
+const labelOf = (button: HTMLElement) => (button.getAttribute('aria-label') ?? '').replace('Show details of ', '');
+const labels = () => detailButtons().map(labelOf);
+
+/** Read several rows from one render without recomputing every button's accessible name for each assertion. */
+function rowsOfTable(buttons = detailButtons()) {
+  const rows = new Map<string, HTMLElement>();
+  for (const button of buttons) {
+    const name = labelOf(button);
+    expect(button).toHaveAccessibleName(`Show details of ${name}`);
+    expect(rows.has(name), `Duplicate details button for ${name}`).toBe(false);
+    rows.set(name, button.closest<HTMLElement>('tr')!);
+  }
+
+  return (name: string) => {
+    const row = rows.get(name);
+    if (!row) {
+      throw new Error(`No row for ${name}.`);
+    }
+
+    return within(row);
+  };
+}
+
 const rowOf = (name: string) => within(tableOf()).getByRole('button', { name: `Show details of ${name}` }).closest<HTMLElement>('tr')!;
 const press = (name: string | RegExp) => {
   fireEvent.click(screen.getByRole('button', { name }));
@@ -164,17 +187,21 @@ const lookFor = (text: string) => {
 describe('a store with entered and issued credentials', () => {
   it('lists every credential of every plugin that offers credentials, with its type, plugin, kind, state and the connections that use it, by name', async () => {
     await drawn();
-    expect(labels()).toHaveLength(16);
-    const ciToken = rowOf('ci-token');
-    expect(within(ciToken).getByText('Bearer token')).toBeInTheDocument();
-    expect(within(ciToken).getByText('Atlas Deploy')).toBeInTheDocument();
-    expect(within(ciToken).getByText('Entered')).toBeInTheDocument();
-    expect(within(ciToken).getByText('Ready')).toBeInTheDocument();
-    expect(within(ciToken).getByText('2 connections')).toBeInTheDocument();
-    expect(within(rowOf('dev-login')).getByText('Username and password')).toBeInTheDocument();
-    expect(within(rowOf('dev-login')).getByText('Not used')).toBeInTheDocument();
-    expect(within(rowOf('registry key')).getByText('Borealis Registry')).toBeInTheDocument();
-    expect(within(rowOf('registry key')).getByText('Main registry')).toBeInTheDocument();
+    const buttons = detailButtons();
+    expect(buttons).toHaveLength(16);
+    const row = rowsOfTable(buttons);
+    const ciToken = row('ci-token');
+    expect(ciToken.getByText('Bearer token')).toBeInTheDocument();
+    expect(ciToken.getByText('Atlas Deploy')).toBeInTheDocument();
+    expect(ciToken.getByText('Entered')).toBeInTheDocument();
+    expect(ciToken.getByText('Ready')).toBeInTheDocument();
+    expect(ciToken.getByText('2 connections')).toBeInTheDocument();
+    const login = row('dev-login');
+    expect(login.getByText('Username and password')).toBeInTheDocument();
+    expect(login.getByText('Not used')).toBeInTheDocument();
+    const registry = row('registry key');
+    expect(registry.getByText('Borealis Registry')).toBeInTheDocument();
+    expect(registry.getByText('Main registry')).toBeInTheDocument();
     expect(screen.getByText('16 Credentials')).toBeInTheDocument();
   });
 
@@ -211,31 +238,34 @@ describe('a store with entered and issued credentials', () => {
     const states: ReadonlyArray<readonly [string, string]> = [
       ['deploy token', 'Active'], ['build token', 'Renewing'], ['nightly job', 'Idle'], ['preview token', 'Requesting'], ['audit token', 'Expired'], ['release token', 'Needs attention'], ['archive token', 'Issuer unavailable'],
     ];
+    const row = rowsOfTable();
     for (const [label, word] of states) {
-      expect(within(rowOf(label)).getByText(word)).toBeInTheDocument();
-      expect(within(rowOf(label)).getByText('Issued')).toBeInTheDocument();
+      const lease = row(label);
+      expect(lease.getByText(word)).toBeInTheDocument();
+      expect(lease.getByText('Issued')).toBeInTheDocument();
     }
 
-    expect(within(rowOf('deploy token')).getByText('in 42m')).toBeInTheDocument();
-    expect(within(rowOf('build token')).getByText('in 7m')).toBeInTheDocument();
+    expect(row('deploy token').getByText('in 42m')).toBeInTheDocument();
+    expect(row('build token').getByText('in 7m')).toBeInTheDocument();
     // The word is the host's: a lease whose time has passed keeps its word and says how long ago it ended.
-    expect(within(rowOf('audit token')).getByText('3m ago')).toBeInTheDocument();
-    expect(within(rowOf('nightly job')).queryByText(/ago|in \d/)).toBeNull();
+    expect(row('audit token').getByText('3m ago')).toBeInTheDocument();
+    expect(row('nightly job').queryByText(/ago|in \d/)).toBeNull();
   });
 
   it('says a record the host cannot read, one that fails authentication, a binding whose credential is gone and a damaged record of bindings, as rows of their own, with only what is known', async () => {
     await drawn();
-    const unreadable = rowOf('Unreadable credential');
-    expect(within(unreadable).getByText('cr-record-unreadable')).toBeInTheDocument();
-    expect(within(unreadable).getByText('Unreadable')).toBeInTheDocument();
-    const damaged = rowOf('Damaged credential');
-    expect(within(damaged).getByText('cr-record-damaged')).toBeInTheDocument();
-    expect(within(damaged).getByText('Sandbox')).toBeInTheDocument();
-    const missing = rowOf('Missing credential');
-    expect(within(missing).getByText('Missing')).toBeInTheDocument();
-    expect(within(missing).getByText('cr-removed')).toBeInTheDocument();
-    expect(within(missing).getByText('Unlisted connection')).toBeInTheDocument();
-    expect(within(rowOf('Damaged binding record')).getByText('Sandbox')).toBeInTheDocument();
+    const row = rowsOfTable();
+    const unreadable = row('Unreadable credential');
+    expect(unreadable.getByText('cr-record-unreadable')).toBeInTheDocument();
+    expect(unreadable.getByText('Unreadable')).toBeInTheDocument();
+    const damaged = row('Damaged credential');
+    expect(damaged.getByText('cr-record-damaged')).toBeInTheDocument();
+    expect(damaged.getByText('Sandbox')).toBeInTheDocument();
+    const missing = row('Missing credential');
+    expect(missing.getByText('Missing')).toBeInTheDocument();
+    expect(missing.getByText('cr-removed')).toBeInTheDocument();
+    expect(missing.getByText('Unlisted connection')).toBeInTheDocument();
+    expect(row('Damaged binding record').getByText('Sandbox')).toBeInTheDocument();
   });
 
   it('never draws the key of a connection, in the table or in the detail', async () => {
@@ -312,8 +342,12 @@ describe('the detail', () => {
 
   it('says no state, failure or input as Unknown, for any credential of the store', async () => {
     await drawn();
-    for (const name of labels()) {
-      press(`Show details of ${name}`);
+    const buttons = detailButtons();
+    const row = rowsOfTable(buttons);
+    for (const name of buttons.map(labelOf)) {
+      const button = row(name).getByRole('button', { name: `Show details of ${name}` });
+      expect(button).toBeInTheDocument();
+      fireEvent.click(button);
       expect({ name, unknown: /unknown/i.test(detailOf().textContent ?? '') }).toEqual({ name, unknown: false });
     }
   });
@@ -386,9 +420,10 @@ describe('the chain: an issued credential and the credentials it reads', () => {
 
   it('says in the table what reads a credential: a number of recipes, beside the connections that use it', async () => {
     await drawn();
-    expect(within(rowOf('vault login')).getByText('3 recipes')).toBeInTheDocument();
-    expect(within(rowOf('deploy token')).getByText('Production')).toBeInTheDocument();
-    expect(within(rowOf('ci-token')).getByText('2 connections')).toBeInTheDocument();
+    const row = rowsOfTable();
+    expect(row('vault login').getByText('3 recipes')).toBeInTheDocument();
+    expect(row('deploy token').getByText('Production')).toBeInTheDocument();
+    expect(row('ci-token').getByText('2 connections')).toBeInTheDocument();
   });
 
   it('counts a credential that issued credentials read as in use', async () => {
@@ -792,8 +827,9 @@ describe('the Used by of a credential that recipes read', () => {
       bindings: { atlas: [], 'delta-vault': [] },
     };
     await drawn(world);
-    expect(rowOf('vault login')).toHaveTextContent('1 recipe');
-    expect(rowOf('vault login')).not.toHaveTextContent('2 recipes');
+    const login = rowOf('vault login');
+    expect(login).toHaveTextContent('1 recipe');
+    expect(login).not.toHaveTextContent('2 recipes');
     press('Show details of vault login');
     expect(within(detailOf()).getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('Input backup');
   });
@@ -908,8 +944,9 @@ describe('resetting the credential store', () => {
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
     for (const wrong of ['', 'erase', 'erase credential', 'Erase credentials', 'erase  credentials', 'reset credentials', 'erase credentials now']) {
       type(wrong);
-      expect(confirmOf()).toHaveAttribute('aria-disabled', 'true');
-      fireEvent.click(confirmOf());
+      const reset = confirmOf();
+      expect(reset).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(reset);
       fireEvent.keyDown(phraseField(), { key: 'Enter' });
     }
 
@@ -1470,8 +1507,9 @@ describe('entering a credential', () => {
   it('draws the official mark of its brand on the card of a kind that is a brand\'s product, and its category\'s glyph on a generic one', async () => {
     await drawn();
     const sheet = await openNew();
+    const cards = within(sheet).getAllByRole('radio');
     const cardOf = (title: string): HTMLElement => {
-      const card = within(sheet).getAllByRole('radio').find((radio) => radio.textContent?.startsWith(title));
+      const card = cards.find((radio) => radio.textContent?.startsWith(title));
       if (card === undefined) {
         throw new Error(`No card of ${title}.`);
       }

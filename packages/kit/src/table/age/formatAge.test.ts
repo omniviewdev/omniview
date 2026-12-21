@@ -103,7 +103,11 @@ function walk(timestamp: number, from: number, seconds: number): number {
   for (let step = 1; step <= seconds; step++) {
     const now = from + step * SECOND;
     const current = compactAge(date, now);
-    expect(current.changesAt).toBeGreaterThan(now);
+    // Check every second without constructing a matcher for each of the 1.6 million samples.
+    if (typeof current.changesAt !== 'number' || !(current.changesAt > now)) {
+      throw new Error(`expected changesAt ${current.changesAt} to be after ${now} for timestamp ${timestamp}`);
+    }
+
     if (now < previous.changesAt) {
       if (current.text !== previous.text) {
         throw new Error(`text changed at ${now} before changesAt ${previous.changesAt}`);

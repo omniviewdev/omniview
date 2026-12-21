@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mount, teardown, type Mounted } from '../palette/testing';
 import { fakeHost, fakeWindows, withKeymap } from '../settings/model/testing';
 import SettingsWindow from '../settings/window';
+// Don't spend the DOM query deadline compiling the lazy keyboard page.
+import '../../plugins/host/actions/KeyboardSettings';
 import { useTabChords } from '../tabs/useTabChords';
 import { memoryBindings, memoryHost, useWindowKeymap } from './testing';
 import { provideKeymapBindings } from './windowBindings';

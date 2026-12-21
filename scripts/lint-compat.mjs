@@ -14,10 +14,15 @@ for (const file of globSync(['pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json',
 }
 const cache = `node_modules/.cache/ui-lint/eslint-${hash.digest('hex')}`;
 
-// A warm cache costs less to read than to distribute among worker processes.
-const result = spawnSync(process.execPath, [eslint, '--max-warnings', '6',
+// Leave room for Oxlint and cap the number of copies of the parser and plugins.
+// A warm cache costs less to read than to distribute among workers.
+const workers = Math.min(8, availableParallelism() - 1);
+const parallel = workers > 1 && !existsSync(cache);
+const result = spawnSync(process.execPath, [
+  // Give the short-lived syntax trees room to die before a major collection.
+  '--max-semi-space-size=32', eslint, '--max-warnings', '6',
   '--cache', '--cache-strategy', 'content', '--cache-location', cache,
-  '--concurrency', existsSync(cache) ? 'off' : String(Math.min(3, availableParallelism())),
+  '--concurrency', parallel ? String(workers) : 'off',
   ...targets,
 ], { stdio: 'inherit' });
 if (result.error) throw result.error;

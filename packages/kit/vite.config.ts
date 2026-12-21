@@ -24,6 +24,9 @@ const domTests = [
   'scripts/rootWrites.test.ts',
 ];
 
+// structuredClone crosses VM realms. Stylelint's config loader needs Node's native module loader.
+const forksOnly = ['src/components/GraphCanvas/laneBands.test.ts', 'scripts/stylelint.test.ts'];
+
 // LIB-28: no Markdown parser on the first screen; follow every static import of the entry.
 const lazyMarkdown: Plugin = {
   name: 'kit-lazy-markdown',
@@ -46,7 +49,17 @@ const lazyMarkdown: Plugin = {
 // bundles the finished package, so the two do not have to agree.
 export default defineConfig({
   ...(cacheDir === undefined ? {} : { cacheDir }),
-  plugins: [react(), babel({ presets: [reactCompilerPreset({ target: '19' })] }), kitFonts(root), editorRuntimeBoundary(), lazyMarkdown],
+  plugins: [
+    react(),
+    babel({
+      presets: [reactCompilerPreset({ target: '19' })],
+      exclude: [/[\\/]node_modules[\\/]/, /\.test\.[jt]sx?$/],
+      parallel: true,
+    }),
+    kitFonts(root),
+    editorRuntimeBoundary(),
+    lazyMarkdown,
+  ],
   // TanStack Table's store reaches React's CommonJS with-selector shim, which a bundle cannot call in a browser (`require("react")`); React 19
   // has the hook, so the specifier points at an ES module of the kit's own (src/table/useSyncExternalStoreWithSelector.ts).
   resolve: { alias: { 'use-sync-external-store/shim/with-selector': path.join(root, 'src/table/useSyncExternalStoreWithSelector.ts') } },
@@ -86,13 +99,23 @@ export default defineConfig({
     // The examples import the kit by its public name; under test that name is the source entry.
     alias: { '@omniviewdev/kit': path.join(root, 'src/index.ts') },
     fsModuleCachePath: testCaches.fsModuleCachePath,
+    // Each file gets a fresh VM. Use processes, not threads: Date follows process.env.TZ in the age and log tests.
+    pool: 'vmForks',
     projects: [
       {
         test: {
           name: 'node',
           environment: 'node',
           include: ['src/**/*.test.ts', 'tokens/**/*.test.ts', 'eslint/**/*.test.mjs', 'scripts/**/*.test.ts'],
-          exclude: [...configDefaults.exclude, ...domTests],
+          exclude: [...configDefaults.exclude, ...domTests, ...forksOnly],
+        },
+      },
+      {
+        test: {
+          name: 'forks',
+          environment: 'node',
+          pool: 'forks',
+          include: forksOnly,
         },
       },
       {

@@ -25,6 +25,8 @@ const reactCompilerSourceRoot = __dirname.split(path.sep)
 const compileReact = () => react({
   // Linked package dist files are already compiled; keep app and benchmark sources live.
   include: new RegExp(String.raw`^${reactCompilerSourceRoot}[/\\](?:ui[/\\]|ui-next[/\\]|consent-ui[/\\]|bench[/\\]|packages[/\\][^/\\]+[/\\]src[/\\]|plugins[/\\][^/\\]+[/\\]ui[/\\]src[/\\]).*\.(?:[jt]sx?|[cm][jt]s)(?:$|\?)`),
+  // Test fixtures and generated Wails bindings contain no shipped React components.
+  exclude: [/\/node_modules\//, /\.(?:test|spec)\.[jt]sx?(?:$|\?)/, /\/packages\/omniviewdev-runtime\/src\/bindings\//],
   babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] },
 });
 
@@ -166,8 +168,19 @@ const forksOnly = [
   'ui/components/tables/Resources/actions/ExecAction.test.tsx',
   'ui/features/plugins/react/startup.test.tsx',
   'ui/vite-optimizer.test.ts',
+  'ui-next/shell/core/native.test.ts',
   '**/perf.test.ts',
 ];
+
+// Domain suites do not need the browser bootstrap, window mocks or DOM matchers.
+// Keep DOM the default for new trees; native.test.ts explicitly checks a browser window.
+const domainTests = [
+  'ui-next/graph/core/**/*.test.ts',
+  'ui-next/shell/core/**/*.test.ts',
+  'ui-next/shell/*/core/**/*.test.ts',
+  'ui-next/plugins/contract/**/*.test.ts',
+];
+const browserSetup = ['./ui/test-setup.ts', './ui-next/test-setup.ts'];
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -184,23 +197,33 @@ export default defineConfig({
     fsModuleCachePath: testCaches.fsModuleCachePath,
     globals: true,
     environment: 'jsdom',
-    setupFiles: ['./ui/test-setup.ts', './ui-next/test-setup.ts'],
     css: false,
-    // The root configuration runs no file itself once it names projects: both projects below take everything else from it (`extends` is true), so one Vite server transforms for both.
+    // Inline projects share one Vite transform server. A file belongs to just one project.
     projects: [
       {
         test: {
           name: 'vm',
           pool: 'vmForks',
+          setupFiles: browserSetup,
           include: componentTests,
-          exclude: [...configDefaults.exclude, ...forksOnly],
+          exclude: [...configDefaults.exclude, ...forksOnly, ...domainTests],
         },
       },
       {
         test: {
           name: 'forks',
           pool: 'forks',
+          setupFiles: browserSetup,
           include: forksOnly,
+        },
+      },
+      {
+        test: {
+          name: 'vm-node',
+          environment: 'node',
+          pool: 'vmForks',
+          include: domainTests,
+          exclude: [...configDefaults.exclude, ...forksOnly],
         },
       },
     ],

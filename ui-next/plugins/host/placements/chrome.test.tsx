@@ -183,13 +183,13 @@ function navigationOf(can: (connection: string | undefined) => boolean) {
 
 // ── the stores the controller reads, and the shell over them ──────────────────
 
-type FakeLayouts = { readonly store: ChromeLayoutStore; readonly written: ChromeArrangement[] };
+type FakeLayouts = { readonly chrome: ChromeLayoutStore; readonly written: ChromeArrangement[] };
 
 function fakeLayouts(initial: readonly ArrangedItem[] = [], writable = true, top: readonly ArrangedItem[] = []): FakeLayouts {
   let state: ChromeLayoutSnapshot = { statusBar: initial, topBar: top, writable };
   const written: ChromeArrangement[] = [];
   const listeners = new Set<() => void>();
-  const store: ChromeLayoutStore = {
+  const chrome: ChromeLayoutStore = {
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -207,7 +207,7 @@ function fakeLayouts(initial: readonly ArrangedItem[] = [], writable = true, top
       }
     },
   };
-  return { store, written };
+  return { chrome, written };
 }
 
 const registration: ShellRegistration = { plugin: { name: 'Acme' } };
@@ -231,7 +231,7 @@ type WindowProps = {
 
 /** What the host makes of a window: the gate, and the shell that draws what the gate gives it. */
 function Window({ authority, layouts, hostItems, tabs, notices, panel, navigation }: WindowProps) {
-  const chrome = useChromeBindings({ authority, layouts: { chrome: layouts.store }, hostItems, tabs, notices: notices.store, plugins, navigation });
+  const chrome = useChromeBindings({ authority, layouts, hostItems, tabs, notices: notices.store, plugins, navigation });
   return (
     <MenuHost>
       <Shell registration={registration} tabs={tabs} renderPage={() => null} empty={null} chrome={chrome} panel={panel} />
@@ -447,7 +447,7 @@ describe('the status bar over the item controller', () => {
     expect(namesOf(world.bar)).toEqual(['jobs, alpha/jobs', 'sync, alpha/sync', 'alerts, beta/alerts']);
 
     act(() => {
-      world.layouts.store.writer()({ statusBar: [{ id: 'beta/alerts' }, { id: 'alpha/jobs', hidden: true }], topBar: [] });
+      world.layouts.chrome.writer()({ statusBar: [{ id: 'beta/alerts' }, { id: 'alpha/jobs', hidden: true }], topBar: [] });
     });
     await world.pass();
     expect(namesOf(world.bar)).toEqual(['alerts, beta/alerts', 'sync, alpha/sync']);
