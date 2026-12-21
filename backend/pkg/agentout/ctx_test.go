@@ -2,6 +2,7 @@ package agentout
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestResponseBytesFromClampsToWhatAPersonCanSet(t *testing.T) {
 		{100_000, 100_000},
 		{MaxResponseBytes, MaxResponseBytes},
 		{MaxResponseBytes + 1, MaxResponseBytes},
-		{1 << 40, MaxResponseBytes},
+		{math.MaxInt, MaxResponseBytes},
 	} {
 		require.Equal(t, tc.want, ResponseBytesFrom(WithResponseBytes(context.Background(), tc.set)), "set %d", tc.set)
 	}

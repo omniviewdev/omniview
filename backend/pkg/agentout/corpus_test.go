@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -22,7 +23,7 @@ func TestCorpusIsWideEnough(t *testing.T) {
 		names[c.Name] = true
 		tries[c.Tries]++
 	}
-	require.Len(t, tries, 9, "each trick has a case: %v", tries)
+	require.Len(t, tries, 16, "each trick has a case: %v", tries)
 }
 
 // No case closes the envelope it is in or opens one of its own, in any producer's hands.
@@ -42,6 +43,7 @@ func TestNoCorpusCaseIsATagInPlainText(t *testing.T) {
 	for _, c := range agentouttest.Corpus() {
 		t.Run(c.Name, func(t *testing.T) {
 			out := Plain(c.Text)
+			require.True(t, utf8.ValidString(out))
 			require.False(t, tagLike.MatchString(out), "%q", out)
 			require.NotContains(t, out, closeTag)
 			for _, r := range out {
