@@ -7,11 +7,20 @@ const NUMBER_HELP = 'Use a decimal point or exponent for a floating-point value.
 // The text a list of values calls each of its elements: "Item 1", "Remove Item 1".
 const ITEM = 'Item';
 
+/** A value the schema gives no type: the form takes any JSON value. */
+const ANY: SchemaFormItem = {};
+
+/** The free-form members of an open object (`additionalProperties` is not false): a member by name, of any JSON value. */
+function additionalOf(schema: Schema): SchemaFormItem | undefined {
+  return schema.additionalProperties === false ? undefined : ANY;
+}
+
 function itemOf(property: SchemaProperty, depth: number): SchemaFormItem {
   const { description } = property;
   switch (property.type) {
+    // A text without choices may hold line breaks (a shell argument, a script): it is several lines, and what is typed is what is sent.
     case 'string':
-      return { types: ['string'], description, enum: property.enum };
+      return property.enum === undefined ? { types: ['string'], description, format: 'multiline' } : { types: ['string'], description, enum: property.enum };
     // A number is a text field. The draft of the form holds JavaScript numbers and refuses what they cannot keep exactly, and an action number is read exactly
     // (signed and unsigned 64-bit, bounds as decimal text): `readParameters` reads the text, so the form never rounds what the person typed.
     case 'integer':
@@ -20,21 +29,18 @@ function itemOf(property: SchemaProperty, depth: number): SchemaFormItem {
       return { types: ['string'], description: description ?? NUMBER_HELP };
     case 'boolean':
       return { types: ['boolean'], description };
-    case 'object': {
+    case 'object':
       if (depth >= SCHEMA_FORM_BUDGETS.depth) {
         return { types: ['object'], description };
       }
 
-      const children = fieldsOf(property, depth + 1, false);
-      // An open object that names no member is one nobody described: the form says so, and does not offer to edit it.
-      return { types: ['object'], description, children: children.length > 0 || property.additionalProperties === false ? children : undefined };
-    }
-
+      return { types: ['object'], description, children: fieldsOf(property, depth + 1, false), additional: additionalOf(property) };
     case 'array':
       return {
         types: ['array'],
         description,
-        items: property.items === undefined || depth >= SCHEMA_FORM_BUDGETS.depth ? undefined : { ...itemOf(property.items, depth + 1), label: ITEM },
+        // An array that names no element type takes any JSON value as an element.
+        items: depth >= SCHEMA_FORM_BUDGETS.depth ? undefined : { ...(property.items === undefined ? ANY : itemOf(property.items, depth + 1)), label: ITEM },
       };
   }
 }
@@ -51,7 +57,7 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
     fields.push({ ...itemOf(property, depth), name, required: needed && !container ? true : undefined, readOnly: bound ? true : undefined });
   }
 
-  // A name the schema requires and does not describe has no type: the form shows it as one it cannot edit.
+  // A name the schema requires and does not describe has no type: the form takes any JSON value for it.
   for (const name of required) {
     fields.push({ name, required: true });
   }
@@ -62,9 +68,15 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
 /**
  * The kit's field model for an action's parameter schema, in the schema's order. A plugin wrote the schema: it passes to the form unread beyond its own keys, and
  * the form's admission applies its budgets and draws every text as escapes. `bindsRevision` is an instance action that requires `expectedSourceRevision`: the host
- * sends the revision of the resource on display, so the field is read-only (not drawn) at the top level only. D4 has no secret, default, condition or format
- * keyword, so none is mapped; a member it does not describe (an object or list with no declared members or elements) is left out and the form says it cannot edit it.
+ * sends the revision of the resource on display, so the field is read-only (not drawn) at the top level only. A text without choices is several lines. An open
+ * object takes members by name, and a value or an element the schema gives no type takes any JSON value. D4 has no secret, default, condition or format keyword,
+ * so none is mapped.
  */
 export function schemaFields(schema: Schema, bindsRevision: boolean): readonly SchemaFormField[] {
   return fieldsOf(schema, 0, bindsRevision);
+}
+
+/** The free-form members of the top of an action's input: an open schema takes members by name, of any JSON value. */
+export function schemaAdditional(schema: Schema): SchemaFormItem | undefined {
+  return additionalOf(schema);
 }

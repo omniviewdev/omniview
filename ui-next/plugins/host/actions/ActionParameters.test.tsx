@@ -130,21 +130,115 @@ it('reports nonfinite values and checks decimal bounds against the transmitted d
   } });
 });
 
-it('allows explicit integral doubles in an integer schema without rounding plain large integers', () => {
-  const { onSubmit } = mount({ type: 'object', required: ['count'], properties: { count: { type: 'integer' } } });
-  text(/^count/, '18446744073709551616');
+it('takes an integer only as an integer literal, sent as an exact integer and never as a double', () => {
+  const { onSubmit } = mount({ type: 'object', properties: { revision: { type: 'integer', minimum: '0' } } });
+  text(/^revision/, '18446744073709551616');
   click('Continue');
-  expect(screen.getByRole('textbox', { name: /^count/ })).toHaveAccessibleDescription(/64-bit range/);
-  for (const fractional of ['1.5', '1.0000000000000001', '1e-400', '1000e-4', '1.00010e2']) {
-    text(/^count/, fractional);
+  expect(screen.getByRole('textbox', { name: /^revision/ })).toHaveAccessibleDescription(/64-bit range/);
+  // A Helm rollback reads only an int64: `2e0` would reach it as a double and pick revision zero.
+  for (const written of ['2e0', '1.5', '2.0', '1e24', '1.00010e2']) {
+    text(/^revision/, written);
     click('Continue');
-    expect(screen.getByRole('textbox', { name: /^count/ })).toHaveAccessibleDescription(/whole number/);
+    expect(screen.getByRole('textbox', { name: /^revision/ })).toHaveAccessibleDescription(/whole number/);
     expect(onSubmit).not.toHaveBeenCalled();
   }
 
-  text(/^count/, '1e24');
+  text(/^revision/, '2');
   click('Continue');
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { count: { kind: 'double', value: 1e24 } } });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { revision: { kind: 'int64', value: '2' } } });
+});
+
+it('refuses a decimal or an exponent that a double cannot keep, rather than rounding it', () => {
+  const { onSubmit } = mount({ type: 'object', properties: { ratio: { type: 'number' } } });
+  for (const lossy of ['9007199254740993.0', '1e-400', '0.30000000000000001']) {
+    text(/^ratio/, lossy);
+    click('Continue');
+    expect(screen.getByRole('textbox', { name: /^ratio/ })).toHaveAccessibleDescription(/cannot be sent exactly/);
+    expect(onSubmit).not.toHaveBeenCalled();
+  }
+
+  text(/^ratio/, '0.1');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { ratio: { kind: 'double', value: 0.1 } } });
+});
+
+it('gives enum values that would read alike labels that do not', () => {
+  const { onSubmit } = mount({ type: 'object', required: ['mode'], properties: { mode: { type: 'string', enum: ['', '(empty)'] } } });
+  const options = within(screen.getByRole('combobox', { name: /^mode/ })).getAllByRole('option').map((option) => option.textContent);
+  expect(options).toEqual(['""', '"(empty)"']);
+  select(screen.getByRole('dialog'), 'mode', '"(empty)"');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { mode: { kind: 'string', value: '(empty)' } } });
+});
+
+it('sends a pasted command of several lines exactly as it was typed', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['command'], properties: { command: { type: 'array', items: { type: 'string' } } },
+  });
+  const pasted = 'set -e\ntool list items  -A\n\techo "done"';
+  click('Add command');
+  text('Item 1', pasted);
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { command: { kind: 'list', value: [{ kind: 'string', value: pasted }] } } });
+});
+
+it('enters the free-form members of an open object, such as Helm values or a debug container env, with untyped values as JSON', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['name'], properties: {
+      name: { type: 'string' }, values: { type: 'object', description: 'Override values' }, env: { type: 'object' },
+    },
+  });
+  text('name', 'web');
+  click('Add values member');
+  text('values member 1 name', 'replicaCount');
+  text('values member 1 value', '3');
+  click('Add values member');
+  text('values member 2 name', 'image');
+  text('values member 2 value', '{"tag": "1.2", "pull": null, "ratio": 0.5}');
+  click('Add env member');
+  text('env member 1 name', 'HOME');
+  text('env member 1 value', '"/root"');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    name: { kind: 'string', value: 'web' },
+    values: { kind: 'map', value: {
+      replicaCount: { kind: 'int64', value: '3' },
+      image: { kind: 'map', value: { tag: { kind: 'string', value: '1.2' }, pull: { kind: 'null' }, ratio: { kind: 'double', value: 0.5 } } },
+    } },
+    env: { kind: 'map', value: { HOME: { kind: 'string', value: '/root' } } },
+  } });
+});
+
+it('sends an explicit empty string, and the elements of a list that names no element type, as the RBAC actions take them', () => {
+  const { onSubmit } = mount({
+    type: 'object', required: ['resourceVersion'], properties: {
+      resourceVersion: { type: 'string' }, group: { type: 'string' }, groups: { type: 'array' }, filters: { type: 'array' },
+    },
+  });
+  text('resourceVersion', '7');
+  text('group', 'apps');
+  text('group', '');
+  click('Add groups');
+  text('Item 1', '""');
+  click('Add groups');
+  text(/Item 2/, '"apps"');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    resourceVersion: { kind: 'string', value: '7' },
+    group: { kind: 'string', value: '' },
+    groups: { kind: 'list', value: [{ kind: 'string', value: '' }, { kind: 'string', value: 'apps' }] },
+  } });
+});
+
+it('leaves out an optional list that was added to and emptied again, as if nobody touched it', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' }, command: { type: 'array', items: { type: 'string' } } },
+  });
+  text('name', 'debugger');
+  click('Add command');
+  click('Remove Item 1');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { name: { kind: 'string', value: 'debugger' } } });
 });
 
 it.each([['(empty)', ''], ['(empty string)', '(empty string)']])('distinguishes the enum literal %s from other options', (option, value) => {
@@ -164,7 +258,7 @@ it('keeps array values in order and distinguishes removing an optional field fro
   });
   text('note', 'kept');
   text('removed', 'not sent');
-  text('removed', '');
+  click('Unset removed');
   click('Add items');
   click('Add items');
   text('Item 1', '37');
@@ -189,14 +283,18 @@ it('sends an empty list for a required list nobody added to, and an empty object
   } });
 });
 
-it('names what it cannot edit and sends nothing that the person could not see', () => {
-  const { onSubmit } = mount({ type: 'object', required: ['unconstrained'], properties: { declared: { type: 'string' }, free: { type: 'object' } } });
-  expect(screen.getByRole('group', { name: 'free' })).toHaveTextContent('Not edited here');
-  expect(screen.getByRole('group', { name: /unconstrained/ })).toHaveTextContent('Not edited here');
+it('takes a required name the schema does not describe as any JSON value, and asks for it', () => {
+  const { onSubmit } = mount({ type: 'object', required: ['unconstrained'], properties: { declared: { type: 'string' } } });
   text('declared', 'declared');
   click('Continue');
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(screen.getByRole('group', { name: /unconstrained/ })).toHaveTextContent(/cannot be entered here/);
+  expect(screen.getByRole('textbox', { name: /^unconstrained/ })).toHaveAccessibleDescription(/Required/);
+  text(/^unconstrained/, '[1, "two"]');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    declared: { kind: 'string', value: 'declared' },
+    unconstrained: { kind: 'list', value: [{ kind: 'int64', value: '1' }, { kind: 'string', value: 'two' }] },
+  } });
 });
 
 it('keeps the form open when tagged nesting exceeds the actual unary envelope depth', () => {
@@ -260,11 +358,13 @@ it('cancels through the dialog without submitting or keeping the prior draft', (
   expect(screen.getByRole('textbox', { name: /^token/ })).toHaveValue('');
 });
 
-it('sends what the form holds when Enter is pressed in a field, as the Continue command does', () => {
+it('sends what the form holds when Ctrl+Enter is pressed in a text field of several lines, as the Continue command does', () => {
   const { onSubmit } = mount({ type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } });
   const field = screen.getByRole('textbox', { name: /^reason/ });
   fireEvent.change(field, { target: { value: 'Rotate certificates' } });
   fireEvent.keyDown(field, { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { reason: { kind: 'string', value: 'Rotate certificates' } } });
 });
 

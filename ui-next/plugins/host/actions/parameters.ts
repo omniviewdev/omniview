@@ -33,7 +33,7 @@ export function pointerOf(path: ParameterPath): string {
 }
 
 type Issue =
-  | { readonly code: 'required' | 'closed' | 'undeclared' | 'type' | 'enum' | 'integer' | 'number' | 'finite' | 'integer-range' | 'unicode' | 'depth' }
+  | { readonly code: 'required' | 'closed' | 'type' | 'enum' | 'integer' | 'number' | 'finite' | 'inexact' | 'integer-range' | 'unicode' | 'depth' }
   | { readonly code: 'min-length' | 'minimum' | 'maximum'; readonly limit: string };
 
 export type ParameterIssue = Issue & { readonly path: ParameterPath };
@@ -81,35 +81,41 @@ function compare([num, den]: Rational, bound: string): bigint {
   return num * otherDen - otherNum * den;
 }
 
-// Locate the last nonzero decimal digit. Compare its place to the exponent before IEEE rounding.
-function integralDecimal(match: RegExpExecArray): boolean {
-  const whole = match[1];
-  const fraction = match[2] ?? '';
-  const exponent = Number(match[3] ?? 0);
-  if (exponent >= fraction.length) {
-    return true;
+/** The value a decimal text says, as its sign, its digits without the zeros at either end, and its exponent: two texts of one value have one key. */
+function decimalKey(text: string): string {
+  const [mantissa = '', exponent = '0'] = text.toLowerCase().split('e');
+  const minus = mantissa.startsWith('-') ? '-' : '';
+  const unsigned = mantissa.replace(/^[+-]/, '');
+  const point = unsigned.indexOf('.');
+  const fraction = point === -1 ? '' : unsigned.slice(point + 1);
+  let digits = unsigned.replace('.', '').replace(/^0+/, '');
+  if (digits === '') {
+    return `${minus}0`;
   }
 
-  for (let index = fraction.length - 1; index >= 0; index--) {
-    if (fraction[index] !== '0') {
-      return exponent >= index + 1;
-    }
+  let power = Number(exponent) - fraction.length;
+  while (digits.endsWith('0')) {
+    digits = digits.slice(0, -1);
+    power += 1;
   }
 
-  for (let index = whole.length - 1; index >= 0; index--) {
-    if (whole[index] !== '0') {
-      return exponent >= index + 1 - whole.length;
-    }
-  }
-
-  return true;
+  return `${minus}${digits}e${String(power)}`;
 }
+
+/** The text of a double as the shortest decimal that names it. */
+const doubleText = (value: number): string => (Object.is(value, -0) ? '-0' : String(value));
 
 function readNumber({ type, minimum, maximum }: NumberSchema, typed: string, path: ParameterPath, issue: Reader): Value | undefined {
   const text = typed.trim();
   const integer = INTEGER.test(text);
   if (text === '') {
     issue(path, { code: 'required' });
+    return;
+  }
+
+  // An integer is sent as an exact integer: an exponent or a decimal point would reach a plugin that reads only integers as a double.
+  if (type === 'integer' && !integer) {
+    issue(path, { code: 'integer' });
     return;
   }
 
@@ -129,20 +135,20 @@ function readNumber({ type, minimum, maximum }: NumberSchema, typed: string, pat
 
     value = { kind: numeric > MAX_INT64 ? 'uint64' : 'int64', value: numeric.toString() };
   } else {
-    const decimal = DECIMAL.exec(text);
-    if (decimal === null) {
-      issue(path, { code: type === 'integer' ? 'integer' : 'number' });
-      return;
-    }
-
-    if (type === 'integer' && !integralDecimal(decimal)) {
-      issue(path, { code: 'integer' });
+    if (!DECIMAL.test(text)) {
+      issue(path, { code: 'number' });
       return;
     }
 
     numeric = Number(text);
     if (!Number.isFinite(numeric)) {
       issue(path, { code: 'finite' });
+      return;
+    }
+
+    // A double that does not say what was typed (`9007199254740993.0`, `1e-400`) would be a rounded value: it is refused, never sent.
+    if (decimalKey(text) !== decimalKey(doubleText(numeric))) {
+      issue(path, { code: 'inexact' });
       return;
     }
 
@@ -198,6 +204,61 @@ function readString(schema: StringSchema, text: string, path: ParameterPath, iss
 
 const isMembers = (value: SchemaFormValue): value is SchemaFormObject => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * A value the schema gives no type, as the form holds it (JSON data whose numbers are exact): a whole number in the 64-bit range is an `int64`, any other number a
+ * `double`, an object a map and a list a list of the same.
+ */
+function readUntyped(value: SchemaFormValue, path: ParameterPath, issue: Reader): Value | undefined {
+  if (path.length > MAX_PARAMETER_DEPTH) {
+    issue(path, { code: 'depth' });
+    return;
+  }
+
+  if (value === null) {
+    return { kind: 'null' };
+  }
+
+  if (typeof value === 'boolean') {
+    return { kind: 'bool', value };
+  }
+
+  if (typeof value === 'string') {
+    if (SURROGATE.test(value)) {
+      issue(path, { code: 'unicode' });
+      return;
+    }
+
+    return { kind: 'string', value };
+  }
+
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && !Object.is(value, -0) ? { kind: 'int64', value: String(value) } : { kind: 'double', value };
+  }
+
+  if (Array.isArray(value)) {
+    const list: Value[] = [];
+    for (const [index, element] of (value as readonly SchemaFormValue[]).entries()) {
+      const read = readUntyped(element, [...path, index], issue);
+      if (read !== undefined) {
+        list.push(read);
+      }
+    }
+
+    return { kind: 'list', value: list };
+  }
+
+  const entries: Array<[string, Value]> = [];
+  for (const [key, member] of Object.entries(value as SchemaFormObject)) {
+    const read = readUntyped(member, [...path, key], issue);
+    if (read !== undefined) {
+      entries.push([key, read]);
+    }
+  }
+
+  // fromEntries treats names such as __proto__ as own data properties.
+  return { kind: 'map', value: Object.fromEntries(entries) };
+}
+
 /** A value the form did not give: what a required object or list is when nobody touched it, and what is owed otherwise. */
 function readAbsent(property: SchemaProperty, path: ParameterPath, issue: Reader): Value | undefined {
   if (path.length > MAX_PARAMETER_DEPTH) {
@@ -232,14 +293,16 @@ function readValue(property: SchemaProperty, value: SchemaFormValue, path: Param
 
       return readObject(property, value, path, issue, undefined);
     case 'array': {
-      if (!Array.isArray(value) || property.items === undefined) {
-        issue(path, { code: property.items === undefined ? 'undeclared' : 'type' });
+      if (!Array.isArray(value)) {
+        issue(path, { code: 'type' });
         return;
       }
 
+      const { items } = property;
       const list: Value[] = [];
       for (const [index, element] of (value as readonly SchemaFormValue[]).entries()) {
-        const read = readValue(property.items, element, [...path, index], issue);
+        // An array that names no element type takes any value as an element.
+        const read = items === undefined ? readUntyped(element, [...path, index], issue) : readValue(items, element, [...path, index], issue);
         if (read !== undefined) {
           list.push(read);
         }
@@ -274,10 +337,14 @@ function readValue(property: SchemaProperty, value: SchemaFormValue, path: Param
   }
 }
 
-/** The members the schema names, in its order: the described ones, then the required ones it does not describe. */
+/**
+ * The members the schema names, in its order: the described ones, then the required ones it does not describe; then, in an open object, the members by name the
+ * person entered, each any value.
+ */
 function readObject(schema: Schema, members: SchemaFormObject | undefined, path: ParameterPath, issue: Reader, revision: string | undefined): Value {
   const properties = schema.properties ?? {};
   const required = new Set(schema.required);
+  const open = schema.additionalProperties !== false;
   const names = [...Object.keys(properties), ...[...required].filter((name) => !Object.hasOwn(properties, name))];
   const entries: Array<[string, Value]> = [];
   for (const name of names) {
@@ -288,8 +355,18 @@ function readObject(schema: Schema, members: SchemaFormObject | undefined, path:
     const member: SchemaFormValue | undefined = bound ? revision : members !== undefined && Object.hasOwn(members, name) ? members[name] : undefined;
     let value: Value | undefined;
     if (property === undefined) {
-      // Only a required name can get here: the form holds no member the schema does not describe, so nothing was typed for it.
-      issue(at, { code: schema.additionalProperties === false ? 'closed' : 'undeclared' });
+      // A required name the schema does not describe: any value in an open object, and one that cannot be given in a closed one.
+      if (!open) {
+        issue(at, { code: 'closed' });
+      } else if (member === undefined) {
+        issue(at, { code: 'required' });
+      } else {
+        value = readUntyped(member, at, issue);
+        if (value !== undefined) {
+          entries.push([name, value]);
+        }
+      }
+
       continue;
     }
 
@@ -305,6 +382,21 @@ function readObject(schema: Schema, members: SchemaFormObject | undefined, path:
 
     if (value !== undefined) {
       entries.push([name, value]);
+    }
+  }
+
+  if (open && members !== undefined) {
+    const known = new Set(names);
+    for (const [name, member] of Object.entries(members)) {
+      // The bound revision is never taken from the draft, under its name or as a member by name.
+      if (known.has(name) || (revision !== undefined && path.length === 0 && name === EXPECTED_SOURCE_REVISION)) {
+        continue;
+      }
+
+      const value = readUntyped(member, [...path, name], issue);
+      if (value !== undefined) {
+        entries.push([name, value]);
+      }
     }
   }
 

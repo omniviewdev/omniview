@@ -15,8 +15,8 @@ import {
 } from './draft';
 import { SCHEMA_FORM_BUDGETS, admitModel, type FormModel, type SchemaFormBudgets, type SchemaFormField } from './model';
 
-const model = (fields: unknown, budgets?: SchemaFormBudgets): FormModel => {
-  const result = admitModel(fields, budgets);
+const model = (fields: unknown, budgets?: SchemaFormBudgets, additional?: unknown): FormModel => {
+  const result = admitModel(fields, budgets, additional);
   if ('refusal' in result) {
     throw new Error(result.refusal);
   }
@@ -165,16 +165,30 @@ describe('admitModel', () => {
     const read = model([
       { name: 'free', types: ['object'] },
       { name: 'either', types: ['string', 'integer'] },
-      { name: 'untyped' },
       { name: 'secretNumber', types: ['integer'], writeOnly: true },
     ]).nodes;
-    expect(read.map((node) => node.control)).toEqual(['unsupported', 'unsupported', 'unsupported', 'unsupported']);
+    expect(read.map((node) => node.control)).toEqual(['unsupported', 'unsupported', 'unsupported']);
     expect(read.map((node) => node.reason)).toEqual([
       'The schema does not describe its members.',
       'The schema says it may be more than one type.',
-      'The schema does not say its type.',
       'It is a secret that is not text.',
     ]);
+  });
+
+  it('reads the members an object does not name, and takes a field with no type as any JSON value', () => {
+    const read = model([
+      { name: 'env', types: ['object'], additional: { types: ['string'] } },
+      { name: 'free', types: ['object'], additional: {} },
+      { name: 'any' },
+      { name: 'auth', types: ['object'], writeOnly: true, additional: { types: ['string'] } },
+    ]);
+    expect(read.nodes.map((node) => [node.name, node.control, node.extra?.control])).toEqual([
+      ['env', 'group', 'text'],
+      ['free', 'group', 'json'],
+      ['any', 'json', undefined],
+    ]);
+    expect(model([], undefined, {}).extra?.control).toBe('json');
+    expect(refusal([{ name: 'm', types: ['object'], additional: { types: ['object'], children: [{ name: 'x', types: ['string'] }] } }])).toContain('one value');
   });
 
   it('does not draw a list whose elements cannot be changed', () => {

@@ -1,15 +1,16 @@
 import { SCHEMA_FORM_BUDGETS, type SchemaFormField } from '@omniviewdev/kit';
 import type { Schema, SchemaProperty } from '@omniviewdev/runtime/ui/v2';
 import { expect, it } from 'vitest';
-import { schemaFields } from './schemaModel';
+import { schemaAdditional, schemaFields } from './schemaModel';
 
 const NUMBER_HELP = 'Use a decimal point or exponent for a floating-point value.';
 
 it.each<[string, SchemaProperty, Partial<SchemaFormField>]>([
-  ['a string', { type: 'string' }, { types: ['string'] }],
-  ['a described string', { type: 'string', description: 'Why.' }, { types: ['string'], description: 'Why.' }],
+  // A text without choices is several lines: a pasted argument keeps its line breaks.
+  ['a string', { type: 'string' }, { types: ['string'], format: 'multiline' }],
+  ['a described string', { type: 'string', description: 'Why.' }, { types: ['string'], description: 'Why.', format: 'multiline' }],
   ['a string with choices', { type: 'string', enum: ['', 'fast'] }, { types: ['string'], enum: ['', 'fast'] }],
-  ['a string with a minimum length', { type: 'string', minLength: '3' }, { types: ['string'] }],
+  ['a string with a minimum length', { type: 'string', minLength: '3' }, { types: ['string'], format: 'multiline' }],
   // A number is typed as text: the draft of the form holds JavaScript numbers, and an action number is read exactly (signed and unsigned 64-bit, decimal bounds).
   ['an integer', { type: 'integer', minimum: '1', maximum: '9' }, { types: ['string'] }],
   ['a number', { type: 'number' }, { types: ['string'], description: NUMBER_HELP }],
@@ -38,7 +39,7 @@ it('keeps the order of the properties, then the required names the schema does n
     type: 'object', required: ['late', 'second'], properties: { first: { type: 'string' }, second: { type: 'string' } },
   };
   expect(schemaFields(schema, false).map((field) => field.name)).toEqual(['first', 'second', 'late']);
-  // It has no type, so the form says it cannot be edited; the host never invents one.
+  // It has no type, so the form takes any JSON value; the host never invents a type.
   expect(schemaFields(schema, false).at(-1)).toEqual({ name: 'late', required: true });
 });
 
@@ -51,12 +52,15 @@ it('maps an object to a group and an array to a list, and leaves required to the
   };
   // A required object or list is always sent (empty when untouched), so the form must not hold the submit back for it.
   expect(schemaFields(schema, false)).toEqual([
-    { name: 'group', types: ['object'], description: 'Inner.', children: [{ name: 'x', types: ['string'], required: true }, { name: 'y', types: ['boolean'] }] },
-    { name: 'list', types: ['array'], items: { label: 'Item', types: ['string'], description: 'One.' } },
+    {
+      name: 'group', types: ['object'], description: 'Inner.', additional: {},
+      children: [{ name: 'x', types: ['string'], required: true }, { name: 'y', types: ['boolean'] }],
+    },
+    { name: 'list', types: ['array'], items: { label: 'Item', types: ['string'], description: 'One.', format: 'multiline' } },
   ]);
 });
 
-it('leaves out what the schema does not describe, so that the form says it cannot edit it', () => {
+it('takes members by name in an open object, and any JSON value where the schema gives no type', () => {
   const schema: Schema = {
     type: 'object', properties: {
       open: { type: 'object' },
@@ -65,10 +69,12 @@ it('leaves out what the schema does not describe, so that the form says it canno
     },
   };
   expect(schemaFields(schema, false)).toEqual([
-    { name: 'open', types: ['object'] },
+    { name: 'open', types: ['object'], children: [], additional: {} },
     { name: 'closed', types: ['object'], children: [] },
-    { name: 'loose', types: ['array'] },
+    { name: 'loose', types: ['array'], items: { label: 'Item' } },
   ]);
+  expect(schemaAdditional(schema)).toEqual({});
+  expect(schemaAdditional({ ...schema, additionalProperties: false })).toBeUndefined();
 });
 
 it('draws the bound source revision of the top level as read-only, and no nested field of that name', () => {
@@ -103,5 +109,5 @@ it('reads a property named __proto__ as a field like any other', () => {
   const properties: Record<string, SchemaProperty> = {};
   Object.defineProperty(properties, '__proto__', { value: { type: 'string' }, enumerable: true });
   const [field] = schemaFields({ type: 'object', properties }, false);
-  expect(field).toEqual({ name: '__proto__', types: ['string'] });
+  expect(field).toEqual({ name: '__proto__', types: ['string'], format: 'multiline' });
 });

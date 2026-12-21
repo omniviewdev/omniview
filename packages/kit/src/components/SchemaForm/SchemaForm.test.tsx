@@ -145,8 +145,14 @@ describe('SchemaForm', () => {
     expect(sent).toHaveBeenCalledWith({ value: {}, changes: [] });
     fireEvent.change(input('Note'), { target: { value: 'typed' } });
     expect(seen).toHaveBeenLastCalledWith({ note: 'typed' });
+    // An empty text is a value, apart from no value: only Unset takes the member away.
     fireEvent.change(input('Note'), { target: { value: '' } });
+    expect(seen).toHaveBeenLastCalledWith({ note: '' });
+    expect(input('Note').placeholder).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Unset Note' }));
     expect(seen).toHaveBeenLastCalledWith({});
+    expect(input('Note').placeholder).toBe('hello');
+    expect(screen.queryByRole('button', { name: 'Unset Note' })).toBeNull();
   });
 
   it('draws a conditional field while its condition holds, and keeps the value of one that left', () => {
@@ -426,6 +432,98 @@ describe('SchemaForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Port' }));
     expect(seen).toHaveBeenLastCalledWith({ ports: [0] });
     expect(Array.isArray(seen.mock.lastCall?.[0].ports)).toBe(true);
+  });
+});
+
+describe('SchemaForm maps and JSON values', () => {
+  it('edits the members an object does not name as rows of a name and a value, and checks every name', async () => {
+    const seen = vi.fn<(value: SchemaFormObject) => void>();
+    const sent = vi.fn();
+    render(<Draft fields={[{ name: 'env', label: 'Env', types: ['object'], additional: { types: ['string'] } }]} seen={seen} onSubmit={sent} submit={{ label: 'Save' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Env member' }));
+    fireEvent.change(input('Env member 1 name'), { target: { value: 'A' } });
+    fireEvent.change(input('Env member 1 value'), { target: { value: 'x' } });
+    expect(seen).toHaveBeenLastCalledWith({ env: { A: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Env member' }));
+    fireEvent.change(input('Env member 2 name'), { target: { value: 'A' } });
+    expect(described(input('Env member 2 name'))).toContain('This name is used twice.');
+    // A value is entered under a name the draft can hold.
+    expect(screen.queryByRole('textbox', { name: 'Env member 2 value' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.change(input('Env member 2 name'), { target: { value: '__proto__' } });
+    fireEvent.change(input('Env member 2 value'), { target: { value: 'y' } });
+    const last = seen.mock.lastCall?.[0];
+    expect(last).toEqual(JSON.parse('{"env":{"A":"x","__proto__":"y"}}'));
+    expect(JSON.stringify(last)).toBe('{"env":{"A":"x","__proto__":"y"}}');
+    expect('y' in {}).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Env member 1' }));
+    expect(input('Env member 1 name').value).toBe('__proto__');
+    expect(input('Env member 1 value').value).toBe('y');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveBeenCalledWith({ value: JSON.parse('{"env":{"__proto__":"y"}}'), changes: [{ op: 'set', pointer: '/env', path: ['env'], value: JSON.parse('{"__proto__":"y"}') }] });
+  });
+
+  it('edits a member of the top the fields do not name, and an empty name holds the submit back', async () => {
+    const seen = vi.fn();
+    const sent = vi.fn();
+    render(<Draft fields={[{ name: 'a', label: 'A', types: ['string'] }]} additional={{}} initial={{ a: 'x', extra: [1] }} seen={seen} onSubmit={sent} submit={{ label: 'Save' }} />);
+    expect(input('Widget member 1 name').value).toBe('extra');
+    expect(input('Widget member 1 value').value).toBe('[1]');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Widget member' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).not.toHaveBeenCalled();
+    expect(described(input('Widget member 2 name'))).toContain('Enter a name.');
+    fireEvent.change(input('Widget member 2 name'), { target: { value: 'b' } });
+    fireEvent.change(input('Widget member 2 value'), { target: { value: 'true' } });
+    expect(seen).toHaveBeenLastCalledWith({ a: 'x', extra: [1], b: true });
+  });
+
+  it('takes a value with no type as JSON text, checks it, and refuses a number it cannot keep exactly', async () => {
+    const seen = vi.fn();
+    const sent = vi.fn();
+    render(<Draft fields={[{ name: 'any', label: 'Any' }]} seen={seen} onSubmit={sent} submit={{ label: 'Save' }} />);
+    fireEvent.change(input('Any'), { target: { value: '{"a": [1, true, null]}' } });
+    expect(seen).toHaveBeenLastCalledWith({ any: { a: [1, true, null] } });
+    expect(input('Any').value).toBe('{"a": [1, true, null]}');
+    fireEvent.change(input('Any'), { target: { value: '{"a": ' } });
+    expect(described(input('Any'))).toContain('Enter a JSON value.');
+    fireEvent.change(input('Any'), { target: { value: '[9007199254740993]' } });
+    expect(described(input('Any'))).toContain('cannot be kept exactly');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.change(input('Any'), { target: { value: '"text"' } });
+    expect(seen).toHaveBeenLastCalledWith({ any: 'text' });
+  });
+
+  it('unsets an optional list, and a list emptied of what the person added is absent again', async () => {
+    const seen = vi.fn();
+    const sent = vi.fn();
+    render(
+      <Draft
+        fields={[
+          { name: 'ports', label: 'Port', types: ['array'], items: { types: ['integer'] } },
+          { name: 'tags', label: 'Tag', types: ['array'], items: { types: ['string'] } },
+        ]}
+        initial={{ ports: [80] }}
+        seen={seen}
+        onSubmit={sent}
+        submit={{ label: 'Save' }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Unset Port' }));
+    expect(seen).toHaveBeenLastCalledWith({});
+    fireEvent.click(screen.getByRole('button', { name: 'Add Tag' }));
+    expect(seen).toHaveBeenLastCalledWith({ tags: [''] });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Tag 1' }));
+    expect(seen).toHaveBeenLastCalledWith({});
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveBeenCalledWith({ value: {}, changes: [{ op: 'remove', pointer: '/ports', path: ['ports'] }] });
+  });
+
+  it('labels choices that would read alike so that they do not', () => {
+    render(<Draft fields={[{ name: 'mode', label: 'Mode', types: ['string'], enum: ['', '(empty)', 'x'], required: true }]} />);
+    expect(within(screen.getByRole('combobox', { name: 'Mode' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['""', '"(empty)"', '"x"']);
   });
 });
 

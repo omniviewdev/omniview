@@ -55,8 +55,8 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* The command beside a saved secret: Clear, or Keep saved once it is cleared. */
-  .secretActions {
+  /* The command beside a field that has a value: Unset an optional one, Clear a saved secret or Keep saved once it is cleared. */
+  .fieldActions {
     display: flex;
     justify-content: flex-end;
   }

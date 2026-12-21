@@ -25,11 +25,11 @@ it('reads a typed number exactly: signed, unsigned and floating point, by the te
     low: { type: 'integer' }, high: { type: 'integer' }, big: { type: 'integer' }, ratio: { type: 'number' }, negativeZero: { type: 'number' }, plain: { type: 'number' },
   } };
   expect(input(schema, {
-    low: '-9223372036854775808', high: '18446744073709551615', big: '1e24', ratio: ' 0.5 ', negativeZero: '-0', plain: '7',
+    low: '-9223372036854775808', high: '18446744073709551615', big: '1000000000000000000', ratio: ' 0.5 ', negativeZero: '-0', plain: '7',
   })).toEqual({ kind: 'map', value: {
     low: { kind: 'int64', value: '-9223372036854775808' },
     high: { kind: 'uint64', value: '18446744073709551615' },
-    big: { kind: 'double', value: 1e24 },
+    big: { kind: 'int64', value: '1000000000000000000' },
     ratio: { kind: 'double', value: 0.5 },
     negativeZero: { kind: 'double', value: -0 },
     plain: { kind: 'int64', value: '7' },
@@ -45,6 +45,37 @@ it('says why a number cannot be sent, at the pointer of its field', () => {
     ['/count', 'minimum'], ['/ratio', 'number'], ['/wide', 'integer-range'], ['/huge', 'finite'],
   ]);
   expect(issues(schema, { count: '5', ratio: '1', wide: '1', huge: '1' })).toEqual([{ path: ['count'], code: 'maximum', limit: '4' }]);
+});
+
+it('refuses a number it cannot send exactly: an integer that is not an integer literal, a decimal a double cannot keep', () => {
+  const schema: Schema = { type: 'object', additionalProperties: false, properties: { count: { type: 'integer' }, ratio: { type: 'number' } } };
+  for (const written of ['2e0', '2.0', '1e24']) {
+    expect(issues(schema, { count: written })).toEqual([{ path: ['count'], code: 'integer' }]);
+  }
+
+  for (const lossy of ['9007199254740993.0', '1e-400', '0.30000000000000001', '9007199254740993e0']) {
+    expect(issues(schema, { ratio: lossy })).toEqual([{ path: ['ratio'], code: 'inexact' }]);
+  }
+
+  expect(input(schema, { ratio: '1e-300' })).toEqual({ kind: 'map', value: { ratio: { kind: 'double', value: 1e-300 } } });
+});
+
+it('reads a value the schema gives no type, a free-form member of an open object, and an element of a list that names no type', () => {
+  const schema: Schema = { type: 'object', properties: {
+    groups: { type: 'array' }, values: { type: 'object' }, closed: { type: 'object', additionalProperties: false, properties: {} },
+  } };
+  expect(input(schema, {
+    groups: ['', 1, -0, 1.5, '9007199254740993'], values: { a: { b: [true, null] }, 'with space': 'y' }, extra: 2, closed: { stray: 1 },
+  })).toEqual({ kind: 'map', value: {
+    groups: { kind: 'list', value: [
+      { kind: 'string', value: '' }, { kind: 'int64', value: '1' }, { kind: 'double', value: -0 }, { kind: 'double', value: 1.5 }, { kind: 'string', value: '9007199254740993' },
+    ] },
+    values: { kind: 'map', value: {
+      a: { kind: 'map', value: { b: { kind: 'list', value: [{ kind: 'bool', value: true }, { kind: 'null' }] } } }, 'with space': { kind: 'string', value: 'y' },
+    } },
+    closed: { kind: 'map', value: {} },
+    extra: { kind: 'int64', value: '2' },
+  } });
 });
 
 it('sends an empty list for a required list nobody added to, and an empty object for a required object nobody started', () => {
@@ -67,9 +98,10 @@ it('asks for what a required object of an untouched form still owes, at the fiel
   expect(input(schema, { bounds: { low: '3' } })).toEqual({ kind: 'map', value: { bounds: { kind: 'map', value: { low: { kind: 'int64', value: '3' } } } } });
 });
 
-it('refuses a required name the schema does not describe: the form cannot enter it', () => {
+it('takes any value for a required name an open schema does not describe, and refuses one a closed schema cannot hold', () => {
   const open: Schema = { type: 'object', required: ['unconstrained'], properties: { declared: { type: 'string' } } };
-  expect(issues(open, { declared: 'x' })).toEqual([{ path: ['unconstrained'], code: 'undeclared' }]);
+  expect(issues(open, { declared: 'x' })).toEqual([{ path: ['unconstrained'], code: 'required' }]);
+  expect(input(open, { unconstrained: [1] })).toEqual({ kind: 'map', value: { unconstrained: { kind: 'list', value: [{ kind: 'int64', value: '1' }] } } });
   const closed: Schema = { ...open, additionalProperties: false };
   expect(issues(closed, {})).toEqual([{ path: ['unconstrained'], code: 'closed' }]);
 });

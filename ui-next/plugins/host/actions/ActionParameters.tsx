@@ -6,7 +6,7 @@ import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPre
 import {
   emptyParameters, EXPECTED_SOURCE_REVISION, pointerOf, readParameters, requiresSourceRevision, type ParameterIssue,
 } from './parameters';
-import { schemaFields } from './schemaModel';
+import { schemaAdditional, schemaFields } from './schemaModel';
 import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
 
@@ -23,12 +23,12 @@ function issueText(issue: ParameterIssue): string {
   switch (issue.code) {
     case 'required': return 'Enter a value.';
     case 'closed': return 'This schema requires a property it does not allow.';
-    case 'undeclared': return 'The schema requires a value it does not describe, so it cannot be entered here.';
     case 'type': return 'This value is not what the schema says it is.';
     case 'enum': return 'Choose an allowed value.';
     case 'integer': return 'Enter a whole number.';
     case 'number': return 'Enter a decimal number.';
     case 'finite': return 'Enter a finite number.';
+    case 'inexact': return 'This number cannot be sent exactly. Enter fewer digits.';
     case 'integer-range': return 'Enter a whole number in the signed or unsigned 64-bit range.';
     case 'min-length': return `Enter at least ${issue.limit} ${issue.limit === '1' ? 'character' : 'characters'}.`;
     case 'minimum': return `Enter a number at or above the minimum (${issue.limit}).`;
@@ -105,8 +105,9 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
   const schema = descriptor.paramsSchema;
   const revision = requiresSourceRevision(descriptor) ? item.expectedSourceRevision : undefined;
   const fields = useMemo(() => schema === undefined ? [] : schemaFields(schema, revision !== undefined), [schema, revision]);
-  // Without a field the person can fill, no form is drawn and the input is the empty one.
-  const editable = fields.some((field) => field.readOnly !== true);
+  const additional = useMemo(() => schema === undefined ? undefined : schemaAdditional(schema), [schema]);
+  // Without a field the person can fill, no form is drawn and the input is the empty one. An open schema takes members by name.
+  const editable = additional !== undefined || fields.some((field) => field.readOnly !== true);
   const [draft, setDraft] = useState(EMPTY);
   // A dialog opened to preview starts from the answer to its first question, so no effect has to set it.
   const [opening] = useState(() => {
@@ -326,6 +327,7 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
               <SchemaForm
                 label="Parameters"
                 fields={fields}
+                additional={additional}
                 value={draft}
                 onValueChange={change}
                 errors={errors}

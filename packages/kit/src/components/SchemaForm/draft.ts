@@ -436,9 +436,107 @@ export function fitsNode(node: FieldNode, value: SchemaFormValue | undefined): b
       return Array.isArray(value);
     case 'choice':
       return node.choices?.some((choice) => choice.value === value) === true;
+    case 'json':
     case undefined:
       return true;
   }
+}
+
+/** The names of an object's own members that no field of it names (drawn or not), in the object's order. */
+export function extraKeys(named: readonly string[], value: SchemaFormValue | undefined): readonly string[] {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return [];
+  }
+
+  const fields = new Set(named);
+  return Object.keys(value).filter((key) => !fields.has(key));
+}
+
+/** The members by name an object holds, each with the field that draws its value. */
+function extrasOf(named: readonly string[], extra: FieldNode | undefined, value: SchemaFormValue | undefined): ReadonlyArray<readonly [string, FieldNode]> {
+  return extra === undefined ? [] : extraKeys(named, value).map((key) => [key, extra] as const);
+}
+
+const NUMBER_TOKEN = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+/** Whether every number in a JSON text is one a JavaScript number keeps exactly: a linear scan that skips strings. */
+function exactNumbers(text: string): boolean {
+  let inString = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.charCodeAt(at);
+    if (inString) {
+      if (code === 0x5c) {
+        at += 1;
+      } else if (code === 0x22) {
+        inString = false;
+      }
+
+      continue;
+    }
+
+    if (code === 0x22) {
+      inString = true;
+    } else if (code === 0x2d || (code >= 0x30 && code <= 0x39)) {
+      NUMBER_TOKEN.lastIndex = at;
+      const token = NUMBER_TOKEN.exec(text)?.[0];
+      if (token !== undefined) {
+        if (decimalKey(token) !== decimalKey(numberText(Number(token)))) {
+          return false;
+        }
+
+        at += token.length - 1;
+      }
+    }
+  }
+
+  return true;
+}
+
+export type ParsedJson = { readonly value: SchemaFormValue } | { readonly message: string };
+
+/**
+ * The value a JSON text says, as the form's own frozen data within the draft budgets, or a sentence for the field: text that is not JSON, or a number a
+ * JavaScript number cannot keep exactly (`9007199254740993`), which is refused, never rounded.
+ */
+export function parseJson(text: string): ParsedJson {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return { message: 'Enter a JSON value.' };
+  }
+
+  if (!exactNumbers(text)) {
+    return { message: 'A number in it cannot be kept exactly.' };
+  }
+
+  // `JSON.parse` makes plain data; admission freezes it and holds it to the budgets.
+  const admitted = admitDraft({ value: parsed });
+  return 'refusal' in admitted ? { message: admitted.refusal } : { value: admitted.draft.value ?? null };
+}
+
+/** A value as the JSON text its field shows. */
+export function jsonText(value: SchemaFormValue): string {
+  return JSON.stringify(value);
+}
+
+/** An object with its members by name replaced by `entries`, in their order, after the members its fields name. Frozen. */
+export function withExtras(value: SchemaFormValue | undefined, named: readonly string[], entries: ReadonlyArray<readonly [string, SchemaFormValue]>): SchemaFormObject {
+  const copy: Record<string, SchemaFormValue> = {};
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const members = value as SchemaFormObject;
+    for (const name of named) {
+      if (Object.hasOwn(members, name)) {
+        define(copy, name, members[name]);
+      }
+    }
+  }
+
+  for (const [key, held] of entries) {
+    define(copy, key, held);
+  }
+
+  return frozen(copy);
 }
 
 /**
@@ -447,7 +545,10 @@ export function fitsNode(node: FieldNode, value: SchemaFormValue | undefined): b
  */
 export function placedOf(model: FormModel, draft: SchemaFormObject, hidden: ReadonlySet<number>): ReadonlySet<string> {
   const placed = new Set<string>();
-  const stack: Array<{ readonly node: FieldNode; readonly path: FormPath }> = model.nodes.map((node) => ({ node, path: [node.name ?? ''] }));
+  const stack: Array<{ readonly node: FieldNode; readonly path: FormPath }> = [
+    ...model.nodes.map((node) => ({ node, path: [node.name ?? ''] })),
+    ...extrasOf(model.named, model.extra, draft).map(([key, node]) => ({ node, path: [key] })),
+  ];
   for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
     const { node, path } = frame;
     if (hidden.has(node.id)) {
@@ -457,6 +558,7 @@ export function placedOf(model: FormModel, draft: SchemaFormObject, hidden: Read
     placed.add(pointerOf(path));
     if (node.control === 'group') {
       stack.push(...node.kids.map((kid) => ({ node: kid, path: [...path, kid.name ?? ''] })));
+      stack.push(...extrasOf(node.named, node.extra, readAt(draft, path)).map(([key, extra]) => ({ node: extra, path: [...path, key] })));
     } else if (node.control === 'list' && node.item !== undefined) {
       const { item } = node;
       const value = readAt(draft, path);
@@ -492,7 +594,10 @@ export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
   }
 
   type Frame = { readonly node: FieldNode; readonly path: FormPath; readonly owed: boolean };
-  const stack: Frame[] = model.nodes.map((node) => ({ node, path: [node.name ?? ''], owed: true }));
+  const stack: Frame[] = [
+    ...model.nodes.map((node) => ({ node, path: [node.name ?? ''], owed: true })),
+    ...extrasOf(model.named, model.extra, draft).map(([key, node]) => ({ node, path: [key], owed: false })),
+  ];
   for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
     const { node, path } = frame;
     if (hidden.has(node.id)) {
@@ -512,6 +617,10 @@ export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
       for (const kid of node.kids) {
         stack.push({ node: kid, path: [...path, kid.name ?? ''], owed: value !== undefined && fitsNode(node, value) });
       }
+
+      for (const [key, extra] of extrasOf(node.named, node.extra, value)) {
+        stack.push({ node: extra, path: [...path, key], owed: false });
+      }
     } else if (node.control === 'list' && node.item !== undefined && Array.isArray(value)) {
       const { item } = node;
       (value as readonly SchemaFormValue[]).forEach((_, index) => {
@@ -530,6 +639,24 @@ export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
 export function controlsOf(model: FormModel, draft: SchemaFormObject, hidden: ReadonlySet<number>, most: number): number {
   let count = 0;
   const stack: Array<{ readonly node: FieldNode; readonly value: SchemaFormValue | undefined }> = model.nodes.map((node) => ({ node, value: readAt(draft, [node.name ?? '']) }));
+  /** A member by name draws its name and its value. */
+  const extras = (named: readonly string[], extra: FieldNode | undefined, value: SchemaFormValue | undefined): boolean => {
+    for (const [key, node] of extrasOf(named, extra, value)) {
+      count += 1;
+      if (count > most) {
+        return false;
+      }
+
+      stack.push({ node, value: readAt(value, [key]) });
+    }
+
+    return true;
+  };
+
+  if (!extras(model.named, model.extra, draft)) {
+    return count;
+  }
+
   for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
     const { node, value } = frame;
     if (hidden.has(node.id)) {
@@ -544,6 +671,10 @@ export function controlsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
     if (node.control === 'group') {
       for (const kid of node.kids) {
         stack.push({ node: kid, value: readAt(value, [kid.name ?? '']) });
+      }
+
+      if (!extras(node.named, node.extra, value)) {
+        return count;
       }
     } else if (node.control === 'list' && node.item !== undefined && Array.isArray(value)) {
       const elements = value as readonly SchemaFormValue[];
@@ -577,9 +708,18 @@ const isMembers = (value: SchemaFormValue | undefined): value is SchemaFormObjec
 export function changesOf(model: FormModel, before: SchemaFormObject, after: SchemaFormObject, hidden: ReadonlySet<number>, whole: ReadonlySet<string>): readonly SchemaFormChange[] {
   const changes: SchemaFormChange[] = [];
   type Frame = { readonly node: FieldNode; readonly path: FormPath; readonly before: SchemaFormValue | undefined; readonly after: SchemaFormValue | undefined };
-  const frames = (nodes: readonly FieldNode[], path: FormPath, from: SchemaFormValue | undefined, to: SchemaFormValue | undefined): Frame[] =>
-    nodes.map((node) => ({ node, path: [...path, node.name ?? ''], before: readAt(from, [node.name ?? '']), after: readAt(to, [node.name ?? '']) })).reverse();
-  const stack = frames(model.nodes, [], before, after);
+  // The members the fields name, then the members by name (a name in either draft; a renamed member is a removal and a new member).
+  const frames = (
+    nodes: readonly FieldNode[], named: readonly string[], extra: FieldNode | undefined, path: FormPath, from: SchemaFormValue | undefined, to: SchemaFormValue | undefined,
+  ): Frame[] => {
+    const keys = new Map<string, FieldNode>([...extrasOf(named, extra, from), ...extrasOf(named, extra, to)]);
+    return [
+      ...nodes.map((node) => ({ node, path: [...path, node.name ?? ''], before: readAt(from, [node.name ?? '']), after: readAt(to, [node.name ?? '']) })),
+      ...[...keys].map(([key, node]) => ({ node, path: [...path, key], before: readAt(from, [key]), after: readAt(to, [key]) })),
+    ].reverse();
+  };
+
+  const stack = frames(model.nodes, model.named, model.extra, [], before, after);
   for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
     const { node, path } = frame;
     if (hidden.has(node.id) || Object.is(frame.before, frame.after)) {
@@ -588,7 +728,7 @@ export function changesOf(model: FormModel, before: SchemaFormObject, after: Sch
 
     const rebuilt = node.control === 'list' && whole.has(pointerOf(path));
     if (node.control === 'group' && isMembers(frame.before) && isMembers(frame.after)) {
-      stack.push(...frames(node.kids, path, frame.before, frame.after));
+      stack.push(...frames(node.kids, node.named, node.extra, path, frame.before, frame.after));
     } else if (!rebuilt && node.control === 'list' && node.item !== undefined && Array.isArray(frame.before) && Array.isArray(frame.after) && frame.before.length === frame.after.length) {
       const { item } = node;
       const from = frame.before as readonly SchemaFormValue[];
@@ -633,7 +773,9 @@ export function secretAt(model: FormModel, pointer: string): boolean {
   const segments = pointer.split('/').slice(1).map((segment) => segment.replaceAll('~1', '/').replaceAll('~0', '~'));
   let node: FieldNode | undefined;
   for (const segment of segments) {
-    const next: FieldNode | undefined = node?.control === 'list' ? node.item : (node === undefined ? model.nodes : node.kids).find((kid) => kid.name === segment);
+    const next: FieldNode | undefined = node?.control === 'list'
+      ? node.item
+      : ((node === undefined ? model.nodes : node.kids).find((kid) => kid.name === segment) ?? (node === undefined ? model.extra : node.extra));
     if (next === undefined) {
       return false;
     }
