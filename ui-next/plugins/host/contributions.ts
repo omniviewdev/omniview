@@ -298,9 +298,6 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       const frame = frames.get(routeKey(route));
       const connection = connectionOf(route);
       const lane = laneNameOf(frame?.scope);
-      if (connection !== undefined && typeof lane === 'string') {
-        names.learn(route.plugin, connection, lane);
-      }
 
       // The host's list says the name of a connection it holds, the one a person gave it when one did (LH3b), and the window keeps it: it stays the name when the list drops the connection, over what a page's lane says.
       const listed = connection === undefined ? undefined : names.listed(route.plugin, connection);

@@ -151,7 +151,7 @@ import { QuickView } from './QuickView';
 import { sameLoad, type PluginEntry } from './pluginStore';
 import { PageFrames } from './frameLifetime';
 import { Published } from './published';
-import { useRouteOpen } from './useRouteOpen';
+import { useRouteGeneration } from './useRouteGeneration';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
 import type { RailControls } from './railLayout';
 import { NO_PARAMS, type HostRoute } from './route';
@@ -1322,12 +1322,12 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing. What the page is about is read off the `typeTarget` of its view, and stays what it was while the view gives none:
   // a page that is read again has not become another one.
   const lastAbout = useRef<PageAbout | undefined>(undefined);
-  // `open`: a page that stays mounted while its tab is elsewhere cannot publish, and publishes again when the tab is back at its route.
-  const open = useRouteOpen(frames, route);
+  // `generation`: a page that stays mounted while its tab is elsewhere cannot publish, and publishes again when the tab is back at its route.
+  const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     lastAbout.current = listAbout(typeTarget) ?? lastAbout.current;
     frames.publish(routeKey(route), lastAbout.current === undefined ? frame : { ...frame, about: lastAbout.current });
-  }, [frames, route, frame, typeTarget, open]);
+  }, [frames, route, frame, typeTarget, generation]);
 
   if (choosing) {
     return <StatePage title={page.definition.title} state={{ kind: 'loading' }} />;
@@ -1529,7 +1529,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing. What the page is about is read off the record its view displays, once it displays one, and stays what it was while it displays none.
   const lastAbout = useRef<PageAbout | undefined>(undefined);
   const { record: displayedRecord } = evidence;
-  const open = useRouteOpen(frames, route);
+  const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     const shownVisual = visual ?? lastVisual.current;
     lastVisual.current = shownVisual;
@@ -1540,7 +1540,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       scope,
       ...(lastAbout.current === undefined ? {} : { about: lastAbout.current }),
     });
-  }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord, open]);
+  }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord, generation]);
 
   return (
     <DetailPage
@@ -1595,10 +1595,10 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   const face = useMemo(() => describeOverview(pluginName, route, definition, name), [pluginName, route, definition, name]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
-  const open = useRouteOpen(frames, route);
+  const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     frames.publish(routeKey(route), { tab: { title: face.title, icon: definition.tile.icon }, path, scope });
-  }, [frames, route, face, definition.tile.icon, path, scope, open]);
+  }, [frames, route, face, definition.tile.icon, path, scope, generation]);
 
   return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />;
 }
@@ -1624,10 +1624,10 @@ function ConnectionFace({ pluginId, pluginName, route, page, frames, names, conn
   const face = useMemo(() => describeCustom(pluginName, route, page, name), [pluginName, route, page, name]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
-  const open = useRouteOpen(frames, route);
+  const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     frames.publish(routeKey(route), { tab: { title: page.title, icon: page.icon }, path, scope: name === undefined ? undefined : [{ label: 'Connection', icon: 'server', text: name, role: 'connection' }] });
-  }, [frames, route, page, path, name, open]);
+  }, [frames, route, page, path, name, generation]);
 
   return null;
 }

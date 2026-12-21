@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Route, type TabId, type TabsStore } from '../../shell';
 import { routeKey, type PageFrame } from './contributions';
 import { PageFrames } from './frameLifetime';
-import { useRouteOpen } from './useRouteOpen';
+import { useRouteGeneration } from './useRouteGeneration';
 
 // The frames of pages live as long as a tab is at their route, and a page that is not at a tab's route cannot publish one.
 
@@ -92,6 +92,36 @@ describe('PageFrames at the door', () => {
     stop();
   });
 
+  it('prunes the frames of routes no tab is at when it is attached, for a route a child changed before the attachment', () => {
+    const { tabs, frames } = world();
+    const id = openTab(tabs, WIDGETS);
+    frames.publish(routeKey(WIDGETS), frame('Widgets'));
+    // A page publishes, then moves its own tab (`setParams`), all before the window's layout effect attaches.
+    tabs.navigate(id, { route: GADGETS });
+    expect(frames.get(routeKey(WIDGETS))).toBeDefined();
+
+    const stop = frames.attach();
+
+    expect(frames.get(routeKey(WIDGETS))).toBeUndefined();
+    stop();
+  });
+
+  it('is not told when the tabs are reordered, or when one of two tabs at a route closes: the routes the tabs are at are the same', () => {
+    const { tabs, frames } = world();
+    const first = openTab(tabs, WIDGETS);
+    const second = openTab(tabs, GADGETS);
+    const twin = openTab(tabs, GADGETS);
+    const told = vi.fn();
+    frames.subscribeOpen(told);
+
+    tabs.reorder(second, 0);
+    tabs.close(twin);
+    expect(told).not.toHaveBeenCalled();
+
+    tabs.close(first);
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
   it('tells the listeners of publications which key was published, once for each change, and never for an equal frame, a refused one or a drop', () => {
     const { tabs, frames } = world();
     const stop = frames.attach();
@@ -112,11 +142,11 @@ describe('PageFrames at the door', () => {
 describe('a page that stays mounted while its tab goes away from its route and comes back', () => {
   /** What the pages of the host do: publish in a layout effect that reads whether a tab is at the route, with the same route object throughout. */
   function Page({ frames, at, title }: { readonly frames: PageFrames; readonly at: Route; readonly title: string }) {
-    const open = useRouteOpen(frames, at);
+    const generation = useRouteGeneration(frames, at);
     const value = useMemo(() => frame(title), [title]);
     useLayoutEffect(() => {
       frames.publish(routeKey(at), value);
-    }, [frames, at, value, open]);
+    }, [frames, at, value, generation]);
 
     return null;
   }
@@ -140,6 +170,21 @@ describe('a page that stays mounted while its tab goes away from its route and c
     stop();
   });
 
+  it('publishes its frame again when the tab left and came back inside one batch, where the route is a tab\'s before and after', () => {
+    const { tabs, frames } = world();
+    const stop = frames.attach();
+    const id = openTab(tabs, WIDGETS);
+    render(<Page frames={frames} at={WIDGETS} title="Widgets" />);
+
+    act(() => {
+      tabs.navigate(id, { route: GADGETS });
+      tabs.back(id);
+    });
+
+    expect(frames.get(routeKey(WIDGETS))).toEqual(frame('Widgets'));
+    stop();
+  });
+
   it('does not render again for a change of the strip that leaves its route where it was', () => {
     const { tabs, frames } = world();
     const stop = frames.attach();
@@ -147,7 +192,7 @@ describe('a page that stays mounted while its tab goes away from its route and c
     let renders = 0;
     function Counted() {
       renders += 1;
-      useRouteOpen(frames, WIDGETS);
+      useRouteGeneration(frames, WIDGETS);
       return null;
     }
 

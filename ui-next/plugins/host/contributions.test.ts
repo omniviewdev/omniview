@@ -774,4 +774,19 @@ describe('what a page\'s lane teaches the window of a connection\'s name', () =>
     frames.drop((key) => key !== routeKey(route('acme', 'elsewhere')));
     expect(names.get('acme', 'north-1')).toBe('after');
   });
+
+  it('is not said again by the tabs the model describes again after a publication or a drop: the older page, later in the strip, does not win', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const tabs = createTabsStore({ contributions });
+    tabs.open({ route: at('gadgets') }, { how: 'new' });
+    tabs.open({ route: at('widgets') }, { how: 'new' });
+
+    frames.publish(routeKey(at('widgets')), lane('before'));
+    frames.publish(routeKey(at('gadgets')), lane('after'));
+    expect(names.get('acme', 'north-1')).toBe('after');
+
+    frames.publish(routeKey(route('acme', 'elsewhere')), { tab: { title: 'Elsewhere', icon: 'box' }, path: [] });
+    frames.drop((key) => key !== routeKey(route('acme', 'elsewhere')));
+    expect(names.get('acme', 'north-1')).toBe('after');
+  });
 });
