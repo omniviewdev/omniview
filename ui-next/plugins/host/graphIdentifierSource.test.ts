@@ -96,6 +96,9 @@ const type = async (store: PaletteStore, text: string, scope?: readonly Chip[]):
 const rows = (store: PaletteStore) => store.getSnapshot().rows.filter((row) => row.section.endsWith('identifiers'));
 const sourceOf = (store: PaletteStore) => store.getSnapshot().sources.find((one) => one.id === 'host:identifiers');
 
+/** What the hub says of a connection that nothing is recorded of: the class `UNAVAILABLE`. */
+const NOT_RECORDED = { code: 'UNAVAILABLE', title: 'Unavailable', message: 'No history is recorded for connection north.' };
+
 const chip = (kind: Chip['kind'], id: string, plugin = 'other'): Chip => ({ kind, id, label: id, plugin, noun: kind, icon: 'box' });
 
 // The search is read when the first identifier is searched; a test that runs on fake timers has it read before, so that reading it waits on nothing.
@@ -260,16 +263,59 @@ describe('the connection the read is made through', () => {
     expect(store.getSnapshot().runs.map((run) => run.label)).toContain('Identifiers: Searched Other south only');
   });
 
-  it('asks again without the removed resources when a connection the setting records has nothing recorded yet', async () => {
+  it('asks again without the removed resources when the hub says that a connection the setting records has nothing recorded yet, and says that only that connection was searched', async () => {
     const { graph, store } = window();
     await type(store, GROUP);
-    graph.calls.find[0]?.reject(new Error('No history is recorded for connection north.'));
+    graph.calls.find[0]?.reject(NOT_RECORDED);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(graph.calls.find).toHaveLength(2);
     expect(graph.calls.find[1]?.request).toEqual({ target: { pluginID: 'acme', route: { connection: 'north' } }, identifier: GROUP, limit: 20 });
     graph.calls.find[1]?.resolve(page([holder('acme', 'north', 'gadgets', 'pump')]));
     await vi.advanceTimersByTimeAsync(0);
+    expect(sourceOf(store)).toMatchObject({ state: 'partial', rows: 1 });
+    expect(store.getSnapshot().runs.map((run) => run.label)).toContain('Identifiers: Searched north only');
+  });
+
+  it('asks again for no other failure of a recorded read, which is the source\'s failure', async () => {
+    for (const failure of [new Error('boom'), { code: 'FORBIDDEN', title: 'Forbidden', message: 'No.' }, { code: 'TIMEOUT', title: 'Timeout', message: 'Slow.' }]) {
+      const { graph, store } = window();
+      await type(store, GROUP);
+      graph.calls.find[0]?.reject(failure);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(graph.calls.find).toHaveLength(1);
+      expect(sourceOf(store)).toMatchObject({ state: 'error', message: 'Identifiers could not be searched.' });
+    }
+  });
+});
+
+describe('a source that answers late', () => {
+  it('is cut short after its deadline: no rows, partial, and the hub read ended, while the palette\'s other sources are not held for the five seconds a source may take', async () => {
+    const { graph, store } = window();
+    await type(store, 'settings');
+    expect(graph.calls.find).toHaveLength(1);
+
+    // `type` ran the clock 200 ms: the debounce is 150, so the source was asked 50 ms ago.
+    await vi.advanceTimersByTimeAsync(349);
+    expect(graph.calls.find[0]?.cancelled()).toBe(false);
+    expect(store.getSnapshot().searching).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(graph.calls.find[0]?.cancelled()).toBe(true);
+    expect(store.getSnapshot().searching).toBe(false);
+    expect(rows(store)).toEqual([]);
+    expect(sourceOf(store)).toMatchObject({ state: 'partial', rows: 0 });
+  });
+
+  it('is not cut short when it answers before its deadline', async () => {
+    const { graph, store } = window();
+    await type(store, GROUP);
+    await vi.advanceTimersByTimeAsync(349);
+    graph.calls.find[0]?.resolve(page([holder('acme', 'north', 'gadgets', 'pump')]));
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(graph.calls.find[0]?.cancelled()).toBe(false);
     expect(sourceOf(store)).toMatchObject({ state: 'ready', rows: 1 });
   });
 });
@@ -283,6 +329,15 @@ describe('a palette narrowed to a plugin', () => {
     graph.calls.find[0]?.resolve(page([holder('acme', 'north', 'gadgets', 'pump'), holder('other', 'south', 'gadgets', 'valve')]));
     await vi.advanceTimersByTimeAsync(0);
     expect(rows(store).map((row) => row.title.text)).toEqual(['valve']);
+  });
+
+  it('says that the answer is partial when the rows it keeps are fewer than the rows of that plugin the hub answered', async () => {
+    const { graph, store } = window({ connections: [connection('other', 'south')] });
+    await type(store, GROUP, [chip('plugin', 'other')]);
+    graph.calls.find[0]?.resolve(page(Array.from({ length: 21 }, (_, index) => holder('other', 'south', 'gadgets', `valve-${String(index).padStart(2, '0')}`))));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sourceOf(store)).toMatchObject({ state: 'partial', rows: 20 });
   });
 });
 

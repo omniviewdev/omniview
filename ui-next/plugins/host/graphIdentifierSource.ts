@@ -29,6 +29,12 @@ export type GraphIdentifierHost = {
   readonly connectionName?: ((plugin: string, id: string) => string | undefined) | undefined;
 };
 
+/**
+ * How long this source may take, from the moment it is asked, for the reading of its code and the hub's read together. The palette shows nothing until every source it asked has answered, and gives a source five seconds (`TIMING.timeout`); a word such as
+ * "settings" looks like an identifier to the window and is none, and the hub is no faster than its slowest connection. Past the deadline the hub read is ended and the source answers with no rows, partial, so that the pages and commands that answered at once are shown.
+ */
+const DEADLINE_MS = 400;
+
 const load = async () => import('./graphIdentifierSearch');
 
 /** The resource a row's `openRef` names, found again when the row is chosen. */
@@ -51,6 +57,24 @@ export function graphIdentifierSource(host: GraphIdentifierHost): Omit<PaletteSo
     section: { id: 'identifiers', title: 'Identifiers' },
     // Narrowed past the plugin (to a connection, a type, a resource), a pasted identifier is not what is searched for.
     supports: (scope, query) => eligibleKind(scope.kind) && scope.chips.length === 0 && looksLikeIdentifier(query.trim()) && host.offered() && host.connections().some((connection) => connection.state === 'connected'),
-    search: async (query, scope, signal) => (await load()).searchIdentifier(host, query.trim(), scope.plugin, signal),
+    search: async (query, scope, signal) => {
+      const own = new AbortController();
+      const end = () => {
+        own.abort();
+      };
+
+      const { promise: late, resolve } = Promise.withResolvers<{ readonly rows: readonly never[]; readonly partial: true }>();
+      const timer = setTimeout(() => {
+        resolve({ rows: [], partial: true });
+        end();
+      }, DEADLINE_MS);
+      signal.addEventListener('abort', end, { once: true });
+      try {
+        return await Promise.race([late, load().then(async (search) => search.searchIdentifier(host, query.trim(), scope.plugin, own.signal))]);
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', end);
+      }
+    },
   };
 }

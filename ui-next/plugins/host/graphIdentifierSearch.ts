@@ -1,7 +1,7 @@
 import { scoreExactTextMatch } from '@omniviewdev/kit';
 import { addressOfKey } from '@omniviewdev/runtime/api';
 import type { GraphFindRequest, GraphMatch, GraphMatches } from '@omniviewdev/runtime/models';
-import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
+import { ErrorTypes, parseAppError, resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { PaletteCandidate } from '../../shell';
 import { LIMITS } from '../../shell/core/palette/types';
 import { recordsConnection } from '../../shell/settings/model/recordedConnections';
@@ -86,8 +86,10 @@ function targetOf(host: GraphIdentifierHost): { readonly connection: HostConnect
 
 /**
  * The resources that hold `text`, when the hub reads it as an identifier: one read, ended when `signal` aborts. Through a recorded connection the read asks for the resources that are gone as well, which only a recorded connection answers; when the hub answers
- * that it holds nothing of the connection (the setting is on and nothing is recorded yet) the read is made again without them. `plugin` is the plugin the palette is narrowed to, and `null` when it is not: a narrowed palette lists that plugin's resources alone.
- * The answer is partial while a live index is still being built, when a connection did not answer, when the hub cut the page, and when no connection is recorded, so that only one could be searched, which the answer says.
+ * that it holds nothing of the connection (the setting is on and nothing is recorded yet: the class `UNAVAILABLE`, which is all the hub's answer says of it) the read is made again without them, and it is then a read of that one connection as it is now. Any other
+ * failure is the source's. `plugin` is the plugin the palette is narrowed to, and `null` when it is not: a narrowed palette lists that plugin's resources alone.
+ * The answer is partial while a live index is still being built, when a connection did not answer, when the hub cut the page, when rows of the plugin were left out to fit the palette, and when only one connection could be searched (none is recorded, or the read fell back
+ * to the connection as it is now), which the answer says.
  */
 export async function searchIdentifier(host: GraphIdentifierHost, text: string, plugin: string | null, signal: AbortSignal) {
   signal.throwIfAborted();
@@ -117,13 +119,15 @@ export async function searchIdentifier(host: GraphIdentifierHost, text: string, 
   };
 
   let answer: GraphMatches;
+  let alone = !recorded;
   try {
     answer = await read(recorded).catch(async (error: unknown) => {
       signal.throwIfAborted();
-      if (!recorded) {
+      if (!recorded || parseAppError(error).type !== ErrorTypes.CONNECTION_FAILED) {
         throw error;
       }
 
+      alone = true;
       return read(false);
     });
   } catch {
@@ -134,14 +138,12 @@ export async function searchIdentifier(host: GraphIdentifierHost, text: string, 
   signal.throwIfAborted();
   const { coverage, truncation } = answer;
   // A find that nothing holds may come as `null` and not as an empty list.
-  const rows = (answer.matches ?? [])
-    .filter((match) => plugin === null || match.resource.pluginID === plugin)
-    .slice(0, LIMITS.rowsPerProvider)
-    .map((match) => rowOf(match, host));
+  const kept = (answer.matches ?? []).filter((match) => plugin === null || match.resource.pluginID === plugin);
+  const rows = kept.slice(0, LIMITS.rowsPerProvider).map((match) => rowOf(match, host));
   const name = host.connectionName?.(connection.plugin, connection.key) ?? connection.name;
   return {
     rows,
-    partial: !recorded || coverage.partial || (coverage.indexing?.length ?? 0) > 0 || truncation.truncated,
-    ...(recorded ? {} : { coverage: `Searched ${name} only` }),
+    partial: alone || kept.length > rows.length || coverage.partial || (coverage.indexing?.length ?? 0) > 0 || truncation.truncated,
+    ...(alone ? { coverage: `Searched ${name} only` } : {}),
   };
 }
