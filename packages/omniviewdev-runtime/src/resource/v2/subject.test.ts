@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addressKey } from './addressKey';
 import type { ResourceAddress, ResourceReference, ScopeEntry } from './reference';
-import { boundedLabel, sameSubject, subjectFromJSON, subjectKey, subjectToJSON, type SubjectV1 } from './subject';
+import { admitSubject, boundedLabel, dataOf, sameSubject, subjectFromJSON, subjectKey, subjectToJSON, type SubjectV1 } from './subject';
 
 // `testdata/subject.json` is the JSON of `resourcev2.Subject` as Go writes it, and the subjects `ValidateSubject` refuses. A Go test of the host (`backend/internal/goldens/subject_test.go`) marshals the same table and compares the bytes, so this test decodes what Go writes.
 type Golden = {
@@ -329,22 +329,109 @@ describe('subject limits, as Go holds them', () => {
   const FIXED = 'widgets'.length + 'acme'.length + 'gadgets'.length;
   const LIMIT = 32 * 1024 * 1024;
 
-  it('refuses a scope past 1,048,576 entries without reading an entry', () => {
-    let reads = 0;
-    const scope = new Array<ScopeEntry>(1_048_577);
-    Object.defineProperty(scope, 0, { get: () => (reads += 1), enumerable: true });
+  /** An array that says it has `length` entries and holds none: every descriptor read of it is counted, and `entry(at)` says what an index holds (nothing: a hole). It costs nothing to make, at any length. */
+  function probed(length: number, entry: (at: number) => unknown = () => undefined, lengthDescriptor?: PropertyDescriptor) {
+    const reads = { indexes: 0, lengths: 0 };
+    const proxy = new Proxy(new Array<unknown>(length), {
+      getOwnPropertyDescriptor: (held, key) => {
+        if (key === 'length') {
+          reads.lengths += 1;
+          return lengthDescriptor ?? Reflect.getOwnPropertyDescriptor(held, key);
+        }
 
-    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } })).toBeUndefined();
-    expect(subjectKey(resource({ address: addressOf('g-1', scope) }))).toBeUndefined();
-    expect(reads).toBe(0);
+        if (typeof key === 'string' && /^\d+$/.test(key)) {
+          reads.indexes += 1;
+          const value = entry(Number(key));
+          return value === undefined ? undefined : { value, writable: true, enumerable: true, configurable: true };
+        }
+
+        return Reflect.getOwnPropertyDescriptor(held, key);
+      },
+    });
+    return { proxy: proxy as unknown as ScopeEntry[], reads };
+  }
+
+  const withScope = (scope: ScopeEntry[]) => ({ kind: 'resource', route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } });
+
+  it('refuses a scope just above 1,048,576 entries before it reads an entry, and one at the limit gets as far as the first', () => {
+    const above = probed(1_048_577);
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope: above.proxy } } })).toBeUndefined();
+    expect(admitSubject(withScope(above.proxy))).toBeUndefined();
+    expect(above.reads.indexes).toBe(0);
+    expect(above.reads.lengths).toBeGreaterThan(0);
+
+    // At the limit the length is no reason to refuse: the first entry is looked at (a hole is refused there).
+    const at = probed(1_048_576);
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope: at.proxy } } })).toBeUndefined();
+    expect(at.reads.indexes).toBe(1);
+
+    // The same walk, with entries, goes on past it.
+    const entries = probed(1_048_576, (index) => (index < 3 ? { dimension: `d${index}`, value: 'v' } : undefined));
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope: entries.proxy } } })).toBeUndefined();
+    expect(entries.reads.indexes).toBe(4);
   });
 
-  it('holds a scope of 1,048,576 entries', () => {
-    const scope = Array.from({ length: 1_048_576 }, (_, at): ScopeEntry => ({ dimension: String(at).padStart(7, '0'), value: 'v' }));
-    const decoded = subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } });
+  it('refuses a scope that is more than the caller will hold before it copies an entry, and stops at the entry that goes over', () => {
+    // Each entry holds at least a unit; the address is 21 units; a million entries do not fit in a thousand.
+    const long = probed(1_000_000, (index) => ({ dimension: `d${index}`, value: 'v' }));
+    expect(admitSubject(withScope(long.proxy), 1000)).toBeUndefined();
+    expect(long.reads.indexes).toBe(0);
 
-    // The decoder has checked the key already: a subject that decodes has one.
-    expect(decoded?.kind === 'resource' ? decoded.reference.address.scope.length : undefined).toBe(1_048_576);
+    // Fewer entries than the budget, each of which is long: it stops when the budget is spent, not at the end of the list.
+    const wide = probed(500, (index) => ({ dimension: `d${index}-${'x'.repeat(100)}`, value: 'v' }));
+    expect(admitSubject(withScope(wide.proxy), 1000)).toBeUndefined();
+    expect(wide.reads.indexes).toBeGreaterThan(0);
+    expect(wide.reads.indexes).toBeLessThanOrEqual(10);
+
+    // Within the budget, it is held.
+    const small = probed(3, (index) => ({ dimension: `d${index}`, value: 'v' }));
+    expect(admitSubject(withScope(small.proxy), 1000)?.kind).toBe('resource');
+    expect(small.reads.indexes).toBe(3);
+  });
+
+  it('reads the length of a scope as the data it is, and refuses what is not a length instead of reading the scope as empty', () => {
+    const entry = () => ({ dimension: 'zone', value: 'north' });
+    const lengths: PropertyDescriptor[] = [
+      { value: -1, writable: true, enumerable: false, configurable: false },
+      { value: 1.5, writable: true, enumerable: false, configurable: false },
+      { value: Number.NaN, writable: true, enumerable: false, configurable: false },
+      { value: 2 ** 32, writable: true, enumerable: false, configurable: false },
+      { value: '1', writable: true, enumerable: false, configurable: false },
+      { get: () => 1, enumerable: false, configurable: false },
+    ];
+    for (const descriptor of lengths) {
+      const scope = probed(1, entry, descriptor);
+      const given = { route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope: scope.proxy } } };
+      expect(subjectFromJSON(given), JSON.stringify(descriptor)).toBeUndefined();
+      expect(admitSubject({ kind: 'resource', ...given }), JSON.stringify(descriptor)).toBeUndefined();
+      expect(scope.reads.indexes).toBe(0);
+    }
+
+    // The honest length is the length it is.
+    const honest = probed(1, entry);
+    expect(admitSubject(withScope(honest.proxy))?.kind).toBe('resource');
+  });
+
+  it('does not throw for a scope, an entry or a member that throws when it is read, or for a revoked proxy', () => {
+    const trap = () => {
+      throw new Error('trap');
+    };
+    const revoked = Proxy.revocable([] as ScopeEntry[], {});
+    revoked.revoke();
+    const throwing = probed(1, trap);
+    const lengthTraps = new Proxy([{ dimension: 'zone', value: 'north' }], { getOwnPropertyDescriptor: trap });
+    const scopes = [revoked.proxy, throwing.proxy, lengthTraps];
+
+    for (const scope of scopes) {
+      expect(() => subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } })).not.toThrow();
+      expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } })).toBeUndefined();
+      expect(() => admitSubject(withScope(scope))).not.toThrow();
+      expect(admitSubject(withScope(scope))).toBeUndefined();
+    }
+
+    expect(() => dataOf(revoked.proxy, ['length'])).not.toThrow();
+    expect(dataOf(revoked.proxy, ['length'])).toBeUndefined();
+    expect(dataOf(new Proxy({}, { getOwnPropertyDescriptor: trap }), ['a'])).toBeUndefined();
   });
 
   it('refuses an address of more than 32 MiB of UTF-8, counting bytes and not units', () => {
@@ -470,6 +557,105 @@ describe('sameSubject', () => {
     expect(sameSubject(undefined, undefined)).toBe(true);
     expect(sameSubject(subject, undefined)).toBe(false);
     expect(sameSubject(undefined, subject)).toBe(false);
+  });
+});
+
+describe('admitSubject, which takes a subject a page or a plugin wrote in code', () => {
+  const route = { connection: 'c1' };
+  const reference = { address: addressOf('g-1', scopeOf(['zone', 'north'])), incarnation: 'uid-1' };
+  const type = { plugin: 'widgets', provider: 'widgets', type: 'gadgets' };
+
+  it('keeps each arm with its label cut at 120 units, as a frozen copy', () => {
+    const resourceSubject = admitSubject({ kind: 'resource', route, reference, part: { kind: 'container', name: 'main' }, label: 'a'.repeat(130) });
+    const connectionSubject = admitSubject({ kind: 'connection', route, label: 'Production' });
+    const typeSubject = admitSubject({ kind: 'type', route, ...type });
+
+    expect(resourceSubject).toEqual({ kind: 'resource', route, reference, part: { kind: 'container', name: 'main' }, label: 'a'.repeat(120) });
+    expect(connectionSubject).toEqual({ kind: 'connection', route, label: 'Production' });
+    expect(typeSubject).toEqual({ kind: 'type', route, ...type });
+    for (const subject of [resourceSubject, connectionSubject, typeSubject]) {
+      expect(Object.isFrozen(subject)).toBe(true);
+      expect(Object.isFrozen(subject?.route)).toBe(true);
+    }
+    expect(Object.isFrozen(resourceSubject?.kind === 'resource' ? resourceSubject.reference.address.scope : undefined)).toBe(true);
+  });
+
+  it('holds no label that is empty and hands back a subject it admitted, as the same object', () => {
+    const admitted = admitSubject({ kind: 'connection', route, label: '' });
+
+    expect(admitted).toEqual({ kind: 'connection', route });
+    expect(admitted && 'label' in admitted).toBe(false);
+    expect(admitSubject(admitted)).toBe(admitted);
+  });
+
+  it('holds none of the object it was given', () => {
+    const scope = scopeOf(['zone', 'north']);
+    const given = { kind: 'resource', route: { connection: 'c1' }, reference: { address: addressOf('g-1', scope) } };
+    const admitted = admitSubject(given);
+    scope[0].value = 'south';
+    given.route.connection = 'c2';
+
+    expect(admitted?.route.connection).toBe('c1');
+    expect(admitted?.kind === 'resource' ? admitted.reference.address.scope[0].value : undefined).toBe('north');
+  });
+
+  it('refuses a missing or unknown kind and a subject of one arm with the members of another', () => {
+    const part = { kind: 'container', name: 'main' };
+    const refused = [
+      { route },
+      { kind: 'bogus', route },
+      { kind: 7, route },
+      { kind: 'resource', route },
+      { kind: 'resource', route, reference: null },
+      { kind: 'resource', route, reference, ...type },
+      { kind: 'connection', route, reference },
+      { kind: 'connection', route, part },
+      { kind: 'connection', route, ...type },
+      { kind: 'type', route, ...type, reference },
+      { kind: 'type', route, ...type, part },
+      { kind: 'type', route, plugin: 'widgets', provider: '', type: 'gadgets' },
+      { kind: 'type', route, plugin: 'widgets', provider: 'widgets' },
+      { kind: 'connection', route: { connection: '' } },
+      { kind: 'connection', route, label: 7 },
+      { kind: 'resource', route, reference: { address: addressOf('') } },
+    ];
+    for (const value of refused) {
+      expect(admitSubject(value), JSON.stringify(value)).toBeUndefined();
+    }
+    for (const value of [undefined, null, 'text', 7, [], [{ kind: 'connection', route }]]) {
+      expect(admitSubject(value)).toBeUndefined();
+    }
+  });
+
+  it('reads own data once: no inherited member, no getter, no throw', () => {
+    let calls = 0;
+    const getter = (target: Record<string, unknown>, key: string, value: unknown) => Object.defineProperty(target, key, { get: () => (calls += 1, value), enumerable: true });
+    const trap = () => {
+      throw new Error('trap');
+    };
+    const attempts: unknown[] = [
+      Object.create({ kind: 'connection', route }),
+      Object.assign(Object.create({ route }), { kind: 'connection' }),
+      getter({ route }, 'kind', 'connection'),
+      getter({ kind: 'connection' }, 'route', route),
+      { kind: 'connection', route: getter({}, 'connection', 'c1') },
+      getter({ kind: 'connection', route }, 'label', 'Production'),
+      { kind: 'resource', route, reference: getter({}, 'address', addressOf()) },
+      new Proxy({}, { getOwnPropertyDescriptor: trap, get: trap, has: trap }),
+    ];
+
+    expect(() => attempts.map((value) => admitSubject(value))).not.toThrow();
+    expect(attempts.map((value) => admitSubject(value))).toEqual(attempts.map(() => undefined));
+    expect(calls).toBe(0);
+  });
+
+  it('holds the limits of Go before it copies: a scope past 1,048,576 entries is not read', () => {
+    let reads = 0;
+    const scope = new Array<ScopeEntry>(1_048_577);
+    Object.defineProperty(scope, 0, { get: () => (reads += 1), enumerable: true });
+
+    expect(admitSubject({ kind: 'resource', route, reference: { address: { ...addressOf(), scope } } })).toBeUndefined();
+    expect(reads).toBe(0);
   });
 });
 
