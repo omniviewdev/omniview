@@ -26,7 +26,8 @@ it('keeps denied regions visible but out of inspection and clears the previous d
   render(<examples.Comparison />);
   const control = screen.getByRole('combobox', { name: 'Inspect region' });
   const denied = screen.getByRole('row', { name: /ap-south-1/ });
-  expect(within(denied).getAllByRole('img', { name: 'Access denied' })).toBeTruthy();
+  expect(within(denied).getAllByRole('img', { name: 'Access denied' })).toHaveLength(3);
+  expect(screen.getByRole('img', { name: /eu-central-1, .*: none/ }).textContent).toBe('—');
   expect(within(control).queryByRole('option', { name: 'ap-south-1' })).toBeNull();
   expect(screen.getByRole('cell', { name: /eu-west-1, .*: not applicable/ })).toBeDefined();
   expect(screen.getByRole('img', { name: 'No observation' })).toBeDefined();
