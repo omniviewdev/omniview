@@ -9,9 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/omniviewdev/omniview/internal/telemetry/stall"
-	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
-	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -19,6 +16,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/stall"
+	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
 // Plugin diagnostics pull in-plugin measurements over the lifecycle RPC and
@@ -34,6 +35,7 @@ const (
 	pluginDiagnosticsTimeout  = 500 * time.Millisecond
 	// pluginDiagnosticsStale is three polling intervals.
 	pluginDiagnosticsStale = 3 * pluginDiagnosticsInterval
+	rpcFailureThreshold    = 3
 
 	maxPluginDiagnosticsBytes = 64 << 10
 	// Byte cost charged against the host-wide budget: a point, each of its attributes, each bucket.
@@ -125,7 +127,10 @@ var pluginDiagnostics = struct {
 	ordinal uint64
 	stop    context.CancelFunc
 	now     func() time.Time
-}{entries: map[string]*pluginDiagnosticsEntry{}, now: time.Now}
+}{
+	Mutex: sync.Mutex{}, entries: map[string]*pluginDiagnosticsEntry{},
+	monitor: nil, ordinal: 0, stop: nil, now: time.Now,
+}
 
 // RegisterPluginDiagnosticsSource supplies running backends and starts the
 // polling goroutine. Passing nil stops polling and drops every cached reply.
@@ -184,7 +189,9 @@ func pollPluginDiagnostics(ctx context.Context, targets []PluginDiagnosticsTarge
 		if entry == nil || entry.generation != target.Generation {
 			// New or replaced backend: the old reply and probe result are void.
 			pluginDiagnostics.ordinal++
-			entry = &pluginDiagnosticsEntry{generation: target.Generation, ordinal: pluginDiagnostics.ordinal}
+			entry = new(pluginDiagnosticsEntry)
+			entry.generation = target.Generation
+			entry.ordinal = pluginDiagnostics.ordinal
 			pluginDiagnostics.entries[target.PluginID] = entry
 		}
 		skipDiagnostics := entry.state == DiagnosticsUnsupported
@@ -259,7 +266,7 @@ func fetchPluginDiagnostics(ctx context.Context, target PluginDiagnosticsTarget,
 		entry.firstFail = healthStart
 	}
 	entry.failures++
-	capture := entry.failures >= 3
+	capture := entry.failures >= rpcFailureThreshold
 	ordinal, elapsed := entry.ordinal, end.Sub(entry.firstFail)
 	pluginDiagnostics.Unlock()
 	if capture {

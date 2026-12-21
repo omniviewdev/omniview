@@ -1,26 +1,27 @@
 package telemetry
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/internal/diagnostics"
-	"github.com/omniviewdev/omniview/internal/telemetry/stall"
-	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
-	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 	"github.com/stretchr/testify/require"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/omniviewdev/omniview/internal/diagnostics"
+	"github.com/omniviewdev/omniview/internal/telemetry/stall"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
 func reset(t *testing.T) {
@@ -128,9 +129,9 @@ func TestSustainedRPCFailureSurvivesAbruptExit(t *testing.T) {
 	require.Len(t, files, 1)
 	data, err := os.ReadFile(files[0])
 	require.NoError(t, err)
-	trace := string(data)
-	require.True(t, strings.Contains(trace, "backend=2 health=deadline"), "missing failure marker")
-	require.False(t, strings.Contains(trace, "private-"), "trace contains private RPC data")
+	// Avoid printing the binary trace in assertion failures.
+	require.GreaterOrEqual(t, bytes.Index(data, []byte("backend=2 health=deadline")), 0, "missing failure marker")
+	require.Negative(t, bytes.Index(data, []byte("private-")), "trace contains private RPC data")
 	require.NotContains(t, files[0], "private-plugin")
 }
 

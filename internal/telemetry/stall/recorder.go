@@ -2,6 +2,7 @@ package stall
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"runtime/trace"
@@ -170,13 +171,13 @@ type RPCWindow struct {
 // RPCWindow returns the active recording window if the RPC slot is available.
 func (m *Monitor) RPCWindow() RPCWindow {
 	if m == nil || m.flight == nil {
-		return RPCWindow{}
+		return RPCWindow{r: nil, epoch: 0}
 	}
 	r := m.flight
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.rec == nil || r.blocked || r.closed || r.rpcTaken {
-		return RPCWindow{}
+		return RPCWindow{r: nil, epoch: 0}
 	}
 	return RPCWindow{r: r, epoch: r.epoch}
 }
@@ -210,7 +211,7 @@ func (w RPCWindow) Snapshot(backend uint64, deadline bool, fetch, health, streak
 	revoked := r.epoch != w.epoch
 	// A concurrent stall or manual snapshot must not consume this slot.
 	// Don't repeatedly attempt disk writes on persistent storage errors.
-	if revoked || err == flight.ErrBusy || err == flight.ErrRateLimited {
+	if revoked || errors.Is(err, flight.ErrBusy) || errors.Is(err, flight.ErrRateLimited) {
 		r.rpcTaken = false
 	}
 	r.mu.Unlock()
