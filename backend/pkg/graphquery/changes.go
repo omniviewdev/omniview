@@ -128,7 +128,7 @@ func (c *call) changePage(ctx context.Context, query graphhistory.ChangesQuery, 
 }
 
 func (c *call) changeScope(peek *invocation.Request) changeScope {
-	return changeScope{c: c, peek: peek, members: nil, walked: false}
+	return changeScope{c: c, peek: peek, members: nil, depth: nil, walked: false}
 }
 
 // prepare admits each endpoint before it can be a bridge. Runs need the complete membership even when
@@ -238,6 +238,7 @@ type changeScope struct {
 	c       *call
 	peek    *invocation.Request
 	members map[graphhistory.Ref]bool
+	depth   map[graphhistory.Ref]int // Only a partially admitted diff must replace the seam's distances.
 	walked  bool
 }
 
@@ -352,6 +353,9 @@ func (s *changeScope) expand(ctx context.Context, q *graphhistory.ChangesQuery, 
 		if err != nil {
 			return s.c.changeError(ctx, err)
 		}
+		if i == 0 && s.depth != nil && q.To == "" {
+			q.To = graphhistory.Instant(settledOf(hood.Settled))
+		}
 		if err = checkBounds(len(hood.Nodes), MaxNeighbourhoodNodes, hood.Coverage, q.Allow); err != nil {
 			return err
 		}
@@ -428,6 +432,15 @@ func (s *changeScope) cross(ctx context.Context, link *graphhistory.Link, reache
 	}
 	if s.members[b] {
 		reached[b] = step + 1
+		if s.depth != nil {
+			d := step + 1
+			if up {
+				d = -d
+			}
+			if old, ok := s.depth[b]; !ok || nearerDepth(d, old) == d {
+				s.depth[b] = d
+			}
+		}
 	}
 	return nil
 }

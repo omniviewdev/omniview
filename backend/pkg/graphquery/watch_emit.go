@@ -20,6 +20,7 @@ import (
 type queuedNudge struct {
 	Nudge
 	links *linkBatch
+	tick  bool
 }
 
 // outbox is what waits to be told to one owner.
@@ -52,7 +53,7 @@ func mergeNudges(held, later Nudge) Nudge {
 
 // tellLocked queues a nudge for the owner of its watch, and starts the goroutine that tells it when the owner has none. A hub with no emitter, and a registry that is closed, tell
 // nobody.
-func (r *registry) tellLocked(w *watch, n Nudge, links *linkBatch) {
+func (r *registry) tellLocked(w *watch, n Nudge, links *linkBatch, tick bool) {
 	if r.nudge == nil || r.closed {
 		return
 	}
@@ -72,14 +73,15 @@ func (r *registry) tellLocked(w *watch, n Nudge, links *linkBatch) {
 	default:
 		n = mergeNudges(queued.Nudge, n)
 		links = links.merged(queued.links)
+		tick = tick || queued.tick
 	}
 	if n.Ended != "" {
 		box.ended++
 	}
 	if n.Ended != "" || n.Data {
-		links = nil
+		links, tick = nil, false
 	}
-	box.nudges[n.Token] = queuedNudge{Nudge: n, links: links}
+	box.nudges[n.Token] = queuedNudge{Nudge: n, links: links, tick: tick}
 	if !box.sending {
 		box.sending = true
 		r.senders.Add(1)
@@ -110,15 +112,19 @@ func (r *registry) send(owner string, box *outbox) {
 		}
 		// The owner may have been blocked on another nudge when the entry was suspended.
 		w := r.tokens[token]
-		if (n.Data || queued.links != nil) && w != nil && w.entry.suspended() {
+		if (n.Data || queued.links != nil || queued.tick) && w != nil && w.entry.suspended() {
 			if n.Data {
 				w.nudge |= flagData
-			} else if w.links != nil {
+			}
+			if queued.links != nil && w.links != nil {
 				w.telling = queued.links.merged(w.telling)
 				w.nudge |= flagLinks
 			}
+			if queued.tick && len(w.ticks) != 0 {
+				w.nudge |= flagLive
+			}
 			r.queueLocked(w)
-			n.Data, queued.links = false, nil
+			n.Data, queued.links, queued.tick = false, nil, false
 			if !n.Recording && !n.Record {
 				// Nothing left the outbox. The previous interval had already elapsed when we
 				// queued this nudge, so the retry owes no wait once the reach is current.
@@ -127,6 +133,10 @@ func (r *registry) send(owner string, box *outbox) {
 				continue
 			}
 		}
+		if queued.tick && w != nil && len(w.ticks) != 0 {
+			n.Data = true
+			queued.links = nil
+		}
 		var batch *linkBatch
 		if queued.links != nil && w != nil && w.links != nil {
 			batch = queued.links.retained(w.entry)
@@ -134,9 +144,9 @@ func (r *registry) send(owner string, box *outbox) {
 		r.mu.Unlock()
 		if queued.links != nil {
 			n.Data = batch != nil && batch.permitted(r.ctx, w.entry)
-			if !n.Data && !n.Recording && !n.Record {
-				continue
-			}
+		}
+		if !n.Data && !n.Recording && !n.Record && n.Ended == "" {
+			continue
 		}
 		r.nudge(owner, n)
 	}

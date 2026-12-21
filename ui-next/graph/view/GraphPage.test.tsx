@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LinkProvider, MenuHost } from '@omniviewdev/kit';
+import { graphLenses } from '@omniviewdev/runtime/api';
 import type { GraphCatalogResult, GraphHistoryInfo, GraphStatementResult, GraphHistoryResult } from '@omniviewdev/runtime/models';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { createTabsStore, Shell, type Location, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { category, fakeHost, setting } from '../../shell/settings/model/testing';
@@ -19,6 +21,7 @@ import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import { STRUCTURE_ROOM } from './useStructure';
 import type * as Api from '@omniviewdev/runtime/api';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
@@ -45,7 +48,7 @@ const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', sta
 const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
 
 /** A window with one Graph tab on `params`, over fakes. */
-function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0] } = {}) {
+function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly graphVisuals?: GraphPageDeps['graphVisuals'] } = {}) {
   const history = createGraphDouble();
   graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
@@ -54,6 +57,7 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
   const timers = fakeTimers();
   const deps: GraphPageDeps = {
     history: history.reads,
+    ...(options.graphVisuals === undefined ? {} : { graphVisuals: options.graphVisuals }),
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
@@ -197,6 +201,138 @@ describe('the Graph page', () => {
     expect(within(regions[0]).getByRole('checkbox', { name: 'sprockets 2' })).toBeDefined();
   });
 
+  it('changes structure without losing the original selection or rereading, and keeps the choices in this tab only', async () => {
+    const made = mount();
+    const up = node('sprockets', 'before', -1);
+    const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
+    const down = node('sprockets', 'after', 1);
+    await ready(made, neighbourhood([centre, down, up], [edge(2, 0, 'exposes'), edge(0, 1, 'uses')]));
+    const pane = within(screen.getByRole('region', { name: 'Graph of resources' }));
+    expect(pane.getByRole('radio', { name: 'Rings' })).toBeChecked();
+    expect(pane.queryByRole('combobox', { name: 'Lens' })).toBeNull();
+    fireEvent.click(pane.getByRole('radio', { name: 'Structure' }));
+    const lens = () => pane.getByRole('combobox', { name: 'Lens' });
+    expect(lens()).toHaveDisplayValue('Automatic');
+    fireEvent.change(lens(), { target: { value: 'dependencies' } });
+    fireEvent.keyDown(pane.getByRole('group', { name: /^Graph, /u }), { key: 'l' });
+    expect(pane.getByRole('radio', { name: 'List' })).toBeChecked();
+    const rows = () => pane.getAllByRole('rowheader').map((cell) => cell.closest('tr')?.getAttribute('data-ov-id'));
+    expect(rows()).toEqual([up.resource.addressKey, centre.resource.addressKey, down.resource.addressKey]);
+    const pick = () => within(pane.getByRole('rowheader', { name: /^before\b/u })).getByRole('button');
+    fireEvent.click(pick());
+    fireEvent.change(pane.getByRole('combobox', { name: 'Group by' }), { target: { value: 'connection' } });
+    expect(pane.getAllByRole('cell', { name: CONNECTION })).toHaveLength(3);
+    expect(pane.getByRole('table').querySelectorAll('[data-ov-edge]')).toHaveLength(4);
+    fireEvent.change(lens(), { target: { value: 'traffic' } });
+    expect(pane.getByRole('table').querySelectorAll('[data-ov-edge]')).toHaveLength(2);
+    expect(rows().sort()).toEqual([up.resource.addressKey, centre.resource.addressKey, down.resource.addressKey].sort());
+    fireEvent.click(pane.getByRole('radio', { name: 'Rings' }));
+    expect(pick()).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(pane.getByRole('radio', { name: 'Structure' }));
+    expect(lens()).toHaveDisplayValue('Traffic');
+    expect(pane.getByRole('combobox', { name: 'Group by' })).toHaveDisplayValue('Connection');
+    expect(pick()).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'before' })).toBeDefined();
+    expect(made.history.calls.neighbourhood).toHaveLength(1);
+    cleanup();
+
+    await ready(mount());
+    expect(screen.getByRole('radio', { name: 'Rings' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Graph' })).toBeChecked();
+  });
+
+  it('draws the views and the structure choices as glyphs with the same names where the toolbar has little room, and with words where it has room', async () => {
+    const room = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(STRUCTURE_ROOM - 1);
+    await ready(mount());
+    const toolbar = () => within(screen.getByRole('group', { name: 'Graph view' }));
+    for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
+      expect(toolbar().getByRole('radio', { name })).toHaveTextContent('');
+    }
+
+    // The lens and the grouping keep their words, and the room the glyphs left.
+    fireEvent.click(toolbar().getByRole('radio', { name: 'Structure' }));
+    expect(toolbar().getByRole('combobox', { name: 'Lens' })).toBeInTheDocument();
+    expect(toolbar().getByRole('combobox', { name: 'Group by' })).toBeInTheDocument();
+    cleanup();
+
+    room.mockReturnValue(STRUCTURE_ROOM);
+    await ready(mount());
+    for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
+      expect(toolbar().getByRole('radio', { name })).toHaveTextContent(name);
+    }
+  });
+
+  it('uses the centre’s pack without forcing a preset, keeps focus while its facts arrive and lets the person turn frames off', async () => {
+    const visual = {
+      id: 1,
+      graph: {
+        types: [{ target: { provider: PLUGIN, type: 'widgets' }, groupBy: { fact: 'pool' } }],
+        lenses: [{ ...graphLenses.ownership, id: 'regional', label: 'Regional' }],
+      },
+    };
+    const made = mount({ graphVisuals: { get: (key) => (key === typeVisualKey(PLUGIN, 'widgets') ? visual : undefined), subscribe: () => () => undefined } });
+    const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
+    const other = node('sprockets', 's1', 1);
+    await ready(made, neighbourhood([centre, other], [edge(0, 1)]));
+    fireEvent.click(screen.getByRole('radio', { name: 'Structure' }));
+    const lenses = within(screen.getByRole('combobox', { name: 'Lens' }));
+    expect(lenses.getByRole('option', { name: 'Regional' })).toBeDefined();
+    expect(lenses.queryByRole('option', { name: 'Traffic' })).toBeNull();
+    expect(lenses.queryByRole('option', { name: 'Dependencies' })).toBeNull();
+    expect(made.history.calls.neighbourhood[1]?.request.attributes).toEqual(['pool']);
+    const graph = screen.getByRole('group', { name: /^Graph, /u });
+    act(() => {
+      graph.focus();
+    });
+    fireEvent.keyDown(graph, { key: 'n' });
+    await act(async () => {
+      made.history.calls.neighbourhood[1]?.resolve(neighbourhood([{ ...centre, attributes: { pool: 'Blue' } }, other], [edge(0, 1)]));
+      await settle();
+    });
+    expect(graph).toHaveFocus();
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 's1' })).toBeDefined();
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    const pane = within(screen.getByRole('region', { name: 'Graph of resources' }));
+    expect(pane.getByRole('cell', { name: 'Blue' })).toBeDefined();
+    fireEvent.change(pane.getByRole('combobox', { name: 'Group by' }), { target: { value: 'none' } });
+    expect(pane.queryByRole('columnheader', { name: 'Group' })).toBeNull();
+    expect(pane.getAllByRole('rowheader')).toHaveLength(2);
+  });
+
+  it('draws a cycle of dependencies in both directions: every resource and each line once from each end, the selection kept, nothing read again', async () => {
+    const made = mount();
+    const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
+    const other = node('sprockets', 's1', 1);
+    await ready(made, neighbourhood([centre, other], [edge(0, 1, 'uses'), edge(1, 0, 'uses')]));
+    const pane = within(screen.getByRole('region', { name: 'Graph of resources' }));
+    fireEvent.click(pane.getByRole('radio', { name: 'Structure' }));
+    fireEvent.change(pane.getByRole('combobox', { name: 'Lens' }), { target: { value: 'dependencies' } });
+    const graph = () => pane.getByRole('group', { name: /^Graph, /u });
+    // Dependencies rank down by default, and the person can turn the same drawing to the right and back.
+    expect(pane.getByRole('radio', { name: 'Down' })).toBeChecked();
+    act(() => {
+      graph().focus();
+    });
+    fireEvent.keyDown(graph(), { key: 'n' });
+    fireEvent.keyDown(graph(), { key: 'Enter' });
+    const selected = within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 's1' });
+    expect(selected).toBeDefined();
+    for (const direction of ['Right', 'Down', 'Right']) {
+      fireEvent.click(pane.getByRole('radio', { name: direction }));
+      expect(pane.getByRole('radio', { name: direction })).toBeChecked();
+      expect(graph().querySelectorAll('[data-ov-camera] > svg g[data-ov-id]:not([data-ov-hue])')).toHaveLength(2);
+      fireEvent.keyDown(graph(), { key: 'l' });
+      const table = pane.getByRole('table');
+      expect([...table.querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-ov-id')).sort()).toEqual([centre, other].map((resource) => resource.resource.addressKey).sort());
+      expect(table.querySelectorAll('li[data-ov-edge]')).toHaveLength(4);
+      fireEvent.keyDown(table, { key: 'l' });
+    }
+
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 's1' })).toBeDefined();
+    expect(made.history.calls.neighbourhood).toHaveLength(1);
+  });
+
   it('says history is off by a glyph, a title and the one way to turn it on, keeps the sentence off the page, and turns it on', async () => {
     const made = mount();
     await act(async () => {
@@ -328,6 +464,10 @@ describe('the Graph page', () => {
     const key = screen.getByRole('group', { name: 'Key' });
     expect(within(key).getByText('Time not observed')).toBeDefined();
     expect(within(key).queryByText('Exists')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Structure' }));
+    expect(document.querySelector('[data-ov-part="graph-canvas"]')).toHaveAttribute('data-ov-time', 'gap');
+    expect(states()).toContain('last-seen');
+    expect(states()).not.toContain('present');
   });
 
   it('finds a resource by the start of its name within a kind, and centres on the one chosen: a new entry in the tab’s history', async () => {
@@ -810,6 +950,7 @@ describe('the Graph page: the axis and what was left out', () => {
     expect(screen.queryByRole('group', { name: 'Time axis' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Steps from the centre' })).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Compare two times' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Structure' })).toBeNull();
   });
 
   const JOINED = joinsAnswer([['owns', 'widgets', 'sprockets', false, 9]]);

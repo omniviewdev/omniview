@@ -1,5 +1,5 @@
-import { BrandMark, Button, Icon, Line, Pending, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
-import { memo, useRef, useState, type KeyboardEvent } from 'react';
+import { BrandMark, Button, Icon, Line, Pending, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { memo, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import styles from './Home.module.css';
 
@@ -131,11 +131,12 @@ function narrow(groups: readonly HomeConnectionGroup[], words: readonly string[]
 
 type PluginsProps = {
   readonly entries: readonly HomeEntry[];
+  readonly pageEntry: boolean;
   readonly onOpen: HomeProps['onOpenPlugin'];
 };
 
 /** The plugins that can be opened: one native button each, in a roving list (one Tab stop, the arrows, Home and End move the focus). The state word, when there is one, follows the name on its baseline. */
-const Plugins = memo(function Plugins({ entries, onOpen }: PluginsProps) {
+const Plugins = memo(function Plugins({ entries, pageEntry, onOpen }: PluginsProps) {
   return (
     <section className={styles.section} aria-label="Plugins you can open">
       <Text as="h2" variant="title">
@@ -143,12 +144,13 @@ const Plugins = memo(function Plugins({ entries, onOpen }: PluginsProps) {
       </Text>
       <div className={styles.rows}>
         <RovingGroup label="Plugins you can open" kind="column" gap={2}>
-          {entries.map((entry) => (
+          {entries.map((entry, index) => (
             <button
               key={entry.id}
               type="button"
               className={styles.row}
               data-home-part="plugin"
+              data-page-entry={pageEntry && index === 0 ? '' : undefined}
               onClick={(event) => {
                 onOpen(entry.id, event);
               }}
@@ -245,6 +247,7 @@ function Rows({ label, rows, menu, onOpen }: RowsProps) {
 }
 
 type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry'> & {
+  readonly searchable: boolean;
   readonly state: HomeProps['connections'];
   readonly onOpen: HomeProps['onOpenConnection'];
 };
@@ -253,11 +256,8 @@ type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry'> & {
  * The side column (the mock's `home__side`: Recent, then the connections): the field that narrows both by name at its top, when there are many; Recent, the connections used last; and the connections of every plugin, one block for
  * each plugin with the plugin's name over it when the host says to name them. The query is this component's: a character typed re-renders this column and nothing else of the page, and draws only the rows that come or go.
  */
-function Side({ recent, groups, menu, state, onOpen, onRetry }: SideProps) {
+function Side({ recent, groups, searchable, menu, state, onOpen, onRetry }: SideProps) {
   const [query, setQuery] = useState('');
-  const root = useRef<HTMLDivElement>(null);
-  const total = recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0);
-  const searchable = total > FILTER_ABOVE;
   // The words of a query that cannot be typed (the field is gone) narrow nothing.
   const words = searchable ? wordsOf(query) : NO_WORDS;
   const narrowed = words.length > 0;
@@ -277,16 +277,16 @@ function Side({ recent, groups, menu, state, onOpen, onRetry }: SideProps) {
     }
 
     if (event.target instanceof Element && event.target.closest('[data-home-part="connection"]') !== null) {
-      root.current?.querySelector<HTMLInputElement>('input[data-home-part="search"]')?.focus();
+      focusEntry(event.currentTarget);
     }
   };
 
   return (
-    <div ref={root} className={styles.side} data-home-part="side" onKeyDown={typeIntoField}>
+    <div className={styles.side} data-home-part="side" onKeyDown={typeIntoField}>
       {searchable ? (
         <div className={styles.find}>
           <div className={styles.search}>
-            <SearchField label="Search connections" value={query} onValueChange={setQuery} data-home-part="search" />
+            <SearchField label="Search connections" value={query} onValueChange={setQuery} data-home-part="search" data-page-entry="" />
           </div>
           {/* Kept in the page while the field is, so that what a query finds, or does not, is said when it changes. */}
           <output className={styles.status}>
@@ -358,9 +358,11 @@ function Side({ recent, groups, menu, state, onOpen, onRetry }: SideProps) {
  * page's own width, two. A page with no plugin draws no plugins section and a page with no connection to show draws no connections section, so no heading stands over nothing.
  */
 export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry }: HomeProps) {
+  const searchable = recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
   return (
     <ViewFrame
       label="Home content"
+      data-ov-entry-pending={connections === 'loading' ? '' : undefined}
       header={(
         <Stack gap={12}>
           <Text as="h1" variant="heading">
@@ -378,10 +380,10 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
         <div className={styles.grid}>
           {entries.length === 0 ? null : (
             <div className={styles.main} data-home-part="main">
-              <Plugins entries={entries} onOpen={onOpenPlugin} />
+              <Plugins entries={entries} pageEntry={!searchable && connections !== 'loading'} onOpen={onOpenPlugin} />
             </div>
           )}
-          <Side recent={recent} groups={groups} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} />
+          <Side recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} />
         </div>
         {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
         <div className={styles.said} aria-live="polite" aria-atomic="true" data-home-part="announcement">

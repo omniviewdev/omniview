@@ -74,10 +74,13 @@ describe('RailItem paint', () => {
       expect(entry.selector, 'the open place is the same whether the rail has the focus or not').not.toMatch(/:focus(?!-visible)|focus-within/);
     }
 
-    expect(rule('.root[aria-current=\'true\']')['background-color']).toBe('var(--ov-accent)');
+    expect(rule('.root[aria-current=\'true\']')['background-color']).toBe('transparent');
+    expect(rule('.root[aria-current=\'true\']::before')).toMatchObject({
+      'background-color': 'var(--ov-accent)', 'inset-inline-start': '0', 'inset-block': '0', width: '2px',
+    });
   });
 
-  it('keeps hover different from the open place: the neutral fill under the pointer, and the accent stays under it', () => {
+  it('keeps the open place transparent under the pointer', () => {
     const rules = cssRules(css);
     const hover = rules.findIndex((entry) => entry.selector === '.root:hover');
     const open = rules.findIndex((entry) => entry.selector === '.root[aria-current=\'true\']');
@@ -85,9 +88,8 @@ describe('RailItem paint', () => {
     expect(open, 'the open place comes after the hover, so that it wins').toBeGreaterThan(hover);
   });
 
-  it('draws the ring inside the cell, so that the rail\'s edge never cuts it, and in the glyph\'s colour on the accent', () => {
+  it('draws the ring inside the cell so the rail never cuts it off', () => {
     expect(rule('.root:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
-    expect(rule('.root[aria-current=\'true\']:focus-visible')['outline-color']).toBe('currentcolor');
   });
 });
 
@@ -164,16 +166,15 @@ describe('RailItem mark', () => {
 });
 
 describe('RailItem brand', () => {
-  it('draws the mark of the brand in the 24 px box while there is no image, and the image once there is one', () => {
+  it('draws the brand in the 28 px plugin box while there is no image, and the image once there is one', () => {
     const { container, rerender } = render(<RailItem icon="package" label="Alpha" brand="postgresql" />);
     expect(container.querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
-    // On a plate, in the open place and not: the mark never meets the rail's fill, the pointer's or the accent's.
     for (const current of [false, true]) {
       rerender(<RailItem icon="package" label="Alpha" brand="postgresql" current={current} />);
       const mark = container.querySelector('[data-ov-brand="postgresql"]');
-      expect(mark?.hasAttribute('data-ov-plate')).toBe(true);
-      expect(mark?.querySelectorAll('img')).toHaveLength(1);
-      expect(mark?.querySelector('img')?.getAttribute('width')).toBe('24');
+      expect(mark?.hasAttribute('data-ov-plate')).toBe(false);
+      expect(mark?.closest('[data-ov-tone]')?.getAttribute('data-ov-size')).toBe('28');
+      expect(mark?.querySelectorAll('img')).toHaveLength(2);
     }
 
     rerender(<RailItem icon="package" label="Alpha" brand="postgresql" />);

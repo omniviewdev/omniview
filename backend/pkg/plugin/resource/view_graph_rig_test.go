@@ -21,6 +21,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The graph arm over the host's wiring of the hub: two connections of one plugin recorded into the reference history by the ingest, the hub over it with the clock of the registry of
@@ -67,7 +68,7 @@ func kindsOf(events []viewdata.Event) []string {
 
 type viewWindows struct {
 	mu      sync.Mutex
-	windows map[string]*viewWindow
+	windows map[string]application.Window
 }
 
 func (v *viewWindows) WindowOf(owner string) (application.Window, error) {
@@ -136,10 +137,15 @@ func newGraphArmRig(t testing.TB) *graphArmRig {
 func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 	t.Helper()
 	rig := &graphArmRig{
-		watchHostRig: newWatchHostRig(t), t: t, windows: &viewWindows{windows: make(map[string]*viewWindow)},
+		watchHostRig: newWatchHostRig(t), t: t, windows: &viewWindows{windows: make(map[string]application.Window)},
 		refused: make(map[string]bool), refusedOperations: make(map[string]bool), refusedTo: make(map[[2]string]bool), holds: make(map[string]chan struct{}), calls: make(map[string]int),
 		connectionCalls: make(map[[2]string]int), readers: make(map[string]bool),
 	}
+	// The controller lists configured connections independently of which ones the ingest is observing.
+	ctrl := rig.ingest.ctrl
+	ctrl.connsMu.Lock()
+	ctrl.connections["p1"] = []types.Connection{{ID: "busy"}, {ID: "quiet"}, {ID: "waiting"}}
+	ctrl.connsMu.Unlock()
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(rig.authorize))
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error {
 		rig.mu.Lock()

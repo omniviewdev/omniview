@@ -86,7 +86,10 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
         tabIndex={stop ? 0 : -1}
         data-tab-id={id}
         {...hoverCard(id, { arrow: 'down' })}
-        onClick={() => {
+        onClick={(event) => {
+          // WebKit does not necessarily focus a clicked button. Keep a stop
+          // while the selected session connects, even from a page field.
+          event.currentTarget.focus();
           store.activateSession(id);
           // Choosing a session by pressing is wanting to work in it: the keyboard goes into its body (./bodyFocus.ts), which takes it when it can.
           askBodyFocus(store, id);

@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from 'react';
 
 type Props = { readonly id: string; readonly selected: string; readonly children: ReactNode };
-type Focus = { readonly node: Element; readonly trigger?: Element };
+type Focus = { readonly node: Element; readonly trigger?: Element; readonly inDialog?: boolean };
 
 /** Capture the actual focused node before React removes it, including a popup belonging to the detail trigger. */
 export class DetailFocus extends Component<Props> {
@@ -21,7 +21,7 @@ export class DetailFocus extends Component<Props> {
     }
 
     if (panel && (panel.contains(active) || (active.getAttribute('role') === 'tab' && active.getAttribute('aria-controls') === panel.id))) {
-      return { node: active };
+      return { node: active, inDialog: active.closest('dialog') !== null };
     }
 
     return null;
@@ -47,8 +47,8 @@ export class DetailFocus extends Component<Props> {
       }
     };
 
-    // MenuHost defers dismissing an unregistered opener until after layout cleanup. Let it release its portal first.
-    if (focused.trigger && !focused.trigger.isConnected && focused.node.isConnected) {
+    // Let Sheet restore its opener and MenuHost release its portal before falling back to the tab.
+    if (focused.inDialog === true || (focused.trigger && !focused.trigger.isConnected && focused.node.isConnected)) {
       queueMicrotask(restore);
     } else {
       restore();

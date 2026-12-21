@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"bytes"
+	"encoding/json"
 	"slices"
 	"strconv"
 
@@ -448,6 +449,136 @@ type edgeFacts struct {
 	inverse            bool
 	from, to           int64
 	fromGap, toGap     int64
+	via                viaFacts
+}
+
+// viaFacts is what the pass has read of what joined the two ends of an edge that keys made: set says there is one, and the rest are the strings that hold it, the second key of a pair among them.
+type viaFacts struct {
+	set                         bool
+	kind, value, rule, strength quoted
+	with                        bool
+	withKind, withValue         quoted
+}
+
+// via reads what joined the two ends of an edge, or null, which is none. A statement that asked for no link has none to read: what the history says of a link it was not asked for is its fault.
+func (t *translation) via(facts *viaFacts) error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	if t.call.link == nil {
+		return envelopeBroken()
+	}
+	facts.set = true
+	var order memberOrder
+	return t.record(&order, func(name []byte) error { return t.viaMember(facts, name) })
+}
+
+// The names of the members of what joined two ends, which the object of a key and the object of what joined a link share.
+const (
+	memberKind  = "kind"
+	memberValue = "value"
+)
+
+func (t *translation) viaMember(facts *viaFacts, name []byte) error {
+	var err error
+	switch string(name) {
+	case memberKind:
+		facts.kind, err = t.optionalString()
+	case memberValue:
+		facts.value, err = t.optionalString()
+	case "rule":
+		facts.rule, err = t.optionalString()
+	case "strength":
+		facts.strength, err = t.optionalString()
+	case "with":
+		return t.secondKey(facts)
+	default:
+		return t.skipMember(graphhistory.EnvelopeVia, name)
+	}
+	return err
+}
+
+// secondKey reads the second key of a link that a rule of a pair made, or null, which is none.
+func (t *translation) secondKey(facts *viaFacts) error {
+	if t.at() == 'n' {
+		return t.literal("null")
+	}
+	facts.with = true
+	var order memberOrder
+	return t.record(&order, func(name []byte) error {
+		var err error
+		switch string(name) {
+		case memberKind:
+			facts.withKind, err = t.optionalString()
+		case memberValue:
+			facts.withValue, err = t.optionalString()
+		default:
+			return t.skipMember(graphhistory.EnvelopeKey, name)
+		}
+		return err
+	})
+}
+
+// Key values are checked by Key.Validate; the shorter text limit applies to names and tokens only.
+func (t *translation) viaText(q quoted, limit int) (string, error) {
+	decoded, err := t.boundedText(q, limit)
+	if err != nil || len(decoded) == 0 || rejectsHandle(t.handles, decoded) {
+		return "", envelopeBroken()
+	}
+	text := string(decoded)
+	if limit != graphhistory.MaxKeyValueBytes && !graphhistory.ValidText(text) {
+		return "", envelopeBroken()
+	}
+	return text, nil
+}
+
+// keyedVia holds what joined the two ends of an edge to the rules that the statement follows, and writes it as the host tells it: the rule must be one in force that the statement follows, and the edge must
+// be what the rule says of the links it makes. A kind that the host stores as a hash is never told by its value.
+func (t *translation) keyedVia(facts *edgeFacts, kind []byte, sense Sense) ([]byte, error) {
+	l, v := t.call.link, &facts.via
+	viaKind, err := t.viaText(v.kind, graphhistory.MaxNameBytes)
+	if err != nil {
+		return nil, err
+	}
+	value, err := t.viaText(v.value, graphhistory.MaxKeyValueBytes)
+	if err != nil {
+		return nil, err
+	}
+	ruleName, err := t.viaText(v.rule, graphhistory.MaxNameBytes)
+	if err != nil {
+		return nil, err
+	}
+	strength, err := t.viaText(v.strength, maxToken)
+	if err != nil {
+		return nil, err
+	}
+	rule := l.rules.byName[ruleName]
+	if rule == nil || (graphhistory.Key{Kind: viaKind, Value: value, Relationship: ""}).Validate() != nil {
+		return nil, envelopeBroken()
+	}
+	if ruleSense, _ := edgeSense(rule.Sense); rule.Kind != viaKind || string(rule.Strength) != strength || rule.Relationship != string(kind) || ruleSense != sense || (rule.Join == graphhistory.JoinPair) != v.with {
+		return nil, envelopeBroken()
+	}
+	var with *graphhistory.LinkKey
+	if v.with {
+		withKind, withErr := t.viaText(v.withKind, graphhistory.MaxNameBytes)
+		if withErr != nil {
+			return nil, withErr
+		}
+		withValue, withErr := t.viaText(v.withValue, graphhistory.MaxKeyValueBytes)
+		if withErr != nil {
+			return nil, withErr
+		}
+		if withKind != rule.With || (graphhistory.Key{Kind: withKind, Value: withValue, Relationship: ""}).Validate() != nil {
+			return nil, envelopeBroken()
+		}
+		with = &graphhistory.LinkKey{Kind: withKind, Value: withValue}
+	}
+	told, marshalErr := json.Marshal(l.viaOf(rule, value, with))
+	if marshalErr != nil {
+		return nil, envelopeBroken()
+	}
+	return told, nil
 }
 
 // Edges preceding their nodes, or needing a path to distinguish versions, must wait. Hold
@@ -474,7 +605,7 @@ func (t *translation) edgeList(nodesRead bool) error {
 	})
 }
 
-// A statement asks for no links that keys make, so an edge that says what joined its ends is the history's fault.
+// A statement that asked for no links that keys make has none, so an edge that says what joined its ends is the history's fault; one that asked for them reads it (see [translation.via]).
 func (t *translation) edgeMember(facts *edgeFacts, name []byte) error {
 	var err error
 	switch string(name) {
@@ -490,7 +621,7 @@ func (t *translation) edgeMember(facts *edgeFacts, name []byte) error {
 	case "inverse":
 		facts.inverse, err = t.boolean()
 	case "via":
-		return t.literal("null")
+		return t.via(&facts.via)
 	case "src_ref":
 		return t.edgeRef(&facts.src)
 	case "dst_ref":
@@ -646,8 +777,16 @@ func (t *translation) addEdge(facts *edgeFacts) error {
 	t.edges = appendQuoted(append(t.edges, `,"type":`...), kind)
 	t.edges = appendQuoted(append(t.edges, `,"label":`...), label)
 	t.edges = appendQuoted(append(t.edges, `,"sense":`...), string(sense))
-	t.edges = append(t.edges, `,"origin":`...)
-	t.edges = appendQuoted(t.edges, string(OriginStored))
+	if facts.via.set {
+		told, viaErr := t.keyedVia(facts, kind, sense)
+		if viaErr != nil {
+			return viaErr
+		}
+		t.edges = append(append(append(t.edges, `,"origin":`...), `"keys","via":`...), told...)
+	} else {
+		t.edges = append(t.edges, `,"origin":`...)
+		t.edges = appendQuoted(t.edges, string(OriginStored))
+	}
 	t.edges = appendInstant(append(t.edges, `,"from":`...), facts.from)
 	t.edges = appendInstant(append(t.edges, `,"to":`...), facts.to)
 	t.edges = appendInstant(append(t.edges, `,"fromGap":`...), facts.fromGap)

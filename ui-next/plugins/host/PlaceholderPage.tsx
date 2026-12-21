@@ -32,5 +32,5 @@ export function PlaceholderPage({ title, state, empty = false }: PlaceholderPage
   };
 
   const source: ListSource<never> = { state, rows: NO_ROWS, complete: empty, refreshing: false, refresh };
-  return <ListPage definition={definition} source={source} />;
+  return <ListPage definition={definition} source={source} searchable={false} />;
 }

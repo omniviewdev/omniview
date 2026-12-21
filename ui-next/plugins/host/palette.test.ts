@@ -1989,8 +1989,9 @@ describe('running a command', () => {
   });
 
   it('toggles the panel the way the chord does, the focus included: open, and the focus goes into the panel; again, and it goes back to the page', async () => {
-    document.body.innerHTML = '<div data-shell-region="island"><div id="page" tabindex="0" data-shell-focus></div></div><div data-shell-region="panel"><div id="tool" tabindex="0" data-shell-focus></div></div>';
+    document.body.innerHTML = '<main id="page" data-shell-region="island" tabindex="-1" data-shell-focus></main><div data-shell-region="panel"><div id="tool" tabindex="0" data-shell-focus></div></div>';
     const panel = createPanelStore();
+    panel.registerTool(TERMINAL_TOOL);
     const w = build({ panel });
     w.open(at('acme', 'widgets'));
     expect(panel.getSnapshot().open).toBe(false);

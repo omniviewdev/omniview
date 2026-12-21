@@ -61,12 +61,32 @@ func (s *GraphQueryService) read(
 }
 
 func (s *GraphQueryService) readEnds(
-	ctx context.Context, operation string, from, to graphquery.Target, run func(context.Context, invocation.Principal) error,
+	ctx context.Context, operation string, from, to graphquery.Target, mode graphquery.LinkMode, relationships []string,
+	run func(context.Context, invocation.Principal) error,
 ) error {
-	if err := graphquery.ValidateEnds(from, to); err != nil {
-		return err
+	caller := requireWindow
+	if invalid := graphquery.ValidateEnds(from, to); invalid != nil {
+		window, authenticated := s.policy.AuthenticatedWindow(ctx)
+		if !authenticated || !s.hub.FollowsLinks(ctx, window, mode, relationships) {
+			return invalid
+		}
+		for _, end := range [...]graphquery.Target{from, to} {
+			if err := graphquery.ValidateTarget(end, graphquery.TargetResource); err != nil {
+				return err
+			}
+		}
+		// The boundary supplies the actual principal. Check both ends once, before the first catalog lookup.
+		checked := false
+		caller = func(ctx context.Context) error {
+			if err := requireWindow(ctx); err != nil || checked {
+				return err
+			}
+			checked = true
+			return s.hub.CheckLinkedEnds(ctx, principalOf(ctx), operation, from, to, mode, relationships)
+		}
 	}
-	return s.serve(ctx, operation, from, []graphquery.Target{to}, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+	return s.serveWith(ctx, s.realm, operation, from, []graphquery.Target{to}, s.readTimeout, true, caller,
+		func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
 }
 
 // readRoots is read for a call about several resources of one connection: every root is checked before the host is asked about any, and admitted as the target of a call is, each by its own
@@ -180,10 +200,10 @@ func (s *GraphQueryService) Neighbourhood(ctx context.Context, request graphquer
 	return result, err
 }
 
-// Path returns the shortest chain of relationships between two resources of one connection, as of an instant or now. See [graphquery.Hub.Path].
+// Path returns the shortest chain of relationships between two resources, as of an instant or now: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Path].
 func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathRequest) (graphquery.Path, error) {
 	var result graphquery.Path
-	err := s.readEnds(ctx, graphquery.OperationPath, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
+	err := s.readEnds(ctx, graphquery.OperationPath, request.From, request.To, request.Links, request.Relationships, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.Path(ctx, principal, request)
 		return err
@@ -191,10 +211,10 @@ func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathReq
 	return result, err
 }
 
-// Explain says whether two resources of one connection are related as of an instant or now, how, and why not when they are not. See [graphquery.Hub.Explain].
+// Explain says whether two resources are related as of an instant or now, how, and why not when they are not: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Explain].
 func (s *GraphQueryService) Explain(ctx context.Context, request graphquery.ExplainRequest) (graphquery.Explanation, error) {
 	var result graphquery.Explanation
-	err := s.readEnds(ctx, graphquery.OperationExplain, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
+	err := s.readEnds(ctx, graphquery.OperationExplain, request.From, request.To, request.Links, nil, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.Explain(ctx, principal, request)
 		return err
@@ -214,7 +234,7 @@ func (s *GraphQueryService) Diff(ctx context.Context, request graphquery.DiffReq
 	return result, err
 }
 
-// Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
+// Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or an identifier or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
 func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindRequest) (graphquery.Matches, error) {
 	var result graphquery.Matches
 	err := s.read(ctx, graphquery.OperationFind, request.Target, graphquery.TargetConnection, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {

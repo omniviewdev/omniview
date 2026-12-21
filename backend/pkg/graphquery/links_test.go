@@ -352,7 +352,7 @@ func TestALinkIntoTheHostEnvironmentIsShownToTheHostAlone(t *testing.T) {
 		want   seen
 	}{
 		{"the host", func() *invocation.Scope { return invocation.NewScope(invocation.KindHost) }, nil, seenNamed},
-		{"a window that is not one the host made", func() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }, nil, seenNothing},
+		{"a window that is not one the host made", func() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }, []access.Option{access.WithHostWindows(nil)}, seenNothing},
 		{"a plugin", func() *invocation.Scope { return invocation.ForPlugin("acme") }, nil, seenNothing},
 		{"an agent whose policy allows the host's own key", func() *invocation.Scope { return invocation.ForAgent("session-1") }, []access.Option{everyConnection}, seenNothing},
 	} {
@@ -419,7 +419,7 @@ func TestLinkedConnectionAdmissionPrecedesTheWalkAndCoverage(t *testing.T) {
 					}
 					return nil
 				}))
-				ctx, err := boundary.Admit(scope.Context(t.Context()), OperationNeighbourhood, invocation.Target{Provider: "acme", Connection: "c-" + acmeEnv})
+				ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationNeighbourhood, invocation.Target{Provider: "acme", Connection: "c-" + acmeEnv})
 				require.NoError(t, err)
 				answer, err := w.hub.Neighbourhood(ctx, scope.Principal(), NeighbourhoodRequest{Target: w.target(&root), Down: 1}, WithPerson())
 				require.NoError(t, err)
@@ -472,7 +472,7 @@ func TestLinkedPopulationRequiresListedScopeAndType(t *testing.T) {
 				other.Observed = nil
 				other.Unobserved = []access.Unobserved{{Type: far.Type, Reason: access.Refused}}
 			}
-			w.hub.policy = access.New(accesstest.NewSources(near, other))
+			w.hub.policy = linkPolicy(accesstest.NewSources(near, other))
 			answer, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Down: 1})
 			require.NoError(t, err)
 			assert.Len(t, answer.Nodes, 1)
@@ -525,7 +525,7 @@ func TestLinkedStallsSkipOnlyThatConnectionAndBackOff(t *testing.T) {
 				admissions := 0
 				switch stall {
 				case "observe":
-					w.hub.policy = access.New(source)
+					w.hub.policy = linkPolicy(source)
 					w.hub.links = binding
 				case "bind":
 					w.hub.links = binding
@@ -602,7 +602,7 @@ func TestLinkedStubLookupListsANamedStallOnce(t *testing.T) {
 			accesstest.Observing("acme", "c-"+acmeEnv, w.envs[acmeEnv], "gadgets"),
 			accesstest.Observing("globex", "c-"+globexEnv, w.envs[globexEnv], "widgets"),
 		)}
-		w.hub.policy = access.New(source)
+		w.hub.policy = linkPolicy(source)
 		extra := WithTargets(invocation.Target{Provider: "globex", Connection: "c-" + globexEnv})
 		for range 2 {
 			answer, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Down: 1}, extra, WithStubs())
@@ -741,7 +741,7 @@ func TestLinkedBeyondDoesNotHideAnotherValuesLiveResolution(t *testing.T) {
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{root, far, outside}, 1)
 	other := accesstest.Observing("globex", "c-"+globexEnv, w.envs[globexEnv], outside.Type)
 	other.Observed[0].Scopes = []string{scopeKeyOf("visible")}
-	w.hub.policy = access.New(accesstest.NewSources(accesstest.Observing("acme", "c-"+acmeEnv, w.envs[acmeEnv], root.Type), other))
+	w.hub.policy = linkPolicy(accesstest.NewSources(accesstest.Observing("acme", "c-"+acmeEnv, w.envs[acmeEnv], root.Type), other))
 	answer, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Down: 1}, WithStubs())
 	require.NoError(t, err)
 	assert.Len(t, answer.Edges, 2)

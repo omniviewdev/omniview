@@ -109,7 +109,8 @@ export interface ViewDataEvent {
   viewId: string;
   viewGeneration: string;
   sequence: string;
-  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'answer' | 'delta';
+  /** `page` is the early first page of a view that asked for one: the first rows of the source, told once before the view's first snapshot, which replaces them whole. */
+  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'answer' | 'delta' | 'page';
   records?: ViewDataRecord[];
   upserts?: ViewDataRecord[];
   /** The route and the target label that every record of the view shares, told once with the event that ends a snapshot. */

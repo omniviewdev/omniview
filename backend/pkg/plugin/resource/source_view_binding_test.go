@@ -569,12 +569,6 @@ func TestTheArmRefusesWhatItCannotReadAsTheFormatSaysAndAStaleAddress(t *testing
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "an object binding is read for a label as a resources binding is")
 	require.Contains(t, err.Error(), "targetId")
 
-	early := resourcesBindingOf(target)
-	early.First = viewdata.FirstPage
-	_, err = arm.Open(ctx, early, viewdata.Reader{})
-	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
-	require.Contains(t, err.Error(), "first")
-
 	_, err = arm.Open(ctx, viewdata.SchemaBinding{Plugin: "p1", Connection: "conn-1", Type: "acme::Widget"}, viewdata.Reader{})
 	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err), "the arm of the source sessions reads no schema")
 }

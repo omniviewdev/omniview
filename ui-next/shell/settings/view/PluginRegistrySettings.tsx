@@ -1,7 +1,7 @@
 import { Button, ConfirmDialog, ErrorBody, Field, Line, LoadingBody, SecretInput, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as RegistryService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
 import { REGISTRIES_CHANGED, REGISTRY_DIRECTORY_KEY, readRegistryDirectory, useRegistryDirectory, type ConfiguredRegistry } from '../../registryDirectory';
 import styles from './PluginRegistrySettings.module.css';
@@ -31,7 +31,7 @@ function RegistryFields({ registry, busy, commit, close }: {
   return (
     <Stack gap={8}>
       <Text variant="title">{registry === undefined ? 'Add a registry' : `Edit ${registry.name}`}</Text>
-      <Field label="Registry name" required><TextInput value={name} onValueChange={setName} maxLength={80} /></Field>
+      <Field label="Registry name" required><TextInput autoFocus value={name} onValueChange={setName} maxLength={80} /></Field>
       <Field label="Registry URL" required><TextInput value={endpoint} onValueChange={setEndpoint} maxLength={1024} readOnly={registry !== undefined} mono /></Field>
       <Field label="Signing key (optional)"><TextInput value={publicKey} onValueChange={setPublicKey} maxLength={64} onCommit={save} mono /></Field>
       <Text as="p" tone="muted" variant="caption">Use the registry’s hexadecimal Ed25519 public key. Leave it blank to trust Omniview’s registry keys.</Text>
@@ -70,7 +70,7 @@ function TokenFields({ registry, busy, commit, close }: {
     <Stack gap={8}>
       <Text variant="title">{`Token for ${registry.name}`}</Text>
       <Field label="Bearer token" required>
-        <SecretInput presence={registry.hasToken ? 'set' : 'unset'} changed={changed} onValueChange={(value) => {
+        <SecretInput data-registry-token="" presence={registry.hasToken ? 'set' : 'unset'} changed={changed} onValueChange={(value) => {
           token.current = value;
           setChanged(value !== '');
         }} onCommit={save} onRevert={clear} disabledReason={busy ? SAVING : undefined} />
@@ -98,10 +98,31 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
     void queryClient.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY }, { cancelRefetch: false });
   }), [queryClient]);
 
-  const edit = (next: Edit | null) => {
+  const section = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement | undefined>(undefined);
+  const edit = (next: Edit | null, trigger?: HTMLButtonElement) => {
+    if (next !== null) {
+      opener.current = trigger;
+    }
+
     setError('');
     setEditing(next);
   };
+
+  useLayoutEffect(() => {
+    if (editing?.kind === 'token') {
+      // A saved token stays locked until the user explicitly chooses Replace.
+      const target = editing.registry.hasToken ? '[data-ov-slot="action"]' : 'input';
+      section.current?.querySelector<HTMLElement>(`[data-registry-token] ${target}`)?.focus();
+    } else if (editing === null) {
+      // A save can finish after focus has moved elsewhere.
+      if (document.activeElement === document.body) {
+        opener.current?.focus();
+      }
+
+      opener.current = undefined;
+    }
+  }, [editing]);
 
   const commit: Commit = (operation) => {
     if (active.current) {
@@ -128,7 +149,7 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
   const canStoreTokens = list.data?.canStoreTokens === true;
 
   return (
-    <section className={styles.section} aria-label="Plugin registries">
+    <section ref={section} className={styles.section} aria-label="Plugin registries">
       <Stack gap={8}>
         <Text as={level} variant="title">Plugin registries</Text>
         <Text as="p" tone="muted" variant="caption">Browse public and private plugin catalogs. Select a registry in Plugins → Registry.</Text>
@@ -146,11 +167,11 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
                   <Text as="p" tone="muted" variant="caption">{registry.builtin ? 'Built-in registry' : registry.hasToken ? 'Token saved in system keychain' : 'No token'}</Text>
                   {registry.builtin ? null : (
                     <div className={styles.actions}>
-                      <Button size="row" disabledReason={disabled} onClick={() => {
-                        edit({ kind: 'registry', registry }); 
+                      <Button size="row" disabledReason={disabled} onClick={(event) => {
+                        edit({ kind: 'registry', registry }, event.currentTarget);
                       }}>Edit registry</Button>
-                      <Button size="row" disabledReason={disabled ?? (canStoreTokens ? undefined : 'No system keychain available.')} onClick={() => {
-                        edit({ kind: 'token', registry }); 
+                      <Button size="row" disabledReason={disabled ?? (canStoreTokens ? undefined : 'No system keychain available.')} onClick={(event) => {
+                        edit({ kind: 'token', registry }, event.currentTarget);
                       }}>
                         {registry.hasToken ? 'Replace token' : 'Set token'}
                       </Button>
@@ -165,8 +186,8 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
                 </li>
               ))}
             </ul>
-            <div><Button icon="plus" disabledReason={disabled} onClick={() => {
-              edit({ kind: 'registry' }); 
+            <div><Button icon="plus" disabledReason={disabled} onClick={(event) => {
+              edit({ kind: 'registry' }, event.currentTarget);
             }}>Add registry</Button></div>
           </>
         )}

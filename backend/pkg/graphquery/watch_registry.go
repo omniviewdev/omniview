@@ -35,7 +35,8 @@ import (
 // changed) and LinksChanged (what the host's live key index holds of a connection changed). Each is non-blocking, takes only the registry's lock, reads nothing of any caller and
 // waits for nothing; with no watch each returns after one atomic load, and LinksChanged with no watch that follows links. The wake index maps a population to the entries whose reach holds
 // it (an empty scope is every scope of its type), the environments of the reach to the entries for an overflow, and a connection to the entries and the state watches that name it. The
-// entries that follow links are held on a list of their own, which LinksChanged walks: the index of keys changes by connection and kind, and no entry is held by a kind.
+// entries that follow links are held on a list of their own, which LinksChanged walks: the index of keys changes by connection and kind, and no entry is held by a kind. A population that the
+// history does not record has no commit: the entry that names it holds an interest in its source (see [Ticks]), and each change of the source marks that entry alone (see watch_live.go).
 //
 // WHEN IT SPEAKS. One goroutine, the pump, and at most one armed timer for the registry, never one for each watch. The pump asks nobody anything that a plugin answers: the reach of
 // an entry that must be computed again is computed by a few workers off the pump (MaxReachWorkers), which hand what they computed back to be applied by a later turn, so that a slow
@@ -121,6 +122,9 @@ type watch struct {
 	overflow *overflowBatch
 	// Unread marks and unsent nudges have independent lifetimes. Each carries its own immutable origins.
 	links, telling *linkBatch
+	// Unread live marks retain their population through a reach change and a concurrent read.
+	ticks   []string
+	tickSeq uint64
 	// last is when the watch was last told. lastReach is the reach of its most recent successful read, initially the cursor's.
 	last      time.Time
 	lastReach uint64
@@ -181,6 +185,9 @@ type entry struct {
 	peekedAt int64
 	// failing says that the last read failed: a history that does not answer is told once.
 	failing bool
+	// Only the host and an authenticated, host-created window get a live registry.
+	// The pointer is immutable; its contents are guarded by the registry lock.
+	ticks *liveSources
 }
 
 // A partial reach stays live during retries. Only an invalidation suspends it until a fresh answer is applied.
@@ -258,6 +265,9 @@ type registry struct {
 	tokens map[string]*watch
 	// held counts watches and outstanding reservations of each kind, which its budget bounds (see WatchBudget).
 	held           map[invocation.Kind]int
+	liveSlots      int
+	liveWindows    map[string]int
+	liveWaiting    map[*entry]struct{}
 	stateAdmitting int
 	owners         map[string]*ownerWatches
 	agents         map[string]*agentWatches
@@ -317,7 +327,7 @@ func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge), state StateRe
 		hub: hub, clock: clock, probes: make(chan struct{}, MaxReachWorkers), nudge: nudge, readState: state, seed: maphash.MakeSeed(), manual: false,
 		listening: atomic.Int64{}, stateWatches: atomic.Int64{}, turns: atomic.Uint64{},
 		mu: sync.Mutex{}, closed: false, pumping: false, ctx: ctx, cancel: cancel, wg: sync.WaitGroup{}, workers: sync.WaitGroup{}, wake: make(chan struct{}, 1),
-		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), stateAdmitting: 0, owners: make(map[string]*ownerWatches),
+		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), liveSlots: 0, liveWindows: nil, liveWaiting: nil, stateAdmitting: 0, owners: make(map[string]*ownerWatches),
 		agents: make(map[string]*agentWatches), stopAgents: nil, retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil, linking: nil,
 		linkers: atomic.Int64{}, joining: nil,
@@ -1124,6 +1134,7 @@ type newWatchFor struct {
 	detail    Detail
 	reach     access.Reach
 	admission *invocation.Request
+	linking   bool
 	// base is the signature of the reach that the watch is held against: the one the call computed, or the one of the cursor that it continues. gen is what the registry counted of the
 	// changes of what connections observe (see reachGen) when the call began to compute the reach, which the registry compares when it holds the watch: if the host said that a
 	// connection changed meanwhile, the reach may be from before the change, and no input of the host reaches an entry that was not held then.
@@ -1297,7 +1308,8 @@ func (r *registry) takeLocked(n *newWatchFor, held *ownerWatches) (*watch, bool)
 	r.seq++
 	w := &watch{
 		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: n.state, start: n.start, base: n.base,
-		live: true, narrowed: 0, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, overflow: nil, links: nil, telling: nil, last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
+		live: true, narrowed: 0, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, overflow: nil, links: nil, telling: nil, ticks: nil, tickSeq: 0,
+		last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
 		cleared: n.cleared, health: 0,
 	}
 	r.tokens[w.token] = w
@@ -1326,6 +1338,9 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 	if n.admission != nil {
 		// A window's boundary can distinguish owners even when their access rules are identical.
 		key += n.principal.Owner()
+		if n.linking {
+			key += ":links"
+		}
 	}
 	e := r.entries[key]
 	wake := false
@@ -1333,10 +1348,15 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 		changes := cloneChanges(n.request.Changes)
 		e = &entry{
 			key: key, changes: changes, targets: changes.targets(), admission: n.admission,
-			linking: linksFor(n.principal.Kind()) && (changes.Root == nil || changes.Root.Links),
+			linking: n.linking && (changes.Root == nil || changes.Root.Links),
 			live:    true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
 			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, computing: false, committed: false, last: time.Time{},
 			deferred: nil, linkMarks: nil, lastLinks: time.Time{}, generation: 0, resolved: 0, applied: 0, retryAt: time.Time{}, backoff: 0, peeked: n.start, peekedAt: 0, failing: false,
+			ticks: nil,
+		}
+		// Links and ticks have the same caller boundary, but a root can opt out of links without opting out of ticks.
+		if n.linking && r.hub.ticks != nil {
+			e.ticks = new(liveSources)
 		}
 		e.root, e.rooted = e.resolveRoot(&n.reach)
 		e.peekedAt, _ = e.peeked.Micros()
@@ -1546,7 +1566,7 @@ func (r *registry) endLocked(w *watch, cause EndCause) {
 	}
 	r.removeLocked(w)
 	if cause != "" && w.notify && r.endedWaitingLocked(w.owner) < maxEndedPending {
-		r.tellLocked(w, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause}, nil)
+		r.tellLocked(w, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause}, nil, false)
 	}
 }
 
@@ -1632,6 +1652,7 @@ func (r *registry) removeStateLocked(w *watch) {
 // dropEntryLocked takes an entry out of the index.
 func (r *registry) dropEntryLocked(e *entry) {
 	e.live = false
+	r.wantLocked(e, nil)
 	delete(r.entries, e.key)
 	r.unindexLocked(e, e.reach.Allow())
 	if e.linking {

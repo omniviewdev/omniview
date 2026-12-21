@@ -121,6 +121,7 @@ describe('Report a problem window', () => {
     const { client } = await mount();
     const issue = screen.getByRole('button', { name: /Open a GitHub issue/ });
     expect(issue).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveFocus();
     await userEvent.type(screen.getByRole('textbox', { name: /Description/ }), 'it broke');
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Broken');
     await userEvent.click(issue);

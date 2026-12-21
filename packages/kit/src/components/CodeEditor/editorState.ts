@@ -176,7 +176,7 @@ export type CodeEditorProps = {
   readonly diagnostics?: boolean | undefined;
   /** Source-only gutter annotations and initial folds. Does not change document text. */
   readonly presentation?: CodeEditorPresentation | undefined;
-  /** Focus on the first visible mount. Leave off for an editor embedded in a passive read view. */
+  /** Request focus on first visible mount if the keyboard is unclaimed. Inside a tab panel the owner decides when to enter: use kit Tabs or call `focusEntry` on the panel on activation. Leave off for passive views. */
   readonly autoFocus?: boolean | undefined;
   /** Escape outside the editor's tools and popups. */
   readonly onDismiss?: (() => void) | undefined;

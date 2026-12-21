@@ -66,6 +66,7 @@ it('prefills the current revision as read-only without binding a nested field of
   render(<ActionParameters item={action} onSubmit={onSubmit} onCancel={() => undefined} />);
 
   expect(screen.getByDisplayValue(revision, { trim: false, collapseWhitespace: false })).toHaveAttribute('readonly');
+  expect(within(screen.getByRole('group', { name: /options/ })).getByRole('textbox', { name: 'expectedSourceRevision' })).toHaveFocus();
   text('expectedSourceRevision', 'typed', within(screen.getByRole('group', { name: /options/ })));
   click('Continue');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {

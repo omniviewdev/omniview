@@ -598,7 +598,7 @@ func TestNoToolTellsTheFactsOfAnEdge(t *testing.T) {
 }
 
 // Each tool is admitted for the one operation of the hub that it reads through, and for no other. The changes tool alone adds the operation of a watch, for its follows. No tool is admitted for the
-// dependents of a resource or for a statement, and the linked tool is the only one admitted for a linked list.
+// dependents of a resource, the linked tool is the only one admitted for a linked list, and the statement tool is the only one admitted for a statement.
 func TestEachToolIsAdmittedForItsOwnOperationAndOnlyChangesFollows(t *testing.T) {
 	operations := map[string][]string{
 		"neighbourhood": {graphquery.OperationNeighbourhood},
@@ -611,6 +611,7 @@ func TestEachToolIsAdmittedForItsOwnOperationAndOnlyChangesFollows(t *testing.T)
 		"find":          {graphquery.OperationFind},
 		"catalog":       {graphquery.OperationCatalog},
 		"coverage":      {graphquery.OperationCoverage},
+		"statement":     {graphquery.OperationStatement},
 		"action_runs":   {graphquery.OperationActionRuns},
 	}
 	w := newWorld(t, false)

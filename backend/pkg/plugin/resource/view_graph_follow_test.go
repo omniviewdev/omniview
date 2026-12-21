@@ -68,9 +68,10 @@ func TestAReadOfAFixedInstantIsReadOnceAndFollowedByNothing(t *testing.T) {
 
 func TestGraphViewFixedAnswerRechecksTheFarConnectionOnLateSync(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newGraphArmRig(t)
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
 		rig.linkPods()
-		reader := rig.reader(11)
+		reader := rig.hostReader(host)
 		binding := rig.podNeighbourhood("busy", "", string(rig.history.Clock()))
 		first := rig.open(reader, binding)
 		require.Contains(t, viewAnswerOf(t, firstTold(reader, first)), "pod-quiet")
@@ -108,9 +109,10 @@ func (g *graphBudgetGate) Degraded(owner string) bool {
 
 func TestGraphViewRechecksTheFarConnectionAtHandOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newGraphArmRig(t)
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
 		rig.linkPods()
-		reader := rig.reader(11)
+		reader := rig.hostReader(host)
 		gate := &graphBudgetGate{Delivery: rig.delivery, entered: make(chan struct{}), resume: make(chan struct{})}
 		rig.arm.delivery = gate
 		opened, err := rig.openOnly(reader, rig.podNeighbourhood("busy", "", string(rig.history.Clock())))
@@ -162,9 +164,10 @@ func TestGraphViewNeverStampsAWithdrawnAnswerWithANewRevision(t *testing.T) {
 
 func TestGraphViewChangesFollowALinkOlderThanTheWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newGraphArmRig(t)
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
 		rig.linkPods()
-		reader := rig.reader(11)
+		reader := rig.hostReader(host)
 		binding := graphBindingText("changes", map[string]any{
 			"target": rig.podTarget("busy"), "from": rig.history.Clock(), "up": 1, "down": 1, "relationships": []string{"uses"},
 		})

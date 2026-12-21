@@ -1,8 +1,11 @@
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { neighbourhood, node } from '../../../graph/testing';
+import { fakeRecorded, incarnate, neighbourhood, node } from '../../../graph/testing';
+import { historyHostsOf } from '../historyHost';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSlot } from './RelationshipsSlot';
 import { createSourceDouble, link, REQUEST } from './testing';
@@ -41,6 +44,45 @@ describe('the slot a detail page is given', () => {
     await waitFor(() => {
       expect(asked).toHaveLength(2);
     });
+  });
+
+  it('opens only the page’s centre through its history handle and loses that action without rebinding when recording is withdrawn', async () => {
+    const centre = incarnate(node('widgets', 'alpha', 0, 'live', [['bay', 'east']]), 'one');
+    const reference = { ...centre.resource.reference, address: { ...centre.resource.reference.address, authority: 'saved' } };
+    const request = { ...REQUEST, reference };
+    const far = node('gadgets', 'g', 1);
+    const linked = { ...far, resource: { ...far.resource, pluginID: 'other', route: { connection: 'south' } } };
+    const { source, double, calls } = createSourceDouble(neighbourhood([centre, linked], [link(0, 1, 'uses')]));
+    hub.use = double.use as (binding: unknown) => unknown;
+    const resolve = vi.spyOn(source.authority, 'resolve');
+    const catalog = vi.spyOn(source, 'catalog');
+    const connection = { plugin: request.plugin, connection: request.connection };
+    const { source: recorded } = fakeRecorded([connection]);
+    const open = vi.fn<Parameters<typeof historyHostsOf>[1]>(() => ({ ok: true }) as const);
+    const hosts = historyHostsOf({ ...source, recorded: { ...recorded, markNoticed: async () => undefined }, offered: () => true }, open);
+    const refreshes = createRefreshes();
+    const section = () => (
+      <RelationshipsSlot source={hosts.relationships} request={request} refreshes={refreshes} history={hosts.handleOf(hosts.getSnapshot(), request.plugin, request.connection)} />
+    );
+
+    const user = userEvent.setup();
+    const view = render(section());
+    await user.click(await screen.findByRole('radio', { name: 'Graph' }));
+    await user.click(await screen.findByRole('button', { name: 'Open in Graph' }));
+    expect(open).toHaveBeenCalledExactlyOnceWith({ contribution: 'graph', params: { ...connection, resource: addressKey(reference.address) } });
+
+    await recorded.record(connection, false);
+    view.rerender(section());
+    expect(screen.getByRole('radio', { name: 'Graph' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Open in Graph' })).toBeNull();
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(double.asked).toHaveLength(1);
+    expect(double.infos).toHaveLength(1);
+    expect(double.refreshed()).toBe(0);
+    for (const reads of Object.values(calls)) {
+      expect(reads).toHaveLength(0);
+    }
   });
 
   it('draws nothing of the object the page left: the next object is another section, which draws when the host says of its own binding, and what it says is its own', async () => {

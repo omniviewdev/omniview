@@ -305,6 +305,7 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
     <Sheet
       title={descriptor.label || descriptor.id}
       meta="Action parameters"
+      data-ov-form=""
       size="narrow"
       describedBy={schema?.description ? descriptionId : undefined}
       onClose={onCancel}

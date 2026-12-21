@@ -69,6 +69,36 @@ The extra WebGL2 trial failed fidelity in the guest. Both the X11 framebuffer an
 
 **Status is words and glyphs, never colour alone.** A card says the caller's word, and its role adds the glyph and the plain role word (`Failed to start (Error)`) to the accessible name; a stack or a folded group says the worst role among its members and how many of them have a problem, which are those in `attention` or `error` ("1 of 4 not healthy"; a member that runs, waits, is stopped or only informs is not counted); a fact with no role is drawn as the plain word; a fact that was not read, is stale (`last-seen`), removed, unavailable or only referred to is drawn with no mark and no word, never as healthy or stopped.
 
+## Rings remains the default (F8, Q3)
+
+Keep Rings as the default for Graph Explore and Query result graphs. Structure (`flow`) is opt-in. The first-open schema map keeps its existing Rings drawing and reads; it does not offer Structure. Remembering the last choice across sessions belongs to the placements layout store, not F8.
+
+## Graph panel settings (F8): proposed
+
+For the composable views owner, the Smart Graph plan's `graph` panel settings proposal is the closed JSON shape below. It is not a panel API or a storage change in F8. Settings may be omitted.
+
+```ts
+type GraphPanelSettings = {
+  readonly layout?: 'rings' | 'flow';
+  readonly lens?:
+    | { readonly id: string; readonly inline?: never }
+    | { readonly id?: never; readonly inline: GraphLens };
+  readonly direction?: 'right' | 'down';
+  readonly groupBy?: readonly GraphGroupBy[];
+  readonly boundaries?: readonly GraphGroupBy[];
+  readonly liveStatus?: boolean;
+};
+```
+
+`GraphLens` and `GraphGroupBy` are the runtime's [plain-data descriptors](../../packages/omniviewdev-runtime/src/graph/lenses.ts). No extra members or `null` values are allowed.
+
+- `layout` defaults to `rings`. Structure settings affect only `flow`. If `lens` is present, give exactly one preset `id` or one `inline` lens. A preset ID must be one offered for the panel: `ownership`, `traffic`, `placement`, `dependencies`, or a validated preset offered for its centre. Without a lens choice, use the surface's default.
+- `direction`, `groupBy` and `boundaries` override the lens when supplied. An empty array turns off that grouping or overlay. `groupBy` takes up to two descriptors, outermost first. `boundaries` takes up to three descriptors for overlapping sets. Both limits apply inside an inline lens too. The Graph page offers the layout, the lens, `groupBy` and the direction today: its `groupBy` replaces the frames of the lens and never its `boundaries`, which only a panel setting would replace. The allowed descriptors are `{ by: 'scope', dimension }` (a known dimension, or `''` for the whole scope), `{ by: 'fact', name }` (an available recorded fact or label key), `{ by: 'relation', type }` (an available relationship type), `{ by: 'connection' }`, `{ by: 'plugin' }`, and `{ by: 'kind' }`. A `scope` or `relation` descriptor may add `kind`, one of `scope`, `placement`, `network`, `ownership` or `custom`, which picks the border style and the crossing rule of what it makes; a `relation` descriptor may add `group: 'source' | 'target'` (`target` by default: the sources of a relationship stand under their target; `source` makes a set of each source out of what it reaches, as a network policy selects the Pods it applies to). They do not name individual resources or infer membership from resource names.
+- For an inline lens, `id` is 1–128 ASCII letters, digits, or `. _ : / -`, and `label` is non-blank text of at most 128 Unicode code points without controls. `spine` holds up to four distinct roles from `hierarchy`, `flow`, `reference`, and `placement`; `[]` packs without ranking by edges. `direction` is `right` or `down`. `lanes`, `fold.dock` and optional `keepTogether` are booleans. `fold.stackAt` is an integer from 2 to 50. `relations` is `all`, `spine` (only the relationships whose role ranks the drawing, including roles a visual pack declares) or up to 256 distinct available relationship types.
+- `liveStatus` defaults to `false`. F8 does not enable it. A panel request cannot override the host's `graph.liveStatus` setting (off by default) or make a static answer live. On an eligible live surface, `status` and `statusRole` share the existing 16-name fact projection budget. With the host gate off, the live-status path requests neither fact, draws no live status marks and plays no live feedback motion. The separate status-along-links switch is not a panel setting. If enabled, only strong spine links on the failure path to the nearest root get status ink.
+
+Until the views catalog arrives, the choices a surface offers are in-memory per tab. There are no new route fields or stores. If the views owner accepts the proposal, a saved graph view would store these settings and the centre (V6/V9), never node positions.
+
 ## Size cap of an environment: proposed
 
 **Rule.** An environment may have a cap in bytes (`Maintenance.SetCap`). When a commit leaves the environment holding more than its cap, the oldest
@@ -475,6 +505,26 @@ A recorded relationship can carry facts of the derived link it came from, such a
 
 `graphhistorytest` checks these provider obligations in its `edge attributes:` sentences. The ingest tests read projected edges back from the reference; the hub tests check malformed answers and the runtime reads the neighbourhood and path fixtures.
 
+## The statement tool: decided (G7 PR 8)
+
+**Rule.** An agent runs one read-only statement without procedures through `omniview_graph_statement`, the only tool whose `NativeOperations` include `graphquery.Statement`. The hub applies the guest budget. The tool applies additional restrictions that do not affect the Graph page.
+
+- **Admission and cost.** The relay admits an operation only to a dispatched tool that declares it. The hub requires whole-population access even for scalar answers. It checks the plan against the budget before running it, then checks the reported ceilings and actual row count against that plan. The provider must bound the work as it runs: the cost is not a measurement of work done. `graphquery.OverBudget` distinguishes the pre-run refusal from other limits.
+- **No links.** The request names the link mode `off`, and the hub's own rule keeps it so: `eligibleRules` gives the rules to the host and the person's own window alone, so an agent's statement is planned and run with none, the history is asked for none, and an agent that named another mode would be answered as with `off`. The gate comes before the link rules in `openStatement`, so a kind that does not run a statement is refused first.
+- **Rows are named by the tool.** The hub's default of 1,000 rows is over the guest budget, so the tool asks for the rows of the budget (500). It has no `max_rows`: `LIMIT` lowers the plan's rows, and the reply is cut to 32 KiB by whole rows.
+- **Nodes and edges are numbered by first use.** The first row that names a resource gives it the next position. A cut that keeps the first rows therefore keeps the first nodes and edges, and no cell has to be rewritten. A node or an edge that is not shown (its name is a credential, or its end is not shown) is `{"withheld": true}` in the cell that names it, and a path that crosses one is withheld whole.
+- **Only what the rows name, and no fact of an edge.** The brief gives a node `{plugin, connection_id, type, name, reference}` and an edge `{from, to, relationship, sense, origin}`, and is silent on facts of an edge: they are not told to an agent, here or in any tool of the family. The labels and the recorded facts of a node are not told either: an agent names the values it wants in the statement, and they are cells.
+- **A column is a key.** Column names and aliases use the same check as map keys, including invisible characters and bounded percent decoding. An unsafe name withholds every cell of that column. This protection is best-effort: `RETURN n.attrs.tokenExpiry AS x` replaces the sensitive name with `x`. The tool still checks the value itself for credentials.
+- **Provider diagnostics are data.** A refusal from the language can return a diagnostic in a normal answer. Both the relay audit and the span mark the operation failed without recording the diagnostic.
+- **Completeness.** A reply cut or anything withheld, including a cell already withheld by the provider or a name in coverage, makes `complete` false. `omitted` counts only rows, nodes and edges lost to the reply size. Mapping and sizing share the read deadline. A cell with more than `graphquery.MaxAttributesDepth` (64) nested lists, maps or JSON containers is withheld whole. Integer tokens outside the safe range travel as decimal strings, including in nested JSON.
+- **No audit of the statement.** The hub and the audit gate record no text, hash or length of a window's statement (the gate's verdicts are machine codes), and the relay's audit has no member for one: a row is the session, the tool, the operation, the connections admitted and the outcome. The tool adds none.
+- **Procedures and writes.** The provider runs `CALL graph.*` procedures, including `CALL graph.catalog` for Graph windows. Only the host's agent-tool lexer forbids procedures for agents. It must stay at least as strict as every provider's lexer: a keyword or lexical form the host does not recognise passes through to the provider. The provider remains responsible for read-only execution. The kit currently checks write refusals only for `CREATE`, `MATCH … DELETE` and `MATCH … SET`.
+- **Agent statement text.** Before any hub read the host refuses the bare words `CALL`, `CREATE`, `MERGE`, `DELETE`, `DETACH`, `SET`, `REMOVE`, `DROP`, `LOAD` and `FOREACH`, case-insensitively. It refuses `PROFILE` and `EXPLAIN` prefixes (use the `explain` argument), multiple statements and unterminated quotes. One trailing semicolon is allowed. Put property and variable names that match refused words in backticks. Rename a matching parameter: parameter names cannot be backticked.
+- **No comments.** The host refuses `//` and `/*` outside strings and backtick-quoted names. Providers can disagree on where a line comment ends. Anywhere in the statement, even in quotes, the host refuses U+0085, U+2028, U+2029 and all C0 controls, including NUL, except for tab, LF and paired CRLF.
+- **Carried to the next seam and provider pair.** Add kit cases for `MERGE`, `REMOVE`, `DROP`, `LOAD`, `FOREACH` and multiple statements, including writes after comments and `PROFILE`. Check the refusal location and unchanged history. Add a query flag to disable procedures before planning and test that it rejects `CALL` even on a provider that supports procedures.
+
+Tested by `TestRelayGraphStatementAdmitsOnlyReadableConnectionsBeforeInfo`, `TestStatementRefusesProceduresWritesAndMultipleStatementsBeforeAdmission`, `TestAnAgentsStatementFollowsNoLinkWhateverItsRequestSays`, `TestStatementOverBudgetIsRefusedBeforeItRuns`, `TestStatementIsHeldToEachNumberOfItsBudget`, `TestStatementCellsAreMadeSafe`, `TestStatementColumnNamedLikeACredentialIsWithheld`, `TestStatementHandleShapedAliasOrCellFailsTheCallWhetherOrNotTheHandleExists`, `TestStatementRequiresWholePopulationsBeforeAnythingIsRead`, `TestStatementAnswersWithAndWithoutWhatTheSessionMayNotReadAreTheSame`, `TestStatementLanguageRefusalAnswersWithItsPlaceAndWritesNothing`, `TestStatementRefusesEveryArgumentItDoesNotName` and `TestStatementSpanTellsNothingOfTheStatementItsParametersOrItsAnswer`.
+
 ## Shapes chosen where the plan names only the concept
 
 | Concept                    | Shape                                                                                                                                                  |
@@ -633,16 +683,66 @@ value. The hub (`backend/pkg/graphquery/links*.go`) makes the links of a pair th
   link when none was asked for, a far end outside the list, cuts and dangling counts of a rule that is not in force, and links beyond the reach that were not asked for or that no rule makes are the history's fault: the call fails with `INTERNAL` and
   shows nothing of the answer.
 
-What is not here, and why. `Path`, `Linked`, `Explain` and `Diff` are not hub reads on main (G4 PRs 7, 9 and 14 have not merged), so the hub joins `Neighbourhood` and `Changes` alone. Waiting for G4: `Diff` with links and `Path`, `Linked` and `Explain`
-(G4 PR 7 and PR 9: the reads themselves, and the key reasons of `Explain`); `Find` by identifier (G4 PR 7: the hub's find by key and by name, whose request and result the identifier arm extends); `StatementRequest.Links` (G4 PR 10, the explain-first
-check; PR 11, envelope version 3, did not turn it on: the hub refuses a relationship of a statement that carries a `via`, and links stay off until `via` is typed in the runtime's reader and the joiner's rule for sensitive kinds (`viaOf` in `links_join.go`) is applied to what a statement tells).
+## The other reads follow links, and a find reads an identifier: decided (G5b, PRs 7 and 8)
+
+`Path`, `Diff` and `Explain` take the link mode of `Neighbourhood` and `Changes`: `strong` when left out, `off`, or `all` to include weak links. `Statement` takes the same modes but defaults to `off`. Any other mode is `INVALID_REQUEST`.
+Only the host and a window it created **and authenticated on this call** follow links. `Hub.FollowsLinks` and execution apply the same rule. Browser pages and audit sessions can have `KindWindow` but get the plain answer, as do plugins, their pages, agents and automations.
+A hub with no matching rule follows none. The view arm also forces path, explain, diff and identifier find off until it can readmit the far resources and coverage and watch the far connections.
+
+- **One conversion of a link.** A link that the history made is held to the rules the read follows and read in the sense of its rule by one function (`call.keyedEdge`), which the neighbourhood's joiner uses too; `Via.Value` is empty for a kind that the host stores as a hash
+  (`linkCall.viaOf`), whichever read tells it. A link of a rule that is not in force, of a kind its rule does not join, with a second key where the rule has none, or when none was asked for is the history's fault: `INTERNAL`, nothing of the answer shown.
+- **Path and Explain.** Two connections are invalid unless this call can follow links. Check both ends against the caller's reach before either catalog lookup; a hidden destination is indistinguishable from a missing one.
+  Every added reader needs a whole-population grant before it consumes a connection or population slot. With member restrictions locally, search one hop at a time, admitting each member before it can provide a shortcut.
+  The chain crosses only recorded resources. `coverage.left` names live-only types. Withhold unverified holder counts and cuts, not independent declared-edge limits. Incomplete or prehistory coverage on the translated path means `notRecorded`, not `unrelated`.
+- **Diff.** Use the two admitted neighbourhoods independently, as for changes. Restrict the history to populations with an admitted member before it limits the differences. Use visible distances and never a denied bridge.
+  For a partial grant the answer is partial, without a completeness watermark or a count of unseen cuts (see the carried items below).
+- **Statement.** Key links are opt-in. A named connection selects its own environments for the whole statement, even with links on. For example, omit the target and set `links: "strong"` to run
+  `MATCH (g:gadgets)-[x:uses]->(w:widgets) RETURN g.name, x, w.name` across connections. A targetless linked statement checks each reader of each population before union, bounds and planning, even when two readers share an environment.
+  An unlocatable or refused population contributes nothing. A stalled connection appears in `skipped`. The run and plan use the same reach and mode. `via` key values take the key limit (2048 bytes), not the 512-byte text limit.
+- **Explain says what the keys say.** `Explanation.keys` is told only to a call that follows links: `matched` (the kind, the rule, its strength, and the value when the host may tell it) for each link of the chain, and, for two resources that are not related and a read of now, why:
+  `noKey` (the resource at `end` holds no key a rule joins, or its type bears none), `noMatch` (no reference of one holds a value that the other holds, with the kind of the reference), `noRule` (both hold a value of a kind that no rule the read follows joins) and `cold` (the index has not
+  listed the type of `end`: its links are not known, which is not that it has none). They come from the live key index, which holds what is now, and from the two resources alone, which the caller may read both: a resource out of reach is `outOfReach`, as before, and an answer about it holds no key reason.
+  A read of another instant tells the chain's `matched` and no more. A resource that is live only is out of reach to the history, so an explanation of one says `outOfReach` as it did.
+- **Find by identifier.** Parse against the core and readable catalogs. Never look up a sensitive candidate, even for the host: a guess must not reveal a match, cut or metadata. A text no kind recognizes finds nothing.
+  `identifier` takes a type, scope or prefix, not a name, labels, key, count or cursor. Admit members before selecting rows. Merge distinct recorded holders in history order, then live holders at now, including typed live-only populations and current holders with `includeRemoved`.
+  Bound and cancel the work, visiting only admitted live connections. Return at most `limit` results, `rows` only for a visible successor, and `scan` when the history scan bound stops the search.
+
+What is left out, and why. **`Linked` takes no link mode.** The seam's `LinkedQuery` follows declared relationships alone: a pair of two recorded resources is the history's (G5b-1), and the history cannot join it for a linked read. It needs `LinkedQuery.Links`, `LinkedQuery.Weak` and `LinkedQuery.Beyond`, the
+joined link of each far end in `LinkedRoot.Links` carrying its `Via` (the type already has it), and `LinkedResult.LinkCuts` and `Coverage.Dangling` for the cap; the hub's joiner is ready for them. A hub that joined the pairs with a live end alone would answer a linked read with the links to one backend and no word of the other. A stub is told
+by a neighbourhood alone: the seam's `Beyond` is on `NeighbourhoodQuery`, so a path, an explanation, a diff and a statement name no resource beyond the reach and no stub.
+
+## A watch follows the source of a population the history does not record: decided (G6 PR 4)
+
+The registry of watches wakes a watch from the history's commits, so that a population the history does not record (a connection the person does not record, a type of a recorded connection that takes part in no recorded relationship, such as
+the types of access rules, a scope that was never listed) never woke one. A watch that names such a population is woken from the source that the host keeps open for it.
+
+- **Which callers.** Only the host and a person's own authenticated native window may follow a live source. A browser page, an audit-gateway session, a plugin, an agent or an automation cannot. A plugin UI cannot watch the graph.
+- **What a watch follows.** Check each named type and scope separately, including the type and address scope of a neighbourhood's root. A listing of one namespace does not cover another. Naming a connection without a type follows only its history.
+  The host opens nothing for an unnamed type crossed by a neighbourhood.
+- **What authorizes a tick.** Even a bare nudge can reveal a change to a hidden object. Before following a population outside history, the hub requires a whole-population proof (`Config.WholePopulation`) under the watch caller's admission.
+  Each read checks the proof with its own admitted operation, not the session principal's. A reach refresh keeps active and opening interests that remain readable and unrecorded in their own scope.
+  A reach worker cannot prove a population. When a lost population becomes eligible again, a `live` reset prompts an admitted read to prove it and take the interest again. This prompt survives changes to other populations. A failed proof leaves the population unfollowed, and an older read cannot override a newer applied denial.
+- **What the host opens.** The tick reader joins the resolved collection binding of an identical list. Both share one stream. The reader uses one identity for the person's audience, takes no window view place, creates no visual demand and never polls.
+  Only a synchronized stream of updates qualifies. Populations open independently within the interest limits. Follows share each opening and wait only for the populations they need. A listing still unfinished when a caller's wait ends means `ErrFollowNotCovered`.
+  The first listing is not a five-second pump read: it can run until the demand ends or the hub closes. A snapshot-only source is not followed.
+- **Limits.** Reserve a place before asking the host: at most 16 interests per window owner and 256 per hub, including opens and releases in progress. At the connection's session limit, a follow cannot distinguish an existing list from a new one.
+  A refusal at any limit means the population is not followed. A returned hub or window place lets a waiting watch try again; a successful retry marks a `live` reset.
+  **Carried P3:** the host's separate connection session limit has no availability notification. A refusal there waits for another admitted request or a change in the population's reach, not an automatic retry when a list closes.
+- **Delivery.** A tick identifies its entry and population. The watch merges nudges over its 250 ms interval. Its `live` reset contains the connections to read again, not the change. During a reach change the hub holds ticks and replays only those still admitted.
+  A fresh read drops marks for lost populations. Superseded opens are cancelled, and shutdown joins outstanding work.
+- **Coverage and loss.** An ordinary watch can remain open without a live source. `WatchFollow` requires available history and every selection covered by recording or an active interest before it answers. Otherwise it returns `ErrFollowNotCovered`.
+  A terminal failure, denial, invalidation, connection stop or plugin restart ends the interest and wakes a parked `NextFollow` to report lost coverage. Except for capacity limits, refused or ended interests are not retried under the same population decision, including partial-reach timer retries.
 
 ## Not done in this change
+
+- A **named statement** cannot keep named nodes local while letting other nodes cross connections. That needs a named-node environment selector on `StatementQuery`, separate from `Allow`.
+- `DiffQuery.Allow` restricts populations, not members. `DiffQuery` has neither a member predicate before fan-out and row caps nor a continuation cursor. A denied member of a partly admitted population can therefore displace a visible difference; such a result is not exact.
+- **P3: cross-connection Path and Explain check reach twice.** The window service checks both ends before looking up either catalog, then the hub builds the linked reach again for the read. Sharing that work would require binding the first check to the same invocation and keeping the execution-time eligibility check.
 
 The seam carries no field for the direction of a catalog entry: the `inverse` column of the
 statement catalog facet is the provider's, and the store that replaces the file changes its source.
 
 Keys v3 (G5b) leaves three things to the phases that have their first use. `Beyond` is on a neighbourhood alone, and `Coverage.Dangling` is told by a neighbourhood that crosses links alone: the hub builds the
-stub and the dangling count of a neighbourhood (decided above), and those of the reads it adds on those (`Linked`, `Explain`, which are not on main) when they land, and says what it does not tell for a path, the changes and a diff. The table of kinds, and so the kinds that a rule of holders
+stub and the dangling count of a neighbourhood (decided above), and tells none for a path, an explanation, the changes, a diff or a statement (decided above); a linked read takes no link mode until the seam's `LinkedQuery` can join them (see above). The table of kinds, and so the kinds that a rule of holders
 compares on, is the host's: the history is told them in `Agree`, and the host derives them from the SDK's table when it admits a catalog. The live ends, which no history holds, are joined by the hub from the live key
 index, never by the seam.
