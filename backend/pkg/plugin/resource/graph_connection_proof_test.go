@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"maps"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -58,9 +59,13 @@ type proofData struct {
 	// catalog holds the key declarations of the cloud plugin's catalog; connectionKeys are the keys that its connection holds once connected.
 	catalog        resourcev2.Catalog
 	connectionKeys []link.ConnectionKey
-	// listed is the body of the cluster the plugin listed, and clusterID its identifier.
-	listed    map[string]any
-	clusterID string
+	// listed is the body of the cluster the plugin listed, and clusterID its identifier. clusterScope is the scope it was listed in, as the entries of the address of a resource.
+	listed       map[string]any
+	clusterID    string
+	clusterScope []resourcev2.ScopeEntry
+	// refusedAsked and refusedKeys say what a connection holds when the cloud refused to say who it is: the plugin asked, and the connection holds no key.
+	refusedAsked bool
+	refusedKeys  []link.ConnectionKey
 	// context and kubeconfigKeys are the one context of the estate's kubeconfig and the keys that the plugin of the kubeconfig wrote for it.
 	context        string
 	kubeconfigKeys []link.ConnectionKey
@@ -118,13 +123,24 @@ func loadProof(t *testing.T) proofData {
 	listing := readProof[struct {
 		Type    string `json:"type"`
 		Records []struct {
-			ID   string         `json:"id"`
-			Body map[string]any `json:"body"`
+			ID    string            `json:"id"`
+			Scope map[string]string `json:"scope"`
+			Body  map[string]any    `json:"body"`
 		} `json:"records"`
 	}](t, "cloud-cluster.json")
 	require.Equal(t, data.clusterType, listing.Type)
 	require.Len(t, listing.Records, 1, "the estate has one cluster")
 	data.listed, data.clusterID = listing.Records[0].Body, listing.Records[0].ID
+	require.NotEmpty(t, listing.Records[0].Scope, "the cluster is listed in a region")
+	for _, dimension := range slices.Sorted(maps.Keys(listing.Records[0].Scope)) {
+		data.clusterScope = append(data.clusterScope, resourcev2.ScopeEntry{Dimension: dimension, Value: listing.Records[0].Scope[dimension]})
+	}
+
+	refused := readProof[struct {
+		Asked          bool                 `json:"asked"`
+		ConnectionKeys []link.ConnectionKey `json:"connectionKeys"`
+	}](t, "cloud-sts-refused.json")
+	data.refusedAsked, data.refusedKeys = refused.Asked, refused.ConnectionKeys
 
 	golden := readProof[struct {
 		Contexts map[string][]link.ConnectionKey `json:"contexts"`
@@ -311,9 +327,9 @@ func newProofWorld(t *testing.T, data proofData, others ...types.Connection) *pr
 		Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: data.cloud + "-estate", Strong: true, Exclusive: false}}, DisplayName: data.cloud + "-estate",
 	})
 	require.NoError(t, err)
-	population := graphhistory.Population{Environment: environment, Type: data.clusterType, Scope: ""}
+	population := graphhistory.Population{Environment: environment, Type: data.clusterType, Scope: data.scopeKey()}
 	require.NoError(t, rig.sink.Reference.BeginSnapshot(population))
-	require.NoError(t, rig.sink.SnapshotPart(population, []graphhistory.Upsert{{Scope: "", Name: data.clusterID, Keys: data.clusterKeys(t)}}))
+	require.NoError(t, rig.sink.SnapshotPart(population, []graphhistory.Upsert{{Scope: data.scopeKey(), Name: data.clusterID, Keys: data.clusterKeys(t)}}))
 	require.NoError(t, rig.sink.Reference.EndSnapshot(population, true))
 	return &proofWorld{
 		t: t, rig: rig, data: data, cloudEnv: environment,
@@ -321,19 +337,31 @@ func newProofWorld(t *testing.T, data proofData, others ...types.Connection) *pr
 	}
 }
 
-// connectCloud connects a connection of the cloud plugin: its catalog, as it was captured, is planned, and the connection holds the account that the catalog says. account replaces the account of the
-// capture when it is not empty.
-func (w *proofWorld) connectCloud(connection, account string) {
-	w.t.Helper()
-	catalog := w.data.catalog
-	catalog.ConnectionKeys = slices.Clone(w.data.connectionKeys)
-	if account != "" {
-		for i := range catalog.ConnectionKeys {
-			if catalog.ConnectionKeys[i].Kind == link.KindAWSAccount {
-				catalog.ConnectionKeys[i].Value = account
-			}
+// scopeKey is the scope key of the cluster's captured scope, as the ingest writes it for the history and as the hub reads it from the address of a resource.
+func (d proofData) scopeKey() string {
+	entries := make([]graphhistory.ScopeEntry, len(d.clusterScope))
+	for i, entry := range d.clusterScope {
+		entries[i] = graphhistory.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
+	}
+	return graphhistory.ScopeKey(entries)
+}
+
+// withAccount is the keys of a connection with the value of its account replaced.
+func withAccount(keys []link.ConnectionKey, account string) []link.ConnectionKey {
+	replaced := slices.Clone(keys)
+	for i := range replaced {
+		if replaced[i].Kind == link.KindAWSAccount {
+			replaced[i].Value = account
 		}
 	}
+	return replaced
+}
+
+// connectCloud connects a connection of the cloud plugin: its catalog, as it was captured, is planned, and the connection holds the keys that the catalog says it does.
+func (w *proofWorld) connectCloud(connection string, connectionKeys []link.ConnectionKey) {
+	w.t.Helper()
+	catalog := w.data.catalog
+	catalog.ConnectionKeys = slices.Clone(connectionKeys)
 	keys, withheld, err := connectionKeysOf(w.data.cloud, catalog, nil, nil)
 	require.NoError(w.t, err)
 	require.Zero(w.t, withheld)
@@ -342,7 +370,10 @@ func (w *proofWorld) connectCloud(connection, account string) {
 	w.rig.connect(w.t, w.data.cloud, connection, keys...)
 	w.rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: w.data.cloud, connection: connection}, &contribution)
 	w.rig.ingest.ruleSet.send(context.Background())
-	w.rig.waitEvents(w.t, 1)
+	if len(keys) > 0 {
+		// A connection that holds no key changes nothing that the host records of it, and its writer says nothing.
+		w.rig.waitEvents(w.t, 1)
+	}
 	w.rig.settle()
 }
 
@@ -361,7 +392,7 @@ func (w *proofWorld) connectionRef(plugin, connection string) graphhistory.Ref {
 }
 
 func (w *proofWorld) clusterRef() graphhistory.Ref {
-	return graphhistory.Ref{Environment: w.cloudEnv, Type: w.data.clusterType, Scope: "", Name: w.data.clusterID}
+	return graphhistory.Ref{Environment: w.cloudEnv, Type: w.data.clusterType, Scope: w.data.scopeKey(), Name: w.data.clusterID}
 }
 
 // hood reads the neighbourhood of a resource over the links that keys make, as of now.
@@ -388,12 +419,15 @@ func reached(result graphhistory.NeighbourhoodResult, ref graphhistory.Ref) bool
 }
 
 // hubRead asks the host's hub for the neighbourhood of the cluster as the host asks it, following every link, over the connection of the cloud plugin that lists the cluster: the answer the host gives itself, in
-// which the connection nodes are the host's own records.
+// which the connection nodes are the host's own records. The policy's source of the cloud connection is open (accesstest.Observing says so), as a hub read needs it to be: the hub reads a cluster of an open
+// connection. The cluster's connection is closed in every hub read, for the hub is asked nothing of it. A state in which every connection is closed is read through the history alone.
 func (w *proofWorld) hubRead(connection string, depth int) graphquery.Neighbourhood {
 	w.t.Helper()
 	windows, _, _ := hostWindow(w.t)
+	observing := accesstest.Observing(w.data.cloud, connection, w.cloudEnv, w.data.clusterType)
+	observing.Observed[0].Scopes = []string{w.data.scopeKey()}
 	policy := access.New(
-		accesstest.NewSources(accesstest.Observing(w.data.cloud, connection, w.cloudEnv, w.data.clusterType)),
+		accesstest.NewSources(observing),
 		access.WithHost(w.rig.ingest), access.WithAgents(allowEveryConnection{}), access.WithHostWindows(windows),
 	)
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
@@ -401,7 +435,7 @@ func (w *proofWorld) hubRead(connection string, depth int) graphquery.Neighbourh
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }, windows.WindowRealm, invocation.NewBoundary(allowAll), w.rig.settings, w.rig.ingest, logging.NewNop(),
 	)
 	hub := NewGraphHub(w.rig.sink, admission, policy, nil)
-	address := resourcev2.ResourceAddress{Provider: w.data.cloud, Authority: "authority-of-" + connection, Type: w.data.clusterType, Scope: nil, ID: w.data.clusterID}
+	address := resourcev2.ResourceAddress{Provider: w.data.cloud, Authority: "authority-of-" + connection, Type: w.data.clusterType, Scope: w.data.clusterScope, ID: w.data.clusterID}
 	target := graphquery.Target{PluginID: w.data.cloud, Route: resourcev2.AccessRoute{Connection: connection}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: nil}}
 	scope := invocation.NewScope(invocation.KindHost)
 	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), graphquery.OperationNeighbourhood, invocation.Target{Provider: w.data.cloud, Connection: connection})
@@ -431,18 +465,19 @@ func hubLink(a, b, relationship, rule string) string {
 	return ends[0] + " | " + ends[1] + " | " + relationship + " | " + rule
 }
 
-// The host's hub gives the same answer the history does: a read of the cluster by the host shows the connection to it, and shows the connection of the account when that is connected, with the rule that made each link.
-func TestTheHostsHubShowsTheClusterItsConnectionAndItsAccountConnection(t *testing.T) {
+// The host's hub gives the same answer the history does, with the cloud connection open to the reader and the cluster's connection closed: a read of the cluster by the host shows the closed connection to it,
+// and shows the connection of the account once that is connected and has said who it is, with the rule that made each link. (The state with every connection closed is the history test above.)
+func TestTheHostsHubShowsTheClosedClusterConnectionAndTheAccountConnectionOnceItIsConnected(t *testing.T) {
 	data := loadProof(t)
 	credentials := data.connectionOfType(t, "credentials")
 	world := newProofWorld(t, data)
 	connection, verified := data.cluster+"/"+data.context, data.cloud+"/"+credentials.ID
 
-	closed := world.hubRead(credentials.ID, 1)
-	assert.Equal(t, []string{hubLink(data.clusterID, connection, link.RelationshipSameResource, pairRuleName)}, hubLinks(closed),
-		"while everything is closed the cluster is joined to its connection, and to no account")
+	beforeConnecting := world.hubRead(credentials.ID, 1)
+	assert.Equal(t, []string{hubLink(data.clusterID, connection, link.RelationshipSameResource, pairRuleName)}, hubLinks(beforeConnecting),
+		"the cluster is joined to its closed connection, and to no account while the cloud connection holds none")
 
-	world.connectCloud(credentials.ID, "")
+	world.connectCloud(credentials.ID, data.connectionKeys)
 	connected := world.hubRead(credentials.ID, 1)
 	want := []string{
 		hubLink(data.clusterID, connection, link.RelationshipSameResource, pairRuleName),
@@ -500,7 +535,7 @@ func TestTheClusterConnectionReachesTheAccountConnectionOnlyThroughTheVerifiedAc
 	connection, cluster := world.connectionRef(data.cluster, data.context), world.clusterRef()
 	verified, said := world.connectionRef(data.cloud, credentials.ID), world.connectionRef(data.cloud, signedIn.ID)
 
-	world.connectCloud(credentials.ID, "")
+	world.connectCloud(credentials.ID, data.connectionKeys)
 	rules := world.rig.ingest.ruleSet.rules()
 	for _, name := range []string{"member_of " + link.KindAWSAccount, "same " + link.KindAWSAccount, pairRuleName} {
 		assert.True(t, ruleIn(rules, name), "the rule %q is in force while the cloud connection is connected", name)
@@ -524,9 +559,29 @@ func TestTheClusterConnectionReachesTheAccountConnectionOnlyThroughTheVerifiedAc
 	assert.Equal(t, []string{pairRuleName}, ruleNames(world.rig.ingest.ruleSet.rules()))
 
 	// A connection whose verified identity is another account is not the account of this cluster, whatever its profile says.
-	world.connectCloud(signedIn.ID, "999999999999")
+	world.connectCloud(signedIn.ID, withAccount(data.connectionKeys, "999999999999"))
 	assert.Empty(t, between(world.hood(cluster, 1), cluster, said), "the cluster is a member of its own account, and not of the connection's")
 	assert.False(t, reached(world.hood(connection, 2), said))
+}
+
+// When the cloud refuses to say who a connection is, the connection holds no account, whatever its profile says: the capture is of a plugin that asked STS and was refused, and the connection that it
+// connects holds no key, so that neither the history nor the hub joins the cluster to it.
+func TestAConnectionWhoseIdentityTheCloudRefusedIsNotTheAccountOfTheCluster(t *testing.T) {
+	data := loadProof(t)
+	require.True(t, data.refusedAsked, "the plugin asked who the connection is, and was refused")
+	require.Empty(t, data.refusedKeys, "and it holds no key for the connection")
+	signedIn := data.connectionOfType(t, "sso")
+	require.NotEmpty(t, signedIn.Labels["account_id"], "though its profile says an account as text")
+
+	world := newProofWorld(t, data)
+	cluster, node := world.clusterRef(), world.connectionRef(data.cloud, signedIn.ID)
+	world.connectCloud(signedIn.ID, data.refusedKeys)
+
+	assert.Empty(t, between(world.hood(cluster, 1), cluster, node), "no link to the cluster")
+	assert.False(t, reached(world.hood(world.connectionRef(data.cluster, data.context), 2), node), "and the cluster's connection does not reach it")
+	assert.True(t, ruleIn(world.rig.ingest.ruleSet.rules(), "member_of "+link.KindAWSAccount), "the cluster's declaration is in force, and nothing holds the account it refers to")
+	assert.Equal(t, []string{hubLink(data.clusterID, data.cluster+"/"+data.context, link.RelationshipSameResource, pairRuleName)}, hubLinks(world.hubRead(signedIn.ID, 1)),
+		"the hub shows the cluster joined to its connection and to no account")
 }
 
 // A different cluster does not link. One authority signs many clusters and one address may front several, so each key alone joins nothing; a digest of the certificate, and not of its public key, is a value
@@ -537,8 +592,12 @@ func TestAConnectionToAnotherClusterIsNotTheCluster(t *testing.T) {
 	other := link.SPKIDigests(certificateOf(t, "another-authority"))
 	require.Len(t, other, 1)
 	require.NotEqual(t, authority, other[0])
-	certificate, _ := pem.Decode(certificateOf(t, "whole-certificate"))
+	// The wrong digest that a plugin could write for the right authority: the SHA-256 of the whole certificate of the estate, and not of its public key.
+	_, estateAuthority := estateKubeconfig(t)
+	certificate, _ := pem.Decode(estateAuthority)
+	require.NotNil(t, certificate)
 	wholeCertificate := sha256.Sum256(certificate.Bytes)
+	require.NotEqual(t, authority, hex.EncodeToString(wholeCertificate[:]))
 	const elsewhere = "https://other-cluster.example.test"
 
 	keys := func(spki, server string) []link.ConnectionKey {

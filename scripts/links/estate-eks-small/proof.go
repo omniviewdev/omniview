@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -108,8 +109,29 @@ const (
 	kubernetesKeysGolden     = "pkg/plugin/resource/testdata/connection-keys.golden.json"
 )
 
-// copiedKubernetesKeys checks that the Kubernetes plugin's copy of the kubeconfig is the fixture's, so that its golden is the keys of the very kubeconfig the AWS side was recorded for, and returns its golden file.
-func copiedKubernetesKeys(fixture, checkout string) ([]byte, error) {
+// kubernetesGoldenTest is the test of the Kubernetes plugin that writes the keys of the estate's kubeconfig the way the plugin reads a kubeconfig, and fails when they are not the golden file.
+const kubernetesGoldenTest = "TestTheConfiguredKeysOfTheEstateKubeconfigAreTheGolden"
+
+// runKubernetesGoldenTest runs the Kubernetes plugin's own test of the golden file in its checkout, so that the file that is copied is what the plugin's code writes now, and never a stale file. It fails when
+// the test fails or did not run. It never rewrites the golden file: the test only reads it unless it is given -update-connection-keys.
+func runKubernetesGoldenTest(ctx context.Context, checkout string) error {
+	command := exec.CommandContext(ctx, "go", "test", "./pkg/plugin/resource", "-run", "^"+kubernetesGoldenTest+"$", "-count=1", "-v")
+	command.Dir = checkout
+	command.Env = append(withoutKeys(os.Environ(), "GOWORK", "GOFLAGS"), "GOWORK=off", "GOFLAGS=-mod=readonly")
+	var output bytes.Buffer
+	command.Stdout, command.Stderr = &output, &output
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("the Kubernetes plugin's own test of its golden file fails in %s: %w\n%s", checkout, err, output.String())
+	}
+	if !strings.Contains(output.String(), "--- PASS: "+kubernetesGoldenTest) {
+		return fmt.Errorf("the Kubernetes plugin's test %s did not run in %s\n%s", kubernetesGoldenTest, checkout, output.String())
+	}
+	return nil
+}
+
+// copiedKubernetesKeys checks that the Kubernetes plugin's copy of the kubeconfig is the fixture's, so that its golden is the keys of the very kubeconfig the AWS side was recorded for, runs the plugin's test
+// that its code writes that golden, and returns the golden file.
+func copiedKubernetesKeys(ctx context.Context, fixture, checkout string) ([]byte, error) {
 	copied, err := os.ReadFile(filepath.Join(checkout, kubernetesConnectionCopy))
 	if err != nil {
 		return nil, err
@@ -121,16 +143,26 @@ func copiedKubernetesKeys(fixture, checkout string) ([]byte, error) {
 	if !bytes.Equal(copied, held) {
 		return nil, fmt.Errorf("the Kubernetes plugin's copy of the kubeconfig (%s) is not the fixture's: %s", kubernetesConnectionCopy, firstDifference(string(held), string(copied)))
 	}
+	if err = runKubernetesGoldenTest(ctx, checkout); err != nil {
+		return nil, err
+	}
 	return os.ReadFile(filepath.Join(checkout, kubernetesKeysGolden))
 }
 
+// proofRun is what the capture runs over: the plugin binary and the directory it works in, the plugin that the script started with the recorded exchanges, and the replay that answered it.
+type proofRun struct {
+	binary, work, extraConfig string
+	plugin                    *plugin
+	replayed                  *replay
+}
+
 // runProof makes the capture over the plugin the script started, and checks it against the directory or writes it there.
-func runProof(ctx context.Context, o options, p *plugin, replayed *replay, output, diagnostics io.Writer) error {
-	files, err := captureProof(ctx, o, p, output)
+func runProof(ctx context.Context, o options, run proofRun, output, diagnostics io.Writer) error {
+	files, err := captureProof(ctx, o, run, output)
 	if err != nil {
 		return err
 	}
-	if unmatched := replayed.unmatched; len(unmatched) > 0 {
+	if unmatched := run.replayed.unmatched; len(unmatched) > 0 {
 		return fmt.Errorf("the plugin made %d requests that no recorded exchange answers:\n  %s", len(unmatched), strings.Join(unmatched, "\n  "))
 	}
 	if err = describeProof(ctx, o, files); err != nil {
@@ -206,7 +238,8 @@ func sourceOf(ctx context.Context, checkout, plugin, clusterType string) (captur
 
 // captureProof asks the AWS plugin what it lists of its connections before it connects, connects the one profile, and reads what its catalog declares and what it lists of the cluster; and takes the
 // Kubernetes plugin's golden file.
-func captureProof(ctx context.Context, o options, p *plugin, output io.Writer) (proofFiles, error) {
+func captureProof(ctx context.Context, o options, run proofRun, output io.Writer) (proofFiles, error) {
+	p := run.plugin
 	files := make(proofFiles)
 	connections, err := p.client.LoadConnections(ctx)
 	if err != nil {
@@ -224,8 +257,11 @@ func captureProof(ctx context.Context, o options, p *plugin, output io.Writer) (
 		return nil, err
 	}
 
-	route, catalog, err := p.connect(ctx)
+	route, catalog, _, err := p.connect(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err = verifiedAccount(run.replayed, catalog.ConnectionKeys); err != nil {
 		return nil, err
 	}
 	declared := capturedCatalog{KeyKinds: catalog.KeyKinds, ConnectionKeys: catalog.ConnectionKeys, Types: []capturedType{}}
@@ -259,10 +295,89 @@ func captureProof(ctx context.Context, o options, p *plugin, output io.Writer) (
 	}
 	fmt.Fprintf(output, "captured %d connections, the keys of %d types, and %s\n", len(listed), len(declared.Types), clusterTypeID)
 
-	golden, err := copiedKubernetesKeys(o.fixture, o.kubernetesPlugin)
+	refused, err := captureRefusal(ctx, o, run)
+	if err != nil {
+		return nil, err
+	}
+	if err = files.add("cloud-sts-refused.json", refused); err != nil {
+		return nil, err
+	}
+
+	golden, err := copiedKubernetesKeys(ctx, o.fixture, o.kubernetesPlugin)
 	if err != nil {
 		return nil, err
 	}
 	files["cluster-connection-keys.json"] = golden
 	return files, nil
+}
+
+var accountOfAnswer = regexp.MustCompile(`<Account>(\d{12})</Account>`)
+
+// verifiedAccount requires that the plugin asked STS who it is, and got an answer from the recorded exchanges, and that the account of its connection's keys is the account of that answer and no other: a
+// plugin that skips STS, or takes its account from somewhere else, fails the capture.
+func verifiedAccount(replayed *replay, keys []link.ConnectionKey) error {
+	answer, asked := replayed.answeredWith("sts", "GetCallerIdentity")
+	if !asked {
+		return errors.New("the plugin connected without a recorded GetCallerIdentity exchange answering it: the account of its connection is not the STS identity's")
+	}
+	match := accountOfAnswer.FindStringSubmatch(answer)
+	if match == nil {
+		return errors.New("the recorded GetCallerIdentity answer names no account")
+	}
+	var held []string
+	for _, key := range keys {
+		if key.Kind == link.KindAWSAccount {
+			held = append(held, key.Value)
+		}
+	}
+	if !slices.Equal(held, []string{match[1]}) {
+		return fmt.Errorf("the connection's account keys (%d of them) are not the one account that STS answered", len(held))
+	}
+	return nil
+}
+
+// capturedRefusal is what a connection holds when STS refuses to say who it is.
+type capturedRefusal struct {
+	// Asked says that the plugin sent the request that STS refused: it did try to verify the identity.
+	Asked          bool                 `json:"asked"`
+	Status         string               `json:"status"`
+	ConnectionKeys []link.ConnectionKey `json:"connectionKeys"`
+}
+
+// captureRefusal starts the plugin again over the same recorded exchanges, with every request to STS refused as a bad token, and says what the connection holds then. A plugin that holds an account for
+// that connection (from its profile, say) fails the capture.
+func captureRefusal(ctx context.Context, o options, run proofRun) (capturedRefusal, error) {
+	exchanges, err := loadExchanges(o.fixture)
+	if err != nil {
+		return capturedRefusal{}, err
+	}
+	refusing := newReplay(exchanges)
+	refusing.refuse = "sts"
+	address, stop, err := serveLocal(ctx, refusing)
+	if err != nil {
+		return capturedRefusal{}, err
+	}
+	defer stop()
+	started, err := startPlugin(ctx, run.binary, filepath.Join(o.awsPlugin, "plugin.yaml"), "http://"+address, filepath.Join(run.work, "refused"), run.extraConfig, o.verbose)
+	if err != nil {
+		return capturedRefusal{}, err
+	}
+	defer started.kill()
+	if _, err = started.client.LoadConnections(ctx); err != nil {
+		return capturedRefusal{}, fmt.Errorf("load the connections: %w", err)
+	}
+	_, catalog, status, err := started.connect(ctx)
+	if err != nil {
+		return capturedRefusal{}, err
+	}
+	refusing.mu.Lock()
+	asked := refusing.refused > 0
+	refusing.mu.Unlock()
+	if !asked {
+		return capturedRefusal{}, errors.New("the plugin connected without asking STS who it is")
+	}
+	if len(catalog.ConnectionKeys) > 0 {
+		return capturedRefusal{}, fmt.Errorf("the plugin holds %d keys for a connection whose identity STS refused", len(catalog.ConnectionKeys))
+	}
+	return capturedRefusal{Asked: asked, Status: status, ConnectionKeys: []link.ConnectionKey{}}, nil
 }

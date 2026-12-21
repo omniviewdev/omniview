@@ -201,7 +201,7 @@ func (p *plugin) list(ctx context.Context, types []string) ([]listing, error) {
 		}
 		return nil, fmt.Errorf("the plugin offers the connections %q, and not the one profile %q", offered, profile)
 	}
-	route, catalog, err := p.connect(ctx)
+	route, catalog, _, err := p.connect(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -221,17 +221,18 @@ func (p *plugin) list(ctx context.Context, types []string) ([]listing, error) {
 	return listings, nil
 }
 
-// connect starts the connection of the profile and reads its catalog, as the host does when it connects.
-func (p *plugin) connect(ctx context.Context) (resource.AccessRoute, resource.Catalog, error) {
+// connect starts the connection of the profile and reads its catalog, as the host does when it connects. It returns the status the start answered.
+func (p *plugin) connect(ctx context.Context) (resource.AccessRoute, resource.Catalog, string, error) {
 	route := resource.AccessRoute{Connection: profile}
-	if _, err := p.client.StartConnection(ctx, profile); err != nil {
-		return route, resource.Catalog{}, fmt.Errorf("start the connection: %w", err)
+	status, err := p.client.StartConnection(ctx, profile)
+	if err != nil {
+		return route, resource.Catalog{}, "", fmt.Errorf("start the connection: %w", err)
 	}
 	catalog, err := p.client.Catalog(ctx, resource.CatalogRequest{Route: route, Refresh: false})
 	if err != nil {
-		return route, resource.Catalog{}, fmt.Errorf("read the catalog: %w", err)
+		return route, resource.Catalog{}, "", fmt.Errorf("read the catalog: %w", err)
 	}
-	return route, catalog, nil
+	return route, catalog, string(status.Status), nil
 }
 
 func (p *plugin) listType(ctx context.Context, route resource.AccessRoute, descriptor resource.ResourceType) (listing, error) {

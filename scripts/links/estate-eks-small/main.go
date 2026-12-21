@@ -181,7 +181,7 @@ func execute(ctx context.Context, o options, output, diagnostics io.Writer) erro
 	}
 	defer started.kill()
 	if o.proof {
-		return runProof(ctx, o, started, answers.replayed, output, diagnostics)
+		return runProof(ctx, o, proofRun{binary: binary, work: work, extraConfig: extraConfig, plugin: started, replayed: answers.replayed}, output, diagnostics)
 	}
 	listings, err := started.list(ctx, types)
 	if err != nil {
