@@ -1,9 +1,9 @@
 import type { AccessRoute, ActionDescriptor, ResourceRecord, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 
-/** The plugin id the host's own entries are listed under, and the namespace of their action ids: every id that begins with it is the host's (the Go `ident.HostPlugin`). */
+/** The plugin id the host's own entries are listed under, and the prefix of their action ids: every id that begins with it is the host's (the Go `ident.HostPlugin`). */
 export const HOST_PLUGIN = 'omniview';
 
-/** Whether an action id is in the host's namespace. A plugin's catalog never holds one, and no plugin lane runs one. */
+/** Whether an action id is of the host's own form. A plugin's catalog never holds one, and no plugin lane runs one. */
 export function isHostActionID(id: string): boolean {
   return id.startsWith(`${HOST_PLUGIN}/`);
 }

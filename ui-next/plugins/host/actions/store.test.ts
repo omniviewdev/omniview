@@ -190,7 +190,7 @@ describe('window action store', () => {
       expect(Object.isFrozen(item.descriptor)).toBe(true);
     });
 
-    it('drops an id outside the host namespace and a repeated id', async () => {
+    it('drops an id that is not of the host form and a repeated id', async () => {
       const { store } = hostStore([{ revision: 1, actions: [descriptor('plugin-owned'), deletion(), deletion({ label: 'Again' })] }]);
       store.readHost();
       await settle(store, 1);

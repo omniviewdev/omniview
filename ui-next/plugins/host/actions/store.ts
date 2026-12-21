@@ -169,7 +169,7 @@ export function createActionStore(
     const next = new Map<string, ActionDescriptor>();
     const items: ActionItemV1[] = [];
     for (const descriptor of descriptors) {
-      // Only the host's namespace is the host's: anything else in this list is not an entry.
+      // Only an id of the host's own form is the host's: anything else in this list is not an entry.
       if (typeof descriptor.id !== 'string' || !isHostActionID(descriptor.id) || next.has(descriptor.id)) {
         continue;
       }
