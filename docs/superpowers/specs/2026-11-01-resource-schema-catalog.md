@@ -350,15 +350,38 @@ The dialect comes from `SchemaBinding.Dialect` (or `EditorSchema.Binding.Dialect
 | `allOf`, `anyOf`, `oneOf` | structural |
 | `$ref` | `Ref`. Draft-07 and OpenAPI ignore sibling keywords next to `$ref`; 2020-12 keeps them |
 | `enum`, `const`, `format`, `minimum`, `maximum`, `exclusiveMinimum`/`exclusiveMaximum` (bool in OpenAPI, number in draft-07/2020-12), `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties` | enforced. A `pattern` that fails `regexp.Compile` (RE2) is unvalidated instead |
-| `title`, `description`, `default`, `examples`, `readOnly`, `writeOnly`, `deprecated`, `$comment`, `$schema`, `$id` (root only), `discriminator` (OpenAPI), `xml`, `externalDocs`, `example` | annotation (`title`/`description` kept) |
+| `title`, `description`, `default`, `examples`, `example`, `readOnly`, `writeOnly`, `deprecated` | annotation, kept as `Node` members and listed in `FieldInfo` (see "Annotations" below); never enforced |
+| `$comment`, `$schema`, `$id` (root only), `discriminator` (OpenAPI), `xml`, `externalDocs` | annotation, dropped |
 | `not`, `if`/`then`/`else`, `dependentSchemas`, `dependentRequired`, `dependencies`, `patternProperties`, `propertyNames`, `contains`, `minContains`, `maxContains`, `unevaluatedProperties`, `unevaluatedItems`, `$dynamicRef`, `$recursiveRef`, `$anchor`/`$dynamicAnchor` used as ref targets | unvalidated |
 | `x-kubernetes-int-or-string: true` | Conjoin integer/string alternatives with existing combinators; never replace provider constraints. Preserve a null alternative when the original typed node permits null. Synthesized nodes use `<parent pointer>/x-kubernetes-int-or-string/0` (integer), `/1` (string), and `/2` (null, when needed) |
 | `format: "int-or-string"` on an OpenAPI 3.0 string | Kubernetes built-in `/openapi/v3` uses this representation for `IntOrString`. Conjoin integer/string alternatives with existing combinators and preserve permitted null, using synthesized pointers `<parent pointer>/format/0`, `/1`, and `/2`. Retain `Format`. Other dialects and types retain their declared types |
 | `x-kubernetes-preserve-unknown-fields: true` | `Additional = AdditionalAny`; with no `type`, the node is object-or-any |
-| `x-kubernetes-embedded-resource`, `x-kubernetes-list-map-keys`, `x-kubernetes-map-type`, `x-kubernetes-patch-*`, `x-kubernetes-group-version-kind` | annotation |
+| `x-kubernetes-list-map-keys`, `x-kubernetes-list-type`, `x-kubernetes-map-type` | annotation, kept as `ListKeys` and `MapKind` (see "Annotations" below); never enforced |
+| `x-kubernetes-embedded-resource`, `x-kubernetes-patch-*`, `x-kubernetes-group-version-kind` | annotation, dropped |
 | `x-kubernetes-list-type: set` or `map`, `x-kubernetes-validations`, `x-kubernetes-unions` | unvalidated |
 | any other `x-*` | annotation |
 | any other unknown keyword | unvalidated |
+
+#### Annotations
+
+The normalizer keeps seven annotations and `Navigate` lists them in `FieldInfo`. Admission, CEL and navigation never enforce or apply them: a read-only field is admitted, and a `default` is never filled in.
+
+| `FieldInfo` member | Source | Bound |
+| --- | --- | --- |
+| `Default` | `default` | one value of at most `MaxAnnotationValueBytes` (4096) bytes of compact JSON text |
+| `Examples` | `examples` (first three), then `example` | at most `MaxAnnotationExamples` (3), each at most `MaxAnnotationValueBytes` |
+| `ReadOnly`, `WriteOnly`, `Deprecated` | `readOnly`, `writeOnly`, `deprecated` set to `true` | |
+| `ListKeys` | `x-kubernetes-list-map-keys` | 1 to `MaxListKeys` (16) names of 1 to `MaxListKeyBytes` (256) bytes |
+| `MapKind` | `x-kubernetes-list-type` (`atomic`, `map`, `set`) for a field that can be an array, else `x-kubernetes-map-type` (`atomic`, `granular`) for one that can be an object | `atomic`, `granular` (a map, or a list keyed by `ListKeys`) or `set` |
+| `AnnotationsOmitted` | not an annotation: the answer left this field's `Default` and `Examples` out | see below |
+
+`Default` and `Examples` are kept as compact JSON text, not as decoded values, so retention charges exactly the bytes held. The parser reads them straight from the source: inside a schema, a `default`, `example` or `examples` value over its bound, or read from more than eight times the bound of source text, is skipped and never decoded, and only the first three examples are read. A property named `default` is not a keyword: the parser tracks where a schema begins. A default or example that holds a number a JavaScript number does not hold exactly (one that overflows or underflows, one whose nearest double spells another value, or one beyond `Number.MAX_SAFE_INTEGER` in magnitude), at any depth, is dropped. A list key and a kind word are bounded by their decoded length, so an escaped word is the word it spells. An explicit `null`, `""`, `{}` or `[]` default stays on the wire under both codecs.
+
+An annotation that is malformed or over its bound is dropped whole and never refuses the document. Where declarations merge (a field declared in several union branches, or through `$ref`), the first value wins along a `$ref` chain, a value the declarations disagree on is dropped, `ReadOnly` and `WriteOnly` hold when any declaration sets them, and `Deprecated` holds only when every declaration sets it. A list hint applies only to a field that can be an array, a map hint only to one that can be an object, and `ListKeys` stay only beside no list type or the keyed one (`map`); a hint that does not fit is dropped, not refused. The members are omitted from the JSON of a field that has none, under `encoding/json` and `encoding/json/v2` alike.
+
+Hint privacy has an outer rule at the document level. A normalized document serves no `Default` and no `Examples` for any field when any schema in it, wherever it sits, is `writeOnly`, `x-sensitive` or of a `password`, `binary` or `byte` format, or when it uses a keyword that attaches a schema in a way the navigation scope does not model exactly (`if`, `then`, `else`, `not`, `contains`, `propertyNames`, `dependentSchemas` or schema-form `dependencies`, `unevaluatedProperties`, `unevaluatedItems`, `additionalItems`, tuple-form `items`, `prefixItems` outside 2020-12, a `patternProperties` the dialect ignores or whose pattern the matcher refuses, `x-kubernetes-preserve-unknown-fields`, `x-kubernetes-embedded-resource`, `$dynamicRef`, `$recursiveRef`, a nested `$id`, or a `$ref` the normalizer does not resolve). So a schema author who marks any field write-only shows no defaults or examples anywhere in that type, nor in any type that shares its document (the Kubernetes core group, whose Secret data has the `byte` format); `ReadOnly`, `WriteOnly`, `Deprecated`, `ListKeys` and `MapKind` are kept.
+
+Inside a document that passes, the scope of each pointer decides. A node that is sensitive (`writeOnly`, `x-sensitive`, or a `password`, `binary` or `byte` format, kept even beside a `$ref` whose siblings the dialect ignores) keeps no default and no examples, and neither does anything beneath it: nested properties, items, map values, a `$ref` target, and every `allOf`, `anyOf` and `oneOf` branch. Hint privacy has one source, the scope of a record pointer: every schema that applies to it. From the scope of the parent pointer it takes the declared property, every matching `patternProperties` schema, `additionalProperties` where that schema neither declares nor patterns the name, and, when the token is an index, `items` and `prefixItems`; then it closes over `$ref` and every `allOf`, `anyOf` and `oneOf` branch. A map value stands for any undeclared key and an item for any index; a path that `PathOfPointer` makes keeps the key of a map value, and `Navigate` resolves a named map value as that pointer token, refusing a key that a schema declares. `Navigate`, each of its listings and `PathOfPointer` compute it the same way, and it keeps schemas that describe nothing listed, for their privacy alone. A pointer is sensitive when a schema of its scope, or of an ancestor's, is: it and everything beneath it carry no hint. An object or array default or example is dropped when a schema of the scope has a sensitive schema anywhere beneath it. A scope over its own visit budget (`MaxNavigationVisits`, apart from the listing's) carries no hint. The host adds its path privacy where it serves fields (`GetSchemaFields` and schema bindings): a field on or beneath a private name (the names that public scalar projection refuses, and a first-level `data`, `stringData` or `binaryData`) carries no hint, and a hint with a private member at any depth is dropped whole. One `Navigate` answer carries at most `MaxNavigationAnnotationBytes` (256 KiB) of defaults and examples; a field whose hints do not fit, taken in order, loses them and is listed with `AnnotationsOmitted`.
 
 `x-kubernetes-list-type: atomic` is an annotation. An unvalidated keyword is recorded as `Constraint{Pointer, Keyword}` on its node; it MUST NOT be silently dropped.
 
@@ -552,6 +575,14 @@ type FieldInfo struct {
     CELChecking   string
     HasChildren   bool
     NativeFilter  string
+    Default       json.RawMessage // annotations, never enforced
+    Examples      []json.RawMessage
+    ReadOnly      bool
+    WriteOnly     bool
+    Deprecated    bool
+    ListKeys      []string
+    MapKind       string
+    AnnotationsOmitted bool
 }
 
 type Navigation struct {

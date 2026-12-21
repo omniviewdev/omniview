@@ -7,6 +7,9 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../../../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js";
 
 /**
@@ -120,6 +123,54 @@ export class FieldInfo {
      */
     "NativeFilter": string;
 
+    /**
+     * Annotations. They are never enforced: admission accepts a value the
+     * annotations call read-only, deprecated or unlike the default. A form
+     * decides what to draw from them.
+     * 
+     * The members are omitted from the JSON of a field that has none, under
+     * both encoding/json and encoding/json/v2: v2 omits a false boolean only
+     * for omitzero.
+     * compact JSON; a hint, never applied; null, "", {} and [] are defaults
+     */
+    "Default"?: json$0.RawMessage;
+
+    /**
+     * at most MaxAnnotationExamples
+     */
+    "Examples"?: json$0.RawMessage[];
+
+    /**
+     * any declaration says read-only
+     */
+    "ReadOnly"?: boolean;
+
+    /**
+     * any declaration says write-only
+     */
+    "WriteOnly"?: boolean;
+
+    /**
+     * every declaration says deprecated
+     */
+    "Deprecated"?: boolean;
+
+    /**
+     * member names that identify a list entry
+     */
+    "ListKeys"?: string[];
+
+    /**
+     * MapKindAtomic, MapKindGranular or MapKindSet
+     */
+    "MapKind"?: string;
+
+    /**
+     * AnnotationsOmitted says the field has a default or examples that this
+     * answer leaves out to stay within MaxNavigationAnnotationBytes.
+     */
+    "AnnotationsOmitted"?: boolean;
+
     /** Creates a new FieldInfo instance. */
     constructor($$source: Partial<FieldInfo> = {}) {
         if (!("Segment" in $$source)) {
@@ -173,6 +224,8 @@ export class FieldInfo {
         const $$createField1_0 = $$createType1;
         const $$createField5_0 = $$createType2;
         const $$createField9_0 = $$createType4;
+        const $$createField14_0 = $$createType5;
+        const $$createField18_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("Segment" in $$parsedSource) {
             $$parsedSource["Segment"] = $$createField0_0($$parsedSource["Segment"]);
@@ -185,6 +238,12 @@ export class FieldInfo {
         }
         if ("Conditions" in $$parsedSource) {
             $$parsedSource["Conditions"] = $$createField9_0($$parsedSource["Conditions"]);
+        }
+        if ("Examples" in $$parsedSource) {
+            $$parsedSource["Examples"] = $$createField14_0($$parsedSource["Examples"]);
+        }
+        if ("ListKeys" in $$parsedSource) {
+            $$parsedSource["ListKeys"] = $$createField18_0($$parsedSource["ListKeys"]);
         }
         return new FieldInfo($$parsedSource as Partial<FieldInfo>);
     }
@@ -278,9 +337,9 @@ export class TypeOverlay {
      * Creates a new TypeOverlay instance from a string or object.
      */
     static createFrom($$source: any = {}): TypeOverlay {
-        const $$createField0_0 = $$createType5;
+        const $$createField0_0 = $$createType6;
         const $$createField1_0 = $$createType1;
-        const $$createField5_0 = $$createType7;
+        const $$createField5_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("Operations" in $$parsedSource) {
             $$parsedSource["Operations"] = $$createField0_0($$parsedSource["Operations"]);
@@ -302,5 +361,6 @@ const $$createType2 = $Create.Array($Create.Any);
 const $$createType3 = BranchCondition.createFrom;
 const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = $Create.Array($Create.Any);
-const $$createType6 = Constraint.createFrom;
-const $$createType7 = $Create.Array($$createType6);
+const $$createType6 = $Create.Array($Create.Any);
+const $$createType7 = Constraint.createFrom;
+const $$createType8 = $Create.Array($$createType7);

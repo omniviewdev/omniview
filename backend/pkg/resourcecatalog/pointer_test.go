@@ -27,7 +27,7 @@ func TestPathOfPointerResolvesTheStepsOfARecordBodyAgainstTheSchema(t *testing.T
 		"the item of an array, by its index": {"/spec/containers/0", []PathSegment{field("spec"), field("containers"), {Kind: SegmentItem}}, ""},
 		"a field of the item of an array":    {"/spec/containers/12/image", []PathSegment{field("spec"), field("containers"), {Kind: SegmentItem}, field("image")}, "the image"},
 		"the member after the last":          {"/spec/containers/-", []PathSegment{field("spec"), field("containers"), {Kind: SegmentItem}}, ""},
-		"the value of a map, by its key":     {"/spec/labels/app~1name", []PathSegment{field("spec"), field("labels"), {Kind: SegmentMapValue}}, ""},
+		"the value of a map, by its key":     {"/spec/labels/app~1name", []PathSegment{field("spec"), field("labels"), {Kind: SegmentMapValue, Name: "app/name"}}, ""},
 	} {
 		path, described, err := PathOfPointer(context.Background(), schema, test.pointer, DefaultPolicy())
 		if err != nil {
@@ -96,6 +96,23 @@ func TestSchemaPointerFollowsSchemaEdges(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestANamedMapValueIsResolvedThroughTheSameEdgesByNavigationAndPrivacy(t *testing.T) {
+	schema := scopeSchema(t, d2020, `{"type":"object","properties":{"m":{"type":"object",
+		"properties":{"fixed":{"type":"string"}},
+		"additionalProperties":{"type":"object","allOf":[
+			{"properties":{"c":{"type":"string","default":"d"}}},
+			{"properties":{"c":{"type":"string","writeOnly":true}}}]}}}}`)
+	// A key that the map declares names no map value.
+	_, err := Navigate(t.Context(), schema, []PathSegment{field("m"), {Kind: SegmentMapValue, Name: "fixed"}}, DefaultPolicy())
+	requireCode(t, err, codeInvalidRequest, "")
+	// A key it does not declare names the map value, with that key's privacy.
+	values := fieldsAt(t, schema, field("m"), PathSegment{Kind: SegmentMapValue, Name: "k"})
+	if _, ok := values["c"]; !ok {
+		t.Fatalf("the map value lists %v", values)
+	}
+	requireNoHints(t, "m.k.c", values["c"])
 }
 
 func TestPathOfPointerRefusesAPathThatTheSchemaDoesNotHave(t *testing.T) {

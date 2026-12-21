@@ -72,8 +72,10 @@ type Node struct {
 	Enum         []resourcev2.Value
 	Const        *resourcev2.Value
 	Format       string
-	// Sensitive marks annotations that forbid host public-scalar projection.
-	// This is projection policy, not a resource admission constraint.
+	// Sensitive marks annotations that forbid host public-scalar projection:
+	// writeOnly, x-sensitive, or a password, binary or byte format, read even
+	// beside a $ref whose siblings the dialect ignores. This is projection
+	// policy, not a resource admission constraint.
 	Sensitive bool `json:"-"`
 
 	Minimum          *big.Rat
@@ -93,6 +95,30 @@ type Node struct {
 	UniqueItems bool
 	Title       string
 	Description string
+
+	// Annotations. They describe a field for readers and forms. Admission,
+	// CEL and navigation never enforce or apply them. Each is dropped whole when
+	// it is malformed or over its bound (see annotations in normalize.go).
+	// Default and Examples are compact JSON text, never decoded trees, so what
+	// retention charges is what the document holds. A node that is sensitive
+	// (Sensitive, or a password, binary or byte format) keeps neither.
+	Default    json.RawMessage
+	Examples   []json.RawMessage // at most MaxAnnotationExamples
+	ReadOnly   bool
+	WriteOnly  bool
+	Deprecated bool
+	ListKeys   []string // member names that identify an entry of a list
+	// ListKind and ObjectKind are the merge kinds the node's list type and
+	// map type name. Navigation uses the one that fits the field's types.
+	ListKind   string
+	ObjectKind string
+
+	// sensitiveWithin is set when this node, or a node it reaches through any
+	// edge ($ref, allOf, anyOf, oneOf, properties, patterns, map values and
+	// items), is sensitive: a structured value checked against the node may
+	// hold a sensitive one. It is computed after normalization.
+	sensitiveWithin bool
+
 	// Unvalidated lists constraints present on this node that admission does
 	// not enforce.
 	Unvalidated []Constraint
@@ -130,6 +156,9 @@ type Document struct {
 	// maxDocumentBytes is the policy MaxDocumentBytes the document was
 	// normalized under; it also bounds the rendered editor JSON (editor.go).
 	maxDocumentBytes int
+	// hintsWithheld says that no field of the document serves a default or
+	// examples (see withholdsHints in hint_gate.go).
+	hintsWithheld bool
 
 	// views holds lazily built branch views, one slot per union node
 	// (branchview.go). Admission and CEL never create views.
