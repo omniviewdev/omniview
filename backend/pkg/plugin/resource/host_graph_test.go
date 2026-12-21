@@ -13,6 +13,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/stats"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -23,6 +26,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkgraph "github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph/hostgraphtest"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
 
 func rigWidget(name string) *resourcev2.ResourceReference {
@@ -63,28 +67,41 @@ func TestHostGraphNoLiveReadOrCatalogWhenNotRecorded(t *testing.T) {
 	assert.Zero(t, asked)
 }
 
-func TestHostGraphNormalizesBothEndsBeforeComparingConnections(t *testing.T) {
-	rig := newHostGraphRig(t, false)
+// A plugin may name its own plugin on one end of a path or an explanation and leave it out on the other: the host takes both for the plugin's own, each end by itself, as the SDK sends them, and refuses any
+// other plugin on either end.
+func TestHostGraphTakesTheImplicitAndTheExplicitOwnPluginForOneOnEachEnd(t *testing.T) {
+	rig := newHostGraphRig(t, true)
 	rig.load(hostgraphtest.Standard())
+	rig.loadNeighbour()
+	graph := sdkgraph.NewClient(rig.connect(rig.process))
 	ctx := t.Context()
-	implicit := sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}
-	named := implicit
-	named.PluginID = rigPlugin
-	_, err := rig.process.Path(ctx, sdkgraph.PathRequest{From: implicit, To: named, Direction: sdkgraph.PathDown})
-	require.NoError(t, err)
-	_, err = rig.process.Explain(ctx, sdkgraph.ExplainRequest{From: named, To: implicit})
-	require.NoError(t, err)
-	named.PluginID = rigOtherPlugin
-	_, err = rig.process.Path(ctx, sdkgraph.PathRequest{From: implicit, To: named, Direction: sdkgraph.PathDown})
-	assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
-	_, err = rig.process.Explain(ctx, sdkgraph.ExplainRequest{From: named, To: implicit})
-	assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	sprocket := &resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: rigPlugin, Authority: rigConnection, Type: "sprockets", Scope: nil, ID: "s1"}, Incarnation: nil}
+	gadget := &resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: rigPlugin, Authority: rigConnection, Type: "gadgets", Scope: nil, ID: "g1"}, Incarnation: nil}
+	end := func(plugin string, ref *resourcev2.ResourceReference) sdkgraph.Target {
+		return sdkgraph.Target{PluginID: plugin, Connection: rigConnection, Reference: ref, Handle: ""}
+	}
+	for _, ends := range [][2]string{{"", ""}, {"", rigPlugin}, {rigPlugin, ""}, {rigPlugin, rigPlugin}} {
+		path, err := graph.Path(ctx, sdkgraph.PathRequest{From: end(ends[0], rigWidget("w1")), To: end(ends[1], sprocket), Direction: sdkgraph.PathDown})
+		require.NoError(t, err, "a path from %q to %q", ends[0], ends[1])
+		assert.True(t, path.Found)
+		explained, err := graph.Explain(ctx, sdkgraph.ExplainRequest{From: end(ends[0], rigWidget("w1")), To: end(ends[1], gadget)})
+		require.NoError(t, err, "an explanation from %q to %q", ends[0], ends[1])
+		assert.True(t, explained.Related)
+	}
+	for _, ends := range [][2]string{{rigOtherPlugin, ""}, {"", rigOtherPlugin}, {rigPlugin, rigOtherPlugin}, {rigOtherPlugin, rigOtherPlugin}} {
+		_, err := graph.Path(ctx, sdkgraph.PathRequest{From: end(ends[0], rigWidget("w1")), To: end(ends[1], sprocket), Direction: sdkgraph.PathDown})
+		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), "a path from %q to %q", ends[0], ends[1])
+		_, err = graph.Explain(ctx, sdkgraph.ExplainRequest{From: end(ends[0], rigWidget("w1")), To: end(ends[1], gadget)})
+		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), "an explanation from %q to %q", ends[0], ends[1])
+	}
 }
 
 func TestHostGraphValidationHoldsASlotAndEndsWithTheGeneration(t *testing.T) {
 	rig := newHostGraphRig(t, false)
 	rig.load(hostgraphtest.Standard())
+	history := goldenRequest(t, "history_widget")
 	synctest.Test(t, func(t *testing.T) {
+		loop := newHostGraphLoopback(t, rig.process)
 		entered := make(chan context.Context, 1)
 		release := make(chan struct{})
 		rig.admission.validateReference = func(ctx context.Context, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) error {
@@ -93,10 +110,7 @@ func TestHostGraphValidationHoldsASlotAndEndsWithTheGeneration(t *testing.T) {
 			return nil
 		}
 		done := make(chan error, 1)
-		go func() {
-			_, err := rig.process.History(t.Context(), sdkgraph.HistoryRequest{Target: sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}})
-			done <- err
-		}()
+		go func() { done <- loop.unary(t.Context(), "History", history) }()
 		validating := <-entered
 		_, bounded := validating.Deadline()
 		assert.True(t, bounded, "the read deadline must include validation")
@@ -105,7 +119,7 @@ func TestHostGraphValidationHoldsASlotAndEndsWithTheGeneration(t *testing.T) {
 		synctest.Wait()
 		err := validating.Err()
 		close(release)
-		require.ErrorIs(t, <-done, sdkgraph.ErrUnavailable)
+		assert.Equal(t, codes.Unavailable, status.Code(<-done))
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, rig.admission.slots)
 		events := rig.events.all()
@@ -116,6 +130,7 @@ func TestHostGraphValidationHoldsASlotAndEndsWithTheGeneration(t *testing.T) {
 
 func TestHostGraphRetirementFencesACompletedRead(t *testing.T) {
 	rig := newHostGraphRig(t, false)
+	loop := newHostGraphLoopback(t, rig.process)
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	rig.server.audit = func(HostGraphEvent) {
@@ -123,14 +138,11 @@ func TestHostGraphRetirementFencesACompletedRead(t *testing.T) {
 		<-release
 	}
 	done := make(chan error, 1)
-	go func() {
-		_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{Connection: rigConnection})
-		done <- err
-	}()
+	go func() { done <- loop.unary(t.Context(), "Info", &pb.InfoRequest{Connection: rigConnection}) }()
 	<-entered
 	rig.process.Retire()
 	close(release)
-	require.ErrorIs(t, <-done, sdkgraph.ErrUnavailable)
+	assert.Equal(t, codes.Unavailable, status.Code(<-done), "the answer of a read that the end of the generation overtook is discarded")
 }
 
 func TestHostGraphUnrecordedTypeDoesNotRefreshSiblingCatalog(t *testing.T) {
@@ -230,8 +242,9 @@ func TestHostGraphRefusalsHoldPlacesAndAggregateAudit(t *testing.T) {
 		}
 		rig.events.add(event)
 	}
+	graph := sdkgraph.NewClient(rig.connect(rig.process))
 	refuse := func() {
-		_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{PluginID: rigOtherPlugin, Connection: "foreign"})
+		_, err := graph.Info(t.Context(), sdkgraph.InfoRequest{PluginID: rigOtherPlugin, Connection: "foreign"})
 		require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 	}
 	for range 20 {
@@ -252,29 +265,147 @@ func TestHostGraphRefusalsHoldPlacesAndAggregateAudit(t *testing.T) {
 	assert.EqualValues(t, 21-len(before), events[len(events)-1].Suppressed)
 }
 
+// What a call names is audited whether the host held a watch or refused it: a watch by the resource that it follows, and a read of populations by the connections it names, each once and cleaned.
 func TestHostGraphAuditNamesWatchAndPopulationConnectionsOnlyOnce(t *testing.T) {
 	rig := newHostGraphRig(t, false)
 	rig.load(hostgraphtest.Standard())
+	graph := sdkgraph.NewClient(rig.connect(rig.process))
 	ctx := t.Context()
-	root, err := rig.process.Watch(ctx, sdkgraph.WatchRequest{Root: &sdkgraph.WatchRoot{Target: sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}}})
+	root, err := graph.Watch(ctx, sdkgraph.WatchRequest{Root: &sdkgraph.WatchRoot{Target: sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}}})
 	require.NoError(t, err)
-	watch, ok := root.(*hostGraphWatch)
-	require.True(t, ok)
-	watch.unwatch()
-	_, err = watch.Recv()
-	require.Error(t, err)
 	require.NoError(t, root.Close())
-	connections := []sdkgraph.WatchConnection{{Connection: rigConnection}, {Connection: "second\nline"}}
-	_, _ = rig.process.Changes(ctx, sdkgraph.ChangesRequest{Connections: connections})
-	stream, err := rig.process.Watch(ctx, sdkgraph.WatchRequest{Connections: connections})
+	connections := []sdkgraph.WatchConnection{{Connection: rigConnection}, {Connection: "second\nline"}, {Connection: rigConnection}}
+	_, _ = graph.Changes(ctx, sdkgraph.ChangesRequest{Connections: connections})
+	stream, err := graph.Watch(ctx, sdkgraph.WatchRequest{Connections: connections})
 	if err == nil {
 		require.NoError(t, stream.Close())
 	}
 	events := rig.events.all()
-	require.Len(t, events, 3)
+	require.Len(t, events, 3, "a watch is audited once, when the host holds it or refuses it")
 	assert.Equal(t, []string{rigConnection}, events[0].Connections)
 	for _, event := range events[1:] {
 		assert.Equal(t, []string{rigConnection, "second line"}, event.Connections)
+	}
+}
+
+// A request that the SDK refuses as invalid is charged and audited like any other: the place of the generation is taken before the SDK reads the request, so that a plugin cannot make the host decode
+// without limit by sending requests that fail.
+func TestHostGraphAuditsARequestTheSDKRefusesAsInvalid(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.server.audit = func(event HostGraphEvent) {
+		assert.Len(t, rig.admission.slots, 1, "the audit is part of the charged call")
+		rig.events.add(event)
+	}
+	conn := rig.connect(rig.process)
+	err := conn.Invoke(t.Context(), rigServicePath+"Info", &pb.InfoRequest{PluginId: rigPlugin}, &pb.InfoResponse{})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err), "a plugin without a connection is not a request")
+	events := rig.events.all()
+	require.Len(t, events, 1)
+	assert.Equal(t, graphquery.OperationInfo, events[0].Operation)
+	assert.Equal(t, hostGraphFailed, events[0].Outcome)
+	assert.Empty(t, rig.admission.slots)
+}
+
+// A generation at its limit is refused for want of a place before the SDK reads a request, whether the request is valid or not, and the plugin is told what the host tells it of a read that finds no place.
+func TestHostGraphChargesACallBeforeTheSDKReadsIt(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.admission.clock = &expiredClock{}
+	conn := rig.connect(rig.process)
+	for range access.CallLimit(invocation.KindPlugin) {
+		release, err := rig.admission.calls.Take(t.Context(), rig.process.principal, nil)
+		require.NoError(t, err)
+		defer release()
+	}
+	err := conn.Invoke(t.Context(), rigServicePath+"Info", &pb.InfoRequest{PluginId: rigPlugin}, &pb.InfoResponse{})
+	assert.Equal(t, codes.ResourceExhausted, status.Code(err), "a request that would be invalid is refused for want of a place first")
+	_, err = sdkgraph.NewClient(conn).Info(t.Context(), sdkgraph.InfoRequest{Connection: rigConnection})
+	assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+	assert.Equal(t, sentenceOf(t, hostGraphError(graphHistoryBusy())), sentenceOf(t, err), "the plugin is told the sentence of the host")
+	events := rig.events.all()
+	require.Len(t, events, 2)
+	for _, event := range events {
+		assert.Equal(t, graphquery.OperationInfo, event.Operation)
+		assert.Equal(t, hostGraphFailed, event.Outcome)
+	}
+	assert.Equal(t, []string{rigConnection}, events[1].Connections, "a refused call still says where it was made")
+}
+
+// A request over the receive bound is refused by gRPC, which reads nothing of it but its length: a unary one before any interceptor, and a watch by its own stream, which an interceptor sees. Each is audited
+// once, and none is charged.
+func TestHostGraphAuditsARequestThatGRPCRefusesForSize(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rows := make(chan HostGraphEvent, 4)
+	rig.server.audit = func(event HostGraphEvent) { rows <- event }
+	conn := rig.connect(rig.process)
+	ctx := t.Context()
+	huge := strings.Repeat("x", sdkgraph.MaxRequestBytes+1)
+
+	err := conn.Invoke(ctx, rigServicePath+"Info", &pb.InfoRequest{Connection: huge}, &pb.InfoResponse{})
+	assert.Equal(t, codes.ResourceExhausted, status.Code(err))
+	row := <-rows
+	assert.Equal(t, graphquery.OperationInfo, row.Operation)
+	assert.Equal(t, hostGraphFailed, row.Outcome)
+	assert.Empty(t, row.Connections, "nothing was read of the request")
+	assert.Empty(t, rig.admission.slots, "nothing was charged")
+
+	stream, err := conn.NewStream(ctx, &pb.HostGraph_ServiceDesc.Streams[0], rigServicePath+"Watch")
+	require.NoError(t, err)
+	require.NoError(t, stream.SendMsg(&pb.WatchRequest{Cursor: huge}))
+	require.NoError(t, stream.CloseSend())
+	assert.Equal(t, codes.ResourceExhausted, status.Code(stream.RecvMsg(&pb.WatchDelta{})))
+	row = <-rows
+	assert.Equal(t, graphquery.OperationWatch, row.Operation)
+	assert.Equal(t, hostGraphFailed, row.Outcome)
+	assert.Empty(t, rig.admission.slots)
+}
+
+// What an interceptor saw is not audited again by the stats handler, which audits what gRPC refused before any interceptor and the calls to methods that the service has not.
+func TestHostGraphStatsAuditOnlyWhatNoInterceptorSaw(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	handler := hostGraphStats{process: rig.process}
+	refused := &stats.End{Error: status.Error(codes.ResourceExhausted, "received message larger than max")}
+	tag := func(method string) context.Context {
+		return handler.TagRPC(t.Context(), &stats.RPCTagInfo{FullMethodName: method})
+	}
+
+	handler.HandleRPC(tag(pb.HostGraph_Info_FullMethodName), refused)
+	handler.HandleRPC(tag(pb.HostGraph_Info_FullMethodName), &stats.End{Error: nil})
+	handler.HandleRPC(tag("/nonesuch.Service/Method"), &stats.End{Error: status.Error(codes.Unimplemented, "unknown service")})
+	entered := tag(pb.HostGraph_Info_FullMethodName)
+	_, err := rig.process.open(entered, pb.HostGraph_Info_FullMethodName)
+	require.NoError(t, err)
+	handler.HandleRPC(entered, refused)
+
+	events := rig.events.all()
+	require.Len(t, events, 2, "a call that succeeded, and one that an interceptor opened, are the interceptor's")
+	assert.Equal(t, graphquery.OperationInfo, events[0].Operation)
+	assert.Equal(t, hostGraphFailed, events[0].Outcome)
+	assert.Equal(t, hostGraphUnknownOperation, events[1].Operation, "the name of a method that does not exist is not echoed")
+	assert.Equal(t, hostGraphFailed, events[1].Outcome)
+}
+
+// A watch holds its place until the host holds it and no longer: a generation that has one place free takes watch after watch, each audited when the host held it.
+func TestHostGraphAWatchHoldsItsPlaceOnlyUntilTheHostHoldsIt(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.load(hostgraphtest.Standard())
+	rig.admission.clock = &expiredClock{}
+	graph := sdkgraph.NewClient(rig.connect(rig.process))
+	for range access.CallLimit(invocation.KindPlugin) - 1 {
+		release, err := rig.admission.calls.Take(t.Context(), rig.process.principal, nil)
+		require.NoError(t, err)
+		defer release()
+	}
+	request := sdkgraph.WatchRequest{Connections: []sdkgraph.WatchConnection{{Connection: rigConnection, Types: []string{"widgets"}}}}
+	for range 3 {
+		stream, err := graph.Watch(t.Context(), request)
+		require.NoError(t, err, "the place of the watch before it is given back to the generation")
+		defer stream.Close()
+	}
+	events := rig.events.all()
+	require.Len(t, events, 3)
+	for _, event := range events {
+		assert.Equal(t, graphquery.OperationWatch, event.Operation)
+		assert.Equal(t, hostGraphSucceeded, event.Outcome)
 	}
 }
 
@@ -647,13 +778,15 @@ func TestHostGraphAuditsEveryCallWithWhoAndWhatAndNeverTheParametersOrTheAnswer(
 	}
 }
 
-// The calls of one plugin run at the limit of its kind of the pool of calls, and wait behind each other when they meet it: one is refused in the end, and the pool keeps its slots.
+// The calls of one plugin run at the limit of its kind of the pool of calls, and wait behind each other when they meet it: one is refused in the end, and the pool keeps its slots. The place is taken before
+// the SDK reads a request, so a refusal names what the request names without the request being decoded.
 func TestHostGraphCallsRunUnderTheCallLimitOfAPlugin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newHostGraphRig(t, false)
 		rig.load(hostgraphtest.Standard())
 		clock := &ingestFakeClock{}
 		rig.admission.clock = clock
+		loop := newHostGraphLoopback(t, rig.process)
 		limit := access.CallLimit(invocation.KindPlugin)
 		releases := make([]func(), 0, limit)
 		for range limit {
@@ -662,22 +795,18 @@ func TestHostGraphCallsRunUnderTheCallLimitOfAPlugin(t *testing.T) {
 			releases = append(releases, release)
 		}
 		refused := make(chan error, 3)
-		for _, plugin := range []string{"", "foreign"} {
-			go func() {
-				_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{PluginID: plugin, Connection: rigConnection})
-				refused <- err
-			}()
+		ask := func(name string, request proto.Message) {
+			go func() { refused <- loop.unary(t.Context(), name, request) }()
 		}
-		go func() {
-			_, err := rig.process.Watch(t.Context(), sdkgraph.WatchRequest{Connections: []sdkgraph.WatchConnection{{Connection: rigConnection}}})
-			refused <- err
-		}()
+		ask("Info", &pb.InfoRequest{Connection: rigConnection})
+		ask("Info", &pb.InfoRequest{PluginId: "foreign", Connection: rigConnection})
+		ask("Changes", &pb.ChangesRequest{Connections: []*pb.WatchConnection{{Connection: rigConnection}}})
 		synctest.Wait()
 		assert.Equal(t, cap(refused), clock.waiting(), "a refusal waits behind the calls of its own plugin too")
 		assert.Empty(t, rig.events.all(), "do not audit before charging the generation")
 		clock.fire()
 		for range cap(refused) {
-			assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(<-refused))
+			assert.Equal(t, codes.ResourceExhausted, status.Code(<-refused))
 		}
 		events := rig.events.all()
 		require.Len(t, events, cap(refused))
@@ -686,8 +815,7 @@ func TestHostGraphCallsRunUnderTheCallLimitOfAPlugin(t *testing.T) {
 		for _, release := range releases {
 			release()
 		}
-		_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{Connection: rigConnection})
-		require.NoError(t, err, "the places are given back")
+		require.NoError(t, loop.unary(t.Context(), "Info", &pb.InfoRequest{Connection: rigConnection}), "the places are given back")
 		assert.Empty(t, rig.admission.slots, "every slot is given back")
 	})
 }

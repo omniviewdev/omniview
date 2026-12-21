@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"errors"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -26,10 +25,8 @@ import (
 
 // The classes of a call that the audit and the words of the SDK name besides those the package already has.
 const (
-	hostGraphCancelledCode   = "CANCELLED"
-	hostGraphGrantDeniedCode = "GRANT_DENIED"
-	hostGraphDeniedCode      = "PERMISSION_DENIED"
-	hostGraphNotFoundCode    = "NOT_FOUND"
+	hostGraphCancelledCode = "CANCELLED"
+	hostGraphNotFoundCode  = "NOT_FOUND"
 )
 
 // The words of what a call came to, as the audit of the host records it.
@@ -108,7 +105,7 @@ func (p *HostGraphProcess) Retire() {
 		p.cancel()
 		p.server.reads.Retire(p.principal.Holder())
 		var summary HostGraphEvent
-		p.record(summary, nil, nil)
+		p.record(summary)
 	})
 }
 
@@ -164,54 +161,15 @@ func (p *HostGraphProcess) admitEvent(event *HostGraphEvent) bool {
 	return true
 }
 
-func (p *HostGraphProcess) record(event HostGraphEvent, targets []sdkgraph.Target, connections []sdkgraph.WatchConnection) {
+func (p *HostGraphProcess) record(event HostGraphEvent) {
 	if !p.admitEvent(&event) || p.server.audit == nil {
 		return
-	}
-	if event.Operation != "" {
-		p.auditConnections(&event, targets, connections)
 	}
 	event.PluginID, event.Generation = apperror.CleanDisplayText(p.plugin), apperror.CleanDisplayText(p.generation)
 	for i, name := range event.Connections {
 		event.Connections[i], _ = apperror.PublicText(name, graphquery.MaxText)
 	}
 	p.server.audit(event)
-}
-
-// An over-quota call still named its connections. Only admitted calls can
-// add the target of a handle; never resolve one just to write a log line.
-func (p *HostGraphProcess) auditConnections(event *HostGraphEvent, targets []sdkgraph.Target, named []sdkgraph.WatchConnection) {
-	for i := range targets {
-		target := &targets[i]
-		if target.Connection == "" || target.Handle != "" || target.PluginID != "" && target.PluginID != p.plugin {
-			continue
-		}
-		if !slices.Contains(event.Connections, target.Connection) {
-			event.Connections = append(event.Connections, target.Connection)
-		}
-	}
-	for i := range named[:min(len(named), access.MaxConnections)] {
-		if named[i].PluginID == "" || named[i].PluginID == p.plugin {
-			event.Connections = append(event.Connections, named[i].Connection)
-		}
-	}
-}
-
-// outcomeOf is how a call that failed with err is told to the audit.
-func outcomeOf(err error) string {
-	if err == nil {
-		return hostGraphSucceeded
-	}
-	if errors.Is(err, context.Canceled) {
-		return hostGraphCancelled
-	}
-	switch graphErrorCode(err) {
-	case forbiddenCode, unauthorizedCode, hostGraphDeniedCode, hostGraphGrantDeniedCode:
-		return hostGraphRefused
-	case hostGraphCancelledCode:
-		return hostGraphCancelled
-	}
-	return hostGraphFailed
 }
 
 // The codes that the SDK says a call can end with. Another code of the host is told in the nearest of them: the class of the connection that cannot be read.
@@ -301,30 +259,17 @@ func (p *HostGraphProcess) resolve(ctx context.Context, operation string, target
 // hostGraphRun is the part of a call that reads: the hub is asked under the principal of the generation, for the targets that the request named, in the order it named them.
 type hostGraphRun func(ctx context.Context, principal invocation.Principal, targets []graphquery.Target) error
 
-// Charge even a refusal before doing any work for the request. A watch takes
-// this place only for registration; its subsequent reads borrow their own.
-func (p *HostGraphProcess) charged(
-	ctx context.Context, operation string, targets []sdkgraph.Target, connections []sdkgraph.WatchConnection, run func(context.Context, *HostGraphEvent) error,
-) error {
-	if !p.begin() {
-		return sdkgraph.ErrUnavailable
-	}
-	s := p.server.admission
-	ctx, cancel := context.WithTimeout(ctx, s.readTimeout)
+// bounded runs what one call does under the read deadline, which the end of the generation also ends. The call was charged before the SDK read it, and is audited when it ends (see
+// [HostGraphProcess.ServerOptions]): a call that retirement overtook is told so, and its answer is discarded.
+func (p *HostGraphProcess) bounded(ctx context.Context, run func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, p.server.admission.readTimeout)
 	defer cancel()
 	stop := context.AfterFunc(p.life, cancel)
 	defer stop()
-	var event HostGraphEvent
-	event.Operation = operation
-	release, err := s.takeSlot(ctx, p.principal, s.readTimeout)
-	if err == nil {
-		defer release()
-		if err = ctx.Err(); err == nil && !p.isRetired() {
-			err = run(ctx, &event)
-		}
+	var err error
+	if err = ctx.Err(); err == nil && !p.isRetired() {
+		err = run(ctx)
 	}
-	event.Outcome = outcomeOf(err)
-	p.record(event, targets, connections)
 	if p.isRetired() {
 		return sdkgraph.ErrUnavailable
 	}
@@ -334,11 +279,9 @@ func (p *HostGraphProcess) charged(
 	return hostGraphError(err)
 }
 
-func (p *HostGraphProcess) call(
-	ctx context.Context, operation string, kind graphquery.TargetKind, names []sdkgraph.Target, run hostGraphRun, connections ...sdkgraph.WatchConnection,
-) error {
-	return p.charged(ctx, operation, names, connections, func(ctx context.Context, event *HostGraphEvent) error {
-		targets, err := p.resolveTargets(ctx, event, kind, names)
+func (p *HostGraphProcess) call(ctx context.Context, operation string, kind graphquery.TargetKind, names []sdkgraph.Target, run hostGraphRun) error {
+	return p.bounded(ctx, func(ctx context.Context) error {
+		targets, err := p.resolveTargets(ctx, operation, kind, names)
 		if err != nil {
 			return err
 		}
@@ -346,16 +289,17 @@ func (p *HostGraphProcess) call(
 	})
 }
 
-func (p *HostGraphProcess) resolveTargets(ctx context.Context, event *HostGraphEvent, kind graphquery.TargetKind, names []sdkgraph.Target) ([]graphquery.Target, error) {
+// resolveTargets names the targets of a call in the hub's terms. A handle names a connection that only the host can tell, so the audit of the call is told it here.
+func (p *HostGraphProcess) resolveTargets(ctx context.Context, operation string, kind graphquery.TargetKind, names []sdkgraph.Target) ([]graphquery.Target, error) {
 	targets := make([]graphquery.Target, len(names))
 	for i := range names {
-		resolved, err := p.resolve(ctx, event.Operation, names[i])
+		resolved, err := p.resolve(ctx, operation, names[i])
 		if err != nil {
 			return nil, err
 		}
 		targets[i] = resolved
-		if connection := resolved.Route.Connection; names[i].Handle != "" && !slices.Contains(event.Connections, connection) {
-			event.Connections = append(event.Connections, connection)
+		if names[i].Handle != "" {
+			callOf(ctx).connection(resolved.Route.Connection)
 		}
 	}
 	if len(targets) > 1 {
@@ -509,7 +453,7 @@ func (p *HostGraphProcess) Changes(ctx context.Context, request sdkgraph.Changes
 			}
 			out, err = translate(&answer, (*hostGraphAnswer).changes)
 			return err
-		}, request.Connections...)
+		})
 	return hostGraphResult(&out, err)
 }
 
@@ -582,8 +526,8 @@ func (p *HostGraphProcess) Diff(ctx context.Context, request sdkgraph.DiffReques
 func (p *HostGraphProcess) Explain(ctx context.Context, request sdkgraph.ExplainRequest) (sdkgraph.Explanation, error) {
 	var out sdkgraph.Explanation
 	names := []sdkgraph.Target{request.From, request.To}
-	err := p.charged(ctx, graphquery.OperationExplain, names, nil, func(ctx context.Context, event *HostGraphEvent) error {
-		ends, resolveErr := p.resolveTargets(ctx, event, graphquery.TargetResource, names)
+	err := p.bounded(ctx, func(ctx context.Context) error {
+		ends, resolveErr := p.resolveTargets(ctx, graphquery.OperationExplain, graphquery.TargetResource, names)
 		if resolveErr != nil {
 			return resolveErr
 		}

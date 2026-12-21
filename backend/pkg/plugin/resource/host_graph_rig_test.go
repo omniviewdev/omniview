@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
@@ -278,7 +280,7 @@ func (r *hostGraphRig) loadNeighbour() {
 func (r *hostGraphRig) connect(process *HostGraphProcess) *grpc.ClientConn {
 	r.t.Helper()
 	listener := bufconn.Listen(1 << 20)
-	server := grpc.NewServer()
+	server := grpc.NewServer(process.ServerOptions()...)
 	retire := sdkgraph.RegisterServer(server, process)
 	go func() { _ = server.Serve(listener) }()
 	conn, err := grpc.NewClient("passthrough:///hostgraph", grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
@@ -291,6 +293,72 @@ func (r *hostGraphRig) connect(process *HostGraphProcess) *grpc.ClientConn {
 		server.Stop()
 	})
 	return conn
+}
+
+// hostGraphLoopback runs the calls of a process as the gRPC server of the host runs them, without a transport: the interceptor of the generation, then the handler that the SDK registered. A test that needs
+// the chain under a fake clock uses it, where a connection is never quiet.
+type hostGraphLoopback struct {
+	t       *testing.T
+	process *HostGraphProcess
+	desc    *grpc.ServiceDesc
+	impl    any
+}
+
+func (l *hostGraphLoopback) RegisterService(desc *grpc.ServiceDesc, impl any) {
+	l.desc, l.impl = desc, impl
+}
+
+func newHostGraphLoopback(t *testing.T, process *HostGraphProcess) *hostGraphLoopback {
+	t.Helper()
+	loop := &hostGraphLoopback{t: t, process: process, desc: nil, impl: nil}
+	t.Cleanup(sdkgraph.RegisterServer(loop, process))
+	return loop
+}
+
+// unary runs one call of the service that answers once, by the name of its method, with the request that gRPC would have decoded, and answers what the call ended with.
+func (l *hostGraphLoopback) unary(ctx context.Context, name string, request proto.Message) error {
+	l.t.Helper()
+	for i := range l.desc.Methods {
+		method := &l.desc.Methods[i]
+		if method.MethodName != name {
+			continue
+		}
+		decode := func(into any) error {
+			message, ok := into.(proto.Message)
+			if !ok {
+				return errors.New("not a message")
+			}
+			proto.Merge(message, request)
+			return nil
+		}
+		_, err := method.Handler(l.impl, ctx, decode, l.process.unary)
+		return err
+	}
+	l.t.Fatalf("the service has no method %s", name)
+	return nil
+}
+
+// expiredClock is the clock of a host whose every wait is over as soon as it begins, so that a call that finds no place is refused at once.
+type expiredClock struct{ ingestFakeClock }
+
+func (*expiredClock) After(time.Duration) <-chan time.Time {
+	over := make(chan time.Time, 1)
+	over <- time.Time{}
+	return over
+}
+
+// goldenRequest is the request of a golden case of the SDK: a valid one, as the SDK writes it.
+func goldenRequest(t *testing.T, name string) proto.Message {
+	t.Helper()
+	cases, err := hostgraphtest.Cases()
+	require.NoError(t, err)
+	for _, golden := range cases {
+		if golden.Name == name {
+			return golden.Request
+		}
+	}
+	t.Fatalf("the SDK has no golden case %s", name)
+	return nil
 }
 
 // hostGraphDriver is what the contract's watch checks use to publish changes and to retire the process: the history commits, the registry is told, and the time the registry merges nudges over moves on.

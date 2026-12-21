@@ -24,12 +24,8 @@ func emptyTarget() graphquery.Target {
 // of this call, before the stream: another plugin's connection is FORBIDDEN, and the seventeenth watch of a generation is RESOURCE_LIMIT.
 func (p *HostGraphProcess) Watch(ctx context.Context, request sdkgraph.WatchRequest) (sdkgraph.Stream, error) {
 	var taken *hostGraphWatch
-	var targets []sdkgraph.Target
-	if request.Root != nil {
-		targets = []sdkgraph.Target{request.Root.Target}
-	}
-	err := p.charged(ctx, graphquery.OperationWatch, targets, request.Connections, func(registration context.Context, event *HostGraphEvent) error {
-		return p.take(registration, ctx, event, &request, &taken)
+	err := p.bounded(ctx, func(registration context.Context) error {
+		return p.take(registration, ctx, &request, &taken)
 	})
 	if err != nil {
 		if taken != nil {
@@ -40,13 +36,13 @@ func (p *HostGraphProcess) Watch(ctx context.Context, request sdkgraph.WatchRequ
 	return taken, nil
 }
 
-func (p *HostGraphProcess) take(ctx, stream context.Context, event *HostGraphEvent, request *sdkgraph.WatchRequest, into **hostGraphWatch) error {
+func (p *HostGraphProcess) take(ctx, stream context.Context, request *sdkgraph.WatchRequest, into **hostGraphWatch) error {
 	changes, err := p.changesOf(ctx, request)
 	if err != nil {
 		return err
 	}
 	if root := changes.Root; root != nil && request.Root.Target.Handle != "" {
-		event.Connections = append(event.Connections, root.Target.Route.Connection)
+		callOf(ctx).connection(root.Target.Route.Connection)
 	}
 	admission := p.server.admission
 	return admission.serveWith(ctx, p.scope, graphquery.OperationWatch, emptyTarget(), nil, admission.readTimeout, false, p.require,
@@ -56,7 +52,7 @@ func (p *HostGraphProcess) take(ctx, stream context.Context, event *HostGraphEve
 			}
 			readCtx = context.WithValue(readCtx, pluginSelectionKey{}, changes)
 			watched, watchErr := p.server.hub.Watch(readCtx, p.principal, graphquery.WatchRequest{
-				Changes: changes, State: nil, Notify: false, Load: "", Replaces: "", Cursor: request.Cursor,
+				Changes: changes, State: nil, Notify: false, Load: "", Replaces: "", Cursor: request.Cursor, Findings: false,
 			}, graphquery.DetailTrimmed)
 			if watchErr != nil {
 				return watchErr

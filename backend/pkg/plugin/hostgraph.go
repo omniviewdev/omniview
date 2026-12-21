@@ -65,7 +65,7 @@ func (pm *pluginManager) bindHostGraph(id string, backend plugintypes.PluginBack
 	service := pm.hostGraph.server.Process(id, uuid.NewString())
 	ctx, cancel := context.WithTimeout(context.Background(), hostGraphBindTimeout)
 	defer cancel()
-	stop, err := client.ServeHostGraph(ctx, service)
+	stop, err := client.ServeHostGraph(ctx, service, service.ServerOptions()...)
 	if err != nil {
 		service.Retire()
 		if status.Code(err) == codes.Unimplemented {
