@@ -84,12 +84,12 @@ func (n *navigator) pointerGroup(positions []position, token, kind string) field
 			matches.field.decls = append(matches.field.decls, n.fieldDeclarations(p, exp, token)...)
 		}
 		for _, id := range exp.plain {
-			d := declaration{node: id, conditions: p.conditions, plain: true, dynamic: p.dynamic, required: false}
+			d := declaration{node: id, conditions: p.conditions, plain: true, dynamic: p.dynamic, required: false, sensitive: exp.sensitive}
 			n.matchEdges(&matches, d, kind)
 		}
 		for _, use := range exp.views {
 			for _, member := range use.view.members {
-				d := declaration{node: member.node, conditions: joinConditions(use.prefix, member.conditions), plain: false, dynamic: true, required: false}
+				d := declaration{node: member.node, conditions: joinConditions(use.prefix, member.conditions), plain: false, dynamic: true, required: false, sensitive: exp.sensitive}
 				n.matchEdges(&matches, d, kind)
 			}
 		}

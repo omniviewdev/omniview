@@ -97,13 +97,23 @@ type Node struct {
 	// Annotations. They describe a field for readers and forms. Admission,
 	// CEL and navigation never enforce or apply them. Each is dropped whole when
 	// it is malformed or over its bound (see annotations in normalize.go).
-	Default    *resourcev2.Value
-	Examples   []resourcev2.Value // at most MaxAnnotationExamples
+	// Default and Examples are compact JSON text, never decoded trees, so what
+	// retention charges is what the document holds. A node that is sensitive
+	// (Sensitive, or a password, binary or byte format) keeps neither.
+	Default    json.RawMessage
+	Examples   []json.RawMessage // at most MaxAnnotationExamples
 	ReadOnly   bool
 	WriteOnly  bool
 	Deprecated bool
 	ListKeys   []string // member names that identify an entry of a list
-	MapKind    string   // MapKindAtomic, MapKindGranular or MapKindSet; "" = not stated
+	// ListKind and ObjectKind are the merge kinds the node's list type and
+	// map type name. Navigation uses the one that fits the field's types.
+	ListKind   string
+	ObjectKind string
+
+	// sensitiveVia is set when this node, or a node it reaches through $ref,
+	// allOf, anyOf or oneOf, is sensitive. It is computed after normalization.
+	sensitiveVia bool
 
 	// Unvalidated lists constraints present on this node that admission does
 	// not enforce.

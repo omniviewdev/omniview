@@ -77,7 +77,7 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 	if len(raw) > policy.MaxDocumentBytes {
 		return nil, limitf("MaxDocumentBytes", int64(policy.MaxDocumentBytes), "")
 	}
-	tree, err := decodeDocument(raw)
+	tree, err := decodeSchemaDocument(raw, rules.openAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +115,7 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 	if err := n.checkLinks(); err != nil {
 		return nil, err
 	}
+	n.markSensitiveReach()
 	n.doc.retainedBytes = retainedSize(n.doc, len(raw))
 	return n.doc, nil
 }
@@ -532,7 +533,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 				b.unvalidated(keyword)
 			}
 		case "x-kubernetes-list-type":
-			if value == "set" || value == "map" {
+			if word, ok := value.(kindWord); ok && (word == listTypeSet || word == listTypeMap) {
 				b.unvalidated(keyword)
 			}
 		case "x-kubernetes-validations", "x-kubernetes-unions":
@@ -572,138 +573,116 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 // annotations keeps the keywords that describe a field and constrain nothing:
 // default, examples, readOnly, deprecated and the list and map kinds. writeOnly
 // is read in normalize, because privacy must survive a dialect that ignores
-// $ref siblings. Every annotation is read strictly: one that is malformed or
-// over its bound is dropped whole, and no annotation refuses a document.
-// Nothing here is ever enforced or applied.
+// $ref siblings. The parser has already bounded and compacted the values (see
+// decodeSchemaDocument). Every annotation is read strictly: one that is
+// malformed or over its bound is dropped whole, and no annotation refuses a
+// document. Nothing here is ever enforced or applied.
+//
+// A sensitive node keeps no default and no examples. Navigation withholds the
+// same from everything beneath a sensitive node (see sensitiveVia).
 func (b *nodeBuilder) annotations(m map[string]any) {
 	b.node.ReadOnly = m["readOnly"] == true
 	b.node.Deprecated = m["deprecated"] == true
-	if raw, present := m["default"]; present {
-		b.node.Default = annotationValue(raw)
-	}
-	if items, isList := m["examples"].([]any); isList {
-		// Only the first examples are read, so a long list costs nothing.
-		for _, item := range items[:min(len(items), MaxAnnotationExamples)] {
-			b.addExample(item)
+	if format, _ := m["format"].(string); !b.node.Sensitive && !sensitiveFormat(format) {
+		if v, ok := m["default"].(rawValue); ok && v != nil {
+			b.node.Default = json.RawMessage(v)
+		}
+		if list, ok := m["examples"].(rawExamples); ok {
+			for _, v := range list {
+				b.addExample(v)
+			}
+		}
+		if v, ok := m["example"].(rawValue); ok {
+			b.addExample(v)
 		}
 	}
-	if raw, present := m["example"]; present && len(b.node.Examples) < MaxAnnotationExamples {
-		b.addExample(raw)
+	if keys, ok := m["x-kubernetes-list-map-keys"].(keyList); ok {
+		b.node.ListKeys = keys
 	}
-	b.node.ListKeys = annotationListKeys(m["x-kubernetes-list-map-keys"])
-	b.node.MapKind = annotationMapKind(m)
-}
-
-func (b *nodeBuilder) addExample(raw any) {
-	if v := annotationValue(raw); v != nil {
-		b.node.Examples = append(b.node.Examples, *v)
+	if word, ok := m["x-kubernetes-list-type"].(kindWord); ok {
+		b.node.ListKind = listKind(word)
+	}
+	if word, ok := m["x-kubernetes-map-type"].(kindWord); ok {
+		b.node.ObjectKind = objectKind(word)
 	}
 }
 
-// annotationValue converts one default or example, or returns nil when it is
-// over its bound or not a value. It measures the decoded value first, so an
-// over-bound value is never built.
-func annotationValue(raw any) *resourcev2.Value {
-	budget := MaxAnnotationValueBytes
-	if !withinBudget(raw, &budget) {
-		return nil
+func (b *nodeBuilder) addExample(v rawValue) {
+	if v != nil && len(b.node.Examples) < MaxAnnotationExamples {
+		b.node.Examples = append(b.node.Examples, json.RawMessage(v))
 	}
-	v, err := jsonValue(raw, "")
-	if err != nil {
-		return nil
-	}
-	return &v
 }
 
-// Sizes of the JSON text that withinBudget charges.
+// sensitiveFormat says that values of a format are secrets or opaque bytes.
+func sensitiveFormat(format string) bool {
+	return format == "password" || format == "binary" || format == "byte"
+}
+
+// sensitive says that the node itself is marked sensitive.
+func (n *Node) sensitive() bool { return n.Sensitive || sensitiveFormat(n.Format) }
+
+// The words of a list type and of a map type.
 const (
-	jsonQuotes    = 2 // the quotes of a string
-	jsonBrackets  = 2 // the brackets or braces of a container
-	jsonKeyMarks  = 3 // the quotes and the colon of an object entry
-	jsonMinMember = 1 // the least a member or value costs
+	listTypeAtomic  = "atomic"
+	listTypeMap     = "map"
+	listTypeSet     = "set"
+	mapTypeGranular = "granular"
 )
 
-// withinBudget charges the JSON text of raw against budget: string and key
-// bytes with their quotes, number tokens, literals and the punctuation of
-// containers. It stops as soon as the budget is spent, before it visits the
-// members of a container that cannot fit.
-func withinBudget(raw any, budget *int) bool {
-	switch v := raw.(type) {
-	case nil:
-		*budget -= len("null")
-	case bool:
-		*budget -= len("false")
-		if v {
-			*budget++
-		}
-	case string:
-		*budget -= len(v) + jsonQuotes
-	case json.Number:
-		*budget -= len(v)
-	case []any:
-		*budget -= jsonBrackets + max(len(v)-1, 0)
-		if len(v)*jsonMinMember > *budget {
-			return false
-		}
-		for _, item := range v {
-			if !withinBudget(item, budget) {
-				return false
-			}
-		}
-	case map[string]any:
-		*budget -= jsonBrackets + max(len(v)-1, 0)
-		if len(v)*(jsonKeyMarks+jsonMinMember) > *budget {
-			return false
-		}
-		for key, item := range v {
-			*budget -= len(key) + jsonKeyMarks
-			if !withinBudget(item, budget) {
-				return false
-			}
-		}
-	default:
-		return false
-	}
-	return *budget >= 0
-}
-
-// annotationListKeys reads the member names that identify a list entry. The
-// whole list is dropped when it is empty, too long, or holds anything but a
-// non-empty string of at most MaxListKeyBytes.
-func annotationListKeys(raw any) []string {
-	items, ok := raw.([]any)
-	if !ok || len(items) == 0 || len(items) > MaxListKeys {
-		return nil
-	}
-	keys := make([]string, len(items))
-	for i, item := range items {
-		key, isString := item.(string)
-		if !isString || key == "" || len(key) > MaxListKeyBytes {
-			return nil
-		}
-		keys[i] = key
-	}
-	return keys
-}
-
-// annotationMapKind names how a collection merges. A list type wins over a
-// map type; a value neither names is no kind.
-func annotationMapKind(m map[string]any) string {
-	switch m["x-kubernetes-list-type"] {
-	case "atomic":
+// listKind maps a list type to a merge kind; a word that is none maps to "".
+func listKind(word kindWord) string {
+	switch string(word) {
+	case listTypeAtomic:
 		return MapKindAtomic
-	case "map":
+	case listTypeMap:
 		return MapKindGranular
-	case "set":
+	case listTypeSet:
 		return MapKindSet
 	}
-	switch m["x-kubernetes-map-type"] {
-	case "atomic":
+	return ""
+}
+
+// objectKind maps a map type to a merge kind. A map type shares its atomic
+// word with a list type.
+func objectKind(word kindWord) string {
+	switch string(word) {
+	case listTypeAtomic:
 		return MapKindAtomic
-	case "granular":
+	case mapTypeGranular:
 		return MapKindGranular
 	}
 	return ""
+}
+
+// markSensitiveReach sets sensitiveVia on every node that is sensitive, or
+// reaches a sensitive node through $ref, allOf, anyOf or oneOf. checkLinks has
+// already shown those edges acyclic, and nesting is bounded by MaxDepth.
+func (n *normalizer) markSensitiveReach() {
+	nodes := n.doc.Nodes
+	done := make([]bool, len(nodes))
+	var reach func(NodeID) bool
+	reach = func(id NodeID) bool {
+		node := &nodes[id]
+		if done[id] {
+			return node.sensitiveVia
+		}
+		done[id] = true
+		sensitive := node.sensitive()
+		for edge := 0; ; edge++ {
+			next, ok := valuePreservingEdge(node, edge)
+			if !ok {
+				break
+			}
+			if reach(next) {
+				sensitive = true
+			}
+		}
+		node.sensitiveVia = sensitive
+		return sensitive
+	}
+	for id := 1; id < len(nodes); id++ {
+		reach(NodeID(id))
+	}
 }
 
 func (b *nodeBuilder) edges() *pointerEdges {
@@ -1022,16 +1001,13 @@ func retainedSize(d *Document, rawBytes int) int64 {
 		if node.Const != nil {
 			size += retainedValueStrings(*node.Const)
 		}
-		if node.Default != nil {
-			size += retainedValueStrings(*node.Default)
-		}
+		size += int64(len(node.Default))
 		for _, value := range node.Examples {
-			size += retainedValueStrings(value)
+			size += int64(len(value))
 		}
 		for _, key := range node.ListKeys {
 			size += int64(len(key))
 		}
-		size += int64(len(node.MapKind))
 		for _, c := range node.Unvalidated {
 			size += int64(len(c.Pointer) + len(c.Keyword))
 		}

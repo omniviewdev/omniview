@@ -1,7 +1,9 @@
 package resourcecatalog
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"slices"
 	"sort"
 	"strings"
@@ -47,10 +49,14 @@ const (
 	//
 	// MaxAnnotationExamples bounds Examples of one field.
 	MaxAnnotationExamples = 3
-	// MaxAnnotationValueBytes bounds one default or one example, counted over
-	// its decoded contents: string and key bytes, number tokens, literals and
-	// the punctuation of its JSON text.
+	// MaxAnnotationValueBytes bounds one default or one example, counted as
+	// its compact JSON text. The text is read from at most eight times as many
+	// source bytes, white space included.
 	MaxAnnotationValueBytes = 4096
+	// MaxNavigationAnnotationBytes bounds the defaults and examples that one
+	// Navigate answer carries, counted as their JSON text. A field whose hints
+	// do not fit is listed with AnnotationsOmitted instead.
+	MaxNavigationAnnotationBytes = 256 << 10
 	// MaxListKeys bounds ListKeys of one field.
 	MaxListKeys = 16
 	// MaxListKeyBytes bounds one entry of ListKeys.
@@ -92,13 +98,20 @@ type FieldInfo struct {
 	// Annotations. They are never enforced: admission accepts a value the
 	// annotations call read-only, deprecated or unlike the default. A form
 	// decides what to draw from them.
-	Default    *resourcev2.Value  `json:",omitempty"` // a hint, never applied
-	Examples   []resourcev2.Value `json:",omitempty"` // at most MaxAnnotationExamples
-	ReadOnly   bool               `json:",omitempty"` // any declaration says read-only
-	WriteOnly  bool               `json:",omitempty"` // any declaration says write-only
-	Deprecated bool               `json:",omitempty"` // every declaration says deprecated
-	ListKeys   []string           `json:",omitempty"` // member names that identify a list entry
-	MapKind    string             `json:",omitempty"` // MapKindAtomic, MapKindGranular or MapKindSet
+	//
+	// The members are omitted from the JSON of a field that has none, under
+	// both encoding/json and encoding/json/v2: v2 omits a false boolean only
+	// for omitzero.
+	Default    json.RawMessage   `json:",omitempty,omitzero"` // compact JSON; a hint, never applied
+	Examples   []json.RawMessage `json:",omitempty,omitzero"` // at most MaxAnnotationExamples
+	ReadOnly   bool              `json:",omitzero"`           // any declaration says read-only
+	WriteOnly  bool              `json:",omitzero"`           // any declaration says write-only
+	Deprecated bool              `json:",omitzero"`           // every declaration says deprecated
+	ListKeys   []string          `json:",omitempty,omitzero"` // member names that identify a list entry
+	MapKind    string            `json:",omitempty,omitzero"` // MapKindAtomic, MapKindGranular or MapKindSet
+	// AnnotationsOmitted says the field has a default or examples that this
+	// answer leaves out to stay within MaxNavigationAnnotationBytes.
+	AnnotationsOmitted bool `json:",omitzero"`
 }
 
 // Navigation lists the next tier of fields below a path.
@@ -137,7 +150,31 @@ func Navigate(ctx context.Context, schema *Schema, path []PathSegment, policy Po
 	if ctx.Err() != nil {
 		return Navigation{}, contextError(ctx)
 	}
-	return nav.list(positions), nil
+	return budgetAnnotations(nav.list(positions)), nil
+}
+
+// budgetAnnotations keeps the defaults and examples of a Navigate answer within
+// MaxNavigationAnnotationBytes of JSON text, so that a schema which repeats one
+// large hint across many fields (through $ref) cannot make an answer too large
+// to send. Fields are taken in order; one whose hints do not fit loses them all
+// and says so. A later, smaller field may still fit.
+func budgetAnnotations(nav Navigation) Navigation {
+	remaining := MaxNavigationAnnotationBytes
+	for i := range nav.Fields {
+		f := &nav.Fields[i]
+		size := len(f.Default)
+		for _, example := range f.Examples {
+			size += len(example)
+		}
+		switch {
+		case size == 0:
+		case size <= remaining:
+			remaining -= size
+		default:
+			f.Default, f.Examples, f.AnnotationsOmitted = nil, nil, true
+		}
+	}
+	return nav
 }
 
 // position is one member of the navigated position set: a node, the branch
@@ -147,6 +184,9 @@ type position struct {
 	node       NodeID
 	conditions []BranchCondition
 	dynamic    bool
+	// sensitive: the node, or an ancestor on the way here, is sensitive, so
+	// nothing at or beneath this position carries a default or examples.
+	sensitive bool
 }
 
 type navigator struct {
@@ -173,6 +213,10 @@ func (n *navigator) visit() bool {
 type expansion struct {
 	plain []NodeID
 	views []viewUse
+	// sensitive: the position is sensitive, or a node it expands to is, or
+	// reaches one through $ref, allOf, anyOf or oneOf. Every declaration made
+	// from this expansion is then sensitive, in every branch.
+	sensitive bool
 }
 
 type viewUse struct {
@@ -204,6 +248,10 @@ func (n *navigator) expand(p position) expansion {
 		}
 	}
 	walk(p.node)
+	out.sensitive = p.sensitive
+	for _, id := range out.plain {
+		out.sensitive = out.sensitive || n.doc.Nodes[id].sensitiveVia
+	}
 	return out
 }
 
@@ -214,6 +262,7 @@ type declaration struct {
 	plain      bool // declared without crossing a union at this tier
 	required   bool
 	dynamic    bool // CEL checking of the parent path is dynamic
+	sensitive  bool // see expansion.sensitive
 }
 
 func joinConditions(prefix, local []BranchCondition) []BranchCondition {
@@ -235,7 +284,7 @@ func (n *navigator) fieldDeclarations(p position, exp expansion, name string) []
 	var out []declaration
 	for _, id := range exp.plain {
 		if child, ok := propertyNode(&n.doc.Nodes[id], name); ok {
-			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, required: required, dynamic: p.dynamic})
+			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, required: required, dynamic: p.dynamic, sensitive: exp.sensitive})
 		}
 	}
 	for _, use := range exp.views {
@@ -245,6 +294,7 @@ func (n *navigator) fieldDeclarations(p position, exp expansion, name string) []
 				conditions: joinConditions(use.prefix, field.conditions),
 				required:   required || field.required,
 				dynamic:    true,
+				sensitive:  exp.sensitive,
 			})
 		}
 	}
@@ -274,13 +324,13 @@ func (n *navigator) edgeDeclarations(p position, exp expansion, kind string, map
 	var out []declaration
 	for _, id := range exp.plain {
 		if child := edge(&n.doc.Nodes[id]); child != 0 {
-			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, dynamic: p.dynamic})
+			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, required: false, dynamic: p.dynamic, sensitive: exp.sensitive})
 		}
 	}
 	for _, use := range exp.views {
 		for _, m := range use.view.members {
 			if child := edge(&n.doc.Nodes[m.node]); child != 0 {
-				out = append(out, declaration{node: child, conditions: joinConditions(use.prefix, m.conditions), dynamic: true})
+				out = append(out, declaration{node: child, conditions: joinConditions(use.prefix, m.conditions), plain: false, required: false, dynamic: true, sensitive: exp.sensitive})
 			}
 		}
 	}
@@ -317,11 +367,15 @@ func (n *navigator) positionsOf(decls []declaration) []position {
 			node:       decl.node,
 			conditions: decl.conditions,
 			dynamic:    decl.dynamic || len(decls) > 1 || celChecking(n.doc, decl.node) == CELCheckingDynamic,
+			sensitive:  decl.sensitive || n.doc.Nodes[decl.node].sensitiveVia,
 		}
-		if !slices.ContainsFunc(next, func(q position) bool {
+		at := slices.IndexFunc(next, func(q position) bool {
 			return q.node == p.node && slices.Equal(q.conditions, p.conditions)
-		}) {
+		})
+		if at < 0 {
 			next = append(next, p)
+		} else if p.sensitive {
+			next[at].sensitive = true
 		}
 	}
 	return next
@@ -449,17 +503,20 @@ func (n *navigator) fieldInfo(group *fieldGroup) FieldInfo {
 		if !slices.EqualFunc(other.enum, shared.enum, valuesEqual) {
 			shared.enum = nil
 		}
-		if !sameDefault(other.def, shared.def) {
+		if !bytes.Equal(other.def, shared.def) {
 			shared.def = nil
 		}
-		if !slices.EqualFunc(other.examples, shared.examples, valuesEqual) {
+		if !slices.EqualFunc(other.examples, shared.examples, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) }) {
 			shared.examples = nil
 		}
 		if !slices.Equal(other.listKeys, shared.listKeys) {
 			shared.listKeys = nil
 		}
-		if other.mapKind != shared.mapKind {
-			shared.mapKind = ""
+		if other.listKind != shared.listKind {
+			shared.listKind = ""
+		}
+		if other.objectKind != shared.objectKind {
+			shared.objectKind = ""
 		}
 		// A field that any declaration locks or hides is locked or hidden;
 		// it is deprecated only when every declaration says so.
@@ -468,7 +525,14 @@ func (n *navigator) fieldInfo(group *fieldGroup) FieldInfo {
 		shared.deprecated = shared.deprecated && other.deprecated
 	}
 	info.Format, info.Title, info.Description, info.Enum = shared.format, shared.title, shared.description, shared.enum
-	info.Default, info.Examples, info.ListKeys, info.MapKind = shared.def, shared.examples, shared.listKeys, shared.mapKind
+	info.ListKeys, info.MapKind = fitHints(info.Types, shared)
+	// Defaults and examples are withheld from a field that is sensitive in any
+	// declaration, or that sits beneath a sensitive node.
+	if !slices.ContainsFunc(group.decls, func(d declaration) bool {
+		return d.sensitive || n.doc.Nodes[d.node].sensitiveVia
+	}) {
+		info.Default, info.Examples = shared.def, shared.examples
+	}
 	info.ReadOnly, info.WriteOnly, info.Deprecated = shared.readOnly, shared.writeOnly, shared.deprecated
 
 	switch {
@@ -550,19 +614,33 @@ func effectiveTypes(d *Document, id NodeID) TypeSet {
 type annotations struct {
 	format, title, description string
 	enum                       []resourcev2.Value
-	def                        *resourcev2.Value
-	examples                   []resourcev2.Value
+	def                        json.RawMessage
+	examples                   []json.RawMessage
 	readOnly, writeOnly        bool
 	deprecated                 bool
 	listKeys                   []string
-	mapKind                    string
+	listKind, objectKind       string
 }
 
-func sameDefault(x, y *resourcev2.Value) bool {
-	if x == nil || y == nil {
-		return x == y
+// fitHints keeps a list hint only for a field that can be an array and a map
+// hint only for one that can be an object; a field with no declared type can
+// be either, and its list hint wins. List keys name the members of a keyed
+// list, so they stay only beside no list type or the keyed one.
+func fitHints(types []string, a annotations) ([]string, string) {
+	arrayOK := len(types) == 0 || slices.Contains(types, "array")
+	objectOK := len(types) == 0 || slices.Contains(types, "object")
+	var keys []string
+	var kind string
+	if arrayOK {
+		kind = a.listKind
+		if a.listKind == "" || a.listKind == MapKindGranular {
+			keys = a.listKeys
+		}
 	}
-	return valuesEqual(*x, *y)
+	if kind == "" && objectOK {
+		kind = a.objectKind
+	}
+	return keys, kind
 }
 
 // annotationsOf takes each annotation from the first node that sets it on
@@ -595,8 +673,11 @@ func annotationsOf(d *Document, id NodeID, maxEnum int) annotations {
 		if a.listKeys == nil {
 			a.listKeys = n.ListKeys
 		}
-		if a.mapKind == "" {
-			a.mapKind = n.MapKind
+		if a.listKind == "" {
+			a.listKind = n.ListKind
+		}
+		if a.objectKind == "" {
+			a.objectKind = n.ObjectKind
 		}
 		a.readOnly = a.readOnly || n.ReadOnly
 		a.writeOnly = a.writeOnly || n.WriteOnly

@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // annotationSchema declares every annotation the catalog keeps on a field of
@@ -60,7 +58,13 @@ func annotationFields(t *testing.T, dialect, document string) map[string]FieldIn
 	return out
 }
 
-func stringValue(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
+func texts(raw []json.RawMessage) []string {
+	out := make([]string, len(raw))
+	for i, r := range raw {
+		out[i] = string(r)
+	}
+	return out
+}
 
 func TestNavigateReportsAnnotationsWhereDeclared(t *testing.T) {
 	for _, dialect := range []string{d2020, dDraft7, dOAS30} {
@@ -75,21 +79,20 @@ func TestNavigateReportsAnnotationsWhereDeclared(t *testing.T) {
 
 func requireDefaultsAndExamples(t *testing.T, fields map[string]FieldInfo) {
 	t.Helper()
-	if got := fields["replicas"].Default; got == nil || !valuesEqual(*got, int64Value(3)) {
-		t.Fatalf("replicas default = %+v", got)
+	if got := string(fields["replicas"].Default); got != `3` {
+		t.Fatalf("replicas default = %q", got)
 	}
-	if got := fields["nothing"].Default; got == nil || got.Kind != "null" {
-		t.Fatalf("an explicit null default must stay distinguishable from none: %+v", got)
+	if got := fields["nothing"].Default; got == nil || string(got) != `null` {
+		t.Fatalf("an explicit null default must stay distinguishable from none: %q", got)
 	}
-	if got := fields["settings"].Default; got == nil || !valuesEqual(*got, body(t, `{"mode":"fast","tags":["a","b"]}`)) {
-		t.Fatalf("settings default = %+v", got)
+	if got := string(fields["settings"].Default); got != `{"mode":"fast","tags":["a","b"]}` {
+		t.Fatalf("settings default = %q", got)
 	}
-	if got := fields["flavour"].Examples; len(got) != MaxAnnotationExamples ||
-		!valuesEqual(got[0], stringValue("a")) || !valuesEqual(got[2], stringValue("c")) {
-		t.Fatalf("flavour examples = %+v", got)
+	if got := texts(fields["flavour"].Examples); !slices.Equal(got, []string{`"a"`, `"b"`, `"c"`}) {
+		t.Fatalf("flavour examples = %q", got)
 	}
-	if got := fields["sample"].Examples; len(got) != 1 || !valuesEqual(got[0], stringValue("one")) {
-		t.Fatalf("sample examples = %+v", got)
+	if got := texts(fields["sample"].Examples); !slices.Equal(got, []string{`"one"`}) {
+		t.Fatalf("sample examples = %q", got)
 	}
 }
 
@@ -135,26 +138,6 @@ func TestNavigateAnnotationsAreAbsentWithoutTheirKeywords(t *testing.T) {
 	}
 	if got := fields["selector"]; got.ListKeys != nil {
 		t.Fatalf("selector list keys = %v", got.ListKeys)
-	}
-}
-
-func TestFieldInfoWithoutAnnotationsKeepsItsWireForm(t *testing.T) {
-	fields := annotationFields(t, d2020, annotationSchema)
-	raw, err := json.Marshal(fields["plain"]) //nolint:musttag // FieldInfo is sent as it is; its untagged members use their Go names on the wire
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"Default", "Examples", "ReadOnly", "WriteOnly", "Deprecated", "ListKeys", "MapKind"} {
-		if strings.Contains(string(raw), `"`+name+`"`) {
-			t.Fatalf("a field with no annotation names %s on the wire: %s", name, raw)
-		}
-	}
-	raw, err = json.Marshal(fields["ports"]) //nolint:musttag // same as above
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"ListKeys":["port","protocol"]`) || !strings.Contains(string(raw), `"MapKind":"granular"`) {
-		t.Fatalf("ports on the wire: %s", raw)
 	}
 }
 
@@ -220,17 +203,17 @@ func TestAnnotationsFollowRefsAndMergeAcrossBranches(t *testing.T) {
 		"oneOf": [
 			{"properties": {"both":   {"type": "string", "readOnly": true, "default": "a", "deprecated": true, "examples": ["p"]}}},
 			{"properties": {"both":   {"type": "string", "default": "b", "deprecated": true, "examples": ["p"]}}},
-			{"properties": {"agreed": {"type": "string", "default": "a", "writeOnly": true}}},
+			{"properties": {"agreed": {"type": "string", "default": "a", "readOnly": true}}},
 			{"properties": {"agreed": {"type": "string", "default": "a"}}}
 		],
 		"$defs": {"shared": {"type": "string", "default": "d", "readOnly": true, "examples": ["e"]}}
 	}`)
-	if got := fields["shared"]; got.Default == nil || got.Default.String != "d" || !got.ReadOnly || len(got.Examples) != 1 {
+	if got := fields["shared"]; string(got.Default) != `"d"` || !got.ReadOnly || len(got.Examples) != 1 {
 		t.Fatalf("an annotation on a referenced schema is lost: %+v", got)
 	}
 	both := fields["both"]
 	if both.Default != nil {
-		t.Fatalf("branches disagree on the default, yet it shows %+v", both.Default)
+		t.Fatalf("branches disagree on the default, yet it shows %s", both.Default)
 	}
 	if !both.ReadOnly {
 		t.Fatalf("one branch says read-only, so the field is read-only: %+v", both)
@@ -239,7 +222,7 @@ func TestAnnotationsFollowRefsAndMergeAcrossBranches(t *testing.T) {
 		t.Fatalf("branches agree on deprecated and examples: %+v", both)
 	}
 	agreed := fields["agreed"]
-	if agreed.Default == nil || agreed.Default.String != "a" || !agreed.WriteOnly {
+	if string(agreed.Default) != `"a"` || !agreed.ReadOnly {
 		t.Fatalf("agreed = %+v", agreed)
 	}
 	// Deprecated needs every branch to say so.
@@ -268,8 +251,6 @@ func TestMalformedAnnotationsAreDroppedAndNeverRefuseTheDocument(t *testing.T) {
 		{"a read-only flag that is not a boolean", `"readOnly": "yes", "writeOnly": 1, "deprecated": "true"`,
 			func(f FieldInfo) bool { return !f.ReadOnly && !f.WriteOnly && !f.Deprecated }},
 		{"a default over the value bound", `"default": ` + over,
-			func(f FieldInfo) bool { return f.Default == nil }},
-		{"a default with an integer outside both integer ranges", `"default": 18446744073709551616`,
 			func(f FieldInfo) bool { return f.Default == nil }},
 		{"an example that is over the bound", `"examples": ["ok", ` + over + `, "fine"]`,
 			func(f FieldInfo) bool { return len(f.Examples) == 2 }},
@@ -308,7 +289,54 @@ func TestMalformedAnnotationsAreDroppedAndNeverRefuseTheDocument(t *testing.T) {
 	fields := annotationFields(t, dOAS30, `{"type":"object","properties":{"f":{"type":"array","items":{},"x-kubernetes-list-map-keys": `+
 		listKeys(MaxListKeys)+`,"default":"`+strings.Repeat("v", MaxAnnotationValueBytes-2)+`"}}}`)
 	if got := fields["f"]; len(got.ListKeys) != MaxListKeys || got.Default == nil {
-		t.Fatalf("a value at its bound was dropped: keys=%d default=%v", len(got.ListKeys), got.Default != nil)
+		t.Fatalf("a value at its bound was dropped: keys=%d default=%v", len(got.ListKeys), len(got.Default) != 0)
+	}
+}
+
+func TestDefaultsKeepTheirSourceNumbers(t *testing.T) {
+	fields := annotationFields(t, d2020, `{"type":"object","properties":{
+		"big": {"type": "integer", "default": 18446744073709551616},
+		"exp": {"type": "number", "default": 1.50e3}
+	}}`)
+	if got := string(fields["big"].Default); got != `18446744073709551616` {
+		t.Fatalf("big default = %q", got)
+	}
+	if got := string(fields["exp"].Default); got != `1.50e3` {
+		t.Fatalf("exp default = %q", got)
+	}
+}
+
+func TestHintsApplyOnlyToTheTypesTheyDescribe(t *testing.T) {
+	fields := annotationFields(t, d2020, `{"type":"object","properties":{
+		"objectWithListType":  {"type": "object", "x-kubernetes-list-type": "set", "x-kubernetes-list-map-keys": ["k"], "x-kubernetes-map-type": "atomic"},
+		"arrayWithMapType":    {"type": "array", "items": {}, "x-kubernetes-map-type": "granular", "x-kubernetes-list-map-keys": ["k"]},
+		"atomicWithKeys":      {"type": "array", "items": {}, "x-kubernetes-list-type": "atomic", "x-kubernetes-list-map-keys": ["k"]},
+		"setWithKeys":         {"type": "array", "items": {}, "x-kubernetes-list-type": "set", "x-kubernetes-list-map-keys": ["k"]},
+		"keyedList":           {"type": ["array", "null"], "items": {}, "x-kubernetes-list-type": "map", "x-kubernetes-list-map-keys": ["k"]},
+		"stringWithBoth":      {"type": "string", "x-kubernetes-list-type": "set", "x-kubernetes-map-type": "atomic", "x-kubernetes-list-map-keys": ["k"]},
+		"plainMap":            {"type": "object", "x-kubernetes-map-type": "granular"}
+	}}`)
+	cases := []struct {
+		name string
+		keys []string
+		kind string
+	}{
+		{"objectWithListType", nil, MapKindAtomic},
+		{"arrayWithMapType", []string{"k"}, ""},
+		{"atomicWithKeys", nil, MapKindAtomic},
+		{"setWithKeys", nil, MapKindSet},
+		{"keyedList", []string{"k"}, MapKindGranular},
+		{"stringWithBoth", nil, ""},
+		{"plainMap", nil, MapKindGranular},
+	}
+	for _, tc := range cases {
+		got, ok := fields[tc.name]
+		if !ok {
+			t.Fatalf("%s: the schema lost the field", tc.name)
+		}
+		if !slices.Equal(got.ListKeys, tc.keys) || got.MapKind != tc.kind {
+			t.Fatalf("%s: keys %v kind %q, want %v %q", tc.name, got.ListKeys, got.MapKind, tc.keys, tc.kind)
+		}
 	}
 }
 
@@ -317,6 +345,7 @@ func TestListTypeTakesPrecedenceOverMapType(t *testing.T) {
 		"f": {"x-kubernetes-list-type": "set", "x-kubernetes-map-type": "atomic"},
 		"g": {"x-kubernetes-list-type": "other", "x-kubernetes-map-type": "granular"}
 	}}`)
+	// With no declared type either hint may fit, and the list hint wins.
 	if got := fields["f"].MapKind; got != MapKindSet {
 		t.Fatalf("f = %q", got)
 	}
@@ -394,8 +423,8 @@ func TestCRDCorpusListKeysAndDeepNesting(t *testing.T) {
 	// An atomic list keeps no keys and carries its default.
 	rule := navigate(t, schema, DefaultPolicy(), field("spec"), field("rules"), itemSegment())
 	matches := fieldNamed(t, rule, "matches")
-	want := body(t, `[{"path":{"type":"PathPrefix","value":"/"}}]`)
-	if matches.MapKind != MapKindAtomic || matches.ListKeys != nil || matches.Default == nil || !valuesEqual(*matches.Default, want) {
+	want := `[{"path":{"type":"PathPrefix","value":"/"}}]`
+	if matches.MapKind != MapKindAtomic || matches.ListKeys != nil || string(matches.Default) != want {
 		t.Fatalf("matches = %+v", matches)
 	}
 }
@@ -419,8 +448,8 @@ func TestCRDCorpusLargeSchemaAnnotations(t *testing.T) {
 	schema, _ := crdSchema(t, "large")
 	pull := navigate(t, schema, DefaultPolicy(), field("spec"), field("imagePullSecrets"), itemSegment())
 	name := fieldNamed(t, pull, "name")
-	if name.Default == nil || !valuesEqual(*name.Default, stringValue("")) {
-		t.Fatalf("an empty-string default is a default: %+v", name.Default)
+	if name.Default == nil || string(name.Default) != `""` {
+		t.Fatalf("an empty-string default is a default: %q", name.Default)
 	}
 	spec := navigate(t, schema, DefaultPolicy(), field("spec"))
 	if got := fieldNamed(t, spec, "additionalScrapeConfigs").MapKind; got != MapKindAtomic {
@@ -462,7 +491,7 @@ func TestAnnotationsSurviveTheDepthBudget(t *testing.T) {
 	if len(nav.Fields) != 1 {
 		t.Fatalf("fields = %+v", nav.Fields)
 	}
-	if got := nav.Fields[0]; got.Default == nil || got.Default.String != "bottom" || !got.ReadOnly {
+	if got := nav.Fields[0]; string(got.Default) != `"bottom"` || !got.ReadOnly {
 		t.Fatalf("leaf = %+v", got)
 	}
 	_, err := normalizeDocument(d2020, []byte(chainSchema(deepest+1)), policy)

@@ -368,13 +368,18 @@ The normalizer keeps seven annotations and `Navigate` lists them in `FieldInfo`.
 
 | `FieldInfo` member | Source | Bound |
 | --- | --- | --- |
-| `Default` | `default` | one value of at most `MaxAnnotationValueBytes` (4096) |
+| `Default` | `default` | one value of at most `MaxAnnotationValueBytes` (4096) bytes of compact JSON text |
 | `Examples` | `examples` (first three), then `example` | at most `MaxAnnotationExamples` (3), each at most `MaxAnnotationValueBytes` |
 | `ReadOnly`, `WriteOnly`, `Deprecated` | `readOnly`, `writeOnly`, `deprecated` set to `true` | |
 | `ListKeys` | `x-kubernetes-list-map-keys` | 1 to `MaxListKeys` (16) names of 1 to `MaxListKeyBytes` (256) bytes |
-| `MapKind` | `x-kubernetes-list-type` (`atomic`, `map`, `set`), else `x-kubernetes-map-type` (`atomic`, `granular`) | `atomic`, `granular` (a map, or a list keyed by `ListKeys`) or `set` |
+| `MapKind` | `x-kubernetes-list-type` (`atomic`, `map`, `set`) for a field that can be an array, else `x-kubernetes-map-type` (`atomic`, `granular`) for one that can be an object | `atomic`, `granular` (a map, or a list keyed by `ListKeys`) or `set` |
+| `AnnotationsOmitted` | not an annotation: the answer left this field's `Default` and `Examples` out | see below |
 
-An annotation that is malformed or over its bound is dropped whole and never refuses the document. Bounds are checked before a value is built. Retention charges the kept values. Where declarations merge (a field declared in several union branches, or through `$ref`), the first value wins along a `$ref` chain, a value the declarations disagree on is dropped, `ReadOnly` and `WriteOnly` hold when any declaration sets them, and `Deprecated` holds only when every declaration sets it. The members are omitted from the JSON of a field that has none.
+`Default` and `Examples` are kept as compact JSON text, not as decoded values, so retention charges exactly the bytes held. The parser reads them straight from the source: inside a schema, a `default`, `example` or `examples` value over its bound, or read from more than eight times the bound of source text, is skipped and never decoded, and only the first three examples are read. A property named `default` is not a keyword: the parser tracks where a schema begins.
+
+An annotation that is malformed or over its bound is dropped whole and never refuses the document. Where declarations merge (a field declared in several union branches, or through `$ref`), the first value wins along a `$ref` chain, a value the declarations disagree on is dropped, `ReadOnly` and `WriteOnly` hold when any declaration sets them, and `Deprecated` holds only when every declaration sets it. A list hint applies only to a field that can be an array, a map hint only to one that can be an object, and `ListKeys` stay only beside no list type or the keyed one (`map`); a hint that does not fit is dropped, not refused. The members are omitted from the JSON of a field that has none, under `encoding/json` and `encoding/json/v2` alike.
+
+A node that is sensitive (`writeOnly`, `x-sensitive`, or a `password`, `binary` or `byte` format) keeps no default and no examples, and neither does anything beneath it: nested properties, items, map values, a `$ref` target, and every `allOf`, `anyOf` and `oneOf` branch. A field that reaches a sensitive node through `$ref`, `allOf`, `anyOf` or `oneOf` carries none either. One `Navigate` answer carries at most `MaxNavigationAnnotationBytes` (256 KiB) of defaults and examples; a field whose hints do not fit, taken in order, loses them and is listed with `AnnotationsOmitted`.
 
 `x-kubernetes-list-type: atomic` is an annotation. An unvalidated keyword is recorded as `Constraint{Pointer, Keyword}` on its node; it MUST NOT be silently dropped.
 
@@ -568,13 +573,14 @@ type FieldInfo struct {
     CELChecking   string
     HasChildren   bool
     NativeFilter  string
-    Default       *resourcev2.Value // annotations, never enforced
-    Examples      []resourcev2.Value
+    Default       json.RawMessage // annotations, never enforced
+    Examples      []json.RawMessage
     ReadOnly      bool
     WriteOnly     bool
     Deprecated    bool
     ListKeys      []string
     MapKind       string
+    AnnotationsOmitted bool
 }
 
 type Navigation struct {
