@@ -77,6 +77,7 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
         before = stride > 0 ? trail : lead;
         after = stride > 0 ? lead : trail;
       }
+
       lastStride = stride;
       previous = range;
     }
@@ -93,12 +94,14 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
           end < range.count && end - start <= last - first + slack) {
         return indices;
       }
+
       nextStart = Math.max(0, first - (stride < 0 ? slack : 0));
       nextEnd = Math.min(range.count - 1, last + (stride > 0 ? slack : 0));
     } else {
       nextStart = Math.max(0, Math.floor(first / step) * step);
       nextEnd = Math.min(range.count - 1, Math.ceil((last + 1) / step) * step - 1);
     }
+
     if (start !== nextStart || end !== nextEnd) {
       start = nextStart;
       end = nextEnd;

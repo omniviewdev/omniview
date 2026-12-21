@@ -32,7 +32,7 @@ function flatRows<F extends TableFeatures, T extends RowData>(table: Table<F, T>
     for (let index = 0; index < data.length; index++) {
       const original = data[index]!;
       const prior = reuse ? model?.rows[index] : undefined;
-      const row = prior && prior.original === original
+      const row = prior?.original === original
         ? prior
         : constructRow(table, table.getRowId(original, index), original, index, 0);
       rows[index] = row;

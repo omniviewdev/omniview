@@ -80,6 +80,7 @@ describe('windowing', () => {
       expect(rows.items()[0]).toBeLessThanOrEqual(index - 8);
       expect(rows.items().at(-1)).toBeGreaterThanOrEqual(index + 14 + 8);
     }
+
     expect(commits - initial).toBeLessThanOrEqual(7);
     const reverse = commits;
     for (let index = 139; index >= 100; index--) {
@@ -87,6 +88,7 @@ describe('windowing', () => {
       expect(rows.items()[0]).toBeLessThanOrEqual(index - 8);
       expect(rows.items().at(-1)).toBeGreaterThanOrEqual(index + 14 + 8);
     }
+
     expect(commits - reverse).toBeLessThanOrEqual(7);
   });
 
@@ -105,6 +107,7 @@ describe('windowing', () => {
         expect(mounted.length).toBeLessThanOrEqual(49);
       }
     }
+
     rows.rerender({ ...options, count: 72 });
     expect(rows.items().at(-1)).toBe(71);
     rows.rerender({ ...options, count: 0 });
@@ -122,6 +125,7 @@ describe('windowing', () => {
       expect(rows.items().at(-1)).toBeGreaterThanOrEqual(next / 40 + 14);
       expect(rows.items().length).toBeLessThanOrEqual(15 + 3 * 12 + 4 + 6);
     }
+
     rows.scrollTo(150_000);
     expect(rows.items().length).toBeLessThanOrEqual(15 + 2 * 8 + 6);
   });
@@ -141,10 +145,16 @@ describe('windowing', () => {
 
   it('keeps the previous trailing rows through braking and allows acceleration inside a pair', () => {
     const rows = mount({ ...base, viewport: 600, rowHeight: 28, anticipate: true });
-    for (const index of [102, 117, 132]) rows.scrollTo(index * 28);
+    for (const index of [102, 117, 132]) {
+      rows.scrollTo(index * 28);
+    }
+
     expect(rows.items().at(-1)).toBeGreaterThanOrEqual(132 + 35 + 20);
     for (const sign of [1, -1]) {
-      for (const step of [20, 40, 45]) rows.scrollTo((200 + sign * step) * 28);
+      for (const step of [20, 40, 45]) {
+        rows.scrollTo((200 + sign * step) * 28);
+      }
+
       expect(rows.items()).toContain(200 + sign * 30);
       expect(rows.items()).toContain(200 + sign * 30 + 21);
     }
@@ -152,9 +162,15 @@ describe('windowing', () => {
 
   it('uses unused leading space at either limit for a paired reversal', () => {
     const rows = mount({ ...base, viewport: 886, rowHeight: 28, count: 315, anticipate: true });
-    for (const index of [36, 21, 6]) rows.scrollTo(index * 28);
+    for (const index of [36, 21, 6]) {
+      rows.scrollTo(index * 28);
+    }
+
     expect(rows.items().at(-1)).toBeGreaterThanOrEqual(36 + 30);
-    for (const index of [216, 236, 256]) rows.scrollTo(index * 28);
+    for (const index of [216, 236, 256]) {
+      rows.scrollTo(index * 28);
+    }
+
     expect(rows.items()[0]).toBeLessThanOrEqual(216);
   });
 
@@ -164,8 +180,12 @@ describe('windowing', () => {
     let direction = 1;
     for (const stride of [3, 10, 15, 20, 15, 10, 3]) {
       for (let i = 0; i < 36; i += 1) {
-        if (top + stride > 315 - 32) direction = -1;
-        else if (top < stride) direction = 1;
+        if (top + stride > 315 - 32) {
+          direction = -1;
+        } else if (top < stride) {
+          direction = 1;
+        }
+
         top += direction * stride;
         const mounted = rows.items();
         expect(mounted[0]).toBeLessThanOrEqual(top);

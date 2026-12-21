@@ -236,10 +236,12 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
             entering.push(i);
           }
         }
+
         if (entering.length > 0) {
           samples = grow(columns, measure, measureSample(rows, entering, flexible, measure));
         }
       }
+
       previous = visible;
       return samples;
     };

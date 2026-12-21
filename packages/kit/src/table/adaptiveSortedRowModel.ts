@@ -234,7 +234,13 @@ export function createAdaptiveSortedRowModel<TFeatures extends TableFeatures, TD
           // compareKeys proved every source slot still has the same ID. Keep the permutation, never the old records.
           const rows = previousResult.rows.map((row) => next.rows[row.index]!);
           input = next;
-          prepared = { rows, flatRows: rows, get rowsById() { return next.rowsById; } };
+          prepared = {
+            rows,
+            flatRows: rows,
+            get rowsById() {
+              return next.rowsById;
+            },
+          };
           previousResult = prepared;
           previousKey = key;
           reusedOrder = true;
