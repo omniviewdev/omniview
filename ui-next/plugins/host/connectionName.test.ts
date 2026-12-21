@@ -83,6 +83,34 @@ describe('the names a window has learned', () => {
   });
 });
 
+describe('the name a plugin that reads its own connection was last said by', () => {
+  it('is kept for each plugin apart from the names of keys, the latest is the one, and an empty text is no name', () => {
+    const names = new ConnectionNames();
+    expect(names.ownName('acme')).toBeUndefined();
+
+    names.learnOwn('acme', NAME);
+    names.learnOwn('beta', 'beta\'s');
+    expect(names.ownName('acme')).toBe(NAME);
+    expect(names.ownName('beta')).toBe('beta\'s');
+    expect(names.get('acme', KEY)).toBeUndefined();
+
+    names.learnOwn('acme', '  ');
+    expect(names.ownName('acme')).toBe(NAME);
+    names.learnOwn('acme', 'renamed');
+    expect(names.ownName('acme')).toBe('renamed');
+  });
+
+  it('tells nobody who hears learned names: nothing is described from it', () => {
+    const names = new ConnectionNames();
+    const heard = vi.fn();
+    names.subscribe(heard);
+
+    names.learnOwn('acme', NAME);
+
+    expect(heard).not.toHaveBeenCalled();
+  });
+});
+
 describe('hearing that a learned name changed', () => {
   it('tells a listener when a connection is named, and when its name is another, and not when it is learned again as it is', () => {
     const names = new ConnectionNames();

@@ -10,7 +10,7 @@ import { ColumnLayoutsContext } from '../../../page/columnLayout/useColumnLayout
 import type { PluginSource } from '../contributions';
 import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
-import { ExtensionSettingsContext } from '../extensionPageContexts';
+import { ExtensionSettingsContext } from '../extensionSettingsContext';
 import type { ExtensionSettings } from '../extensionSettings';
 import type { HostPageProps } from '../hostPages';
 import { extensionsPage } from './ExtensionsPage';

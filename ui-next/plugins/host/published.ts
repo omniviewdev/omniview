@@ -3,7 +3,7 @@
 // the component publishes it here, in a layout effect, and whoever draws the frame subscribes. Framework-free, like `pluginStore.ts`: React reads it through `useSyncExternalStore`.
 //
 // A published value stays when its publisher stops (a hidden page releases its effects, and the frame of the tab that is on screen is the one that matters), and a value equal to the one
-// held changes nothing and tells nobody, so a hook that builds a new object on every render does not loop the frame.
+// held changes nothing and tells nobody, so a hook that builds a new object on every render does not loop the frame. A table whose keys come and go (the frames of pages, by route) is trimmed by its owner with `drop`.
 
 export class Published<T> {
   private readonly values = new Map<string, { readonly value: T; readonly text: string }>();
@@ -30,10 +30,30 @@ export class Published<T> {
     }
 
     this.values.set(key, { value, text });
+    this.tell();
+    return true;
+  }
+
+  /** Removes every key `keep` refuses and tells the listeners once, however many went. Answers whether any did; when none did, nobody is told. */
+  drop(keep: (key: string) => boolean): boolean {
+    let dropped = false;
+    for (const key of [...this.values.keys()]) {
+      if (!keep(key)) {
+        this.values.delete(key);
+        dropped = true;
+      }
+    }
+
+    if (dropped) {
+      this.tell();
+    }
+
+    return dropped;
+  }
+
+  private tell(): void {
     for (const listener of [...this.listeners]) {
       listener();
     }
-
-    return true;
   }
 }

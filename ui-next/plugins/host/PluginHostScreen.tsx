@@ -18,7 +18,7 @@ import { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { createHostExtensionSettings } from './extensionSettings';
-import { ExtensionSettingsContext } from './extensionPageContexts';
+import { ExtensionSettingsContext } from './extensionSettingsContext';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';

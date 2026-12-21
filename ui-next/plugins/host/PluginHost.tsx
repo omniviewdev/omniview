@@ -149,6 +149,7 @@ import { PlaceholderPage, type PlaceholderPageProps } from './PlaceholderPage';
 import { createPrefetcher, PrefetchHost, routeKeyOf, type IntentSource, type Prefetcher, type ResolvedPrefetch } from './prefetch';
 import { QuickView } from './QuickView';
 import { sameLoad, type PluginEntry } from './pluginStore';
+import { dropFramesOfClosedRoutes } from './frameLifetime';
 import { Published } from './published';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
 import type { RailControls } from './railLayout';
@@ -2343,6 +2344,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
+  useLayoutEffect(() => dropFramesOfClosedRoutes(tabs, frames), [tabs, frames]);
   useLayoutEffect(() => authority ? watchViewFaces(tabs, authority, [host.connections?.store, nodes, host.pluginScopeNodes]) : undefined, [tabs, authority, host, nodes]);
   // The connections the window knows (HM1): the scope lane's picker, Home and the palette are made from them, and a link that names no connection waits for them (below).
   const hostConnections = host.connections;

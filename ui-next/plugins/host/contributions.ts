@@ -274,8 +274,13 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       const route = routeOfKey(key);
       const connection = route === undefined ? undefined : connectionOf(route);
       const lane = laneNameOf(frame.scope);
-      if (route !== undefined && connection !== undefined && typeof lane === 'string') {
-        names.learn(route.plugin, connection, lane);
+      if (route !== undefined && typeof lane === 'string') {
+        // A frame is dropped with the last tab at its route (`frameLifetime.ts`): what its lane said of the connection is kept here, by the connection the route names, else by the plugin that reads its own.
+        if (connection === undefined) {
+          names.learnOwn(route.plugin, lane);
+        } else {
+          names.learn(route.plugin, connection, lane);
+        }
       }
     }
   };

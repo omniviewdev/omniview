@@ -148,6 +148,8 @@ const readNames = (list: ListedConnections, last: HeldNames | undefined): HeldNa
  */
 export class ConnectionNames {
   private readonly names = new Map<string, string>();
+  /** What a page's lane said of the connection its plugin reads when a route names none, by plugin. */
+  private readonly own = new Map<string, string>();
   /** The connections whose remembered name is one the host gave. */
   private readonly given = new Set<string>();
   private readonly listeners = new Set<() => void>();
@@ -222,6 +224,22 @@ export class ConnectionNames {
     if (!this.given.has(id)) {
       this.remember(id, name);
     }
+  }
+
+  /**
+   * Remembers the name a page's lane says for the connection its plugin reads when the route names none (the plugin has one connection and the route leaves it out): the latest is the one. Nobody is told: no description is made from it, it only
+   * outlives the frame the lane was published in, so a row for that route still says the name once no tab is at it.
+   */
+  learnOwn(plugin: string, name: string): void {
+    const text = nameText(name);
+    if (text !== undefined) {
+      this.own.set(plugin, text);
+    }
+  }
+
+  /** The name a lane last said for the connection `plugin` reads when a route names none. `undefined`: none was said. */
+  ownName(plugin: string): string | undefined {
+    return this.own.get(plugin);
   }
 
   /** Remembers the name the host gave the connection (the list's, or the face of a saved tab): the window says it when the list drops the connection, and no page's lane replaces it. */

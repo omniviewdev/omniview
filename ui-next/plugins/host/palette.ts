@@ -151,7 +151,7 @@ export type HostPaletteDeps = {
    */
   readonly frames?: Published<FrameV1> | undefined;
   /** The names this window has for its connections (LH3b): the name the host gave a connection (its list's, which a rename changes at once, else the last it gave) comes before what a page's lane says. Absent: the rows say what the lanes of the pages say. */
-  readonly names?: Pick<ConnectionNames, 'named'> | undefined;
+  readonly names?: Pick<ConnectionNames, 'named' | 'get' | 'ownName'> | undefined;
   /** What each plugin may ask of the bottom panel: handed to the plugin's commands as `context.panel`. Absent: the commands are given none. */
   readonly panelHosts?: ((plugin: string) => PanelHostV1) | undefined;
   /** Hears the rows a plugin's provider answered that were left out, and why: a problem for its author, said once for each. Default: the console. */
@@ -410,7 +410,18 @@ function connectionNameOf(frames: Published<FrameV1> | undefined, names: HostPal
   }
 
   const key = connectionOf(route);
-  return (key === undefined ? undefined : names?.named(route.plugin, key)) ?? laneNameOf(frames?.get(routeKey(route))?.scope) ?? undefined;
+  const named = key === undefined ? undefined : names?.named(route.plugin, key);
+  if (named !== undefined) {
+    return named;
+  }
+
+  // A frame stays only while a tab is at its route: for a page whose last tab closed, the name its lane said is the one the window learned from it.
+  const lane = laneNameOf(frames?.get(routeKey(route))?.scope);
+  if (lane !== undefined) {
+    return lane ?? undefined;
+  }
+
+  return key === undefined ? names?.ownName(route.plugin) : names?.get(route.plugin, key);
 }
 
 /**
