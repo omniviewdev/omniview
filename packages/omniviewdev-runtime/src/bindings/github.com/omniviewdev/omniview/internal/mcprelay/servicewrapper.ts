@@ -133,6 +133,15 @@ export function SetPort(port: number): $CancellablePromise<void> {
     return $Call.ByID(2912056327, port);
 }
 
+/**
+ * SetResponseBytes sets how large one reply to an agent may be, in bytes of text, between [agentout.MinPersonBytes] and
+ * [agentout.MaxResponseBytes]. Raising it asks in the native window, because it lets more of what an agent may already read leave the
+ * machine in one call; lowering it applies at once.
+ */
+export function SetResponseBytes(bytes: number): $CancellablePromise<void> {
+    return $Call.ByID(447539198, bytes);
+}
+
 export function SetToolOverride(scope: $models.Scope, mcpName: string, override: $models.ToolOverride): $CancellablePromise<void> {
     return $Call.ByID(3748367702, scope, mcpName, override);
 }

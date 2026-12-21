@@ -55,6 +55,7 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 		{"widen preset", func() error { return s.ApplyPreset(ctx, Scope{}, PresetAll) }},
 		{"raise context sharing", func() error { return s.SetContextSharing(ctx, SharingPage) }},
 		{"include search text", func() error { return s.SetContextSearchText(ctx, true) }},
+		{"raise the size of a reply", func() error { return s.SetResponseBytes(ctx, 65536) }},
 		{"turn on the content of a plugin that is on", func() error { return s.SetAgentContent(ctx, fixturePlugin, true) }},
 		{"copy credential", func() error { return s.CopyClientSetup(ctx, ClientSetupJSON) }},
 	} {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -448,11 +449,14 @@ type keyState struct {
 	searchText bool
 	contentOff []string
 	pluginOn   bool
+	// responseBytes is the size of a reply that the document holds.
+	responseBytes int
 }
 
 func keyStateOf(r *Relay) keyState {
 	cfg := relaySettingsConfig(r)
-	return keyState{sharing: cfg.Context.Sharing, searchText: cfg.Context.SearchText, contentOff: cfg.agentContentOff(), pluginOn: cfg.PluginOn(fixturePlugin)}
+	return keyState{sharing: cfg.Context.Sharing, searchText: cfg.Context.SearchText, contentOff: cfg.agentContentOff(), pluginOn: cfg.PluginOn(fixturePlugin),
+		responseBytes: cfg.Response.Bytes}
 }
 
 // keysRelay is a relay with its settings window and no listener. The person who is asked approves.
@@ -538,7 +542,7 @@ func sharingQuestion(before, after ContextSharing) *question {
 // question; with no one to ask it is refused and the document is as it was; a lowering, and a change that shows an agent nothing more,
 // apply at once and ask no one.
 func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
-	standard := keyState{sharing: SharingPage, searchText: false, contentOff: []string{}, pluginOn: true}
+	standard := keyState{sharing: SharingPage, searchText: false, contentOff: []string{}, pluginOn: true, responseBytes: agentout.DefaultResponseBytes}
 	with := func(change func(*keyState)) keyState {
 		next := standard
 		next.contentOff = slices.Clone(standard.contentOff)
@@ -547,6 +551,10 @@ func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
 	}
 	sharingOf := func(level ContextSharing) keyState { return with(func(s *keyState) { s.sharing = level }) }
 	searched := with(func(s *keyState) { s.searchText = true })
+	sizeOf := func(n int) keyState { return with(func(s *keyState) { s.responseBytes = n }) }
+	sizeQuestion := func(before, after int) *question {
+		return &question{"response-bytes", map[string]string{"scope": "Reply size in bytes", "before": strconv.Itoa(before), "after": strconv.Itoa(after)}}
+	}
 	contentOffState := with(func(s *keyState) { s.contentOff = []string{fixturePlugin} })
 	pluginOffState := with(func(s *keyState) { s.pluginOn = false })
 	pluginOffContentOff := with(func(s *keyState) { s.pluginOn, s.contentOff = false, []string{fixturePlugin} })
@@ -568,6 +576,12 @@ func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
 		{"lower sharing from page to off", nil, sharingLevel(SharingOff), nil, standard, sharingOf(SharingOff)},
 		{"lower sharing from selection to off", []step{sharingLevel(SharingSelection)}, sharingLevel(SharingOff), nil, sharingOf(SharingSelection), sharingOf(SharingOff)},
 		{"keep sharing as it is", nil, sharingLevel(SharingPage), nil, standard, standard},
+		{"raise the size of a reply to the most", nil, responseBytes(agentout.MaxResponseBytes), sizeQuestion(agentout.DefaultResponseBytes, agentout.MaxResponseBytes),
+			standard, sizeOf(agentout.MaxResponseBytes)},
+		{"raise the size of a reply after a lowering", []step{responseBytes(agentout.MinPersonBytes)}, responseBytes(agentout.DefaultResponseBytes),
+			sizeQuestion(agentout.MinPersonBytes, agentout.DefaultResponseBytes), sizeOf(agentout.MinPersonBytes), standard},
+		{"lower the size of a reply", nil, responseBytes(agentout.MinPersonBytes), nil, standard, sizeOf(agentout.MinPersonBytes)},
+		{"keep the size of a reply", nil, responseBytes(agentout.DefaultResponseBytes), nil, standard, standard},
 		{"include search text", nil, searchTextSwitch(true), searchQuestion, standard, searched},
 		{"leave search text out", []step{searchTextSwitch(true)}, searchTextSwitch(false), nil, searched, standard},
 		{"include search text that is included", []step{searchTextSwitch(true)}, searchTextSwitch(true), nil, searched, searched},
@@ -644,10 +658,16 @@ func TestContextPolicyARaiseThatIsStaleWhenItIsAnsweredIsRefused(t *testing.T) {
 		operation string
 		prepare   []step
 		raise     step
+		// between is the change that the document moves on with while the person is asked: nil is a change of another key.
+		between step
+		// bytes is the size of a reply that the document holds in the end, when between changed it.
+		bytes int
 	}{
-		{"sharing", "context-sharing", []step{sharingLevel(SharingOff)}, sharingLevel(SharingSelection)},
-		{"search text", "context-search-text", nil, searchTextSwitch(true)},
-		{"agent content", "agent-content", []step{contentSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true)},
+		{"sharing", "context-sharing", []step{sharingLevel(SharingOff)}, sharingLevel(SharingSelection), nil, 0},
+		{"search text", "context-search-text", nil, searchTextSwitch(true), nil, 0},
+		{"response size", "response-bytes", nil, responseBytes(65536), nil, 0},
+		{"response size, lowered meanwhile", "response-bytes", nil, responseBytes(65536), responseBytes(agentout.MinPersonBytes), agentout.MinPersonBytes},
+		{"agent content", "agent-content", []step{contentSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true), nil, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			relay, service, ctx := keysRelay(t)
@@ -658,10 +678,18 @@ func TestContextPolicyARaiseThatIsStaleWhenItIsAnsweredIsRefused(t *testing.T) {
 			go func() { result <- c.raise(ctx, service) }()
 			require.Equal(t, settingsConfirmationPrefix+c.operation, awaitSettingsEvent(t, started).MCPName)
 
-			require.NoError(t, service.SetBlockConnectionsByDefault(ctx, true)) // The document moves on while the person is asked.
+			if c.between == nil {
+				require.NoError(t, service.SetBlockConnectionsByDefault(ctx, true)) // The document moves on while the person is asked.
+			} else {
+				require.NoError(t, c.between(ctx, service))
+			}
 			require.ErrorIs(t, awaitSettingsEvent(t, result), errSettingsStale)
 			awaitSettingsEvent(t, revoked)
-			require.Equal(t, before, keyStateOf(relay), "the raise was not applied")
+			want := before
+			if c.bytes != 0 {
+				want.responseBytes = c.bytes
+			}
+			require.Equal(t, want, keyStateOf(relay), "the raise was not applied")
 		})
 	}
 }

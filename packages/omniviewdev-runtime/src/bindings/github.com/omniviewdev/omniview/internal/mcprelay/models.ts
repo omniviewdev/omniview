@@ -26,6 +26,11 @@ export class ConfigView {
     "contextSearchText": boolean;
 
     /**
+     * ResponseBytes is the size of one reply to an agent, in bytes of text: the person's setting.
+     */
+    "responseBytes": number;
+
+    /**
      * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
      * switch is off shows no content to agents whatever it says.
      */
@@ -60,6 +65,9 @@ export class ConfigView {
         if (!("contextSearchText" in $$source)) {
             this["contextSearchText"] = false;
         }
+        if (!("responseBytes" in $$source)) {
+            this["responseBytes"] = 0;
+        }
         if (!("agentContentOff" in $$source)) {
             this["agentContentOff"] = [];
         }
@@ -72,13 +80,13 @@ export class ConfigView {
      */
     static createFrom($$source: any = {}): ConfigView {
         const $$createField6_0 = $$createType0;
-        const $$createField9_0 = $$createType0;
+        const $$createField10_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
             $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
-            $$parsedSource["agentContentOff"] = $$createField9_0($$parsedSource["agentContentOff"]);
+            $$parsedSource["agentContentOff"] = $$createField10_0($$parsedSource["agentContentOff"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }
