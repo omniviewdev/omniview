@@ -39,11 +39,10 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/omniview/internal/telemetry"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -226,17 +225,17 @@ func NewManager(
 		extensionsOff: extensionStartupDisabled(),
 		recordsMu:     sync.RWMutex{},
 		records:       make(map[string]*plugintypes.PluginRecord),
-		connlessControllers: map[sdktypes.Capability]plugintypes.Controller{
-			sdktypes.CapabilitySettings:  settingsController,
-			sdktypes.CapabilityExec:      execController,
-			sdktypes.CapabilityNetworker: networkerController,
-			sdktypes.CapabilityLog:       logsController,
-			sdktypes.CapabilityLogV2:     logsV2Controller,
-			sdktypes.CapabilityMetric:    metricController,
-			sdktypes.CapabilityTools:     toolsController,
+		connlessControllers: map[capability.Capability]plugintypes.Controller{
+			capability.Settings:  settingsController,
+			capability.Exec:      execController,
+			capability.Networker: networkerController,
+			capability.Log:       logsController,
+			capability.LogV2:     logsV2Controller,
+			capability.Metric:    metricController,
+			capability.Tools:     toolsController,
 		},
-		connfullControllers: map[sdktypes.Capability]plugintypes.LifecycleController{
-			sdktypes.CapabilityResource: resourceController,
+		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{
+			capability.Resource: resourceController,
 		},
 		managers:           managers,
 		settingsProvider:   settingsProvider,
@@ -306,8 +305,8 @@ type pluginManager struct {
 	linkedThemeWatches   map[string]*linkedThemeWatch // recordsMu protects linked theme lifetimes
 	themeWatchesClosed   bool                         // recordsMu; shutdown does not admit new watchers
 	themeProblemsChanged func(string)                 // set with the dev server manager before the host starts
-	connlessControllers  map[sdktypes.Capability]plugintypes.Controller
-	connfullControllers  map[sdktypes.Capability]plugintypes.LifecycleController
+	connlessControllers  map[capability.Capability]plugintypes.Controller
+	connfullControllers  map[capability.Capability]plugintypes.LifecycleController
 	settingsProvider     pkgsettings.Provider
 	registryClient       *registry.Client
 	registries           *registrySet
@@ -897,7 +896,7 @@ func (pm *pluginManager) planPluginLoads(
 		// A supervised host restores inventory only. Its supervisor links each
 		// selected source after host readiness through the canonical transaction.
 		if selectionErr == nil && state.Enabled && !supervisorOwnsStartup {
-			devPlugins = append(devPlugins, devPluginEntry{pluginID: state.ID, devPath: state.DevPath, themeOnly: themepack.IsDataOnly(state.Metadata)})
+			devPlugins = append(devPlugins, devPluginEntry{pluginID: state.ID, devPath: state.DevPath, themeOnly: state.Metadata.IsDataOnly()})
 		}
 	}
 

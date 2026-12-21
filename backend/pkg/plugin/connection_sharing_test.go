@@ -11,7 +11,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,7 +56,7 @@ func TestDependencyOwnerPreservesStateAndNormalLoadPromotes(t *testing.T) {
 	source := t.TempDir()
 	require.NoError(t, pm.writePluginStateRecords([]plugintypes.PluginStateRecord{{ID: owner, Enabled: true, DevMode: true, DevPath: source}}))
 	ctrl := &dependencyTrackingController{}
-	pm.connfullControllers[sdktypes.CapabilityResource] = ctrl
+	pm.connfullControllers[capability.Resource] = ctrl
 	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) {
 		return &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"resource"}}, nil
 	}

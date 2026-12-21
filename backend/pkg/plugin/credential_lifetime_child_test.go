@@ -15,7 +15,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // The lifetime of a credential bind with a real plugin process and the SDK's own client: what the SDK delivers once the host
@@ -571,7 +571,7 @@ func TestAStartIssuedWhileTheLoadOfABoundPluginIsFinishingIsAttachedItsSourcesAn
 		recorded, bound bool
 		started         error
 	}
-	c.pm.connfullControllers[sdktypes.CapabilityResource] = startingInsideItsStart{LifecycleController: c.ctrl, issue: func() {
+	c.pm.connfullControllers[capability.Resource] = startingInsideItsStart{LifecycleController: c.ctrl, issue: func() {
 		c.pm.recordsMu.RLock()
 		_, window.recorded = c.pm.records[credentialPluginID]
 		c.pm.recordsMu.RUnlock()

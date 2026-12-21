@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"gopkg.in/yaml.v3"
@@ -372,7 +371,7 @@ func themeOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, re
 	if decodeErr := projection.Load(bytes.NewReader(data)); decodeErr != nil {
 		return false, refusal("cannot decode plugin manifest at %s: %v", relative(w.Root, path), decodeErr)
 	}
-	if !themepack.IsDataOnly(projection) {
+	if !projection.IsDataOnly() {
 		return false, nil
 	}
 	// Track the classification, not branding or family edits that do not affect pnpm.

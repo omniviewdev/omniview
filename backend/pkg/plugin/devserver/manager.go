@@ -234,7 +234,7 @@ func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta
 		if loadErr != nil {
 			return config.PluginMeta{}, loadErr
 		}
-		if themepack.DeclaresThemes(installed) {
+		if installed.DeclaresThemes() {
 			return installed, nil
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

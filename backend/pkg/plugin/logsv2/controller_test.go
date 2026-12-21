@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -80,7 +81,7 @@ func TestAPluginThatDoesNotServeV2ProperlyIsNotStarted(t *testing.T) {
 	t.Run("it dispenses nothing under the capability", func(t *testing.T) {
 		h := newHost(t)
 		err := h.ctrl.OnPluginStart(testPlugin, config.PluginMeta{ID: testPlugin},
-			backendWithout(sdktypes.CapabilityLogV2))
+			backendWithout(capability.LogV2))
 		require.Error(t, err)
 		assert.False(t, h.ctrl.HasPlugin(testPlugin))
 	})

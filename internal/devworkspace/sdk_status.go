@@ -11,7 +11,6 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -157,7 +156,7 @@ func committedModuleFiles(manifest devcontract.WorkspaceManifest, sources map[st
 				if decodeErr := meta.Load(strings.NewReader(data)); decodeErr != nil {
 					return files, false, fmt.Errorf("%s plugin.yaml: %w", id, decodeErr)
 				}
-				if themepack.IsDataOnly(meta) {
+				if meta.IsDataOnly() {
 					return files, false, nil
 				}
 			}

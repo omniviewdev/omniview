@@ -20,7 +20,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	"github.com/stretchr/testify/assert"
@@ -113,7 +113,7 @@ func newInstalledNativeManager(t *testing.T) (*pluginManager, hostresource.Contr
 	t.Cleanup(func() { require.NoError(t, service.Close()) })
 	controller := hostresource.NewController(pm.logger, nil, service.PluginStore, invocation.NewBoundary(nil))
 	controller.Run(context.Background())
-	pm.connfullControllers[sdktypes.CapabilityResource] = controller
+	pm.connfullControllers[capability.Resource] = controller
 	t.Cleanup(pm.Shutdown)
 
 	binary, err := os.Executable()

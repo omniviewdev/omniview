@@ -22,6 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 func TestArchiveRuntimeLaunchValidation(t *testing.T) {
@@ -97,12 +98,12 @@ func TestArchiveReadinessIsCapabilityAware(t *testing.T) {
 		ready bool
 		code  string
 	}{
-		"backend running with negotiated capability":  {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Running", Capabilities: []sdktypes.Capability{"resource"}}, ready: true},
+		"backend running with negotiated capability":  {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Running", Capabilities: []capability.Capability{"resource"}}, ready: true},
 		"backend running without negotiated provider": {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Running"}},
 		"backend still starting":                      {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Starting"}},
 		"frontend only installed":                     {info: sdktypes.PluginInfo{ID: "f", Metadata: frontend, Enabled: true, Phase: "Installed"}, ready: true},
 		"failed":                                      {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Failed"}, code: "plugin_not_ready"},
-		"dev linked source is not an archive":         {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, DevMode: true, Phase: "Running", Capabilities: []sdktypes.Capability{"resource"}}, code: "archive_runtime_conflict"},
+		"dev linked source is not an archive":         {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, DevMode: true, Phase: "Running", Capabilities: []capability.Capability{"resource"}}, code: "archive_runtime_conflict"},
 	} {
 		ready, err := archivePluginReady(tc.info)
 		var failure *devcontract.Error

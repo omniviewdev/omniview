@@ -10,7 +10,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // checkPacks uses the same ordered bundle reader as visuals. An owner is one
@@ -39,7 +39,7 @@ func (pm *pluginManager) SetCheckPacks(engine *checks.Engine) {
 func runningCheckSource(record *plugintypes.PluginRecord) bool {
 	return record != nil && record.Enabled && record.Origin != builtinPluginOrigin &&
 		record.Phase == lifecycle.PhaseRunning && record.StateMachine != nil && record.StateMachine.Phase() == lifecycle.PhaseRunning &&
-		record.Metadata.Checks != nil && slices.Contains(record.Metadata.Capabilities, sdktypes.CapabilityChecks.String())
+		record.Metadata.Checks != nil && slices.Contains(record.Metadata.Capabilities, capability.Checks.String())
 }
 
 // Only the installed declaration can select files. A development link reads

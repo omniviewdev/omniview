@@ -50,7 +50,7 @@ func readArchiveSource(source, pluginID string) (sdkconfig.PluginMeta, archiveTh
 	if meta.ID != pluginID {
 		return meta, pack, fmt.Errorf("source metadata declares %q", meta.ID)
 	}
-	pack.only = themepack.IsDataOnly(meta)
+	pack.only = themepack.IsThemeBundle(meta)
 	if _, err = themepack.Validate(meta, func(name string) ([]byte, error) {
 		data, readErr := readArchiveThemeFile(root, name, pack.only)
 		if readErr != nil {
@@ -136,7 +136,7 @@ func archiveSourceThemeOnly(source string) (bool, error) {
 		// Planning also supports source skeletons without plugin.yaml.
 		return false, nil
 	}
-	return themepack.IsDataOnly(meta), err
+	return themepack.IsThemeBundle(meta), err
 }
 
 func openArchiveRoot(source string) (*os.Root, error) {

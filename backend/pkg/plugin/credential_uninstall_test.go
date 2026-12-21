@@ -24,7 +24,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/keycustody"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // An uninstall erases the plugin's records from the credential store, through the observer the application
@@ -738,8 +738,8 @@ func TestCredentialObserverRunsAfterTheControllersAfterDisposalAndBeforeTheMarke
 			}
 			connless, connfull := newUninstallObserverStub(), newUninstallObserverStub()
 			connless.onCall, connfull.onCall = func() { disposed("connless") }, func() { disposed("connfull") }
-			f.pm.connlessControllers[sdktypes.CapabilityExec] = connless
-			f.pm.connfullControllers[sdktypes.CapabilityResource] = connfull
+			f.pm.connlessControllers[capability.Exec] = connless
+			f.pm.connfullControllers[capability.Resource] = connfull
 			erasing := NewCredentialRecords(f.svc.RootDir(), storeOf(f.store), keycustody.KindDevelopmentFile, f.pm.logger)
 			f.pm.AddUninstallObserver(observerFunc(func(ctx context.Context, id string) error {
 				disposed("credentials")
@@ -793,7 +793,7 @@ func TestRegisteredObserversAreCalledInOrderAndTheirErrorsAreJoined(t *testing.T
 	controller := newUninstallObserverStub()
 	controller.err = errController
 	controller.onCall = func() { order = append(order, "controller") }
-	pm.connlessControllers[sdktypes.CapabilityExec] = controller
+	pm.connlessControllers[capability.Exec] = controller
 	calls := map[string]error{"first": errFirst, "second": nil, "third": errThird}
 	for _, name := range []string{"first", "second", "third"} {
 		pm.AddUninstallObserver(observerFunc(func(context.Context, string) error {

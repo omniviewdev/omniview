@@ -18,7 +18,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -152,7 +152,7 @@ func TestInstallDevPluginFromPath_RebindFailureDoesNotReplaceSource(t *testing.T
 			if failure == "server-stop" {
 				servers.stopErr = errors.New("server refuses stop")
 			} else {
-				pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+				pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 			}
 
 			_, err = pm.InstallDevPluginFromPath(b)
@@ -753,7 +753,7 @@ func TestInstallPluginFromPath_UnloadConflictPreservesInstallationAndArchive(t *
 	require.NoError(t, os.MkdirAll(filepath.Join(pm.pluginsRoot.ResolvePath("flux"), "assets"), 0755))
 	_, err := pm.LoadPlugin("flux", nil)
 	require.NoError(t, err)
-	pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+	pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 	installedPath := filepath.Join(pm.pluginsRoot.ResolvePath("flux"), "plugin.yaml")
 	before, err := os.ReadFile(installedPath)
 	require.NoError(t, err)
@@ -939,7 +939,7 @@ func TestUninstallPlugin_DoesNotPublishInventorySuccessOnFailure(t *testing.T) {
 			}}
 			switch failure {
 			case "unload":
-				pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+				pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 			case "remove":
 				if runtime.GOOS == "windows" {
 					t.Skip("moving the plugins directory the service holds open is refused by Windows (os.Root is opened without FILE_SHARE_DELETE); the host never does this")

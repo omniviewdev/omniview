@@ -13,7 +13,6 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
@@ -137,7 +136,7 @@ func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin h
 	pm.recordsMu.RLock()
 	current := pm.records[plugin.id]
 	eligible := followsHostChannel(current) && current.Revision == plugin.revision && current.Metadata.Version == plugin.version
-	dataOnlyTheme := eligible && themepack.IsDataOnly(current.Metadata)
+	dataOnlyTheme := eligible && current.Metadata.DeclaresThemes() && current.Metadata.IsDataOnly()
 	pm.recordsMu.RUnlock()
 	if !eligible {
 		return nil

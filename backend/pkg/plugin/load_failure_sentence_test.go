@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
@@ -93,7 +94,7 @@ func providerFailures() map[string]providerFailureCase {
 
 // loaded installs a plugin that declares capability, backed by an in-process backend, with
 // controller standing for the capability's controller.
-func loaded(t *testing.T, capability sdktypes.Capability, controller plugintypes.Controller) (*pluginManager, string) {
+func loaded(t *testing.T, capability capability.Capability, controller plugintypes.Controller) (*pluginManager, string) {
 	t.Helper()
 	pm := newTestManager(t)
 	id := "provider-failure"
@@ -107,9 +108,9 @@ func loaded(t *testing.T, capability sdktypes.Capability, controller plugintypes
 // loadedResource is loaded for the resource capability, whose controller is a connection-full one.
 func loadedResource(t *testing.T, controller plugintypes.Controller) (*pluginManager, string) {
 	t.Helper()
-	pm, id := loaded(t, sdktypes.CapabilityResource, &trackingController{})
-	delete(pm.connlessControllers, sdktypes.CapabilityResource)
-	pm.connfullControllers[sdktypes.CapabilityResource] = controller
+	pm, id := loaded(t, capability.Resource, &trackingController{})
+	delete(pm.connlessControllers, capability.Resource)
+	pm.connfullControllers[capability.Resource] = controller
 	return pm, id
 }
 
@@ -141,9 +142,9 @@ func requireGated(t *testing.T, kept map[string]string, class, message string) {
 }
 
 func TestALoadThatFailsOnAProvidersErrorCarriesTheGatedSentence(t *testing.T) {
-	for controller, capability := range map[string]sdktypes.Capability{
-		"a capability controller": sdktypes.CapabilityExec,
-		"the settings controller": sdktypes.CapabilitySettings,
+	for controller, capability := range map[string]capability.Capability{
+		"a capability controller": capability.Exec,
+		"the settings controller": capability.Settings,
 	} {
 		for name, tc := range providerFailures() {
 			t.Run(controller+": "+name, func(t *testing.T) {
@@ -176,9 +177,9 @@ func TestALoadOfARequiredOwnerThatFailsOnAProvidersErrorCarriesTheGatedSentence(
 }
 
 func TestAnUnloadThatFailsOnAProvidersErrorCarriesTheGatedSentence(t *testing.T) {
-	for controller, capability := range map[string]sdktypes.Capability{
-		"a capability controller": sdktypes.CapabilityExec,
-		"the settings controller": sdktypes.CapabilitySettings,
+	for controller, capability := range map[string]capability.Capability{
+		"a capability controller": capability.Exec,
+		"the settings controller": capability.Settings,
 	} {
 		for call, failing := range map[string]func(error) *lifecycleFailureController{
 			"stop":     func(err error) *lifecycleFailureController { return &lifecycleFailureController{stop: err} },
@@ -228,8 +229,8 @@ func TestARollbackThatFailsOnAProvidersErrorCarriesTheGatedSentence(t *testing.T
 			installPluginFixture(t, pm, id, []string{"settings", "exec"}, true)
 			backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"settings": struct{}{}, "exec": struct{}{}}})
 			pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) { return backend, nil }
-			pm.connlessControllers[sdktypes.CapabilitySettings] = &lifecycleFailureController{stop: tc.err}
-			pm.connlessControllers[sdktypes.CapabilityExec] = &lifecycleFailureController{start: errors.New("controller initialization failed")}
+			pm.connlessControllers[capability.Settings] = &lifecycleFailureController{stop: tc.err}
+			pm.connlessControllers[capability.Exec] = &lifecycleFailureController{start: errors.New("controller initialization failed")}
 
 			_, err := pm.LoadPlugin(id, &LoadPluginOptions{DevMode: true, DevModePath: t.TempDir()})
 
@@ -243,8 +244,8 @@ func TestARollbackThatFailsOnAProvidersErrorCarriesTheGatedSentence(t *testing.T
 func TestARetiredToolsControllerThatFailsOnAProvidersErrorCarriesTheGatedSentence(t *testing.T) {
 	for name, tc := range providerFailures() {
 		t.Run(name, func(t *testing.T) {
-			pm, id := loaded(t, sdktypes.CapabilityExec, &lifecycleFailureController{})
-			pm.connlessControllers[sdktypes.CapabilityTools] = &lifecycleFailureController{stop: tc.err}
+			pm, id := loaded(t, capability.Exec, &lifecycleFailureController{})
+			pm.connlessControllers[capability.Tools] = &lifecycleFailureController{stop: tc.err}
 
 			_, err := pm.LoadPlugin(id, &LoadPluginOptions{DevMode: true, DevModePath: t.TempDir()})
 
@@ -259,7 +260,7 @@ func TestARetiredToolsControllerThatFailsOnAProvidersErrorCarriesTheGatedSentenc
 // stop the plugin, whatever class the provider answered its Close with: a provider's TIMEOUT is
 // not the CLI's own wait running out.
 func TestStopDevPluginReportsAControllersFailureAsTheHostsOwn(t *testing.T) {
-	pm, id := loaded(t, sdktypes.CapabilityExec, &lifecycleFailureController{
+	pm, id := loaded(t, capability.Exec, &lifecycleFailureController{
 		shutdown: &resourcev2.ResourceOperationError{Code: "TIMEOUT", Message: loadHostileSentence}})
 	_, err := pm.LoadPlugin(id, &LoadPluginOptions{DevMode: true, DevModePath: t.TempDir()})
 	require.NoError(t, err)
@@ -296,7 +297,7 @@ func TestAToolsControllerThatRefusesAnUndeclaredConnectionOwnerKeepsItsReason(t 
 	installPluginFixture(t, pm, id, []string{"tools"}, true)
 	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"tools": undeclaredOwnerTools{}}})
 	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) { return backend, nil }
-	pm.connlessControllers[sdktypes.CapabilityTools] = tools.NewController(logging.NewNop(), nil)
+	pm.connlessControllers[capability.Tools] = tools.NewController(logging.NewNop(), nil)
 
 	_, err := pm.LoadPlugin(id, &LoadPluginOptions{DevMode: true, DevModePath: t.TempDir()})
 
@@ -378,7 +379,7 @@ func TestAHostMadeFailureOfAControllerKeepsItsSentenceThroughTheLoader(t *testin
 	} {
 		for name, failure := range hostMadeFailures() {
 			t.Run(call+": "+name, func(t *testing.T) {
-				pm, id := loaded(t, sdktypes.CapabilityExec, failing(failure.err))
+				pm, id := loaded(t, capability.Exec, failing(failure.err))
 				_, err := pm.LoadPlugin(id, &LoadPluginOptions{DevMode: true, DevModePath: t.TempDir()})
 				if call != "start" {
 					require.NoError(t, err)

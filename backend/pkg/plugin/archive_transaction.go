@@ -628,7 +628,7 @@ func themeConsentMismatch() error {
 // A direct or automatic version update cannot grant code execution to an
 // installed data-only theme. The user must explicitly review the mixed release.
 func keepUnreviewedThemeDataOnly(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
-	if current != nil && themepack.IsDataOnly(current.Metadata) && !themepack.IsDataOnly(*candidate) {
+	if current != nil && current.Metadata.DeclaresThemes() && current.Metadata.IsDataOnly() && !candidate.IsDataOnly() {
 		return themeConsentMismatch()
 	}
 	return nil
@@ -679,7 +679,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	extractCtx, extractSpan := installSpanChild(ctx, "plugin.Extract", metadata.ID)
 	var themeEntries themeArchiveEntries
-	themeEntries.strict = themepack.IsDataOnly(*metadata)
+	themeEntries.strict = themepack.IsThemeBundle(*metadata)
 	themeEntries.visuals = themeEntries.strict && slices.Contains(metadata.Capabilities, "visuals")
 	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), verification.digest, &themeEntries)
 	installSpanEnd(extractSpan, err)
@@ -719,7 +719,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	// The loader consumes the extracted file, not an earlier tar entry.
 	// All capability, trust, publication and event decisions use that same data.
 	*metadata = actualMetadata
-	if verification.dataOnlyTheme && !themepack.IsDataOnly(actualMetadata) {
+	if verification.dataOnlyTheme && !(actualMetadata.DeclaresThemes() && actualMetadata.IsDataOnly()) {
 		return false, themeConsentMismatch()
 	}
 	if version != "" {

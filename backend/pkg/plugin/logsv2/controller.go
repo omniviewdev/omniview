@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -253,7 +254,7 @@ func servesV1(backend internaltypes.PluginBackend) bool {
 		return false
 	}
 	capabilities, err := detector.DetectCapabilities()
-	return err == nil && slices.Contains(capabilities, sdktypes.CapabilityLog.String())
+	return err == nil && slices.Contains(capabilities, capability.Log.String())
 }
 
 // OnPluginStop retires the plugin: its stream ends and its sessions leave the index.

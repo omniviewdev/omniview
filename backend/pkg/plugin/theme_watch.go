@@ -25,7 +25,7 @@ type linkedThemeWatch struct {
 
 func (pm *pluginManager) readInitialThemes(id, source string, meta config.PluginMeta) (themepack.Pack, *linkedThemeWatch, error) {
 	var pack themepack.Pack
-	if !themepack.DeclaresThemes(meta) {
+	if !meta.DeclaresThemes() {
 		return pack, nil, nil
 	}
 	linked := source != ""

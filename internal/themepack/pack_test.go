@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 const (
@@ -513,7 +514,7 @@ func paintVariants(pack Pack) []theme.Variant {
 
 func testThemeMetadata(id string, paths ...string) config.PluginMeta {
 	return config.PluginMeta{
-		ID: id, Capabilities: []string{theme.Capability},
+		ID: id, Capabilities: []string{string(capability.Themes)},
 		Themes: &config.ThemesSpec{Families: paths},
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -696,7 +697,7 @@ func newHost(t *testing.T) *host {
 func (h *host) ctx() context.Context { return h.front.calling(h.t.Context()) }
 
 // backendWithout is the backend of a plugin that serves a capability other than the one asked for.
-func backendWithout(capability sdktypes.Capability) plugintypes.PluginBackend {
+func backendWithout(capability capability.Capability) plugintypes.PluginBackend {
 	other := "not-" + capability.String()
 	return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{other: struct{}{}}})
 }
@@ -708,7 +709,7 @@ func backendOf(provider any) plugintypes.PluginBackend {
 // backendOfBoth is the backend of a plugin that serves contract v1 beside contract v2.
 func backendOfBoth(provider any) plugintypes.PluginBackend {
 	return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{
-		Providers: map[string]interface{}{sdktypes.CapabilityLog.String(): struct{}{}, sdklogs.PluginID: provider},
+		Providers: map[string]interface{}{capability.Log.String(): struct{}{}, sdklogs.PluginID: provider},
 	})
 }
 

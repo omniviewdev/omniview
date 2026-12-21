@@ -166,7 +166,6 @@ type mockProvider struct {
 	ResolveSchemaFunc          func(ctx context.Context, request resource.SchemaRequest) (resource.SchemaBinding, error)
 	GetSchemaDocumentFunc      func(ctx context.Context, route resource.AccessRoute, reference resource.SchemaDocumentReference) (resource.SchemaDocument, error)
 	GetRelationshipsFunc       func(ctx context.Context, route resource.AccessRoute, resourceType string) ([]resource.RelationshipDescriptor, error)
-	ResolveRelationshipsFunc   func(ctx context.Context, request resource.RelationshipResolutionRequest) ([]resource.ResolvedRelationship, error)
 	GetHealthFunc              func(ctx context.Context, request resource.GetRequest, body resource.Value) (*resource.ResourceHealth, error)
 	GetResourceEventsFunc      func(ctx context.Context, request resource.GetRequest, limit uint32) ([]resource.ResourceEvent, error)
 }
@@ -556,14 +555,6 @@ func (m *mockProvider) GetRelationships(ctx context.Context, route resource.Acce
 		return m.GetRelationshipsFunc(ctx, route, resourceType)
 	}
 	var zero []resource.RelationshipDescriptor
-	return zero, nil
-}
-
-func (m *mockProvider) ResolveRelationships(ctx context.Context, request resource.RelationshipResolutionRequest) ([]resource.ResolvedRelationship, error) {
-	if m.ResolveRelationshipsFunc != nil {
-		return m.ResolveRelationshipsFunc(ctx, request)
-	}
-	var zero []resource.ResolvedRelationship
 	return zero, nil
 }
 

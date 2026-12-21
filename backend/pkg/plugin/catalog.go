@@ -17,7 +17,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // CatalogEntry is trusted application composition, never installed metadata.
@@ -213,7 +213,7 @@ func (pm *pluginManager) loadBuiltinLocked(id string, entry CatalogEntry, opts *
 		}
 		if existing.Phase == lifecycle.PhaseRunning {
 			if opts == nil || !opts.dependencyOwner {
-				if ctrl, ok := pm.connfullControllers[sdktypes.CapabilityResource].(interface{ PromoteDependencyStart(string) }); ok {
+				if ctrl, ok := pm.connfullControllers[capability.Resource].(interface{ PromoteDependencyStart(string) }); ok {
 					ctrl.PromoteDependencyStart(id)
 				}
 			}

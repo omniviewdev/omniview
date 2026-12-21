@@ -12,7 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // Each test here fails when one guard of the generation fence is taken out, a guard that no other test exercises.
@@ -89,7 +89,7 @@ func TestARefusedUnloadResumesTheOriginalUnderANewGeneration(t *testing.T) {
 	pm := newTestManager(t)
 	installExtension(t, pm, "flux")
 	old := extensionGeneration(t, pm, "flux")
-	pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+	pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 	announced := 0
 	pm.emitter = extensionEventFunc(func(event string, _ ...any) {
 		if event == EventInventoryChanged {

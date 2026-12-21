@@ -12,7 +12,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	pb "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
 )
 
@@ -76,7 +76,7 @@ func TestARuntimeAdvertisementOfTheCredentialCapabilityIsIgnored(t *testing.T) {
 	require.Contains(t, advertised, credential.PluginID, "the process advertises the capability, and its manifest does not declare it")
 	require.Equal(t, credentialCounts{}, watches[0].counts(), "the host did nothing about it")
 	require.Empty(t, credentialHeardBy(t, pids), "the credential service the process serves was never called")
-	require.Nil(t, pm.controllerFor(sdktypes.CapabilityCredential), "nothing starts for an advertisement of the capability")
+	require.Nil(t, pm.controllerFor(capability.Credential), "nothing starts for an advertisement of the capability")
 	_, bound := boundCredentialOf(pm, credentialPluginID)
 	require.False(t, bound)
 }
