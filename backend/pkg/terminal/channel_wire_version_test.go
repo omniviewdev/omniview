@@ -32,7 +32,7 @@ func rawAttach(version int, capability string) []byte {
 
 func TestAnAttachOfVersionOneIsRefusedWithTheUnsupportedFrameWhateverTheCapability(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	want := append([]byte{0x89}, `{"v":2}`...)
 
 	for name, capability := range map[string]string{"a capability that opens a terminal": info.Cap, "one that opens nothing": "nope"} {
@@ -48,7 +48,7 @@ func TestAnAttachOfVersionOneIsRefusedWithTheUnsupportedFrameWhateverTheCapabili
 
 func TestAnAttachOfVersionTwoIsAnsweredReadyOfVersionTwo(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	_, frame := firstFrame(t, m, rawAttach(2, info.Cap))
 	require.NotEmpty(t, frame)
 	assert.Equal(t, wReady, frame[0], "the first frame is ready")

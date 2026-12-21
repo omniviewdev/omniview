@@ -26,10 +26,10 @@ import (
 // sleep.
 
 // wireTerminal is a channel terminal whose input goes through a device the test holds.
-func wireTerminal(t *testing.T, script string) (*Manager, Session, *session, *gatedDevice) {
+func wireTerminal(t *testing.T) (*Manager, Session, *session, *gatedDevice) {
 	t.Helper()
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, script, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	dev := newGatedDevice()
 	s.useDevice(dev)
@@ -48,7 +48,7 @@ func appliedIs(want ...uint64) func(pageState) bool {
 // A write that blocks in the terminal is not applied until it returns: the number is the bytes the device took, at the moment each
 // write returned, and `ready` of the first stream says nothing was applied yet.
 func TestAppliedCountsTheBytesWrittenWhenTheWriteReturnsAndNotBefore(t *testing.T) {
-	m, info, s, dev := wireTerminal(t, `sleep 600`)
+	m, info, s, dev := wireTerminal(t)
 	a := m.attach(t, info.Cap, nil)
 	guarded(t, "ready-input-applied", func() { assert.Zero(t, a.waitReady().InputApplied, "nothing was applied yet") })
 	a.waitReady()
@@ -75,7 +75,7 @@ func TestAppliedCountsTheBytesWrittenWhenTheWriteReturnsAndNotBefore(t *testing.
 
 // A resize is not input: it moves nothing. And a write that fails after part of its bytes counts the part the device took.
 func TestAppliedCountsOnlyTheBytesTheDeviceTookAndNothingForAResize(t *testing.T) {
-	m, info, s, _ := wireTerminal(t, `sleep 600`)
+	m, info, s, _ := wireTerminal(t)
 	s.useDevice(shortDevice{took: 2})
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
@@ -98,7 +98,7 @@ func (shortDevice) Resize(uint16, uint16) error { return nil }
 // While the page does not take frames the writes pile up, and the page is told once for the batch, with the total: at most one
 // `applied` frame for each batch, never one for each write.
 func TestAppliedIsCoalescedWhileThePageTakesNothing(t *testing.T) {
-	m, info, s, dev := wireTerminal(t, `sleep 600`)
+	m, info, s, dev := wireTerminal(t)
 	dev.openAll()
 	f := newFakeChannel(t)
 	a := m.attachOn(t, f, info.Cap, nil, 0)
@@ -120,7 +120,7 @@ func TestAppliedIsCoalescedWhileThePageTakesNothing(t *testing.T) {
 // A new stream starts from what the host has applied: `ready` of the stream that follows a stream that died says what the first
 // one's input came to, and the numbers it sends afterwards go on from there.
 func TestAppliedSurvivesAReconnectAndTheNextStreamGoesOnFromIt(t *testing.T) {
-	m, info, _, dev := wireTerminal(t, `sleep 600`)
+	m, info, _, dev := wireTerminal(t)
 	dev.openAll()
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
@@ -144,7 +144,7 @@ func TestAppliedSurvivesAReconnectAndTheNextStreamGoesOnFromIt(t *testing.T) {
 // counts it (the page would otherwise send it again and the shell would read it twice), and the next stream's `applied` frames never
 // say a number the page has already been told.
 func TestAWriteThatBlocksAcrossAReconnectIsCountedByTheNextReadyAndNotToldTwice(t *testing.T) {
-	m, info, _, dev := wireTerminal(t, `sleep 600`)
+	m, info, _, dev := wireTerminal(t)
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
 	a.input("abc")
@@ -170,7 +170,7 @@ func TestAWriteThatBlocksAcrossAReconnectIsCountedByTheNextReadyAndNotToldTwice(
 // What a displaced stream types is refused, and refused input is never counted: not in the frames of the stream that holds the
 // terminal and not in the `ready` of the one that comes after.
 func TestInputOfADisplacedStreamIsNeverCounted(t *testing.T) {
-	m, info, s, dev := wireTerminal(t, `sleep 600`)
+	m, info, s, dev := wireTerminal(t)
 	dev.openAll()
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
@@ -194,7 +194,7 @@ func TestInputOfADisplacedStreamIsNeverCounted(t *testing.T) {
 // APPLIED AGAINST A TAKEOVER. A's write is in the device when B takes the terminal: it is B's `ready` that counts it, A's next input
 // is refused and uncounted, A (a watcher now) is sent no `applied`, and B's number goes on from A's.
 func TestAppliedAndATakeoverAtOnceCountEveryByteOnceAndTellOnlyTheHolder(t *testing.T) {
-	m, info, s, dev := wireTerminal(t, `sleep 600`)
+	m, info, s, dev := wireTerminal(t)
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
 	a.input("A1")
@@ -292,7 +292,7 @@ func TestAWatcherIsToldHowTheTerminalEndedAndNeverThatItIsFree(t *testing.T) {
 // was free, and the watcher is told `released` and is closed before the end comes.
 func TestTheHolderEndingAndTheTerminalEndingAtOnceAreToldInTheOrderTheyHappened(t *testing.T) {
 	t.Run("the end is decided first", func(t *testing.T) {
-		m, info, s, _ := wireTerminal(t, `sleep 600`)
+		m, info, s, _ := wireTerminal(t)
 		a := m.attach(t, info.Cap, nil)
 		a.waitReady()
 		b := m.attach(t, info.Cap, nil)
@@ -311,7 +311,7 @@ func TestTheHolderEndingAndTheTerminalEndingAtOnceAreToldInTheOrderTheyHappened(
 		})
 	})
 	t.Run("the holder ends first", func(t *testing.T) {
-		m, info, _, _ := wireTerminal(t, `sleep 600`)
+		m, info, _, _ := wireTerminal(t)
 		a := m.attach(t, info.Cap, nil)
 		a.waitReady()
 		b := m.attach(t, info.Cap, nil)
@@ -334,7 +334,7 @@ func TestTheHolderEndingAndTheTerminalEndingAtOnceAreToldInTheOrderTheyHappened(
 // if the holder's stream ends first the watcher is told at once and a later attach changes nothing for it. Told once either way.
 func TestAReleaseAndANewAttachAtOnceTellEveryWatcherOnceAndNeverEarly(t *testing.T) {
 	t.Run("the release is first", func(t *testing.T) {
-		m, info, s, _ := wireTerminal(t, `sleep 600`)
+		m, info, s, _ := wireTerminal(t)
 		a := m.attach(t, info.Cap, nil)
 		a.waitReady()
 		b := m.attach(t, info.Cap, nil)
@@ -353,7 +353,7 @@ func TestAReleaseAndANewAttachAtOnceTellEveryWatcherOnceAndNeverEarly(t *testing
 		})
 	})
 	t.Run("the attach is first", func(t *testing.T) {
-		m, info, s, _ := wireTerminal(t, `sleep 600`)
+		m, info, s, _ := wireTerminal(t)
 		a := m.attach(t, info.Cap, nil)
 		a.waitReady()
 		b := m.attach(t, info.Cap, nil)
@@ -377,7 +377,7 @@ func TestAReleaseAndANewAttachAtOnceTellEveryWatcherOnceAndNeverEarly(t *testing
 // At most four streams watch a terminal: the stream that has watched longest is closed, with no frame, when a fifth is displaced.
 // The others are each told once when the terminal is free.
 func TestAtMostFourStreamsWatchATerminalAndTheOldestIsClosedWithoutAFrame(t *testing.T) {
-	m, info, _, _ := wireTerminal(t, `sleep 600`)
+	m, info, _, _ := wireTerminal(t)
 	pages := make([]*chanPage, 0, 6)
 	for range 6 {
 		p := m.attach(t, info.Cap, nil)
@@ -406,7 +406,7 @@ func TestAtMostFourStreamsWatchATerminalAndTheOldestIsClosedWithoutAFrame(t *tes
 // A watcher is not a holder: when it leaves (a detach frame, or a frame that is not allowed) it is closed, nothing else changes: the
 // holder keeps the terminal and its input, and no lease starts. While watchers exist no lease runs either.
 func TestAWatcherThatLeavesChangesNothingForTheHolderAndTheLease(t *testing.T) {
-	m, info, s, dev := wireTerminal(t, `sleep 600`)
+	m, info, s, dev := wireTerminal(t)
 	dev.openAll()
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
@@ -441,7 +441,7 @@ func TestAWatcherThatLeavesChangesNothingForTheHolderAndTheLease(t *testing.T) {
 func TestAStormOfStreamsKeepsTheProtocolCountsEveryByteOnceAndLeavesNothing(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
 	goroutines, descriptors := runtime.NumGoroutine(), openDescriptors(t)
-	info := m.startChannel(t, `stty -echo -opost; printf 'up\n'; sleep 600`, Options{})
+	info := m.startChannel(t, `stty -echo -opost; printf 'up\n'; exec sleep 600`, Options{})
 	s := m.chanOf(t, info)
 	dev := &countingDevice{}
 	s.useDevice(dev)
@@ -544,7 +544,7 @@ func requireTheStormPageKeptTheProtocol(t *testing.T, i int, st pageState, input
 // A watcher that leaves is forgotten: it holds no place of the four. Watchers P0, P1, P2 and a holder P3; P1 leaves; two more
 // displacements make four live watchers, and not one of them is evicted for the one that left.
 func TestAWatcherThatLeftTakesNoPlaceOfTheFourAndNoLiveWatcherIsEvictedForIt(t *testing.T) {
-	m, info, _, _ := wireTerminal(t, `sleep 600`)
+	m, info, _, _ := wireTerminal(t)
 	pages := make([]*chanPage, 0, 6)
 	attach := func() {
 		p := m.attach(t, info.Cap, nil)

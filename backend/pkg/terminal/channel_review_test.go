@@ -33,7 +33,7 @@ func holdTheQueueFull(t *testing.T, a *chanPage, dev *gatedDevice) string {
 // The new holder's input waits for the room, and is applied, in order, when the write that holds the queue returns.
 func TestTheNewHoldersInputWaitsForRoomInTheQueueAndIsNeverDropped(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	dev := newGatedDevice()
 	s.useDevice(dev)
@@ -63,7 +63,7 @@ func TestTheNewHoldersInputWaitsForRoomInTheQueueAndIsNeverDropped(t *testing.T)
 // never reaches the shell; the stream that took the terminal from it is applied, in its turn.
 func TestAFormerHolderWhoseInputWaitsForRoomIsRefusedAndTheNewHoldersIsApplied(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	dev := newGatedDevice()
 	s.useDevice(dev)
@@ -241,7 +241,7 @@ func TestAChannelClockThatMovesWhileThePumpArmsItsTimerDoesNotPostponeTheStall(t
 // holds one: the state of a channel terminal, the kept end of one, and a copy of it.
 func TestNoVerbPrintsTheCapabilityOfAChannelStructThatHoldsIt(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	running := m.startChannel(t, `sleep 600`, Options{})
+	running := m.startChannel(t, idleChannelScript, Options{})
 	state := m.chanOf(t, running).channel
 	ended := m.startChannel(t, `exit 0`, Options{})
 	require.Eventually(t, func() bool { return m.tombstoneCount() == 1 }, settle, time.Millisecond, "the end of the second terminal is kept")

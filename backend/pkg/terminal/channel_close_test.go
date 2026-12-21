@@ -15,7 +15,7 @@ import (
 // a terminal another stream holds. The order of the pairs is forced by decisions made by hand.
 
 func TestTheHoldersCloseOnItsStreamEndsTheTerminalAndTellsTheStreamHowItEnded(t *testing.T) {
-	m, info, s, _ := wireTerminal(t, `sleep 600`)
+	m, info, s, _ := wireTerminal(t)
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
 	a.closeTerminal()
@@ -33,7 +33,7 @@ func TestTheHoldersCloseOnItsStreamEndsTheTerminalAndTellsTheStreamHowItEnded(t 
 }
 
 func TestADisplacedHoldersCloseIsRefusedAndTheNewHolderKeepsTheTerminalAndIsNotToldOfAnEnd(t *testing.T) {
-	m, info, s, dev := wireTerminal(t, `sleep 600`)
+	m, info, s, dev := wireTerminal(t)
 	dev.openAll()
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
@@ -62,7 +62,7 @@ func TestADisplacedHoldersCloseIsRefusedAndTheNewHolderKeepsTheTerminalAndIsNotT
 }
 
 func TestEveryWatchersCloseIsRefusedAndTheirReleaseStillComes(t *testing.T) {
-	m, info, s, _ := wireTerminal(t, `sleep 600`)
+	m, info, s, _ := wireTerminal(t)
 	pages := make([]*chanPage, 0, 4)
 	for range 4 {
 		p := m.attach(t, info.Cap, nil)
@@ -95,7 +95,7 @@ func TestEveryWatchersCloseIsRefusedAndTheirReleaseStillComes(t *testing.T) {
 // claimable (not-found) and the holder is told the end.
 func TestACloseAndATakeoverAtOnceHaveOneOutcomeInEitherOrder(t *testing.T) {
 	t.Run("the takeover is first", func(t *testing.T) {
-		m, info, s, _ := wireTerminal(t, `sleep 600`)
+		m, info, s, _ := wireTerminal(t)
 		a := m.attach(t, info.Cap, nil)
 		a.waitReady()
 		b := m.attach(t, info.Cap, nil)
@@ -107,7 +107,7 @@ func TestACloseAndATakeoverAtOnceHaveOneOutcomeInEitherOrder(t *testing.T) {
 		})
 	})
 	t.Run("the close is first", func(t *testing.T) {
-		m, info, s, _ := wireTerminal(t, `sleep 600`)
+		m, info, s, _ := wireTerminal(t)
 		a := m.attach(t, info.Cap, nil)
 		a.waitReady()
 		a.closeTerminal()
@@ -127,7 +127,7 @@ func TestACloseAndATakeoverAtOnceHaveOneOutcomeInEitherOrder(t *testing.T) {
 // A close that is the first frame of a stream is not an attach: the one not-found, as for any frame that is not an attach. A stream
 // that is not attached ends nothing.
 func TestACloseThatIsTheFirstFrameOfAStreamEndsNothing(t *testing.T) {
-	m, info, s, _ := wireTerminal(t, `sleep 600`)
+	m, info, s, _ := wireTerminal(t)
 	_, frame := firstFrame(t, m, closeFrame())
 	guarded(t, "unattached-close-ends-nothing", func() {
 		assert.Equal(t, []byte{wNotFound}, frame)

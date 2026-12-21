@@ -206,7 +206,7 @@ func TestATerminalThatEndsWhileNoStreamHoldsItIsKeptUntilItsLeaseWouldHaveRunOut
 func TestAStreamThatEndsDetachesTheTerminalAndTheLeaseEndsItAtTheTimeStated(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
 	clock := withFakeClock(m)
-	info := m.startChannel(t, `sleep 600`, Options{LeaseMs: 2000})
+	info := m.startChannel(t, idleChannelScript, Options{LeaseMs: 2000})
 	s := m.chanOf(t, info)
 	page := m.attach(t, info.Cap, nil)
 	page.waitReady()
@@ -251,7 +251,7 @@ func TestAStreamThatEndsDetachesTheTerminalAndTheLeaseEndsItAtTheTimeStated(t *t
 func TestAFreshChannelTerminalThatNoStreamEverHoldsEndsAtItsLease(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
 	clock := withFakeClock(m)
-	info := m.startChannel(t, `sleep 600`, Options{LeaseMs: 2000})
+	info := m.startChannel(t, idleChannelScript, Options{LeaseMs: 2000})
 	s := m.chanOf(t, info)
 
 	clock.Advance(1999 * time.Millisecond)

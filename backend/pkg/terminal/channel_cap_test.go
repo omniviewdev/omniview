@@ -57,9 +57,9 @@ func requireACapability(t *testing.T, capability string) {
 // the stream's ready frame.
 func TestAChannelTerminalIsAnsweredItsCapabilityOnceAndNothingElseShowsIt(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	a := m.startChannel(t, `sleep 600`, Options{})
-	b := m.startChannel(t, `sleep 600`, Options{})
-	plain, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 600"}}, "wA")
+	a := m.startChannel(t, idleChannelScript, Options{})
+	b := m.startChannel(t, idleChannelScript, Options{})
+	plain, err := m.Start(Options{Command: []string{sh(t), "-c", idleChannelScript}}, "wA")
 	require.NoError(t, err)
 
 	requireACapability(t, a.Cap)
@@ -110,9 +110,9 @@ func TestAChannelTerminalTakesALeaseAndRefusesAPageKey(t *testing.T) {
 	}
 	assert.Empty(t, m.running())
 
-	one := m.startChannel(t, `sleep 600`, Options{LeaseMs: 1500})
+	one := m.startChannel(t, idleChannelScript, Options{LeaseMs: 1500})
 	assert.Equal(t, 1500, one.LeaseMs)
-	most := m.startChannel(t, `sleep 600`, Options{LeaseMs: int(LeaseMax / time.Millisecond)})
+	most := m.startChannel(t, idleChannelScript, Options{LeaseMs: int(LeaseMax / time.Millisecond)})
 	assert.Equal(t, int(LeaseMax/time.Millisecond), most.LeaseMs)
 
 	_, err = m.Start(Options{Command: []string{sh(t), "-c", "sleep 600"}, LeaseMs: 1000}, nil)
@@ -124,7 +124,7 @@ func TestAChannelTerminalTakesALeaseAndRefusesAPageKey(t *testing.T) {
 // the calls touches it. This holds for a terminal that ended and is kept, too: nobody dismisses it by its id.
 func TestAChannelTerminalIsInvisibleToEveryCallThatNamesATerminalByItsId(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `stty -echo; printf 'up\n'; cat`, Options{})
+	info := m.startChannel(t, `stty -echo; printf 'up\n'; exec cat`, Options{})
 	dev := newGatedDevice()
 	dev.openAll()
 	m.chanOf(t, info).useDevice(dev)
@@ -190,8 +190,9 @@ func TestAChannelTerminalIsInvisibleToEveryCallThatNamesATerminalByItsId(t *test
 // it is given them, and never enumerates.
 func TestEveryCallThatNamesAChannelTerminalByItsCapabilityAnswersTheOneNotFoundForAnyThatOpensNothing(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
+	clock := withFakeClock(m)
 	a := m.startChannel(t, `stty -echo; printf 'up\n'; cat`, Options{})
-	b := m.startChannel(t, `sleep 600`, Options{})
+	b := m.startChannel(t, idleChannelScript, Options{})
 	dismissed := m.startChannel(t, `printf 'x\n'; exit 0`, Options{})
 	require.Eventually(t, func() bool { return m.tombstoneCount() == 1 }, settle, 5*time.Millisecond)
 	require.NoError(t, m.DismissChannel(dismissed.Cap))
@@ -269,9 +270,10 @@ func TestEveryCallThatNamesAChannelTerminalByItsCapabilityAnswersTheOneNotFoundF
 	require.NoError(t, err)
 	assert.Empty(t, empty, "a list that is given nothing answers nothing")
 
-	require.NoError(t, <-closingEnded)
+	require.NoError(t, finishChannelClose(t, clock, closingEnded))
 	requireNoCapabilityFor(t, m.CloseChannel(closing.Cap), closing.Cap)
-	require.NoError(t, m.CloseChannel(a.Cap), "the capability that opens a terminal closes it")
+	go func() { closingEnded <- m.CloseChannel(a.Cap) }()
+	require.NoError(t, finishChannelClose(t, clock, closingEnded), "the capability that opens a terminal closes it")
 	requireNoCapabilityFor(t, m.CloseChannel(a.Cap), a.Cap)
 }
 
@@ -281,7 +283,7 @@ func TestEveryCallThatNamesAChannelTerminalByItsCapabilityAnswersTheOneNotFoundF
 // stream closes. A valid attach that was queued behind the bad frame is not read, and the terminal was never held.
 func TestTheFirstFrameIsTheAttachAndAnythingElseGetsTheOneNotFoundAndTheStreamCloses(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	wrong := strings.Repeat("A", 43)
 	raw := func(typ byte, body string) []byte { return append([]byte{typ}, body...) }
 	cases := map[string][]byte{
@@ -349,7 +351,7 @@ func TestTheFirstFrameIsTheAttachAndAnythingElseGetsTheOneNotFoundAndTheStreamCl
 // and the capability attaches it again.
 func TestAProtocolTableNeverPanicsAndAlwaysClosesCleanly(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	raw := func(b ...byte) []byte { return b }
 	cases := map[string][]byte{
