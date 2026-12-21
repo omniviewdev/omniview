@@ -307,16 +307,16 @@ Removed:
 
 - In `@omniviewdev/runtime/ui/v2`: the function `useResources` and the types `UseResourcesOptions` and `AcquiredResourcePage`.
 - In the copy of the entry that a contribution's view is given (`ui-next/plugins/host/extensionRuntime.ts`): `useResources`, which was bound to the contributor. `useBinding` is bound to the contributor as `useResources` was.
-- The surface snapshot items `export:useResources`, `export:UseResourcesOptions`, `export:AcquiredResourcePage` and their members, from `host/ui-runtime@2` (revision 12).
+- The surface items `export:useResources`, `export:UseResourcesOptions`, `export:AcquiredResourcePage` and their members, from `host/ui-runtime@2`: not done yet, see the open decision in the PR (the gate refuses a removal under the same major).
 
-Release: the first host release after v0.36.0. A plugin built for an earlier one that still reads `useResources` from `@omniviewdev/runtime/ui/v2` is refused when the host loads its bundle: SystemJS would hand it `undefined` and it would fail with "is not a function" at its first render, so the loader reads the bundle's text before it runs. The plugin's page says "This plugin was built for another version of the app. Update it."; the details and the log say "The bundle imports useResources from @omniviewdev/runtime/ui/v2, which this version does not serve. Read the data through `useBinding` with a `resources` or `object` binding." A contribution that names it does not build (the published types no longer have it).
+Release: the first host release after v0.36.0. A plugin built for an earlier one that still reads `useResources` from `@omniviewdev/runtime/ui/v2` is given `undefined` for it by the loader and fails with "is not a function" when its page first renders: the host does not read a bundle's text for removed names. A contribution that names it does not build (the published types no longer have it).
 
 Kept: the main entry, `@omniviewdev/runtime`, still exports `useResources` with its signature and its behaviour, for the old app (`ui/components/tables/Resources/EnumerableResourceTable.tsx` and `ui/features/builtinplugins/grafana/SampleResource.tsx`), and for plugins of the previous UI. It is existing code on the binding store, not a wrapper of `useBinding`.
 
 | Removed | Replacement |
 | --- | --- |
 | `useResources({ pluginID, request, collection: true, live })` | `useBinding({ source: 'resources', plugin, connection, type, scope, representation, updates })`. `data` is the records; `state` is the `DataState`. |
-| `useResources({ pluginID, request, collection: false })` for a page, or the first page of a list | `useBinding` with `first: 'page'` on a `resources` binding (the early first page), or a `resources` binding whose projection names the columns. |
+| `useResources({ pluginID, request, collection: false })` for one page of a collection | None that is a cursor page. A projection selects the fields of each record, not a page of records. `first: 'page'` on a `resources` binding shows the first rows of the source before the full snapshot arrives; it is a preview that the snapshot then replaces whole, and it is not cursor pagination. A reader that needs one page by cursor has no direct replacement on the plugin entry. |
 | `useResources` for the one object of a detail page | `useBinding({ source: 'object', plugin, subject })`. |
 | `resources.refetch`, `refreshAcquiredPage` | `refresh()` of the result of `useBinding`. |
 | `UseResourcesOptions`, `AcquiredResourcePage` | `Binding`, `ResourcesBinding`, `ObjectBinding`, `BindingResult`. Part 2 maps the flags. |

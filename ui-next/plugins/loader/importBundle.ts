@@ -4,7 +4,7 @@ import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution'
 import { registerPluginScripts, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
 import { pageTelemetry } from './pageTelemetry';
-import { readDependencies, removedNamesRead } from './preflight';
+import { readDependencies } from './preflight';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
 import { systemJs } from './systemjs';
@@ -211,8 +211,7 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal, tel
 
     const source = await response.text();
     signal.throwIfAborted();
-    const dependencies = readDependencies(source) ?? [];
-    const unserved = dependencies.filter(dependency => {
+    const unserved = (readDependencies(source) ?? []).filter(dependency => {
       try {
         const resolved = registry.resolve(dependency, asset.href);
         return !sharedModules.has(resolved) && !new URL(resolved).href.startsWith(prefix);
@@ -222,11 +221,6 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal, tel
     });
     if (unserved.length > 0) {
       throw new IncompatibleBundleError(unserved);
-    }
-
-    const removed = removedNamesRead(source, dependencies);
-    if (removed.length > 0) {
-      throw new IncompatibleBundleError(removed.map(({ read }) => read), [...new Set(removed.map(({ instead }) => instead))].join(' '));
     }
 
     // Register against this load, not the global System used by SystemJS's default indirect eval.

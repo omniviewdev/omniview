@@ -271,27 +271,6 @@ describe('importBundle', () => {
     expect(classify(failure).kind).toBe('incompatible');
   });
 
-  it.each([
-    ['named import', 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){var u;return{setters:[function(m){u=m.useResources}],execute:function(){window.__ran=true;e("read",u)}}});'],
-    ['star import', 'System.register(["react","@omniviewdev/runtime/ui/v2"],function(e){var rt;return{setters:[null,function(m){rt=m}],execute:function(){window.__ran=true;e("read",rt.useResources)}}});'],
-  ])('refuses a bundle that reads `useResources` from the runtime entry (%s), runs none of it, and says what replaced it', async (_name, body) => {
-    files[entryUrl('old-reader')] = { body };
-
-    const failure = await importBundle('old-reader').catch((error: unknown) => error);
-
-    expect(failure).toBeInstanceOf(IncompatibleBundleError);
-    expect(failure).toMatchObject({ names: ['useResources from @omniviewdev/runtime/ui/v2'] });
-    expect(String(failure)).toContain('useBinding');
-    expect(Reflect.get(window, '__ran')).toBeUndefined();
-    expect(classify(failure)).toMatchObject({ kind: 'incompatible', message: 'This plugin was built for another version of the app. Update it.' });
-  });
-
-  it('serves a bundle that does not read `useResources` from the entry, and one that has a function of its own by that name', async () => {
-    files[entryUrl('own-hook')] = { body: 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){var b;return{setters:[function(m){b=m.useBinding}],execute:function(){function useResources(){return 1}e("own",useResources()+typeof b)}}});' };
-
-    await expect(importBundle('own-hook')).resolves.toMatchObject({ own: '1function' });
-  });
-
   it('reports a file the host could not read as the status it answered', async () => {
     const failure = await importBundle('absent').catch((error: unknown) => error);
 
