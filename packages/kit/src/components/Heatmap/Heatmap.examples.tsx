@@ -42,9 +42,9 @@ const SUMMARY = '8 of 12 ready, 1 failed, 1 excess';
 
 function UnitStates() {
   return (
-    <ol aria-label="Unit states">
+    <ul aria-label="Unit states" role="list" className={styles.states}>
       {UNITS.map(({ label }) => <li key={label}><Text>{label}</Text></li>)}
-    </ol>
+    </ul>
   );
 }
 

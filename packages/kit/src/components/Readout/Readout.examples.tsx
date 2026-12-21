@@ -1,4 +1,5 @@
 import { Meter, MissingValue, Readout, SectionCard, Sparkline, Stack, Text } from '@omniviewdev/kit';
+import styles from './Readout.examples.module.css';
 
 const TREND = [4, 6, 5, 9, 14, 38, 52, 31, 22, 18, 12];
 
@@ -30,24 +31,26 @@ export const BesideLines = () => (
 
 /** A known zero has an empty track. An absent limit leaves the amount readable but gives the share neither a percentage nor a track. */
 export const PartialMetrics = () => (
-  <SectionCard title="Memory" meta="west" pad>
-    <Stack gap={8}>
-      <Stack direction="row" align="center" justify="between" gap={8}>
-        <Text>Reserved</Text>
-        <Readout width="long">0 MiB</Readout>
+  <div className={styles.frame}>
+    <SectionCard title="Memory" meta="west" pad>
+      <Stack gap={8}>
+        <Stack direction="row" align="center" justify="between" gap={8}>
+          <Text>Reserved</Text>
+          <Readout width="long">0 MiB</Readout>
+        </Stack>
+        <Meter label="Reserved" max={1} parts={[{ value: 0, label: 'Reserved 0 MiB' }]} />
+        <Stack direction="row" align="center" justify="between" gap={8}>
+          <Text>Cache</Text>
+          <Readout width="long">1,204.5 MiB</Readout>
+        </Stack>
+        <Stack direction="row" align="center" justify="between" gap={8}>
+          <Text>Cache share</Text>
+          <MissingValue name="Cache share" reason="No limit reported" />
+        </Stack>
+        <Text tone="muted">No limit reported</Text>
       </Stack>
-      <Meter label="Reserved" max={1} parts={[{ value: 0, label: 'Reserved 0 MiB' }]} />
-      <Stack direction="row" align="center" justify="between" gap={8}>
-        <Text>Cache</Text>
-        <Readout width="long">1,204.5 MiB</Readout>
-      </Stack>
-      <Stack direction="row" align="center" justify="between" gap={8}>
-        <Text>Cache share</Text>
-        <MissingValue name="Cache share" reason="No limit reported" />
-      </Stack>
-      <Text tone="muted">No limit reported</Text>
-    </Stack>
-  </SectionCard>
+    </SectionCard>
+  </div>
 );
 
 /** Three slots: short (default, six characters), medium (nine) and long (twelve). A value longer than its slot widens it and is never cut. */
