@@ -20,10 +20,14 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-var pageLaneConfirmation = &sdkaction.Confirmation{Title: "Confirm action", Message: "Check the selected scope.", Label: "Continue"}
+func pageLaneConfirmation() *sdkaction.Confirmation {
+	return &sdkaction.Confirmation{Title: "Confirm action", Message: "Check the selected scope.", Label: "Continue"}
+}
 
-// pageWindow is the window that the hub tests' pages say they belong to; the hub keeps declines for each window.
-var pageWindow = invocation.NewScope(invocation.KindWindow).Principal()
+// pageRunContext is the context of a page's run from a window of its own; the hub keeps declines for each window.
+func pageRunContext(ctx context.Context) context.Context {
+	return withPageLane(ctx, invocation.NewScope(invocation.KindWindow).Principal())
+}
 
 // pageLaneFixture is a hub with one type action of the given effect, a window caller and a broker that records every question.
 func pageLaneFixture(t *testing.T, effect sdkaction.Effect) (*Hub, *pipelineGuardProvider, context.Context, resourcev2.ActionRequest, chan access.Confirmation) {
@@ -31,7 +35,7 @@ func pageLaneFixture(t *testing.T, effect sdkaction.Effect) (*Hub, *pipelineGuar
 	fixture := newRegistryFixture(t, 1, 1)
 	fixture.list[0].Effect = effect
 	if effect == sdkaction.EffectDestructive {
-		fixture.list[0].Confirmation = pageLaneConfirmation
+		fixture.list[0].Confirmation = pageLaneConfirmation()
 	}
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
 	usePipelineGuardRecorder(t, hub)
@@ -52,7 +56,7 @@ func TestRunLaneIsAWindowRun(t *testing.T) {
 		require.NoError(t, err)
 		menu := <-presented
 
-		_, err = hub.Action(withPageLane(ctx, laneRun, pageWindow), pipelineGuardPlugin, request)
+		_, err = hub.Action(pageRunContext(ctx), pipelineGuardPlugin, request)
 		require.NoError(t, err)
 		page := <-presented
 		require.EqualValues(t, 2, provider.dispatches.Load())
@@ -67,11 +71,11 @@ func TestRunLaneIsAWindowRun(t *testing.T) {
 	t.Run("a decline dispatches nothing and is a refusal before dispatch", func(t *testing.T) {
 		fixture := newRegistryFixture(t, 1, 1)
 		fixture.list[0].Effect = sdkaction.EffectDestructive
-		fixture.list[0].Confirmation = pageLaneConfirmation
+		fixture.list[0].Confirmation = pageLaneConfirmation()
 		hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
 		service := usePipelineGuardRecorder(t, hub)
 		hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return false, nil })))
-		_, err := hub.Action(withPageLane(ctx, laneRun, pageWindow), pipelineGuardPlugin, pipelineGuardRequest(fixture))
+		_, err := hub.Action(pageRunContext(ctx), pipelineGuardPlugin, pipelineGuardRequest(fixture))
 		requirePipelineCode(t, err, "DECLINED")
 		var refusal *apperror.AppError
 		require.ErrorAs(t, err, &refusal)
@@ -84,7 +88,7 @@ func TestRunLaneIsAWindowRun(t *testing.T) {
 
 	t.Run("an action that opens the host's own view is refused", func(t *testing.T) {
 		hub, provider, ctx, request, presented := pageLaneFixture(t, sdkaction.EffectOpenUI)
-		_, err := hub.Action(withPageLane(ctx, laneRun, pageWindow), pipelineGuardPlugin, request)
+		_, err := hub.Action(pageRunContext(ctx), pipelineGuardPlugin, request)
 		requirePipelineCode(t, err, "UNSUPPORTED")
 		require.Zero(t, provider.dispatches.Load())
 		require.Empty(t, presented)
@@ -94,7 +98,7 @@ func TestRunLaneIsAWindowRun(t *testing.T) {
 		hub, provider, ctx, request, presented := pageLaneFixture(t, sdkaction.EffectWrite)
 		for _, id := range []string{DeleteActionID, "omniview/resource.apply.v1", "omniview/anything.at.all"} {
 			request.Action = id
-			_, err := hub.Action(withPageLane(ctx, laneRun, pageWindow), pipelineGuardPlugin, request)
+			_, err := hub.Action(pageRunContext(ctx), pipelineGuardPlugin, request)
 			requirePipelineCode(t, err, "INVALID_REQUEST")
 		}
 		require.Zero(t, provider.dispatches.Load())
@@ -108,7 +112,7 @@ func TestRunLaneTellsAnExpiredConfirmationFromAnOperationalDeadline(t *testing.T
 	synctest.Test(t, func(t *testing.T) {
 		fixture := newRegistryFixture(t, 1, 1)
 		fixture.list[0].Effect = sdkaction.EffectDestructive
-		fixture.list[0].Confirmation = pageLaneConfirmation
+		fixture.list[0].Confirmation = pageLaneConfirmation()
 		hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
 		usePipelineGuardRecorder(t, hub)
 		hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
@@ -125,7 +129,7 @@ func TestRunLaneTellsAnExpiredConfirmationFromAnOperationalDeadline(t *testing.T
 			wg.Wait()
 			return answer
 		}
-		answers := []error{unanswered(withPageLane(ctx, laneRun, pageWindow)), unanswered(ctx)}
+		answers := []error{unanswered(pageRunContext(ctx)), unanswered(ctx)}
 
 		requirePipelineCode(t, answers[0], "DECLINED")
 		var page *apperror.AppError
@@ -144,7 +148,7 @@ func TestRunLaneDoesNotAskAgainAfterADeclineForAWhile(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 2)
 	for i := range fixture.list {
 		fixture.list[i].Effect = sdkaction.EffectDestructive
-		fixture.list[i].Confirmation = pageLaneConfirmation
+		fixture.list[i].Confirmation = pageLaneConfirmation()
 	}
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
 	usePipelineGuardRecorder(t, hub)
@@ -159,7 +163,7 @@ func TestRunLaneDoesNotAskAgainAfterADeclineForAWhile(t *testing.T) {
 	request := pipelineGuardRequest(fixture)
 	other := request
 	other.Action = fixture.list[0].ID
-	page := withPageLane(ctx, laneRun, pageWindow)
+	page := pageRunContext(ctx)
 
 	_, err := hub.Action(page, pipelineGuardPlugin, request)
 	requirePipelineCode(t, err, "DECLINED")
@@ -176,7 +180,7 @@ func TestRunLaneDoesNotAskAgainAfterADeclineForAWhile(t *testing.T) {
 	requirePipelineCode(t, err, "DECLINED")
 	require.EqualValues(t, 2, asked.Load(), "the person's own press is always asked")
 
-	_, err = hub.Action(withPageLane(ctx, laneRun, invocation.NewScope(invocation.KindWindow).Principal()), pipelineGuardPlugin, request)
+	_, err = hub.Action(pageRunContext(ctx), pipelineGuardPlugin, request)
 	requirePipelineCode(t, err, "DECLINED")
 	require.EqualValues(t, 3, asked.Load(), "a decline in one window is not held against another")
 	asked.Store(2)
@@ -377,8 +381,10 @@ func TestPageQuestionsCannotFillTheLineOfTheirPerson(t *testing.T) {
 			}
 			return true, nil
 		}))
-		ask := func(ctx context.Context) (bool, string) { return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)}) }
-		page := withPageLane(context.Background(), laneRun, pageWindow)
+		ask := func(ctx context.Context) (bool, string) {
+			return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)})
+		}
+		page := pageRunContext(context.Background())
 
 		var wg sync.WaitGroup
 		for range confirmationPageLimit {

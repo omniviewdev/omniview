@@ -42,21 +42,23 @@ const (
 
 type pageLaneKey struct{}
 
-// pageLaneMark is what marks a call of a page lane: the lane and the window that holds the page. The hub reads it before it admits the call, when the window's
-// principal is not yet in the request.
+// pageLaneMark is what marks a call of the run lane: the window that holds the page. The hub reads it before it admits the call, when the window's principal is not
+// yet in the request.
 type pageLaneMark struct {
-	lane   string
 	window invocation.Principal
 }
 
-// withPageLane marks a call as made through a page lane. Only the Wails service sets it, from the lane the window named and the window it admitted.
-func withPageLane(ctx context.Context, lane string, window invocation.Principal) context.Context {
-	return context.WithValue(ctx, pageLaneKey{}, pageLaneMark{lane: lane, window: window})
+// withPageLane marks a call as made through the run lane. Only the Wails service sets it, with the window it admitted.
+func withPageLane(ctx context.Context, window invocation.Principal) context.Context {
+	return context.WithValue(ctx, pageLaneKey{}, pageLaneMark{window: window})
 }
 
+// pageLaneOf is the lane that a call was made through: laneRun, or "" for a call that no page made.
 func pageLaneOf(ctx context.Context) string {
-	mark, _ := ctx.Value(pageLaneKey{}).(pageLaneMark)
-	return mark.lane
+	if _, marked := ctx.Value(pageLaneKey{}).(pageLaneMark); marked {
+		return laneRun
+	}
+	return ""
 }
 
 // requirePageRequest refuses a request of a page lane that is not about a resource or a resource type, and one that names an action of the host. The registry refuses
@@ -116,7 +118,7 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		return RunResult{}, classifyRunError(err, true)
 	}
 	defer release()
-	value, err := s.controller.Action(withPageLane(ctx, laneRun, principal), pluginID, request)
+	value, err := s.controller.Action(withPageLane(ctx, principal), pluginID, request)
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -138,12 +140,13 @@ type pageDeclineKey struct {
 // pageDeclineKeyOf names what a page asks for, without its input or the incarnation it saw: asking again with other input is asking the same question. A request
 // that cannot be named is held against no one.
 func pageDeclineKeyOf(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (pageDeclineKey, bool) {
+	var none pageDeclineKey
 	mark, _ := ctx.Value(pageLaneKey{}).(pageLaneMark)
 	var instance string
 	if !zeroReference(request.Reference) {
 		var err error
 		if instance, err = resourcev2.AddressKey(request.Reference.Address); err != nil {
-			return pageDeclineKey{}, false
+			return none, false
 		}
 	}
 	var typeTarget []any
@@ -160,7 +163,7 @@ func pageDeclineKeyOf(ctx context.Context, pluginID string, request resourcev2.A
 	}
 	place, err := json.Marshal([]any{pluginID, request.Action, request.Route.Connection, instance, typeTarget})
 	if err != nil {
-		return pageDeclineKey{}, false
+		return none, false
 	}
 	return pageDeclineKey{principal: mark.window, place: string(place)}, true
 }
@@ -207,7 +210,7 @@ func (h *Hub) pageRun(ctx context.Context, pluginID string, input resourcev2.Act
 	if err == nil {
 		return value, nil
 	}
-	var expired expiredConfirmation
+	var expired expiredConfirmationError
 	var app *apperror.AppError
 	switch {
 	case errors.As(err, &expired):
