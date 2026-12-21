@@ -74,6 +74,9 @@ export const RADIUS_ROLES = [
   'island',
 ] as const satisfies readonly RadiusRole[];
 
+export const DURATIONS = { 'short': 150, 'exit': 120, 'move': 240, 'pulse': 600 } as const;
+export const EASINGS = { 'standard': 'cubic-bezier(0.2, 0, 0, 1)' } as const;
+
 export type ColorRole =
   | 'bg-window'
   | 'bg-island'
@@ -399,6 +402,9 @@ export type TokenName =
   | '--ov-settings-control-max'
   | '--ov-page-pad'
   | '--ov-duration-short'
+  | '--ov-duration-exit'
+  | '--ov-duration-move'
+  | '--ov-duration-pulse'
   | '--ov-easing-standard'
   | '--ov-shadow-tooltip'
   | '--ov-shadow-popup'
@@ -593,6 +599,9 @@ export const TOKEN_NAMES = [
   '--ov-settings-control-max',
   '--ov-page-pad',
   '--ov-duration-short',
+  '--ov-duration-exit',
+  '--ov-duration-move',
+  '--ov-duration-pulse',
   '--ov-easing-standard',
   '--ov-shadow-tooltip',
   '--ov-shadow-popup',

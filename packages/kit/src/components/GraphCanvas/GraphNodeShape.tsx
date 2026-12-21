@@ -9,6 +9,7 @@ import paint from './GraphNodeShape.module.css';
 import styles from './GraphShapes.module.css';
 import { statusDescription } from './GraphStatus';
 import { nodeStatus } from './status';
+import { useProgressTarget } from './useProgressMotion';
 
 export type GraphNodeShapeProps = {
   /** The node, as the scene holds it. It is drawn at `node.x`, `node.y` of the svg it is in. */
@@ -209,6 +210,10 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
   const role = status?.role;
   const description = status === undefined && failures === undefined ? undefined : statusDescription(status, undefined, failures);
   const moving = motion === 'auto' && node.state === 'present' && !inGap && !bare;
+  // A flow's dot turns what is in progress only while the canvas animates (`useProgressMotion`); a ring's turns by itself (`moving`).
+  const turns = node.state === 'present' && !inGap && !bare ? node.id : undefined;
+  const arc = useProgressTarget(activity === 'progress' ? turns : undefined, 'self');
+  const badgeTurn = useProgressTarget(role === 'progress' ? turns : undefined, 'self');
   const badge = badgeOf(node, inGap);
   const corner = badgeOffset(centre);
   const pill = pillOffset(centre);
@@ -244,7 +249,7 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
       {node.state === 'last-seen' ? <circle className={styles.hatch} r={node.radius} fill={`url(#${hatchId})`} /> : null}
       {bare || !showGlyph ? null : <Picture node={node} maskId={maskId} onImageError={onImageError} />}
       {activity === 'progress' ? (
-        <circle className={styles.activityArc} data-ov-part="activity-arc" data-ov-spin={moving ? 'true' : undefined} r={node.radius - 2.5} pathLength={100} strokeDasharray="30 70" strokeDashoffset={-45} />
+        <circle ref={arc} className={styles.activityArc} data-ov-part="activity-arc" data-ov-spin={moving ? 'true' : undefined} r={node.radius - 2.5} pathLength={100} strokeDasharray="30 70" strokeDashoffset={-45} />
       ) : activity !== undefined ? (
         <g className={styles.glyph} data-ov-part="activity-badge" transform={`translate(${String(-corner.x)} ${String(-corner.y)})`}>
           <circle className={styles.badgeBg} r={7} />
@@ -254,8 +259,11 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
       {role === undefined || bare ? null : (
         // The glyph is drawn into the scene, as every glyph of a dot is: a nested icon takes the size of the page and not of the dot.
         <g className={`${styles.glyph} ${paint.badge}`} data-ov-role={role} data-ov-part="status" data-ov-glyph={STATUS_GLYPHS[role]} transform={`translate(${String(-corner.x)} ${String(corner.y)})`}>
-          <circle className={styles.badgeBg} r={7} />
-          <GlyphPaths name={STATUS_GLYPHS[role]} size={12} />
+          {/* The group inside turns. An animation of `transform` replaces the attribute that places the badge, and `composite: 'add'` over an attribute is not honoured by every engine. */}
+          <g ref={badgeTurn}>
+            <circle className={styles.badgeBg} r={7} />
+            <GlyphPaths name={STATUS_GLYPHS[role]} size={12} />
+          </g>
         </g>
       )}
       {failures === undefined || bare ? null : <DotFailures node={node} failures={failures} />}

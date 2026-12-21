@@ -24,11 +24,15 @@ import { buildHitIndex, type GraphTarget } from './hit';
 import type { FlowOptions, GraphLayout, PlacedEdge, PlacedNode } from './layout';
 import { graphZoom, type GraphZoom } from './levels';
 import { buildModel, type GraphModel } from './model';
+import { placementFrames, type MotionScene } from './motion';
+import { reducedMotion, useGraphMotionAllowed } from './motionGate';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { flowRows, graphRows } from './rows';
 import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph } from './shape';
 import type { GraphStatus } from './status';
 import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
+import { useGraphMotion } from './useGraphMotion';
+import { ProgressMotionContext, useProgressMotion } from './useProgressMotion';
 import { cameraTransform, fitContent, flowPreview, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
 import { WaitingView, waitingCounts, type Waiting } from './WaitingView';
 import { statusRoleLabel, WORDS, wordsFor } from './words';
@@ -89,11 +93,6 @@ const focusVisible = (element: Element): boolean => {
     return true;
   }
 };
-
-function prefersReducedMotion(): boolean {
-  const choice = document.documentElement.dataset.ovMotion;
-  return choice === 'reduced' || (choice !== 'normal' && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-}
 
 /** Whether two hover targets are the same thing (the compiler does not lower an optional chain at the end of the left side of `&&`, so the comparison is here). */
 const sameTarget = (a: GraphTarget | undefined, b: GraphTarget | undefined): boolean => a?.id === b?.id && a?.kind === b?.kind;
@@ -1216,6 +1215,16 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   // A controlled viewport is the exception: the host decides which requests to accept, as they happen.
   const controlled = viewportProp !== undefined;
   const camera = useRef<HTMLDivElement>(null);
+  // Motion belongs to a live flow this canvas draws itself, and only when the caller asks for it (`animate`). Off, nothing here subscribes, observes or plans anything. A progress deadline outlives a trip to the list or a hidden page; only a mounted, measured flow plays.
+  const motionAllowed = useGraphMotionAllowed(animate && view === 'graph');
+  const animateFlow = animate && !stays && time === 'live' && !engineOn;
+  const playing = animateFlow && motionAllowed && measured;
+  const flowGroups = drawing?.flow.groups;
+  const groupForSummary = drawing?.flow.groupForSummary;
+  const placement = useMemo(() => playing && flowGroups !== undefined ? placementFrames(model, flowGroups) : undefined, [playing, model, flowGroups]);
+  const motionScene = useMemo((): MotionScene | undefined => playing && scene !== undefined ? { scene, placement, groupForSummary } : undefined, [playing, scene, placement, groupForSummary]);
+  const progress = useProgressMotion(scene, playing, animateFlow);
+  const motion = useGraphMotion(camera, motionScene, drawing?.intent ?? 'live', playing, fitKey, progress);
   const enginePaint = useRef<(() => void) | null>(null);
   const committed = useRef({ viewport, size, stays, crowded, nodes: cameraNodes });
   const desired = useRef<GraphViewport | undefined>(undefined);
@@ -1504,7 +1513,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     };
   });
   const glide = (to: GraphViewport, moved = true) => {
-    if (!animate || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
+    if (!animate || reducedMotion() || typeof requestAnimationFrame !== 'function') {
       setView(to, true, moved);
       return;
     }
@@ -2180,26 +2189,29 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
           />
         ) : (
           <div ref={camera} className={styles.camera} data-ov-camera="true" data-ov-zoom={zoom}>
-            <GraphSceneView
-              scene={frame.scene}
-              decoration={decoration}
-              highlight={highlight}
-              viewport={viewport}
-              size={size}
-              zoom={zoom}
-              selectedId={selectedNode}
-              selectedEdgeId={frame.selectedEdgeId}
-              focusedId={ring ? focusId : undefined}
-              focusedEdgeId={ring ? focusedEdge : undefined}
-              hoveredId={hoveredId}
-              hoveredEdgeId={hoveredEdgeId}
-              labels={labels}
-              edgeLabels={edgeLabels}
-              sublabels={sublabels}
-              detail={detail}
-              time={time}
-              onImageError={onImageError}
-            />
+            <ProgressMotionContext.Provider value={progress}>
+              <GraphSceneView
+                scene={frame.scene}
+                motion={motion}
+                decoration={decoration}
+                highlight={highlight}
+                viewport={viewport}
+                size={size}
+                zoom={zoom}
+                selectedId={selectedNode}
+                selectedEdgeId={frame.selectedEdgeId}
+                focusedId={ring ? focusId : undefined}
+                focusedEdgeId={ring ? focusedEdge : undefined}
+                hoveredId={hoveredId}
+                hoveredEdgeId={hoveredEdgeId}
+                labels={labels}
+                edgeLabels={edgeLabels}
+                sublabels={sublabels}
+                detail={detail}
+                time={time}
+                onImageError={onImageError}
+              />
+            </ProgressMotionContext.Provider>
           </div>
         )}
       </div>

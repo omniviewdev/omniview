@@ -151,6 +151,7 @@ function Canvas({ model, state, say, plan, time, run, controls }: CanvasProps) {
           {...structured}
           label={canvasLabelOf(state, say)}
           time={time}
+          animate={state.animate}
           nodes={time === 'gap' ? lastSeenNodes(scene.nodes) : scene.nodes}
           edges={time === 'gap' ? lastSeenEdges(scene.edges) : scene.edges}
           kinds={scene.kinds}

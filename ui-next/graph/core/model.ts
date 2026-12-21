@@ -164,6 +164,8 @@ export type GraphSnapshot = {
   readonly projection: GraphProjection;
   /** What the graph of the statement is drawn through, and whether it is drawn or listed: its own choices, apart from the explorer's. */
   readonly queryProjection: QueryProjection;
+  /** The window's setting that shows live status (`graph.liveStatus`) is on and the page draws a flow of now: the canvas may play the changes it draws as motion (`GraphCanvas`' `animate`). Off, rings and a past time draw each change at once. */
+  readonly animate: boolean;
   readonly axis: AxisView;
   readonly selection: Selection;
   readonly inspector: NodeInspector | EdgeInspector | undefined;
@@ -1041,6 +1043,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       graphLensChoices: projection.choicesFor(now?.centreRoles),
       projection: projection.active,
       queryProjection,
+      animate: projection.liveStatus,
       axis: {
         range,
         bucketMinutes: minutes,

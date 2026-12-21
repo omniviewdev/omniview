@@ -45,7 +45,7 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
       data-ov-dimmed={edge.dimmed ? 'true' : undefined}
     >
       {focused ? <path className={styles.focusLine} d={path} /> : null}
-      <path className={styles.line} d={path} />
+      <path className={styles.line} data-ov-part="line" d={path} />
       {arrow === undefined ? null : <polygon className={styles.arrow} points={arrow} />}
       {status === undefined ? null : (
         <g
