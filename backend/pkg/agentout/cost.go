@@ -16,8 +16,9 @@ func BodyCost(body []byte) int {
 	if cost, ok := plainCost(body); ok {
 		return cost
 	}
-	text := string(body)
-	cost := jsonStringLen(Quote(noSource, text)) - quotedEmptyLen
+	// The envelope is the same around every body, so the source says nothing of what a body adds to it.
+	source := Source{Plugin: "", Kind: "", Connection: ""}
+	cost := jsonStringLen(Quote(source, string(body))) - jsonStringLen(Quote(source, ""))
 	structured, err := json.Marshal(json.RawMessage(body))
 	if err != nil {
 		return cost + len(body)
@@ -50,12 +51,6 @@ func plainCost(body []byte) (int, bool) {
 	}
 	return cost, true
 }
-
-// quotedEmptyLen is the length of the empty text in its envelope, written as a JSON string: the part of a text block that no body adds to.
-var quotedEmptyLen = jsonStringLen(Quote(noSource, ""))
-
-// noSource is the source of a text whose envelope is measured only for the bytes that a body adds to it: the envelope is the same around every body.
-var noSource = Source{Plugin: "", Kind: "", Connection: ""}
 
 // jsonStringLen is the length of s written as a JSON string, with its quotes.
 func jsonStringLen(s string) int {
