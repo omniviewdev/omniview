@@ -1,14 +1,14 @@
 # Migrate plugin actions
 
-Upgrade directly to [Omniview Plugin SDK v0.47.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.47.0) and rebuild the plugin for a host that supports the same contracts. See the [action model](README.md) and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
+Upgrade directly to [Omniview Plugin SDK v0.57.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.57.0) and rebuild the plugin for a host that supports the same contracts. See the [action model](README.md) and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
 
 ```sh
-GOWORK=off GOTOOLCHAIN=local go get github.com/omniviewdev/plugin-sdk@v0.47.0
+GOWORK=off GOTOOLCHAIN=local go get github.com/omniviewdev/plugin-sdk@v0.57.0
 ```
 
 | Contract | Value |
 | --- | --- |
-| Go Plugin SDK | `v0.47.0` |
+| Go Plugin SDK | `v0.57.0` |
 | Resource wire | `5` |
 | Tools wire | `3` (`omniview.sdk.tools.v3`) |
 | gRPC metadata | `omniview-protocol-version: 2` |
@@ -17,13 +17,32 @@ GOWORK=off GOTOOLCHAIN=local go get github.com/omniviewdev/plugin-sdk@v0.47.0
 
 The SDK release and desktop releases are separate. A successful SDK handshake alone does not establish resource or tools compatibility. Resource descriptors still travel as JSON inside protobuf; their semantics broke in `v0.37.0`. Prepared dispatch, affected receipts, and action previews are negotiated extensions, not changes to the handshake.
 
+## The host catalog phase at a glance
+
+Each row is one rename or removal that the host catalog phase made, and where to read it. Nothing here is a plugin change unless the last column says so.
+
+| What changed | Where | A plugin must |
+| --- | --- | --- |
+| The host's delete id is `omniview/resource.delete.v1`, in the host id form. The history digest of a delete run follows it, and the old id is refused. | [Use the host's id form](#use-the-hosts-id-form-for-the-hosts-delete) | Nothing. A plugin may not declare an id that begins with `omniview/`. |
+| The ids of a row menu item and a bulk command are `omniview.menu:row:…` and `omniview.menu:bulk:<id>`. `hostActionPrefix` and `reservedHostActionID` are gone. | The same section | Nothing. |
+| `mcprelay.HostTools` is `actions.HostFamily`. `actions.HostCatalog` lists the hub's entries and every family's tools, and `Service.ListHost` reads them. The UI's copy of the delete descriptor is gone. | [List the host's own entries](#list-the-hosts-own-entries-in-one-catalog) | Nothing. |
+| `referenceTarget` and `actionTarget` are `actions.Target`; the UI's `ActionTargetV1` takes an optional `part`. | [Name an action's target one way](#name-an-actions-target-one-way) | Nothing. |
+| The `delete.dependent` link and the host's reading of it are gone. A destructive window run's confirmation carries a dependents count. | [Show what depends on a target](#show-what-depends-on-a-target-in-a-confirmation) | Stop declaring `delete.dependent`. |
+| `Service.Preview` and the Preview step in the parameters dialog. | [Adopt action previews](#adopt-action-previews) | Nothing. |
+| `callAction` runs reads only. `runAction` starts a plugin page's own action and answers an outcome. | [Run an action from a plugin page](#run-an-action-from-a-plugin-page) | A page that wrote through `callAction` moves to `runAction`. |
+| `Availability.Provider` and `ActionAccessor`; `Service.Access`. | [Ask the provider what the person's credential allows](#ask-the-provider-what-the-persons-credential-allows) | Nothing, unless it declares the arm. |
+| `Presentation.Agent` set to `true` offers a connection or plugin action to agents. `ActionRequest.DelegationToken` lets a `ConnectionOwner` action run on a borrowed connection. | [Offer connection and plugin actions to agents](#offer-connection-and-plugin-actions-to-agents) | Opt in with `new(true)` to be offered. |
+| A plugin's id follows `ident.CheckPluginID` (no underscore, not `omniview`), so `<plugin id>_<action id>` names one tool. An action id needs no `.vN` form. | [The plugin id rule](../plugins/MIGRATING.md#plugin-ids-follow-one-rule) and [the author guide](AUTHORING.md#choose-the-actions-id) | Have an id that passes the rule. |
+| `RelationshipProvider.ResolveRelationships` and its types are removed from the SDK. | [Delete `ResolveRelationships`](#delete-resolverelationships) | Delete the method. |
+| An extension menu item takes its target from a linked read's handle. | Not built. It waits for plugin pages to receive handles. | Nothing yet. |
+
 ## Adopt action previews
 
 The optional descriptor member `preview: "dryRun"` is a version gate. An older host whose strict descriptor decoder does not recognize `preview` rejects that declaration, even if the wire version matches. Upgrade the host before advertising previews. Leaving `Preview` unset omits the member and preserves the descriptor's digest.
 
 [Register a separate preview handler](AUTHORING.md#offer-a-dry-run) only where the backend guarantees a dry run. The SDK negotiates `resourcev2.FeatureActionPreview`. Without both that trait and the declaration, the host refuses the preview with `UNSUPPORTED`. It never falls back to executing the action.
 
-Native callers use `actions.Hub.Preview` with the same target, input, and descriptor pin as a run. A preview returns blockers as data. It neither asks for consent nor creates an Activity or history entry. It does not authorize a future run. There is no new Wails method or agent tool.
+Native callers use `actions.Hub.Preview` with the same target, input, and descriptor pin as a run. A preview returns blockers as data. It neither asks for consent nor creates an Activity or history entry. It does not authorize a future run. A window asks for one with `actions.Service.Preview(pluginID, request)`, which decodes the request as a unary run is decoded (an origin, a context or an operation ID is refused) and answers the changes, warnings and blockers as JSON. The parameters dialog calls it as a **Preview** step for an action that declares `preview: "dryRun"`, and the [author guide](AUTHORING.md#offer-a-dry-run) says what the step shows. There is no agent tool for a preview.
 
 ## Move resource descriptors and events
 
@@ -289,6 +308,20 @@ This changes host code. A plugin is not rebuilt for it. No SDK change goes with 
 - **The delete.** A family that declares `omniview/resource.delete.v1` has no entry in the catalog, and the relay still refuses the name. The hub's entry is the only one.
 - **Names.** Two family tools that write one MCP name are both left out of the catalog. `RegisterHub` refuses a second hub entry with the id or the MCP name of one it holds, and keeps the first. A hub entry beats a family tool: a family tool that writes the id or the MCP name of a hub entry is left out, whichever came first.
 
+## Name an action's target one way
+
+This changes host code and the host's UI. A plugin is not rebuilt for it. No SDK change goes with it.
+
+| Before | Now |
+| --- | --- |
+| The Go side built a request's target in two functions, `referenceTarget` and `actionTarget`, and the UI had its own `ActionTargetV1` shape. | `actions.Target{PluginID, Subject, TypeTarget}` holds the plugin, the subject (`resourcev2.Subject`: route, reference, part) and a type target. `Target.Request` builds the `ActionRequest` and `Target.Invocation` builds the target that the host admits a run for. Both old functions are deleted, with no alias. |
+| A graph result and a signals subject each had to be converted before an action could run on it. | They carry the same route, reference and part, and the UI's `targetOfSubject(pluginID, subject)` builds one `ActionTargetV1` from either. A test holds that the two give equal targets. No screen calls the helper yet, and no test builds a target from a views `ref` cell. |
+
+- **A part is for display.** The target accepts and checks a part by the SDK's rule (a resource is required, and the kind and the name are each 1 to 256 bytes of valid text). The plugin is not sent it, and neither the request, the admission target nor any record holds it, because an `ActionRequest` has no member for it. An action that needs to know the part takes it from its input.
+- **A target is checked before anything is admitted.** `Target.Validate` refuses a target that holds both a reference and a type target, one the SDK refuses, and a plugin target that holds a reference or a part. It answers one `INVALID_REQUEST` sentence that repeats nothing of the target. The unary, tracked, stream, preview and read lanes, a bulk member, and the relay's resource action tool validate first.
+- **The lanes keep their decoders.** A run lane takes the same members of a reference that it took, and no lane gained a target member.
+- **No `Subject` for a type.** A type action has no subject, so the type target stays its own member of `Target` and a request never holds both a type and a resource.
+
 ## Show what depends on a target in a confirmation
 
 This changes host code and a plugin's delete review. The consent window and the host's `access` types change with it. No SDK change goes with it.
@@ -368,6 +401,20 @@ This changes host code, and it asks a plugin for one new field to be offered. It
 - **Tool projection.** `Follows`, `MinIntervalMs` and a dry run of an opted-in action do not keep it out of the agent list. They have no effect on an agent's call.
 - **Streams.** A stream is not offered, and the SDK refuses an owner action that streams or previews.
 - **Follow-ups.** The tools lane (`pkg/v1/tools`) is removed by the tool catalog change, not by this one.
+- **In the SDK.** Plugin SDK v0.57.0 gives `resourcev2.ActionRequest` a `DelegationToken`, which only the host sets, after the person agreed to the call. It has no JSON member, so a window's request cannot carry one, and the host refuses a request from any caller that does. The SDK server binds the borrowed client to the call's context and clears the token before it calls the provider, so a handler reads the connection with `hostconnections.FromContext(ctx)` and never holds the token. A request that carries a token for a descriptor with no `ConnectionOwner` is refused, and so is a `ConnectionOwner` action called with none. `Config.ConnectionActions` accepts a descriptor that names an owner, and the SDK refuses one that streams or previews.
+
+## Delete `ResolveRelationships`
+
+This changes the plugin SDK and the host's mocks. It is in Plugin SDK v0.57.0, which the host pins. The host never called the method outside its tests.
+
+| Before | Now |
+| --- | --- |
+| `RelationshipProvider` has `GetRelationships` and `ResolveRelationships`. | `RelationshipProvider` is `GetRelationships` alone. `ResolveRelationships`, `RelationshipResolutionRequest`, `ResolvedRelationship` and their codecs, the client method and the `resolveRelationships` ancillary operation are deleted. A server answers the operation as one it does not know. |
+| The host's mocks implemented the method. | They do not. The host reads links from the declarations that `GetRelationships` returns and from its own extractor. |
+
+- **A plugin deletes its method.** The Kubernetes plugin deleted its stub (a method that resolved nothing) when it took v0.57.0. The Vault plugin's `origin/main` has none. The AWS plugin was not checked for this change: it needs the same deletion if it still has one.
+- **The runtime.** `ResourceClient.ResolveRelationships` of `@omniviewdev/runtime/api` was removed with the graph service hooks, as a changeset says.
+- **Why.** The delete review does not use it, and the host's live ownership walk and the graph hub's `Dependents` count are where a delete's dependents come from.
 
 ## Check the migration
 

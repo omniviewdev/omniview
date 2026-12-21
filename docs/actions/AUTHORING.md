@@ -1,12 +1,20 @@
 # Author a resource action
 
-Use [Plugin SDK v0.47.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.47.0) with a host that supports the same action contract. Declare the action once in Go. Kubernetes **Cordon Node** is an instance action that sets `spec.unschedulable` on one node. It does not evict pods.
+Use [Plugin SDK v0.57.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.57.0) with a host that supports the same action contract. Declare the action once in Go. Kubernetes **Cordon Node** is an instance action that sets `spec.unschedulable` on one node. It does not evict pods.
 
 ## 1. Declare what the action does
 
 In [`NodeResourcer.GetActions`][node], `cordon` uses `action.ScopeInstance` and `action.EffectWrite`. Give the action a stable ID and a user-facing label. Declare the actual effect: use `EffectRead` for inspection and `EffectDestructive` for actions such as drain that evict workloads. Destructive actions require a confirmation title, message, and button label. Cordon does not request descriptor confirmation.
 
 Declare inputs with `ParamsSchema`. Cordon uses a closed object with no properties (`AdditionalProperties: new(false)`), so callers pass `{}`. A nil schema is undeclared, not an empty object. Its `Availability` uses the `kubernetes.object.v1/v1` representation: if `spec.unschedulable` is true, the host disables Cordon and explains why. Availability is not authorization.
+
+### Choose the action's id
+
+An action id is a key in your plugin's own catalog. It has no required form. The host does not ask for a `.v1` ending: `cordon` and `kubernetes.data-update.v1` are both valid, and the descriptor's digest, not the spelling, pins what the host runs. Keep an id once you have shipped it. The descriptor pin and the keyboard shortcuts that people have set name it, so a rename breaks them for your users.
+
+Two kinds of id are refused. An id that begins with `omniview/` is in the host's namespace and your catalog may not declare it (a request that names one for your plugin is refused too). The retired host prefix is refused as well (see [the migration note](MIGRATING.md#use-the-hosts-id-form-for-the-hosts-delete)).
+
+If you offer a connection or plugin action to agents (section 4), its tool is named `<plugin id>_<action id>`. A plugin id is at most 63 bytes of lower case letters, digits, hyphens and dots, starts and ends with a letter or a digit, has no two dots in a row and no underscore, and is not `omniview`. A host refuses to load a plugin whose id breaks that rule ([the rule and its sentences](../plugins/MIGRATING.md#plugin-ids-follow-one-rule)). The underscore rule means two tool names that differ name two things. The action id of an agent tool must be a tool id: 1 to 64 bytes of lower case letters, digits and underscores. An id with a dot or a hyphen is not offered to agents. The relay lists it with the status `invalid-name`.
 
 ## 2. Register the descriptor and handler
 
@@ -51,6 +59,8 @@ Supply the selected resource reference and its current record to the host's acti
 The host owns required confirmation and records writes such as Cordon in Activity before dispatch. Quiet reads do not create Activity entries. Never bypass confirmation with a plugin dialog or treat a lost response as proof that nothing changed.
 
 A page that needs the outcome of a write calls `runAction({ pluginID, request, signal? })` from `@omniviewdev/runtime/ui/v2`, with the action's own plugin id and a resource or type target. It reads `status`: `ok` has the action's `value`; `error` has the host's class (`code`) and public sentence (`message`), and a sent run may have changed something before it failed; `cancelled` is a stop by the page's signal or the host; `denied` means the action did not run because the person declined or the confirmation expired, or the host refused the request before sending it; after a decline the same call is `denied` again for a short time without asking the person again. The person is asked only when the action is destructive or declares a confirmation, and a write is recorded in Activity. The page cannot approve for the person or pass anything that skips a question. Word `denied` as "Not approved", and never retry it automatically: the person's answer stands. A preview is a separate request that `runAction` does not make. `callAction` refuses an action whose descriptor says `write` or `destructive`, before anything is asked or recorded, with a sentence that says to use `runAction`: run a write with `runAction`. An action with no effect or an unknown one never reaches the catalog (`INVALID_REQUEST`). A read that declares a confirmation still asks first. Neither call is isolated from the rest of the page's code, which shares the window's JavaScript realm: do not rely on them to keep a page from reaching the host.
+
+A destructive instance action that a window starts also shows what depends on the target. The host reads the graph hub's count by resource type, as the person's own window, and puts it in the confirmation. Declare nothing for it: the host reads no dependents link from a plugin, so do not declare `delete.dependent`. The count is advisory. It is read from recorded history when the question is asked and is not read again before the person answers, and the window says so when the graph gave no count. An agent's question carries none.
 
 ## 4. Offer a connection or plugin action to agents
 
