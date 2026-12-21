@@ -158,6 +158,8 @@ describe('what is not applied in place, whatever the walk says', () => {
     const linked = neighbourhood([node('widgets', 'w', 0), node('sprockets', 'a', 1), node('sprockets', 'b', 1)], [edge(0, 1), edge(0, 2), { ...edge(2, 1, 'refs'), origin: 'keys', via: { kind: 'ip', value: 'x', rule: 'r', strength: 'strong' } }]);
     const following = { ...OPTIONS, links: true };
     expect(applyChanges(read(), [page([came(at(10), far)], [joined(at(10), A, far)])], following).kind, 'a resource of another connection').toBe('again');
+    expect(applyChanges(read(), [page([came(at(10), leaf)], [joined(at(10), B, leaf)])], following).kind, 'a resource that comes may hold a link that only the live index knows, which the changes do not tell').toBe('again');
+    expect(applyChanges(read(), [page([came(at(10), leaf)], [joined(at(10), B, leaf)])], OPTIONS).kind, 'the declared walk has none').toBe('applied');
     expect(applyChanges(read(), [{ ...page(), keys: [{}] }], following).kind, 'a key that a resource began to carry').toBe('again');
     expect(applyChanges(read(), [{ ...page(), keys: [{}] }], OPTIONS).kind, 'the declared walk has no use for it').toBe('applied');
     expect(applyChanges(read(), [page([], [{ ...joined(at(10), A, C), origin: 'keys' }])], OPTIONS).kind, 'what keys made is no relationship a resource declared').toBe('again');

@@ -7,14 +7,14 @@ import type { GraphChangeKind, GraphEdge, GraphNeighbourhood, GraphNode, GraphOr
 // WHAT IS APPLIED, and only this:
 //  - a change that is not after the instant the read is complete up to is in the read; one of a resource the graph does not hold, and a `modified` change of a resource it does hold, say nothing the graph draws;
 //  - a relationship that went, when the read holds exactly one relationship of that identity (ends, type, label), and a resource that went and no relationship that the read holds refers to it by name that the same changes do not end: what a relationship that went was the only path to goes with it;
-//  - a resource that came and the declared relationships that place it on the walk, and a declared relationship that came between two resources the graph holds, when the read does not hold or end a relationship of that identity, and the relationships of that type that it holds carry no facts (the changes carry none).
+//  - a resource that came and the declared relationships that place it on the walk (when the walk follows no links), and a declared relationship that came between two resources the graph holds, when the read does not hold or end a relationship of that identity, and the relationships of that type that it holds carry no facts (the changes carry none).
 //
 // WHEN IT IS NOT APPLIED, and the graph is read again once:
 //  - what the host says cannot be trusted: a reset, a cut page, a page that has more, a window that reaches before the history or does not cover a connection, the centre gone;
 //  - the answer the page holds was cut (a bound of the walk, the relationships of keys, a connection walked live): what a change frees room for, or takes out of a limit, is not in the changes, so any resource or relationship that came or went reads again;
 //  - the history keeps a relationship that names a resource that went (an unresolved reference), so a resource that went and is named by a relationship that stays reads again; a resource that is held only because a relationship names it and now has a state reads again;
 //  - a resource that comes again after it went, or as another incarnation, in the same changes or in earlier ones (`told`): its relationships are not told; and so does a relationship that comes again after the one of its identity ended (a change of facts is one ended and one begun);
-//  - a relationship that is not one a resource declares, or that is changed (`modified`), and, when the walk follows links, a change of a resource of another connection, a change of keys, and a relationship between two resources that a link joins: the feed omits the links that only the live index knows, and the host keeps one link for each pair;
+//  - a relationship that is not one a resource declares, or that is changed (`modified`), and, when the walk follows links, a resource that came, a change of a resource of another connection, a change of keys, and a relationship between two resources that a link joins: the feed omits the links that only the live index knows (a resource that comes may hold one), and the host keeps one link for each pair;
 //  - a resource that is told as a relationship's far end and that the graph does not hold, when the walk goes on to it, and any resource that stays and would stand elsewhere or nearer along either sweep.
 //
 // THE WALK is the host's own: two sweeps from the centre that never change direction, down along the relationships as they read and up against them, each at most `steps` far. A resource stands at the nearer of its two distances, down when they are equal, and a relationship is in the
@@ -263,6 +263,11 @@ export function applyChanges(read: GraphNeighbourhood, changes: readonly Changes
       } else if (gone.has(key)) {
         return AGAIN;
       } else if (now === undefined) {
+        // The feed omits the links that only the live index knows: a resource that comes may hold one that a read shows and the changes do not tell.
+        if (following) {
+          return AGAIN;
+        }
+
         arrivals.set(key, change.resource);
       } else if (now.unresolved || another(incarnationOf(now.resource), incarnationOf(change.resource))) {
         return AGAIN;

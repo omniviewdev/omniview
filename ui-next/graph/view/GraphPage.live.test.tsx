@@ -760,17 +760,17 @@ describe('the Graph page, while it updates', () => {
     }
   });
 
-  it('applies a delta of twenty changes with no read of the graph, moves no node that stays, fits the view again never, and draws what came', async () => {
-    const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
+  it('applies a delta of twenty changes with no read of the graph, moves no node that stays, fits the view again never, and draws what is left', async () => {
+    const made = await explored(paramsOf(REQUEST), around(range(0, 22)));
     const first = pictureOf(made.container);
     const reads = counts(made).neighbourhood;
-    // Ten resources come, each joined to the centre: twenty changes in one delta.
-    const arriving = range(12, 22);
+    // Ten resources go, each joined to the centre: twenty changes in one delta.
+    const leaving = range(12, 22);
     await act(async () => {
       made.history.bindings.more(
         deltaOf({
-          nodes: arriving.map((number) => nodeChange('added', instant(2_000), 'sprockets', `s${String(number)}`)),
-          edges: arriving.map((number) => edgeChange('added', instant(2_000), ['widgets', 'w1', CHECKOUT], ['sprockets', `s${String(number)}`])),
+          nodes: leaving.map((number) => nodeChange('removed', instant(2_000), 'sprockets', `s${String(number)}`)),
+          edges: leaving.map((number) => edgeChange('removed', instant(2_000), ['widgets', 'w1', CHECKOUT], ['sprockets', `s${String(number)}`])),
         }),
       );
       await settle();
@@ -779,15 +779,15 @@ describe('the Graph page, while it updates', () => {
     expect(counts(made).neighbourhood, 'what the host tells is applied, and the graph is not read for it').toBe(reads);
     const after = pictureOf(made.container);
     expect(after.view).toEqual(first.view);
-    expect(first.places.size).toBe(13);
-    expect(after.places.size).toBe(first.places.size + arriving.length);
-    for (const [id, place] of first.places) {
-      expect(after.places.get(id), `${id} stayed put`).toEqual(place);
+    expect(first.places.size).toBe(23);
+    expect(after.places.size).toBe(first.places.size - leaving.length);
+    for (const number of range(0, 12)) {
+      const id = resourceId('sprockets', `s${String(number)}`);
+      expect(after.places.get(id), `${id} stayed put`).toEqual(first.places.get(id));
     }
 
-    for (const number of arriving) {
-      const id = resourceId('sprockets', `s${String(number)}`);
-      expect(after.places.get(id), `drew ${id}`).toBeDefined();
+    for (const number of leaving) {
+      expect(after.places.get(resourceId('sprockets', `s${String(number)}`)), 'what went is not drawn').toBeUndefined();
     }
   });
 
