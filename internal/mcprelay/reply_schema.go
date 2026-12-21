@@ -2,54 +2,41 @@ package mcprelay
 
 import (
 	"bytes"
-	"encoding/json"
 
-	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// askOutputRedacted is the sentence of the reply to a tool that declares an output schema when the answer, once the host removed its credentials, is no longer one that the schema accepts.
-// It is the host's own words: no byte of the answer, of the tool or of the plugin is in it.
-const askOutputRedacted = "OUTPUT_REDACTED: The answer held a credential that was removed, and what is left does not match the tool's declared output, so none of it is shown."
+// askOutputChanged is the sentence of the reply to a tool that declares an output schema when the answer, once the host removed text from it, is no longer one that the schema accepts.
+// It is the host's own words: no byte of the answer, of the tool or of the plugin is in it. It says first that the tool ran, because a tool that changes something has changed it.
+const askOutputChanged = "OUTPUT_CHANGED: The tool ran and returned an answer. Text was removed from it (a credential or control characters), and what is left does not match the tool's declared output, so it is shown as text only. Do not run the tool again to see it."
 
-// redactionBreaksSchema says whether removing the credentials from written, which gave shown, made an answer that its tool's output schema accepted into one that it does not. A string
-// that a schema constrains (an enum, a length, a pattern) can be replaced by "[REDACTED]", and the host never weakens a redaction to satisfy a schema: such an answer is not sent as a
-// success that claims the schema (see [replyFrame.unfit]).
+// outputBroken says whether what the host did to an answer made an answer that its tool's output schema accepted into one that it does not. written is what the tool returned and shown is
+// what the host would send: its credentials removed and its text made canonical. A string that a schema constrains (an enum, a length) can be replaced by "[REDACTED]", and the host never
+// weakens a redaction to satisfy a schema: such an answer is not sent as a success that claims the schema (see [replyFrame.changedAnswer]).
 //
-// The answer is read twice only when the redaction changed it: an answer that redaction left as it was is the plugin's own, valid or not, and is not the redaction's doing. A schema that
-// cannot be resolved cannot say that the answer is valid, so a changed answer under it is taken as broken; the catalog already refuses such a schema, so this is not reached.
-func redactionBreaksSchema(schema map[string]any, written, shown []byte) bool {
-	if len(schema) == 0 || bytes.Equal(written, shown) {
+// The schema is the validator of the SDK, compiled with the descriptor: it reads numbers as their exact text, as the SDK does, so an integer outside the range of a float or a number a float cannot
+// hold neither rejects an answer nor changes it. Only whether each document is accepted is read: what the validator says of a document that is not is never kept, because it is not the host's
+// sentence. An answer that the host did not change is the tool's own, valid or not, and is not the host's doing. An answer that the validator cannot read (larger than the SDK's work budget for a
+// document) is not told apart from a valid one, as before this rule.
+func outputBroken(validator *sdkaction.Validator, written, shown []byte) bool {
+	if validator == nil || bytes.Equal(written, shown) {
 		return false
 	}
-	encoded, err := json.Marshal(schema)
-	if err != nil {
-		return true
-	}
-	var declared jsonschema.Schema
-	if json.Unmarshal(encoded, &declared) != nil {
-		return true
-	}
-	resolved, err := declared.Resolve(nil)
-	if err != nil {
-		return true
-	}
-	return accepts(resolved, written) && !accepts(resolved, shown)
+	return validator.ValidateJSON(written) == nil && validator.ValidateJSON(shown) != nil
 }
 
-// accepts says whether the JSON in doc is a value that the schema accepts. A document that is not JSON is not.
-func accepts(schema *jsonschema.Resolved, doc []byte) bool {
-	var value any
-	if json.Unmarshal(doc, &value) != nil {
-		return false
-	}
-	return schema.Validate(value) == nil
-}
-
-// unfit is the reply to an answer that redaction made invalid: an error, because a client that checks the output schema of a tool throws on a success whose structured content it
-// does not accept. It holds the host's sentence, the provenance, and no copy of the answer.
-func (f replyFrame) unfit() *mcp.CallToolResult {
-	out := errorResult(askOutputRedacted)
+// changedAnswer is the reply to an answer that the host changed into one that its tool's output schema rejects: an error, with no structured content, because a client that checks the schema
+// throws on structured content that does not conform. It holds the host's sentence, then the answer as a success would have shown it (redacted, quoted once as the data of the source), and the
+// provenance. When the whole does not fit the size it is the sentence alone: the answer is never cut into another fact.
+func (f replyFrame) changedAnswer(shown []byte) *mcp.CallToolResult {
+	out := errorResult(askOutputChanged)
 	out.Meta = mcp.Meta{provenanceKey: provenance{Plugin: f.source.Plugin, Kind: f.source.Kind, Connection: f.source.Connection}}
+	out.Content = append(out.Content, &mcp.TextContent{Text: agentout.Quote(f.source, string(shown)), Meta: nil, Annotations: nil})
+	if size, err := encodedSize(out); err != nil || size > f.size {
+		out.Content = out.Content[:1]
+	}
 	return out
 }

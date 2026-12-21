@@ -112,9 +112,13 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"descriptorDigest":     func(t *ToolInfo) { t.descriptorDigest = "different" },
 		"explicitConfirmation": func(t *ToolInfo) { t.explicitConfirmation = !t.explicitConfirmation },
 		"confirmation":         func(t *ToolInfo) { t.confirmation = &sdkaction.Confirmation{Title: "Review"} },
+		"outputValidator":      nil, // compiled from the descriptor that the digest and OutputSchema already compare
 	}
 	assertCoversEveryField(t, reflect.TypeOf(ToolInfo{}), mutations)
 	for name, mutate := range mutations {
+		if mutate == nil {
+			continue
+		}
 		changed := resourceTool(reader)
 		mutate(&changed)
 		require.False(t, sameTool(resourceTool(reader), changed), "ToolInfo.%s must make a tool different", name)

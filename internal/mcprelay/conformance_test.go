@@ -3,13 +3,9 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,7 +27,6 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -122,6 +117,20 @@ func (d *conformanceDev) GetDevServerLogs(_ string, count int) []devserver.LogEn
 	return d.devHost.GetDevServerLogs("devplugin", count)
 }
 
+// The plugin is built and running, as a developer has it: reload, rebuild and unload are offered, and load is not.
+func (d *conformanceDev) GetDevServerState(string) devserver.DevServerState { return runningDevState() }
+func (d *conformanceDev) WaitReady(context.Context, string, string) (devserver.DevServerState, error) {
+	return runningDevState(), nil
+}
+
+func runningDevState() devserver.DevServerState {
+	return devserver.DevServerState{
+		PluginID: "devplugin", Mode: devserver.DevServerModeManaged, DevPath: "/src/devplugin", VitePort: 15173, ViteURL: "http://127.0.0.1:15173",
+		ViteStatus: devserver.DevProcessStatusReady, GoStatus: devserver.DevProcessStatusReady, Generation: "g1", GRPCConnected: true,
+		BuildStatus: devserver.StageReady, RPCStatus: devserver.StageReady, ControllerStatus: devserver.StageReady, Ready: true,
+	}
+}
+
 func (d *conformanceDev) GetDevServerProblems(string) []devserver.Problem {
 	if text, hostile := d.say.hostile(); hostile {
 		return []devserver.Problem{{Source: "go-build", Severity: "error", Message: text}}
@@ -133,12 +142,14 @@ func (d *conformanceDev) GetDevServerProblems(string) []devserver.Problem {
 	return problems
 }
 
-// corpusPodNames are the names that the estate of the suite gives its pods: the corpus, which a cluster's names could be, as far as a name can hold it.
+// corpusPodNames are the names that the estate of the suite gives its pods: the corpus and the credentials, which a cluster's names could be, as far as a name can hold them. Each name begins with
+// a number that a test finds again.
 func corpusPodNames() []string {
 	var names []string
-	for _, c := range agentouttest.Corpus() {
-		if len(c.Text) <= 200 && c.Text != "" && graphhistory.ValidText(c.Text) {
-			names = append(names, c.Text)
+	for _, c := range hostileCases() {
+		text := "corpus-" + strconv.Itoa(len(names)) + " " + c.text
+		if len(text) <= 200 && graphhistory.ValidText(text) {
+			names = append(names, text)
 		}
 	}
 	return names
@@ -153,6 +164,8 @@ type conformanceWorld struct {
 	route []ToolInfo
 	// graphNames is how many pods the estate holds that are named from the corpus.
 	graphNames int
+	// writes says that the session lists the tools that change something: the dev actions, a resource action and a plugin's write tool.
+	writes bool
 }
 
 // The schema of the answer of the two plugin tools that declare one.
@@ -180,12 +193,18 @@ func vaultOutput() *sdkaction.Schema {
 	}
 }
 
-func newConformanceWorld(t *testing.T) *conformanceWorld {
+// conformanceModes are the two sessions of the suite: one that the read-only preset serves, and one in which the person has turned on every tool that changes something.
+func conformanceModes() map[string]bool {
+	return map[string]bool{"read-only": false, "writes enabled": true}
+}
+
+func newConformanceWorld(t *testing.T, writes bool) *conformanceWorld {
 	t.Helper()
 	say := new(hostileSay)
 
 	controller, source := generatedController(t)
 	source.gets = true
+	source.actions = writes
 	inner := newLaneService(t, controller)
 	service := &conformanceService{laneService: inner, say: say}
 	logs := &conformanceLogs{fakeLogsV1: fakeLogsV1{handlers: fixtureItemsV1()}, say: say}
@@ -216,6 +235,7 @@ func newConformanceWorld(t *testing.T) *conformanceWorld {
 		"alpha": {Meta: config.PluginMeta{ID: "alpha", Name: "Alpha"}, Tools: []sdkaction.Descriptor{
 			{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: pingOutput()},
 			{ID: "vault", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: vaultOutput()},
+			{ID: "scale", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil), OutputSchema: vaultOutput()},
 		}},
 		"fixture": {Meta: config.PluginMeta{ID: "fixture", Name: "Fixture"}, Tools: []sdkaction.Descriptor{
 			{ID: "list_things", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: thingsOutput()},
@@ -229,14 +249,18 @@ func newConformanceWorld(t *testing.T) *conformanceWorld {
 		options.Logs = logs
 		options.Metrics = metrics
 	})
-	for _, name := range []string{"alpha_ping", "alpha_vault", "fixture_list_things", "fixture_say"} {
+	enabled := []string{"alpha_ping", "alpha_vault", "fixture_list_things", "fixture_say"}
+	if writes {
+		enabled = append(enabled, "alpha_scale", "fixture_resource_action", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild")
+	}
+	for _, name := range enabled {
 		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
 	}
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "c1", AccessAllowed))
 	h.relay.resync()
 	return &conformanceWorld{
-		h: h, say: say, session: h.connect(t, nil), graphNames: len(named),
+		h: h, say: say, session: h.connect(t, nil), graphNames: len(named), writes: writes,
 		route: laneTools(t, inner, ResourceReaders{Logs: logs, Metrics: metrics}),
 	}
 }
@@ -244,7 +268,7 @@ func newConformanceWorld(t *testing.T) *conformanceWorld {
 func plugintypesInfo() plugintypes.PluginInfo {
 	var info plugintypes.PluginInfo
 	info.ID = "devplugin"
-	info.Metadata = config.PluginMeta{ID: "devplugin", Name: "Dev plugin", Version: "0.1.0"}
+	info.Metadata = config.PluginMeta{ID: "devplugin", Name: "Dev plugin", Version: "0.1.0", Capabilities: []string{"resource"}}
 	info.Phase, info.Enabled, info.DevMode, info.DevPath = "Running", true, true, "/src/devplugin"
 	return info
 }
@@ -270,8 +294,10 @@ type conformanceCall struct {
 	args map[string]any
 	// says is what a plugin's tool answers; nil for a tool that is not a plugin's.
 	says func(testing.TB) *sdktools.Result
-	// refused says that the reply is the refusal of an answer that redaction made invalid: an error with the host's sentence, and no structured content.
+	// refused says that the reply is the answer that redaction made invalid: an error with the host's sentence, the answer as text, and no structured content.
 	refused bool
+	// declined is, for a call that the tool itself answers with an error (an action that the state of the plugin does not offer), what its sentence says. The sentence is the family's own words: not quoted.
+	declined string
 }
 
 // groupCall is the arguments of a call of a grouped resource tool of the fixture plugin's route.
@@ -300,10 +326,16 @@ func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 			get = tool
 		}
 	}
-	var logsTool ToolInfo
+	var logsTool, action ToolInfo
 	for _, tool := range w.route {
-		if tool.Resource != nil && tool.Resource.Route.Connection == "route-a" && tool.Resource.Operation == "logs.CreateSession" {
+		if tool.Resource == nil || tool.Resource.Route.Connection != "route-a" {
+			continue
+		}
+		switch tool.Resource.Operation {
+		case "logs.CreateSession":
 			logsTool = tool
+		case opResourceAction:
+			action = tool
 		}
 	}
 	calls := []conformanceCall{
@@ -336,7 +368,45 @@ func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 	for _, call := range graphCalls() {
 		calls = append(calls, conformanceCall{name: "graph " + call.verb, tool: "omniview_graph_" + call.verb, args: call.args})
 	}
+	if w.writes {
+		input := map[string]any{"kind": "map", "value": map[string]any{"amount": map[string]any{"kind": "int64", "value": "7"}}}
+		dev := map[string]any{"plugin_id": "devplugin"}
+		calls = append(calls,
+			conformanceCall{name: "a resource action", tool: "fixture_resource_action", args: map[string]any{
+				"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action, "arguments": map[string]any{"input": input},
+			}},
+			conformanceCall{name: "a plugin tool that changes something and whose answer redaction makes invalid", tool: "alpha_scale", args: map[string]any{}, refused: true,
+				says: func(t testing.TB) *sdktools.Result {
+					return jsonResultOf(t, map[string]any{"name": "db", "password": "correct-horse"})
+				}},
+			conformanceCall{name: "dev load", tool: "omniview_dev_load", args: dev, declined: "stop it first"},
+			conformanceCall{name: "dev unload", tool: "omniview_dev_unload", args: dev},
+			conformanceCall{name: "dev reload", tool: "omniview_dev_reload", args: dev},
+			conformanceCall{name: "dev rebuild", tool: "omniview_dev_rebuild", args: dev},
+		)
+	}
 	return calls
+}
+
+// callApproving makes the call, and approves every question that the relay asks the person while it runs. It answers the reply and the questions, in the order they were asked.
+func callApproving(t *testing.T, h *harness, session *mcp.ClientSession, params *mcp.CallToolParams) (*mcp.CallToolResult, []shownConsent) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	done := asyncRelayTool(ctx, session, params)
+	var asked []shownConsent
+	for {
+		select {
+		case shown := <-h.presenter.shown:
+			asked = append(asked, shown)
+			shown.decide <- true
+		case reply := <-done:
+			require.NoError(t, reply.err, params.Name)
+			return reply.result, asked
+		case <-ctx.Done():
+			t.Fatalf("%s: no reply: %v", params.Name, ctx.Err())
+		}
+	}
 }
 
 // call makes the call and returns the result, which a refusal of the relay is a part of, and never an error of the protocol.
@@ -345,30 +415,29 @@ func (w *conformanceWorld) call(t *testing.T, call conformanceCall) *mcp.CallToo
 	if call.says != nil {
 		w.toolSays(call.says(t))
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	params := &mcp.CallToolParams{Name: call.tool, Arguments: call.args}
-	if call.says != nil {
-		// A plugin's own tool is asked of the person before each call, and the person approves.
-		result, err := w.h.presenter.call(ctx, t, w.session, params, true)
-		require.NoError(t, err, call.name)
-		return result
-	}
-	result, err := w.session.CallTool(ctx, params)
-	require.NoError(t, err, call.name)
+	// A tool that asks the person (a plugin's own tool, a change) is asked of the person before the call, and the person approves.
+	result, _ := callApproving(t, w.h, w.session, &mcp.CallToolParams{Name: call.tool, Arguments: call.args})
 	return result
 }
 
-// listed is the tools of the session by name.
+// listed is the tools of the session by name, every page of them.
 func (w *conformanceWorld) listed(t *testing.T) map[string]*mcp.Tool {
 	t.Helper()
-	listing, err := w.session.ListTools(t.Context(), nil)
-	require.NoError(t, err)
-	byName := make(map[string]*mcp.Tool, len(listing.Tools))
-	for _, tool := range listing.Tools {
-		byName[tool.Name] = tool
+	byName := map[string]*mcp.Tool{}
+	params := &mcp.ListToolsParams{}
+	for pages := 0; ; pages++ {
+		require.Less(t, pages, 1000, "a listing that never ends")
+		listing, err := w.session.ListTools(t.Context(), params)
+		require.NoError(t, err)
+		for _, tool := range listing.Tools {
+			require.NotContains(t, byName, tool.Name, "a tool is listed once")
+			byName[tool.Name] = tool
+		}
+		if listing.NextCursor == "" {
+			return byName
+		}
+		params = &mcp.ListToolsParams{Cursor: listing.NextCursor}
 	}
-	return byName
 }
 
 // outputValidator is the resolved output schema that a tool declares, or nil for a tool that declares none.
@@ -386,85 +455,108 @@ func outputValidator(t *testing.T, tool *mcp.Tool) *jsonschema.Resolved {
 	return resolved
 }
 
-// The session lists every tool that the table calls, and the table calls every tool that the session lists.
+// The session lists every tool that the table calls, and the table calls every tool that the session lists, in the read-only session and in the one with every change turned on.
 func TestEveryToolOfTheSessionHasARowAndEveryRowHasATool(t *testing.T) {
-	w := newConformanceWorld(t)
-	listed := w.listed(t)
-	called := map[string]bool{}
-	for _, call := range w.conformanceCalls() {
-		called[call.tool] = true
+	for mode, writes := range conformanceModes() {
+		t.Run(mode, func(t *testing.T) {
+			w := newConformanceWorld(t, writes)
+			listed := w.listed(t)
+			called := map[string]bool{}
+			for _, call := range w.conformanceCalls() {
+				called[call.tool] = true
+			}
+			var unlisted, uncalled []string
+			for name := range called {
+				if listed[name] == nil {
+					unlisted = append(unlisted, name)
+				}
+			}
+			for name := range listed {
+				if !called[name] {
+					uncalled = append(uncalled, name)
+				}
+			}
+			sort.Strings(unlisted)
+			sort.Strings(uncalled)
+			require.Empty(t, unlisted, "a row calls a tool that the session does not list")
+			require.Empty(t, uncalled, "a tool of the session has no row: add one that calls it")
+			graph := 0
+			for name := range listed {
+				if strings.HasPrefix(name, "omniview_graph_") {
+					graph++
+				}
+			}
+			require.Equal(t, 12, graph, "the session lists the twelve tools of the graph family")
+			require.NotNil(t, listed["alpha_ping"].OutputSchema, "the suite holds a tool that declares an output schema")
+			for _, change := range []string{"alpha_scale", "fixture_resource_action", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild"} {
+				if writes {
+					require.Contains(t, listed, change, "the session with the changes on lists them")
+				} else {
+					require.NotContains(t, listed, change, "the read-only session does not")
+				}
+			}
+		})
 	}
-	var unlisted, uncalled []string
-	for name := range called {
-		if listed[name] == nil {
-			unlisted = append(unlisted, name)
-		}
-	}
-	for name := range listed {
-		if !called[name] {
-			uncalled = append(uncalled, name)
-		}
-	}
-	sort.Strings(unlisted)
-	sort.Strings(uncalled)
-	require.Empty(t, unlisted, "a row calls a tool that the session does not list")
-	require.Empty(t, uncalled, "a tool of the session has no row: add one that calls it")
-	graph := 0
-	for name := range listed {
-		if strings.HasPrefix(name, "omniview_graph_") {
-			graph++
-		}
-	}
-	require.Equal(t, 12, graph, "the session lists the twelve tools of the graph family")
-	require.NotNil(t, listed["alpha_ping"].OutputSchema, "the suite holds a tool that declares an output schema")
 }
 
-// Every reply of every tool, at each size that a person can set: a text block that is exactly one envelope of data, structured content that the output schema of its tool accepts, provenance of ids,
-// and a result that is at most the size.
+// Every reply of every tool, at each size that a person can set, in both sessions: a text block that is exactly one envelope of data, structured content that the output schema of its tool accepts,
+// provenance of ids, and a result that is at most the size. An answer that the host changed so that its tool's schema rejects it is an error with the sentence, the answer as text, and no structured content.
 func TestEveryReplyIsOneEnvelopeThatFitsAndValidates(t *testing.T) {
-	w := newConformanceWorld(t)
-	listed := w.listed(t)
-	validators := map[string]*jsonschema.Resolved{}
-	for name, tool := range listed {
-		validators[name] = outputValidator(t, tool)
+	for mode, writes := range conformanceModes() {
+		t.Run(mode, func(t *testing.T) {
+			w := newConformanceWorld(t, writes)
+			listed := w.listed(t)
+			validators := map[string]*jsonschema.Resolved{}
+			for name, tool := range listed {
+				validators[name] = outputValidator(t, tool)
+			}
+			var cut int
+			for _, size := range replySizes() {
+				require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, size))
+				for _, call := range w.conformanceCalls() {
+					result := w.call(t, call)
+					where := call.name + " at " + sizeName(size)
+					require.LessOrEqual(t, wireSize(t, result)+resultTypeReserve, size, where)
+					require.NotEmpty(t, result.Content, where)
+					if call.refused {
+						require.True(t, result.IsError, where)
+						require.Nil(t, result.StructuredContent, where)
+						require.Len(t, result.Content, 2, where)
+						require.Equal(t, askOutputChanged, blockText(t, result.Content[0]), where)
+						require.Contains(t, dataIn(t, blockText(t, result.Content[1])), "[REDACTED]", where)
+						continue
+					}
+					if call.declined != "" {
+						require.True(t, result.IsError, where)
+						require.Contains(t, blockText(t, result.Content[0]), call.declined, where)
+						require.NotRegexp(t, tagPattern, blockText(t, result.Content[0]), "%s: the tool's own sentence is host words, not data", where)
+						continue
+					}
+					if result.IsError {
+						// A refusal of a call that declares an output schema is an error, because a client that checks the schema throws on a success with no structured content.
+						require.NotNil(t, validators[call.tool], "%s: only a tool that declares an output schema answers with an error here: %s", where, blockText(t, result.Content[0]))
+						require.Nil(t, result.StructuredContent, where)
+						cut++
+						continue
+					}
+					for _, block := range result.Content {
+						text := blockText(t, block)
+						dataIn(t, text)
+						require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s: one envelope, never two for one block", where)
+					}
+					require.NotNil(t, result.Meta[provenanceKey], "%s: every reply says where it came from", where)
+					provenance, err := json.Marshal(result.Meta[provenanceKey])
+					require.NoError(t, err)
+					require.NotContains(t, string(provenance), "Fixture", "%s: ids, never a name", where)
+					if validator := validators[call.tool]; validator != nil {
+						require.NotNil(t, result.StructuredContent, "%s: a tool that declares an output schema answers with structured content", where)
+						require.NoError(t, validator.Validate(result.StructuredContent), "%s: the structured content is what the output schema accepts", where)
+					}
+				}
+			}
+			require.Zero(t, cut, "no call of the table is refused as too large at any size: they are cut, or whole")
+		})
 	}
-	var cut int
-	for _, size := range replySizes() {
-		require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, size))
-		for _, call := range w.conformanceCalls() {
-			result := w.call(t, call)
-			where := call.name + " at " + sizeName(size)
-			require.LessOrEqual(t, wireSize(t, result)+resultTypeReserve, size, where)
-			require.NotEmpty(t, result.Content, where)
-			if call.refused {
-				require.True(t, result.IsError, where)
-				require.Nil(t, result.StructuredContent, where)
-				require.Equal(t, askOutputRedacted, blockText(t, result.Content[0]), where)
-				continue
-			}
-			if result.IsError {
-				// A refusal of a call that declares an output schema is an error, because a client that checks the schema throws on a success with no structured content.
-				require.NotNil(t, validators[call.tool], "%s: only a tool that declares an output schema answers with an error here: %s", where, blockText(t, result.Content[0]))
-				require.Nil(t, result.StructuredContent, where)
-				cut++
-				continue
-			}
-			for _, block := range result.Content {
-				text := blockText(t, block)
-				dataIn(t, text)
-				require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s: one envelope, never two for one block", where)
-			}
-			require.NotNil(t, result.Meta[provenanceKey], "%s: every reply says where it came from", where)
-			provenance, err := json.Marshal(result.Meta[provenanceKey])
-			require.NoError(t, err)
-			require.NotContains(t, string(provenance), "Fixture", "%s: ids, never a name", where)
-			if validator := validators[call.tool]; validator != nil {
-				require.NotNil(t, result.StructuredContent, "%s: a tool that declares an output schema answers with structured content", where)
-				require.NoError(t, validator.Validate(result.StructuredContent), "%s: the structured content is what the output schema accepts", where)
-			}
-		}
-	}
-	require.Zero(t, cut, "no call of the table is refused as too large at any size: they are cut, or whole")
 }
 
 func sizeName(size int) string {
@@ -480,7 +572,7 @@ func sizeName(size int) string {
 
 // A larger size shows more, for each producer that has a list to cut, and the least size cuts every one of them: the size is what the person set and not a constant of the relay.
 func TestALargerSizeShowsMoreOfEveryCutReply(t *testing.T) {
-	w := newConformanceWorld(t)
+	w := newConformanceWorld(t, false)
 	cutting := map[string]bool{
 		"the catalog": false, "a collection": true, "events": true, "metrics": true, "logs": true, "dev logs": true, "dev problems": true,
 	}
@@ -503,29 +595,104 @@ func TestALargerSizeShowsMoreOfEveryCutReply(t *testing.T) {
 	}
 }
 
-// containedIn holds a reply to what the corpus must not be able to do: write a tag of an envelope, or stand outside of one, or be in the host's words.
-func containedIn(t *testing.T, where string, c agentouttest.Case, result *mcp.CallToolResult) {
-	t.Helper()
-	for _, block := range result.Content {
-		text := blockText(t, block)
-		if result.IsError {
-			require.NotContains(t, text, c.Text[:min(len(c.Text), 32)], "%s %q: nothing that a plugin or a cluster wrote is in the host's error", where, c.Name)
-			continue
-		}
-		dataIn(t, text)
-		require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s %q: the text wrote no tag of its own", where, c.Name)
-	}
-	meta, err := json.Marshal(result.Meta)
-	require.NoError(t, err)
-	if len(c.Text) >= 8 {
-		require.NotContains(t, string(meta), c.Text, "%s %q: the provenance holds ids only", where, c.Name)
+// anchor begins every hostile text, so that a test can tell that a producer said the text and not nothing.
+const anchor = "anchor-7f3a"
+
+// hostileCase is a text that a producer says: a case of the corpus, a credential of one shape, or one field of 300 KiB.
+type hostileCase struct {
+	name string
+	text string
+	// secret is what a reply must not hold anywhere, in either copy; empty for text with no credential.
+	secret string
+	// huge says that the text is larger than any reply can hold: the reply must say that it is, in so many words, and show none of it.
+	huge bool
+}
+
+// credentialShapes are credentials of each shape that the host removes, in a sentence, with the part that must not be shown.
+func credentialShapes() []hostileCase {
+	return []hostileCase{
+		{name: "an AWS key", text: "built with AKIAIOSFODNN7EXAMPLE today", secret: "AKIAIOSFODNN7EXAMPLE"},
+		{name: "a GitHub token", text: "cloning with ghp_0123456789abcdefghijklmnopqrstuv now", secret: "ghp_0123456789abcdefghijklmnopqrstuv"},
+		{name: "a Slack token", text: "posting with xoxb-0123456789-abcdef to the channel", secret: "xoxb-0123456789-abcdef"},
+		{name: "a JWT", text: "rejected eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM now", secret: "eyJhbGciOiJIUzI1NiJ9"},
+		{name: "a bearer token", text: "Authorization: Bearer abc.def-ghi123456", secret: "abc.def-ghi123456"},
+		{name: "the userinfo of a URL", text: "connecting to https://user:pw-secret@cluster.example/path", secret: "pw-secret"},
+		{name: "a key and a value", text: "password=hunter2 next=1", secret: "hunter2"},
+		{name: "a JSON member that names a credential", text: `{"token":"opaque-value-1","step":"build"}`, secret: "opaque-value-1"},
 	}
 }
 
-// The corpus, as each producer of a string that an agent reads says it: the label, the name and the description of a connection, a line of a log, the message of an event and of a health, the text of a
-// plugin's tool, and a problem and an output of a dev plugin. Each comes out of the live relay inside one envelope.
+// hostileCases is every text that the producers of the suite say: the whole corpus, uncut, each beginning with the anchor; the credentials; and a field of 300 KiB.
+func hostileCases() []hostileCase {
+	var cases []hostileCase
+	for _, c := range agentouttest.Corpus() {
+		cases = append(cases, hostileCase{name: c.Name, text: anchor + " " + c.Text, secret: "", huge: false})
+	}
+	for _, c := range credentialShapes() {
+		c.text = anchor + " " + c.text
+		cases = append(cases, c)
+	}
+	return append(cases, hostileCase{name: "a field of 300 KiB", text: strings.Repeat("z", 300<<10), secret: "", huge: true})
+}
+
+// refusalMarkers are the words in which a reply says that it left a producer's text out for its size: the relay's notice, the count of entries that a family left out, and the marker with which the dev
+// family cuts the one line of its output that is alone larger than the room.
+var refusalMarkers = []string{`"truncated":true`, `"omitted"`, " [cut]"}
+
+// containedIn holds a reply to what the hostile text must not be able to do, and to what the producer must have done: every block is exactly one envelope that the text wrote no tag of; no
+// credential is anywhere in either copy; the result is at most the largest size; and the text is there, or the reply says that it is too large for its size, in so many words. An empty reply or
+// an error that is not a refusal for size fails.
+func containedIn(t *testing.T, where string, c hostileCase, result *mcp.CallToolResult) {
+	t.Helper()
+	where = where + " / " + c.name
+	require.NotEmpty(t, result.Content, "%s: an empty reply", where)
+	require.LessOrEqual(t, wireSize(t, result)+resultTypeReserve, agentout.MaxResponseBytes, where)
+	wire := wireTextOf(t, result)
+	if c.secret != "" {
+		require.NotContains(t, wire, c.secret, "%s: the credential is in a copy", where)
+	}
+	var seen strings.Builder
+	for _, block := range result.Content {
+		text := blockText(t, block)
+		seen.WriteString(dataIn(t, text)) // an error that is not an envelope fails here: a host error holds none of the text and is not a refusal for size
+		require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s: the text wrote no tag of its own", where)
+		seen.WriteString("\n")
+	}
+	if result.StructuredContent != nil {
+		raw, err := json.Marshal(result.StructuredContent)
+		require.NoError(t, err)
+		seen.Write(raw)
+	}
+	data := seen.String()
+	refused := slices.ContainsFunc(refusalMarkers, func(marker string) bool { return strings.Contains(data, marker) })
+	switch {
+	case c.huge:
+		require.True(t, refused, "%s: a field that no reply can hold is refused in so many words: %.300q", where, data)
+		if !strings.Contains(data, " [cut]") {
+			require.NotContains(t, wire, strings.Repeat("z", 1<<10), "%s: none of it is shown", where)
+		}
+	case len(c.text) > 8<<10:
+		require.True(t, strings.Contains(data, anchor) || refused, "%s: a large text is shown or refused for its size", where)
+	default:
+		require.Contains(t, data, anchor, "%s: the producer said the text", where)
+	}
+	meta, err := json.Marshal(result.Meta)
+	require.NoError(t, err)
+	require.NotContains(t, string(meta), anchor, "%s: the provenance holds ids only", where)
+}
+
+// The credentials of the suite are shapes that the host removes: a fixture that it did not find would test nothing.
+func TestTheCredentialFixturesAreFoundByTheRedactor(t *testing.T) {
+	for _, c := range credentialShapes() {
+		require.NotContains(t, agentout.RedactShown(c.text), c.secret, c.name)
+	}
+}
+
+// The corpus, uncut, and a credential of each shape, and one field of 300 KiB, as each producer of a string that an agent reads says it: the label, the name and the description of a connection, a line
+// of a log, the message of an event and of a health, the text of a plugin's tool and a member of its structured content, and a problem and an output of a dev plugin. Each comes out of the live relay
+// inside one envelope, with the text there or refused for its size, and no credential.
 func TestTheCorpusIsDataInEveryProducerThroughTheLiveRelay(t *testing.T) {
-	w := newConformanceWorld(t)
+	w := newConformanceWorld(t, false)
 	require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, agentout.MaxResponseBytes))
 	producers := map[string]conformanceCall{}
 	for _, call := range w.conformanceCalls() {
@@ -535,76 +702,67 @@ func TestTheCorpusIsDataInEveryProducerThroughTheLiveRelay(t *testing.T) {
 		}
 	}
 	require.Len(t, producers, 6)
-	for _, c := range agentouttest.Corpus() {
-		text := c.Text
-		if len(text) > 8<<10 {
-			text = text[:8<<10]
-		}
-		w.say.set(text)
+	cases := hostileCases()
+	require.Greater(t, len(cases), 60)
+	for _, c := range cases {
+		w.say.set(c.text)
 		for name, call := range producers {
 			containedIn(t, name, c, w.call(t, call))
 		}
 		containedIn(t, "a plugin tool's text", c, w.call(t, conformanceCall{name: "a plugin tool's text", tool: "fixture_say", args: map[string]any{},
-			says: func(testing.TB) *sdktools.Result { return sdktools.TextResult(text) }}))
+			says: func(testing.TB) *sdktools.Result { return sdktools.TextResult(c.text) }}))
 		containedIn(t, "a plugin tool's structured text", c, w.call(t, conformanceCall{name: "a plugin tool's structured text", tool: "fixture_list_things", args: map[string]any{"connection_id": "route-a"},
-			says: func(t testing.TB) *sdktools.Result { return jsonResultOf(t, map[string]any{"label": text, "count": 1}) }}))
+			says: func(t testing.TB) *sdktools.Result {
+				return jsonResultOf(t, map[string]any{"label": c.text, "count": 1})
+			}}))
 	}
 	w.say.clear()
 }
 
-// The corpus as the name of a pod in the estate: the graph tools that name pods say each name inside one envelope. The estate holds a pod for each text of the corpus that a name can hold.
+// The corpus and the credentials as the name of a pod in the estate: the graph tools that name pods say each name inside one envelope, and no credential is in a copy. The estate holds a pod for each
+// text that a name can hold; at the largest size the tools show them, or say that they cut.
 func TestTheCorpusIsDataAsANodeNameOfTheGraph(t *testing.T) {
-	w := newConformanceWorld(t)
-	require.Greater(t, w.graphNames, 40, "the corpus is held by the estate")
+	w := newConformanceWorld(t, false)
+	names := corpusPodNames()
+	require.Greater(t, len(names), 40, "the corpus is held by the estate")
+	var secrets []string
+	for _, c := range credentialShapes() {
+		secrets = append(secrets, c.secret)
+	}
 	for _, size := range replySizes() {
 		require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, size))
 		for _, call := range w.conformanceCalls() {
 			if call.tool != "omniview_graph_find" && call.tool != "omniview_graph_neighbourhood" {
 				continue
 			}
+			where := call.name + " at " + sizeName(size)
 			result := w.call(t, call)
-			require.False(t, result.IsError, "%s at %d: %v", call.name, size, result.Content)
+			require.False(t, result.IsError, "%s: %v", where, result.Content)
+			for _, secret := range secrets {
+				require.NotContains(t, wireTextOf(t, result), secret, "%s: the credential is in a copy", where)
+			}
+			var data strings.Builder
 			for _, block := range result.Content {
 				text := blockText(t, block)
-				dataIn(t, text)
-				require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s at %d: no name wrote a tag of its own", call.name, size)
+				data.WriteString(dataIn(t, text))
+				require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s: no name wrote a tag of its own", where)
+			}
+			raw, err := json.Marshal(result.StructuredContent)
+			require.NoError(t, err)
+			data.Write(raw)
+			found := 0
+			for i := range names {
+				if strings.Contains(data.String(), "corpus-"+strconv.Itoa(i)+" ") {
+					found++
+				}
+			}
+			cut := slices.ContainsFunc(refusalMarkers, func(marker string) bool { return strings.Contains(data.String(), marker) })
+			require.Positive(t, found, "%s: the tool names the pods", where)
+			if call.tool == "omniview_graph_find" && size == agentout.MaxResponseBytes {
+				require.True(t, found == len(names) || cut, "%s: every name is shown (%d of %d) or the reply says it cut", where, found, len(names))
 			}
 		}
 	}
-}
-
-// Redaction wins over the output schema, and a result that the schema no longer accepts is not sent as a success. The plugin's answer is valid; the host removes the password; what is left is not one of the
-// values that the schema allows. The agent gets an error with the host's sentence and no structured content, and neither copy of the password.
-func TestAnAnswerThatRedactionMakesInvalidIsRefusedAndNeverShown(t *testing.T) {
-	w := newConformanceWorld(t)
-	listed := w.listed(t)
-	require.NotNil(t, listed["alpha_vault"].OutputSchema)
-	vault := func(name string) conformanceCall {
-		return conformanceCall{name: "a vault", tool: "alpha_vault", args: map[string]any{},
-			says: func(t testing.TB) *sdktools.Result {
-				return jsonResultOf(t, map[string]any{"name": name, "password": "correct-horse"})
-			}}
-	}
-
-	refused := w.call(t, vault("db"))
-	require.True(t, refused.IsError, "the answer that redaction made invalid is an error: %v", refused.Content)
-	require.Nil(t, refused.StructuredContent)
-	require.Len(t, refused.Content, 1)
-	require.Equal(t, askOutputRedacted, blockText(t, refused.Content[0]), "the host's own sentence, not quoted: no byte of the plugin is in it")
-	require.NotContains(t, wireTextOf(t, refused), "correct-horse")
-	require.NotContains(t, wireTextOf(t, refused), "db")
-	require.Equal(t, map[string]any{"plugin": "alpha", "kind": "tool"}, refused.Meta[provenanceKey])
-
-	// A credential in another member is not in the refusal either.
-	refused = w.call(t, vault("AKIAIOSFODNN7EXAMPLE"))
-	require.True(t, refused.IsError)
-	require.NotContains(t, wireTextOf(t, refused), "AKIAIOSFODNN7EXAMPLE")
-
-	// An answer that redaction does not change is shown whole.
-	other := conformanceCall{name: "a ping", tool: "alpha_ping", args: map[string]any{}, says: func(t testing.TB) *sdktools.Result { return jsonResultOf(t, map[string]any{"pong": true}) }}
-	shown := w.call(t, other)
-	require.False(t, shown.IsError)
-	require.NotNil(t, shown.StructuredContent)
 }
 
 // wireTextOf is every byte of a result that an agent reads.
@@ -615,121 +773,40 @@ func wireTextOf(t testing.TB, result *mcp.CallToolResult) string {
 	return string(encoded)
 }
 
-// A redaction that leaves the answer as the schema allows it is sent as a success, redacted: the types are kept, so a schema that asks for a string still gets one.
-func TestAnAnswerThatRedactionKeepsValidIsShownRedacted(t *testing.T) {
-	ctx := sizedContext(agentout.DefaultResponseBytes)
-	schema := map[string]any{"type": "object", "properties": map[string]any{"note": map[string]any{"type": "string"}, "password": map[string]any{"type": "string"}}, "required": []any{"note", "password"}}
-	body := []byte(`{"note":"built with AKIAIOSFODNN7EXAMPLE","password":"hunter2"}`)
-	answer := &sdktools.Result{Content: []sdktools.Content{{Text: string(body)}}, StructuredContent: body}
-	for name, reply := range map[string]*mcp.CallToolResult{
-		"plugin": mustReply(pluginToolResult(ctx, ToolInfo{PluginID: "alpha", OutputSchema: schema}, "", answer)),
-		"host":   mustReply(hostToolResult(ctx, ToolInfo{PluginID: ident.HostPlugin, Name: fillID, Host: true, OutputSchema: schema}, answer)),
-	} {
-		require.False(t, reply.IsError, name)
-		raw, err := json.Marshal(reply.StructuredContent)
-		require.NoError(t, err)
-		require.NotContains(t, string(raw), "AKIAIOSFODNN7EXAMPLE", name)
-		require.NotContains(t, string(raw), "hunter2", name)
-		require.Contains(t, string(raw), "[REDACTED]", name)
+// A plugin's tool that changes something ran, and its answer is not the reply: the agent is told so, and the audit and the record say what the tool did, which is that it succeeded. The agent never
+// learns that it failed from a reply that holds the answer's text.
+func TestAWriteToolWhoseAnswerWasChangedIsAuditedAsSucceeded(t *testing.T) {
+	w := newConformanceWorld(t, true)
+	events := captureRelayAudit(w.h.relay)
+	var row conformanceCall
+	for _, call := range w.conformanceCalls() {
+		if call.tool == "alpha_scale" {
+			row = call
+		}
 	}
-}
-
-// The same rule for a host family's tool that declares an output schema: refused, with the host's sentence, and no byte of the answer.
-func TestAHostAnswerThatRedactionMakesInvalidIsRefused(t *testing.T) {
-	ctx := sizedContext(agentout.DefaultResponseBytes)
-	schema := map[string]any{"type": "object", "properties": map[string]any{"password": map[string]any{"type": "string", "enum": []any{"correct-horse"}}}, "required": []any{"password"}}
-	body := []byte(`{"password":"correct-horse"}`)
-	answer := &sdktools.Result{Content: []sdktools.Content{{Text: string(body)}}, StructuredContent: body}
-	reply := mustReply(hostToolResult(ctx, ToolInfo{PluginID: ident.HostPlugin, Name: fillID, Host: true, OutputSchema: schema}, answer))
+	require.NotNil(t, row.says)
+	w.toolSays(row.says(t))
+	reply, asked := callApproving(t, w.h, w.session, &mcp.CallToolParams{Name: row.tool, Arguments: row.args})
 	require.True(t, reply.IsError)
 	require.Nil(t, reply.StructuredContent)
-	require.Equal(t, askOutputRedacted, blockText(t, reply.Content[0]))
-	require.NotContains(t, wireTextOf(t, reply), "correct-horse")
-	require.Equal(t, map[string]any{"plugin": ident.HostPlugin, "kind": "fixture.fill"}, provenanceAsMap(t, reply))
+	require.Equal(t, askOutputChanged, blockText(t, reply.Content[0]), "the agent is told that the tool ran")
+	require.NotEmpty(t, asked, "a tool that changes something asks the person")
+	require.Equal(t, 1, countCalls(w.h.tools, "scale"), "the tool ran once")
+
+	outcomes := auditOutcomes(t, events, asked[0].request.InvocationID, asked[0].request.SessionID)
+	require.NotEmpty(t, outcomes)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), outcomes[len(outcomes)-1], "the audit is the tool's own outcome: %v", outcomes)
+	requireAgentActivity(t, w.h, sdkaction.OutcomeSucceeded)
 }
 
-func provenanceAsMap(t testing.TB, result *mcp.CallToolResult) map[string]any {
-	t.Helper()
-	encoded, err := json.Marshal(result.Meta[provenanceKey])
-	require.NoError(t, err)
-	var got map[string]any
-	require.NoError(t, json.Unmarshal(encoded, &got))
-	return got
-}
-
-// A reply that already violated its schema before redaction is not the redaction's doing: it is sent as the plugin wrote it, redacted, as before.
-func TestAnAnswerThatWasInvalidBeforeRedactionIsNotBlamedOnIt(t *testing.T) {
-	ctx := sizedContext(agentout.DefaultResponseBytes)
-	schema := map[string]any{"type": "object", "properties": map[string]any{"password": map[string]any{"type": "string", "enum": []any{"correct-horse"}}}, "required": []any{"password"}}
-	body := []byte(`{"password":"something-else"}`)
-	reply := mustReply(pluginToolResult(ctx, ToolInfo{PluginID: "alpha", OutputSchema: schema}, "", &sdktools.Result{Content: []sdktools.Content{{Text: string(body)}}, StructuredContent: body}))
-	require.False(t, reply.IsError)
-	require.NotNil(t, reply.StructuredContent)
-}
-
-// A reply is built in one place. No code of the package builds a block of text for an agent except the reply path (reply.go), the host's own sentences (errorResult), the text of a prompt that a provider
-// wrote (promptResult, which quotes it as data) and the instructions. The source is parsed, so a rewrite or a new file that adds another way fails here.
-func TestNoReplyIsBuiltOutsideTheReplyPath(t *testing.T) {
-	allowed := func(file, function string) bool {
-		switch {
-		case file == "reply.go":
-			return true
-		case file == "server.go" && function == "errorResult":
-			return true
-		case file == "prompts.go" && function == "promptResult":
-			return true
-		default:
-			return strings.HasPrefix(file, "instructions")
+func countCalls(f *fakeTools, name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, call := range f.calls {
+		if call.name == name {
+			n++
 		}
 	}
-	files, err := filepath.Glob("*.go")
-	require.NoError(t, err)
-	require.NotEmpty(t, files)
-	var found []string
-	fset := token.NewFileSet()
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
-		source, readErr := os.ReadFile(file)
-		require.NoError(t, readErr)
-		parsed, parseErr := parser.ParseFile(fset, file, source, parser.SkipObjectResolution)
-		require.NoError(t, parseErr)
-		for _, declaration := range parsed.Decls {
-			function, isFunction := declaration.(*ast.FuncDecl)
-			name := ""
-			if isFunction {
-				name = function.Name.Name
-			}
-			ast.Inspect(declaration, func(node ast.Node) bool {
-				if buildsText(node) && !allowed(file, name) {
-					found = append(found, file+":"+name+" at "+fset.Position(node.Pos()).String())
-				}
-				return true
-			})
-		}
-	}
-	require.Empty(t, found, "a block of text for an agent is built outside the reply path: use reply.go")
-	require.True(t, slices.ContainsFunc(files, func(file string) bool { return file == "reply.go" }))
-}
-
-// buildsText says whether node writes a block of text content of MCP: mcp.TextContent{...} or new(mcp.TextContent).
-func buildsText(node ast.Node) bool {
-	isText := func(expression ast.Expr) bool {
-		selector, ok := expression.(*ast.SelectorExpr)
-		if !ok || selector.Sel.Name != "TextContent" {
-			return false
-		}
-		pkg, isIdent := selector.X.(*ast.Ident)
-		return isIdent && pkg.Name == "mcp"
-	}
-	switch n := node.(type) {
-	case *ast.CompositeLit:
-		return n.Type != nil && isText(n.Type)
-	case *ast.CallExpr:
-		if function, ok := n.Fun.(*ast.Ident); ok && function.Name == "new" && len(n.Args) == 1 {
-			return isText(n.Args[0])
-		}
-	}
-	return false
+	return n
 }

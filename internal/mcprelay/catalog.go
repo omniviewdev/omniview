@@ -65,6 +65,8 @@ type ToolInfo struct {
 	descriptorDigest     string
 	explicitConfirmation bool
 	confirmation         *sdkaction.Confirmation
+	// outputValidator is the compiled output schema of the admitted descriptor, made once with it and read by every reply of the tool. nil: the tool declares none.
+	outputValidator *sdkaction.Validator
 }
 
 // hostAuthority identifies tools whose dispatch lane is owned by the host.
@@ -191,6 +193,12 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 			return info
 		}
 		info.OutputSchema = output
+		validator, err := sdkaction.CompileSchema(*d.OutputSchema)
+		if err != nil {
+			info.Status = StatusInvalidSchema
+			return info
+		}
+		info.outputValidator = validator
 	}
 	if info.Scope == ScopeConnection && !injectConnectionID(schema, pluginID, pluginName) {
 		info.Status = StatusInvalidSchema
