@@ -109,7 +109,7 @@ func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCat
 // never acquire a replacement epoch while previewing this exact mutation.
 func deleteRelationshipObservation(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType) (Observation, error) {
 	var absent Observation
-	if _, graph := deleteDependentsRule(source, descriptor); !graph {
+	if !offersRelationships(source) {
 		return absent, nil
 	}
 	if observed, ok := ctx.Value(observationKey{}).(Observation); ok {

@@ -362,7 +362,7 @@ func humanConfirmation(target invocation.Target, generation, digest, arguments s
 		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
 		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
-		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil,
+		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil,
 	}
 }
 
@@ -481,6 +481,10 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))
 		confirmation.Context = &fix.reason
+	}
+	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
+		counts := h.CountDependents(ctx, plugin, action.Request.Route, action.Request.Reference)
+		confirmation.DependentCounts = &counts
 	}
 	if err = h.askApprover(ctx, confirmation); err != nil {
 		return err
@@ -772,6 +776,8 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, displayName, 1)
+	counts := h.CountDependents(ctx, target.Provider, input.Route, input.Reference)
+	confirmation.DependentCounts = &counts
 	return h.askApprover(ctx, confirmation)
 }
 

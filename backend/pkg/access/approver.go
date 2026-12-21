@@ -60,6 +60,67 @@ type RunContext struct {
 	PreviewedAt    *time.Time    `json:"previewedAt,omitempty"`
 }
 
+// DependentsNotCounted is the reason of a count the graph did not give. It is the one reason, whatever kept the graph from answering: no history, an index that is not ready, a connection the
+// person may not read or a read that ran out of time. A person is told that the graph gave no count and is never told which of these it was.
+const DependentsNotCounted = "notCounted"
+
+// MaxDependentTypes is how many resource types a [DependentCounts] lists. A target that has dependents of more types says how many are left out.
+const MaxDependentTypes = 16
+
+// DependentNumber is a number the graph counted. N is exact unless AtLeast is set: then a bound stopped the count, and there are N or more.
+type DependentNumber struct {
+	N       int  `json:"n"`
+	AtLeast bool `json:"atLeast,omitempty"`
+}
+
+// DependentCount is how many resources of one resource type depend on the target. The type is a name that the plugin of the target chose: it is drawn as data and never as the host's words.
+type DependentCount struct {
+	Type string `json:"type"`
+	DependentNumber
+}
+
+// DependentCounts is what the graph counted of the resources that depend on the target of a destructive action, as the person who is asked can read them. It counts, and never names a resource.
+// Exactly one of Total and Reason is set. A zero Total with no Partial is a count of none; a zero Total that is Partial is not a claim that nothing depends on the target.
+type DependentCounts struct {
+	// Total is every dependent the graph counted, and is absent when it gave no count.
+	Total *DependentNumber `json:"total,omitempty"`
+	// ByType partitions Total by resource type, at most [MaxDependentTypes] of them, in order of type.
+	ByType []DependentCount `json:"byType,omitempty"`
+	// OmittedTypes is how many types ByType leaves out.
+	OmittedTypes int `json:"omittedTypes,omitempty"`
+	// Partial says that the graph did not read everything that could depend on the target: a population was not observed, or a bound cut the read.
+	Partial bool `json:"partial,omitempty"`
+	// Reason is [DependentsNotCounted] when the graph gave no count.
+	Reason string `json:"reason,omitempty"`
+}
+
+// NotCounted is the answer of a graph that gave no count.
+func NotCounted() DependentCounts {
+	return DependentCounts{Total: nil, ByType: nil, OmittedTypes: 0, Partial: false, Reason: DependentsNotCounted}
+}
+
+// Consistent says whether the counts can be true of one target. The consent window refuses a question that holds counts that cannot, so the host must never send one: a count has a total or the
+// reason there is none and not both; no type is listed twice, and none with no count; the types of an exact total never add up to more than it, and what it has over them is at least one for each type
+// that is left out; no type is bounded under a total that is exact; and nothing is left out of a list that is not there to say it.
+func (c DependentCounts) Consistent() bool {
+	if c.Total == nil {
+		return c.Reason == DependentsNotCounted && len(c.ByType) == 0 && c.OmittedTypes == 0 && !c.Partial
+	}
+	if c.Reason != "" || c.Total.N < 0 || c.OmittedTypes < 0 || len(c.ByType) > MaxDependentTypes {
+		return false
+	}
+	seen := make(map[string]struct{}, len(c.ByType))
+	sum := 0
+	for _, one := range c.ByType {
+		if _, twice := seen[one.Type]; twice || one.Type == "" || one.N <= 0 || (one.AtLeast && !c.Total.AtLeast) {
+			return false
+		}
+		seen[one.Type] = struct{}{}
+		sum += one.N
+	}
+	return c.Total.AtLeast || (sum <= c.Total.N && c.Total.N-sum >= c.OmittedTypes)
+}
+
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
 // automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
@@ -95,6 +156,9 @@ type Confirmation struct {
 	Subject *Subject    `json:"subject,omitempty"`
 	Origin  *Origin     `json:"origin,omitempty"`
 	Context *RunContext `json:"context,omitempty"`
+	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
+	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
+	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

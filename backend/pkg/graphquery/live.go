@@ -302,6 +302,12 @@ func mustKey(reference *resourcev2.ResourceReference) string {
 // what such a type holds of the resource is missing from the answer. It lists none for a hub that has no table of holders, and for a connection that observes all of its
 // types.
 func (c *call) unreadOf(request NeighbourhoodRequest) []Unread {
+	return c.unreadWithin(request, 1)
+}
+
+// unreadWithin is unreadOf for a walk of several hops: it lists the types that can hold what the walk asks for into the resource, or into a type that can hold it into the resource, to the
+// depth of the walk, and that the connection is not reading. Each type is listed once, in the order the walk first reaches it.
+func (c *call) unreadWithin(request NeighbourhoodRequest, depth int) []Unread {
 	connections := c.reach.Connections()
 	// An anchor is the one resource of its connection that the caller reads: what the connection does not read of its types is not told.
 	if c.anchored != nil || c.hub.holders == nil || request.Target.Reference == nil || len(connections) == 0 || connections[0].Reason != access.Reads || len(connections[0].Unobserved) == 0 {
@@ -309,16 +315,36 @@ func (c *call) unreadOf(request NeighbourhoodRequest) []Unread {
 	}
 	primary := &connections[0]
 	var unread []Unread
-	for _, typ := range c.hub.holders.Holders(primary.Plugin, primary.Connection, request.Target.Reference.Address.Type, request.Relationships) {
-		i := slices.IndexFunc(primary.Unobserved, func(held access.Unobserved) bool { return held.Type == typ })
-		if i < 0 {
-			continue
+	var reached []string
+	frontier := []string{request.Target.Reference.Address.Type}
+	for hop := 0; hop < depth && len(frontier) > 0; hop++ {
+		var next []string
+		for _, held := range frontier {
+			for _, typ := range c.hub.holders.Holders(primary.Plugin, primary.Connection, held, request.Relationships) {
+				if slices.Contains(reached, typ) {
+					continue
+				}
+				reached = append(reached, typ)
+				next = append(next, typ)
+				if gap, unobserved := unreadType(primary, typ); unobserved {
+					unread = append(unread, gap)
+				}
+			}
 		}
-		reason := UnreadPending
-		if primary.Unobserved[i].Reason == access.Refused {
-			reason = UnreadRefused
-		}
-		unread = append(unread, Unread{Connection: primary.Connection, Type: typ, Reason: reason})
+		frontier = next
 	}
 	return unread
+}
+
+// unreadType says whether the connection is not reading a type, and why.
+func unreadType(connection *access.Connection, typ string) (Unread, bool) {
+	i := slices.IndexFunc(connection.Unobserved, func(unobserved access.Unobserved) bool { return unobserved.Type == typ })
+	if i < 0 {
+		return Unread{Connection: "", Type: "", Reason: ""}, false
+	}
+	reason := UnreadPending
+	if connection.Unobserved[i].Reason == access.Refused {
+		reason = UnreadRefused
+	}
+	return Unread{Connection: connection.Connection, Type: typ, Reason: reason}, true
 }

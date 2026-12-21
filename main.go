@@ -916,6 +916,9 @@ func main() {
 	graphLive.SetKeyPolicy(graphKeyPolicy)
 	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, graphLive)
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess)
+	// A confirmation of a destructive action counts what depends on its target through the hub, as the window of the person who is asked.
+	graphReads := resource.NewGraphReadPool(graphHistoryAdmission)
+	resourceController.SetDependents(resource.NewGraphDependents(resourceBoundary, graphHub, graphReads))
 	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphquery.NewPresence(graphHistoryBackend), graphHistoryBackend,
 		resource.NewGraphHistoryActivity(activityService),
 		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
@@ -1249,7 +1252,7 @@ func main() {
 	agentRecorder.SetTraceStageFilter(actionTraceFilter)
 	// An agent reads the graph through the hub, as a window does, with the tools of one host family: its calls are admitted by the same boundary, bounded by the pool the graph services
 	// share, and read under their session's reach.
-	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: resource.NewGraphReadPool(graphHistoryAdmission), Boundary: resourceBoundary})
+	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: graphReads, Boundary: resourceBoundary})
 	// One list holds the host's own entries: the delete the hub runs and every tool of the families below. The relay serves the same families to agents; a window reads the list through
 	// the action service.
 	hostFamilies := []actions.HostFamily{devTools.MCPTools(), graphTools}

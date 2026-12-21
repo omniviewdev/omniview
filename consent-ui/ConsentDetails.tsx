@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { ActionConfirmProps } from './ConsentPage';
-import type { NativeDetails } from './NativeArguments';
+import type { DependentCounts, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
@@ -52,6 +52,101 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
   });
 }
 
+/**
+ * What the graph counted of what depends on a target, in the host's own words. The graph's absence of a count is never put as a count of none, and a count of none that the graph could not
+ * fully read is never put as "nothing depends on this". The number is of dependency links: the graph can reach one resource in two ways, so the words never say how many resources there are.
+ * Nothing of a plugin is in these words: the resource types it names are drawn apart, by `DependentTypes`.
+ */
+export function dependentsSummary({ total, partial = false }: DependentCounts): string {
+  if (total === undefined) {
+    return 'The graph gave no count of what depends on this, so nothing can be said about it.';
+  }
+
+  const incomplete = partial ? ' The graph does not cover everything that could depend on this.' : '';
+  if (total.n === 0 && total.atLeast !== true) {
+    return `The graph counted no dependency links to this.${incomplete}`;
+  }
+
+  const number = `${total.atLeast === true ? 'at least ' : ''}${String(total.n)}`;
+  return `The graph counted ${number} dependency ${total.n === 1 && total.atLeast !== true ? 'link' : 'links'} to this.${incomplete}`;
+}
+
+/** What a count is, said once: advisory, from the moment the review was made. The host does not read it again before it asks. */
+export const DEPENDENTS_ADVISORY = 'Counted when this was asked and not checked again. A resource may be counted more than once.';
+
+/**
+ * What the counts of several targets say together, for the part of the page that is read before the details. Each target is in the tallies it earns, and a target can be in two:
+ * - confirmed with links: the graph counted at least one dependency link to it, whatever else it did not read. A positive count that was read in part or to a bound is here.
+ * - confirmed none: the graph counted none, read all of what could hold one, and was stopped by no bound. Only an exact and complete zero is here.
+ * - incomplete: the graph gave no count, or counted in part or to a bound. A positive count that was read in part is here as well as above; a zero that was read in part is only here.
+ * Nothing that is incomplete is ever added up as none. With any incomplete target the number of targets with links is a least number, and the words say so; when no target could be counted at all, the
+ * words say that and give no number.
+ */
+export function dependentsRollup(all: ReadonlyArray<DependentCounts | undefined>): string | undefined {
+  if (all.every(counts => counts === undefined)) {
+    return undefined;
+  }
+
+  let confirmedWithLinks = 0;
+  let incomplete = 0;
+  let assessed = 0;
+  for (const counts of all) {
+    if (counts?.total === undefined) {
+      incomplete++;
+      continue;
+    }
+
+    assessed++;
+    if (counts.total.n > 0) {
+      confirmedWithLinks++;
+    }
+
+    if (counts.partial === true || counts.total.atLeast === true) {
+      incomplete++;
+    }
+  }
+
+  if (assessed === 0) {
+    return 'No targets could be assessed.';
+  }
+
+  if (incomplete === 0) {
+    return `${String(confirmedWithLinks)} of ${String(all.length)} targets have dependency links.`;
+  }
+
+  // Not "at least 0": a number that stands for nothing is not a lower bound a person can use.
+  const open = `${String(incomplete)} not counted in full`;
+  return confirmedWithLinks === 0
+    ? `No target is confirmed to have dependency links; ${open}.`
+    : `At least ${String(confirmedWithLinks)} of ${String(all.length)} targets have dependency links; ${open}.`;
+}
+
+/** The counts by resource type. The type names are a plugin's, so each is drawn as data and never inside a sentence. `labelled` is false where a quotation around the list already has the name. */
+export function DependentTypes({ counts: { byType = [], omittedTypes = 0 }, labelled = true }: { readonly counts: DependentCounts; readonly labelled?: boolean }) {
+  if (byType.length === 0 && omittedTypes === 0) {
+    return null;
+  }
+
+  return (
+    <ul aria-label={labelled ? 'Dependents by type' : undefined}>
+      {byType.map(({ type, n, atLeast }) => (
+        <li key={type}><bdi>{visibleText(type)}</bdi>: {atLeast === true ? 'at least ' : ''}{n}</li>
+      ))}
+      {omittedTypes > 0 && <li>{`+${String(omittedTypes)} more not shown`}</li>}
+    </ul>
+  );
+}
+
+function Dependents({ counts }: { readonly counts: DependentCounts }) {
+  return (
+    <>
+      <p>{dependentsSummary(counts)}</p>
+      <DependentTypes counts={counts} />
+      {counts.total !== undefined && <p>{DEPENDENTS_ADVISORY}</p>}
+    </>
+  );
+}
+
 function Prose({ title, message }: { readonly title: string; readonly message: string }) {
   return (
     <>
@@ -85,37 +180,51 @@ function DeletionIdentity({ address }: Pick<BatchTarget['reference'], 'address'>
 }
 
 function DeletionEvidence({ evidence }: Pick<BatchTarget, 'evidence'>) {
-  if (!evidence || Object.keys(evidence).length === 0) {
-    return <p>Deletion evidence unavailable.</p>;
+  // What the graph counted is not what the plugin gave: a target whose plugin gave no evidence says so, whether or not the graph counted.
+  const { dependentCounts, ...given } = evidence ?? {};
+  if (Object.keys(given).length === 0) {
+    return (
+      <>
+        <p>Deletion evidence unavailable.</p>
+        {dependentCounts !== undefined && <dl>
+          <dt>Counted by the graph</dt>
+          <dd><Dependents counts={dependentCounts} /></dd>
+        </dl>}
+      </>
+    );
   }
 
   return (
     <dl>
-      {evidence.propagation !== undefined && <>
-        <dt>Propagation</dt>
-        <dd><bdi>{visibleText(evidence.propagation)}</bdi></dd>
+      {dependentCounts !== undefined && <>
+        <dt>Counted by the graph</dt>
+        <dd><Dependents counts={dependentCounts} /></dd>
       </>}
-      {evidence.finalizers !== undefined && <>
+      {given.propagation !== undefined && <>
+        <dt>Propagation</dt>
+        <dd><bdi>{visibleText(given.propagation)}</bdi></dd>
+      </>}
+      {given.finalizers !== undefined && <>
         <dt>Finalizers</dt>
-        <dd>{evidence.finalizers.length === 0 ? 'None reported' : (
-          <ul>{evidence.finalizers.map((finalizer, index) => (
+        <dd>{given.finalizers.length === 0 ? 'None reported' : (
+          <ul>{given.finalizers.map((finalizer, index) => (
             <li key={index}><bdi>{visibleText(finalizer)}</bdi></li>
           ))}</ul>
         )}</dd>
       </>}
-      {evidence.dependents !== undefined && <>
+      {given.dependents !== undefined && <>
         <dt>Dependents</dt>
-        <dd>{evidence.dependents.length === 0 ? 'None reported' : (
-          <ul>{evidence.dependents.map((reference, index) => (
+        <dd>{given.dependents.length === 0 ? 'None reported' : (
+          <ul>{given.dependents.map((reference, index) => (
             <li key={index}>
               <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference, null, 2), true)}</pre>
             </li>
           ))}</ul>
         )}</dd>
       </>}
-      {evidence.warnings !== undefined && evidence.warnings.length !== 0 && <>
+      {given.warnings !== undefined && given.warnings.length !== 0 && <>
         <dt>Warnings</dt>
-        <dd><ul>{evidence.warnings.map((warning, index) => (
+        <dd><ul>{given.warnings.map((warning, index) => (
           <li key={index}><bdi>{visibleText(warning)}</bdi></li>
         ))}</ul></dd>
       </>}
@@ -129,7 +238,7 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
       <h2>Affected targets ({targets.length})</h2>
       {deleting && <p>Warnings may include provider text. This preview may not include every dependent or finalizer.</p>}
       <ol aria-label="Affected targets">
-        {targets.map(({ reference, expectedRevision, evidence }, index) => (
+        {targets.map(({ reference, expectedRevision, evidence, dependentCounts }, index) => (
           <li key={index}>
             {deleting && <DeletionIdentity address={reference.address} />}
             <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference.address, null, 2), true)}</pre>
@@ -142,6 +251,10 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
               </>}
             </dl>
             {deleting && <DeletionEvidence evidence={evidence} />}
+            {dependentCounts !== undefined && <dl>
+              <dt>Counted by the graph</dt>
+              <dd><Dependents counts={dependentCounts} /></dd>
+            </dl>}
           </li>
         ))}
       </ol>
@@ -199,6 +312,10 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         {(!details && (request.incarnation || (request.stage === 'exact' && request.target.Object))) && <>
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
+        </>}
+        {request.dependentCounts !== undefined && <>
+          <dt>Counted by the graph</dt>
+          <dd><Dependents counts={request.dependentCounts} /></dd>
         </>}
         {request.subject && <>
           <dt>Subject</dt>

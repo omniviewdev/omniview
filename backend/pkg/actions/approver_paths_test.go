@@ -500,6 +500,8 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 				Message: "This deletes the selected resource.", Label: "Delete", Effect: string(sdkaction.EffectDestructive),
 				DescriptorDigest: "digest", Generation: "generation", Incarnation: "delete-uid",
 				Subject: &access.Subject{Name: "object", Kind: "Object", Meta: target.Connection},
+				// A hub with no graph says so: a person who deletes is asked with the word that nothing was counted.
+				DependentCounts: new(access.NotCounted()),
 			}
 		},
 		effects:    func() int { synctest.Wait(); return int(committed.Load()) },

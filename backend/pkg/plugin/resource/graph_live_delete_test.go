@@ -55,6 +55,8 @@ type reviewShape struct {
 	descriptor func(*resourcev2.ResourceType)
 	// plain makes the plugin one that gives the record of a resource and offers no relationships.
 	plain bool
+	// counter counts what depends on the resource, as the graph hub does for the window that deletes it. None means the host has no graph.
+	counter actions.DependentCounter
 }
 
 // plainProvider is a plugin that gives the record of a resource and offers no relationships.
@@ -80,6 +82,9 @@ func reviewWith(
 		return get(int(reads.Add(1)), request)
 	}
 	registerMockPlugin(ctrl, "p1", provider)
+	if shape.counter != nil {
+		ctrl.SetDependents(shape.counter)
+	}
 	NewGraphLive(ctrl, nil)
 	peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
 	holder := sourceTestRecord(peer.Target, "holder", "holder-incarnation")
@@ -230,8 +235,8 @@ func TestDeleteReviewSaysItCouldNotReadWhenThePluginRefusesTheRecordOfTheResourc
 }
 
 // The review of a resource says what it could not show. A record that cannot be used to review the resource, because the plugin gives none for it or gives one that is bound to no
-// revision, is evidence that is missing, and a review of a type that names dependents (the plugin names them with its record, or the graph lists them) does not read as a resource
-// that takes nothing with it. A type that has no rule that names dependents has nothing that is missing.
+// revision, is evidence that is missing, and a review of a type whose dependents the graph lists does not read as a resource that takes nothing with it. A type of a plugin that offers no
+// relationships has no rule that names dependents, and has nothing that is missing.
 func TestDeleteReviewSaysWhatItCouldNotShowWhenTheRecordOfTheResourceCannotBeUsed(t *testing.T) {
 	unrevised := func(_ int, request resourcev2.GetRequest) (resourcev2.Record, error) {
 		record := batchDeleteRecord(request)
@@ -241,8 +246,6 @@ func TestDeleteReviewSaysWhatItCouldNotShowWhenTheRecordOfTheResourceCannotBeUse
 	noRepresentation := func(descriptor *resourcev2.ResourceType) {
 		descriptor.DefaultRepresentation, descriptor.Representations = "", nil
 	}
-	declares := func(descriptor *resourcev2.ResourceType) { descriptor.Links = []string{deleteDependentLink} }
-	both := func(descriptor *resourcev2.ResourceType) { noRepresentation(descriptor); declares(descriptor) }
 	for _, test := range []struct {
 		name   string
 		shape  reviewShape
@@ -250,10 +253,8 @@ func TestDeleteReviewSaysWhatItCouldNotShowWhenTheRecordOfTheResourceCannotBeUse
 		marked bool
 	}{
 		{"a record bound to no revision, of a type whose dependents the graph lists", reviewShape{descriptor: nil, plain: false}, unrevised, true},
-		{"a record bound to no revision, of a type whose plugin names the dependents with its record", reviewShape{descriptor: declares, plain: true}, unrevised, true},
 		{"a record bound to no revision, of a type that has no rule that names dependents", reviewShape{descriptor: nil, plain: true}, unrevised, false},
 		{"no way to read the record, of a type whose dependents the graph lists", reviewShape{descriptor: noRepresentation, plain: false}, nil, true},
-		{"no way to read the record, of a type whose plugin names the dependents with its record", reviewShape{descriptor: both, plain: true}, nil, true},
 		{"no way to read the record, of a type that has no rule that names dependents", reviewShape{descriptor: noRepresentation, plain: true}, nil, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -273,29 +274,26 @@ func TestDeleteReviewSaysWhatItCouldNotShowWhenTheRecordOfTheResourceCannotBeUse
 	}
 }
 
-// The evidence that a plugin gives with its record is the plugin's to give for the types that declare it: one fact that the type does not declare makes all of it invalid, and the
-// dependents that it names go with it. The review says that they are missing, and does not read as a resource that takes nothing with it.
+// The evidence that a plugin gives with its record is the plugin's to give for the types that declare it: one fact that the type does not declare makes all of it invalid. The review says
+// that it is missing, and does not read as a resource that takes nothing with it.
 func TestDeleteReviewSaysItCouldNotShowTheEvidenceThePluginGaveWhenItIsNotValidForTheType(t *testing.T) {
 	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
 	provider.GetRelationshipsFunc = ownedByName
 	invalid := func(_ int, request resourcev2.GetRequest) (resourcev2.Record, error) {
 		record := batchDeleteRecord(request)
-		dependent := record.Reference
-		dependent.Address.ID, dependent.Incarnation = "dependent", new("child-uid")
 		record.Derived = &resourcev2.DerivedFacts{
 			Facts: map[string]resourcev2.FactValue{"undeclared.fact": resourcev2.StringFact("a fact that the type does not declare")},
 			Parts: nil,
-			Links: []resourcev2.DerivedLink{{Relation: deleteDependentLink, Target: dependent, UID: "child-uid", Facts: nil}},
+			Links: nil,
 		}
 		return record, nil
 	}
-	declares := func(descriptor *resourcev2.ResourceType) { descriptor.Links = []string{deleteDependentLink} }
 
-	evidence, err := reviewWith(t, provider, reviewShape{descriptor: declares, plain: false}, invalid, nil)
+	evidence, err := reviewWith(t, provider, reviewShape{descriptor: nil, plain: true}, invalid, nil)
 
 	require.NoError(t, err)
-	assert.Empty(t, evidence.Dependents, "none of the evidence that is not valid is shown")
-	assert.Equal(t, []string{deleteEvidenceLimited}, evidence.Warnings, "and that is said, not left as a review of a resource with no dependents")
+	assert.Empty(t, evidence.Propagation, "none of the evidence that is not valid is shown")
+	assert.Equal(t, []string{deleteEvidenceLimited}, evidence.Warnings, "and that is said, not left as a review of a resource with nothing to show")
 }
 
 // A resource that is replaced while the graph is read has the members of its replacement listed under its name. The review reads the resource again after the listing, and a

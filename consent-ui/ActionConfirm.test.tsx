@@ -1804,6 +1804,210 @@ it('reads an instant with any number of digits of fraction, and an offset', asyn
   }
 });
 
+describe('the next window for what depends on the target of a destructive request', () => {
+  const counted = { total: { n: 5 }, byType: [{ type: 'Pod', n: 3 }, { type: 'ReplicaSet', n: 2 }] };
+  const section = async (counts: unknown, wire: Record<string, unknown> = removal) => {
+    const { prompt } = await showWire({ ...wire, dependentCounts: counts });
+    return { prompt, dependents: within(prompt.getByRole('region', { name: 'Dependents' })) };
+  };
+
+  it('says how many resources depend on the one target, by type, in a section ahead of the details', async () => {
+    const { prompt, dependents } = await section(counted);
+    expect(dependents.getByRole('heading', { level: 2, name: 'Dependents' })).toBeVisible();
+    expect(dependents.getByText('The graph counted 5 dependency links to this.')).toBeVisible();
+    expect(dependents.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+    const types = within(dependents.getByLabelText('Dependents by type')).getByRole('list');
+    expect(types).toHaveTextContent('Pod: 3');
+    expect(types).toHaveTextContent('ReplicaSet: 2');
+    expect(dependents.queryByText('Not counted')).toBeNull();
+    expect(follows(dependents.getByRole('heading', { level: 2 }), prompt.getByRole('button', { name: 'Details' }))).toBe(true);
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('says that the graph gave no count, and never that nothing depends on the target', async () => {
+    const { dependents } = await section({ reason: 'notCounted' });
+    expect(dependents.getByText('The graph gave no count of what depends on this, so nothing can be said about it.')).toBeVisible();
+    expect(dependents.getByText('Not counted')).toBeVisible();
+    expect(dependents.queryByText(/counted no dependency/)).toBeNull();
+    expect(dependents.queryByText(/not checked again/)).toBeNull();
+    expect(dependents.queryByRole('list')).toBeNull();
+  });
+
+  it('says none only for a graph that read everything, and never for one that did not', async () => {
+    const exact = await section({ total: { n: 0 } });
+    expect(exact.dependents.getByText('The graph counted no dependency links to this.')).toBeVisible();
+    expect(exact.dependents.queryByText('Partly counted')).toBeNull();
+    cleanup();
+    const partial = await section({ total: { n: 0 }, partial: true });
+    expect(partial.dependents.getByText('The graph counted no dependency links to this. The graph does not cover everything that could depend on this.')).toBeVisible();
+    expect(partial.dependents.getByText('Partly counted')).toBeVisible();
+  });
+
+  it('says at least when a bound stopped the count, for the total and for a type', async () => {
+    const { dependents } = await section({ total: { n: 50000, atLeast: true }, byType: [{ type: 'Pod', n: 50000, atLeast: true }], omittedTypes: 2 });
+    expect(dependents.getByText('The graph counted at least 50000 dependency links to this.')).toBeVisible();
+    expect(dependents.getByLabelText('Dependents by type')).toHaveTextContent('Pod: at least 50000');
+    expect(dependents.getByText('+2 more not shown')).toBeVisible();
+  });
+
+  it('draws a type name as quoted data, escaped, and never inside a sentence of the host', async () => {
+    const { dependents } = await section({ total: { n: 1 }, byType: [{ type: `Pod\u202E${inert}`, n: 1 }] });
+    const quoted = dependents.getByLabelText('Dependents by type').closest('blockquote');
+    expect(quoted).not.toBeNull();
+    expect(quoted).toHaveTextContent(`Pod⟦U+202E⟧${inert}: 1`);
+    expect(document.body.querySelector('img')).toBeNull();
+    expect(dependents.getByText('The graph counted 1 dependency link to this.')).toBeVisible();
+  });
+
+  it('draws the question as it was when the member is absent', async () => {
+    const { prompt } = await showWire(removal);
+    expect(prompt.queryByRole('region', { name: 'Dependents' })).toBeNull();
+    await person().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.queryByText('Counted by the graph')).toBeNull();
+  });
+
+  it('puts the same counts in the rows of the details', async () => {
+    const { prompt } = await section(counted);
+    await person().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getByText('Counted by the graph', { selector: 'dt' }).nextElementSibling).toHaveTextContent('The graph counted 5 dependency links to this.');
+  });
+
+  it.each([
+    { member: 'a negative total', counts: { total: { n: -1 } } },
+    { member: 'a fractional total', counts: { total: { n: 1.5 } } },
+    { member: 'a total and a reason', counts: { total: { n: 1 }, reason: 'notCounted' } },
+    { member: 'neither a total nor a reason', counts: {} },
+    { member: 'a reason the page does not know', counts: { reason: 'pending' } },
+    { member: 'types with no total', counts: { reason: 'notCounted', byType: [{ type: 'Pod', n: 1 }] } },
+    { member: 'a member it does not know', counts: { total: { n: 1 }, names: ['pod-1'] } },
+    { member: 'a type with a member it does not know', counts: { total: { n: 1 }, byType: [{ type: 'Pod', n: 1, name: 'pod-1' }] } },
+    { member: 'a type with no count', counts: { total: { n: 1 }, byType: [{ type: 'Pod', n: 0 }] } },
+    { member: 'an empty type name', counts: { total: { n: 1 }, byType: [{ type: '', n: 1 }] } },
+    { member: 'more types than the host lists', counts: { total: { n: 17 }, byType: Array.from({ length: 17 }, (_, index) => ({ type: `Type${String(index)}`, n: 1 })) } },
+    { member: 'a partial that is not a flag', counts: { total: { n: 1 }, partial: 'yes' } },
+    { member: 'an exact zero with a type under it', counts: { total: { n: 0 }, byType: [{ type: 'Pod', n: 1 }] } },
+    { member: 'types that add up to more than an exact total', counts: { total: { n: 2 }, byType: [{ type: 'Pod', n: 2 }, { type: 'Node', n: 1 }] } },
+    { member: 'a type that is bounded under an exact total', counts: { total: { n: 2 }, byType: [{ type: 'Pod', n: 2, atLeast: true }] } },
+    { member: 'a type listed twice', counts: { total: { n: 4 }, byType: [{ type: 'Pod', n: 2 }, { type: 'Pod', n: 2 }] } },
+    { member: 'more types left out than the total leaves room for', counts: { total: { n: 3 }, byType: [{ type: 'Pod', n: 3 }], omittedTypes: 1 } },
+  ])('refuses a question that carries $member', async ({ counts }) => {
+    const fetch = privateChannel(Response.json({ request: { ...removal, dependentCounts: counts }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+  });
+
+  it.each([
+    { question: 'a write', wire: { ...removal, effect: 'write' } },
+    { question: 'an agent’s', wire: { ...request } },
+    { question: 'a batch', wire: { ...nativeBatch, argumentsJSON: batchArguments([batchTarget(1)]) } },
+  ])('refuses the count on $question question, which the host never counts', async ({ wire }) => {
+    const fetch = privateChannel(Response.json({ request: { ...wire, dependentCounts: counted }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+  });
+
+  describe('in a deletion', () => {
+    const evidence = (counts: unknown, index = 1) => ({ ...deleteTarget(index), evidence: { dependentCounts: counts } });
+    const single = (counts: unknown) => ({ ...singleNativeDelete, argumentsJSON: deleteArguments([evidence(counts)]) });
+
+    it('shows the count of the one target beside its exact list, outside the details as well', async () => {
+      const { prompt } = await showWire(single(counted));
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('The graph counted 5 dependency links to this.')).toBeVisible();
+      await person().click(prompt.getByRole('button', { name: 'Details' }));
+      expect(prompt.getByText('Counted by the graph', { selector: 'dt' }).nextElementSibling).toHaveTextContent('The graph counted 5 dependency links to this.');
+    });
+
+    it('says the graph gave no count for a target that has none, and never reads it as none', async () => {
+      const { prompt } = await showWire(single({ reason: 'notCounted' }));
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText(/gave no count/)).toBeVisible();
+      expect(prompt.queryByText(/counted no dependency/)).toBeNull();
+    });
+
+    it('keeps the counts of each target of several with the target, in the details', async () => {
+      const { prompt } = await showWire({
+        ...nativeDelete,
+        argumentsJSON: deleteArguments([evidence(counted), { ...deleteTarget(2), evidence: { dependentCounts: { reason: 'notCounted' } } }]),
+      });
+      await person().click(prompt.getByRole('button', { name: 'Details' }));
+      const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
+      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
+      expect(targets[1]).toHaveTextContent('The graph gave no count of what depends on this');
+    });
+
+    it('says, ahead of the details, how many of several targets have dependents, and never adds an uncounted target up as none', async () => {
+      const { prompt } = await showWire({
+        ...nativeDelete,
+        argumentsJSON: deleteArguments([
+          evidence(counted),
+          { ...deleteTarget(2), evidence: { dependentCounts: { reason: 'notCounted' } } },
+          evidence({ total: { n: 0 } }, 3),
+          evidence({ total: { n: 0 }, partial: true }, 4),
+        ]),
+      });
+      const section = within(prompt.getByRole('region', { name: 'Dependents' }));
+      expect(section.getByText('At least 1 of 4 targets have dependency links; 2 not counted in full.')).toBeVisible();
+      expect(section.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+      expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('says that no target could be assessed, and not that none has dependents', async () => {
+      const { prompt } = await showWire({
+        ...nativeDelete,
+        argumentsJSON: deleteArguments([evidence({ reason: 'notCounted' }), evidence({ reason: 'notCounted' }, 2)]),
+      });
+      const section = within(prompt.getByRole('region', { name: 'Dependents' }));
+      expect(section.getByText('No targets could be assessed.')).toBeVisible();
+      expect(section.queryByText(/0 of 2/)).toBeNull();
+    });
+
+    it('says everything that was counted as it is, without a mark for what was not', async () => {
+      const { prompt } = await showWire({ ...nativeDelete, argumentsJSON: deleteArguments([evidence(counted), evidence({ total: { n: 2 } }, 2)]) });
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('2 of 2 targets have dependency links.')).toBeVisible();
+    });
+
+    it('still says the plugin gave no evidence when only the graph counted', async () => {
+      const { prompt } = await showWire({ ...nativeDelete, argumentsJSON: deleteArguments([evidence(counted), evidence({ total: { n: 1 } }, 2)]) });
+      await person().click(prompt.getByRole('button', { name: 'Details' }));
+      const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
+      expect(targets[0]).toHaveTextContent('Deletion evidence unavailable.');
+      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
+    });
+
+    it('refuses evidence whose count is malformed', async () => {
+      const fetch = privateChannel(Response.json({ request: single({ total: { n: 1 }, reason: 'notCounted' }), challenge }));
+      render(<ConsentPage Confirm={NextActionConfirm} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+    });
+  });
+
+  describe('in a batch of a destructive action', () => {
+    const destructiveBatch = (targets: readonly unknown[], effect = 'destructive') => ({ ...nativeBatch, effect, argumentsJSON: batchArguments(targets) });
+
+    it('shows the count that each target carries', async () => {
+      const { prompt } = await showWire(destructiveBatch([
+        { ...batchTarget(1), dependentCounts: counted },
+        { ...batchTarget(2), dependentCounts: { reason: 'notCounted' } },
+      ]));
+      await person().click(prompt.getByRole('button', { name: 'Details' }));
+      const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
+      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
+      expect(targets[1]).toHaveTextContent('The graph gave no count of what depends on this');
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('At least 1 of 2 targets have dependency links; 1 not counted in full.')).toBeVisible();
+    });
+
+    it('refuses a count on the target of a batch that is not destructive', async () => {
+      const fetch = privateChannel(Response.json({ request: destructiveBatch([{ ...batchTarget(1), dependentCounts: counted }], 'write'), challenge }));
+      render(<ConsentPage Confirm={NextActionConfirm} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+    });
+  });
+});
+
 // What the page sends the host about its window, in order.
 const sizeCall = (url: string, height?: number) => [url, {
   method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { readNativeDetails, type NativeDetails, type NativeStage } from './NativeArguments';
+import { readDependentCounts, readNativeDetails, type DependentCounts, type NativeDetails, type NativeStage } from './NativeArguments';
 
 const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
@@ -74,6 +74,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly subject?: Subject;
   readonly origin?: Origin;
   readonly context?: RunContext;
+  /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
+  readonly dependentCounts?: DependentCounts;
 };
 
 type Confirmation = BaseConfirmation & (
@@ -223,12 +225,15 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const subject = data.subject === undefined ? undefined : decodeSubject(data.subject);
   const origin = data.origin === undefined ? undefined : decodeOrigin(data.origin);
   const context = data.context === undefined ? undefined : decodeContext(data.context);
+  const dependentCounts = data.dependentCounts === undefined ? undefined : readDependentCounts(data.dependentCounts);
   if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
-    || (data.context !== undefined && context === undefined)) {
+    || (data.context !== undefined && context === undefined)
+    // The host counts what depends on a target for the one question of a destructive action that a window started, and for no other.
+    || (data.dependentCounts !== undefined && (dependentCounts === undefined || stage !== 'exact' || data.kind !== 'window' || data.effect !== 'destructive'))) {
     return undefined;
   }
 
-  const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context };
+  const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context, dependentCounts };
   const { challenge } = value;
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential') {
     return { challenge, request: { ...request, stage } };
