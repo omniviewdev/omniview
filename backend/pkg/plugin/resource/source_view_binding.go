@@ -2,6 +2,9 @@ package resource
 
 import (
 	"context"
+	"slices"
+
+	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -58,10 +61,12 @@ func (a *ViewArm) openResources(ctx context.Context, b viewdata.ResourcesBinding
 	// The key of the view is the key of the binding as resolved: a representation left empty, and a dimension left out, are the catalog's own words once resolved. Two bindings that
 	// the catalog reads as one target are of one key, as they read one session.
 	b.Representation, b.Scope = resolved.Target.Representation, resolved.Target.Scope
-	return a.open(ctx, b.Plugin, b, resolved, string(b.Updates), reader)
+	return a.open(ctx, b.Plugin, b, resolved, string(b.Updates), reader, false)
 }
 
-// openObject admits the entire collection needed to find the reference. A selection-only dimension is unrestricted: an opaque id never implies a selection.
+// openObject reads the one record the reference names when the type declares the dimension that selects its id (a point read, admitted for that record alone), and the
+// collection that holds it otherwise, admitted for the whole collection: a selection-only dimension that the type does not declare so stays unrestricted, as an opaque id never
+// implies a selection.
 func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, reader viewdata.Reader) (viewdata.Opened, error) {
 	if b.Subject.Part != nil {
 		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"subject.part\" names a part of a resource, which the host does not read yet.")
@@ -71,7 +76,7 @@ func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, read
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	scope, err := objectScope(catalog, address)
+	scope, point, err := objectScope(catalog, address)
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
@@ -79,32 +84,242 @@ func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, read
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	return a.open(ctx, b.Plugin, b, resolved, string(viewdata.UpdatesIfSupported), reader)
+	return a.open(ctx, b.Plugin, b, resolved, string(viewdata.UpdatesIfSupported), reader, point)
 }
 
-// objectScope is the query scope of the collection that holds the object that address names, as the type's declared dimensions say it.
-func objectScope(catalog resourcev2.Catalog, address resourcev2.ResourceAddress) (resourcev2.QueryScope, error) {
+// objectScope is the query scope that reads the object that address names, as the type's declared dimensions say it, and whether it is a point read. A type that declares the
+// dimension that selects its id (Dimension.SelectsID) is read at the one record (resourcev2.ScopeForPointRead); any other is read through the collection that holds it.
+func objectScope(catalog resourcev2.Catalog, address resourcev2.ResourceAddress) (resourcev2.QueryScope, bool, error) {
 	for i := range catalog.Types {
-		if catalog.Types[i].Type == address.Type {
-			return resourcev2.ScopeForAddress(address, catalog.Types[i])
+		if catalog.Types[i].Type != address.Type {
+			continue
+		}
+		scope, err := resourcev2.ScopeForPointRead(address, catalog.Types[i])
+		return scope, selectsID(catalog.Types[i]), err
+	}
+	return nil, false, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
+}
+
+// selectsID says that the type declares the dimension that selects its id: an object of it is read as a point read.
+func selectsID(descriptor resourcev2.ResourceType) bool {
+	return slices.ContainsFunc(descriptor.QueryDimensions, func(d resourcev2.Dimension) bool { return d.SelectsID })
+}
+
+// errObjectReadChanged is how an object session ends when the catalog no longer reads its object as the session does: as a point read where the type stopped
+// declaring the dimension that selects its id, or as its collection where the type started to. The session never reads the other way for readers admitted for the
+// one it read: it fails, and the binding is opened again, admitted for what it reads then.
+var errObjectReadChanged = resourcev2.NewError(scopeCodeResetRequired, "The catalog changed how this object is read. Open the binding again.")
+
+// readsAsCatalog says that the object session reads its object as the catalog says it is read: a point read exactly when the type declares the dimension that selects
+// its id. A session of no object, and a catalog without the type, are not its to say.
+func (o *sourceObject) readsAsCatalog(catalog resourcev2.Catalog, typ string) bool {
+	if o == nil {
+		return true
+	}
+	for i := range catalog.Types {
+		if catalog.Types[i].Type == typ {
+			return selectsID(catalog.Types[i]) == o.point
 		}
 	}
-	return nil, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
+	return true
+}
+
+// retireObjectRead ends an object session whose catalog no longer reads its object as it does (retireObjectReadLocked). A generation names the attempt that found
+// it, and an attempt that is no longer the session's retires nothing; an empty one is any.
+func (s *sourceSession) retireObjectRead(generation string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sc := s.coordinator
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if s.closed || generation != "" && s.generation != generation {
+		return
+	}
+	s.retireObjectReadLocked()
+}
+
+// retireObjectReadLocked ends the object session for good (errObjectReadChanged): its stream, its rows, its reads and its readers' state end at once, and nothing
+// opens it again. A refresh and a recovery of it fail before they ask the plugin (objectRetired), and it leaves its key, so a binding that is opened later, even
+// when the catalog changed back, reads a session of its own. It stays the coordinator's until its last reader leaves, and closes then. The caller holds the session's
+// lock and the coordinator's.
+func (s *sourceSession) retireObjectReadLocked() {
+	if s.objectRetired {
+		return
+	}
+	s.rebindFailedLocked(errObjectReadChanged)
+	s.readBindingRetired = true
+	s.objectRetired = true
+	sc := s.coordinator
+	if sc.sessions[s.key] == s {
+		delete(sc.sessions, s.key)
+		s.key += "\x00retired:" + uuid.NewString()
+		sc.sessions[s.key] = s
+	}
+}
+
+// objectReadFencedLocked says that no catalog committed since the object session read its catalog changed how its type reads (catalogBindingState.objectReadCurrent):
+// the commit of such a catalog fences the session at once, and it applies, opens and delivers nothing more, even when a later commit changes the type back. A session
+// of no object is always current. The caller holds the session's lock and pluginsMu, so no commit can come between this answer and what the caller does under it.
+func (s *sourceSession) objectReadFencedLocked() bool {
+	if s.object == nil {
+		return true
+	}
+	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	return s.pluginGeneration.catalogBindings[s.target.Route.Connection].objectReadCurrent(s.target.Type, binding.ObjectReads)
+}
+
+// objectReadCurrent is catalogBindingState.objectReadCurrent for an object read of target that took captured, under pluginsMu.
+func (c *controller) objectReadCurrent(generation *pluginState, target resourcev2.ReadTarget, captured uint64) bool {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return generation.catalogBindings[target.Route.Connection].objectReadCurrent(target.Type, captured)
+}
+
+// objectReadCurrentLocked is objectReadFencedLocked for a caller that holds the session's lock and not pluginsMu.
+func (s *sourceSession) objectReadCurrentLocked() bool {
+	if s.object == nil {
+		return true
+	}
+	c := s.coordinator.ctrl
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return s.objectReadFencedLocked()
+}
+
+// objectReadCurrent is objectReadCurrentLocked under the session's lock.
+func (s *sourceSession) objectReadCurrent() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.objectReadCurrentLocked()
+}
+
+// retireStaleObjectReads retires, right after a catalog of the route is committed, every object session that the commit fenced (objectReadCurrentLocked), whatever
+// the catalog's search refresh does later.
+func (sc *sourceCoordinator) retireStaleObjectReads(pluginID, connection string) {
+	sc.mu.Lock()
+	var sessions []*sourceSession
+	for _, s := range sc.sessions {
+		if s.object != nil && s.pluginID == pluginID && s.target.Route.Connection == connection {
+			sessions = append(sessions, s)
+		}
+	}
+	sc.mu.Unlock()
+	for _, s := range sessions {
+		s.mu.Lock()
+		if !s.closed && !s.objectReadCurrentLocked() {
+			sc.mu.Lock()
+			s.retireObjectReadLocked()
+			sc.mu.Unlock()
+		}
+		s.mu.Unlock()
+	}
+}
+
+// admitPointOpen asks the host, immediately before a point read asks its plugin, whether the principal that the open runs as, and every owner that reads the session
+// (its views, its demands and the follows that hold neither), may still read the record. It says whether the open is to be made. Any other session opens as it did.
+//
+//   - The principal the open runs as is the session's own, or, for an agent's session, the call that opened it (sessionContext): it is asked every time, so a call
+//     that lost the record, or has ended, opens nothing for the calls that joined it. The session fails instead.
+//   - An owner that may not read the record is retired, as at any frame.
+//   - At least one owner must be admitted: a session that nobody reads (one that lingers) is not opened for nobody. It ends.
+//   - A session that moved on to another attempt opens nothing for this one.
+func (s *sourceSession) admitPointOpen(ctx context.Context, generation string) bool {
+	if s.object == nil || !s.object.point {
+		return true
+	}
+	if _, err := s.coordinator.ctrl.boundary.Admit(ctx, sourceOpenOperation, s.object.grant); err != nil {
+		s.receiveError(generation, nil, err)
+		return false
+	}
+	if !s.lockAdmitted(true, false) {
+		return false
+	}
+	if s.closed || s.generation != generation {
+		s.unlockAdmitted()
+		return false
+	}
+	if len(s.ticket.admitted) != 0 {
+		s.unlockAdmitted()
+		return true
+	}
+	sc := s.coordinator
+	sc.mu.Lock()
+	ended := !sc.hasInterestsLocked(s)
+	if ended {
+		sc.removeSessionLocked(s)
+	}
+	sc.mu.Unlock()
+	s.unlockAdmitted()
+	if ended {
+		s.closeWithoutJoin()
+	}
+	return false
+}
+
+// pointCoverage is what a point read keeps of the coverage its plugin reported: its words about what it did not read could name another record, so any limitation is
+// the host's own sentence.
+func pointCoverage(coverage resourcev2.SourceCoverage) resourcev2.SourceCoverage {
+	if len(coverage.Limitations) != 0 {
+		coverage.Limitations = []string{pointReadLimitation}
+	}
+	return coverage
+}
+
+// pointFrame is the frame with pointCoverage applied to every coverage it carries. The plugin's frame is not changed.
+func pointFrame(frame resourcev2.SourceFrame) resourcev2.SourceFrame {
+	if frame.SnapshotEnd != nil {
+		end := *frame.SnapshotEnd
+		end.Coverage = pointCoverage(end.Coverage)
+		frame.SnapshotEnd = &end
+	}
+	if frame.Changes != nil && frame.Changes.Coverage != nil {
+		changes := *frame.Changes
+		coverage := pointCoverage(*changes.Coverage)
+		changes.Coverage = &coverage
+		frame.Changes = &changes
+	}
+	return frame
 }
 
 // An object session admits the collection and reference but retains only the requested
 // address and incarnation. Its phase is committed with its membership under
 // the session lock, never inferred later from the number of delivered rows.
+//
+// A point read (point) reads the one record and nothing else, and its readers are admitted for that record (grant) alone: the plugin declared the dimension that
+// selects its id, the open names the record, and the plugin's first frame confirms it (resourcev2.SourcePhaseTracker fails the session otherwise). It never reads
+// from a covering list, and it never covers another reader.
 type sourceObject struct {
 	// A tapped object must never carry one window's list into another
 	// window's detail, including a later join or binding recovery.
 	window      string
 	covered     bool
+	point       bool
 	key         string
 	grant       invocation.Target
 	reference   resourcev2.ResourceReference
 	replacement *string
 	phase       viewdata.Phase
+}
+
+// pointReadLimitation is what the host says of a point read whose plugin reported limitations: the plugin's own words could name another record.
+const pointReadLimitation = "The source limited its read of this record."
+
+// pointAddress is the address the open of a point read names, and nil for any other session.
+func (o *sourceObject) pointAddress() *resourcev2.ResourceAddress {
+	if o == nil || !o.point {
+		return nil
+	}
+	address := o.reference.Address
+	address.Scope = slices.Clone(address.Scope)
+	return &address
+}
+
+// sourceAccess is what a reader of target is admitted for: the one record of a point read, and the collection that target reads otherwise.
+func sourceAccess(pluginID string, target resourcev2.ReadTarget, object *sourceObject) invocation.Target {
+	if object != nil && object.point {
+		return object.grant
+	}
+	return readTarget(pluginID, target)
 }
 
 func (o *sourceObject) observe(header *sourceMemberHeader, exhausted bool) bool {
@@ -156,7 +371,7 @@ func (o *sourceObject) selectChanges(touched map[string]*sourceMember) int {
 }
 
 // open opens the coordinator's view of the resolved target. The label of the records is the reader's own when it gave one, and the one the resolution made otherwise.
-func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Binding, resolved ResolvedTarget, updates string, reader viewdata.Reader) (viewdata.Opened, error) {
+func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Binding, resolved ResolvedTarget, updates string, reader viewdata.Reader, point bool) (viewdata.Opened, error) {
 	if reader.ExpectedProvider != nil && *reader.ExpectedProvider != resolved.Target.Provider ||
 		reader.ExpectedAuthority != nil && *reader.ExpectedAuthority != resolved.Target.Authority {
 		return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "The resolved target is no longer current for this route.")
@@ -174,7 +389,7 @@ func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Bi
 	if label == "" {
 		label = resolved.TargetID
 	}
-	return a.c.openView(ctx, pluginID, HostSourceViewRequest{TargetID: label, Target: resolved.Target, Updates: updates, binding: binding, projection: reader.Projection})
+	return a.c.openView(ctx, pluginID, HostSourceViewRequest{TargetID: label, Target: resolved.Target, Updates: updates, binding: binding, projection: reader.Projection, point: point})
 }
 
 // pluginOf is the plugin whose session the view of the id reads, and false when the coordinator holds no such view.

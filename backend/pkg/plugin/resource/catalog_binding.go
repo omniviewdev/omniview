@@ -158,7 +158,9 @@ func (c *controller) resolveCatalogAuthoritySetWithProof(ctx context.Context, pl
 			return catalogAuthoritySet{}, err
 		}
 	}
-	state, err := c.observeCatalogBinding(ctx, authority, catalog.Revision, binding, admission, expected, retireRestart)
+	state, err := c.observeCatalogBinding(ctx, authority, catalog.Revision, binding, admission, expected, retireRestart, objectReadTypes(catalog))
+	// The commit fenced every object session it changed (objectReadCurrentLocked); retire them now, whatever the search refresh does later.
+	c.sources.retireStaleObjectReads(pluginID, route.Connection)
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
@@ -220,6 +222,75 @@ type catalogBindingState struct {
 	authorityWriting bool
 	actionInput      catalogActionInput
 	publicInput      catalogActionInput // Latest public observation when different from actionInput.
+
+	// How the objects of each type read, as the committed catalogs say: objectTypes holds every type of the committed catalog and whether it declares the dimension
+	// that selects its id (its objects are point reads), and is nil until a catalog is committed. objectChanges counts the commits that changed how any type reads,
+	// and objectChangedAt holds, for a type of the committed catalog that such a commit changed (or added), the count that commit took. Both maps hold the
+	// committed catalog's types and no other. An object session takes objectChanges before it reads its catalog (sourceBinding.ObjectReads): it is fenced when its
+	// type has changed since (objectChangedAt) or has left the catalog, even when a later commit changes the type back (objectReadCurrent).
+	objectTypes     map[string]bool
+	objectChanges   uint64
+	objectChangedAt map[string]uint64
+}
+
+// objectReadTypes is every type of the catalog and whether it declares the dimension that selects its id.
+func objectReadTypes(catalog resourcev2.Catalog) map[string]bool {
+	types := make(map[string]bool, len(catalog.Types))
+	for i := range catalog.Types {
+		types[catalog.Types[i].Type] = selectsID(catalog.Types[i])
+	}
+	return types
+}
+
+// observeObjectReads records how the committed catalog's types read (objectReadTypes). A commit that adds a type or changes whether one selects its id takes the
+// next objectChanges for it; a type that left the catalog is forgotten, and its sessions are fenced by its absence. The first catalog committed changes nothing.
+func (state *catalogBindingState) observeObjectReads(types map[string]bool) {
+	previous := state.objectTypes
+	state.objectTypes = types
+	if previous == nil {
+		return
+	}
+	var changed []string
+	for typ, selects := range types {
+		if was, known := previous[typ]; !known || was != selects {
+			changed = append(changed, typ)
+		}
+	}
+	left := false
+	for typ := range previous {
+		if _, kept := types[typ]; !kept {
+			left = true
+			break
+		}
+	}
+	if len(changed) == 0 && !left {
+		return
+	}
+	at := make(map[string]uint64, len(state.objectChangedAt)+len(changed))
+	for typ, count := range state.objectChangedAt {
+		if _, kept := types[typ]; kept {
+			at[typ] = count
+		}
+	}
+	if len(changed) != 0 {
+		state.objectChanges++
+		for _, typ := range changed {
+			at[typ] = state.objectChanges
+		}
+	}
+	state.objectChangedAt = at
+}
+
+// objectReadCurrent says that an object session of the type that took captured (objectChanges) before it read its catalog still reads as the committed catalog says:
+// no commit since changed the type, and the type is still in the catalog. Before any catalog is committed nothing has changed.
+func (state catalogBindingState) objectReadCurrent(typ string, captured uint64) bool {
+	if state.objectTypes == nil {
+		return true
+	}
+	if _, present := state.objectTypes[typ]; !present {
+		return false
+	}
+	return state.objectChangedAt[typ] <= captured
 }
 
 func (state catalogBindingState) stamp() observedSearchCatalog {
@@ -320,7 +391,7 @@ func (c *controller) observePublicCatalog(ctx context.Context, plugin string, ro
 	return nil
 }
 
-func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expected catalogBindingExpectation, retireRestart bool) (catalogBindingState, error) {
+func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expected catalogBindingExpectation, retireRestart bool, objectTypes map[string]bool) (catalogBindingState, error) {
 	background := expected.background()
 	if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
 		return catalogBindingState{}, err
@@ -346,7 +417,13 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 			// Retirement cancels its own inventory batch.
 			retireCtx = context.WithoutCancel(ctx)
 		}
-		if err = c.observeNativeCatalogBindingLocked(retireCtx, pluginID, connection, revision, binding, generation, state, retireRestart && state.active == ""); err != nil {
+		err = c.observeNativeCatalogBindingLocked(retireCtx, pluginID, connection, revision, binding, generation, state, retireRestart && state.active == "")
+		// The binding committed this revision, even when it asks for a fresh catalog: record how its objects read in the same critical section.
+		if committed, ok := generation.catalogBindings[connection]; ok && committed.active == binding && committed.revision == revision {
+			committed.observeObjectReads(objectTypes)
+			generation.catalogBindings[connection] = committed
+		}
+		if err != nil {
 			return catalogBindingState{}, err
 		}
 		return generation.catalogBindings[connection], nil
@@ -358,11 +435,12 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		state.revision, state.changes = revision, state.changes+1
 		state.refreshPending = true
 		state.refreshQueued = nil
-		generation.catalogBindings[connection] = state
 		delete(generation.routeBindings, connection)
 		c.estateInventory.Load().catalogObserved(pluginID, admission, state.stamp())
 		c.schemaViews.catalogObserved(pluginID, connection, true)
 	}
+	state.observeObjectReads(objectTypes)
+	generation.catalogBindings[connection] = state
 	return state, nil
 }
 
