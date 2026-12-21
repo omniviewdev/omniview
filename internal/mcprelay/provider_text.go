@@ -54,11 +54,10 @@ func describe(text string) string {
 // names by its plugin, is quoted as data. A reply of the host's own is not quoted, and a provider that quotes the parts of
 // a plugin's content itself has them defused inside the envelope that the relay writes.
 func shown(plugin, kind, text string) string {
-	text = agentout.RedactShown(text)
 	if plugin == "" {
-		return text
+		return agentout.Redact(text) // the host's own text is not quoted, and nothing cleans it after it
 	}
-	return agentout.Quote(agentout.Source{Plugin: plugin, Kind: kind, Connection: ""}, text)
+	return agentout.Quote(agentout.Source{Plugin: plugin, Kind: kind, Connection: ""}, agentout.RedactShown(text))
 }
 
 // offerable says whether a value can be offered to an agent as one to try for an argument. It is offered as it is, because

@@ -235,8 +235,8 @@ func TestTheFrameAndTheCostOfABodyAreTheSizeOfTheResult(t *testing.T) {
 			if reply.IsError || reply.StructuredContent == nil {
 				continue // refused: the corpus is not larger than the least size
 			}
-			shown, err := json.Marshal(reply.StructuredContent)
-			require.NoError(t, err)
+			shown, isRaw := reply.StructuredContent.(json.RawMessage) // the bytes as the relay wrote them, which the text copy is made of
+			require.True(t, isRaw)
 			measured, err := encodedSize(reply)
 			require.NoError(t, err)
 			require.Equal(t, frame+agentout.BodyCost(shown), measured, "%s at %d", c.Name, size)
