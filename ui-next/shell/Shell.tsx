@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Cards } from './Cards';
 import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
@@ -139,6 +139,14 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   const panelId = `${ids}-panel`;
   const root = useRef<HTMLDivElement>(null);
   const [platform] = useState(() => platformOf(navigator));
+  // HTML preload fetches the bytes but leaves the face inactive until the
+  // first identifier uses it. Activate it with the shell, not on navigation.
+  useEffect(() => {
+    const fonts = document.fonts as FontFaceSet | undefined;
+    void fonts?.load('400 1em "Int UI Mono"').catch(() => {
+      // The code font stack supplies the fallback. Never block the page on it.
+    });
+  }, []);
   // What the window remembers of its sidebars' trees, for as long as it lives: the sidebar itself goes away while its plugin is not running, and its groups are what the user left open (S3).
   const [treeMemory] = useState(createTreeMemory);
   // The right region needs the window to be wide enough; when it is not, the owner is asked to close it (useInspectorRoom). Escape from inside it is that owner's close (useRegionKeys).

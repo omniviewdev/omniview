@@ -45,3 +45,11 @@ Same production detail fixture, 1440×900 Chromium at 4× CPU, 24 alternating pa
 Eight separate trace pairs showed the 58-object correction pass in every baseline and no candidate. All three tables started at their final 760 px rather than 729, 641 and 463 px. The later 67-object layout still appeared in seven candidate traces; Chromium reported font invalidations. Record initial versus corrected widths, slot availability and font readiness separately in ovperf to distinguish these cases.
 
 Chromium and WebKit matched baseline widths, heights and pins for ready, loading-to-ready, wrapped, narrowed and restored panes. Loading screenshots in both engines and the Chromium ready screenshot matched pixel for pixel. Both builds had the same 138 detail-probe failures out of 294 checks.
+
+## Font activation: fixture versus application
+
+The previous fixture omitted the three font preloads in `ui-next/index.html`. The first monospace identifier activated JetBrains Mono. Without preload, all eight Chromium traces showed two layouts and 65 font-related invalidations; with the application preloads, all eight already showed one layout and zero font invalidations. The second layout was a fixture artifact, not evidence that a running Kubernetes view paid it.
+
+Preloading fetches the bytes but does not activate the face. Activate it without blocking shell startup, and give the page fixture the application's preload links. With identical preloads, the reveal started a font loading cycle in 8/8 baseline traces and 0/8 after the change. Chromium and WebKit passed the new guard at both widths only with early activation. Both fetched Mono once, and the detail remained usable with the font delayed or unavailable.
+
+At 4× CPU across 24 paired reveals, median renderer task time through two frame callbacks went from 47.75 to 45.91 ms. Ready to first callback went from 38.0 to 38.5 ms. No demonstrated latency win. Layout count stayed at one, and screenshots matched. For ovperf, record whether a face was fetched, active or still loading at navigation; a `loading` event alone does not imply another layout.
