@@ -430,14 +430,14 @@ func collectionPlan(v ResourceCollection) cutPlan[json.RawMessage] {
 	})
 }
 
-// logsPlan keeps the newest lines of a log read, and defuses the text of each as [agentout.Plain] says.
+// logsPlan keeps the newest lines of a log read, and shows the text of each by the rule of every reply (see [plainShown]).
 func logsPlan(v ResourceLogsResult) cutPlan[json.RawMessage] {
 	if v.Logs == nil {
 		return wholePlan(v)
 	}
 	return listPlan(v.Logs.Lines, true, askFewerLines, func(line *sdklogs.LogLine) any {
 		defused := *line
-		defused.Content = agentout.Plain(defused.Content)
+		defused.Content = plainShown(defused.Content)
 		return &defused
 	}, func(kept []json.RawMessage, cut *cutNotice) any {
 		out := logsDoc{ResourceLogsResult: v, Logs: logsBody{Lines: reversed(kept), Truncated: v.Logs.Truncated, SourceMayBeTruncated: v.Logs.SourceMayBeTruncated}}
@@ -688,7 +688,7 @@ func catalogTypes(descriptors []resourceGroupDescriptor) []string {
 	for _, descriptor := range descriptors {
 		if descriptor.ResourceType != "" && !seen[descriptor.ResourceType] {
 			seen[descriptor.ResourceType] = true
-			types = append(types, agentout.Plain(descriptor.ResourceType))
+			types = append(types, plainShown(descriptor.ResourceType))
 		}
 	}
 	sort.Strings(types)
@@ -744,21 +744,21 @@ type shortListing struct {
 }
 
 // connectionsResult makes the reply of list_connections of a plugin. The names, descriptions and labels are what people and
-// plugins wrote, so each is defused as [agentout.Plain] says. A reply that does not fit lists every connection by id and name,
+// plugins wrote, so each is shown by the rule of every reply (see [plainShown]). A reply that does not fit lists every connection by id and name,
 // because every tool call needs an id, and gives the others as many connections in full as the size holds; when the ids and
 // names alone do not fit it is the notice of [agentout.TooLarge].
 func connectionsResult(ctx context.Context, pluginID string, listings []connectionListing) (*mcp.CallToolResult, error) {
 	short := make([]json.RawMessage, len(listings))
 	for i := range listings {
 		listing := &listings[i]
-		listing.Name = agentout.Plain(listing.Name)
-		listing.Description = agentout.Plain(listing.Description)
+		listing.Name = plainShown(listing.Name)
+		listing.Description = plainShown(listing.Description)
 		if listing.Labels != nil {
 			// The labels are the source's map, which the host keeps: a defused copy is what the reply holds.
 			labels := make(map[string]any, len(listing.Labels))
 			for key, value := range listing.Labels {
 				if text, ok := value.(string); ok {
-					value = agentout.Plain(text)
+					value = plainShown(text)
 				}
 				labels[key] = value
 			}

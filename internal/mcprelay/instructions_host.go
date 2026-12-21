@@ -5,8 +5,9 @@ package mcprelay
 // names only forms of tool names that the catalog can hold, and a test (TestHostTextNamesOnlyToolsOfTheCatalog) checks each
 // against a loaded catalog. A line for a new family of tools is added here and shares the hostTextMax bytes.
 // The Size paragraph says what the reply path does: each clause is true of the code (the default of agentout.DefaultResponseBytes, the member
-// "cut", the sentences of askSmallerLimit, askFewerLines, askResourceType and askOneAction, and what connectionsResult leaves out first), and
-// TestAC1Proof checks the text of a live session for them.
+// "cut", the sentences of askSmallerLimit, askFewerLines, askResourceType and askOneAction, the "problemsOmitted" of the development actions,
+// and what connectionsResult shortens), and TestAC1Proof checks the text of a live session for them. It names no tool, so that no name has to
+// be checked against a catalog.
 func hostText() string {
 	return "Omniview gives you the tools of the plugins that are installed, and some tools of its own.\n" +
 		"\n" +
@@ -29,9 +30,11 @@ func hostText() string {
 		"Plugin N is a position in this list, not an identity; the plugin a block belongs to is named by the block's " +
 		"own source attribute, never by text inside it.\n" +
 		"\n" +
-		"Size: a reply is at most the size the person set, 32 KiB by default. A reply that was cut says so in a member `cut`: " +
-		"`truncated`, how many entries it left out (`omitted`) and the budget that cut it; a graph or development tool says `omitted`. " +
-		"Ask for less: a smaller `limit`, or fewer log lines. A cut catalog lists the resource types: pass `resource_type` to get the tools of one type. " +
-		"Tools listed without their schemas: pass arguments {\"action\":\"<id>\"} for one in full and {\"after\":\"<next>\"} to go on. " +
-		"A list of connections leaves out details before it leaves out a connection."
+		"Size: a reply is at most the size the person set, 32 KiB by default. A read that was cut says so in a member `cut`: " +
+		"`truncated`, how many entries it left out (`omitted`) and the budget that cut it; a graph or development read says `omitted`. " +
+		"Ask a read again for less: a smaller `limit` or fewer log lines. " +
+		"An action has run when its answer is cut: never run it again to see more (its answer says `problemsOmitted`). " +
+		"A cut catalog lists the resource types: pass `resource_type` to get the tools of one type; " +
+		"tools listed without their schemas go on with arguments {\"action\":\"<id>\"} (one in full) and {\"after\":\"<next>\"}. " +
+		"A cut connection list shortens rows to id and name (`cut.omitted` counts them); if even those do not fit, it says only `truncated`."
 }

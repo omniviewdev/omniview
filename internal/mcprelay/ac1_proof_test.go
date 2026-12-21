@@ -65,6 +65,10 @@ func TestAC1Proof(t *testing.T) {
 	require.Contains(t, instructions, `{"action":"<id>"}`)
 	require.Contains(t, instructions, "`limit`")
 	require.Contains(t, instructions, "`cut`")
+	require.Contains(t, instructions, "An action has run when its answer is cut: never run it again to see more", "the ask-again guidance is for reads only")
+	require.Contains(t, instructions, "`problemsOmitted`", "a development action reports what it left out by this name")
+	require.Contains(t, instructions, "`cut.omitted` counts them", "in a connection list, omitted counts the rows that were shortened")
+	require.Contains(t, instructions, "it says only `truncated`", "a connection list whose ids and names do not fit is the notice")
 	require.Equal(t, 32<<10, agentout.DefaultResponseBytes, "the number that the paragraph gives")
 	require.LessOrEqual(t, len(instructions), hostTextMax)
 
@@ -79,6 +83,7 @@ func TestAC1Proof(t *testing.T) {
 		reply := w.callOn(t, first, call)
 		require.False(t, requireReply(t, call, reply, agentout.DefaultResponseBytes, validators), "%s is not refused for its size", name)
 		require.False(t, reply.IsError, name)
+		require.Len(t, reply.Content, 1, "%s: one block of text, which is one envelope", name)
 	}
 
 	// 3. A collection over the size says what it cut and the budget that cut it.
@@ -94,11 +99,11 @@ func TestAC1Proof(t *testing.T) {
 	require.Equal(t, 500, small.Returned+small.Cut.Omitted, "every record that was read is shown or counted")
 
 	// 4. The person raises the size. The question is put to the native window, the fake approver agrees, and the same call returns more.
+	// The recording approver stays installed to the end of the size steps, so that what it was not asked is a fact and not a side effect of another approver.
 	person := &askedBroker{answer: true}
 	harnessBroker := w.h.relay.broker
 	w.h.relay.broker = person.broker()
 	require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, agentout.MaxResponseBytes))
-	w.h.relay.broker = harnessBroker
 	asked := person.questions()
 	require.Len(t, asked, 1, "raising the size asks the person once")
 	require.Equal(t, settingsConfirmationPrefix+"response-bytes", asked[0].MCPName)
@@ -107,8 +112,13 @@ func TestAC1Proof(t *testing.T) {
 	require.Equal(t, 500, large.Returned+cutOmitted(large), "every record that was read is shown or counted at the larger size too")
 
 	// 5. The source of the instructions changes. A second client gets the new text; the first keeps its own and is still told that the tools changed.
-	require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, agentout.DefaultResponseBytes), "lowering asks no one")
-	require.Len(t, person.questions(), 1)
+	require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, agentout.DefaultResponseBytes))
+	require.Len(t, person.questions(), 1, "lowering asked no one")
+	require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, 65536))
+	require.Len(t, person.questions(), 2, "the control: a raise is asked, so the recording approver would have seen a question for the lowering")
+	require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, agentout.DefaultResponseBytes))
+	require.Len(t, person.questions(), 2, "lowering again asked no one")
+	w.h.relay.broker = harnessBroker
 	source.set(fixtureText("Read the catalog first."))
 	settle(w.h.relay)
 	changed := composedFor("Read the catalog first.")
