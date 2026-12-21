@@ -188,15 +188,9 @@ func TestSourceTransientLedgerAvailability(t *testing.T) {
 }
 
 func TestSourcePackedPodFrameAdmission(t *testing.T) {
-	observations := make([]resourcev2.SourceObservation, defaultSourceMaxBatchItems)
-	for i := range observations {
-		observations[i] = podAccountingObservation(i)
-		// Mix large and medium anonymous managedFields trees so the full
-		// negotiated batch exercises dense, nonempty ownership maps.
-		fieldCount := 500
-		if i < len(observations)/2 {
-			fieldCount = 1000
-		}
+	t.Parallel()
+	// Share the two read-only trees until wire conversion expands each occurrence.
+	managedFields := func(fieldCount int) resourcev2.Value {
 		fields := make(map[string]resourcev2.Value, fieldCount)
 		for field := range fieldCount {
 			fields[fmt.Sprintf("f:field-%03d", field)] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
@@ -205,8 +199,18 @@ func TestSourcePackedPodFrameAdmission(t *testing.T) {
 				"f:version": {Kind: "string", String: "revision"},
 			}}
 		}
+		return resourcev2.Value{Kind: "map", Map: fields}
+	}
+	large, medium := managedFields(1000), managedFields(500)
+	observations := make([]resourcev2.SourceObservation, defaultSourceMaxBatchItems)
+	for i := range observations {
+		observations[i] = podAccountingObservation(i)
+		fields := medium
+		if i < len(observations)/2 {
+			fields = large
+		}
 		metadata := observations[i].Record.Body.Map["metadata"]
-		metadata.Map["managedFields"].List[0].Map["fieldsV1"].Map["f:spec"] = resourcev2.Value{Kind: "map", Map: fields}
+		metadata.Map["managedFields"].List[0].Map["fieldsV1"].Map["f:spec"] = fields
 		_, err := resourcev2.SourceObservationWireSize(observations[i])
 		require.NoError(t, err)
 	}
@@ -551,6 +555,8 @@ func TestSourceSnapshotRetainedLimitCheckedBeforeApply(t *testing.T) {
 }
 
 func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
+	t.Parallel()
+	const count = 5_120
 	ctrl, _, _, target := sourceTestFixture(t)
 	admitted, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
@@ -561,7 +567,7 @@ func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
 	session := &sourceSession{
 		coordinator: ctrl.sources, pluginID: "p1", target: target.Target,
 		pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode,
-		staging: make(map[string]sourceMember),
+		staging: make(map[string]sourceMember, count),
 	}
 	frameContext := sourceFrameContext{ctx: ctx, target: target.Target, descriptor: &binding.Descriptor}
 	body := resourcev2.Value{Kind: "map", Map: make(map[string]resourcev2.Value)}
@@ -570,7 +576,6 @@ func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
 	}
 	body.Map["counter"] = resourcev2.Value{Kind: "uint64", Uint: "18446744073709551615"}
 	body.Map["message"] = resourcev2.Value{Kind: "string", String: "retained 雪\n\"exact\""}
-	const count = 5_120
 	for start := 0; start < count; start += 16 {
 		observations := make([]resourcev2.SourceObservation, 0, 16)
 		for i := start; i < start+16; i++ {

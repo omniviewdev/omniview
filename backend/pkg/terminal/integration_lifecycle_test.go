@@ -238,7 +238,7 @@ func TestAShellThatAlwaysDiesIsStartedTwiceAndNoMore(t *testing.T) {
 	assert.Equal(t, EndExited, end.Reason)
 	require.NotNil(t, end.ExitCode)
 	assert.Equal(t, 3, *end.ExitCode)
-	time.Sleep(300 * time.Millisecond)
+	f.m.Shutdown()
 	assert.Len(t, starts(t, log), 2, "one start with the integration and one without: no loop")
 	assert.Empty(t, f.integrationDirs())
 }
@@ -250,7 +250,7 @@ func TestAShellThatDiesAtOnceWithoutTheIntegrationIsNotStartedAgain(t *testing.T
 	info := f.start()
 	assert.Equal(t, IntegrationOff, info.Integration.State)
 	f.sink.waitEnd(t, info.ID, 20*time.Second)
-	time.Sleep(300 * time.Millisecond)
+	f.m.Shutdown()
 	assert.Len(t, starts(t, log), 1)
 }
 
@@ -324,7 +324,8 @@ func TestARealShellWhoseScriptNeverRunsIsUnconfirmedAndNotOn(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshrc"), []byte("PS1='"+integrationPrompt+"'\n"), 0o600))
 	info := f.start()
 	assert.Equal(t, Integration{State: IntegrationUnconfirmed, Reason: NoReady}, info.Integration)
-	time.Sleep(300 * time.Millisecond)
+	send(t, f.m, info.ID, "echo started-$((1000+1))")
+	f.sink.waitFor(t, info.ID, "started-1001")
 	assert.NotContains(t, string(f.sink.output(info.ID)), "\x1b]633;", "the script never ran")
 }
 

@@ -162,7 +162,7 @@ func TestAGracefulShutdownHangsUpTheBackgroundJobsOfEveryShell(t *testing.T) {
 
 // S-b. The kill at the end of the grace goes to the foreground group that is there THEN. A shell that
 // ignores the hangup and starts a program after it began (here: when the first foreground program ends,
-// which the test lets happen 300 ms into the grace) used to keep that program: the group was read once,
+// which the test lets happen after SIGTERM) used to keep that program: the group was read once,
 // at the start, and signalled by number 1.5 s later.
 func TestTheKillAtTheGraceTargetsTheForegroundThatIsThereThenAndNotTheOneTheHangupFound(t *testing.T) {
 	shells := loginShells(t)
@@ -191,19 +191,30 @@ func killAtGrace(t *testing.T, path, profile string) {
 	require.NoError(t, unix.Mkfifo(gate, 0o600))
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
+	clock := withFakeClock(m)
 	info, err := m.Start(Options{Command: []string{path}}, nil)
 	require.NoError(t, err)
-	send(t, m, info.ID, "trap '' HUP")
-	send(t, m, info.ID, "cat "+gate+"; sh -c 'echo $$ > "+pidFile+"; exec sleep 60012'")
+	t.Cleanup(func() { clock.Advance(HangupGrace) })
+	send(t, m, info.ID, "trap '' HUP TERM")
+	send(t, m, info.ID, "sh -c 'trap \"\" HUP TERM; exec cat "+gate+"'; sh -c 'echo $$ > "+pidFile+"; exec sleep 60012'")
 	require.True(t, busyAs(m, info.ID, "cat", 20*time.Second), "cat never became the foreground")
 
+	s := m.session(t, info.ID)
 	closed := make(chan error, 1)
-	begin := time.Now()
 	go func() { closed <- m.CloseSession(info.ID) }()
-	time.Sleep(300 * time.Millisecond)
-	// The first foreground program ends now, after the hangup began and was ignored.
+	require.Eventually(t, func() bool { return clock.pending() == 2 }, 10*time.Second, time.Millisecond)
+	// The terminate step runs synchronously after the hangup. Only the kill can see the new group.
+	clock.Advance(HangupTerm)
 	openGate(t, gate)
 	pid := pidIn(t, pidFile)
+	require.Eventually(t, func() bool {
+		fg := s.holding()
+		return fg.PGID == pid && fg.Name == "sleep"
+	}, 10*time.Second, time.Millisecond, "the new program never took the foreground")
+	clock.Advance(HangupGrace - HangupTerm - time.Millisecond)
+	assert.False(t, ended(info.PID), "the shell lived to the grace")
+	assert.False(t, ended(pid), "the new foreground lived to the grace")
+	clock.Advance(time.Millisecond)
 
 	select {
 	case closeErr := <-closed:
@@ -211,7 +222,6 @@ func killAtGrace(t *testing.T, path, profile string) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("CloseSession did not return")
 	}
-	assert.GreaterOrEqual(t, time.Since(begin), HangupGrace-200*time.Millisecond, "the shell ignored the hangup: it lived to the grace")
 	require.Eventually(t, func() bool { return ended(pid) }, 10*time.Second, 20*time.Millisecond,
 		"the program the shell started after the hangup began was not killed")
 	assert.True(t, ended(info.PID))
@@ -276,6 +286,7 @@ func TestASessionEndsAfterTheDrainCapEvenWhileAnOrphanKeepsTheTerminalOpenAndWri
 			m.drainCap = drainWait + 250*time.Millisecond
 			info, startErr := m.Start(Options{Command: []string{bash}}, nil)
 			require.NoError(t, startErr)
+			done := m.session(t, info.ID).done
 			send(t, m, info.ID, job+" echo $! > "+pidFile)
 			_ = pidIn(t, pidFile)
 
@@ -292,13 +303,13 @@ func TestASessionEndsAfterTheDrainCapEvenWhileAnOrphanKeepsTheTerminalOpenAndWri
 					assert.Positive(t, end.DroppedBytes, "what the flood wrote after the cap is counted")
 				}
 			}
+			_, _, late := sink.snapshot()
+			assert.Zero(t, late, "no output after the CLOSE")
+			waitSessionDone(t, done)
 			_, listed := m.sessionOf(info.ID)
 			assert.False(t, listed, "the session is gone")
 			assert.Equal(t, 404, appErr(t, m.CloseSession(info.ID)).Status, "a session that ended is not found")
 
-			_, _, late := sink.snapshot()
-			assert.Zero(t, late, "no output after the CLOSE")
-			time.Sleep(500 * time.Millisecond)
 			_, _, late = sink.snapshot()
 			assert.Zero(t, late, "no output after the CLOSE, later either")
 		})

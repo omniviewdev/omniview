@@ -106,6 +106,7 @@ func inState(state leaseState) func(*journalEntry) bool {
 // stops using it the issuer is asked to revoke it, silently, with the revision that it was served at, an operation of its own and that handle
 // and no state, and the entry says that it is revoked. The private state that the issuer gave with the lease is in no record and no file.
 func TestAnIssuerProcessThatRevokesIsAskedWhenTheLeaseItMadeEnds(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
 	ic.bindAndStart(id, "conn-1")
@@ -143,6 +144,7 @@ func TestAnIssuerProcessThatRevokesIsAskedWhenTheLeaseItMadeEnds(t *testing.T) {
 
 // An issuer that cannot say, or does not know the lease, is told so once, and the host says that the issuer cannot end it.
 func TestAnIssuerProcessThatCannotEndALeaseIsAskedOnce(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"revoke-unknown", "revoke-notfound"} {
 		t.Run(key, func(t *testing.T) {
 			ic := newIssuedChain(t)
@@ -164,6 +166,7 @@ func TestAnIssuerProcessThatCannotEndALeaseIsAskedOnce(t *testing.T) {
 // A lease whose issuer stated it unrevocable is served, the history says that the issuer cannot end it, and the issuer is never asked. It is
 // the statement of the issuer, which the SDK holds apart from a handle that was forgotten.
 func TestAnIssuerProcessThatStatesALeaseUnrevocableIsNeverAsked(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.explicitRecipe(credentialIssuerExplicit, "unrevocable", nil)
 	ic.bindAndStart(id, "conn-1")
@@ -186,6 +189,7 @@ func TestAnIssuerProcessThatStatesALeaseUnrevocableIsNeverAsked(t *testing.T) {
 // An issuer that says that it cannot reach the service is asked again after a wait, on the engine's clock; one that does not answer is
 // given up on after thirty seconds of it, and asked again.
 func TestAnIssuerProcessThatCannotBeReachedOrDoesNotAnswerIsAskedAgain(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"revoke-unavailable", "revoke-hang"} {
 		t.Run(key, func(t *testing.T) {
 			clock := newFakeRevokeClockAt(time.Now())
@@ -224,6 +228,7 @@ func TestAnIssuerProcessThatCannotBeReachedOrDoesNotAnswerIsAskedAgain(t *testin
 // What the issuer reads of the login while it revokes is the login that the recipe names, and a login that the service rejects leaves the
 // lease owed until a person replaces it, which wakes the revocation: it is not asked again before.
 func TestAnIssuerProcessThatRejectsTheLoginIsAskedAgainWhenThePersonReplacesIt(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	session := ic.session(credentialIssuerRejectedSession + "first")
 	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-ok", map[string]credentialhost.CredentialID{credentialIssuerInput: session})
@@ -249,6 +254,7 @@ func TestAnIssuerProcessThatRejectsTheLoginIsAskedAgainWhenThePersonReplacesIt(t
 // A login that is deleted while a lease that was made with it is served is not deleted before the lease is revoked: the delete ends the lease,
 // the issuer is asked to revoke it and is served the login, which is there, and then the login is deleted.
 func TestAnIssuerProcessWhoseLoginIsDeletedWhileItsLeaseIsServedIsAskedToRevokeItWhileTheLoginExists(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	session := ic.session("a-session")
 	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-ok", map[string]credentialhost.CredentialID{credentialIssuerInput: session})
@@ -273,6 +279,7 @@ func TestAnIssuerProcessWhoseLoginIsDeletedWhileItsLeaseIsServedIsAskedToRevokeI
 // An issuer that cannot be reached when the login is deleted is asked once, while the login exists, and the delete does not wait for it to come
 // back: the lease ends as one that could not be revoked because the login was deleted, and the issuer is not asked again.
 func TestAnIssuerProcessThatCannotBeReachedWhenItsLoginIsDeletedLeavesTheLeaseFailedBecauseTheLoginWasDeleted(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	session := ic.session("a-session")
 	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-unavailable", map[string]credentialhost.CredentialID{credentialIssuerInput: session})
@@ -334,6 +341,7 @@ func (ic *issuedChain) owedLease(inputs map[string]credentialhost.CredentialID) 
 // A quit makes the revocations that are due while the issuer still runs: the lease that the consumer was served is revoked, and then the
 // plugins are stopped.
 func TestAQuitMakesTheRevocationThatIsDueBeforeTheIssuerStops(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
 	ic.bindAndStart(id, "conn-1")
@@ -353,6 +361,7 @@ func TestAQuitMakesTheRevocationThatIsDueBeforeTheIssuerStops(t *testing.T) {
 // A quit with the issuer down returns: what cannot be asked is not waited for, the journal keeps it owed, and the next start, when the
 // issuer runs again, delivers it.
 func TestAQuitWithTheIssuerDownReturnsAndTheNextStartDelivers(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
 	ic.bindAndStart(id, "conn-1")
@@ -403,6 +412,7 @@ func TestAnUninstallAsksTheIssuerForWhatItIsOwedBeforeItStops(t *testing.T) {
 // A reset of the credential store ends the lease that is served and has it revoked, with the login that the issuer signs in with, before it
 // erases the store that holds the login and the journal: the issuer is asked while they are there, and the reset says that it lost nothing.
 func TestAResetRevokesTheLeaseThatIsServedBeforeItErasesTheLoginAndTheJournal(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	session := ic.session("a-session")
 	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-ok", map[string]credentialhost.CredentialID{credentialIssuerInput: session})
@@ -456,6 +466,7 @@ func TestADeleteOfALoginAsksForTheRevocationThatSignsInWithIt(t *testing.T) {
 // An uninstall of the issuer asks it to revoke what it made and still serves, while its process runs: the lease that the consumer was
 // served is revoked before the plugin stops, within the budget, and the entry says that it is revoked.
 func TestAnUninstallAsksTheIssuerToRevokeTheLeasesItStillServesBeforeItStops(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
 	ic.bindAndStart(id, "conn-1")
@@ -475,6 +486,7 @@ func TestAnUninstallAsksTheIssuerToRevokeTheLeasesItStillServesBeforeItStops(t *
 // A reload keeps what the issuer serves: only what it is owed is asked for, and the lease that is served is left to the plugin that comes
 // back.
 func TestAReloadAsksTheIssuerForWhatItIsOwedAndLeavesWhatItServes(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
 	ic.bindAndStart(id, "conn-1")
@@ -491,6 +503,7 @@ func TestAReloadAsksTheIssuerForWhatItIsOwedAndLeavesWhatItServes(t *testing.T) 
 // still served when it was removed could not be revoked (the login was rejected), and ends as failed, because its issuer was removed, with
 // nothing that the issuer gave left; the namesake's bind wakes nothing of it.
 func TestAPluginInstalledUnderTheIDOfAnUninstalledIssuerIsNeverAskedToRevokeWhatTheFirstMade(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	session := ic.session(credentialIssuerRejectedSession + "first")
 	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-ok", map[string]credentialhost.CredentialID{credentialIssuerInput: session})

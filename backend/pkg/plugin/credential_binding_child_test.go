@@ -132,6 +132,18 @@ func newUnloadedBindingChainOf(t *testing.T, ambient bool) *bindingChain {
 // when it is nil. The state root has no file of the store.
 func newUnloadedBindingChainWith(t *testing.T, ambient bool, custody keycustody.Custody) *bindingChain {
 	t.Helper()
+	c := newWiredBindingChain(t, ambient, custody)
+	if ambient {
+		c.pids = installCredentialAmbientPlugin(t, c.pm)
+	} else {
+		c.pids = installCredentialPlugin(t, c.pm, credentialModeSources, credential.PluginID, "resource")
+	}
+	t.Setenv(credentialChildCreatedEnv, c.created)
+	return c
+}
+
+func newWiredBindingChain(t *testing.T, ambient bool, custody keycustody.Custody) *bindingChain {
+	t.Helper()
 	cf := newCredentialStoreFixtureFor(t)
 	store := cf.store
 	if custody == nil {
@@ -141,13 +153,7 @@ func newUnloadedBindingChainWith(t *testing.T, ambient bool, custody keycustody.
 	}
 	c := &bindingChain{attachChain: &attachChain{t: t}, cf: cf, ambient: ambient}
 	c.wire(cf.pm, store, custody)
-	if ambient {
-		c.pids = installCredentialAmbientPlugin(t, c.pm)
-	} else {
-		c.pids = installCredentialPlugin(t, c.pm, credentialModeSources, credential.PluginID, "resource")
-	}
 	c.created = filepath.Join(t.TempDir(), "created")
-	t.Setenv(credentialChildCreatedEnv, c.created)
 	return c
 }
 

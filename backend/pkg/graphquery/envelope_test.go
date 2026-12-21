@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -34,6 +35,14 @@ const translationEnvironment = "env-ref-1"
 // admissions are the resources that the host was asked to admit, in order, as the type and the name of each.
 type admissions struct{ names []string }
 
+// Reach is an immutable snapshot. Each translation still gets a fresh call
+// and admission log, including the independent translation by the oracle.
+//
+//nolint:gochecknoglobals // read-only test fixture shared by the mutation corpus
+var translationReach = sync.OnceValue(func() access.Reach {
+	return reachOfTypes(translationEnvironment, "nodes", "pods", "replicasets", "deployments", "k", "po")
+})
+
 // translationCall is a call that reads the envelopes of the environment, through the connection c1, over a host that admits every resource and says which it was asked about.
 func translationCall(tb testing.TB) (*call, *admissions) {
 	tb.Helper()
@@ -42,7 +51,7 @@ func translationCall(tb testing.TB) (*call, *admissions) {
 		asked.names = append(asked.names, location.Reference.Address.Type+"/"+location.Reference.Address.ID)
 		return nil
 	}}
-	return &call{hub: hub, reach: reachOfTypes(translationEnvironment, "nodes", "pods", "replicasets", "deployments", "k", "po")}, asked
+	return &call{hub: hub, reach: translationReach()}, asked
 }
 
 // translated is what the pass makes of an envelope: the document, and the error.
@@ -1449,13 +1458,20 @@ func TestTheEnvelopeIsWrittenAsTheOracleReadsItWhenOneByteIsDamaged(t *testing.T
 		`"edges":[{"id":"e0","src_ref":` + seamPod + `,"dst_ref":{"env":"env-ref-1","kind":"k","scope":"","name":"é"},"type":"x","valid_to":null}]},` +
 		`"meta":{"unobserved":[{"env":"env-ref-1","kind":"nodes","scope":""}],"live":true,"n":-1.5e+3}}`)
 	damage := []byte(`{}[]",:\ 0e-+.tfnua/Ā` + "\n\x00\x01\x7f\xff\xe2")
+	inserted := make([]byte, len(seed)+1)
+	replaced := bytes.Clone(seed)
 	for at := range seed {
 		requireTheOracleAgrees(t, seed[:at])
-		requireTheOracleAgrees(t, append(append([]byte{}, seed[:at]...), seed[at+1:]...))
+		copy(inserted, seed[:at])
+		copy(inserted[at:], seed[at+1:])
+		requireTheOracleAgrees(t, inserted[:len(seed)-1])
+		copy(inserted[at+1:], seed[at:])
 		for _, b := range damage {
-			requireTheOracleAgrees(t, append(append(append([]byte{}, seed[:at]...), b), seed[at:]...))
-			requireTheOracleAgrees(t, append(append(append([]byte{}, seed[:at]...), b), seed[at+1:]...))
+			inserted[at], replaced[at] = b, b
+			requireTheOracleAgrees(t, inserted)
+			requireTheOracleAgrees(t, replaced)
 		}
+		replaced[at] = seed[at]
 	}
 }
 
