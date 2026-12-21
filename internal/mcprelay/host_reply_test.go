@@ -41,7 +41,8 @@ func (f *fillFamily) set(answer func() (*sdktools.Result, error)) {
 	f.mu.Unlock()
 }
 
-func (f *fillFamily) heard() (room, size int) {
+// heard is the room and the size that the family read from the context of its last call.
+func (f *fillFamily) heard() (int, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.room, f.size
@@ -99,7 +100,7 @@ func TestAHostFamilysReplyIsOneEnvelopeOfItsData(t *testing.T) {
 		raw, err := json.Marshal(result.StructuredContent)
 		require.NoError(t, err)
 		require.NoError(t, json.Unmarshal(raw, &inStructured), c.Name)
-		require.Equal(t, float64(3), inStructured["n"], "%s: numbers are kept: %v", c.Name, result.StructuredContent)
+		require.InDelta(t, 3, inStructured["n"], 0, "%s: numbers are kept: %v", c.Name, result.StructuredContent)
 		require.Equal(t, inText["n"], inStructured["n"], c.Name)
 		require.Equal(t, map[string]any{"plugin": ident.HostPlugin, "kind": "fixture.fill"}, result.Meta[provenanceKey], "ids only: no name, no connection")
 	}
@@ -117,10 +118,10 @@ func TestAHostFamilysCredentialsAreRemovedFromBothCopies(t *testing.T) {
 	text := blockText(t, result.Content[0])
 	raw, err := json.Marshal(result.StructuredContent)
 	require.NoError(t, err)
-	for _, copy := range []string{text, string(raw)} {
-		require.NotContains(t, copy, key)
-		require.NotContains(t, copy, "hunter2")
-		require.Contains(t, copy, "[REDACTED]")
+	for _, written := range []string{text, string(raw)} {
+		require.NotContains(t, written, key)
+		require.NotContains(t, written, "hunter2")
+		require.Contains(t, written, "[REDACTED]")
 	}
 	require.Contains(t, string(raw), `"count":2`, "a number under any key is kept")
 }

@@ -106,9 +106,16 @@ func TestAGraphNeighbourhoodOf250NodesFitsOrIsCutHonestly(t *testing.T) {
 		raw, err := json.Marshal(result.StructuredContent)
 		require.NoError(t, err)
 		var read struct {
-			Nodes   []struct{ Name string }  `json:"nodes"`
-			Edges   []struct{ From, To int } `json:"edges"`
-			Omitted map[string]any           `json:"omitted"`
+			Nodes []struct {
+				Name string `json:"name"`
+			} `json:"nodes"`
+			Edges []struct {
+				From int `json:"from"`
+				To   int `json:"to"`
+			} `json:"edges"`
+			Omitted *struct {
+				Nodes int `json:"nodes"`
+			} `json:"omitted"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &read))
 		for _, edge := range read.Edges {
@@ -117,7 +124,7 @@ func TestAGraphNeighbourhoodOf250NodesFitsOrIsCutHonestly(t *testing.T) {
 		}
 		left := 0
 		if read.Omitted != nil {
-			left = int(read.Omitted["nodes"].(float64))
+			left = read.Omitted.Nodes
 			require.Greater(t, wireSize(t, result)+resultTypeReserve, size*9/10, "a cut answer fills the size, at %d", size)
 		}
 		require.Equal(t, int(graphquery.MaxNeighbourhoodNodes), len(read.Nodes)+left, "every node the hub read is shown or counted, at %d", size)

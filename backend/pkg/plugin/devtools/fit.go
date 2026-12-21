@@ -31,9 +31,9 @@ func keep[T any](ctx context.Context, entries []T, shell func(kept []T, omitted 
 	}
 	kept := 0
 	for i := range entries {
-		entry, err := json.Marshal(&entries[i])
-		if err != nil {
-			return 0, err
+		entry, marshalErr := json.Marshal(&entries[i])
+		if marshalErr != nil {
+			return 0, marshalErr
 		}
 		used += agentout.BodyCost(entry) + copies*len(",")
 		if used > room {
