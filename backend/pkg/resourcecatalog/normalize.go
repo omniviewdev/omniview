@@ -2,6 +2,7 @@ package resourcecatalog
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"math/big"
 	"regexp"
 	"slices"
@@ -349,7 +350,8 @@ func (n *normalizer) normalize(pointer string, raw any) (Node, error) {
 	m := raw.(map[string]any)
 	// Preserve privacy annotations even for dialects that ignore $ref siblings.
 	// Do not reinterpret them as resource validation constraints.
-	b.node.Sensitive = m["writeOnly"] == true || m["x-sensitive"] == true
+	b.node.WriteOnly = m["writeOnly"] == true
+	b.node.Sensitive = b.node.WriteOnly || m["x-sensitive"] == true
 	if ref, ok := m["$ref"]; ok {
 		if err := b.ref(ref); err != nil {
 			return Node{}, err
@@ -396,6 +398,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 	} else if rules.openAPI && m["type"] == "string" && m["format"] == "int-or-string" {
 		intOrString = "format"
 	}
+	b.annotations(m)
 	var nullable, hasType bool
 	var exclusiveMin, exclusiveMax any
 	for _, keyword := range sortedKeys(m) {
@@ -564,6 +567,143 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 		return b.intOrString(intOrString)
 	}
 	return nil
+}
+
+// annotations keeps the keywords that describe a field and constrain nothing:
+// default, examples, readOnly, deprecated and the list and map kinds. writeOnly
+// is read in normalize, because privacy must survive a dialect that ignores
+// $ref siblings. Every annotation is read strictly: one that is malformed or
+// over its bound is dropped whole, and no annotation refuses a document.
+// Nothing here is ever enforced or applied.
+func (b *nodeBuilder) annotations(m map[string]any) {
+	b.node.ReadOnly = m["readOnly"] == true
+	b.node.Deprecated = m["deprecated"] == true
+	if raw, present := m["default"]; present {
+		b.node.Default = annotationValue(raw)
+	}
+	if items, isList := m["examples"].([]any); isList {
+		// Only the first examples are read, so a long list costs nothing.
+		for _, item := range items[:min(len(items), MaxAnnotationExamples)] {
+			b.addExample(item)
+		}
+	}
+	if raw, present := m["example"]; present && len(b.node.Examples) < MaxAnnotationExamples {
+		b.addExample(raw)
+	}
+	b.node.ListKeys = annotationListKeys(m["x-kubernetes-list-map-keys"])
+	b.node.MapKind = annotationMapKind(m)
+}
+
+func (b *nodeBuilder) addExample(raw any) {
+	if v := annotationValue(raw); v != nil {
+		b.node.Examples = append(b.node.Examples, *v)
+	}
+}
+
+// annotationValue converts one default or example, or returns nil when it is
+// over its bound or not a value. It measures the decoded value first, so an
+// over-bound value is never built.
+func annotationValue(raw any) *resourcev2.Value {
+	budget := MaxAnnotationValueBytes
+	if !withinBudget(raw, &budget) {
+		return nil
+	}
+	v, err := jsonValue(raw, "")
+	if err != nil {
+		return nil
+	}
+	return &v
+}
+
+// Sizes of the JSON text that withinBudget charges.
+const (
+	jsonQuotes    = 2 // the quotes of a string
+	jsonBrackets  = 2 // the brackets or braces of a container
+	jsonKeyMarks  = 3 // the quotes and the colon of an object entry
+	jsonMinMember = 1 // the least a member or value costs
+)
+
+// withinBudget charges the JSON text of raw against budget: string and key
+// bytes with their quotes, number tokens, literals and the punctuation of
+// containers. It stops as soon as the budget is spent, before it visits the
+// members of a container that cannot fit.
+func withinBudget(raw any, budget *int) bool {
+	switch v := raw.(type) {
+	case nil:
+		*budget -= len("null")
+	case bool:
+		*budget -= len("false")
+		if v {
+			*budget++
+		}
+	case string:
+		*budget -= len(v) + jsonQuotes
+	case json.Number:
+		*budget -= len(v)
+	case []any:
+		*budget -= jsonBrackets + max(len(v)-1, 0)
+		if len(v)*jsonMinMember > *budget {
+			return false
+		}
+		for _, item := range v {
+			if !withinBudget(item, budget) {
+				return false
+			}
+		}
+	case map[string]any:
+		*budget -= jsonBrackets + max(len(v)-1, 0)
+		if len(v)*(jsonKeyMarks+jsonMinMember) > *budget {
+			return false
+		}
+		for key, item := range v {
+			*budget -= len(key) + jsonKeyMarks
+			if !withinBudget(item, budget) {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	return *budget >= 0
+}
+
+// annotationListKeys reads the member names that identify a list entry. The
+// whole list is dropped when it is empty, too long, or holds anything but a
+// non-empty string of at most MaxListKeyBytes.
+func annotationListKeys(raw any) []string {
+	items, ok := raw.([]any)
+	if !ok || len(items) == 0 || len(items) > MaxListKeys {
+		return nil
+	}
+	keys := make([]string, len(items))
+	for i, item := range items {
+		key, isString := item.(string)
+		if !isString || key == "" || len(key) > MaxListKeyBytes {
+			return nil
+		}
+		keys[i] = key
+	}
+	return keys
+}
+
+// annotationMapKind names how a collection merges. A list type wins over a
+// map type; a value neither names is no kind.
+func annotationMapKind(m map[string]any) string {
+	switch m["x-kubernetes-list-type"] {
+	case "atomic":
+		return MapKindAtomic
+	case "map":
+		return MapKindGranular
+	case "set":
+		return MapKindSet
+	}
+	switch m["x-kubernetes-map-type"] {
+	case "atomic":
+		return MapKindAtomic
+	case "granular":
+		return MapKindGranular
+	}
+	return ""
 }
 
 func (b *nodeBuilder) edges() *pointerEdges {
@@ -882,6 +1022,16 @@ func retainedSize(d *Document, rawBytes int) int64 {
 		if node.Const != nil {
 			size += retainedValueStrings(*node.Const)
 		}
+		if node.Default != nil {
+			size += retainedValueStrings(*node.Default)
+		}
+		for _, value := range node.Examples {
+			size += retainedValueStrings(value)
+		}
+		for _, key := range node.ListKeys {
+			size += int64(len(key))
+		}
+		size += int64(len(node.MapKind))
 		for _, c := range node.Unvalidated {
 			size += int64(len(c.Pointer) + len(c.Keyword))
 		}

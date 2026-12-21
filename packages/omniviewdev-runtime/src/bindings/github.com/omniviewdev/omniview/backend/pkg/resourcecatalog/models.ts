@@ -120,6 +120,44 @@ export class FieldInfo {
      */
     "NativeFilter": string;
 
+    /**
+     * Annotations. They are never enforced: admission accepts a value the
+     * annotations call read-only, deprecated or unlike the default. A form
+     * decides what to draw from them.
+     * a hint, never applied
+     */
+    "Default"?: resourcev2$0.Value | null;
+
+    /**
+     * at most MaxAnnotationExamples
+     */
+    "Examples"?: resourcev2$0.Value[];
+
+    /**
+     * any declaration says read-only
+     */
+    "ReadOnly"?: boolean;
+
+    /**
+     * any declaration says write-only
+     */
+    "WriteOnly"?: boolean;
+
+    /**
+     * every declaration says deprecated
+     */
+    "Deprecated"?: boolean;
+
+    /**
+     * member names that identify a list entry
+     */
+    "ListKeys"?: string[];
+
+    /**
+     * MapKindAtomic, MapKindGranular or MapKindSet
+     */
+    "MapKind"?: string;
+
     /** Creates a new FieldInfo instance. */
     constructor($$source: Partial<FieldInfo> = {}) {
         if (!("Segment" in $$source)) {
@@ -173,6 +211,8 @@ export class FieldInfo {
         const $$createField1_0 = $$createType1;
         const $$createField5_0 = $$createType2;
         const $$createField9_0 = $$createType4;
+        const $$createField14_0 = $$createType2;
+        const $$createField18_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("Segment" in $$parsedSource) {
             $$parsedSource["Segment"] = $$createField0_0($$parsedSource["Segment"]);
@@ -185,6 +225,12 @@ export class FieldInfo {
         }
         if ("Conditions" in $$parsedSource) {
             $$parsedSource["Conditions"] = $$createField9_0($$parsedSource["Conditions"]);
+        }
+        if ("Examples" in $$parsedSource) {
+            $$parsedSource["Examples"] = $$createField14_0($$parsedSource["Examples"]);
+        }
+        if ("ListKeys" in $$parsedSource) {
+            $$parsedSource["ListKeys"] = $$createField18_0($$parsedSource["ListKeys"]);
         }
         return new FieldInfo($$parsedSource as Partial<FieldInfo>);
     }

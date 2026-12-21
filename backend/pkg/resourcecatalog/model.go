@@ -93,6 +93,18 @@ type Node struct {
 	UniqueItems bool
 	Title       string
 	Description string
+
+	// Annotations. They describe a field for readers and forms. Admission,
+	// CEL and navigation never enforce or apply them. Each is dropped whole when
+	// it is malformed or over its bound (see annotations in normalize.go).
+	Default    *resourcev2.Value
+	Examples   []resourcev2.Value // at most MaxAnnotationExamples
+	ReadOnly   bool
+	WriteOnly  bool
+	Deprecated bool
+	ListKeys   []string // member names that identify an entry of a list
+	MapKind    string   // MapKindAtomic, MapKindGranular or MapKindSet; "" = not stated
+
 	// Unvalidated lists constraints present on this node that admission does
 	// not enforce.
 	Unvalidated []Constraint

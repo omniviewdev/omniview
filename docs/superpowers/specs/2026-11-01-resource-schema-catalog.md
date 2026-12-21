@@ -350,15 +350,31 @@ The dialect comes from `SchemaBinding.Dialect` (or `EditorSchema.Binding.Dialect
 | `allOf`, `anyOf`, `oneOf` | structural |
 | `$ref` | `Ref`. Draft-07 and OpenAPI ignore sibling keywords next to `$ref`; 2020-12 keeps them |
 | `enum`, `const`, `format`, `minimum`, `maximum`, `exclusiveMinimum`/`exclusiveMaximum` (bool in OpenAPI, number in draft-07/2020-12), `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties` | enforced. A `pattern` that fails `regexp.Compile` (RE2) is unvalidated instead |
-| `title`, `description`, `default`, `examples`, `readOnly`, `writeOnly`, `deprecated`, `$comment`, `$schema`, `$id` (root only), `discriminator` (OpenAPI), `xml`, `externalDocs`, `example` | annotation (`title`/`description` kept) |
+| `title`, `description`, `default`, `examples`, `example`, `readOnly`, `writeOnly`, `deprecated` | annotation, kept as `Node` members and listed in `FieldInfo` (see "Annotations" below); never enforced |
+| `$comment`, `$schema`, `$id` (root only), `discriminator` (OpenAPI), `xml`, `externalDocs` | annotation, dropped |
 | `not`, `if`/`then`/`else`, `dependentSchemas`, `dependentRequired`, `dependencies`, `patternProperties`, `propertyNames`, `contains`, `minContains`, `maxContains`, `unevaluatedProperties`, `unevaluatedItems`, `$dynamicRef`, `$recursiveRef`, `$anchor`/`$dynamicAnchor` used as ref targets | unvalidated |
 | `x-kubernetes-int-or-string: true` | Conjoin integer/string alternatives with existing combinators; never replace provider constraints. Preserve a null alternative when the original typed node permits null. Synthesized nodes use `<parent pointer>/x-kubernetes-int-or-string/0` (integer), `/1` (string), and `/2` (null, when needed) |
 | `format: "int-or-string"` on an OpenAPI 3.0 string | Kubernetes built-in `/openapi/v3` uses this representation for `IntOrString`. Conjoin integer/string alternatives with existing combinators and preserve permitted null, using synthesized pointers `<parent pointer>/format/0`, `/1`, and `/2`. Retain `Format`. Other dialects and types retain their declared types |
 | `x-kubernetes-preserve-unknown-fields: true` | `Additional = AdditionalAny`; with no `type`, the node is object-or-any |
-| `x-kubernetes-embedded-resource`, `x-kubernetes-list-map-keys`, `x-kubernetes-map-type`, `x-kubernetes-patch-*`, `x-kubernetes-group-version-kind` | annotation |
+| `x-kubernetes-list-map-keys`, `x-kubernetes-list-type`, `x-kubernetes-map-type` | annotation, kept as `ListKeys` and `MapKind` (see "Annotations" below); never enforced |
+| `x-kubernetes-embedded-resource`, `x-kubernetes-patch-*`, `x-kubernetes-group-version-kind` | annotation, dropped |
 | `x-kubernetes-list-type: set` or `map`, `x-kubernetes-validations`, `x-kubernetes-unions` | unvalidated |
 | any other `x-*` | annotation |
 | any other unknown keyword | unvalidated |
+
+#### Annotations
+
+The normalizer keeps seven annotations and `Navigate` lists them in `FieldInfo`. Admission, CEL and navigation never enforce or apply them: a read-only field is admitted, and a `default` is never filled in.
+
+| `FieldInfo` member | Source | Bound |
+| --- | --- | --- |
+| `Default` | `default` | one value of at most `MaxAnnotationValueBytes` (4096) |
+| `Examples` | `examples` (first three), then `example` | at most `MaxAnnotationExamples` (3), each at most `MaxAnnotationValueBytes` |
+| `ReadOnly`, `WriteOnly`, `Deprecated` | `readOnly`, `writeOnly`, `deprecated` set to `true` | |
+| `ListKeys` | `x-kubernetes-list-map-keys` | 1 to `MaxListKeys` (16) names of 1 to `MaxListKeyBytes` (256) bytes |
+| `MapKind` | `x-kubernetes-list-type` (`atomic`, `map`, `set`), else `x-kubernetes-map-type` (`atomic`, `granular`) | `atomic`, `granular` (a map, or a list keyed by `ListKeys`) or `set` |
+
+An annotation that is malformed or over its bound is dropped whole and never refuses the document. Bounds are checked before a value is built. Retention charges the kept values. Where declarations merge (a field declared in several union branches, or through `$ref`), the first value wins along a `$ref` chain, a value the declarations disagree on is dropped, `ReadOnly` and `WriteOnly` hold when any declaration sets them, and `Deprecated` holds only when every declaration sets it. The members are omitted from the JSON of a field that has none.
 
 `x-kubernetes-list-type: atomic` is an annotation. An unvalidated keyword is recorded as `Constraint{Pointer, Keyword}` on its node; it MUST NOT be silently dropped.
 
@@ -552,6 +568,13 @@ type FieldInfo struct {
     CELChecking   string
     HasChildren   bool
     NativeFilter  string
+    Default       *resourcev2.Value // annotations, never enforced
+    Examples      []resourcev2.Value
+    ReadOnly      bool
+    WriteOnly     bool
+    Deprecated    bool
+    ListKeys      []string
+    MapKind       string
 }
 
 type Navigation struct {

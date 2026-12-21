@@ -35,6 +35,27 @@ const (
 
 	NativeFilterUnsupported = "unsupported"
 
+	// MapKind values. They say how a collection merges: as one unit, entry by
+	// entry (a map, or a list whose entries ListKeys identify), or as a set of
+	// unique entries.
+	MapKindAtomic   = "atomic"
+	MapKindGranular = "granular"
+	MapKindSet      = "set"
+
+	// Annotation bounds. An annotation over its bound is dropped whole, before
+	// any value is built, and never refuses the document.
+	//
+	// MaxAnnotationExamples bounds Examples of one field.
+	MaxAnnotationExamples = 3
+	// MaxAnnotationValueBytes bounds one default or one example, counted over
+	// its decoded contents: string and key bytes, number tokens, literals and
+	// the punctuation of its JSON text.
+	MaxAnnotationValueBytes = 4096
+	// MaxListKeys bounds ListKeys of one field.
+	MaxListKeys = 16
+	// MaxListKeyBytes bounds one entry of ListKeys.
+	MaxListKeyBytes = 256
+
 	TruncatedFields = "fields"
 	TruncatedVisits = "visits"
 )
@@ -67,6 +88,17 @@ type FieldInfo struct {
 	CELChecking   string // "static"|"partial"|"dynamic"
 	HasChildren   bool
 	NativeFilter  string // always "unsupported" in P07
+
+	// Annotations. They are never enforced: admission accepts a value the
+	// annotations call read-only, deprecated or unlike the default. A form
+	// decides what to draw from them.
+	Default    *resourcev2.Value  `json:",omitempty"` // a hint, never applied
+	Examples   []resourcev2.Value `json:",omitempty"` // at most MaxAnnotationExamples
+	ReadOnly   bool               `json:",omitempty"` // any declaration says read-only
+	WriteOnly  bool               `json:",omitempty"` // any declaration says write-only
+	Deprecated bool               `json:",omitempty"` // every declaration says deprecated
+	ListKeys   []string           `json:",omitempty"` // member names that identify a list entry
+	MapKind    string             `json:",omitempty"` // MapKindAtomic, MapKindGranular or MapKindSet
 }
 
 // Navigation lists the next tier of fields below a path.
@@ -417,8 +449,27 @@ func (n *navigator) fieldInfo(group *fieldGroup) FieldInfo {
 		if !slices.EqualFunc(other.enum, shared.enum, valuesEqual) {
 			shared.enum = nil
 		}
+		if !sameDefault(other.def, shared.def) {
+			shared.def = nil
+		}
+		if !slices.EqualFunc(other.examples, shared.examples, valuesEqual) {
+			shared.examples = nil
+		}
+		if !slices.Equal(other.listKeys, shared.listKeys) {
+			shared.listKeys = nil
+		}
+		if other.mapKind != shared.mapKind {
+			shared.mapKind = ""
+		}
+		// A field that any declaration locks or hides is locked or hidden;
+		// it is deprecated only when every declaration says so.
+		shared.readOnly = shared.readOnly || other.readOnly
+		shared.writeOnly = shared.writeOnly || other.writeOnly
+		shared.deprecated = shared.deprecated && other.deprecated
 	}
 	info.Format, info.Title, info.Description, info.Enum = shared.format, shared.title, shared.description, shared.enum
+	info.Default, info.Examples, info.ListKeys, info.MapKind = shared.def, shared.examples, shared.listKeys, shared.mapKind
+	info.ReadOnly, info.WriteOnly, info.Deprecated = shared.readOnly, shared.writeOnly, shared.deprecated
 
 	switch {
 	case group.segment.Kind != SegmentField || anyType:
@@ -499,10 +550,25 @@ func effectiveTypes(d *Document, id NodeID) TypeSet {
 type annotations struct {
 	format, title, description string
 	enum                       []resourcev2.Value
+	def                        *resourcev2.Value
+	examples                   []resourcev2.Value
+	readOnly, writeOnly        bool
+	deprecated                 bool
+	listKeys                   []string
+	mapKind                    string
+}
+
+func sameDefault(x, y *resourcev2.Value) bool {
+	if x == nil || y == nil {
+		return x == y
+	}
+	return valuesEqual(*x, *y)
 }
 
 // annotationsOf takes each annotation from the first node that sets it on
-// the Ref/allOf chain from id to its effective node.
+// the Ref/allOf chain from id to its effective node. A flag counts when any
+// node on the chain sets it: a referenced schema's read-only field stays
+// read-only where it is used.
 func annotationsOf(d *Document, id NodeID, maxEnum int) annotations {
 	var a annotations
 	target := effectiveNode(d, id)
@@ -520,6 +586,21 @@ func annotationsOf(d *Document, id NodeID, maxEnum int) annotations {
 		if a.enum == nil && len(n.Enum) > 0 {
 			a.enum = n.Enum[:min(len(n.Enum), maxEnum)]
 		}
+		if a.def == nil {
+			a.def = n.Default
+		}
+		if a.examples == nil && len(n.Examples) > 0 {
+			a.examples = n.Examples
+		}
+		if a.listKeys == nil {
+			a.listKeys = n.ListKeys
+		}
+		if a.mapKind == "" {
+			a.mapKind = n.MapKind
+		}
+		a.readOnly = a.readOnly || n.ReadOnly
+		a.writeOnly = a.writeOnly || n.WriteOnly
+		a.deprecated = a.deprecated || n.Deprecated
 		if id == target {
 			break
 		}
