@@ -9,10 +9,10 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 )
 
-// Only the host writes outside the envelopes, including their source and kind attributes.
+// Only the host writes outside the envelopes. A shown plugin's validated ID is its source attribute.
 const (
 	hostTextMax     = 2 << 10
-	pluginTextMax   = 1 << 10 // the complete encoded body, including field labels
+	pluginTextMax   = 1 << 10 // the source ID and complete encoded body, including field labels
 	pluginFieldMax  = 64      // each encoded display name and version
 	instructionsMax = 8 << 10 // including all framing
 
@@ -21,12 +21,13 @@ const (
 	pluginHeaderLead  = "\n\nPlugin "
 	pluginHeaderTrail = " (data follows):\n"
 	unshownHeader     = "\n\nText is not shown for the following plugin IDs:\n"
+	unshownSource     = "plugin-list"
 	countLead         = "\n\n"
 	countTrail        = " plugins not shown."
 )
 
-func quoteInstruction(body string) string {
-	return agentout.Quote(agentout.Source{Plugin: "plugin", Kind: "instructions", Connection: ""}, body)
+func quoteInstruction(source, body string) string {
+	return agentout.Quote(agentout.Source{Plugin: source, Kind: "instructions", Connection: ""}, body)
 }
 
 // IDs are 1–63 lowercase ASCII letters or digits, with single dots or hyphens allowed inside.
@@ -95,7 +96,8 @@ func composeInstructions(plugins []PluginText) string {
 	var out strings.Builder
 	out.Grow(instructionsMax)
 	out.WriteString(hostText())
-	envelopeBytes := len(quoteInstruction(""))
+	// Quote preserves every byte of a validated ID. Charge the ID to the plugin, not to this fixed framing.
+	envelopeBytes := len(quoteInstruction("", ""))
 	unshown, listBytes := admit(&out, sorted, listBytes, skipped, envelopeBytes)
 	writeUnshown(&out, unshown, listBytes, skipped, envelopeBytes)
 	return out.String()
@@ -105,7 +107,7 @@ func composeInstructions(plugins []PluginText) string {
 func tailBytes(listBytes, skipped, envelopeBytes int) int {
 	size := 0
 	if listBytes > 0 {
-		size = len(unshownHeader) + envelopeBytes + listBytes - 1
+		size = len(unshownHeader) + len(unshownSource) + envelopeBytes + listBytes - 1
 	}
 	if skipped > 0 {
 		size += len(countLead) + len(strconv.Itoa(skipped)) + len(countTrail)
@@ -131,7 +133,7 @@ func admit(out *strings.Builder, sorted []*PluginText, listBytes, skipped, envel
 		out.WriteString(pluginHeaderLead)
 		out.WriteString(ordinal)
 		out.WriteString(pluginHeaderTrail)
-		out.WriteString(quoteInstruction(body))
+		out.WriteString(quoteInstruction(p.PluginID, body))
 		listBytes = remaining
 	}
 	return unshown, listBytes
@@ -164,7 +166,7 @@ func writeUnshown(out *strings.Builder, unshown []*PluginText, listBytes, skippe
 			ids.WriteString(p.PluginID)
 		}
 		out.WriteString(unshownHeader)
-		out.WriteString(quoteInstruction(ids.String()))
+		out.WriteString(quoteInstruction(unshownSource, ids.String()))
 	}
 	if skipped > 0 {
 		out.WriteString(countLead)
@@ -185,28 +187,52 @@ func instructionField(value string) string {
 	return value
 }
 
+// Keep metadata on one line. Plain normalizes CR and Unicode separators to LF but would drop NEL entirely.
+func instructionMetadata(value string) string {
+	value = strings.ReplaceAll(value, "\u0085", " ")
+	return strings.ReplaceAll(instructionField(value), "\n", " ")
+}
+
 // pluginBlock returns the encoded size even when the body would not fit. Each field starts after a fixed label,
 // so no tag can span fields. Quote adds only the fixed envelope to the already cleaned and escaped body.
 func pluginBlock(p *PluginText, room int) (string, int) {
-	const idLabel, textLabel = "ID: ", "\nText: "
+	const textLabel = "Text: "
 	text := instructionField(p.Text)
-	size := len(idLabel) + len(p.PluginID) + len(textLabel) + len(text)
+	size := len(p.PluginID) + len(textLabel) + len(text)
 	if size > pluginTextMax {
 		return "", size
 	}
-	nameLabel, name := "\nName: ", instructionField(p.DisplayName)
-	if name == "" || len(name) > pluginFieldMax {
-		nameLabel, name = "", ""
+	name := instructionMetadata(p.DisplayName)
+	version := instructionMetadata(p.Version)
+	const nameLabel, versionLabel = "Name: ", "Version: "
+	if name != "" && len(name) <= pluginFieldMax {
+		size += len(nameLabel) + len(name) + 1
+	} else {
+		name = ""
 	}
-	versionLabel, version := "\nVersion: ", instructionField(p.Version)
-	if version == "" || len(version) > pluginFieldMax {
-		versionLabel, version = "", ""
+	if version != "" && len(version) <= pluginFieldMax {
+		size += len(versionLabel) + len(version) + 1
+	} else {
+		version = ""
 	}
-	size += len(nameLabel) + len(name) + len(versionLabel) + len(version)
 	if size > min(pluginTextMax, room) {
 		return "", size
 	}
-	return idLabel + p.PluginID + nameLabel + name + versionLabel + version + textLabel + text, size
+	var body strings.Builder
+	body.Grow(size - len(p.PluginID))
+	if name != "" {
+		body.WriteString(nameLabel)
+		body.WriteString(name)
+		body.WriteByte('\n')
+	}
+	if version != "" {
+		body.WriteString(versionLabel)
+		body.WriteString(version)
+		body.WriteByte('\n')
+	}
+	body.WriteString(textLabel)
+	body.WriteString(text)
+	return body.String(), size
 }
 
 // currentInstructions is the text that the relay composed last.
@@ -239,22 +265,32 @@ func (r *Relay) recomposeInstructions(ctx context.Context) {
 		defer func() {
 			failed = recover() != nil
 			r.instructionsReading.Store(false)
-			close(done)
+			// An unbuffered handoff means a pass that stopped waiting cannot consume the result.
+			// Ask for a fresh pass only once the abandoned read has freed the source.
+			select {
+			case done <- struct{}{}:
+			case <-ctx.Done():
+				if r.lifecycleCtx.Err() == nil {
+					r.instructionsChanged()
+				}
+			}
 		}()
 		plugins = r.instructionSource.PluginTexts()
 	}()
 	select {
 	case <-ctx.Done():
-		r.instructionsDirty.Store(true)
 		return
 	case <-done:
-		if failed {
-			r.log.Warnw(ctx, "mcp relay: instruction source panicked; keeping previous instructions")
-			return
-		}
+	}
+	if failed {
+		r.instructionsDirty.Store(true)
+		r.log.Warnw(ctx, "mcp relay: instruction source panicked; keeping previous instructions")
+		return
 	}
 	if ctx.Err() != nil {
-		r.instructionsDirty.Store(true)
+		if r.lifecycleCtx.Err() == nil {
+			r.instructionsChanged()
+		}
 		return
 	}
 	text := composeInstructions(plugins)

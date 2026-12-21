@@ -236,10 +236,8 @@ func New(o Options) *Relay {
 	r.instructionSource = o.Instructions
 	if r.instructionSource != nil {
 		r.unsubscribeInstructions = r.instructionSource.Subscribe(r.instructionsChanged)
+		// Start with the host text. The first discovery pass reads the source under its own deadline.
 		r.instructionsDirty.Store(true)
-		ctx, cancel := context.WithTimeout(r.lifecycleCtx, r.discoveryTimeout)
-		r.recomposeInstructions(ctx)
-		cancel()
 	}
 	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
 	serverOptions := &mcp.ServerOptions{
