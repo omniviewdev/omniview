@@ -269,19 +269,13 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
   const entryOf = (plugin: string): PluginEntry | undefined => plugins.getSnapshot().find((entry) => entry.id === plugin);
   // What every page published says of its connection is learned when a page publishes, before the tabs are described again: a tab described before the tab whose page names the connection (a background tab earlier in the
   // strip) has the name in the same pass.
-  const learnFrames = (): void => {
-    for (const [key, frame] of frames.entries()) {
-      const route = routeOfKey(key);
-      const connection = route === undefined ? undefined : connectionOf(route);
-      const lane = laneNameOf(frame.scope);
-      if (route !== undefined && typeof lane === 'string') {
-        // A frame is dropped with the last tab at its route (`frameLifetime.ts`): what its lane said of the connection is kept here, by the connection the route names, else by the plugin that reads its own.
-        if (connection === undefined) {
-          names.learnOwn(route.plugin, lane);
-        } else {
-          names.learn(route.plugin, connection, lane);
-        }
-      }
+  // Only the page that published says a name: the frames that stayed are not asked again when another is published or when frames are dropped (`frameLifetime.ts`), or an older page's lane would put back a name a newer page changed.
+  const learnFrames = (published: string): void => {
+    const route = routeOfKey(published);
+    const connection = route === undefined ? undefined : connectionOf(route);
+    const lane = laneNameOf(frames.get(published)?.scope);
+    if (route !== undefined && connection !== undefined && typeof lane === 'string') {
+      names.learn(route.plugin, connection, lane);
     }
   };
 
@@ -456,7 +450,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       return entry === undefined ? undefined : homeOf(entry);
     },
     subscribe: (listener) => {
-      const stops = [plugins.subscribe(listener), frames.subscribe(learnFrames), frames.subscribe(listener), names.onListed(listener)];
+      const stops = [plugins.subscribe(listener), frames.onPublish(learnFrames), frames.subscribe(listener), names.onListed(listener)];
       return () => {
         for (const stop of stops) {
           stop();

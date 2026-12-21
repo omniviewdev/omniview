@@ -151,13 +151,18 @@ describe('the frames of the window\'s pages', () => {
     const deps = open([widgets()]);
     const shown = at('gadgets', KEY);
     const behind = at('widgets', KEY);
-    openTab(deps, shown);
+    const original = openTab(deps, shown);
     const hidden = openTab(deps, behind, 'background');
     await published(deps, shown);
     act(() => {
       deps.tabs.activate(hidden);
     });
     await published(deps, behind);
+    // The tab that was on screen is on screen again, and the one that closes is a background tab.
+    act(() => {
+      deps.tabs.activate(original);
+    });
+    expect(deps.tabs.getSnapshot().active).toBe(original);
     act(() => {
       deps.tabs.close(hidden);
     });
@@ -241,9 +246,10 @@ describe('what a person reads of a connection once its frame went', () => {
     expect(screen.getByRole('dialog').textContent).not.toContain(KEY);
   });
 
-  it('says it for a route that carries no key too: the plugin reads its own connection, and only its page said which', async () => {
+  it('says no connection for a route that carries no key: a row says where it goes, the plugin\'s connection then, and the lane of a page that left does not say which that is', async () => {
     await searched(at('gadgets'));
 
-    await screen.findByRole('option', { name: 'Page: Gadgets, north · Group' });
+    await screen.findByRole('option', { name: 'Page: Gadgets, Group' });
+    expect(screen.getByRole('dialog').textContent).not.toContain(NAME);
   });
 });

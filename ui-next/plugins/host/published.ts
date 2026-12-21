@@ -8,6 +8,7 @@
 export class Published<T> {
   private readonly values = new Map<string, { readonly value: T; readonly text: string }>();
   private readonly listeners = new Set<() => void>();
+  private readonly publications = new Set<(key: string) => void>();
 
   /** The value held for `key`. The same object until it is replaced by a different one. */
   get = (key: string): T | undefined => this.values.get(key)?.value;
@@ -22,6 +23,14 @@ export class Published<T> {
     };
   };
 
+  /** Tells `listener` the key of each value published that changed something, before the listeners of `subscribe` are told, and never for a drop. */
+  onPublish = (listener: (key: string) => void): (() => void) => {
+    this.publications.add(listener);
+    return () => {
+      this.publications.delete(listener);
+    };
+  };
+
   /** Holds `value` for `key`. Answers whether it changed anything. Plain data only: equality is by content. */
   publish(key: string, value: T): boolean {
     const text = JSON.stringify(value);
@@ -30,6 +39,10 @@ export class Published<T> {
     }
 
     this.values.set(key, { value, text });
+    for (const listener of [...this.publications]) {
+      listener(key);
+    }
+
     this.tell();
     return true;
   }

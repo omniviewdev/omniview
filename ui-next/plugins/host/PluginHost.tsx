@@ -99,7 +99,7 @@ import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, reachOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
-import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PageFrame, type PluginChoice, type PluginSource } from './contributions';
+import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -149,8 +149,9 @@ import { PlaceholderPage, type PlaceholderPageProps } from './PlaceholderPage';
 import { createPrefetcher, PrefetchHost, routeKeyOf, type IntentSource, type Prefetcher, type ResolvedPrefetch } from './prefetch';
 import { QuickView } from './QuickView';
 import { sameLoad, type PluginEntry } from './pluginStore';
-import { dropFramesOfClosedRoutes } from './frameLifetime';
+import { PageFrames } from './frameLifetime';
 import { Published } from './published';
+import { useRouteOpen } from './useRouteOpen';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
 import type { RailControls } from './railLayout';
 import { NO_PARAMS, type HostRoute } from './route';
@@ -272,7 +273,7 @@ export type PluginHostProps = {
 };
 
 type Host = {
-  readonly frames: Published<PageFrame>;
+  readonly frames: PageFrames;
   /** The quick view each tab's custom page shows in the shell's right region (LH4c; `inspectors.ts`): the window draws the one of the tab on screen. */
   readonly inspectors: Inspectors;
   /** The names this window has learned for its connections (`connectionName.ts`): from the lanes its pages publish and from the faces its tabs were saved with. */
@@ -672,7 +673,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
 function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined): Host {
-  const frames = new Published<PageFrame>();
+  const frames = new PageFrames();
   const nodes = new Published<readonly SidebarNodeV1[] | null>();
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
   const sidebarOpen = new Published<readonly string[]>();
@@ -690,6 +691,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const store = panel ?? createPanelStore({ initial: restored?.panel });
   const logs = createLogStreams(store);
   const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs }), store, windows);
+  frames.follow(tabs);
   const navigation = createTabNavigation(tabs);
   // A page forwards a port where the window has a networker to ask, from a user action: the Ports tool is shown once a forward has started, and a plugin that stops has no forwards left (the host says nothing of it, the window's own store does).
   const forwarding: PortForwarding | undefined =
@@ -1096,7 +1098,7 @@ type ListProps = {
   readonly entry: PluginEntry & { readonly phase: 'ready' };
   readonly route: Route;
   readonly page: string;
-  readonly frames: Published<PageFrame>;
+  readonly frames: PageFrames;
   /** What the plugin asks of the bottom panel: `ctx.panel`. */
   readonly panelHost: PanelHostV1;
   /** What `ctx.history` is for each plugin and connection: present only where the window has a history and records the connection the page is read in (`historyHost.ts`). */
@@ -1320,10 +1322,12 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing. What the page is about is read off the `typeTarget` of its view, and stays what it was while the view gives none:
   // a page that is read again has not become another one.
   const lastAbout = useRef<PageAbout | undefined>(undefined);
+  // `open`: a page that stays mounted while its tab is elsewhere cannot publish, and publishes again when the tab is back at its route.
+  const open = useRouteOpen(frames, route);
   useLayoutEffect(() => {
     lastAbout.current = listAbout(typeTarget) ?? lastAbout.current;
     frames.publish(routeKey(route), lastAbout.current === undefined ? frame : { ...frame, about: lastAbout.current });
-  }, [frames, route, frame, typeTarget]);
+  }, [frames, route, frame, typeTarget, open]);
 
   if (choosing) {
     return <StatePage title={page.definition.title} state={{ kind: 'loading' }} />;
@@ -1377,7 +1381,7 @@ type OwnerPageProps = {
   readonly entry: PluginEntry & { readonly phase: 'ready' };
   readonly route: Route;
   readonly page: string;
-  readonly frames: Published<PageFrame>;
+  readonly frames: PageFrames;
   readonly names: ConnectionNames;
   readonly memory: PageMemory;
   /** What the plugin asks of the bottom panel: `ctx.panel`. */
@@ -1525,6 +1529,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing. What the page is about is read off the record its view displays, once it displays one, and stays what it was while it displays none.
   const lastAbout = useRef<PageAbout | undefined>(undefined);
   const { record: displayedRecord } = evidence;
+  const open = useRouteOpen(frames, route);
   useLayoutEffect(() => {
     const shownVisual = visual ?? lastVisual.current;
     lastVisual.current = shownVisual;
@@ -1535,7 +1540,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       scope,
       ...(lastAbout.current === undefined ? {} : { about: lastAbout.current }),
     });
-  }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord]);
+  }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord, open]);
 
   return (
     <DetailPage
@@ -1590,9 +1595,10 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   const face = useMemo(() => describeOverview(pluginName, route, definition, name), [pluginName, route, definition, name]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
+  const open = useRouteOpen(frames, route);
   useLayoutEffect(() => {
     frames.publish(routeKey(route), { tab: { title: face.title, icon: definition.tile.icon }, path, scope });
-  }, [frames, route, face, definition.tile.icon, path, scope]);
+  }, [frames, route, face, definition.tile.icon, path, scope, open]);
 
   return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />;
 }
@@ -1602,7 +1608,7 @@ type ConnectionFaceProps = {
   readonly pluginName: string;
   readonly route: Route;
   readonly page: CustomPageV1;
-  readonly frames: Published<PageFrame>;
+  readonly frames: PageFrames;
   readonly names: ConnectionNames;
   readonly connections: ConnectionsHostV1;
 };
@@ -1618,9 +1624,10 @@ function ConnectionFace({ pluginId, pluginName, route, page, frames, names, conn
   const face = useMemo(() => describeCustom(pluginName, route, page, name), [pluginName, route, page, name]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
+  const open = useRouteOpen(frames, route);
   useLayoutEffect(() => {
     frames.publish(routeKey(route), { tab: { title: page.title, icon: page.icon }, path, scope: name === undefined ? undefined : [{ label: 'Connection', icon: 'server', text: name, role: 'connection' }] });
-  }, [frames, route, page, path, name]);
+  }, [frames, route, page, path, name, open]);
 
   return null;
 }
@@ -1634,7 +1641,7 @@ type CustomProps = {
   readonly entry: PluginEntry & { readonly phase: 'ready' };
   readonly route: Route;
   readonly page: string;
-  readonly frames: Published<PageFrame>;
+  readonly frames: PageFrames;
   readonly names: ConnectionNames;
   /** The tab model and the tab this page is drawn for: `context.setParams` changes the route of that tab. */
   readonly tabs: TabsStore;
@@ -1817,7 +1824,7 @@ type HostPageProps = {
   readonly location: PageTab['location'];
   /** What the tab was saved with as the plugin's name (a tab restored from a session names a plugin the host may not have yet); empty when it says none. */
   readonly pluginName: string;
-  readonly frames: Published<PageFrame>;
+  readonly frames: PageFrames;
   readonly names: ConnectionNames;
   readonly tabs: TabsStore;
   readonly platform: 'mac' | 'other';
@@ -2344,7 +2351,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
-  useLayoutEffect(() => dropFramesOfClosedRoutes(tabs, frames), [tabs, frames]);
+  useLayoutEffect(() => frames.attach(), [frames]);
   useLayoutEffect(() => authority ? watchViewFaces(tabs, authority, [host.connections?.store, nodes, host.pluginScopeNodes]) : undefined, [tabs, authority, host, nodes]);
   // The connections the window knows (HM1): the scope lane's picker, Home and the palette are made from them, and a link that names no connection waits for them (below).
   const hostConnections = host.connections;
