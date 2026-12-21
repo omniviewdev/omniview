@@ -521,6 +521,46 @@ describe('SchemaForm maps and JSON values', () => {
     expect(sent).toHaveBeenCalledWith({ value: {}, changes: [{ op: 'remove', pointer: '/ports', path: ['ports'] }] });
   });
 
+  it('refuses a whole number past the safe range, which a JavaScript number would hold as another one, typed or in JSON text', () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'size', label: 'Size', types: ['integer'] }, { name: 'any', label: 'Any' }]} seen={seen} />);
+    // The shortest decimal of the double reads 1000000000000000100, and the double is 1000000000000000128.
+    fireEvent.change(spin('Size'), { target: { value: '1000000000000000100' } });
+    expect(described(spin('Size'))).toContain('cannot be kept exactly');
+    fireEvent.change(input('Any'), { target: { value: '{"n": 1000000000000000100}' } });
+    expect(described(input('Any'))).toContain('cannot be kept exactly');
+    fireEvent.change(input('Any'), { target: { value: '1e300' } });
+    expect(described(input('Any'))).toContain('cannot be kept exactly');
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it('clears what the person typed under a field that is unset: a field added again shows what it sends', () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'tags', label: 'Tag', types: ['array'], items: {} }]} initial={{ tags: [1] }} errors={{ '/tags/0': 'Bad tag.' }} seen={seen} />);
+    expect(described(input('Tag 1'))).toContain('Bad tag.');
+    fireEvent.change(input('Tag 1'), { target: { value: '[1, 2]' } });
+    expect(input('Tag 1').value).toBe('[1, 2]');
+    fireEvent.click(screen.getByRole('button', { name: 'Unset Tag' }));
+    expect(seen).toHaveBeenLastCalledWith({});
+    fireEvent.click(screen.getByRole('button', { name: 'Add Tag' }));
+    expect(seen).toHaveBeenLastCalledWith({ tags: [null] });
+    expect(input('Tag 1').value).toBe('null');
+    expect(described(input('Tag 1'))).not.toContain('Bad tag.');
+  });
+
+  it('submits the members by name of an object that is an element of a list', async () => {
+    const sent = vi.fn();
+    render(
+      <Draft fields={[{ name: 'maps', label: 'Map', types: ['array'], items: { types: ['object'], additional: { types: ['string'] } } }]} onSubmit={sent} submit={{ label: 'Save' }} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add Map' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Map 1 member' }));
+    fireEvent.change(input('Map 1 member 1 name'), { target: { value: 'A' } });
+    fireEvent.change(input('Map 1 member 1 value'), { target: { value: 'x' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveBeenCalledWith(submitted({ maps: [{ A: 'x' }] }));
+  });
+
   it('labels choices that would read alike so that they do not', () => {
     render(<Draft fields={[{ name: 'mode', label: 'Mode', types: ['string'], enum: ['', '(empty)', 'x'], required: true }]} />);
     expect(within(screen.getByRole('combobox', { name: 'Mode' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['""', '"(empty)"', '"x"']);
@@ -529,6 +569,21 @@ describe('SchemaForm maps and JSON values', () => {
 
 describe('SchemaForm secrets', () => {
   const TOKEN: SchemaFormField = { name: 'token', label: 'Token', types: ['string'], writeOnly: true };
+
+  it('never draws an error under a write-only object as written, though the object has nothing to draw', () => {
+    render(
+      <Draft
+        fields={[
+          { name: 'creds', label: 'Creds', types: ['object'], writeOnly: true, additional: { types: ['string'] } },
+          { name: 'note', label: 'Note', types: ['string'] },
+        ]}
+        initial={{ creds: { user: SENTINEL } }}
+        errors={{ '/creds/user': `${SENTINEL} is not accepted.`, '/creds': `${SENTINEL} is wrong.` }}
+      />,
+    );
+    expect(anywhere()).not.toContain(SENTINEL);
+    expect(screen.getAllByText(/This value was not accepted\./)).toHaveLength(2);
+  });
 
   it('draws every field under a write-only one as a secret, and never puts a supplied secret, or an error that names it, in the document', () => {
     render(

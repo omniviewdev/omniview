@@ -10,6 +10,7 @@ import {
   type FormModel,
   type FormPath,
   type SchemaFormBudgets,
+  type SecretPaths,
   type Source,
 } from './model';
 
@@ -395,6 +396,13 @@ function decimalKey(text: string): string {
   return `${minus}${digits}e${String(power)}`;
 }
 
+/**
+ * Whether a number is the one its text says: the same shortest decimal, and no whole number past the safe range, whose shortest decimal can name another
+ * number (`1000000000000000100` is held as `1000000000000000128`).
+ */
+const keptExactly = (text: string, value: number): boolean =>
+  (!Number.isInteger(value) || Number.isSafeInteger(value)) && decimalKey(text) === decimalKey(numberText(value));
+
 export type Parsed = { readonly value: number } | { readonly message: string };
 
 /**
@@ -412,7 +420,7 @@ export function parseNumber(text: string, integer: boolean): Parsed {
     return { message: 'Too large to edit here.' };
   }
 
-  if (decimalKey(trimmed) !== decimalKey(numberText(value))) {
+  if (!keptExactly(trimmed, value)) {
     return { message: 'This number cannot be kept exactly.' };
   }
 
@@ -480,7 +488,7 @@ function exactNumbers(text: string): boolean {
       NUMBER_TOKEN.lastIndex = at;
       const token = NUMBER_TOKEN.exec(text)?.[0];
       if (token !== undefined) {
-        if (decimalKey(token) !== decimalKey(numberText(Number(token)))) {
+        if (!keptExactly(token, Number(token))) {
           return false;
         }
 
@@ -495,10 +503,19 @@ function exactNumbers(text: string): boolean {
 export type ParsedJson = { readonly value: SchemaFormValue } | { readonly message: string };
 
 /**
- * The value a JSON text says, as the form's own frozen data within the draft budgets, or a sentence for the field: text that is not JSON, or a number a
- * JavaScript number cannot keep exactly (`9007199254740993`), which is refused, never rounded.
+ * The value a JSON text says, as the form's own frozen data within the draft budgets, or a sentence for the field: a text longer than the text budget (refused
+ * before it is read), a number a JavaScript number cannot keep exactly (`9007199254740993`, `1000000000000000100`), which is refused, never rounded, or text
+ * that is not JSON.
  */
-export function parseJson(text: string): ParsedJson {
+export function parseJson(text: string, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS): ParsedJson {
+  if (text.length > budgets.valueText) {
+    return { message: `This value is too long to edit here: more than ${String(budgets.valueText)} characters.` };
+  }
+
+  if (!exactNumbers(text)) {
+    return { message: 'A number in it cannot be kept exactly.' };
+  }
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
@@ -506,12 +523,8 @@ export function parseJson(text: string): ParsedJson {
     return { message: 'Enter a JSON value.' };
   }
 
-  if (!exactNumbers(text)) {
-    return { message: 'A number in it cannot be kept exactly.' };
-  }
-
   // `JSON.parse` makes plain data; admission freezes it and holds it to the budgets.
-  const admitted = admitDraft({ value: parsed });
+  const admitted = admitDraft({ value: parsed }, budgets);
   return 'refusal' in admitted ? { message: admitted.refusal } : { value: admitted.draft.value ?? null };
 }
 
@@ -768,23 +781,18 @@ export function shiftedPointer(pointer: string, list: string, index: number): st
   return at < index ? pointer : `${prefix}${String(at - 1)}${slash < 0 ? '' : rest.slice(slash)}`;
 }
 
-/** Whether a pointer is at or under a secret: write-only, or a field under one. */
+/** Whether a pointer is at or under a secret: a write-only field, drawn or not, or anything under one. One step for each segment. */
 export function secretAt(model: FormModel, pointer: string): boolean {
-  const segments = pointer.split('/').slice(1).map((segment) => segment.replaceAll('~1', '/').replaceAll('~0', '~'));
-  let node: FieldNode | undefined;
-  for (const segment of segments) {
-    const next: FieldNode | undefined = node?.control === 'list'
-      ? node.item
-      : ((node === undefined ? model.nodes : node.kids).find((kid) => kid.name === segment) ?? (node === undefined ? model.extra : node.extra));
-    if (next === undefined) {
+  let node: SecretPaths | undefined = model.secrets;
+  for (const segment of pointer.split('/').slice(1)) {
+    node = node.element ?? node.names.get(segment.replaceAll('~1', '/').replaceAll('~0', '~'));
+    if (node === undefined) {
       return false;
     }
 
-    if (next.secret) {
+    if (node.secret) {
       return true;
     }
-
-    node = next;
   }
 
   return false;

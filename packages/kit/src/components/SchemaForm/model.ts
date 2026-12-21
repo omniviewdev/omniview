@@ -194,6 +194,14 @@ export type FieldNode = {
   readonly named: readonly string[];
 };
 
+/** Where the write-only fields are, drawn or not, by name (and any element of a list): an error at or under one is never drawn as written. */
+export type SecretPaths = {
+  readonly secret: boolean;
+  readonly names: ReadonlyMap<string, SecretPaths>;
+  /** The element of a list: any index. */
+  readonly element: SecretPaths | undefined;
+};
+
 /** The model as the form holds it: the drawn fields at the top, and every conditional field. */
 export type FormModel = {
   readonly nodes: readonly FieldNode[];
@@ -204,6 +212,8 @@ export type FormModel = {
   readonly extra: FieldNode | undefined;
   /** The names of every field at the top, drawn or not. */
   readonly named: readonly string[];
+  /** The write-only fields, drawn or not: a write-only object with nothing to draw is still where a secret is. */
+  readonly secrets: SecretPaths;
 };
 
 export type ModelResult = { readonly model: FormModel } | { readonly refusal: string };
@@ -431,6 +441,27 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
   const drafts: Draft[] = [];
   const queue: Queued[] = [];
   let text = 0;
+  type Secrets = { secret: boolean; readonly names: Map<string, Secrets>; element: Secrets | undefined };
+  const secrets: Secrets = { secret: false, names: new Map(), element: undefined };
+  /** Marks a write-only field's place; a number in the path is the element of a list. */
+  const markSecret = (path: ReadonlyArray<string | number>): void => {
+    let node = secrets;
+    for (const segment of path) {
+      let next = typeof segment === 'number' ? node.element : node.names.get(segment);
+      if (next === undefined) {
+        next = { secret: false, names: new Map(), element: undefined };
+        if (typeof segment === 'number') {
+          node.element = next;
+        } else {
+          node.names.set(segment, next);
+        }
+      }
+
+      node = next;
+    }
+
+    node.secret = true;
+  };
 
   const spend = (raw: string | undefined, at: number, where: string): void => {
     text += raw === undefined ? 0 : Math.min(raw.length, at);
@@ -487,6 +518,9 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     }
 
     const secret = writeOnly || inherited;
+    if (writeOnly && !inherited) {
+      markSecret(path);
+    }
 
     const applicability = own(value, 'applicability', where);
     if (applicability !== undefined && applicability !== 'unconditional' && applicability !== 'conditional') {
@@ -675,6 +709,10 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
         draft.extra = readExtra(extra, path, depth + 1, draft.secret);
       } else {
         draft.item = read(raw, undefined, [...path, 0], depth + 1, draft.secret);
+        // A list of secrets is a secret (see below).
+        if (draft.item.secret && !draft.secret) {
+          markSecret(path);
+        }
       }
     }
 
@@ -726,6 +764,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
         count: drafts.length,
         extra,
         named: Object.freeze(top.flatMap((node) => (node.name === undefined ? [] : [node.name]))),
+        secrets,
       }),
     };
   } catch (error) {

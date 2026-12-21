@@ -53,7 +53,8 @@ it('refuses a number it cannot send exactly: an integer that is not an integer l
     expect(issues(schema, { count: written })).toEqual([{ path: ['count'], code: 'integer' }]);
   }
 
-  for (const lossy of ['9007199254740993.0', '1e-400', '0.30000000000000001', '9007199254740993e0']) {
+  // `1000000000000000100.0` has the shortest decimal of the double it becomes, 1000000000000000128: a whole double past the safe range is refused.
+  for (const lossy of ['9007199254740993.0', '1e-400', '0.30000000000000001', '9007199254740993e0', '1000000000000000100.0', '1e300']) {
     expect(issues(schema, { ratio: lossy })).toEqual([{ path: ['ratio'], code: 'inexact' }]);
   }
 

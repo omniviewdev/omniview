@@ -146,8 +146,9 @@ function readNumber({ type, minimum, maximum }: NumberSchema, typed: string, pat
       return;
     }
 
-    // A double that does not say what was typed (`9007199254740993.0`, `1e-400`) would be a rounded value: it is refused, never sent.
-    if (decimalKey(text) !== decimalKey(doubleText(numeric))) {
+    // A double that does not say what was typed (`9007199254740993.0`, `1e-400`) would be a rounded value: it is refused, never sent. So is a whole double past
+    // the safe range, whose shortest decimal can name another number (`1000000000000000100.0` is 1000000000000000128).
+    if ((Number.isInteger(numeric) && !Number.isSafeInteger(numeric)) || decimalKey(text) !== decimalKey(doubleText(numeric))) {
       issue(path, { code: 'inexact' });
       return;
     }

@@ -106,6 +106,8 @@ export type SchemaFormProps = {
 /** What a row does to the draft. Stable for the life of the form, so that a row that did not change is not drawn again. */
 type Actions = {
   readonly set: (path: FormPath, value: SchemaFormValue | typeof REMOVE) => void;
+  /** An optional field or container is taken away, with everything the form held under it: typed text, element identities, member rows, errors. */
+  readonly unset: (path: FormPath) => void;
   readonly number: (path: FormPath, integer: boolean, text: string, element: boolean) => void;
   /** What is typed into a secret: a replacement, or (empty) back to what the secret was. */
   readonly secret: (path: FormPath, text: string) => void;
@@ -241,6 +243,46 @@ function namesOf(members: ReadonlyMap<string, Members>, placed: ReadonlySet<stri
   return found;
 }
 
+const INDEX = /^(?:0|[1-9]\d*)$/;
+
+/** The path of a pointer in the draft, with an index (a number) where the draft holds a list. */
+function pathIn(draft: SchemaFormObject, pointer: string): FormPath {
+  const path: Array<string | number> = [];
+  let value: SchemaFormValue | undefined = draft;
+  for (const escaped of pointer.split('/').slice(1)) {
+    const name = escaped.replaceAll('~1', '/').replaceAll('~0', '~');
+    const segment = Array.isArray(value) && INDEX.test(name) ? Number(name) : name;
+    path.push(segment);
+    value = readAt(value, [segment]);
+  }
+
+  return path;
+}
+
+/** The rows of members by name that hold no member of the draft (their name cannot be used yet): each draws a name, and a value once named. */
+function looseControls(members: ReadonlyMap<string, Members>): number {
+  let count = 0;
+  for (const { named, rows } of members.values()) {
+    for (let index = 0; index < rows.length; index += 1) {
+      if (nameProblem(rows, index, named) !== undefined) {
+        count += 2;
+      }
+    }
+  }
+
+  return count;
+}
+
+/** The entries of a map that are not at or under `pointer`; the same map when there is none. */
+function withoutUnder<V>(entries: ReadonlyMap<string, V>, pointer: string): ReadonlyMap<string, V> {
+  const under = (key: string) => key === pointer || key.startsWith(`${pointer}/`);
+  if (![...entries.keys()].some(under)) {
+    return entries;
+  }
+
+  return new Map([...entries].filter(([key]) => !under(key)));
+}
+
 /** Whether a row's member is missing its value: a name that can be used, and nothing in the draft under it. */
 function emptyMembers(members: ReadonlyMap<string, Members>, placed: ReadonlySet<string> | undefined, draft: SchemaFormObject): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
@@ -249,7 +291,7 @@ function emptyMembers(members: ReadonlyMap<string, Members>, placed: ReadonlySet
       continue;
     }
 
-    const path = pointer.split('/').slice(1).map((segment) => segment.replaceAll('~1', '/').replaceAll('~0', '~'));
+    const path = pathIn(draft, pointer);
     const value = readAt(draft, path);
     rows.forEach((row, index) => {
       if (nameProblem(rows, index, named) === undefined && readAt(value, [row.key]) === undefined) {
@@ -329,7 +371,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
         icon="close"
         label={`Unset ${label}`}
         onClick={() => {
-          actions.set(path, REMOVE);
+          actions.unset(path);
         }}
       />
     </div>
@@ -613,7 +655,7 @@ const Row = memo(function Row(props: RowProps) {
   const element = typeof props.segment === 'number' || props.member === true;
   // An optional object or list that is there can be taken away; a required one is always sent.
   const unset = !node.required && !element && value !== undefined ? () => {
-    props.actions.set(path, REMOVE);
+    props.actions.unset(path);
   } : undefined;
   if (node.control === 'unsupported') {
     return <Unsupported label={props.label} reason={node.reason ?? 'It is not one the form can edit.'} required={node.required} message={sentence} />;
@@ -824,8 +866,10 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
   const { pending } = local;
   const shape = shapeOf(model, draft);
   const hidden = useMemo(() => hiddenOf(model, shape), [model, shape]);
-  // The budget is asked first, with work bounded by it: past it nothing else walks the fields, which are not drawn.
-  const count = useMemo(() => controlsOf(model, draft, hidden, SCHEMA_FORM_BUDGETS.controls), [model, draft, hidden]);
+  // The budget is asked first, with work bounded by it: past it nothing else walks the fields, which are not drawn. The member rows that hold no member of the
+  // draft are drawn too, and count.
+  const loose = useMemo(() => looseControls(local.members), [local.members]);
+  const count = useMemo(() => loose + controlsOf(model, draft, hidden, SCHEMA_FORM_BUDGETS.controls - loose), [loose, model, draft, hidden]);
   const over = count > SCHEMA_FORM_BUDGETS.controls;
   // Before a submit was tried, and with no number text held, the required marks say all there is to say: the problems are not made again for each change.
   const watched = tried || pending.size > 0 ? draft : EMPTY_OBJECT;
@@ -955,7 +999,8 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
       if (path.length === 0) {
         next = rebuilt;
       } else {
-        const empty = Object.keys(rebuilt).length === 0 && readAt(kept.original, path) === undefined;
+        // An element of a list stays, empty: it goes only with its Remove.
+        const empty = Object.keys(rebuilt).length === 0 && typeof path.at(-1) === 'string' && readAt(kept.original, path) === undefined;
         next = empty ? change(current, path, REMOVE) : object === undefined && entries.length === 0 ? current : change(current, path, rebuilt);
       }
 
@@ -966,6 +1011,17 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
       set: (path, value) => {
         const { draft: current, local: kept } = latest.current;
         emit(change(current, path, value), { pending: withoutKey(kept.pending, pointerOf(path)) });
+      },
+      unset: (path) => {
+        const { draft: current, local: kept } = latest.current;
+        const pointer = pointerOf(path);
+        emit(change(current, path, REMOVE), {
+          pending: withoutUnder(kept.pending, pointer),
+          secrets: withoutUnder(kept.secrets, pointer),
+          rows: withoutUnder(kept.rows, pointer),
+          members: withoutUnder(kept.members, pointer),
+          errors: withoutUnder(kept.errors, pointer),
+        });
       },
       number: (path, integer, text, element) => {
         const { draft: current, local: kept } = latest.current;
