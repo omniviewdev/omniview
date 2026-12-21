@@ -13,12 +13,21 @@ it('shares one keyboard target between a tile and its exact list entry across gr
   expect(screen.getAllByRole('button')).toHaveLength(2);
   expect(screen.getByRole('button', { name: /Other.*Cache, Index/u })).toBeTruthy();
   row.focus();
-  view.rerender(<Treemap label="Disk" groups={[{ ...group, label: 'Archive', tiles: [rest, logs] }]} onSelect={select} selectedId="a" />);
+  view.rerender(<Treemap label="Disk" groups={[
+    { label: 'Data', area: 0.999, tiles: [{ ...rest, area: 1 }] },
+    { label: 'Archive', area: 0.001, tiles: [{ ...logs, area: 1 }] },
+  ]} onSelect={select} selectedId="a" />);
+  expect(screen.getByRole('button', { name: /Archive.*Logs/u })).toBe(row);
   expect(document.activeElement).toBe(row);
   expect(row.getAttribute('aria-current')).toBe('true');
   fireEvent.click(screen.getByText('Logs', { selector: '[aria-hidden="true"] *' }));
   expect(select).toHaveBeenCalledWith('a');
-  view.rerender(<Treemap label="Disk" groups={[{ ...group, tiles: [rest, { ...logs, disabled: true }] }]} onSelect={select} selectedId="a" />);
+  view.rerender(<Treemap label="Disk" groups={[{ ...group, tiles: [rest, { ...logs, disabled: true, state: 'Access denied' }] }]} onSelect={select} selectedId="a" />);
+  row.blur();
+  row.focus();
+  expect(document.activeElement).toBe(row);
+  expect(row.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByText('Access denied'));
   fireEvent.click(row);
   expect(select).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', { current: true })).toBeNull();
