@@ -15,7 +15,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // traceScope is the scope of the span of a call.
@@ -35,7 +34,7 @@ func (f *Family) handler(s spec) actions.MCPHostHandler {
 		if err != nil {
 			failure = err
 			if errors.Is(err, context.Canceled) {
-				return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeCancelled}, err
+				return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeCancelled}, err
 			}
 			return failed(err), nil
 		}
@@ -133,8 +132,8 @@ func (f *Family) admit(ctx context.Context, operation string, targets []invocati
 // succeeded is the reply of an answer: the JSON as text, and the same JSON as structured content. The relay quotes the text, once, as data of the host.
 func succeeded(text string) actions.MCPHostResult {
 	return actions.MCPHostResult{
-		Result: &sdktools.Result{
-			Content: []sdktools.Content{{Text: text}}, StructuredContent: json.RawMessage(text), IsError: false, ErrorCode: "",
+		MCPReply: &actions.MCPReply{
+			Content: []actions.MCPText{{Text: text}}, StructuredContent: json.RawMessage(text), IsError: false, ErrorCode: "",
 		},
 		Outcome: sdkaction.OutcomeSucceeded,
 	}
@@ -143,9 +142,9 @@ func succeeded(text string) actions.MCPHostResult {
 // failed is the reply of a call that read nothing: the code and the sentence of the host, and nothing of the text of the error.
 func failed(err error) actions.MCPHostResult {
 	code, sentence := words(err)
-	reply := sdktools.ErrorResult("%s: %s", code, sentence)
+	reply := actions.MCPErrorReply("%s: %s", code, sentence)
 	reply.ErrorCode = code
-	return actions.MCPHostResult{Result: reply, Outcome: outcomeOf(code)}
+	return actions.MCPHostResult{MCPReply: reply, Outcome: outcomeOf(code)}
 }
 
 // refusalError is a refusal in the family's own words.

@@ -35,7 +35,7 @@ export const ROLE_REFERENCE = {
 
   'border-subtle': ['Quiet divider or boundary between adjacent surfaces.', 'DataTable, DiffView, Matrix'],
   'border-popup': ['Outline of a raised popup or sheet.', 'Menu, Popover, Sheet'],
-  'border-control': ['Default outline of an interactive control or a visible plot baseline.', 'FormControl, SearchField, Sparkline'],
+  'border-control': ['Essential control boundary or plot baseline. Also supplies the quieter border-rest CSS token for redundant outlines.', 'FormControl, Toggle, Sparkline'],
   'border-disabled': ['Outline of a disabled control.', 'Checkbox, SearchField, Toggle'],
   'border-raised': ['More prominent outline for an inset or raised element.', 'Checkbox, DiffView, ResourceChip'],
 

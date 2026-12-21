@@ -17,7 +17,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // The graph family is a host family that reads through the hub, names the operations it asks the boundary to admit, and lets go of what it holds when a session ends.
@@ -63,7 +62,7 @@ func (f *nativeFamily) Tools() []actions.MCPHostTool {
 			if _, err := f.boundary.Admit(ctx, request.Operation, invocation.Target{Provider: request.Plugin, Connection: request.Connection}); err != nil {
 				said, outcome = "refused", sdkaction.OutcomeDenied
 			}
-			return actions.MCPHostResult{Result: sdktools.TextResult(said), Outcome: outcome}, nil
+			return actions.MCPHostResult{MCPReply: textReply(said), Outcome: outcome}, nil
 		},
 	}}
 }

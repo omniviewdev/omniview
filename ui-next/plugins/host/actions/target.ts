@@ -1,48 +1,30 @@
-import type { AccessRoute, ReadReference, ResourceAddress, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
+import type { ResourceAddress, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 
-import type { ActionPartV1, ActionTargetV1 } from './types';
-
-/**
- * The subject of a graph result, a signals subject or a finding: the route, the resource when it has one, and a part of it. A resource of the
- * graph hub holds more (the plugin, the address key); only these members make the target.
- */
-export type ActionSubjectV1 = {
-  readonly route: AccessRoute;
-  readonly reference?: ReadReference | null;
-  readonly part?: ActionPartV1 | null;
-};
-
-/** The most bytes of a part's kind or name: the Go `resourcev2.MaxPartTextBytes`. */
-const MAX_PART_TEXT_BYTES = 256;
-
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-const ENCODER = new TextEncoder();
-
-/** The rule of the SDK's `ValidateSubject` for one text of a part: not empty, valid UTF-8, at most 256 bytes. */
-function partText(text: unknown): text is string {
-  return typeof text === 'string' && text.length > 0 && !LONE_SURROGATE.test(text) && ENCODER.encode(text).length <= MAX_PART_TEXT_BYTES;
-}
+import { subjectKey, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import type { ActionTargetV1 } from './types';
 
 /**
- * The target of an action on the subject: a null member is an absent one, as the hub's JSON leaves it out.
+ * The target of an action on the subject of a graph result, a signals subject or a finding (decode its JSON with `subjectFromJSON`): its route, the
+ * resource when it has one, and a part of it. A resource of the graph hub holds more (the plugin, the address key); only these members make the target.
+ * A connection subject is a connection target. A type has no action target: an action on a kind of resource names it with a `typeTarget`.
  *
  * A subject the SDK would refuse has no target: an incarnation that is an empty text (an observation that is not valid, which is not an unpinned
  * reference), and a part that has no resource or a kind or name that is empty, not valid text or over the bound.
  */
-export function targetOfSubject(pluginID: string, subject: ActionSubjectV1): ActionTargetV1 | undefined {
+export function targetOfSubject(pluginID: string, subject: SubjectV1): ActionTargetV1 | undefined {
+  if (subject.kind === 'type' || subjectKey(subject) === undefined) {
+    return undefined;
+  }
+
+  if (subject.kind === 'connection') {
+    return { pluginID, route: subject.route };
+  }
+
   const { route, reference, part } = subject;
-  if (part && (!reference || !partText(part.kind) || !partText(part.name))) {
-    return undefined;
-  }
-
-  if (reference?.incarnation === '') {
-    return undefined;
-  }
-
   return {
     pluginID,
     route,
-    ...(reference ? { reference: { address: reference.address, ...(reference.incarnation ? { incarnation: reference.incarnation } : {}) } } : {}),
+    reference: { address: reference.address, ...(reference.incarnation ? { incarnation: reference.incarnation } : {}) },
     ...(part ? { part: { kind: part.kind, name: part.name } } : {}),
   };
 }

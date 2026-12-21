@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -87,14 +86,28 @@ type readerSelection struct {
 }
 
 // An object binding never changes its address on recovery. Its immutable
-// reference grant is required in addition to the collection the stream reads.
-func (s *sourceSession) admitReader(ctx context.Context, operation string, collection invocation.Target) error {
+// reference grant is required in addition to the collection the stream reads,
+// and alone for a point read, which reads nothing but that record.
+func (s *sourceSession) admitReader(ctx context.Context, operation string, target resourcev2.ReadTarget) error {
 	boundary := s.coordinator.ctrl.boundary
-	_, err := boundary.Admit(ctx, operation, collection)
-	if err == nil && s.object != nil {
+	_, err := boundary.Admit(ctx, operation, sourceAccess(s.pluginID, target, s.object))
+	if err == nil && s.object != nil && !s.object.point {
 		_, err = boundary.Admit(ctx, operation, s.object.grant)
 	}
 	return err
+}
+
+// readmitPoint asks the host whether the interest's own principal may still read the record that its point read reads (admitReader), as a view's owner is asked at
+// every frame. An interest in any other session is not asked: it was admitted when it opened, as it always was.
+func (i *sourceInterest) readmitPoint() error {
+	s := i.session
+	if s.object == nil || !s.object.point {
+		return nil
+	}
+	s.mu.Lock()
+	target := s.target
+	s.mu.Unlock()
+	return s.admitReader(context.WithoutCancel(i.ctx), observedWatchOperation, target)
 }
 
 // askReaders asks the host about the owners that read the session, each by its own principal, for the operation of opening the source on the target. A frame that gives
@@ -105,9 +118,10 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 	if owners == nil || !rows {
 		return ticket
 	}
-	at := readTarget(s.pluginID, stamp.target)
+	// Every owner of a point read is given what it reads, the follows of a record that hold no view included: each is asked.
+	point := s.object != nil && s.object.point
 	ask := func(owner string, held sourceOwner) {
-		given := held.views > 0 || held.demands > 0
+		given := held.views > 0 || held.demands > 0 || point
 		if pending := selection.pending; pending != nil && owner == pending.owner {
 			given, held.ctx = true, pending.ctx
 		}
@@ -116,14 +130,17 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 			return
 		}
 		ctx := context.WithoutCancel(held.ctx)
-		err := s.admitReader(ctx, observedWatchOperation, at)
+		err := s.admitReader(ctx, observedWatchOperation, stamp.target)
 		if err == nil && selection.page != nil {
 			err = selection.page.admitReferences(ctx)
 		}
 		ticket.record(owner, given, observes, err)
 	}
 	if recipient := selection.recipient; recipient != "" {
-		ask(recipient, (*owners)[recipient])
+		// A recipient that left the session before it was asked is not asked: it is given nothing.
+		if held, reads := (*owners)[recipient]; reads {
+			ask(recipient, held)
+		}
 	} else {
 		for owner, held := range *owners {
 			ask(owner, held)
@@ -167,7 +184,7 @@ func (s *sourceSession) AdmitDelivery(owner string) bool {
 		return false
 	}
 	defer s.mu.Unlock()
-	return !s.closed && ticket.admits(owner)
+	return !s.closed && ticket.admits(owner) && s.objectDeliversLocked()
 }
 
 func (s *sourceSession) lockReaderTicket(rows, searchable bool, selection readerSelection) (readerTicket, bool) {
@@ -213,7 +230,13 @@ func (s *sourceSession) unlockAdmitted() {
 // that a view asks before it copies rows out of the session (sourceView.syncLocked, sourceView.changesLocked), so a path that gives rows to a reader without the host's
 // answers gives it nothing.
 func (s *sourceSession) admitsLocked(owner string) bool {
-	return s.ticket.admits(owner)
+	return s.ticket.admits(owner) && s.objectDeliversLocked()
+}
+
+// objectDeliversLocked says that the session may give its readers what it holds: anything but an object session that a catalog commit fenced and that is not retired
+// yet (objectReadCurrentLocked). A retired one holds no row, and tells its readers that it failed. The caller holds the session's lock.
+func (s *sourceSession) objectDeliversLocked() bool {
+	return s.objectRetired || s.objectReadCurrentLocked()
 }
 
 // deliverChangesLocked gives a batch of changes to the views of the session.
@@ -250,8 +273,9 @@ func (s *sourceSession) retireRefusedLocked(owners []string) bool {
 			}
 		}
 	}
+	point := s.object != nil && s.object.point
 	for _, interest := range sc.interests {
-		if interest.demand && interest.session == s && slices.Contains(owners, interest.owner) {
+		if (interest.demand || point) && interest.session == s && slices.Contains(owners, interest.owner) {
 			interests = append(interests, interest)
 		}
 	}

@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 11,
+  "revision": 12,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1832,6 +1832,10 @@
       "since": 0
     },
     {
+      "key": "member:BindingDetailState.traceId",
+      "since": 12
+    },
+    {
       "key": "member:BindingListState.kind",
       "since": 0
     },
@@ -1842,6 +1846,10 @@
     {
       "key": "member:BindingListState.retry",
       "since": 0
+    },
+    {
+      "key": "member:BindingListState.traceId",
+      "since": 12
     },
     {
       "key": "member:BindingProjection.displayName",

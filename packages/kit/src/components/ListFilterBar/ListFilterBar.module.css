@@ -75,6 +75,41 @@
     pointer-events: none;
   }
 
+  .chip {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    box-sizing: border-box;
+    inline-size: var(--_slot);
+    min-inline-size: 0;
+    block-size: var(--ov-control-height);
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .chip > .chipButton {
+    flex: 1 1 0;
+    justify-content: flex-start;
+    min-inline-size: 0;
+    block-size: 100%;
+    padding-block: 0;
+  }
+
+  .chip > button:focus-visible,
+  .overflow:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .facets > .overflow {
+    flex: 0 0 auto;
+    justify-content: center;
+    inline-size: var(--_slot);
+    block-size: var(--ov-control-height);
+    padding-block: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
   .facet > svg,
   .sectionToggle > svg {
     flex: none;
@@ -135,7 +170,7 @@
     box-sizing: border-box;
     max-inline-size: 100%;
     padding-inline: var(--ov-spacing-4);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-rest);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
     color: var(--ov-fg);
@@ -206,7 +241,7 @@
   .previewRules > li + li {
     margin-block-start: var(--ov-spacing-8);
     padding-block-start: var(--ov-spacing-8);
-    border-block-start: 1px solid var(--ov-border-control);
+    border-block-start: 1px solid var(--ov-border-subtle);
   }
 
   .previewRule {
@@ -321,7 +356,7 @@
 
   .section {
     min-inline-size: 0;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
   }
 
@@ -352,7 +387,7 @@
   }
 
   .sectionHead > [data-ov-pinned] {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-raised);
     --_bg: var(--ov-selection-inactive);
     --_icon: var(--ov-icon-active);
   }
@@ -365,7 +400,7 @@
     box-sizing: border-box;
     min-inline-size: 0;
     padding: var(--ov-spacing-8);
-    border-block-start: 1px solid var(--ov-border-control);
+    border-block-start: 1px solid var(--ov-border-subtle);
     overflow-wrap: anywhere;
   }
 

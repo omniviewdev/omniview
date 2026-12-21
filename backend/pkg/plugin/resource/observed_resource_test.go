@@ -39,7 +39,7 @@ func observedProjectionFixture(t *testing.T) (*controller, *scriptedSourceProvid
 	})
 	admitted, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
-	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "ifSupported")
+	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "ifSupported", nil)
 	require.NoError(t, err)
 	opener, _ := invocation.FromContext(admitted)
 	owner := opener.Principal().Owner()

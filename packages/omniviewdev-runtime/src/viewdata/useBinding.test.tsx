@@ -20,6 +20,7 @@ import { invalidateConnectionReadiness, resetConnectionReadinessForTests } from 
 import { PluginContext } from '../context/plugins/PluginContext';
 import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
 import { useResources } from '../hooks/resource/useResources';
+import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
 import type { GraphMatches } from '../resource/v2/graph-history';
 import type { ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
@@ -356,6 +357,24 @@ describe('a collection', () => {
     await tell({ viewGeneration: 'four', sequence: '9', kind: 'changes' });
     expect(mocks.sync).toHaveBeenCalledTimes(4);
     expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'sourceViewSyncFailed', message: 'This data could not be read.' } });
+  });
+
+  it('publishes the terminal trace on a rejected initial Sync', async () => {
+    const traceId = '1'.repeat(32);
+    const spans: Parameters<FrontendSpanRecorder>[] = [];
+    const record: FrontendSpanRecorder = (...args) => spans.push(args);
+    record.beginSourceView = () => ({ traceId, call: (_, invoke) => invoke(), finish: record });
+    setFrontendSpanRecorder(record);
+    try {
+      mocks.sync.mockRejectedValueOnce({ code: 'TIMEOUT', title: 'Timeout', message: 'private' });
+      const view = renderHook(() => useBinding(binding), { wrapper });
+      await waitFor(() => { expect(view.result.current.state.error?.traceId).toBe(traceId); });
+      const terminal = spans.filter(([name]) => name === 'frontend.source_view.sync');
+      expect(terminal).toHaveLength(1);
+      expect(terminal[0][1]).toMatchObject({ 'omniview.op.name': 'sync', 'omniview.error.code': 'TIMEOUT' });
+    } finally {
+      setFrontendSpanRecorder(null);
+    }
   });
 
   it('says what the host answers when it refuses the binding, naming the field, and never the text that a plugin wrote', async () => {

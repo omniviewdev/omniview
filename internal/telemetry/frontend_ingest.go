@@ -692,6 +692,10 @@ func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord, targ
 		if reason != "" {
 			return nil, reason
 		}
+		if r.Name == telemetrykeys.SpanFrontendSourceViewSync && !safeSourceAttribute(kv) {
+			in.rejects[rejectAttributeDrop]++
+			continue
+		}
 		out = append(out, kv)
 	}
 	for key, v := range r.Local {
@@ -707,6 +711,47 @@ func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord, targ
 		out = append(out, attribute.String(key, truncate(s, frontendLocalMax)))
 	}
 	return out, ""
+}
+
+// The runtime normally supplies these values. Repeat the closed vocabulary
+// at the page boundary: a plugin can call the ingest binding directly.
+func safeSourceAttribute(kv attribute.KeyValue) bool {
+	const resetMode, otherReason = "reset", "other"
+	switch kv.Key {
+	case telemetrykeys.AttrErrorCode:
+		switch kv.Value.AsString() {
+		case "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "INVALID_REQUEST",
+			"UNSUPPORTED", "UNAVAILABLE", "TIMEOUT", "CANCELED", "INTERNAL",
+			"PROVIDER_ERROR", "SOURCE_SYNC_FAILED", "UNKNOWN":
+			return true
+		}
+	case telemetrykeys.AttrOpName:
+		switch kv.Value.AsString() {
+		case "open", "sync", "refresh", "snapshot", "resync", resetMode:
+			return true
+		}
+	case telemetrykeys.AttrMode:
+		switch kv.Value.AsString() {
+		case "snapshot", "resync", resetMode:
+			return true
+		}
+	case telemetrykeys.AttrReason:
+		switch kv.Value.AsString() {
+		case "initial", "sequence_gap", "reset_required", "binding_changed", "reconnect", "exhausted", otherReason:
+			return true
+		}
+	case telemetrykeys.AttrPluginIDSnake:
+		return kv.Value.AsString() == "kubernetes"
+	case telemetrykeys.AttrAttempt:
+		return kv.Value.AsInt64() >= 0 && kv.Value.AsInt64() <= 1000
+	case telemetrykeys.AttrRecords:
+		return kv.Value.AsInt64() >= 0 && kv.Value.AsInt64() <= 10_000_000
+	case telemetrykeys.AttrHTTPResponseStatusCode:
+		return kv.Value.AsInt64() >= 100 && kv.Value.AsInt64() <= 599
+	case telemetrykeys.AttrOutcome, telemetrykeys.AttrResourceKindSafe, telemetrykeys.AttrErrorType:
+		return true // Enum membership already checked by frontendAttribute.
+	}
+	return false
 }
 
 // pluginCheck refuses a host-declared record that carries omniview.plugin.id unless it is named

@@ -201,8 +201,12 @@ func (pm *pluginManager) bindConnectionSharing(meta config.PluginMeta, backend p
 }
 
 func (pm *pluginManager) retireConnectionSharing(id string) {
+	pm.detachConnectionSharing(id).stop()
+}
+
+func (pm *pluginManager) detachConnectionSharing(id string) callbackServer {
 	if pm.sharing == nil {
-		return
+		return nil
 	}
 	pm.sharing.mu.Lock()
 	own := pm.sharing.processes[id]
@@ -214,11 +218,14 @@ func (pm *pluginManager) retireConnectionSharing(id string) {
 	pm.sharing.mu.Unlock()
 	if own != nil {
 		own.service.Close()
-		own.stop()
 	}
 	for _, process := range others {
 		process.service.RetireOwner(id)
 	}
+	if own == nil {
+		return nil
+	}
+	return own.stop
 }
 
 func (pm *pluginManager) retireConnectionRoute(owner, connection string) {

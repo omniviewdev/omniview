@@ -21,7 +21,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // idFamily is a host family that declares the tools it is given.
@@ -37,7 +36,7 @@ func hostToolOf(id string, effect sdkaction.Effect) actions.MCPHostTool {
 	return actions.MCPHostTool{
 		Descriptor: sdkaction.Descriptor{ID: id, Scope: sdkaction.ScopePlugin, Effect: effect, ParamsSchema: closedFixtureSchema(nil)},
 		Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
-			return actions.MCPHostResult{Result: sdktools.TextResult(id), Outcome: sdkaction.OutcomeSucceeded}, nil
+			return actions.MCPHostResult{MCPReply: textReply(id), Outcome: sdkaction.OutcomeSucceeded}, nil
 		},
 	}
 }
@@ -165,7 +164,7 @@ func TestHostToolDocumentLimitUsesTheDeclaredID(t *testing.T) {
 	tool.Description = strings.Repeat("x", resourcev2.MaxDocumentBytes-size+len(".v1"))
 	short := tool.Descriptor
 	short.ID = "omniview_x_y"
-	require.NoError(t, sdktools.ValidateDescriptor(short))
+	require.NoError(t, validAgentTool(short, pluginTool), "the document fits under the MCP name, which has no major")
 
 	catalog, calls := hostCatalog([]actions.HostFamily{idFamily{declared: []actions.MCPHostTool{tool}}})
 	require.Len(t, catalog, 1)

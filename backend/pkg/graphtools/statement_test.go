@@ -966,7 +966,7 @@ func TestStatementCancelledWhileSizingDoesNotDeliverTheAnswer(t *testing.T) {
 	reply, err := w.family.handler(s)(ctx, nil)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, sdkaction.OutcomeCancelled, reply.Outcome)
-	require.Nil(t, reply.Result)
+	require.Nil(t, reply.MCPReply)
 }
 
 // An agent that is told nothing of the statement it ran in the record of the call: the span of the call is named by the tool and holds the size of the answer, and none of its text, its
@@ -979,7 +979,7 @@ func TestStatementSpanTellsNothingOfTheStatementItsParametersOrItsAnswer(t *test
 	w := newWorld(t, false)
 	const marker = "ZZTOP-marker"
 	reply := w.statement("MATCH (p:pods {scope: '"+defaultScope()+"', name: '"+marker+"'}) RETURN p.name", map[string]any{"params": map[string]any{"who": marker}})
-	require.NotNil(t, reply.Result)
+	require.NotNil(t, reply.MCPReply)
 	w.statement(everyPod)
 	diagnostic, _ := newStatementWorld(t, false, func(config *graphquery.Config) {
 		config.Reader = refusingStatements{Reader: config.Reader, diagnostic: graphhistory.Diagnostic{Message: "unknown property " + marker, Code: "UNKNOWN_PROPERTY", Line: 1, Column: 8}}

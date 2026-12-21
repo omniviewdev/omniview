@@ -455,12 +455,15 @@ describe('the chain: an issued credential and the credentials it reads', () => {
 });
 
 describe('searching, filtering and sorting, as the plugins\' resource lists do', () => {
-  it('has the list page\'s own bar: a search, the pinned filters State, Kind and Plugin, and Add filter', async () => {
+  it('keeps the pinned credential fields inside the filter inspector until applied', async () => {
     await drawn();
     const bar = screen.getByRole('group', { name: 'Search and filter Credentials' });
     expect(within(bar).getByRole('searchbox', { name: 'Search Credentials' })).toBeInTheDocument();
-    for (const name of ['State', 'Kind', 'Plugin', 'Add filter']) {
-      expect(within(bar).getByRole('button', { name })).toBeInTheDocument();
+    press('Add filter');
+    const inspector = within(screen.getByRole('dialog', { name: 'Filter fields' }));
+    for (const name of ['State', 'Kind', 'Plugin']) {
+      expect(within(bar).queryByRole('button', { name })).toBeNull();
+      expect(inspector.getByRole('button', { name })).toBeVisible();
     }
   });
 
@@ -863,8 +866,8 @@ describe('the keyboard', () => {
       stops.push(focused.getAttribute('aria-label') ?? focused.textContent?.replace(/\s+/g, ' ').trim().slice(0, 40) ?? '');
     }
 
-    // The header's New credential, New issued credential, Connections and Refresh, the filter bar (search, Add filter and the three pinned filters), the table, its sortable headers, and then the control of each row.
-    expect(stops.slice(0, 11)).toEqual(['New credential', 'New issued credential', 'Connections', 'Refresh Credentials', 'Search Credentials', 'Add filter', 'State', 'Kind', 'Plugin', 'Credentials', 'Name']);
+    // No unapplied field adds a tab stop between the closed inspector and the table.
+    expect(stops.slice(0, 8)).toEqual(['New credential', 'New issued credential', 'Connections', 'Refresh Credentials', 'Search Credentials', 'Add filter', 'Credentials', 'Name']);
     expect(stops).toContain('Show details of archive token');
     const control = within(rowOf('dev-login')).getByRole('button', { name: 'Show details of dev-login' });
     control.focus();
@@ -2237,7 +2240,8 @@ describe('the marks of the plugins', () => {
     expect(drawnBy(markOf('Delta Vault'))).toBe('key-round');
     press('Show details of ci-token');
     expect(drawnBy(detailOf().querySelector('[data-ov-part="header"] [data-ov-part="icon"]'))).toBe(IMAGE);
-    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-field="plugin"]')!);
+    press('Add filter');
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="plugin"]')!);
     const editor = screen.getByRole('group', { name: 'Plugin values' });
     expect(drawnBy(within(editor).getByRole('checkbox', { name: 'Atlas Deploy' }).closest('label'))).toBe(IMAGE);
   });
@@ -2287,7 +2291,8 @@ describe('the marks of the plugins', () => {
   it('offers the Plugin filter as a choice of the plugins the rows are of, each with its mark', async () => {
     plugins = marked();
     await drawn();
-    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-field="plugin"]')!);
+    press('Add filter');
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="plugin"]')!);
     const editor = screen.getByRole('group', { name: 'Plugin values' });
     const optionOf = (name: string): Element | null => within(editor).getByRole('checkbox', { name }).closest('label');
     expect(drawnBy(optionOf('Atlas Deploy'))).toBe(IMAGE);

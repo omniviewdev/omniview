@@ -64,7 +64,7 @@ func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 		}
 		if resourcev2.SourceOperationalContractEqual(binding.Descriptor, descriptor, request) &&
 			s.coordinator.ctrl.observedSearchCatalogState(s.ctx, s.pluginID, s.pluginGeneration, s.target.Route) == refresh.stamp {
-			if err := s.refreshLocked(&sourceSearchRefresh{catalog: refresh.stamp, descriptor: descriptor}); err != nil {
+			if err := s.refreshLocked(s.ctx, &sourceSearchRefresh{catalog: refresh.stamp, descriptor: descriptor}); err != nil {
 				// The old attempt is gone. Publish that loss without making the
 				// watch ineligible for a later, compatible catalog.
 				s.searchResnapshot = true
@@ -82,7 +82,7 @@ func (s *sourceSession) sourceStreamCatalog(ctx context.Context, request resourc
 		if stamp != refresh.catalog {
 			return ctx, resourcev2.ResourceType{}, stamp, errCatalogRevisionChanged
 		}
-		if !c.allowSearchWatch(ctx, s.pluginID, request.Target) {
+		if !c.allowSearchWatch(ctx, sourceAccess(s.pluginID, request.Target, s.object)) {
 			return ctx, resourcev2.ResourceType{}, stamp, resourcev2.NewError(errorCodeForbidden, "Source watch is no longer admitted.")
 		}
 		if c.observedSearchCatalogState(ctx, s.pluginID, generation, request.Target.Route) != stamp {

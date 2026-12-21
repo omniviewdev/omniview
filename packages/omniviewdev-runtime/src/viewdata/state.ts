@@ -31,6 +31,8 @@ export interface DataState {
     readonly message: string;
     /** Host-defined diagnostic category, never upstream error text. */
     readonly reason?: string;
+    /** Trace for this failed attempt, when tracing was available. */
+    readonly traceId?: string;
   };
 }
 
@@ -75,42 +77,78 @@ export function failedState(code = 'INTERNAL', held?: DataState, refusal?: strin
   return ownState(phase, held, { code, message });
 }
 
+// Never interpolate a backend code, reason or message into a page.
+function guidance({ phase, error }: DataState): string {
+  if (error?.code === 'UNAUTHORIZED') return 'Sign in again, then reconnect to load this data.';
+  if (phase === 'denied' || DENIED.test(error?.code ?? '')) return 'Access was denied. Ask an administrator for read permission.';
+  switch (error?.reason) {
+    case 'read_busy': return 'Too many requests are running. Try again in a moment.';
+    case 'not_connected': return 'The connection is offline. Reconnect to load this data.';
+    case 'observation_timeout':
+    case 'read_timeout': return 'The request timed out. Check the connection and try again.';
+  }
+  switch (error?.code) {
+    case 'sourceViewSyncFailed':
+    case 'SOURCE_SYNC_FAILED':
+    case 'RESET_REQUIRED': return 'The source could not finish syncing. Retry to load a fresh copy of the data.';
+    case 'TIMEOUT': return 'The request timed out. Check the connection and try again.';
+    case 'CERTIFICATE_ERROR': return 'The server certificate could not be verified. Check the certificate and connection settings.';
+    case 'CONNECTION_NOT_STARTED': return 'The connection is offline. Reconnect to load this data.';
+    case 'CONNECTION_ERROR':
+    case 'UNAVAILABLE':
+    case 'OWNER_UNAVAILABLE': return 'The source is unavailable. Check the connection and try again.';
+    case 'NOT_FOUND': return 'The source was not found. Check the selected connection and scope.';
+    case 'CONFLICT': return 'The data changed during the request. Refresh to load the latest version.';
+    case 'INVALID_REQUEST': return 'The source rejected the request. Check the selected scope and filters.';
+    case 'UNSUPPORTED': return 'This request is not supported. Check the plugin version and available resources.';
+    case 'RESOURCE_LIMIT': return 'The request exceeded a limit. Narrow the scope and try again.';
+    case 'PROVIDER_ERROR': return 'The provider could not read this data. Check the plugin status and try again.';
+    case 'CANCELED': return 'The request was canceled. Retry to load this data.';
+    default: return UNREAD;
+  }
+}
+
+function failureDetails(state: DataState) {
+  const traceId = state.error?.traceId;
+  return { message: guidance(state), ...(traceId && { traceId }) };
+}
+
 /** What the page contract of a list says of its source (`ListSourceState`). */
 export type BindingListState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready' }
-  | { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
 
 /** What the page contract of a detail page says of its object (`DetailState`). */
 export type BindingDetailState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready' }
   | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
-  | { readonly kind: 'denied'; readonly message?: string | undefined }
-  | { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+  | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
+  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
 
 /**
  * The state of a list's source, as the page contract words it, for the state of a binding. `idle` and `loading` are `loading`; `ready` is `ready`, whatever the freshness (the rows that there are are on screen, and the
- * list's own `complete` says whether they are all of it: only `coverage` `complete` says that, and `partial` and `unknown` never do). A denial and every failure are `failed` with the host's sentence; a binding of a list has no
+ * list's own `complete` says whether they are all of it: only `coverage` `complete` says that, and `partial` and `unknown` never do). A denial and every failure are `failed` with safe recovery guidance; a binding of a list has no
  * object to lose, so `not-found` and `replaced` are failures there too. `retry` is given to a failure that asking again can help, and not to a denial.
  */
 export function listSourceStateOf(state: DataState, retry?: () => void): BindingListState {
-  const { phase, error } = state;
+  const { phase } = state;
   if (phase === 'ready') return { kind: 'ready' };
   if (phase === 'idle' || phase === 'loading') return { kind: 'loading' };
-  return phase === 'denied' ? { kind: 'failed', message: error?.message } : { kind: 'failed', message: error?.message ?? UNREAD, ...(retry && { retry }) };
+  return { kind: 'failed', ...failureDetails(state), ...(phase !== 'denied' && retry && { retry }) };
 }
 
 /**
  * The state of a detail page's object, as the page contract words it, for the state of a binding. `idle` and `loading` are `loading`; `ready` is `ready`; `not-found` is `not-found`, and so is `replaced` (the address
- * exists, but another object has it: the one the page names is gone). A denial is `denied`, and `failed` and `unavailable` are `failed` with the host's sentence. `retry` is given to a failure that asking again can help,
+ * exists, but another object has it: the one the page names is gone). A denial is `denied`, and `failed` and `unavailable` are `failed` with safe recovery guidance. `retry` is given to a failure that asking again can help,
  * and not to the others.
  */
 export function detailStateOf(state: DataState, retry?: () => void): BindingDetailState {
-  const { phase, error } = state;
+  const { phase } = state;
   if (phase === 'ready') return { kind: 'ready' };
   if (phase === 'idle' || phase === 'loading') return { kind: 'loading' };
   if (phase === 'not-found') return { kind: 'not-found' };
   if (phase === 'replaced') return { kind: 'not-found', message: 'Another object has taken its place.' };
-  return phase === 'denied' ? { kind: 'denied', message: error?.message } : { kind: 'failed', message: error?.message ?? UNREAD, ...(retry && { retry }) };
+  return phase === 'denied' ? { kind: 'denied', ...failureDetails(state) } : { kind: 'failed', ...failureDetails(state), ...(retry && { retry }) };
 }

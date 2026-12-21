@@ -8,6 +8,8 @@ import (
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 // UploadMode is what the consent level lets the selector upload.
@@ -84,8 +86,9 @@ type Selector struct {
 }
 
 type pendingTrace struct {
-	first time.Time
-	spans []sdktrace.ReadOnlySpan
+	first      time.Time
+	spans      []sdktrace.ReadOnlySpan
+	sourceView bool
 }
 
 type decision struct {
@@ -203,12 +206,22 @@ func (s *Selector) reopens(tid trace.TraceID, d decision, span sdktrace.ReadOnly
 func (s *Selector) hold(tid trace.TraceID, span sdktrace.ReadOnlySpan, mode UploadMode, now time.Time) []sdktrace.ReadOnlySpan {
 	p := s.pending[tid]
 	if p == nil {
-		p = &pendingTrace{first: now, spans: nil}
+		p = &pendingTrace{first: now, spans: nil, sourceView: false}
 		s.pending[tid] = p
 	}
 	p.spans = append(p.spans, span)
 	s.npending++
-	if isLocalRoot(span) {
+	// Opening a view returns before its first snapshot. A successful RPC is
+	// not the result of that read. Keep its context until the page reports
+	// the result, even if the interaction root has already ended.
+	switch span.Name() {
+	case telemetrykeys.SpanViewdataOpen, telemetrykeys.SpanViewdataSync, telemetrykeys.SpanViewdataRefresh,
+		telemetrykeys.SpanResourceSourceOpen, telemetrykeys.SpanResourceSourceSnapshot, telemetrykeys.SpanKubernetesResourceRequest:
+		p.sourceView = true
+	case telemetrykeys.SpanFrontendSourceViewSync:
+		return s.decide(tid, p, span.Name(), mode, now)
+	}
+	if isLocalRoot(span) && !p.sourceView || p.sourceView && IsErrorOrSlow(span, s.o.Slow) {
 		return s.decide(tid, p, span.Name(), mode, now)
 	}
 	if s.npending > s.o.MaxSpans {

@@ -535,6 +535,13 @@ attributes:
     owner: core
     note: "legacy, object name"
     expires: 2027-06-30
+  omniview.resource.kind:
+    ident: ResourceKindSafe
+    type: enum
+    values: [pod, deployment, cronjob, statefulset, daemonset, replicaset, job, service, namespace, node, other]
+    class: technical
+    owner: core
+    note: Built-in resource category only. Custom and unknown kinds collapse to other.
   omniview.resource.kind_class:
     type: enum
     values: [core, apps, batch, k8s, crd, other]
@@ -1596,8 +1603,9 @@ spans:
   frontend.source_view.sync:
     owner: core
     expires: never
+    sampling: always_keep_errors
     sources: [frontend]
-    attributes: [attempt, error_class, mode, outcome, plugin_id, reason, records, resource_type]
+    attributes: [attempt, error.type, http.response.status_code, mode, omniview.error.code, omniview.op.name, omniview.outcome, omniview.resource.kind, plugin_id, reason, records]
     note: runtime span (packages/omniviewdev-runtime frontendSpanSchema.ts), sent by the page through TelemetryBinding.IngestFrontend
   frontend.plugin.load:
     owner: core
@@ -3350,6 +3358,12 @@ spans:
     sources: [host]
     attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
     note: started as resource.Catalog; the hub maps the name
+  kubernetes.resource.request:
+    owner: core
+    expires: never
+    sampling: always_keep_errors
+    sources: [plugin]
+    attributes: [attempt, error.type, http.request.method, http.response.status_code, omniview.error.code, omniview.op.name, omniview.outcome, omniview.resource.kind, plugin_id]
   kubernetes.connection.check:
     owner: core
     expires: never
@@ -3659,8 +3673,14 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.connection.present, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, resource_type]
     note: started as resource.SourceOpen; the hub maps the name
+  resource.source_snapshot:
+    owner: core
+    expires: never
+    sampling: always_keep_errors
+    sources: [host]
+    attributes: [attempt, error.type, http.response.status_code, omniview.error.code, omniview.resource.kind, omniview.outcome, plugin_id]
   resource.start_connection:
     owner: core
     expires: never
@@ -3811,19 +3831,19 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.connection.present, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, resource_type]
     note: started as viewdata.Open; the hub maps the name
   viewdata.refresh:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id]
     note: started as viewdata.Refresh; the hub maps the name
   viewdata.sync:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id]
     note: started as viewdata.Sync; the hub maps the name
   viewdata.visible:
     owner: core

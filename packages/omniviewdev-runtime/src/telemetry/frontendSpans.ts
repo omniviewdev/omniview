@@ -1,9 +1,13 @@
 import { isCancelledError, parseAppError } from '../errors/parseAppError';
 import { frontendSpanSchema, sanitizeFrontendAttributes, type FrontendSpanAttributes, type FrontendSpanName } from './frontendSpanSchema';
+import { frontendRecorder, type ViewTrace } from './recorder';
 
-export type FrontendSpanRecorder = (name: FrontendSpanName, attrs: FrontendSpanAttributes, startMs: number, endMs: number, failed: boolean) => void;
+type RecordSpan = (name: FrontendSpanName, attrs: FrontendSpanAttributes, startMs: number, endMs: number, failed: boolean) => void;
+export type FrontendSpanRecorder = RecordSpan & {
+  /** The host owns trace identities, sampling, consent and propagation to Wails. */
+  beginSourceView?: () => ViewTrace | undefined;
+};
 export type ErrorClass = (typeof frontendSpanSchema)['frontend.resource.call']['error_class']['values'][number];
-let recorder: FrontendSpanRecorder | null = null;
 
 /** What a refused change to the sealed recorder was: it cleared the recorder, or put another in its place. */
 export type FrontendRecorderAttempt = 'replace' | 'clear';
@@ -22,7 +26,7 @@ export function setFrontendSpanRecorder(value: FrontendSpanRecorder | null): voi
     return;
   }
 
-  recorder = value;
+  frontendRecorder.current = value;
 }
 
 /** Host only. Freezes the recorder as it is now, and sets the hook told of each later attempt to change it. Only the first call counts: a later one changes nothing, not even the hook. */
@@ -36,7 +40,7 @@ export function sealFrontendSpanRecorder(onAttempt?: (attempt: FrontendRecorderA
 }
 
 export function recordFrontendSpan(name: FrontendSpanName, attrs: FrontendSpanAttributes, startMs: number, endMs: number, failed: boolean): void {
-  try { recorder?.(name, sanitizeFrontendAttributes(name, attrs), startMs, endMs, failed); } catch { /* Telemetry must not alter the operation. */ }
+  try { frontendRecorder.current?.(name, sanitizeFrontendAttributes(name, attrs), startMs, endMs, failed); } catch { /* Telemetry must not alter the operation. */ }
 }
 
 export function classifyFrontendError(error: unknown): ErrorClass {

@@ -11,11 +11,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // TestEncodedSizeReservesWhatTheSDKAppends: the measure counts the member that the SDK adds to a result when the client asked for a newer protocol.
@@ -34,9 +34,9 @@ func TestFallbacksFitTheSize(t *testing.T) {
 	for _, size := range replySizes() {
 		ctx := sizedContext(size)
 		tool := ToolInfo{PluginID: fixtureName}
-		large := mustReply(pluginToolResult(ctx, tool, id, sdktools.TextResult(huge)))
+		large := mustReply(pluginToolResult(ctx, tool, id, textReply(huge)))
 		require.LessOrEqual(t, wireSize(t, large), size, "the notice at %d", size)
-		failed := mustReply(pluginToolResult(ctx, tool, id, &sdktools.Result{IsError: true, Content: []sdktools.Content{{Text: strings.Repeat("&", 3*size)}}}))
+		failed := mustReply(pluginToolResult(ctx, tool, id, &actions.MCPReply{IsError: true, Content: []actions.MCPText{{Text: strings.Repeat("&", 3*size)}}}))
 		require.LessOrEqual(t, wireSize(t, failed), size, "the cut error at %d", size)
 		catalog := mustReply(catalogResult(ctx, fixtureName, id, askCatalog("", ""), someDescriptors(1, strings.Repeat("&", 3*size))))
 		require.LessOrEqual(t, wireSize(t, catalog), size, "the catalog notice at %d", size)
@@ -103,7 +103,7 @@ func TestRedactionUnderACredentialKeyReplacesStringsAndKeepsTheShape(t *testing.
 // the structured content is, so a secret with spaces or in a list does not reach the agent through the text.
 func TestPluginTextThatIsJSONIsRedactedAsJSON(t *testing.T) {
 	value := map[string]any{"password": "correct horse", "secret": []string{"tail one", "tail two"}, "ok": "fine", "count": 3}
-	result, err := sdktools.JSONResult(value)
+	result, err := indentedJSONReply(value)
 	require.NoError(t, err)
 	reply, err := pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: fixtureName}, "", result)
 	require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestCatalogSchemasAreNotRedactedByKey(t *testing.T) {
 
 // TestATooLargeAnswerOfAToolWithAnOutputSchemaIsAnError: a client that checks output schemas throws on a successful reply with no structured content.
 func TestATooLargeAnswerOfAToolWithAnOutputSchemaIsAnError(t *testing.T) {
-	huge := sdktools.TextResult(strings.Repeat("x", 400<<10))
+	huge := textReply(strings.Repeat("x", 400<<10))
 	ctx := sizedContext(agentout.MinPersonBytes)
 	declared := mustReply(pluginToolResult(ctx, ToolInfo{PluginID: fixtureName, OutputSchema: map[string]any{"type": "object"}}, "", huge))
 	require.True(t, declared.IsError)

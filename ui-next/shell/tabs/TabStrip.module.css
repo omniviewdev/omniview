@@ -89,7 +89,7 @@
     inset-inline-start: -2px;
     inline-size: 1px;
     block-size: 16px;
-    background-color: var(--ov-border-control);
+    background-color: var(--ov-border-subtle);
     pointer-events: none;
   }
 
@@ -106,7 +106,7 @@
     inset-inline-start: -5px;
     inline-size: 1px;
     block-size: 16px;
-    background-color: var(--ov-border-control);
+    background-color: var(--ov-border-subtle);
   }
 
   /* The pin or the eye of S23 and S24 (the pin wins): a 16 px column after the page's glyph, 2 px from it. A preview tab's title is muted: on the text each `Text` draws (as the title of the tab being dragged is), since a `Text` sets its own colour. */

@@ -403,7 +403,7 @@ func (w *world) callAs(ctx context.Context, verb string, arguments any) actions.
 	require.NoError(w.t, err)
 	reply, err := w.tool(verb).Handler(ctx, encoded)
 	require.NoError(w.t, err)
-	require.NotNil(w.t, reply.Result)
+	require.NotNil(w.t, reply.MCPReply)
 	return reply
 }
 

@@ -20,7 +20,7 @@
     /* Keep an ellipsis lane even when the controls need to scroll. */
     grid-template-columns: minmax(1em, 1fr) minmax(0, max-content);
     padding: var(--ov-spacing-4);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
   }
@@ -108,12 +108,11 @@
   }
 
   .description {
-    min-inline-size: 0;
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
     overflow: hidden;
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
   }
 
   button.option:not(.addKey) {
@@ -155,9 +154,15 @@
     pointer-events: none;
   }
 
-  /* The kit owns the panel's size container; its generated name is module-local. */
-  @container (inline-size < 24em) {
+  /* Keep the entire operator set reachable even at the inspector's minimum width. */
+  @container (inline-size < 32em) {
+    .key {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
     .operators {
+      flex-wrap: wrap;
+      justify-content: start;
       gap: var(--ov-spacing-2);
     }
   }
@@ -176,7 +181,6 @@
     background-image: var(--_ov-selection-indicator, none);
   }
 
-  .option:has(> input:checked) .description,
   .counted:has(> .option > input:checked) > .count {
     color: var(--ov-fg);
   }
@@ -228,7 +232,7 @@
     box-sizing: border-box;
     max-inline-size: 100%;
     padding-inline: var(--ov-spacing-6);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-rest);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-editor);
     font-size: var(--ov-fs-12);

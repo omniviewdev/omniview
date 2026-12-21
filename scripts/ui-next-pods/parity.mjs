@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { converge } from './agreement.mjs';
 import { compareCounts, countLines } from './counts.mjs';
 import { compareDeployment, compareDetail, compareGone, DETAIL_DEPLOYMENT, DETAIL_POD, deploymentHref, detailHref, expectedDeployment, expectedDetail, goneDeployment, linkTo } from './detail.mjs';
-import { stateTrigger } from './filter-picker.mjs';
+import { openState, stateTrigger } from './filter-picker.mjs';
 import { compareLanding, LANDING_TAB, LANDING_TABLE, listedProblems, readLanding } from './landing.mjs';
 import { busyPod, busyRate, busyReplayed, compareEnded, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
 import { diffNames, fixtureGaps, ParityError, parseKubectlTable } from './oracle.mjs';
@@ -22,7 +22,7 @@ const run = promisify(execFile);
 //   state     the body of the view (`data-ov-state` on its root): ready | loading | empty | no-match | error; null before the page is mounted
 //   message   what a body without rows says: the alert of a failure, the busy status of a load, the status line of an empty list
 //   count     the footer's count, as printed: `25 Pods` once the whole set is here, `25 Pods loaded` while it is arriving, `3 of 25 Pods` when filtered
-//   filters   each State bucket and count, normalizing the two labels for no constraint ("All" and "Any state") to the oracle's "All"
+//   filters   each status bucket and count, normalizing the two labels for no constraint ("All" and "Any status") to the oracle's "All"
 //   names     `namespace/name` of every row mounted, sorted (the identity cell's name and its second line)
 //   rowCount  how many rows the table says it holds (`aria-rowcount` less its header); the table mounts only the rows near its window, so a reading is
 //             whole only when `names.length` equals it (`openPods` gives the page a window tall enough to mount every row of the fixture)
@@ -55,12 +55,12 @@ export async function readPage(page) {
         return namespace === '' ? name : `${namespace}/${name}`;
       })
       .sort();
-    const options = document.querySelector('[role="group"][aria-label="State values"]')?.querySelectorAll('[data-ov-part="filter-option"]');
+    const options = document.querySelector('[role="group"][aria-label="Status values"]')?.querySelectorAll('[data-ov-part="filter-option"]');
     const filters = options === undefined
       ? [...(root?.querySelectorAll('[data-ov-block=filters] button') ?? [])].map(text)
       : [...options].map((option) => {
           const label = text(option.querySelector('[data-ov-part="option-label"]'));
-          return `${label === 'Any state' ? 'All' : label} ${text(option.querySelector('[data-ov-part="option-count"]'))}`;
+          return `${label === 'Any status' ? 'All' : label} ${text(option.querySelector('[data-ov-part="option-count"]'))}`;
         });
     return {
       state,
@@ -297,9 +297,7 @@ async function agreeWithKubectl(page, kubeconfig, timeoutMs) {
   const result = await converge({
     kubectl: () => oracleRows(kubeconfig),
     readPage: async () => {
-      if (await trigger.isVisible() && await trigger.isEnabled() && await trigger.getAttribute('aria-expanded') !== 'true') {
-        await trigger.click();
-      }
+      if (await trigger.isVisible() && await trigger.isEnabled()) await openState(page);
       return readPage(page);
     },
     timeoutMs,

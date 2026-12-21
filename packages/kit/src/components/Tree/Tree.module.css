@@ -31,7 +31,7 @@
 
   /* A box of its own: an edge and the control radius, with the rows inside it. */
   .root[data-ov-surface='bordered'] {
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-island);
   }

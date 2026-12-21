@@ -143,6 +143,15 @@ export const entries = {
       'Set live for current observations, independently of which row is pinned. Only the selected working row can turn. Leave waiting work queued and reuse unchanged branches.',
     ],
   },
+  ObjectTree: {
+    summary: 'Show an object as a tree of its fields, with search, copy and an optional field model, for a record the page did not shape.',
+    guidance: [
+      'Pass the value and a label. The value may be any JavaScript value from anywhere: the tree reads it once into a snapshot of its own within OBJECT_TREE_BUDGETS (50,000 entries, 64 levels, 4 MiB of text) and never reads it again. It reads own enumerable data members only and runs none of the value\'s code: a getter is [accessor], a member that holds a group above it is [circular], and what is over a budget is [not shown: N more], or [not shown] once a budget is spent. A Proxy runs its traps when it is read; a trap that throws makes that member [unreadable]. The read is kept for the value\'s identity: pass the same value until it changes, not a new object on every render.',
+      'A value is one line, cut with … after 160 characters, with line breaks as ↵ and control and bidi formatting characters as escapes. A value JSON cannot hold (a bigint, NaN, a date, a typed array, a function, a symbol) is drawn and copied as one stated text.',
+      'Pass field(path) to show what a schema says of each field: its type, a star when it is required, a lock when it is read-only and a tip. A field it does not describe carries a quiet mark. Give an array of objects listKeys to draw it as a table. Keep the function stable.',
+      'The tree reaches no clipboard: onCopy gets the JSON Pointer of a path or the whole value, and the caller writes it. Put a MenuHost above it for the row menu.',
+    ],
+  },
   PathTree: {
     summary: 'Absolute paths as a filesystem tree: a line for each segment, the name first and the type after it, facts in columns that line up, lines that open.',
     guidance: [

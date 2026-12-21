@@ -141,7 +141,7 @@ export type ListSourceState =
    * A read failed. With no rows the failure is the page's body; beside rows they stay and the page keeps listing them. `retry` is
    * given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
    */
-  | { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
 
 /** What the page lists, and what it can ask of it. The page reads it and never writes back. */
 export type ListSource<TRow> = {

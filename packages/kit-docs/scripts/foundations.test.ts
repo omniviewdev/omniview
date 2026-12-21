@@ -49,6 +49,14 @@ describe('the values of the tokens', () => {
     assert.equal(valuesOf('--ov-hover-row').void, '#FFFFFF10');
   });
 
+  test('documents the resting edge alongside borders and preserves high contrast', () => {
+    const edges = valuesOf('--ov-border-rest');
+    assert.equal(edges.void, '#40434A');
+    assert.equal(edges['high-contrast-dark'], valuesOf('--ov-border-control')['high-contrast-dark']);
+    assert.equal(edges['high-contrast-light'], valuesOf('--ov-border-control')['high-contrast-light']);
+    assert.ok(tokens.groups.find(({ id }) => id === 'border')?.tokens.includes(find('--ov-border-rest')));
+  });
+
   test('every colour role of every theme is in the file, and as the theme writes it', () => {
     for (const [group, roles] of Object.entries(COLOR_ROLE_GROUPS)) {
       for (const role of roles) {
@@ -212,7 +220,7 @@ describe('the files the pages load', () => {
 
   test('foundations/tokens.json is what the builder makes of Kit at the revision', () => {
     const written = read<TokensFile>('foundations/tokens.json');
-    assert.equal(written.groups.reduce((sum, { tokens: members }) => sum + members.length, 0), 196);
+    assert.deepEqual(written.groups.flatMap(({ tokens }) => tokens.map(({ name }) => name)).sort(), [...TOKEN_NAMES].sort());
     for (const group of written.groups) {
       const expected = tokens.groups.find(({ id }) => id === group.id)!;
       assert.deepEqual(group.tokens.map(({ name }) => name), expected.tokens.map(({ name }) => name));
@@ -225,9 +233,10 @@ describe('the files the pages load', () => {
   test('the token index for agents has the values beside the names', () => {
     const { revision } = read<{ revision: string }>('foundations/tokens.json');
     const index = read<{ tokens: string[]; themes: { id: string }[]; values: Record<string, { by: string; value?: string; values?: Record<string, string> }> }>(`revisions/${revision}/tokens.json`);
-    assert.equal(index.tokens.length, 196);
-    assert.equal(Object.keys(index.values).length, 196);
-    assert.equal(index.themes.length, 9);
+    const expected = [...TOKEN_NAMES].sort();
+    assert.deepEqual([...index.tokens].sort(), expected);
+    assert.deepEqual(Object.keys(index.values).sort(), expected);
+    assert.equal(index.themes.length, THEME_DEFINITIONS.length);
     assert.equal(index.values['--ov-bg-island']?.values?.void, '#191A1C');
     assert.equal(index.values['--ov-spacing-8']?.value, '8px');
   });

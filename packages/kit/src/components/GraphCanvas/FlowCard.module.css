@@ -345,7 +345,7 @@
     gap: var(--ov-spacing-4);
     box-sizing: border-box;
     padding: var(--ov-spacing-2) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-island);
     background-color: var(--ov-bg-popup);
     box-shadow: var(--ov-shadow-tooltip);

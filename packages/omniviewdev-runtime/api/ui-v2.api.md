@@ -336,9 +336,11 @@ export type BindingDetailState = {
     readonly message?: string | undefined;
 } | {
     readonly kind: 'denied';
+    readonly traceId?: string;
     readonly message?: string | undefined;
 } | {
     readonly kind: 'failed';
+    readonly traceId?: string;
     readonly message?: string | undefined;
     readonly retry?: (() => void) | undefined;
 };
@@ -350,6 +352,7 @@ export type BindingListState = {
     readonly kind: 'ready';
 } | {
     readonly kind: 'failed';
+    readonly traceId?: string;
     readonly message?: string | undefined;
     readonly retry?: (() => void) | undefined;
 };
@@ -584,6 +587,7 @@ export interface DataState {
         readonly code: string;
         readonly message: string;
         readonly reason?: string;
+        readonly traceId?: string;
     };
     // (undocumented)
     readonly freshness: DataFreshness;

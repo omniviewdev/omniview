@@ -16,7 +16,6 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 func responseBytes(n int) step {
@@ -268,7 +267,7 @@ func (f *sizeFamily) Tools() []actions.MCPHostTool {
 		Descriptor: sdkaction.Descriptor{ID: "omniview/fixture.size.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
 		Handler: func(ctx context.Context, _ json.RawMessage) (actions.MCPHostResult, error) {
 			f.seen.Store(int64(agentout.ResponseBytesFrom(ctx)))
-			return actions.MCPHostResult{Result: sdktools.TextResult("ok"), Outcome: sdkaction.OutcomeSucceeded}, nil
+			return actions.MCPHostResult{MCPReply: textReply("ok"), Outcome: sdkaction.OutcomeSucceeded}, nil
 		},
 	}}
 }

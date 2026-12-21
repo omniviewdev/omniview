@@ -377,6 +377,37 @@ func runTrace(tr trace.Tracer, c *clock, root string, fail bool) {
 	r.End()
 }
 
+func TestSourceFailureAfterSuccessfulRPC(t *testing.T) {
+	sel, rec, tr, c := selectorRig(t, SelectorOptions{})
+	sel.SetMode(UploadErrors)
+	ctx, root := span(context.Background(), tr, c, "ui.interaction", time.Millisecond, false)
+	backend, dispatch := span(ctx, tr, c, "binding.handle", time.Millisecond, false)
+	_, open := span(backend, tr, c, "viewdata.open", time.Millisecond, false)
+	open.End()
+	dispatch.End()
+	root.End()
+	if len(rec.Ended()) != 0 {
+		t.Fatal("a successful open cannot authorize an error-only upload")
+	}
+	c.Advance(5 * time.Second)
+	_, failure := span(ctx, tr, c, "frontend.source_view.sync", time.Millisecond, true)
+	failure.End()
+	if got := names(rec.Ended()); len(got) != 4 || got["frontend.source_view.sync"] != 1 {
+		t.Fatalf("missing source failure or preceding RPC context: %v", got)
+	}
+}
+
+func TestSourceFailureWithMissingPageRoot(t *testing.T) {
+	sel, rec, tr, c := selectorRig(t, SelectorOptions{})
+	sel.SetMode(UploadErrors)
+	ctx, _ := span(context.Background(), tr, c, "ui.interaction", time.Millisecond, false)
+	_, failure := span(ctx, tr, c, "frontend.source_view.sync", time.Millisecond, true)
+	failure.End()
+	if got := names(rec.Ended()); got["frontend.source_view.sync"] != 1 {
+		t.Fatalf("page batch lost the failed child: %v", got)
+	}
+}
+
 func TestSelectorModes(t *testing.T) {
 	sel, rec, tr, c := selectorRig(t, SelectorOptions{})
 	runTrace(tr, c, "a", true)

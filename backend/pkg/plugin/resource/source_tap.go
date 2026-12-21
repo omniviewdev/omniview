@@ -317,10 +317,10 @@ type sourceTapOpener struct {
 	inner   resourcev2.SourceStreamOpener
 }
 
-// Both initial acquisition and binding recovery install the same opener.
+// Both initial acquisition and binding recovery install the same opener. A point read never reads from a list: the plugin reads its one record.
 func (s *sourceSession) setOpener(inner resourcev2.SourceStreamOpener, mode string) {
 	s.opener = inner
-	if s.object != nil && s.object.window != "" && mode == resourcev2.SourceModeSnapshotAndUpdates {
+	if s.object != nil && s.object.window != "" && !s.object.point && mode == resourcev2.SourceModeSnapshotAndUpdates {
 		opener := new(sourceTapOpener)
 		opener.sc, opener.session, opener.inner = s.coordinator, s, inner
 		s.opener = opener

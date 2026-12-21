@@ -16,7 +16,7 @@
 
   /* The paint of a chip is three private properties that its state sets and the rules below read, so a state never repeats a colour: the edge, the fill and the text. */
   .chip {
-    --_border: var(--_ov-border-rest);
+    --_border: var(--ov-border-rest);
     --_bg: transparent;
     --_fg: var(--ov-fg-muted);
     --_swatch: transparent;

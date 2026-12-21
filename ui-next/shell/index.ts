@@ -22,6 +22,8 @@ export { clip, createTabsStore, dispositionOf, LIMITS, normaliseRoute } from './
 export type { Contributions, Description, Destination, Face, Location, ModifierEvent, Route, RouteInput, TabId, TabsStore, VisualSubject } from './core/tabs';
 export type { ResourceIdentity } from './panel/resourceSubject';
 export { isNativeWindow } from './core/native';
+export { activePageOf, createTabContextStore, derivePageContext, PAGE_CONTEXT_LIMITS } from './core/context';
+export type { ActivePage, PageContextV1, PageInput, PageKindV1, PanelToolV1, ScopeDimensionV1, SelectionV1, PageInstance, TabContextStore, TabParts } from './core/context';
 export { createPanelStore, restorePanel, createPanelSaver, toolIdOf, HOST as PANEL_HOST } from './core/panel';
 export type { PanelStore, PanelState, PluginTools, Session as PanelSession, SessionInput as PanelSessionInput, SessionState as PanelSessionState, ToolInput as PanelToolInput } from './core/panel';
 export type { PanelBindings, PanelCard, PanelCardAction, PanelEmpty, PanelLink, PanelNewSession } from './panel/host';

@@ -135,7 +135,7 @@
     padding-inline-start: 29px;
     padding-inline-end: var(--ov-spacing-8);
     padding-block: var(--ov-spacing-4);
-    border: 1px solid var(--_ov-border-rest);
+    border: 1px solid var(--ov-border-rest);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
     color: var(--ov-fg);

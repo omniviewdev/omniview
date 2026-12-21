@@ -84,6 +84,36 @@ func storedAttrs(r store.SpanResult) map[string]string {
 	return out
 }
 
+func TestIngestFrontendSourceFailure(t *testing.T) {
+	svc, uploaded := startHubService(t, uploadingConfig())
+	binding := NewTelemetryBinding(svc)
+	rec := with(spanRecord("frontend.source_view.sync", map[string]any{
+		"omniview.outcome": "error", "error.type": "forbidden", "omniview.error.code": "FORBIDDEN",
+		"omniview.resource.kind": "deployment", "plugin_id": "kubernetes", "attempt": 2,
+		"http.response.status_code": 403, "omniview.op.name": "sync", "mode": "resync",
+		"reason": "private.example.com", "resource_type": "example.com::v1::Private",
+	}), "status", "error", "parentSpanId", "abcdef0123456789")
+	require.NoError(t, binding.IngestFrontend(envelope(t, 0, rec)))
+	require.NoError(t, svc.Hub().Flush(t.Context()))
+	require.NoError(t, svc.tracerProvider.ForceFlush(t.Context()))
+	spans := uploaded.GetSpans()
+	require.Len(t, spans, 1)
+	require.Equal(t, testTraceID, spans[0].SpanContext.TraceID().String())
+	require.Equal(t, "abcdef0123456789", spans[0].Parent.SpanID().String())
+	require.Equal(t, codes.Error, spans[0].Status.Code)
+	attrs := attribute.NewSet(spans[0].Attributes...)
+	for key, want := range map[attribute.Key]string{
+		"omniview.error.code": "FORBIDDEN", "omniview.resource.kind": "deployment",
+		"http.response.status_code": "403", "attempt": "2", "plugin_id": "kubernetes",
+	} {
+		value, ok := attrs.Value(key)
+		require.True(t, ok, "missing %s", key)
+		require.Equal(t, want, value.String())
+	}
+	require.False(t, attrs.HasValue("reason"))
+	require.False(t, attrs.HasValue("resource_type"))
+}
+
 func TestIngestFrontendKeepsLocalFieldsOutOfTheUploadPath(t *testing.T) {
 	svc, uploaded := startHubService(t, uploadingConfig())
 	binding := NewTelemetryBinding(svc)

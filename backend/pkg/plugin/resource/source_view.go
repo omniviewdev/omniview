@@ -12,9 +12,12 @@ import (
 	"unsafe"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -61,6 +64,7 @@ type sourceView struct {
 	transientLedger     *sourceWindowScratch
 	id, owner, targetID string
 	mu                  sync.Mutex
+	syncParent          trace.SpanContext
 	wake                chan struct{}
 	queue               []queuedSourceViewEvent
 	bytes               int
@@ -814,6 +818,12 @@ func (v *sourceView) queueResetLocked(reason, message string) {
 // failSnapshotLocked emits a terminal, empty snapshot rather than repeatedly
 // resynchronizing an envelope that can never fit.
 func (v *sourceView) failSnapshotLocked(message string) {
+	// Envelope construction can fail on the delivery worker after Sync returned.
+	if v.syncParent.IsValid() {
+		ctx := trace.ContextWithSpanContext(context.Background(), v.syncParent)
+		_, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataSync, v.session.pluginID, v.snapshotTarget.Type)
+		endSourceSpan(span, "SOURCE_SYNC_FAILED")
+	}
 	if v.ctrl != nil && v.ctrl.logger != nil {
 		v.ctrl.logger.Warnw(
 			context.Background(),

@@ -8,7 +8,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // PluginGated is a family whose tools list or act on the host's plugins (a development tool names the plugin it builds). The relay gives it, once, its rule
@@ -113,13 +112,13 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (acti
 	call, ok := r.hostCalls[t.MCPName]
 	r.mu.Unlock()
 	if !ok || call.digest != t.descriptorDigest {
-		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
+		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
 	}
 	if !validHostToolJSON(call.input, argsJSON) {
 		return hostSchemaFailure("arguments do not match the tool's schema", sdkaction.OutcomeFailed), nil
 	}
 	reply, err := call.handler(ctx, argsJSON)
-	if err == nil && reply.Result != nil && !reply.IsError && call.output != nil &&
+	if err == nil && reply.MCPReply != nil && !reply.IsError && call.output != nil &&
 		!validHostToolJSON(call.output, reply.StructuredContent) {
 		return hostSchemaFailure("result does not match the tool's schema", reply.Outcome), nil
 	}
@@ -133,5 +132,5 @@ func validHostToolJSON(schema *sdkaction.Validator, data []byte) bool {
 // Schema failures are tool errors, not transport errors. Do not expose values
 // or validation diagnostics in the result.
 func hostSchemaFailure(message string, outcome sdkaction.Outcome) actions.MCPHostResult {
-	return actions.MCPHostResult{Result: sdktools.ErrorResult("%s", message), Outcome: outcome}
+	return actions.MCPHostResult{MCPReply: actions.MCPErrorReply("%s", message), Outcome: outcome}
 }

@@ -16,7 +16,6 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // The connection actions and the plugin actions of a plugin are offered to an agent only when the plugin opted in with an
@@ -229,8 +228,8 @@ func (r *Relay) dispatchHubAction(ctx context.Context, tool ToolInfo, attempt *a
 	if err != nil {
 		return nil, err
 	}
-	reply, err := pluginToolResult(ctx, tool, attempt.connectionID(), &sdktools.Result{
-		Content: []sdktools.Content{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: "",
+	reply, err := pluginToolResult(ctx, tool, attempt.connectionID(), &actions.MCPReply{
+		Content: []actions.MCPText{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: "",
 	})
 	return checkedToolResult(reply, err)
 }

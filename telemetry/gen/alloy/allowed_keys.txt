@@ -113,6 +113,7 @@ omniview.process.type
 omniview.query.category
 omniview.report.mode
 omniview.report.trace_ids
+omniview.resource.kind
 omniview.resource.kind_class
 omniview.sampling.reason
 omniview.span.operation
