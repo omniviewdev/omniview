@@ -1,5 +1,5 @@
 import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
-import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type Value } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type Value } from '@omniviewdev/runtime/ui/v2';
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
@@ -7,6 +7,7 @@ import {
   type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
+import { pluginSays } from './availability';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import type { ActionStore } from './store';
 import { canPreview, isHostActionID, type ActionItemV1 } from './types';
@@ -129,14 +130,31 @@ export function triggerAction(runner: ActionRunner, item: ActionItemV1, options?
   });
 }
 
-function publicIssue(error: unknown): RunIssue {
+/**
+ * What a person reads when the plugin said its credential cannot do the action. The plugin's own sentence is quoted and attributed
+ * to it; every other word, and the counts, are the host's.
+ */
+function deniedByPlugin(plugin: string, { reason, denied, targets }: AppErrorProviderAccess): string {
+  if (targets > 1) {
+    return `The action was not run: ${plugin} reports that ${denied} of ${targets} selected resources are not allowed for your credential.`;
+  }
+
+  return reason === undefined ? `The action was not run: ${plugin} reports that your credential does not allow it.`
+    : `The action was not run. ${pluginSays(plugin, reason)}`;
+}
+
+function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
   if (error instanceof RunIssue) {
     return error;
   }
 
-  const { code } = parseAppError(error);
+  const { code, providerAccess } = parseAppError(error);
   if (code === 'CANCELLED') {
     return new RunIssue(cancelled);
+  }
+
+  if (code === 'FORBIDDEN' && providerAccess !== undefined) {
+    return new RunIssue(deniedByPlugin(plugin, providerAccess));
   }
 
   return code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed);
@@ -610,8 +628,10 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
     let unwatchReadiness: (() => void) | undefined;
     let dispatched = false;
+    let owner = catalogItem?.ref.target.pluginID;
     const sent = (pluginID: string, route: AccessRoute) => {
       dispatched = true;
+      owner = pluginID;
       // Native retry admission publishes a successor before consent, retiring the predecessor.
       preflight = undefined;
       unwatchReadiness = watchHostActionReadiness(pluginID, route, () => {
@@ -641,8 +661,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw error;
       }
 
-      const reported = publicIssue(error);
-      const issue = signal.aborted ? publicIssue(signal.reason) : reported;
+      const reported = publicIssue(error, owner);
+      const issue = signal.aborted ? publicIssue(signal.reason, owner) : reported;
       if (dispatched && catalogItem !== undefined && reported instanceof CatalogResetIssue) {
         store.refreshAfterReset(catalogItem);
       }

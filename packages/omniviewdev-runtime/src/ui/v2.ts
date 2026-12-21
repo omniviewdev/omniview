@@ -115,6 +115,7 @@ export type {
   ActionOrigin,
   ActionPresentation,
   ActionPreviewMode,
+  ActionProviderAccess,
   ActionScalar,
   ActionScope,
   Schema,
@@ -280,6 +281,7 @@ export { ErrorTypes } from '../errors/types';
 export type {
   AppError,
   AppErrorAction,
+  AppErrorProviderAccess,
   AppErrorShellAttempt,
   AppErrorShellReason,
   AppErrorShellSource,

@@ -72,6 +72,7 @@ type Plan struct {
 	PreparedActions    bool
 	ActionCancellation bool
 	ActionPreview      bool
+	ActionAccess       bool
 	Check              func(context.Context) error
 	Verify             func(context.Context) error
 	Invalidate         func()
@@ -122,6 +123,7 @@ type actionFeatures struct {
 	cancellation bool
 	streaming    bool
 	preview      bool
+	access       bool
 }
 
 type descriptorSnapshot struct {
@@ -264,24 +266,46 @@ func (r *Registry) list(ctx context.Context, source Source, plugin string, route
 	if source.Discovery {
 		return r.listRetainedActions(ctx, source, provider, key)
 	}
-	catalog, err := r.catalog(ctx, source, key)
+	entry, _, err := r.listEntry(ctx, source, provider, key, nil)
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	if typ != "" {
-		if _, ok := catalog.byType[typ]; !ok || catalog.value.Authorities[typ] == "" {
-			return nil, ActionObservation{}, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
+	return cloneDescriptors(entry.list), entry.observation, nil
+}
+
+// listEntry reads the cached descriptor snapshot of one route and type for a source that is
+// not a retained discovery. The snapshot is shared: read it, never change it. With admit set, the exact target of that
+// request is first admitted against the route's own catalog, as a run of it is (provider, authority, type and scope), and
+// anything wrong with it is refused with one fixed sentence.
+//
+// It also returns the check that the snapshot is still the registry's current one for the source: the catalog's stamp still holds
+// and the descriptors, which every window of the plugin shares, were not replaced or retired by anyone. A caller that asked a
+// provider under the snapshot makes it before it takes the answer.
+func (r *Registry) listEntry(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key registryType, admit *resourcev2.ActionRequest) (*descriptorSnapshot, func(context.Context) error, error) {
+	catalog, err := r.catalog(ctx, source, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	if key.typ != "" {
+		if _, ok := catalog.byType[key.typ]; !ok || catalog.value.Authorities[key.typ] == "" {
+			return nil, nil, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
+		}
+		if admit != nil {
+			typ, authority := registryTypeIdentity(*admit)
+			if _, admitErr := catalog.admit(*admit, typ, authority); admitErr != nil {
+				return nil, nil, resourcev2.NewError("INVALID_REQUEST", accessTargetRefused)
+			}
 		}
 	}
 	actionKey := descriptorKey(key, catalog)
 	entry, err := r.actions(ctx, source, provider, actionKey, catalog, "")
 	if err != nil {
-		return nil, ActionObservation{}, err
+		return nil, nil, err
 	}
 	if err = r.check(ctx, source, actionKey, catalog, entry, true); err != nil {
-		return nil, ActionObservation{}, err
+		return nil, nil, err
 	}
-	return cloneDescriptors(entry.list), entry.observation, nil
+	return entry, func(ctx context.Context) error { return r.check(ctx, source, actionKey, catalog, entry, true) }, nil
 }
 
 func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, input resourcev2.ActionRequest, streaming *bool) (Plan, error) {
@@ -350,6 +374,7 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		PreparedActions:    entry.features.prepared,
 		ActionCancellation: entry.features.cancellation,
 		ActionPreview:      entry.features.preview,
+		ActionAccess:       entry.features.access,
 		Check: func(ctx context.Context) error {
 			return r.check(ctx, source, actionKey, catalog, entry, false)
 		},
@@ -846,8 +871,9 @@ func negotiateActionFeatures(ctx context.Context, source Source, route resourcev
 	_, preparesStream := source.Provider.(preparedStreamingActioner)
 	_, streams := source.Provider.(resourcev2.StreamingActioner)
 	_, previews := source.Provider.(resourcev2.ActionPreviewer)
-	if !negotiates || !cancels && !prepares && !preparesStream && !streams && !previews {
-		return actionFeatures{prepared: false, cancellation: false, streaming: streams, preview: false}, nil
+	_, accesses := source.Provider.(resourcev2.ActionAccessor)
+	if !negotiates || !cancels && !prepares && !preparesStream && !streams && !previews && !accesses {
+		return actionFeatures{prepared: false, cancellation: false, streaming: streams, preview: false, access: false}, nil
 	}
 	features, err := negotiator.Features(ctx)
 	if err != nil {
@@ -864,6 +890,7 @@ func negotiateActionFeatures(ctx context.Context, source Source, route resourcev
 		cancellation: cancels && features.Has(resourcev2.FeatureActionCancellation),
 		streaming:    streams && features.Has(resourcev2.FeatureStreamingActions),
 		preview:      previews && features.Has(resourcev2.FeatureActionPreview),
+		access:       accesses && features.Has(resourcev2.FeatureActionAccess),
 	}, nil
 }
 

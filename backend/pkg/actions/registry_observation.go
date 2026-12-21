@@ -186,10 +186,14 @@ func (o ActionObservation) currentLocked(id string) bool {
 	return slot.revision.byID[id].epoch == o.revision.byID[id].epoch
 }
 
-func (o ActionObservation) listCurrent() bool {
+func (o ActionObservation) listCurrent() bool { return o.current("") }
+
+// current says whether the shared descriptor evidence of the action id (of the whole list, for ""), which this observation was
+// read from, is still the registry's: no window has replaced or retired it since.
+func (o ActionObservation) current(id string) bool {
 	o.registry.mu.Lock()
 	defer o.registry.mu.Unlock()
-	return o.currentLocked("")
+	return o.currentLocked(id)
 }
 
 func (o ActionObservation) checkAgainst(actual ActionObservation, id string) error {

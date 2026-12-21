@@ -22,6 +22,7 @@ const (
 	actionPolicySpan     = "resource.action.policy"
 	actionDispatchSpan   = "resource.action.dispatch"
 	actionPreviewSpan    = "resource.action.preview"
+	actionAccessSpan     = "resource.action.access"
 	actionFirstEventSpan = "resource.action.first_event"
 	actionRecordSpan     = "resource.action.record"
 )
@@ -32,6 +33,15 @@ func resourceTracer() trace.Tracer { return otel.Tracer(resourceTraceScope) }
 // identity for the RPC without starting the run's resolve and policy stages.
 func (h *Hub) startPreview(ctx context.Context) (context.Context, trace.Span) {
 	ctx, span := h.tracer.Start(ctx, actionPreviewSpan)
+	if span.IsRecording() {
+		ctx = trace.ContextWithSpanContext(ctx, span.SpanContext())
+	}
+	return ctx, span
+}
+
+// A provider access question has one span, with no target, action id or provider text.
+func (h *Hub) startAccess(ctx context.Context) (context.Context, trace.Span) {
+	ctx, span := h.tracer.Start(ctx, actionAccessSpan)
 	if span.IsRecording() {
 		ctx = trace.ContextWithSpanContext(ctx, span.SpanContext())
 	}

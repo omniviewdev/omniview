@@ -3185,6 +3185,12 @@ spans:
     sources: [host]
     attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
     note: started as resource.Action; the hub maps the name
+  resource.action.access:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    note: one provider access question for one menu; no target, action id or provider text
   resource.action.bulk:
     owner: core
     expires: never

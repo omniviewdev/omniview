@@ -36,6 +36,18 @@ export interface AppError {
   location?: { start: number; end: number; unit: 'utf8-byte' };
   /** The shells a terminal tried before it refused, in the order tried (code SHELL_UNAVAILABLE): one path to a line, no sentence to read. */
   tried?: AppErrorShellAttempt[];
+  /**
+   * Set when a plugin said that the person's own credential does not allow the action (code FORBIDDEN, whose `detail` stays the host's
+   * own words). `reason` is the plugin's sentence, cleaned and at most 200 characters: show it as quoted data under the plugin's
+   * name, never as the host's prose. `denied` and `targets` are the host's counts: a run is 1 of 1, a batch N of M.
+   */
+  providerAccess?: AppErrorProviderAccess;
+}
+
+export interface AppErrorProviderAccess {
+  reason?: string;
+  denied: number;
+  targets: number;
 }
 
 /** Error type URI constants matching Go apperror/types.go. */

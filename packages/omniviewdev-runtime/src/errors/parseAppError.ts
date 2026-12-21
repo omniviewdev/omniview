@@ -1,6 +1,7 @@
 import type {
   AppError,
   AppErrorAction,
+  AppErrorProviderAccess,
   AppErrorShellAttempt,
   AppErrorShellReason,
   AppErrorShellSource,
@@ -97,6 +98,28 @@ function cancellation(): AppError {
     recovery: 'none',
   };
 }
+const maxProviderReason = 200;
+const maxProviderTargets = 1024;
+
+/** The host cleans and bounds a plugin's denial in Go; this is a second fence. Anything outside its shape is no denial at all. */
+function decodeProviderAccess(value: unknown): AppErrorProviderAccess | undefined {
+  const denial = record(value);
+  if (!denial) return undefined;
+  const { reason, denied, targets } = denial;
+  if (
+    !Number.isInteger(denied) ||
+    !Number.isInteger(targets) ||
+    (denied as number) < 0 ||
+    (denied as number) > (targets as number) ||
+    (targets as number) > maxProviderTargets ||
+    (reason !== undefined && !text(reason, maxProviderReason))
+  ) {
+    return undefined;
+  }
+  return reason === undefined
+    ? { denied: denied as number, targets: targets as number }
+    : { reason: reason as string, denied: denied as number, targets: targets as number };
+}
 function decode(error: unknown, depth: number): AppError | undefined {
   if (depth > 12) return undefined;
   if (error === 'cancelled') return cancellation();
@@ -142,6 +165,8 @@ function decode(error: unknown, depth: number): AppError | undefined {
     if (text(parsed.code, 64)) result.code = parsed.code;
     if (text(parsed.requestId, 256)) result.requestId = parsed.requestId;
     if (parsed.notDispatched === true) result.notDispatched = true;
+    const providerAccess = decodeProviderAccess(parsed.providerAccess);
+    if (providerAccess) result.providerAccess = providerAccess;
     if (text(parsed.instance, 512)) result.instance = parsed.instance;
     if (Array.isArray(parsed.suggestions))
       result.suggestions = parsed.suggestions

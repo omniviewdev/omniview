@@ -15,6 +15,23 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * Access asks the plugin, once, whether the person's own credential allows the actions of one
+ * target that declare a provider arm, and carries the answers as a JSON array:
+ * `[{"action":"…","state":"allowed|denied|unknown","reason":"…"}]`, with a reason on a denial
+ * only. encoded holds the target and the action ids in the SDK's access wire form
+ * (`{"reference":{…},"typeTarget":{…},"actions":["…"]}`: a reference for an instance action, a
+ * type target for a type action, neither for a connection action); connection names the route.
+ * The answer can only disable or explain an item. It never enables one: a run is admitted,
+ * asked and recorded as it always is, and asks the provider again. The reason is the plugin's
+ * own text, cleaned and bounded: show it as quoted data under the plugin's name, never as host
+ * prose. Only an authenticated window may ask. Plugin page code shares that window's JavaScript
+ * realm and can call this binding as the window, as it can call Preview.
+ */
+export function Access(pluginID: string, connection: string, encoded: string): $CancellablePromise<string> {
+    return $Call.ByID(1028769427, pluginID, connection, encoded);
+}
+
+/**
  * Attach returns a stream snapshot only to its admitted owner.
  */
 export function Attach(id: string): $CancellablePromise<$models.ActionSnapshot> {

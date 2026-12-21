@@ -3,7 +3,9 @@ import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
+import { ACCESS_CHECKING } from './actions/availability';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
 import { triggerAction } from './actions/run';
@@ -118,6 +120,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     };
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
   const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
+  const announcer = useMaybeNotices()?.announcer.polite;
   const extendContributions = useRowMenu(host, entries, definition, rows, menuScope);
   const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
     const menu = extendContributions?.(row, own) ?? own;
@@ -140,7 +143,8 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
 
     const { key, addressKey, targetId, record } = evidence;
     const { reference, sourceRevision } = record;
-    const items = store.items({ pluginID: entry.id, route: evidence.route, reference, record });
+    const target = { pluginID: entry.id, route: evidence.route, reference, record };
+    const items = store.items(target);
     if (items.length === 0) {
       return menu;
     }
@@ -177,19 +181,45 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       };
     };
 
-    const sections = projectRowMenu(items, item => {
+    const project = (list: typeof items) => projectRowMenu(list, item => {
       triggerAction(runner, item, { current, watch });
     }, item => {
       triggerAction(runner, item, { current, watch, preview: true });
     });
-    if (sections === undefined) {
+    const first = project(items);
+    if (first === undefined) {
       return menu;
     }
 
+    let sections = first;
+    const armed = items.some(({ descriptor }) => descriptor.availability?.provider !== undefined);
+
     const extension = 'subscribe' in menu ? menu : undefined;
+    let existing = 'subscribe' in menu ? menu.items : menu;
+    let shown = items;
     return {
-      items: joinRowMenu('subscribe' in menu ? menu.items : menu, sections),
+      items: joinRowMenu(existing, sections),
       subscribe(update) {
+        // Ask the provider once for the items of this opening that declare its access arm, and let the answer go when the menu closes.
+        const stopAccess = store.requestAccess(target);
+        const redraw = () => {
+          // An answer from the provider changes why an item is disabled, and nothing else about the menu.
+          const next = armed ? store.items(target) : undefined;
+          if (next?.some((item, index) => item.disabledReason !== shown[index]?.disabledReason)) {
+            const waited = shown.some(({ disabledReason }) => disabledReason === ACCESS_CHECKING);
+            shown = next;
+            sections = project(next) ?? sections;
+            update(joinRowMenu(existing, sections));
+
+            if (waited && !next.some(({ disabledReason }) => disabledReason === ACCESS_CHECKING)) {
+              announcer?.announce('Access checked.');
+            }
+          }
+        };
+
+        // The items now wait for the answer, and the open menu says so.
+        redraw();
+
         // Watch only this opening. Selecting it stops the popup watch before the runner takes over.
         const stopRow = watch(() => {
           if (!current()) {
@@ -199,9 +229,16 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         const stopCatalog = store.subscribe(() => {
           if (!store.current(items[0])) {
             update(null);
+            return;
           }
+
+          redraw();
         });
         const stopExtension = extension?.subscribe(next => {
+          if (next !== null) {
+            existing = next;
+          }
+
           update(next === null ? null : joinRowMenu(next, sections));
         });
         if (!store.current(items[0]) || !samePlace() || (committed.revision() !== openedAt && !current())) {
@@ -211,11 +248,12 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         return (selected) => {
           stopRow();
           stopCatalog();
+          stopAccess();
           stopExtension?.(selected);
         };
       },
     };
-  }, [committed, actionScope, extendContributions, entry, route, tabs, tabId, connections, plugins]);
+  }, [committed, actionScope, extendContributions, entry, route, tabs, tabId, connections, plugins, announcer]);
   const extendMenu = useListHeaderMenu(host, entries, rows === undefined ? undefined : view, definition.title, menuScope);
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = extendContributions === undefined ? undefined : { 'data-extension-slot': entry.id };

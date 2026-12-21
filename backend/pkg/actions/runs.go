@@ -30,6 +30,11 @@ const (
 	actionObservationLostRecovery = "none"
 )
 
+// accessRealmQuota is the most provider access calls one caller has running at once, counted until the provider returns
+// and not until the host stops waiting: a provider that never answers can hold this many and no more. It is separate
+// from the previews' bound, so that open menus cannot take a preview's slot.
+const accessRealmQuota = 4
+
 // ActionEventDTO is a validated event safe to deliver to an action observer.
 type ActionEventDTO struct {
 	Type     sdkaction.EventType              `json:"type"`
@@ -101,6 +106,7 @@ type Runs struct {
 	blocked   map[string]bool
 	grants    map[string]int // The runs in flight of each grant of an automation, by the grant's id.
 	previews  map[invocation.Principal]int
+	accesses  map[string]int // The provider access calls in flight of each caller, by grant or by owner.
 	closed    bool
 	afterFunc func(time.Duration, func()) actionTimer
 	// Remote Wails cancellation cannot synchronously reenter delivery.
@@ -115,6 +121,7 @@ func newRuns(emit func(string, ActionSnapshot)) *Runs {
 		blocked:   make(map[string]bool),
 		grants:    make(map[string]int),
 		previews:  make(map[invocation.Principal]int),
+		accesses:  make(map[string]int),
 		closed:    false,
 		afterFunc: func(d time.Duration, fn func()) actionTimer { return time.AfterFunc(d, fn) },
 		emit:      emit,
@@ -152,6 +159,33 @@ func (r *Runs) SetTimerFactory(afterFunc func(time.Duration, func()) *time.Timer
 
 func unavailableAction() error {
 	return apperror.Forbidden("Access denied", "The action handle is not available to this invocation.")
+}
+
+// reserveAccess counts one provider access call as in flight for the caller, and returns what gives it back, or false when
+// the caller already has accessRealmQuota in flight. The count is the grant's for an automation and the owner's for any
+// other kind. A call holds its slot until the provider returns, not until the host stops waiting for it, so a provider that
+// never answers can hold the caller's few slots and no more. The bound is its own: it takes no preview's slot.
+func (r *Runs) reserveAccess(ctx context.Context) (func(), bool) {
+	request, _ := invocation.FromContext(ctx)
+	owner := request.Principal()
+	key, _, _ := owner.Grant()
+	if key == "" {
+		// The holder, not the owner: every call of an agent is a principal of its own, and the session is what holds the slots.
+		key = string(owner.Kind()) + ":" + owner.Holder()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.accesses[key] >= accessRealmQuota {
+		return nil, false
+	}
+	r.accesses[key]++
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.accesses[key]--; r.accesses[key] <= 0 {
+			delete(r.accesses, key)
+		}
+	}, true
 }
 
 func tooManyActions() error {

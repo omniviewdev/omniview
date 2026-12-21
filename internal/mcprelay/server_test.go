@@ -505,6 +505,12 @@ func (p *lazyCatalogProvider) completedActions() int {
 
 func newNativeRelayHarness(t *testing.T, source *generatedNativeSource, history actions.RunHistory) (*harness, *lazyCatalogProvider, func()) {
 	t.Helper()
+	return newNativeRelayHarnessWith(t, source, history, func(p *lazyCatalogProvider) any { return p })
+}
+
+// newNativeRelayHarnessWith serves wrap(provider) as the plugin's resource provider; the counters stay on the provider.
+func newNativeRelayHarnessWith(t *testing.T, source *generatedNativeSource, history actions.RunHistory, wrap func(*lazyCatalogProvider) any) (*harness, *lazyCatalogProvider, func()) {
+	t.Helper()
 	state := appstate.NewTestService(t)
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
 	require.NoError(t, err)
@@ -513,7 +519,7 @@ func newNativeRelayHarness(t *testing.T, source *generatedNativeSource, history 
 	authority := NewAuthority()
 	ctrl := resource.NewController(logging.NewNop(), nil, state.PluginStore, invocation.NewBoundary(authority))
 	ctrl.Run(context.Background())
-	require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})))
+	require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": wrap(provider)}})))
 	stopPlugin := sync.OnceFunc(func() { require.NoError(t, ctrl.OnPluginStop("alpha", config.PluginMeta{})) })
 	shutdown, ok := ctrl.(interface{ ServiceShutdown() error })
 	require.True(t, ok)

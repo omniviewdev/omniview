@@ -1,6 +1,6 @@
 import { Events } from '@omniviewdev/runtime/runtime';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { accessActions, Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
@@ -196,7 +196,8 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
       } catch {
         return undefined;
       }
-    }, loadHost ?? GetHostActions);
+    }, loadHost ?? GetHostActions, async ({ pluginID, route, reference, typeTarget }, actions, signal) =>
+      accessActions(pluginID, route.connection, { ...(reference === undefined ? undefined : { reference }), ...(typeTarget === undefined ? undefined : { typeTarget }), actions }, signal));
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
     return { store, runner: createActionRunner({ ...store, subscribe }) };

@@ -57,6 +57,7 @@ function setup() {
     current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
     items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
     instanceDescriptors: () => [], registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    requestAccess: () => () => undefined,
     subscribe: listener => {
       listeners.add(listener); return () => listeners.delete(listener); 
     },
@@ -449,6 +450,32 @@ describe('window action runner', () => {
       expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action could not be completed.' }); 
     });
     expect(native.callHostAction).toHaveBeenCalledTimes(2);
+    runner.dispose();
+  });
+
+  it('shows a plugin’s denial as its own quoted sentence under its id, and the host’s counts for a batch', async () => {
+    const forbidden = (providerAccess: unknown) => JSON.stringify({
+      type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The operation is not permitted.',
+      code: 'FORBIDDEN', requestId: 'request-1', providerAccess,
+    });
+    const { runner } = setup();
+    native.callHostAction.mockRejectedValueOnce(forbidden({ reason: 'Your role cannot restart <b>widgets</b>. ”x“', denied: 1, targets: 1 }));
+    await expect(runner.runAction(item())).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({
+      kind: 'failure', message: 'The action was not run. fixture says: “Your role cannot restart <b>widgets</b>. "x"”',
+    });
+    // A denial with no sentence is the host's counts and the plugin's name, with nothing in quotes.
+    native.callHostAction.mockRejectedValueOnce(forbidden({ denied: 1, targets: 1 }));
+    await expect(runner.runAction(item())).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action was not run: fixture reports that your credential does not allow it.' });
+    native.callHostAction.mockRejectedValueOnce(forbidden({ denied: 2, targets: 5 }));
+    await expect(runner.runAction(item())).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({
+      kind: 'failure', message: 'The action was not run: fixture reports that 2 of 5 selected resources are not allowed for your credential.',
+    });
+    // A refusal that carries no denial stays the host's fixed words.
+    native.callHostAction.mockRejectedValueOnce(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'x', code: 'FORBIDDEN' }));
+    await expect(runner.runAction(item())).rejects.toThrow('The action could not be completed.');
     runner.dispose();
   });
 

@@ -33,6 +33,9 @@ type Service interface {
 	QueryOnce(ctx context.Context, pluginID string, encoded string) (FiniteQueryResult, error)
 	Mutate(ctx context.Context, pluginID string, request resourcev2.MutationRequest) (resourcev2.Record, error)
 	Action(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error)
+	// CheckProviderAccess asks the plugin, before a caller asks a person or records a run, whether the person's own
+	// credential allows the exact pinned action, when the action declares the provider arm. A denial is FORBIDDEN.
+	CheckProviderAccess(ctx context.Context, pluginID string, request resourcev2.ActionRequest) error
 
 	StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error)
 	StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
@@ -79,6 +82,7 @@ type Service interface {
 	WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error)
 	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
 	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)
+	Access(ctx context.Context, target actions.Target, actionIDs []string) ([]resourcev2.ActionAccess, actions.ActionObservation, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
 	AttachStreamAction(ctx context.Context, handleID string) (actions.ActionSnapshot, error)
 	CancelStreamAction(ctx context.Context, handleID string) error

@@ -43,6 +43,12 @@ type Hub struct {
 	pendingConsent   sync.WaitGroup
 	activeBatches    sync.WaitGroup
 	pageDeclines     pageDeclines
+	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole
+	// batch's pass. The host stops waiting at the deadline whether or not the provider honours its context.
+	accessDeadline     time.Duration
+	bulkAccessDeadline time.Duration
+	// providerCalls counts the provider access calls still running, including those the host stopped waiting for.
+	providerCalls sync.WaitGroup
 }
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
@@ -52,6 +58,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, until: nil},
+		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
 	}
 }
 

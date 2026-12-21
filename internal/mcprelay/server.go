@@ -1150,6 +1150,25 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 	}
 }
 
+// preflightProviderAccess asks the provider about an armed action, once, within the one preflight that the call's authority opens for
+// the action and incarnation it resolved and closes when the question is answered.
+func (r *Relay) preflightProviderAccess(ctx context.Context, tool ToolInfo, exact resourceInvocation) error {
+	if tool.Resource.Operation != opResourceAction {
+		return nil
+	}
+	request, err := tool.Resource.actionRequest(exact.args, exact.target)
+	if err != nil || request.ExpectedDescriptor == nil || request.ExpectedDescriptor.Availability == nil ||
+		request.ExpectedDescriptor.Availability.Provider == nil {
+		return nil
+	}
+	end, err := r.authority.beginAccessPreflight(ctx, request)
+	if err != nil {
+		return err
+	}
+	defer end()
+	return r.connections.CheckProviderAccess(ctx, tool.PluginID, request)
+}
+
 // dispatchResolvedResource passes the exact, separately approved binding to
 // native admission, where the retained observation and descriptor are checked.
 func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte) (*mcp.CallToolResult, error) {
@@ -1164,6 +1183,11 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	attempt.unresolved = false
 	// Both recording and dispatch use the catalog observed before exact consent.
 	ctx = resource.WithObservation(ctx, tool.Resource.Observation)
+	// A plugin that says its credential cannot do the action is asked before the person is, and before any record of the
+	// attempt. The refusal an agent reads is the host's own sentence; the plugin's reason goes to no agent.
+	if err = r.preflightProviderAccess(ctx, tool, exact); err != nil {
+		return nil, err
+	}
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err

@@ -328,6 +328,7 @@ messages; never uploaded).
 | `registry.search_plugins` | head | host | `count`, `error.type`, `error_class`, `has_category`, `has_query`, `has_sort`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `report.capture` | head | host | `omniview.report.mode`, `session_id` | - | core | never |
 | `resource.action` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.action.access` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `resource.action.bulk` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.action.bulk_child` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.action.confirm_wait` | head | host | `error.type`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |

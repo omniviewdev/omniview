@@ -40,6 +40,7 @@ function setup(descriptor: ActionDescriptor = scale) {
     invalidate: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: () => undefined,
     catalogToken: () => undefined, dispose: () => undefined,
     instanceDescriptors: () => [], registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    requestAccess: () => () => undefined,
   };
   const runner = createActionRunner(store);
   onTestFinished(runner.dispose);

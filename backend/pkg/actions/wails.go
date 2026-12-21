@@ -46,6 +46,7 @@ type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
 	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
 	Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error)
+	Access(context.Context, Target, []string) ([]resourcev2.ActionAccess, ActionObservation, error)
 	StreamAction(context.Context, string, resourcev2.ActionRequest) (string, error)
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	RunBulk(context.Context, string, BulkRequest) (sdkactivity.Record, error)
@@ -289,6 +290,45 @@ func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string
 		return "", classifyRunError(err, false)
 	}
 	return encodeActionDescriptors(preview)
+}
+
+// Access asks the plugin, once, whether the person's own credential allows the actions of one
+// target that declare a provider arm, and carries the answers as a JSON array:
+// `[{"action":"…","state":"allowed|denied|unknown","reason":"…"}]`, with a reason on a denial
+// only. encoded holds the target and the action ids in the SDK's access wire form
+// (`{"reference":{…},"typeTarget":{…},"actions":["…"]}`: a reference for an instance action, a
+// type target for a type action, neither for a connection action); connection names the route.
+// The answer can only disable or explain an item. It never enables one: a run is admitted,
+// asked and recorded as it always is, and asks the provider again. The reason is the plugin's
+// own text, cleaned and bounded: show it as quoted data under the plugin's name, never as host
+// prose. Only an authenticated window may ask. Plugin page code shares that window's JavaScript
+// realm and can call this binding as the window, as it can call Preview.
+func (s *Service) Access(ctx context.Context, pluginID, connection, encoded string) (string, error) {
+	ctx, _, err := s.admit(ctx)
+	if err != nil {
+		return "", err
+	}
+	request, err := decodeAccess(connection, encoded)
+	if err != nil {
+		return "", finishRunDecode(ctx, ProviderAccessOperation, pluginID, err)
+	}
+	answers, _, err := s.controller.Access(ctx, targetOfAccessRequest(pluginID, request), request.Actions)
+	if err != nil {
+		return "", classifyRunError(err, false)
+	}
+	return encodeActionDescriptors(answers)
+}
+
+// decodeAccess reads the request body strictly and within the SDK's bound, before any plugin is asked.
+func decodeAccess(connection, encoded string) (resourcev2.ActionAccessRequest, error) {
+	if len(encoded) > resourcev2.MaxActionAccessBytes {
+		return resourcev2.ActionAccessRequest{}, apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Encoded request JSON exceeds byte limit."), uuid.NewString())
+	}
+	request, err := resourcev2.DecodeActionAccessRequest(resourcev2.AccessRoute{Connection: connection}, []byte(encoded))
+	if err != nil {
+		return resourcev2.ActionAccessRequest{}, apperror.ForResource(err, uuid.NewString())
+	}
+	return request, nil
 }
 
 func (s *Service) runAction(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
