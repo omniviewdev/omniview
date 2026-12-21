@@ -381,36 +381,32 @@ func TestConnectionStateAggregateDeadlineAndRetry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _ := newTestControllerWithEmitter(t)
 		var deadline time.Time
-		stalled := true
-		registerMockPlugin(ctrl, "cloud", &readinessTestProvider{
-			mockProvider: &mockProvider{},
-			statusFunc: func(ctx context.Context, id string) (types.ConnectionStatus, error) {
-				if stalled {
-					end, ok := ctx.Deadline()
-					if !ok {
-						t.Fatal("unbounded provider read")
-					}
-					if id == "first" {
-						deadline = end
-						time.Sleep(time.Until(end) / 2)
-					} else {
-						if !end.Equal(deadline) {
-							t.Fatal("second connection received a fresh budget")
-						}
-						<-ctx.Done()
-						return types.ConnectionStatus{}, ctx.Err()
-					}
-				}
-				return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
-			},
-		})
+		ready := types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}
+		provider := &readinessTestProvider{mockProvider: &mockProvider{}, status: ready}
+		provider.statusFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+			end, ok := ctx.Deadline()
+			if !ok {
+				t.Fatal("unbounded provider read")
+			}
+			if id == "first" {
+				deadline = end
+				time.Sleep(time.Until(end) / 2)
+				return ready, nil
+			}
+			if !end.Equal(deadline) {
+				t.Fatal("second connection received a fresh budget")
+			}
+			<-ctx.Done()
+			return types.ConnectionStatus{}, ctx.Err()
+		}
+		registerMockPlugin(ctrl, "cloud", provider)
 		ctrl.connections["cloud"] = []types.Connection{{ID: "first"}, {ID: "second"}}
 
 		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
 		if states != nil || err == nil || !time.Now().Equal(deadline) {
 			t.Fatalf("expected whole read to fail at deadline, got %v, %v", states, err)
 		}
-		stalled = false
+		provider.statusFunc = nil
 		states, err = ctrl.GetAllConnectionStates(testInvocationContext())
 		if err != nil || len(states["cloud"]) != 2 {
 			t.Fatalf("retry did not return complete inventory: %v, %v", states, err)
