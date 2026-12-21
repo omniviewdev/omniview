@@ -331,7 +331,7 @@ func TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults(t *testing.T)
 	const older = `{"enabled":true,"port":9590,"token":"older-token","blockConnectionsByDefault":false,` +
 		`"global":{"preset":"read-only","toolOverrides":{}},"pluginEnabled":{"off-plugin":false},"userPresets":{},"connections":{}}`
 	store := &memoryStore{data: []byte(older)}
-	relay := New(Options{Log: logging.NewNop(), Store: store, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test"})
+	relay := New(Options{Log: logging.NewNop(), Store: store, Connections: &fakeConnections{}, Version: "test"})
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 	require.NoError(t, relay.loadConfig())
 	cfg := relaySettingsConfig(relay)
@@ -488,7 +488,7 @@ func keysRelayWith(t *testing.T, store ConfigStore, logs *logtest.RecordingSink)
 		log = logging.New(logging.Config{Backend: logging.NewSinkBackend(logs), Level: logging.NewLevelController(logging.LevelDebug)})
 	}
 	relay := New(Options{
-		Log: log, Store: store, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: log, Store: store, Connections: &fakeConnections{}, Version: "test",
 		Broker: actions.NewBroker(withSettingsApproval(nil)),
 	})
 	relay.listenAddr = "127.0.0.1:0"

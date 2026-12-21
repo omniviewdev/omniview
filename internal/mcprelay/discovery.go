@@ -20,8 +20,8 @@ import (
 // that a burst of changes costs one more discovery and no change costs none.
 //
 //	input of discover                     told by                                                    where
-//	the tools of the plugins              the tools controller: a plugin's tools registered or       Options.Tools
-//	                                      retired, or the plugin published as running
+//	the actions of the plugins            the connections' OnInventoryChange: a plugin started       Options.Connections
+//	                                      or stopped
 //	the tools of the host's families      HostFamily.Subscribe                                       Options.HostTools
 //	the connections each plugin lists     the connections' OnInventoryChange: a plugin started       Options.Connections
 //	                                      or stopped, a profile saved, imported, reset or removed,

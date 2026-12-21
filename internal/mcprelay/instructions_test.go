@@ -352,7 +352,7 @@ func TestRelayReadsInitialSnapshotAfterSubscribing(t *testing.T) {
 	source := &fakeInstructions{}
 	latest := pluginsWithText(1, 50)
 	source.onJoin = func() { source.set(latest...) }
-	r := New(Options{Log: logging.NewNop(), Tools: noTools{}, Instructions: source})
+	r := New(Options{Log: logging.NewNop(), Instructions: source})
 	t.Cleanup(func() { require.NoError(t, r.ServiceShutdown()) })
 	require.Zero(t, source.reads.Load(), "New must not wait for the source")
 	require.Equal(t, hostText(), r.currentInstructions())
@@ -367,7 +367,7 @@ func TestRelayRetriesWhenAbandonedInstructionReadReturns(t *testing.T) {
 		latest := pluginsWithText(1, 30)
 		release := make(chan struct{})
 		source := &fakeInstructions{texts: latest, onRead: sync.OnceFunc(func() { <-release })}
-		r := New(Options{Log: logging.NewNop(), Tools: noTools{}, Instructions: source})
+		r := New(Options{Log: logging.NewNop(), Instructions: source})
 		defer func() { require.NoError(t, r.ServiceShutdown()) }()
 		require.NoError(t, r.loadConfig())
 		r.resync() // The bubble advances to the discovery deadline while the snapshot is blocked.

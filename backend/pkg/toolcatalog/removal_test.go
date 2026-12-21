@@ -44,7 +44,7 @@ func removalGates() []removalGate {
 			found:   `sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"`, clean: `"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"`,
 		},
 		{
-			name: "no BuildCatalog", phase: "TC1",
+			name: "no BuildCatalog", phase: "TC1", on: true,
 			pattern: regexp.MustCompile(`\bBuildCatalog\b`),
 			found:   `catalog := BuildCatalog(r.tools.ListAll())`, clean: `catalog, err := BuildResourceCatalog(ctx, snapshot, routes)`,
 		},

@@ -170,7 +170,7 @@ func (k *sessionKeeper) SessionEnded(session string) { k.ended <- session }
 func TestTheRelayTellsTheFamiliesThatKeepSomethingForASessionThatItEnded(t *testing.T) {
 	keeper := &sessionKeeper{ended: make(chan string, 1)}
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test",
 		HostTools: []actions.HostFamily{&fakeFamily{}, keeper},
 	})
 	config := DefaultConfig("shared-secret")

@@ -1291,7 +1291,6 @@ func main() {
 	mcpRelay := mcprelay.New(mcprelay.Options{
 		Log:                 log,
 		Store:               mcpRelayStore,
-		Tools:               toolsController,
 		Connections:         resourceController,
 		BorrowedConnections: borrowedConnections,
 		BorrowedChanged:     borrowedChanged,

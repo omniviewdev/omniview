@@ -12,7 +12,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -55,9 +54,8 @@ func agentActionTools(pluginID, pluginName string, list []sdkaction.Descriptor) 
 			continue
 		}
 		projected := declared.Clone()
-		projected.Follows, projected.MinIntervalMs, projected.Preview = nil, 0, ""
+		projected.Follows, projected.MinIntervalMs, projected.Preview, projected.OutputSchema = nil, 0, "", nil
 		info := toolInfo(pluginID, pluginName, projected, pluginTool)
-		info.OutputSchema = nil
 		if info.Status == StatusOK {
 			digest, err := sdkaction.DescriptorDigest(*declared)
 			if err != nil {
@@ -73,7 +71,7 @@ func agentActionTools(pluginID, pluginName string, list []sdkaction.Descriptor) 
 }
 
 // agentActionCatalog is the tools of the connection and plugin actions that every running plugin opted in to agents.
-func (r *Relay) agentActionCatalog(ctx context.Context, declared map[string]tools.PluginTools, connected, configured map[string][]string, lent []lentConnection) []ToolInfo {
+func (r *Relay) agentActionCatalog(ctx context.Context, connected, configured map[string][]string, lent []lentConnection) []ToolInfo {
 	if r.connections == nil {
 		return nil
 	}
@@ -91,7 +89,7 @@ func (r *Relay) agentActionCatalog(ctx context.Context, declared map[string]tool
 	r.mu.Unlock()
 	var out []ToolInfo
 	for _, id := range plugins {
-		name := r.pluginName(id, declared)
+		name := r.pluginName(id)
 		if list, _, listErr := source.ObserveAgentActions(ctx, id, resourcev2.AccessRoute{Connection: ""}); listErr == nil {
 			out = append(out, agentActionTools(id, name, list)...)
 		}

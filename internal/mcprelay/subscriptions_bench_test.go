@@ -21,7 +21,7 @@ func BenchmarkResourceUpdatedFanout(b *testing.B) {
 	clock := newFakeClock()
 	watched := newWatchedResources(fixtureResources()...)
 	relay := New(Options{
-		Log: logging.NewNop(), Tools: noTools{}, Version: "bench", Clock: clock,
+		Log: logging.NewNop(), Version: "bench", Clock: clock,
 		Resources: []ResourceProvider{watched},
 	})
 	require.NoError(b, relay.loadConfig())

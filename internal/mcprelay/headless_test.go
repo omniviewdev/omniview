@@ -22,7 +22,7 @@ func TestHeadlessRelayServesAToolCall(t *testing.T) {
 		`"global":{"preset":"read-only","toolOverrides":{"alpha_ping":{"enabled":true}}},"userPresets":{},"connections":{}}`
 	hub := &hubFake{declared: map[string][]sdkaction.Descriptor{"alpha": {pluginAction("ping", sdkaction.ScopePlugin, "")}}, fakeConnections: &fakeConnections{}, reply: fixtureReply}
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{data: []byte(saved)}, Tools: noTools{}, Connections: hub, Version: "test",
+		Log: logging.NewNop(), Store: &memoryStore{data: []byte(saved)}, Connections: hub, Version: "test",
 		// The harness supplies its own approver: the relay needs no application to ask one.
 		Broker: actions.NewBroker(settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) { return true, nil })), Recorder: actions.NewAgentRecorder(newRelayActivity(t), nil),
 	})
@@ -53,7 +53,7 @@ func TestHeadlessRelayServesAToolCall(t *testing.T) {
 // The headless notifier does nothing and answers no to every question: nothing is copied and no call comes from a
 // window of the person.
 func TestHeadlessNotifierDoesNothingAndRefusesEveryWindow(t *testing.T) {
-	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test"})
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test"})
 	require.NotNil(t, relay.notifier)
 	relay.emit(EventStatus, Status{})
 	relay.emit(EventConfigChanged, "")
@@ -70,7 +70,7 @@ func TestHeadlessNotifierDoesNothingAndRefusesEveryWindow(t *testing.T) {
 func TestHeadlessRelayRefusesSettingsAndCredentialCopy(t *testing.T) {
 	asked := make(chan struct{}, 1)
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test",
 		Broker: actions.NewBroker(settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
 			asked <- struct{}{}
 			return true, nil

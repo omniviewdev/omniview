@@ -14,8 +14,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
-	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -98,25 +96,7 @@ func TestAHostDescriptorWithoutAHostIDIsNotOffered(t *testing.T) {
 	require.Empty(t, calls, "a refused id runs nothing")
 }
 
-func TestToolAdmissionRejectsTheWholeInvalidPluginCatalog(t *testing.T) {
-	for _, id := range []string{"omniview/dev.plugins.v1", actions.DeleteActionID, "omniview/dev.plugins.v0", "omniview/anything", "Find", "find-it", "graph.find"} {
-		t.Run(id, func(t *testing.T) {
-			ctrl := tools.NewController(logging.NewNop(), nil)
-			good := hostToolOf("find", sdkaction.EffectRead).Descriptor
-			_, err := startNativeTools(t, ctrl, "acme", good)
-			require.NoError(t, err)
-			require.Contains(t, ctrl.ListAll(), "acme")
-
-			bad := good
-			bad.ID = id
-			_, err = startNativeTools(t, ctrl, "acme", good, bad)
-			require.Error(t, err)
-			require.Empty(t, ctrl.ListAll(), "neither the old nor the partially valid catalog survives")
-		})
-	}
-}
-
-// Exercise the relay's own name check with descriptors that would not get past controller admission.
+// Exercise the relay's own name check with descriptors that a plugin's action could carry.
 func TestAPluginDescriptorWithAHostIDIsNotOffered(t *testing.T) {
 	ids := []string{"find", "omniview/graph.find.v1", "omniview/dev.plugins.v1", "omniview/dev.plugins.v0", "omniview/anything", "host/delete", "Find", "find-it", "graph.find"}
 	descriptors := make([]sdkaction.Descriptor, len(ids))

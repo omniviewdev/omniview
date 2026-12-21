@@ -22,7 +22,6 @@ import (
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -58,26 +57,6 @@ func (m *memoryStore) LoadMCPRelayConfig(out any) (bool, error) {
 		return false, nil
 	}
 	return true, json.Unmarshal(m.data, out)
-}
-
-// noTools is the tools controller that the relay is still given (Options.Tools). No plugin has a tool on that lane in these tests, and none is called:
-// what a plugin offers an agent is its connection and plugin actions, which the hub fakes below declare and run.
-type noTools struct{}
-
-func (noTools) OnPluginInit(string, config.PluginMeta) {}
-func (noTools) OnPluginStart(string, config.PluginMeta, plugintypes.PluginBackend) error {
-	return nil
-}
-func (noTools) OnPluginStop(string, config.PluginMeta) error     { return nil }
-func (noTools) OnPluginShutdown(string, config.PluginMeta) error { return nil }
-func (noTools) OnPluginDestroy(string, config.PluginMeta) error  { return nil }
-func (noTools) ListPlugins() ([]string, error)                   { return nil, nil }
-func (noTools) HasPlugin(string) bool                            { return true }
-func (noTools) ListAll() map[string]tools.PluginTools            { return nil }
-func (noTools) OnChange(func())                                  {}
-
-func (noTools) CallTool(context.Context, string, *sdktypes.Connection, string, json.RawMessage) (tools.CallResult, error) {
-	return tools.CallResult{}, errors.New("no plugin has a tool on the tools lane")
 }
 
 // fixtureActions are the actions that the plugins of the default harness opted in to agents with: kubernetes has two on its connections, a read and a
@@ -275,7 +254,7 @@ func newHarnessWith(t *testing.T, configure func(*Options)) *harness {
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
 	options := Options{
-		Log: logging.NewNop(), Store: store, Tools: noTools{}, Connections: hub, Version: "test", Names: fixtureNames,
+		Log: logging.NewNop(), Store: store, Connections: hub, Version: "test", Names: fixtureNames,
 		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, nil),
 	}
 	configure(&options)
@@ -561,7 +540,7 @@ func newNativeRelayHarnessWith(t *testing.T, source *generatedNativeSource, hist
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{}, Connections: ctrl, Authority: authority,
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: ctrl, Authority: authority,
 		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, history),
 	})
 	relay.listenAddr = "127.0.0.1:0"
@@ -839,7 +818,7 @@ func TestRelayHTTPRunsActionsOnTheirRoutesAndPreservesIntegers(t *testing.T) {
 	}}
 	hub := &hubFake{declared: map[string][]sdkaction.Descriptor{"arithmetic": arithmeticActions()}, fakeConnections: connections, reply: arithmeticReply}
 	presenter := newControlledConsent()
-	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{}, Connections: hub,
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: hub,
 		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter))})
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)

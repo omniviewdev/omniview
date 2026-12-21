@@ -43,7 +43,6 @@ func sameTool(a, b ToolInfo) bool {
 		a.OpenWorld == b.OpenWorld &&
 		a.BuiltIn == b.BuiltIn &&
 		a.Status == b.Status &&
-		a.Generation == b.Generation &&
 		a.Group == b.Group &&
 		a.Host == b.Host &&
 		slices.Equal(a.nativeOperations, b.nativeOperations) &&

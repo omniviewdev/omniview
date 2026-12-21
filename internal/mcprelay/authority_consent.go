@@ -2,7 +2,6 @@ package mcprelay
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 )
@@ -79,8 +78,6 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 	req.DescriptorDigest = tool.descriptorDigest
 	if tool.Resource != nil {
 		req.Generation, _ = tool.Resource.Observation.Generation()
-	} else if tool.Generation != 0 {
-		req.Generation = strconv.FormatUint(tool.Generation, 10)
 	}
 	if tool.ConnectionOwner != "" {
 		req.PluginName += " via " + tool.ConnectionOwner
