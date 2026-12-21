@@ -2,19 +2,20 @@
 
 Goal: confirm that each "Today" of the plan's cleanup table is gone from every repository, document the structured view, the lenses, steady placement, live status, motion and the plugin hints, give every row of the plan's budget table a number or a dated "not yet measured", and add the plugin author page on graph hints.
 
-Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join13` · `wip/smart-graph-join13` · on `origin/main` `d4be74019` (#1427: F0 to F10 and F12). F11 is #1430 and is not on `main`: that PR documents its chips, hover cards and findings, and `budgets.md` says what its 64-high cards do to the figures here.
+Worktree: `~/Repos/omniviewdev/worktrees/smart-graph/join13` · `wip/smart-graph-join13` · on `origin/main` `e7f36e86d` (#1430: F0 to F12, with F11's chips, hover cards and findings). The branch was written on `d4be74019` (#1427); F11 landed while it waited for review and it was rebased onto it, with one conflict, in the imports of `words.ts`.
 
 ## Progress
 
 - 2026-12-20 — Walked the cleanup table against the host, the Kubernetes tree (`wip/smart-graph-k8s-ui`, `a7865261`) and the Helm tree (`wip/smart-graph-helm-lab`, `5b7eae0`), read only (the table and its commands are below). One "Today" was left in the host: the host engine of the `theme-live` check (`ui-next/plugins/fixture/theme-proof/graph.mjs`) drew each line from `x1`, `y1`, `x2`, `y2`, `cx` and `cy`, which `GraphSceneEdge` no longer has, so its canvas would have drawn no line. It strokes `graphPathData(edge.path)` now. Two statements were stale and are corrected: "Not the layered layout… made whole each time" in `ui-next/graph/README.md`, and the proposal `docs/ui-next/slices/kit-node-graph.md`, which now says what replaced it. Nothing in either plugin tree changed.
 - 2026-12-20 — The F8 gap: the status line of a flow counts the connections that loop back ("1 connection loops back"). `cycleCount` in `GraphCanvas.tsx` counts the lines the ranker turned back (`FlowMetadata.reversed`) as originals, through `ShapedGraph.bundles`, and `Words.cycles` says it. It is a static chip beside the "Graph reductions" group, and the live region of the status line says it after the caller's own sentence and the count of what waits. [Decision](../../graph/DECISIONS.md#the-status-line-counts-the-connections-that-loop-back-f13).
 - 2026-12-20 — Docs: `ui-next/graph/README.md` (What Structure draws, Structure stays still, Live status and motion, Plugin hints), the GraphCanvas guidance of the Kit reference (`packages/kit-docs/content/collections.ts`), the plugin author page [`docs/plugins/graph-hints.md`](../../plugins/graph-hints.md), and the F4 and F5 entries of `docs/graph/MIGRATING.md`, which the plan's migration table lists and the file lacked.
-- 2026-12-20 — Budgets: every row of the plan's table (lines 702 to 713) has a number or a dated "not yet measured" in [`budgets.md`](../../graph/budgets.md#smart-graph-budgets-row-by-row-f13), measured at one-minute loads of 6.2 to 9.0 (none under 4). Warm holds and the first call does not for rows 702, 703 and 705; row 704 is within a millisecond of its budget at load 7 and is not shown met; rows 706, 708, 710 and 713 hold; rows 707 and 709 hold as counts, with no native frame time yet; row 711 cannot be measured before #1430; row 712 does not hold (31,707 bytes gzip for `layout`, `model`, `shape` and `route`, against 9,720 for the same entries before F0: 21,987 added, 20,000 allowed).
+- 2026-12-20 — Budgets: every row of the plan's table (lines 702 to 713) has a number or a dated "not yet measured" in [`budgets.md`](../../graph/budgets.md#smart-graph-budgets-row-by-row-f13). Rows 702 to 706 and 708 were measured on `d4be74019` with cards 44 high and again on `e7f36e86d` with F11's cards 64 high, the second time alternating with an F10 tree so that both saw the same host; the loads were 5.8 to 16.5, none under 4. Warm holds and the first call does not for rows 702, 703 and 705; row 704 is within a millisecond of its budget at best and is not shown met; rows 706, 708, 710, 711 and 713 hold; rows 707 and 709 hold as counts, with no native frame time yet; row 712 does not hold (31,709 bytes gzip for `layout`, `model`, `shape` and `route`, against 9,720 for the same entries before F0: 21,989 added, 20,000 allowed). With the taller cards no cell of the two benches moved by more than 3 ms at the lowest of the runs, and the Graph page costs the same in the F10 tree and in this one.
 - 2026-12-20 — Review of #1431, six findings: (1) row 704 says it is not shown met; (2) the plugin page says the Kubernetes `graph` section ships with omniview-plugin-kubernetes#448, which is not merged; (3) this file; (4) the loop count stands beside the "Graph reductions" group, not in it, and a graph whose only note is a cycle draws no empty group; (5) the live region says the count, like the waiting count, with tests; (6) the wording of the tests in the decision. A control for each of (4) and (5) fails the test it is named for: the chip back inside the group, the group always drawn, and the count left out of the live region.
+- 2026-12-20 — Rebased onto F11 (`e7f36e86d`). The docs now say what F11 changed: cards are 184 by 64 and carry chips, a findings badge and a hover card (README, "What Structure draws"); a flow always asks the host's chip facts, so the Graph page reads it again for each change it is told, at most once in 1.5 s; the host's chip facts and `statusSince` fill the places that are left of the 16 names and take none from a pack, and the host's chips come before a pack's (README, plugin page); `DECISIONS.md` no longer says the rows were not measured again; row 711 is measured by the demand hook's tests (23 in the runtime, the kit's `visibleNodes` tests and the page's `GraphSignalObserver` tests).
 
 ## Audit of the cleanup table
 
-Each "Today" of the plan's table, with the search that shows it gone. The ids are the commands in the next section; "hits" is what the command printed on this tree.
+Each "Today" of the plan's table, with the search that shows it gone. The ids are the commands in the next section; "hits" is what the command printed on this tree. The counts are the same on `d4be74019` and on `e7f36e86d`.
 
 | # | Today, and what replaces it (phase) | Command | Hits | Result |
 | --- | --- | --- | --- | --- |
@@ -36,7 +37,7 @@ Each "Today" of the plan's table, with the search that shows it gone. The ids ar
 | 16 | "Deliberately absent: a graph view of a result" (README, F13) | c16 | 0 | Gone. The README describes the switch of a result's Graph view ("A Query result has the same switch…"). |
 | 17 | Budget row recorded as "Not measured here" (F5) | c17 | 0 | Gone: the row holds a measured number. |
 
-Where a removed name remains by design (c18): `docs/graph/MIGRATING.md` names `CanvasNode.rank` and the `layers` layout in the entries that say what replaced them, and the proposal `docs/ui-next/slices/kit-node-graph.md` names `CanvasNode.rank` in the note that says it was renamed.
+Where a removed name remains by design (c18): `docs/graph/MIGRATING.md` names `CanvasNode.rank` and the `layers` layout in the entries that say what replaced them, and the proposal `docs/ui-next/slices/kit-node-graph.md` names `CanvasNode.rank` in the note that says it was renamed. This file names what c16 and c18 search for, so they leave it out.
 
 ## Commands
 
@@ -74,9 +75,9 @@ rg -n "projectGraph|graphLenses" $HELM/ui/src/releaseGraph.ts                   
 rg -n "statusPaint\('" $GC/palette.ts                                                           # c14   7
 rg -n -i "geometry transition" $GC docs/graph                                                   # c15   2
 rg -n "matchMedia" $GC --glob '!*.test.*'                                                       # c15b  2, both in motionGate.ts
-rg -n -i "graph view of a result" ui-next docs                                                  # c16   0
+rg -n -i "graph view of a result" ui-next docs --glob '!docs/ui-next/status/SG-F13.md'          # c16   0
 rg -n -i "not measured here" docs/graph                                                         # c17   0
-rg -n -c "CanvasNode\.rank|layout=\"layers\"|The .layers. layout was removed" docs "${G[@]}"    # c18   MIGRATING.md 2, kit-node-graph.md 1
+rg -n -c "CanvasNode\.rank|layout=\"layers\"|The .layers. layout was removed" docs "${G[@]}" --glob '!docs/ui-next/status/SG-F13.md'   # c18   MIGRATING.md 2, kit-node-graph.md 1
 ```
 
 The hit counts above are what each command printed on this tree. The Kubernetes tree is on `wip/smart-graph-k8s-ui` at `a7865261` and the Helm tree on `wip/smart-graph-helm-lab` at `5b7eae0`, so these are searches of those two trees and not of a plugin's released code: omniview-plugin-kubernetes#448, the open pull request of the Kubernetes F8 work, is not merged.
@@ -87,31 +88,31 @@ The hit counts above are what each command printed on this tree. The Kubernetes 
 | --- | --- |
 | A search for each removed name finds nothing | The table above: c01 to c17 print nothing or only what stays by design (the two refusal tests of the removed layout, the rings use of `LABELLED_NODE_LIMIT`, the runtime's own definitions, the two `links: 'off'` of G8's row, the seven status roles that the palette now reads, the exception that is written beside the rule). |
 | The docs build | `pnpm --filter @omniviewdev/kit-docs build`: see Gates. |
-| Every budget row is accounted for | The twelve rows of "Smart Graph budgets, row by row (F13)" in `docs/graph/budgets.md`: a number, or a dated "not yet measured" for rows 707 (frame time with cards), 709 (native dropped frames) and 711 (the demand hook is #1430's). |
+| Every budget row is accounted for | The twelve rows of "Smart Graph budgets, row by row (F13)" in `docs/graph/budgets.md`: a number, or a dated "not yet measured" for rows 707 (frame time with cards) and 709 (native dropped frames). Row 711 is measured by tests since #1430 merged. |
 | The Kit's GraphCanvas docs and the README describe the structured view, the lenses and the plugin hints | `packages/kit-docs/content/collections.ts` (GraphCanvas guidance), `ui-next/graph/README.md`, and `docs/plugins/graph-hints.md` for plugin authors, whose example parses with the host's own `ParsePack`. |
 | The plugin author guide gains a page on graph hints | `docs/plugins/graph-hints.md`, linked from `docs/plugins/MIGRATING.md`, `docs/graph/MIGRATING.md` and the README. |
 
 ## Gates
 
-On `e108803366` (the review fixes on top of `ceb0d4e9d`), at one-minute loads of 14 to 33:
+On `67d850232` and these documentation changes, 2026-12-20, one after another on a busy machine (one-minute load 9.7 to 17.5; none of them is a timing):
 
-- Kit `verify` (`generate:check`, `typecheck`, `lint:css`, `test`, `build`, `api:check`): exit 0; 350 files, 8,166 tests; dist check passed (196 tokens); the API report is unchanged.
-- `pnpm --filter @omniviewdev/kit-docs build`: exit 0; 116 script tests, 252 thumbnails (126 parts in two themes), the Storybook build. It runs on a committed kit: it fails while the kit has uncommitted changes (`SG-F5.md`).
-- `GraphCanvas.shape.test.tsx` (17 tests) and `GraphCanvas.live.test.tsx` (20): pass. The new ones are two of "GraphCanvas flow cycles" (the chip beside the group, and the count in the live region) and "speaks the connections that loop back after what waits…" in the live announcements.
-- `eslint --report-unused-disable-directives` on `GraphCanvas.tsx`, `words.ts`, the two test files and the fixture engine: no problems.
-- On `ceb0d4e9d`, before the footer change: `vitest run ui-next/graph ui-next/plugins/host/relationships` (49 files, 1,238 tests) and the `GraphCanvas` folder of the kit (48 files, 804 tests). The `ui-next` run was not repeated after the footer change; nothing under `ui-next/graph` reads the cycle chip or the group's name.
+- `pnpm --filter @omniviewdev/kit run verify`: exit 0; 355 test files and 8,265 tests passed, with the API report, the type check and the dist check.
+- `pnpm --filter @omniviewdev/kit-docs build`: exit 0; Storybook built. It was run on a clean `packages/kit`, because the build refuses uncommitted changes there.
+- `pnpm exec vitest run ui-next/graph ui-next/plugins`: 256 files, 5,827 tests passed, 3 skipped.
+- `pnpm exec vitest run packages/omniviewdev-runtime/src/hooks/metric/useGraphSignalDemand.test.tsx`: 23 passed (row 711), run on the rebased tree before the documentation changes.
+- `eslint --report-unused-disable-directives` on `GraphCanvas.tsx`, `words.ts`, the two GraphCanvas tests that cover the loop count and `theme-proof/graph.mjs`: no message.
+- `pnpm lint`: **exit 1, and the cause is on `main`, not in this branch.** `lint:native` (oxlint) reports three errors, all `typescript(prefer-nullish-coalescing)` at `ui-next/appearance.tsx:104:99`, `:133` and `:163`, and two warnings, which is the limit of `--max-warnings 2`. That file and `.oxlintrc.json` are identical to `origin/main` (the file was last changed by #1421, `e27d44697`); the lint was not run on a separate checkout of `e7f36e86d`. The chain stops at that step, so the others ran apart and passed: `node scripts/lint-compat.mjs` (0 errors, 6 warnings), `lint:ui-policy` and `lint:css`; `oxlint` on `packages/kit/src/components/GraphCanvas`, `ui-next/graph` and `ui-next/plugins/fixture` finds nothing.
 
 ## Not done, not verified
 
-- No bench ran at a one-minute load under 4. The loads were 6.2 to 9.0 where the benches ran, and 14 to 54 while the gates ran. A row within a millisecond of its budget (704) is marked, and every first-call figure is a figure at that load.
-- `graph-delta.bench.tsx` (the Graph page over the host binding, row 706) was not run again: the load stayed over 8 for the quarter hour it waited. The Rings figure of earlier runs stands, undated. The page in Structure has never been timed.
-- Native WKWebView: no `wkperf` trace of the flow with cards (frame time of a pan, rows 707; dropped frames of a batch, row 709). Motion ships off until one is taken.
-- Cards 64 high (#1430) are not in any figure. The first calls, the steady placement and the live changes were not measured again with them.
+- No bench ran at a one-minute load under 4. The runs with 64-high cards were at 5.8 to 16.5, with 15-minute averages of 24 to 33, and the same first call differed by a quarter to three quarters between runs (250 nodes right: 6.5 and 11.2 ms; 4,096 inputs right: 25.0 and 32.6 ms). A row within a millisecond of its budget (704) is marked, and every first-call figure is a figure at that load. The two heights are compared by the lowest of the runs of each, not by a pair at one instant.
+- The Graph page in Structure has never been timed: the page bench drives Rings, and the page draws Rings until a person chooses Structure.
+- Native WKWebView: no `wkperf` trace of the flow with cards (frame time of a pan, row 707; dropped frames of a batch, row 709). Motion ships off until one is taken.
 - The size of the engine (row 712) is a one-off esbuild bundle, not a gate; the kit has no size report and the plan adds none.
 - The `theme-live` check itself (nightly, needs a built host and Playwright) was not run after the fixture engine's change. `graphPathData` writes SVG path data (`M…L…`, `Q…`, `C…`), which `Path2D` takes.
-- Not run: the root `pnpm test` and `pnpm lint`, both `tsc` projects, the kit probes, the seam and the Pods cluster check. The kit's own type check and tests ran in `verify`.
+- Not run: the root `pnpm test` as a whole, both `tsc` projects, the kit probes, the seam and the Pods cluster check. The kit's own type check and tests ran in `verify`.
 - Side findings, not changed: the `GraphPalette` fields `success`, `error`, `warning` and their fills are read by nothing; `docs/graph/DECISIONS.md` records no answer for open questions 1, 2, 6 and 7 (the build took the suggested answers).
 
 ## Dev tools
 
-Not in the repository, kept in `/tmp/f13`: `when_quiet.sh MAX_LOAD MAX_WAIT -- command` waits until the one-minute load average is under `MAX_LOAD` and prints the load before and after (a bench that never saw a quiet machine says so instead of printing a number); `audit2.sh` is the block of commands above with their counts; `size.mjs` bundles `layout`, `model`, `shape` and `route` with esbuild (`bundle`, `minify`, `packages: 'external'`, entries re-exported from `stdin`) and gzips the output at level 9, as F2 and F3 did, for row 712.
+Not in the repository, kept in `/tmp/f13`: `when_quiet.sh MAX_LOAD MAX_WAIT -- command` waits until the one-minute load average is under `MAX_LOAD` and prints the load before and after (a bench that never saw a quiet machine says so instead of printing a number); `bench64.sh` runs `flow.bench`, `shape.bench` and `steady.bench` twice with the load around each run, and `paired.sh` does the same alternately in this worktree and in the F10 worktree (`wip/smart-graph-join10`, whose `GraphCanvas`, `ui-next/graph` and runtime `graph` folders do not differ from `d4be74019`); `audit2.sh` is the block of commands above with their counts; `size.mjs` bundles `layout`, `model`, `shape` and `route` with esbuild (`bundle`, `minify`, `packages: 'external'`, entries re-exported from `stdin`) and gzips the output at level 9, as F2 and F3 did, for row 712. The browser rows ran as `KUBERNETES_SOURCE=<a Kubernetes checkout> pnpm bench:render bench/render/graph-canvas.bench.tsx` and `…/graph-delta.bench.tsx`, after a build of the kit, which they read from `dist`.

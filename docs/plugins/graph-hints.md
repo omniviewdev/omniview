@@ -60,7 +60,7 @@ All three lists are optional. An unknown field, a field written twice or a `null
 | `fold` | `{ "atLeast": N }`, from 2 to 50: how many siblings of this type that have the same connections become one stack. |
 | `form` | `card` or `dot`. |
 | `groupBy` | `{ "fact": "name" }`: frame the resources by a recorded fact. |
-| `chips` | At most four facts to show on the card, in priority order. `fact` names a recorded fact. `format` is a unit the Kit knows, or `duration` for a number of milliseconds. `attentionAbove` marks a number above it, in the unit as recorded, before it is scaled for display. |
+| `chips` | At most four facts to show on the card, in priority order. `fact` names a recorded fact. `format` is a unit the Kit knows, or `duration` for a number of milliseconds. `attentionAbove` marks a number above it, in the unit as recorded, before it is scaled for display. A card draws as many of its first three chips as fit, each whole (cut at fourteen characters, with the whole text in its tip), and counts the rest as "+N". The host says four facts of its own (restarts, replicas ready of replicas wanted, and the age of a new resource) and its chips come first: if you declare a chip for one of them, the host's takes over that fact and the tone yours would have had, and yours is not drawn a second time. |
 
 `when` narrows an entry to the resources whose recorded facts match all of up to eight selectors. A selector is `{ "field", "op", "value" | "values", "key" }`: `op` is `present`, `eq` or `in` (one to 32 values of one type), and `key` reads an entry of a fact that is a map of strings. A hint aimed at another provider's type needs a selector on a fact of your own named `<plugin>.<fact>`, so that it applies only to the resources you mark. The first matching entry sets each field, and an entry never reinterprets a value that an earlier chip already claimed. A fact that is missing is not zero: it matches no `eq` and draws no chip.
 
@@ -74,7 +74,7 @@ A person's own choice (Group by, the direction) wins over the lens, and the lens
 
 ## What the host asks for
 
-A hint reads recorded facts, so the host asks for the facts you name (the selectors' `field`s, the `groupBy` facts and the chips' facts) with the next read of the neighbourhood, after the first answer has told which types are drawn. A read carries at most 16 fact names in all, and the host fills them in this order: the status facts of the live-status setting, then the lens's own, then your selectors, groupings and chips. Declare few. `status` and `statusRole` are reserved: a pack cannot ask for them.
+A hint reads recorded facts, so the host asks for the facts you name (the selectors' `field`s, the `groupBy` facts and the chips' facts) with the next read of the neighbourhood, after the first answer has told which types are drawn. A read carries at most 16 fact names in all, and the host fills them in this order: the status facts of the live-status setting, then the lens's own, then your selectors, groupings and chips, and last the host's own chip facts (`restarts`, `readyReplicas`, `desiredReplicas` and `createdAt`) and, with live status on, the instant the status began: those take the places that are left and none from you. Declare few. `status`, `statusRole` and `statusSince` are reserved: a pack cannot ask for them.
 
 ## Bounds
 
