@@ -350,6 +350,17 @@ func decodeSchemaAllocs(t *testing.T, document string, openAPI bool) float64 {
 	})
 }
 
+// requireFlatAllocs fails when the allocations of the larger document exceed
+// those of the smaller by more than the noise of the allocator (the race
+// detector adds a few). Building a tree adds one or more per value.
+func requireFlatAllocs(t *testing.T, what string, small, large float64) {
+	t.Helper()
+	const noise = 8
+	if large-small > noise {
+		t.Fatalf("allocations grow with %s: %v then %v", what, small, large)
+	}
+}
+
 func TestOverBoundAnnotationsAreSkippedWhileParsing(t *testing.T) {
 	numbers := func(n int) string { return "[" + strings.Repeat("0,", n-1) + "0]" }
 	defaultOf := func(n int) string {
@@ -357,22 +368,18 @@ func TestOverBoundAnnotationsAreSkippedWhileParsing(t *testing.T) {
 	}
 	// Both defaults are over the bound and the source limit: no tree is built
 	// for either, so the allocations do not grow with the size.
-	small, large := decodeSchemaAllocs(t, defaultOf(20000), false), decodeSchemaAllocs(t, defaultOf(100000), false)
-	if small != large {
-		t.Fatalf("allocations grow with an over-bound default: %v for 20,000 numbers, %v for 100,000", small, large)
-	}
+	requireFlatAllocs(t, "an over-bound default (20,000 then 100,000 numbers)",
+		decodeSchemaAllocs(t, defaultOf(20000), false), decodeSchemaAllocs(t, defaultOf(100000), false))
 	examplesOf := func(n int) string {
 		return `{"type":"array","examples":[` + strings.Repeat(`{"a":1},`, n-1) + `{"a":1}]}`
 	}
-	if a, b := decodeSchemaAllocs(t, examplesOf(10), false), decodeSchemaAllocs(t, examplesOf(5000), false); a != b {
-		t.Fatalf("allocations grow with the examples beyond the first %d: %v for 10, %v for 5000", MaxAnnotationExamples, a, b)
-	}
+	requireFlatAllocs(t, "the examples beyond the first three (10 then 5000)",
+		decodeSchemaAllocs(t, examplesOf(10), false), decodeSchemaAllocs(t, examplesOf(5000), false))
 	openAPI := func(n int) string {
 		return `{"components":{"schemas":{"A":{"type":"array","example":` + numbers(n) + `}}}}`
 	}
-	if a, b := decodeSchemaAllocs(t, openAPI(20000), true), decodeSchemaAllocs(t, openAPI(100000), true); a != b {
-		t.Fatalf("OpenAPI: allocations grow with an over-bound example: %v and %v", a, b)
-	}
+	requireFlatAllocs(t, "an over-bound OpenAPI example (20,000 then 100,000 numbers)",
+		decodeSchemaAllocs(t, openAPI(20000), true), decodeSchemaAllocs(t, openAPI(100000), true))
 }
 
 func TestAnnotationKeywordsAreOnlySkippedWhereTheyAreKeywords(t *testing.T) {
