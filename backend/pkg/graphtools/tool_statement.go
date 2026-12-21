@@ -34,7 +34,6 @@ func statementSpec() spec {
 		description: "Run a bounded, read-only graph statement over the connections you may read; its cost is checked before it runs. " +
 			"Send one statement with no comments. Procedures, writes, PROFILE and inline EXPLAIN are not allowed. " +
 			"Put property and variable names that match refused keywords in backticks. Rename parameters that match them. " +
-			"Set explain to true to read the plan and its cost beside your budget without running the statement. " +
 			"A statement whose plan may cost more than your budget is refused before it runs. Your budget is at most " + strconv.Itoa(budget.Rounds) + " rounds, " + strconv.Itoa(budget.Operations) +
 			" reads of the history, " + strconv.Itoa(budget.Anchors) + " starting resources and " + strconv.Itoa(budget.Rows) + " rows. Name the resource that a statement starts from, and add a LIMIT, to make it cheaper. " +
 			"An answer has columns, rows of typed cells, the resources and relationships that the rows name, what the plan costs, your budget, and how far to trust it. A cell that names a resource or a relationship is a position in nodes or in edges. " +

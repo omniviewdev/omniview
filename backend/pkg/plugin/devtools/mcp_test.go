@@ -11,11 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/actions/actionstest"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 func toolsByName(tools *Tools) map[string]actions.MCPHostTool {
@@ -35,7 +35,7 @@ func call(t *testing.T, tools *Tools, name, arguments string) actions.MCPHostRes
 	// The person's size at the most: what these tests read is the answers whole. The tests of the size are in fit_test.go.
 	result, err := tool.Handler(agentout.WithResponseBytes(context.Background(), agentout.MaxResponseBytes), json.RawMessage(arguments))
 	require.NoError(t, err, "a tool answers its failures as a result")
-	require.NotNil(t, result.Result)
+	require.NotNil(t, result.MCPReply)
 	return result
 }
 
@@ -75,12 +75,12 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 	for id, tool := range byName {
 		assert.Equal(t, sdkaction.ScopePlugin, tool.Scope, id)
 		assert.NotEmpty(t, tool.Description, id)
-		// The tool lane holds an id to the tool id rule, which no host id meets: the relay checks the rest of the lane under the MCP name.
-		parsed, err := ident.ParseHostActionID(id)
+		_, err := ident.ParseHostActionID(id)
 		require.NoError(t, err, id)
-		lane := tool.Descriptor
-		lane.ID = parsed.MCPName()
-		require.NoError(t, sdktools.ValidateDescriptor(lane), id)
+		// What an agent reads of a tool is held to the limits that a descriptor's search text keeps (a label, and a description whose first sentence is short): the host catalog drops a tool that breaks them.
+		require.NoError(t, actionstest.SearchLimits(tool.Descriptor), id)
+		assert.False(t, tool.Streaming, id)
+		assert.NotNil(t, tool.ParamsSchema, id)
 	}
 	assert.Equal(t, ident.HostPlugin, tools.ID())
 	assert.Equal(t, "Omniview", tools.Name())

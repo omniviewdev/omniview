@@ -16,7 +16,6 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -66,8 +65,8 @@ func (f *fakeFamily) Tools() []actions.MCPHostTool {
 				if err := json.Unmarshal(arguments, &request); err != nil {
 					return actions.MCPHostResult{}, err
 				}
-				reply, err := sdktools.JSONResult(map[string]string{"said": request.Word})
-				return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeSucceeded}, err
+				reply, err := actions.MCPJSONReply(map[string]string{"said": request.Word})
+				return actions.MCPHostResult{MCPReply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 			},
 		},
 		{
@@ -81,10 +80,10 @@ func (f *fakeFamily) Tools() []actions.MCPHostTool {
 				failed := f.wipeFails
 				f.mu.Unlock()
 				if failed {
-					reply, err := sdktools.JSONResult(map[string]string{"diagnostic": "could not complete the wipe"})
-					return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeFailed}, err
+					reply, err := actions.MCPJSONReply(map[string]string{"diagnostic": "could not complete the wipe"})
+					return actions.MCPHostResult{MCPReply: reply, Outcome: sdkaction.OutcomeFailed}, err
 				}
-				return actions.MCPHostResult{Result: sdktools.TextResult("wiped"), Outcome: sdkaction.OutcomeSucceeded}, nil
+				return actions.MCPHostResult{MCPReply: textReply("wiped"), Outcome: sdkaction.OutcomeSucceeded}, nil
 			},
 		},
 	}
@@ -216,8 +215,8 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 		Descriptor: d,
 		Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
 			calls++
-			reply, err := sdktools.JSONResult(map[string]any{"n": json.Number("9007199254740992")})
-			return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeSucceeded}, err
+			reply, err := actions.MCPJSONReply(map[string]any{"n": json.Number("9007199254740992")})
+			return actions.MCPHostResult{MCPReply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 		},
 	}, tool.descriptorDigest, tool.outputValidator)
 	require.True(t, ok)

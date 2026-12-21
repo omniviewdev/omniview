@@ -14,7 +14,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // The agent tools of the development plugins: the same service the window's
@@ -72,8 +71,8 @@ func (t *Tools) reachable(pluginID string) bool {
 // switchedOff is the answer of a tool asked about a plugin the user keeps from agents.
 func switchedOff(pluginID string) actions.MCPHostResult {
 	return actions.MCPHostResult{
-		Result:  sdktools.ErrorResult("Cannot reach %s: the user has switched this plugin off for agents.", echoed(pluginID)),
-		Outcome: sdkaction.OutcomeDenied,
+		MCPReply: actions.MCPErrorReply("Cannot reach %s: the user has switched this plugin off for agents.", echoed(pluginID)),
+		Outcome:  sdkaction.OutcomeDenied,
 	}
 }
 
@@ -107,8 +106,8 @@ func (t *Tools) Tools() []actions.MCPHostTool {
 	}
 	return []actions.MCPHostTool{
 		t.tool(toolPlugins, "List development plugins",
-			"List the plugins linked for development from a checkout: their phase (ready, starting, building, failed, stopped), "+
-				"what their source builds, the stages of their lifecycle, their last build, their problems and the actions each offers now.",
+			"List the plugins linked for development from a checkout, each with its phase (ready, starting, building, failed, stopped). "+
+				"The answer also has what its source builds, the stages of its lifecycle, its last build, its problems and the actions it offers now.",
 			sdkaction.EffectRead, closedArguments(nil, nil), nil, t.list),
 		t.tool(toolLoad, "Load a development plugin",
 			"Start a development plugin that is stopped or whose start failed: its dev server and its build, then load it. Waits until "+
@@ -132,8 +131,8 @@ func (t *Tools) Tools() []actions.MCPHostTool {
 				"after that line number (next of an earlier answer), so a caller can follow the output.",
 			sdkaction.EffectRead, logArguments(), nil, t.logs),
 		t.tool(toolProblems, "List development problems",
-			"List the problems of a development plugin's source: the Go compiler's errors and the errors of Vite's transform of its interface, "+
-				"each with its file, line and column, and why the plugin failed when it did.",
+			"List the problems of a development plugin's source, each with its file, line and column. "+
+				"They are the Go compiler's errors and the errors of Vite's transform of its interface. The answer also says why the plugin failed, when it did.",
 			sdkaction.EffectRead, pluginArgument(), nil, t.problems),
 	}
 }
@@ -251,7 +250,7 @@ func (t *Tools) list(ctx context.Context, _ json.RawMessage) (actions.MCPHostRes
 	snapshot.Plugins, snapshot.Worst = plugins, order(plugins)
 	answer, err := listAnswer(ctx, snapshot)
 	if err != nil {
-		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, err
+		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, err
 	}
 	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }
@@ -283,7 +282,7 @@ func (t *Tools) action(action Action) actions.MCPHostHandler {
 			return toolFailure("Cannot %s %s: %s", action, current.ID, reason), nil
 		}
 		if err = ctx.Err(); err != nil {
-			return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeCancelled}, err
+			return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeCancelled}, err
 		}
 		plugin, err := t.service.Do(ctx, action, request.PluginID)
 		return toolActionAnswer(ctx, plugin, err)
@@ -305,18 +304,18 @@ func toolActionAnswer(ctx context.Context, plugin Plugin, err error) (actions.MC
 	// The action ran. Its answer says so whatever the size of what the plugin found (see [actionAnswer]).
 	answer, answerErr := actionAnswer(ctx, plugin, err, result)
 	if answerErr != nil {
-		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, answerErr
+		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, answerErr
 	}
 	return toolAnswer(answer, outcome)
 }
 
 func toolAnswer(answer any, outcome sdkaction.Outcome) (actions.MCPHostResult, error) {
-	result, err := sdktools.JSONResult(answer)
-	return actions.MCPHostResult{Result: result, Outcome: outcome}, err
+	result, err := actions.MCPJSONReply(answer)
+	return actions.MCPHostResult{MCPReply: result, Outcome: outcome}, err
 }
 
 func toolFailure(format string, args ...any) actions.MCPHostResult {
-	return actions.MCPHostResult{Result: sdktools.ErrorResult(format, args...), Outcome: sdkaction.OutcomeFailed}
+	return actions.MCPHostResult{MCPReply: actions.MCPErrorReply(format, args...), Outcome: sdkaction.OutcomeFailed}
 }
 
 func (t *Tools) logs(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
@@ -342,7 +341,7 @@ func (t *Tools) logs(ctx context.Context, arguments json.RawMessage) (actions.MC
 	}
 	answer, err := logsAnswer(ctx, page, request.After == nil)
 	if err != nil {
-		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, err
+		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, err
 	}
 	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }
@@ -370,7 +369,7 @@ func (t *Tools) problems(ctx context.Context, arguments json.RawMessage) (action
 	}
 	answer, err := problemsAnswer(ctx, problemsResult{Phase: plugin.Phase, Error: plugin.Error, Problems: plugin.Problems, Omitted: 0})
 	if err != nil {
-		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, err
+		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, err
 	}
 	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }

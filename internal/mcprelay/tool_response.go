@@ -6,8 +6,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -38,7 +38,7 @@ func checkedToolResult(result *mcp.CallToolResult, err error) (*mcp.CallToolResu
 }
 
 // relayToolResult is the reply of a tool that a plugin or the host runs. Both go through the reply path (see reply.go).
-func relayToolResult(ctx context.Context, tool ToolInfo, connection string, result *sdktools.Result, err error) (*mcp.CallToolResult, error) {
+func relayToolResult(ctx context.Context, tool ToolInfo, connection string, result *actions.MCPReply, err error) (*mcp.CallToolResult, error) {
 	if err != nil {
 		return nil, err
 	}

@@ -42,6 +42,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -1366,7 +1367,7 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 		ctx = agentout.WithFrameBytes(ctx, hostFrameBytes(ctx, tool))
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
-		return relayToolResult(ctx, tool, "", reply.Result, err)
+		return relayToolResult(ctx, tool, "", reply.MCPReply, err)
 	case tool.actionPin != nil:
 		return r.dispatchHubAction(ctx, tool, attempt, args)
 	default:
@@ -1374,8 +1375,20 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 		ctx = tools.WithDescriptorDigest(ctx, tool.descriptorDigest)
 		reply, err := r.tools.CallTool(ctx, tool.PluginID, attempt.connection, tool.Name, args)
 		attempt.dispatched = reply.Dispatched
-		return relayToolResult(ctx, tool, attempt.connectionID(), reply.Result, err)
+		return relayToolResult(ctx, tool, attempt.connectionID(), replyOfCustomTool(reply.Result), err)
 	}
+}
+
+// replyOfCustomTool is the reply of a tool of the tools lane in the host's own reply type. The custom-tool branch is the only user of the tools lane's type; it goes with the branch.
+func replyOfCustomTool(result *sdktools.Result) *actions.MCPReply {
+	if result == nil {
+		return nil
+	}
+	content := make([]actions.MCPText, len(result.Content))
+	for i, block := range result.Content {
+		content[i] = actions.MCPText{Text: block.Text}
+	}
+	return &actions.MCPReply{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError, ErrorCode: result.ErrorCode}
 }
 
 // preflightProviderAccess asks the provider about an armed action, once, within the one preflight that the call's authority opens for

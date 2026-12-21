@@ -20,7 +20,7 @@ func callSized(t *testing.T, tools *Tools, size int, name, arguments string) jso
 	ctx := agentout.WithFrameBytes(agentout.WithResponseBytes(context.Background(), size), 320)
 	result, err := tool.Handler(ctx, json.RawMessage(arguments))
 	require.NoError(t, err)
-	require.NotNil(t, result.Result)
+	require.NotNil(t, result.MCPReply)
 	require.False(t, result.IsError, text(result))
 	return result.StructuredContent
 }

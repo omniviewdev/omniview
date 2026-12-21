@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/actions/actionstest"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -76,6 +77,7 @@ func TestTheFamilyOffersItsReadTools(t *testing.T) {
 		require.Nil(t, d.OutputSchema, d.ID)
 		first, _, _ := strings.Cut(d.Description, ". ")
 		require.LessOrEqual(t, len(first), 160, d.ID)
+		require.NoError(t, actionstest.SearchLimits(d), d.ID)
 		params, err := json.Marshal(d.ParamsSchema)
 		require.NoError(t, err)
 		requireClosed(t, d.ID, params)
