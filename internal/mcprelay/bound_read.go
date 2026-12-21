@@ -105,9 +105,15 @@ func (b BoundRead) Sharing() ContextSharing {
 // the key and nothing more: with sharing off, a provider shows nothing of the page, search text included.
 func (b BoundRead) SearchText() bool { return b.config != nil && b.config.Context.SearchText }
 
-// Budget is the room that the reply has.
-func (BoundRead) Budget() agentout.Budget {
-	return agentout.Budget{ResponseBytes: agentout.DefaultResponseBytes, ItemLimit: 0}
+// Budget is the room that the reply has: the size that the person set, in the policy the call was admitted under, as
+// [BoundRead.Sharing] is. A BoundRead that was not made by [Authority.BindRead], or whose policy holds no size, has the least size that
+// a person can set: a read without the person's size is a bug, and the smallest reply is the safe one.
+func (b BoundRead) Budget() agentout.Budget {
+	size := agentout.MinPersonBytes
+	if b.config != nil && b.config.Response.Bytes > 0 {
+		size = b.config.Response.Bytes
+	}
+	return agentout.Budget{ResponseBytes: size, ItemLimit: 0}
 }
 
 // Reach says which connections of the graph the agent's session may read, as the access policy says it, in the relay's settings as they stand when it is asked. It answers

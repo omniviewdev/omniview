@@ -162,7 +162,7 @@ func (c *wailsLaneController) ConfirmExtensionCommand(ctx context.Context, _ inv
 	return c.command(ctx, pluginID, input)
 }
 
-func newWailsLaneFixture(t *testing.T, controller *wailsLaneController) (*Service, context.Context, invocation.Principal) {
+func newWailsLaneFixture(t *testing.T, controller wailsController) (*Service, context.Context, invocation.Principal) {
 	t.Helper()
 	window := &wailsTestNativePage{Window: nil}
 	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) {

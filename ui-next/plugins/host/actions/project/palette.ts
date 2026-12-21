@@ -1,7 +1,10 @@
 import type { PaletteCandidate, PaletteScope } from '../../../../shell';
-import type { ActionItemV1 } from '../types';
+import { needsParameters } from '../parameters';
+import { canPreview, type ActionItemV1 } from '../types';
 
 export const RUN_PALETTE_ACTION = 'host.action.run';
+/** Opens the parameters dialog of an action that declares a dry run, with its preview started. The argument is the row's, as `RUN_PALETTE_ACTION`'s is. */
+export const PREVIEW_PALETTE_ACTION = 'host.action.preview';
 /** Accepts the chord an action suggests, as the row's Accept asks. The argument is the row's, as `RUN_PALETTE_ACTION`'s is. */
 export const ACCEPT_PALETTE_ACTION = 'host.action.accept';
 
@@ -79,6 +82,14 @@ export function projectPalette(
       suggestion: suggestions?.has(item) === true ? { chord: suggestions.get(item) ?? '', accept: { id: ACCEPT_PALETTE_ACTION, arg: [id, receipt] } } : undefined,
       command: { id: RUN_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
     });
+    // With no parameters the action runs without a dialog, so a second row opens one to preview in.
+    if (canPreview(item) && !needsParameters(item.descriptor)) {
+      rows.push({
+        id: `${id}:preview`, kind: 'command', noun: 'Action', title: `Preview ${label}`, context: contexts[level], keywords: description,
+        icon, unavailable: item.disabledReason, order,
+        command: { id: PREVIEW_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
+      });
+    }
   }
 
   return rows;

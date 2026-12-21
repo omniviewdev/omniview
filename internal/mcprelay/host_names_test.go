@@ -86,7 +86,7 @@ func TestAHostFamilysToolsAreNamedByTheirHostIDs(t *testing.T) {
 // A family's tool is held to the host rule and to no other: a descriptor whose id has another form is listed as refused and runs nothing.
 func TestAHostDescriptorWithoutAHostIDIsNotOffered(t *testing.T) {
 	refused := []string{
-		"echo", "dev_plugins", "omniview_dev_plugins", "@host/delete",
+		"echo", "dev_plugins", "omniview_dev_plugins", "host/delete",
 		"omniview/dev_plugins", "omniview/dev.plugins", "omniview/dev.plugins.v0", "omniview/dev.plugins.v01", "omniview/dev.plugins.v1.extra",
 		"omniview/Dev.plugins.v1", "omniview/dev.actionRuns.v1", "acme/dev.plugins.v1",
 		"omniview/" + strings.Repeat("a", 60) + ".b.v1", // The name in MCP would pass 64 bytes.
@@ -101,7 +101,7 @@ func TestAHostDescriptorWithoutAHostIDIsNotOffered(t *testing.T) {
 }
 
 func TestToolAdmissionRejectsTheWholeInvalidPluginCatalog(t *testing.T) {
-	for _, id := range []string{"omniview/dev.plugins.v1", actions.DeleteActionID, "Find", "find-it", "graph.find"} {
+	for _, id := range []string{"omniview/dev.plugins.v1", actions.DeleteActionID, "omniview/dev.plugins.v0", "omniview/anything", "Find", "find-it", "graph.find"} {
 		t.Run(id, func(t *testing.T) {
 			ctrl := tools.NewController(logging.NewNop(), nil)
 			good := hostToolOf("find", sdkaction.EffectRead).Descriptor
@@ -120,7 +120,7 @@ func TestToolAdmissionRejectsTheWholeInvalidPluginCatalog(t *testing.T) {
 
 // Exercise the relay's own name check with descriptors that would not get past controller admission.
 func TestAPluginDescriptorWithAHostIDIsNotOffered(t *testing.T) {
-	ids := []string{"find", "omniview/graph.find.v1", "omniview/dev.plugins.v1", "@host/delete", "Find", "find-it", "graph.find"}
+	ids := []string{"find", "omniview/graph.find.v1", "omniview/dev.plugins.v1", "omniview/dev.plugins.v0", "omniview/anything", "host/delete", "Find", "find-it", "graph.find"}
 	descriptors := make([]sdkaction.Descriptor, len(ids))
 	for i, id := range ids {
 		descriptors[i] = hostToolOf(id, sdkaction.EffectRead).Descriptor
@@ -135,7 +135,9 @@ func TestAPluginDescriptorWithAHostIDIsNotOffered(t *testing.T) {
 		"find":                    StatusOK,
 		"omniview/graph.find.v1":  StatusInvalidName,
 		"omniview/dev.plugins.v1": StatusInvalidName,
-		"@host/delete":            StatusInvalidName,
+		"omniview/dev.plugins.v0": StatusInvalidName,
+		"omniview/anything":       StatusInvalidName,
+		"host/delete":             StatusInvalidName,
 		"Find":                    StatusInvalidName,
 		"find-it":                 StatusInvalidName,
 		"graph.find":              StatusInvalidName,
@@ -322,8 +324,8 @@ func TestPluginToolActivityUsesItsFullMCPName(t *testing.T) {
 }
 
 // The host's delete belongs to the host, and no lane of the relay offers it as a tool. A tool of a plugin and a tool of a family are refused by their name rules, since it passes
-// neither. A resource action has no name rule of its own: the registry refuses a provider that advertises an id the host reserves, before the relay sees it. Action P9 renames the
-// delete and takes the prefix away; this test goes with it.
+// neither: a family is held to the host id rule and, beside it, to never declaring the native delete. A resource action has no name rule of its own: the registry refuses a provider
+// that advertises an id of the host's namespace before the relay sees it.
 func TestTheHostsDeleteIsOfferedByNoLane(t *testing.T) {
 	t.Run("a host family", func(t *testing.T) {
 		catalog, calls := hostCatalog([]HostTools{idFamily{declared: []actions.MCPHostTool{

@@ -89,6 +89,8 @@ type ConfigView struct {
 	// ContextSharing and ContextSearchText are the two global keys of what an agent may be shown of what the person has open.
 	ContextSharing    ContextSharing `json:"contextSharing"`
 	ContextSearchText bool           `json:"contextSearchText"`
+	// ResponseBytes is the size of one reply to an agent, in bytes of text: the person's setting.
+	ResponseBytes int `json:"responseBytes"`
 	// AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
 	// switch is off shows no content to agents whatever it says.
 	AgentContentOff []string `json:"agentContentOff"`
@@ -163,6 +165,7 @@ func (s *ServiceWrapper) GetConfig() ConfigView {
 		UserPresets:               presets,
 		ContextSharing:            r.cfg.Context.Sharing,
 		ContextSearchText:         r.cfg.Context.SearchText,
+		ResponseBytes:             r.cfg.Response.Bytes,
 		AgentContentOff:           r.cfg.agentContentOff(),
 	}
 }
@@ -388,6 +391,28 @@ func (s *ServiceWrapper) SetContextSharing(ctx context.Context, level ContextSha
 				"Clients with the relay credential may be shown more of what you have open in Omniview.",
 				"Share more", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.Context.Sharing), settingsAfterKey: string(level),
+				}), nil
+		},
+	})
+}
+
+// SetResponseBytes sets how large one reply to an agent may be, in bytes of text, between [agentout.MinPersonBytes] and
+// [agentout.MaxResponseBytes]. Raising it asks in the native window, because it lets more of what an agent may already read leave the
+// machine in one call; lowering it applies at once.
+func (s *ServiceWrapper) SetResponseBytes(ctx context.Context, bytes int) error {
+	return s.updateKey(ctx, keyChange{
+		operation: "response-bytes", plugin: "",
+		value: func(c *Config) string { return strconv.Itoa(c.Response.Bytes) },
+		edit: func(before, next *Config) (access.Confirmation, error) {
+			next.Response.Bytes = bytes
+			if !responseWidens(before.Response.Bytes, bytes) {
+				return settingsWithoutConfirmation(nil)
+			}
+			return settingsConfirmation("response-bytes", "Send agents larger replies",
+				"Replies to AI tools go from "+sizeText(before.Response.Bytes)+" to "+sizeText(bytes)+". "+
+					"Clients with the relay credential may be sent larger replies of what they are already allowed to read.",
+				"Allow larger replies", globalPolicyScope(), map[string]string{
+					settingsScopeKey: "Reply size in bytes", settingsBeforeKey: strconv.Itoa(before.Response.Bytes), settingsAfterKey: strconv.Itoa(bytes),
 				}), nil
 		},
 	})

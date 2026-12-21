@@ -85,6 +85,8 @@ const lazyMarkdown: Plugin = {
 // has no Babel option), the compiler pinned in package.json, and CSS Modules through Lightning CSS. The host's Vite 7 only
 // bundles the finished package, so the two do not have to agree.
 export default defineConfig({
+  // Relative asset URLs, as in the editor build: a consumer's bundler copies the Smart Graph layout worker (`new URL('assets/…', import.meta.url)`) into its own assets.
+  base: './',
   ...(cacheDir === undefined ? {} : { cacheDir }),
   plugins: [
     react(),
@@ -96,6 +98,8 @@ export default defineConfig({
   // TanStack Table's store reaches React's CommonJS with-selector shim, which a bundle cannot call in a browser (`require("react")`); React 19
   // has the hook, so the specifier points at an ES module of the kit's own (src/table/useSyncExternalStoreWithSelector.ts).
   resolve: { alias: { 'use-sync-external-store/shim/with-selector': path.join(root, 'src/table/useSyncExternalStoreWithSelector.ts') } },
+  // The layout worker is fetched by URL, so a consumer's bundler copies it as it is and never minifies it: the kit does (`base` above).
+  worker: { rolldownOptions: { output: { minify: true } } },
   css: {
     transformer: 'lightningcss',
     lightningcss: { cssModules: { pattern: '[name]_[local]_[hash]' } },
@@ -140,6 +144,9 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
+          // The whole-tree contract tests (GraphCanvas layout rounds, eslint vocabulary ratchet) are CPU-bound and take about 5 s on shared CI runners.
+          // The timeout is a hang guard, not a performance budget: no assertion depends on time.
+          testTimeout: 20_000,
           include: ['src/**/*.test.ts', 'tokens/**/*.test.ts', 'eslint/**/*.test.mjs', 'scripts/**/*.test.ts'],
           exclude: [...configDefaults.exclude, ...domTests, ...forksOnly],
         },

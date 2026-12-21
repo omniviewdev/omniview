@@ -78,6 +78,7 @@ type Service interface {
 	RunDeleteBatch(ctx context.Context, pluginID string, request actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
 	WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error)
 	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
+	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
 	AttachStreamAction(ctx context.Context, handleID string) (actions.ActionSnapshot, error)
 	CancelStreamAction(ctx context.Context, handleID string) error

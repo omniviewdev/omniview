@@ -114,6 +114,7 @@ export type {
   ActionEffect,
   ActionOrigin,
   ActionPresentation,
+  ActionPreviewMode,
   ActionScalar,
   ActionScope,
   Schema,

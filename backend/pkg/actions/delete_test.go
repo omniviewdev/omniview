@@ -2,11 +2,14 @@ package actions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -75,8 +79,100 @@ func TestDeleteTargetRejectsAliasesAndInjectedEvidence(t *testing.T) {
 	}
 }
 
+// The delete id is the host id form: the string the rule writes for resource.delete major 1, and one the rule reads back.
+func TestDeleteActionIDIsTheHostIDForm(t *testing.T) {
+	parsed, err := ident.ParseHostActionID(DeleteActionID)
+	require.NoError(t, err)
+	require.Equal(t, ident.HostActionID{Area: "resource", Verb: "delete", Major: 1}, parsed)
+	require.Equal(t, DeleteActionID, parsed.String())
+}
+
+// The history digest of a delete run is the hash of the native action namespace and the delete id, and of nothing a catalog pins.
+func TestDeleteRunDigestIsTheHashOfTheDeleteID(t *testing.T) {
+	sum := sha256.Sum256([]byte("omniview/native/action/v1:" + DeleteActionID))
+	require.Equal(t, deleteRunDigest, hex.EncodeToString(sum[:]))
+
+	request := resourcev2.ActionRequest{Action: DeleteActionID}
+	digest, _ := (&keyedRunHistory{params: sync.OnceValue(newRunParamsHasher)}).digests(&request, nil)
+	require.Equal(t, deleteRunDigest, digest)
+
+	// A run recorded before the id changed carries the hash of the old string. Nothing matches it to a run of the delete now.
+	old := sha256.Sum256([]byte("omniview/native/action/v1:" + "@" + "host/delete"))
+	require.Equal(t, "c2f92e7e549aec1ff5b1ab6378a3cee0748eb37dd37095a710abbea8440c482a", hex.EncodeToString(old[:]), "the digest a run of the old id carried")
+	require.NotEqual(t, deleteRunDigest, hex.EncodeToString(old[:]))
+}
+
+// The old delete string is accepted by nothing. A request with it is refused as an action that the provider does not advertise, and the request
+// for an id the provider does advertise resolves, so that the refusal is the id's.
+func TestTheOldDeleteStringIsAnUnknownAction(t *testing.T) {
+	oldDeleteID := "@" + "host/delete" // Written in two parts so that a search for the old prefix finds only the migration note.
+	fixture := newRegistryFixture(t, 1, 1)
+	ctx := t.Context()
+	source := fixture.source(ctx)
+	registry := NewRegistry()
+
+	control := fixture.request()
+	_, err := registry.Resolve(ctx, source, registryTestPlugin, control, nil)
+	require.NoError(t, err, "the fixture's own id resolves")
+
+	request := fixture.request()
+	request.Action = oldDeleteID
+	_, err = registry.Resolve(ctx, source, registryTestPlugin, request, nil)
+	require.Error(t, err)
+	unadvertised := fixture.request()
+	unadvertised.Action = "never-advertised"
+	_, want := registry.Resolve(ctx, source, registryTestPlugin, unadvertised, nil)
+	require.Equal(t, resourcev2.ErrorCode(want), resourcev2.ErrorCode(err), "the old id answers as an id that never existed")
+	require.Equal(t, want.Error(), err.Error())
+}
+
+// Recorded history holds rows under the old delete string that mean the host's delete. The string is retired, not aliased: no provider may advertise an id
+// that begins with it, so that no new row can be made under it, and nothing accepts it.
+func TestProviderCannotAdvertiseTheRetiredHostPrefix(t *testing.T) {
+	for _, id := range []string{"@" + "host/delete", "@" + "host/other", "@" + "host/"} {
+		t.Run(id, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			fixture.list[0].ID = id
+			ctx := t.Context()
+			source := fixture.source(ctx)
+			request := fixture.request()
+			registry := NewRegistry()
+			list, err := registry.List(ctx, source, registryTestPlugin, request.Route, request.TypeTarget.Type)
+			require.Equal(t, "PROVIDER_ERROR", resourcev2.ErrorCode(err))
+			require.Empty(t, list)
+			_, err = registry.Resolve(ctx, source, registryTestPlugin, request, nil)
+			require.Error(t, err, "a catalog that advertises the retired id plans nothing")
+		})
+	}
+}
+
+// A bulk member of either kind of reserved id is refused. The member is an exact instance request that the same check passes under an id of the provider's own, so the
+// refusal is the id's.
+func TestBulkMemberRefusesEveryReservedID(t *testing.T) {
+	control := newBulkTestFixture(t, 1, false, nil)
+	_, _, err := validateBulkMember(control.ctx, control.input.Requests[0])
+	require.NoError(t, err, "the member passes under the provider's own id")
+
+	for _, id := range []string{DeleteActionID, "omniview/dev.plugins.v0", "omniview/anything", "@" + "host/delete"} {
+		t.Run(id, func(t *testing.T) {
+			f := newBulkTestFixture(t, 1, false, nil)
+			request := f.input.Requests[0]
+			request.Action = id
+			descriptor := request.ExpectedDescriptor.Clone()
+			descriptor.ID = id
+			request.ExpectedDescriptor = &descriptor
+			_, _, refused := validateBulkMember(f.ctx, request)
+			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(refused))
+			require.Contains(t, refused.Error(), "Bulk actions require an exact advertised instance action for every resource.")
+		})
+	}
+}
+
 func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
-	for _, id := range []string{DeleteActionID, "@host/other", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v2147483647"} {
+	for _, id := range []string{
+		DeleteActionID, "omniview/resource.apply.v1", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v2147483647",
+		"omniview/dev.plugins.v0", "omniview/Delete.v1", "omniview/anything", "omniview/",
+	} {
 		t.Run(id, func(t *testing.T) {
 			fixture := newRegistryFixture(t, 1, 1)
 			fixture.list[0].ID = id
@@ -94,9 +190,17 @@ func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
 	}
 }
 
-func TestProviderCanUseNonHostActionSelectors(t *testing.T) {
+// The reserved namespace is the prefix `omniview/`. An id that only looks like it is the provider's own.
+func TestProviderCanUseIDsOutsideTheHostNamespace(t *testing.T) {
+	for _, id := range []string{"omniview", "omniview-dev/x", "omniview.dev.plugins.v1", "acme/omniview/x", "Omniview/x"} {
+		t.Run(id, func(t *testing.T) { providerMayUseID(t, id) })
+	}
+}
+
+func providerMayUseID(t *testing.T, id string) {
+	t.Helper()
 	fixture := newRegistryFixture(t, 1, 1)
-	fixture.list[0].ID = "omniview/dev.plugins.v0" // Not a host ID: majors start at one.
+	fixture.list[0].ID = id
 	ctx := t.Context()
 	source := fixture.source(ctx)
 	request := fixture.request()

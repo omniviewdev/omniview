@@ -17,7 +17,7 @@ export function projectBulk(descriptor: ActionDescriptor): BulkCommand | undefin
   }
 
   return {
-    id: `@host/action:bulk:${id}`, label, icon: isIconName(icon) ? icon : undefined,
+    id: `omniview.menu:bulk:${id}`, label, icon: isIconName(icon) ? icon : undefined,
     tone: effect === 'destructive' ? 'danger' : undefined,
     limit: LIMIT,
   };

@@ -2282,9 +2282,9 @@ function useSidebarMenuNavigation(
 }
 
 /** The runner is replaced with its store on a React effect replay. Only its dialog outlet needs the new handle. */
-function WindowActionDialogs({ actions }: { readonly actions: ActionHost }) {
+function WindowActionDialogs({ actions, pluginName }: { readonly actions: ActionHost; readonly pluginName: (id: string) => string }) {
   const runner = useSyncExternalStore(actions.subscribe, () => actions.runner);
-  return <ActionDialogs runner={runner} />;
+  return <ActionDialogs runner={runner} pluginName={pluginName} />;
 }
 
 function WindowProviders({ actions, commands, navigation, children }: {
@@ -2968,7 +2968,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       {terminals.prompt}
       {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
       {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
-      <WindowActionDialogs actions={host.actions} />
+      <WindowActionDialogs actions={host.actions} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
       <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
     </WindowProviders>
   );

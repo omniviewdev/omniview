@@ -893,7 +893,9 @@ function ownItems<TRow>(definition: ListPageDefinition<TRow>, row: TRow): readon
     }
 
     if (Array.isArray(items)) {
-      return items as readonly MenuItem[];
+      // The host's items have keys of the host's own, and a page chooses the ids of its items. Every page item is keyed by its place in the page's list, under one prefix the host's
+      // keys do not have, so that it can equal no host key and no other item of the page. The page's callbacks are handed no id, so nothing of the key goes back to the page.
+      return (items as readonly MenuItem[]).map((item, index) => ({ ...item, id: `page:${String(index)}:${item.id}` }));
     }
 
     throw new TypeError('rowMenu answered something that is not a list of menu items');

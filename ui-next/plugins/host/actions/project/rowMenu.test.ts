@@ -1,7 +1,7 @@
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { expect, it, vi } from 'vitest';
 import { createActionStore } from '../store';
-import type { ActionTargetV1 } from '../types';
+import type { ActionItemV1, ActionTargetV1 } from '../types';
 import { joinRowMenu, projectRowMenu } from './rowMenu';
 
 const target: ActionTargetV1 = {
@@ -30,6 +30,9 @@ it('projects a row’s warm catalog in display order and selects its exact targe
 
     const menu = joinRowMenu([], sections);
     expect(menu.map(item => item.kind === 'action' ? item.label : item.kind)).toEqual(['Inspect', 'Compare', 'separator', 'Remove']);
+    expect(menu.map(item => item.id)).toEqual([
+      'omniview.menu:row:item:inspect', 'omniview.menu:row:item:compare', 'omniview.menu:row:danger', 'omniview.menu:row:item:remove',
+    ]);
     const inspect = menu[0];
     if (inspect.kind !== 'action') {
       throw new Error('The first entry must be the Inspect action.');
@@ -42,4 +45,33 @@ it('projects a row’s warm catalog in display order and selects its exact targe
     stop();
     store.dispose();
   }
+});
+
+it('offers "Preview <label>" beside an action that declares a dry run and takes no parameters, and nowhere else', () => {
+  const common = { description: '', icon: '', scope: 'instance', streaming: false, effect: 'write' } as const;
+  const noParameters = { type: 'object', additionalProperties: false } as const;
+  const items: readonly ActionItemV1[] = [
+    { ref: { action: 'restart', target }, descriptor: { ...common, id: 'restart', label: 'Restart', preview: 'dryRun', paramsSchema: noParameters } },
+    { ref: { action: 'scale', target }, descriptor: { ...common, id: 'scale', label: 'Scale', preview: 'dryRun', paramsSchema: { type: 'object', required: ['n'], properties: { n: { type: 'integer' } } } } },
+    { ref: { action: 'pause', target }, descriptor: { ...common, id: 'pause', label: 'Pause', paramsSchema: noParameters } },
+  ];
+  const select = vi.fn();
+  const preview = vi.fn();
+  const sections = projectRowMenu(items, select, preview);
+  if (sections === undefined) {
+    throw new Error('The items did not project a menu.');
+  }
+
+  const menu = joinRowMenu([], sections);
+  expect(menu.map(entry => entry.kind === 'action' ? entry.label : entry.kind)).toEqual(['Pause', 'Restart', 'Preview Restart', 'Scale']);
+  const entry = menu.find(candidate => candidate.kind === 'action' && candidate.label === 'Preview Restart');
+  if (entry?.kind !== 'action') {
+    throw new Error('Preview Restart is missing.');
+  }
+
+  entry.onSelect();
+  expect(preview).toHaveBeenCalledExactlyOnceWith(items[0]);
+  expect(select).not.toHaveBeenCalled();
+  expect(joinRowMenu([], projectRowMenu(items, select) ?? { regular: [], destructive: [] }).map(candidate => candidate.kind === 'action' ? candidate.label : candidate.kind))
+    .toEqual(['Pause', 'Restart', 'Scale']);
 });

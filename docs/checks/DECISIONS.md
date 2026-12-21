@@ -14,7 +14,7 @@ Facts that back these answers are in [BASELINE.md](BASELINE.md). Source document
 
 | # | Decision | What it means for checks |
 | --- | --- | --- |
-| 1 | Host ids: host actions and tools use `omniview/<area>.<verb>.v1`, MCP names `omniview_<area>_<verb>`; the `@host/` prefix is deleted in action P9 | The checks and problems host actions are `omniview/checks.<verb>.v1` and `omniview/problems.<verb>.v1` (C4, C8). This is checks open question 21 (D1) |
+| 1 | Host ids: host actions and tools use `omniview/<area>.<verb>.v1`, MCP names `omniview_<area>_<verb>`; the old host prefix is deleted in action P9 (done in P9 PR 4: the delete is `omniview/resource.delete.v1`) | The checks and problems host actions are `omniview/checks.<verb>.v1` and `omniview/problems.<verb>.v1` (C4, C8). This is checks open question 21 (D1) |
 | 2 | One caller type: `invocation.Principal` with six kinds, done once in graph G1 | There is no checks caller kind. A run carries the Principal that started it; background evaluation uses the `host` kind (checks open question 21, D2) |
 | 3 | One `ov` CLI | `ov plugin pack` writes the computed `uses` facts that packs carry in place of version ranges |
 | 4 | `pkg/v1/tools` is deleted, not kept | Nothing in checks builds on it |

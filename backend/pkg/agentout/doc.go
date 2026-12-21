@@ -18,7 +18,8 @@
 // Its size is the person's setting: the relay puts it in the context of a call with
 // [WithResponseBytes], and a family that sizes its own reply reads it with
 // [ResponseBytesFrom]. It is [DefaultResponseBytes] until the person sets another, and
-// never more than [MaxResponseBytes]. An agent can ask for less and never for more.
+// never more than [MaxResponseBytes]. A context that carries none answers
+// [MinPersonBytes]. An agent can ask for less and never for more.
 //
 // The limits of what one call may ask for (records, events, log lines, points) are
 // defined once, in limits.go. The package holds no policy about who may read what. It

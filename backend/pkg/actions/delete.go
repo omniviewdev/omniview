@@ -19,14 +19,27 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const hostActionPrefix = "@host/"
+// DeleteActionID belongs to the host, never to a provider action handler. It is the host id form
+// `ident.HostActionID{Area: "resource", Verb: "delete", Major: 1}` writes.
+const DeleteActionID = "omniview/resource.delete.v1"
 
-// DeleteActionID belongs to the host, never to a provider action handler.
-const DeleteActionID = hostActionPrefix + "delete"
+// retiredHostPrefix began the id of the host's delete before the host id form. Runs recorded under it stay in the history and mean the host's delete, so no
+// provider may advertise an id that begins with it: that would make new rows under a string that names an action of the host. This is a tombstone, not an
+// alias. Nothing accepts the retired id, and the host makes no request with it.
+const retiredHostPrefix = "@" + "host/"
 
-func reservedHostActionID(id string) bool {
-	_, err := ident.ParseHostActionID(id)
-	return err == nil || strings.HasPrefix(id, hostActionPrefix)
+// reservedActionNamespace is the whole of the host's action namespace: every id that begins with it belongs to the host, whether or not the rest is a
+// well-formed host id (see [ident.ParseHostActionID]). A provider declares no id in it.
+const reservedActionNamespace = ident.HostPlugin + "/"
+
+// reservedActionID reports whether a provider may not advertise id: it is in the host's namespace, or it begins with the retired prefix.
+func reservedActionID(id string) bool {
+	return inHostNamespace(id) || strings.HasPrefix(id, retiredHostPrefix)
+}
+
+// inHostNamespace reports whether id is in the host's action namespace, which a request of a provider's action may never name.
+func inHostNamespace(id string) bool {
+	return strings.HasPrefix(id, reservedActionNamespace)
 }
 
 const (

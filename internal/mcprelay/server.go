@@ -28,6 +28,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
@@ -1117,6 +1118,8 @@ func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentA
 	var result *mcp.CallToolResult
 	err := r.authority.Dispatch(ctx, func(callCtx context.Context) error {
 		var dispatchErr error
+		// The size of a reply is the person's setting in the policy this call was admitted under; a host handler reads it from here.
+		callCtx = agentout.WithResponseBytes(callCtx, r.authority.responseBytes(callCtx))
 		result, dispatchErr = r.callAdmittedTool(callCtx, tool, attempt, args)
 		return dispatchErr
 	})

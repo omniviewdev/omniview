@@ -309,6 +309,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		// The authenticated action surface: descriptors, dispatch, and owner-bound runs.
 		action + "List",
 		action + "Get",
+		action + "Preview",
 		action + "Run",
 		action + "Attach",
 		action + "Cancel",
