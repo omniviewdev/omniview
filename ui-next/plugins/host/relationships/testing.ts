@@ -3,6 +3,7 @@ import type { GraphEdge, GraphHistoryInfo, GraphHistoryInfoRequest, GraphNeighbo
 import type { BindingResult, DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { replaceEqualDeep } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
+import { GraphRefreshOutcome, type GraphRefreshLinksResult } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
 import { freshAnswers, type FreshAnswers } from '../../../../packages/omniviewdev-runtime/src/viewdata/freshness';
 import { withdraws } from '../../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { createGraphDouble } from '../../../testing/graphDouble';
@@ -164,22 +165,58 @@ export type PortDouble = {
   readonly port: RelationshipsPort;
   /** Every object a binding was asked for, in order. */
   readonly bound: RelationshipsRequest[];
+  /** The `links` of each binding that was made, in order: what the section follows of the links that keys make. */
+  readonly linksBound: Array<string | undefined>;
+  /** Says whether the person turned on the probable links, and tells the sections (inside `act`). */
+  readonly turnWeak: (on: boolean) => void;
+  /** The connections that were asked to list their keys again, in order. */
+  readonly relisted: Array<{ readonly plugin: string; readonly connection: string }>;
   /** How many times the names of the kinds were asked of the plugin. */
   readonly named: () => number;
 };
 
-/** A port that makes its binding at once, over the reference it is given. `catalog: 'fails'` is a plugin that cannot give its catalog. */
-export function createPortDouble(options: { readonly names?: KindNames; readonly catalog?: 'answers' | 'fails' } = {}): PortDouble {
+/** What the host answers a request to list again, when it did nothing, or refused: `retryAt` is an instant of the wire. */
+export type RelistAnswer = Partial<GraphRefreshLinksResult>;
+
+/** A port that makes its binding at once, over the reference it is given. `catalog: 'fails'` is a plugin that cannot give its catalog. `relist` is what the host answers a request to list again. */
+export function createPortDouble(options: { readonly names?: KindNames; readonly catalog?: 'answers' | 'fails'; readonly relist?: RelistAnswer } = {}): PortDouble {
   const bound: RelationshipsRequest[] = [];
+  const linksBound: Array<string | undefined> = [];
+  const relisted: Array<{ readonly plugin: string; readonly connection: string }> = [];
+  const listeners = new Set<() => void>();
+  let weak = false;
   let named = 0;
   const names = options.names ?? NAMES;
   return {
     bound,
+    linksBound,
+    relisted,
+    turnWeak: (on) => {
+      weak = on;
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
     named: () => named,
     port: {
-      binding: (request) => {
+      weakLinks: {
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        getSnapshot: () => weak,
+      },
+      refreshLinks: (plugin, connection) => {
+        relisted.push({ plugin, connection });
+        return answered<GraphRefreshLinksResult>({ outcome: GraphRefreshOutcome.GraphRefreshStarted, retryAt: '', ...options.relist });
+      },
+      binding: (request, mode) => {
         bound.push(request);
-        return answered<NeighbourhoodBinding>({ source: 'graph', read: 'neighbourhood', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: request.reference }, up: 1, down: 1 } });
+        const links = mode ? 'all' : 'strong';
+        linksBound.push(links);
+        return answered<NeighbourhoodBinding>({ source: 'graph', read: 'neighbourhood', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: request.reference }, up: 1, down: 1, links } });
       },
       kinds: () => {
         named += 1;
@@ -198,6 +235,8 @@ export function createSourceDouble(around: GraphNeighbourhood | undefined) {
     changes: graph.changes.follower,
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
     catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
+    weakLinks: { subscribe: () => () => undefined, getSnapshot: () => false },
+    refreshLinks: () => answered<GraphRefreshLinksResult>({ outcome: GraphRefreshOutcome.GraphRefreshNone, retryAt: '' }),
   };
   return { source, double, asked: double.asked, calls: graph.calls };
 }

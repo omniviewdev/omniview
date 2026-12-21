@@ -316,6 +316,22 @@ func TestThePromptnessChoicesNameNoDurationOfAnImplementation(t *testing.T) {
 	}
 }
 
+func TestTheProbableLinksAreOffUntilAPersonTurnsThemOn(t *testing.T) {
+	weak := GraphHistory.Settings[settingGraphHistoryWeakLinks]
+	assert.Equal(t, settings.Toggle, weak.Type)
+	assert.Equal(t, any(false), weak.Default, "a link that only evidence makes is never listed until a person asks for it")
+	assert.Equal(t, "Show probable links", weak.Label)
+
+	provider := settings.NewProvider(settings.ProviderOpts{PluginSettings: []settings.Category{GraphHistory}})
+	on, err := provider.GetBool(graphHistoryWeakLinksID)
+	require.NoError(t, err)
+	assert.False(t, on, "nothing saved reads the default")
+	require.NoError(t, provider.SetSetting(graphHistoryWeakLinksID, true))
+	on, err = provider.GetBool(graphHistoryWeakLinksID)
+	require.NoError(t, err)
+	assert.True(t, on)
+}
+
 func TestHowLongAndHowMuchIsKeptAreBoundedAndReadWithDefaults(t *testing.T) {
 	retention := GraphHistory.Settings[settingGraphHistoryRetention]
 	size := GraphHistory.Settings[settingGraphHistorySize]

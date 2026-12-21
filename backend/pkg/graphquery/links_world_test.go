@@ -165,6 +165,8 @@ type hubWorld struct {
 	// hostEnv and hostTypes are what the host records of itself: resources of the plugin that stands for the host are in the history, and are the host's own source, not a connection.
 	hostEnv   graphhistory.Environment
 	hostTypes []string
+	// sources are the connections the hub reads, which a test that reads through another connection of the same environment extends.
+	sources []accesstest.Connection
 }
 
 func graphRules(rules []linktest.Rule) []graphhistory.KeyLinkRule {
@@ -219,6 +221,7 @@ func newHubWorld(t testing.TB, rules []linktest.Rule, sensitive []string, resour
 	}) {
 		sources = append(sources, connections[key])
 	}
+	w.sources = sources
 	w.hub, _ = New(Config{
 		Reader: ref, Policy: linkPolicy(accesstest.NewSources(sources...), policy...), Admit: w.admit, Gate: w.gate, Depth: func() int { return 2 }, Report: w.failures,
 		Live: worldLive{w: w}, Links: w.src,

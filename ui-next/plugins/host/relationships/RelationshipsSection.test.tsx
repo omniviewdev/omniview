@@ -269,7 +269,8 @@ describe('the one-step relationship graph', () => {
         canvas.focus(); 
       });
       await user.keyboard('n{Enter}');
-      expect(screen.getByRole('link', { name: 'Gadget g' })).toHaveAttribute('href', '#/other/gadget?connection=south&name=g');
+      // The resource is another plugin's, so the page's plugin's name for a kind of that token is not its name: it is said by its own token.
+      expect(screen.getByRole('link', { name: 'gadgets g' })).toHaveAttribute('href', '#/other/gadget?connection=south&name=g');
       await user.keyboard('{Enter}');
       expect(navigate).toHaveBeenCalledExactlyOnceWith({
         plugin: 'other', connection: 'south',
@@ -291,7 +292,7 @@ describe('the one-step relationship graph', () => {
         binding.say(neighbourhood([alpha, { ...linked, unresolved: true }], edges)); 
       });
       expect(screen.getByRole('img', { name: 'Only referenced' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Gadget g' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'gadgets g' })).toBeInTheDocument();
       act(() => {
         binding.say(neighbourhood([alpha, incarnate(linked, 'replacement')], edges)); 
       });

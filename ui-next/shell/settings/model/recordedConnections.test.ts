@@ -18,6 +18,7 @@ type Held = {
   record?: string | undefined;
   enabled?: boolean | undefined;
   noticed?: boolean | undefined;
+  weakLinks?: boolean | undefined;
 };
 
 function hostWith(initial: Held) {
@@ -33,6 +34,7 @@ function hostWith(initial: Held) {
         setting('connections', 'text', 'Recorded connections', '', held.connections),
         ...(held.excluded === undefined ? [] : [setting('excluded', 'text', 'Left-out connections', '', held.excluded)]),
         ...(held.noticed === undefined ? [] : [setting('noticed', 'toggle', 'Recording notice', '', held.noticed)]),
+        ...(held.weakLinks === undefined ? [] : [setting('weakLinks', 'toggle', 'Show probable links', '', held.weakLinks)]),
       ]),
     },
   });
@@ -166,7 +168,41 @@ describe('the store of the lists', () => {
 
     await store.refresh();
 
-    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'all', chosen: [entry('acme', 'east')], excluded: [entry('acme', 'west')], on: true, noticed: false });
+    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'all', chosen: [entry('acme', 'east')], excluded: [entry('acme', 'west')], on: true, noticed: false, weakLinks: false });
+  });
+
+  it('says whether a person turned on the probable links, which a host that declares no such setting never has', async () => {
+    const off = createRecordedStore(hostWith({ connections: EAST, record: 'all', weakLinks: false }).client);
+    await off.refresh();
+    expect(off.getSnapshot().weakLinks).toBe(false);
+
+    const on = createRecordedStore(hostWith({ connections: EAST, record: 'all', weakLinks: true }).client);
+    await on.refresh();
+    expect(on.getSnapshot().weakLinks).toBe(true);
+
+    const undeclared = createRecordedStore(hostWith({ connections: EAST, record: 'all' }).client);
+    await undeclared.refresh();
+    expect(undeclared.getSnapshot().weakLinks).toBe(false);
+  });
+
+  it('tells what listens when the person turns the probable links on or off in another window', async () => {
+    const host = hostWith({ connections: EAST, record: 'all', weakLinks: false });
+    const store = createRecordedStore(host.client);
+    await store.refresh();
+    const listener = vi.fn();
+    const stop = store.subscribe(listener);
+    await vi.waitFor(() => {
+      expect(host.reads()).toBeGreaterThan(0);
+    });
+    listener.mockClear();
+
+    host.elsewhere({ weakLinks: true });
+    host.tell({ kind: 'host', categories: ['graphHistory'] });
+    await vi.waitFor(() => {
+      expect(store.getSnapshot().weakLinks).toBe(true);
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it('is `chosen` for a host that declares no mode, which is the only way such a host records, and not told of the notice it cannot keep', async () => {
@@ -174,7 +210,7 @@ describe('the store of the lists', () => {
 
     await store.refresh();
 
-    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'chosen', chosen: [entry('acme', 'east')], excluded: [], on: true, noticed: true });
+    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'chosen', chosen: [entry('acme', 'east')], excluded: [], on: true, noticed: true, weakLinks: false });
   });
 
   it('is failed for a mode it does not know, and for a list it cannot read', async () => {

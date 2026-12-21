@@ -23,9 +23,10 @@ const (
 	settingGraphHistoryRetention   = "retentionDays"
 	settingGraphHistorySize        = "maxSizeMiB"
 	settingGraphHistoryPromptness  = "promptness"
+	settingGraphHistoryWeakLinks   = "weakLinks"
 
 	// graphHistoryEnabledID, graphHistoryRecordID, graphHistoryExcludedID, graphHistoryConnectionsID, graphHistoryDepthID, graphHistoryRetentionID,
-	// graphHistorySizeID and graphHistoryPromptnessID are the commit ids of the settings the host reads.
+	// graphHistorySizeID, graphHistoryPromptnessID and graphHistoryWeakLinksID are the commit ids of the settings the host reads.
 	graphHistoryEnabledID     = "graphHistory." + settingGraphHistoryEnabled
 	graphHistoryRecordID      = "graphHistory." + settingGraphHistoryRecord
 	graphHistoryExcludedID    = "graphHistory." + settingGraphHistoryExcluded
@@ -34,6 +35,7 @@ const (
 	graphHistoryRetentionID   = "graphHistory." + settingGraphHistoryRetention
 	graphHistorySizeID        = "graphHistory." + settingGraphHistorySize
 	graphHistoryPromptnessID  = "graphHistory." + settingGraphHistoryPromptness
+	graphHistoryWeakLinksID   = "graphHistory." + settingGraphHistoryWeakLinks
 
 	// defaultGraphHistoryDepth is how many steps around a resource a graph view shows to begin with. The least is one
 	// step, and the most is the deepest read the history answers.
@@ -173,6 +175,13 @@ var GraphHistory = settings.Category{
 				{Value: string(graphhistory.PromptnessEconomy), Label: "Economy", Description: "Records the latest state at intervals. Smaller history; updates arrive later."},
 			},
 			Validator: validateGraphHistoryPromptness,
+		},
+		settingGraphHistoryWeakLinks: {
+			ID:          settingGraphHistoryWeakLinks,
+			Label:       "Show probable links",
+			Description: "Whether the Relationships section also lists resources that only a shared address or a profile name ties to this one, each marked probable. Off, it lists the sure links, which an identity both ends hold proves. A change that only probable links make is not told: the page's Refresh reads them again.",
+			Type:        settings.Toggle,
+			Default:     false,
 		},
 	}, graphHistoryRows()...),
 }

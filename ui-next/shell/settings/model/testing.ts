@@ -35,7 +35,7 @@ export function category(id: string, label: string, description: string, icon: s
 
 /** What the store of recorded connections holds when the host has been read: the connections a person chose are recorded (the mode is `chosen`, which is how recording was before it had one), the history is on and the notice was shown. */
 export function recordedState(chosen: readonly RecordedConnection[] = [], rest: Partial<RecordedState> = {}): RecordedState {
-  return { phase: 'ready', mode: 'chosen', chosen, excluded: [], on: true, noticed: true, ...rest };
+  return { phase: 'ready', mode: 'chosen', chosen, excluded: [], on: true, noticed: true, weakLinks: false, ...rest };
 }
 
 const file = { enabled: true, allowFolders: false, multiple: false, extensions: [] as readonly string[], relative: false };

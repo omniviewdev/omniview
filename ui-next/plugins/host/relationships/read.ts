@@ -1,11 +1,13 @@
+import { dateFromInstant, parseInstant, type Cell } from '@omniviewdev/kit';
 import { useGraphBinding, type GraphBinding } from '@omniviewdev/runtime/api';
 import type { GraphNeighbourhood, GraphNode } from '@omniviewdev/runtime/models';
 import type { DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { GraphRefreshOutcome } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
 import { useRecordingActivity } from '../../../graph/recordingActivity';
 import { line } from '../../../shell/core/notices/text';
 import { useRelationshipActivity } from './activity';
-import { relationshipsOf, type Group, type KindNames, type Relationships } from './model';
+import { relationshipsOf, type Group, type KindNames, type Relationships, type Relistable } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { Refreshes } from './refreshes';
 import { FAILED } from './words';
@@ -19,6 +21,10 @@ import { FAILED } from './words';
 // WHAT FOLLOWS IT. The host: it keeps one watch of the hub for every reader of a binding in this window, reads the answer again when the hub says that what it depends on changed (the connection of the object, the connections that its links reach, and
 // what the host records of the connection), and tells this window only an answer that differs from the last. The section holds no follower, no timer and no read of its own, and a window that stays hidden for 5 s is read for by nobody (the host closes its
 // view, and the hook opens one again when the window is shown). It says that it is not live when the binding says that nothing keeps it current (`state.freshness`).
+//
+// THE LINKS THAT KEYS MAKE. The binding follows the sure ones (`links: 'strong'`) and, when the person turned on `graphHistory.weakLinks`, the probable ones as well (`'all'`): the binding is made again when the setting changes. The hub decides what is linked and what the caller may read of it,
+// and the section draws what it says. It asks a connection to list its keys again (`RefreshLinks`) only when the person presses the button, once for each press, and reads nothing from the answer but whether the host refused and when it may be asked again: the change that a list makes
+// when it lands comes as any change of what the binding reads does.
 //
 // WHEN IT ASKS AGAIN. When the page's Refresh is asked, and when the person asks again after a failure: the host reads again, and the section makes the binding again with the authority that is current. A watch that the hub could not give does not make
 // the read fail: the host says by the state that the answer is not live, and the person's Refresh asks the hub for a watch again.
@@ -72,12 +78,22 @@ export function problemOf({ error, phase }: DataState): Problem {
 /** Authority failures are outside the binding's sanitized error channel. Never display raw plugin text. */
 const AUTHORITY_FAILURE: Problem = { code: 'AUTHORITY_RESOLUTION', detail: 'Could not resolve the resource authority. Check the connection and retry.', retry: true };
 
+/** What the person's ask for connections to list their keys again came to: nothing yet, under way, or refused by the host because a list was asked for a moment ago, with when it may be asked again. */
+export type Relisting = {
+  readonly kind: 'idle' | 'busy' | 'refused';
+  /** When a refused ask may be made again, as a time; absent when the host did not say. */
+  readonly retryAt: Cell | undefined;
+  readonly ask: (connections: readonly Relistable[]) => void;
+};
+
 export type Relationship = {
   readonly state: RelationshipsState;
   /** Whether the host keeps the answer current. */
   readonly live: boolean;
   /** The person's Refresh or Retry. */
   readonly refresh: () => void;
+  /** The person's ask for the connections whose keys have no source of updates to list them again. */
+  readonly relisting: Relisting;
 };
 
 /** What the hub says of the connection: the one read whose change says that what the host records of it changed. */
@@ -92,10 +108,13 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   const [names, setNames] = useState<KindNames>();
   const [failure, setFailure] = useState<Problem>();
   const [busy, setBusy] = useState(false);
+  const [relist, setRelist] = useState<Pick<Relisting, 'kind' | 'retryAt'>>({ kind: 'idle', retryAt: undefined });
+  // Whether the person turned on the probable links: the binding is made again, with the other mode, when they change it.
+  const weak = useSyncExternalStore(port.weakLinks.subscribe, port.weakLinks.getSnapshot);
 
-  // The binding of the object, with the authority that is current for its kind: asked once for as long as the section is drawn, and again with a Refresh.
+  // The binding of the object, with the authority that is current for its kind: asked once for as long as the section is drawn, and again with a Refresh and when the person turns the probable links on or off.
   useEffect(() => {
-    const call = port.binding(held);
+    const call = port.binding(held, weak);
     let active = true;
     Promise.resolve(call).then((made) => {
       if (active) {
@@ -112,7 +131,7 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
       active = false;
       call.cancel();
     };
-  }, [port, held, attempt]);
+  }, [port, held, attempt, weak]);
 
   // What the hub says of the connection: its answer changes when what the host records of the connection does.
   const infoBinding = useMemo<InfoBinding>(() => ({ source: 'graph', read: 'info', request: { pluginID: held.plugin, route: { connection: held.connection } } }), [held]);
@@ -167,6 +186,35 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }, [refreshBinding]);
   useEffect(() => refreshes.subscribe(refresh), [refreshes, refresh]);
 
+  // The person's ask for connections to list their keys again, one call for each connection and none for any other reason. Its answer is only drawn while the section is.
+  const drawn = useRef(true);
+  useEffect(() => {
+    drawn.current = true;
+    return () => {
+      drawn.current = false;
+    };
+  }, []);
+  const ask = useCallback((connections: readonly Relistable[]) => {
+    setRelist({ kind: 'busy', retryAt: undefined });
+    void Promise.all(connections.map(async ({ plugin, connection }) => port.refreshLinks(plugin, connection))).then(
+      (answers) => {
+        if (!drawn.current) {
+          return;
+        }
+
+        const retries = answers.filter(({ outcome }) => outcome === GraphRefreshOutcome.GraphRefreshRefused).map(({ retryAt }) => parseInstant(retryAt));
+        const latest = retries.reduce<bigint | undefined>((most, at) => (at !== undefined && (most === undefined || at > most) ? at : most), undefined);
+        setRelist(retries.length === 0 ? { kind: 'idle', retryAt: undefined } : { kind: 'refused', retryAt: latest === undefined ? undefined : { kind: 'time', at: dateFromInstant(latest.toString()).getTime() } });
+      },
+      () => {
+        if (drawn.current) {
+          setRelist({ kind: 'idle', retryAt: undefined });
+        }
+      },
+    );
+  }, [port]);
+  const relisting = useMemo<Relisting>(() => ({ ...relist, ask }), [relist, ask]);
+
   const ready = useMemo(() => {
     if (data === undefined || names === undefined) {
       return undefined;
@@ -194,5 +242,5 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }
 
   useRelationshipActivity(said, binding !== undefined && failure === undefined, state, data);
-  return { state: said, live: state.freshness === 'live' && state.phase === 'ready', refresh };
+  return { state: said, live: state.freshness === 'live' && state.phase === 'ready', refresh, relisting };
 }

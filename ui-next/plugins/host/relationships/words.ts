@@ -127,6 +127,47 @@ export const MORE = {
   fewer: 'Show fewer',
 };
 
+/** How sure a link that keys made is: a sure one is an identity both ends hold, a probable one is evidence (a shared address, a profile name). */
+export type RowLinkStrength = 'strong' | 'weak';
+
+/**
+ * What a row that keys made says of how it matched: the popover that says why, and the marks of how sure the link is. The words for sureness are the Graph page's (`Sure`, `Probable`), so that one link is called one thing wherever it is read.
+ */
+export const LINKS = {
+  why: 'Why linked',
+  probable: { icon: 'circle-help', label: 'Probable', description: 'Only a shared address or a name ties it to this resource: evidence, and no proof.' } satisfies MarkWords,
+  conflict: { icon: 'triangle-alert', label: 'Conflict', description: 'The resources that are one thing disagree on another identity they hold.' } satisfies MarkWords,
+  /** The labels of what the popover says of one link. */
+  parts: { key: 'Key', value: 'Value', also: 'And', rule: 'Rule', strength: 'Strength', since: 'Since' },
+  strength: { strong: 'Sure', weak: 'Probable' } satisfies Readonly<Record<RowLinkStrength, string>>,
+};
+
+/**
+ * A resource that a link reaches and that the caller may not read: its plugin's mark and its kind are all that is said of it. The words are the Graph page's (`Not readable`): the title of the block, and the mark of each row.
+ */
+export const STUBS = {
+  title: 'Not readable',
+  mark: { icon: 'eye-off', label: 'Not readable', description: 'A link reaches a resource that this window may not read: only the kind of it is known. It has no name, details or page here.' } satisfies MarkWords,
+};
+
+/**
+ * The state of the host's index of the keys that links are made from: some of it is not all listed (`building`), the last list failed, or it is as of the time of its last list, for a type that nothing keeps current. A connection is never named: what is said is
+ * that the links are not all known, or are as of a time.
+ */
+export type IndexState = 'building' | 'failed' | 'as-of';
+
+/** What the section says of the index of keys, and of the person's ask to list again. `Links incomplete` is the Graph page's word for a read that the index did not know all of. */
+export const INDEX = {
+  states: {
+    building: { icon: 'loader-circle', label: 'Links incomplete', description: 'The links that some connections make are not all known now: their keys are not all listed yet, so a link that is missing may only be unknown.' },
+    failed: { icon: 'triangle-alert', label: 'Links incomplete', description: 'The links that some connections make are not all known now: the last list of their keys failed, so what is shown is as of the last list that worked.' },
+    'as-of': { icon: 'history', label: 'Links as of', description: 'The keys of some connections are listed when they connect and when asked, so their links are as of this time.' },
+  } satisfies Readonly<Record<IndexState, MarkWords>>,
+  unmatched: { icon: 'unplug', label: 'Unmatched', description: 'References that no resource you may read holds.' } satisfies MarkWords,
+  refresh: 'Refresh links',
+  refused: { icon: 'hourglass', label: 'Refresh refused', description: 'The connection was asked to list its keys again a moment ago. Try again at this time.' } satisfies MarkWords,
+};
+
 const HINTS: Readonly<Record<string, string>> = {
   TIMEOUT: 'The graph read timed out. Retry after connection startup.',
   UNAVAILABLE: 'Check the connection and resource discovery, then retry.',
