@@ -18,8 +18,8 @@ export const PAGES = [
   { id: 'general', title: 'General' },
   { id: 'editor', title: 'Editor' },
   { id: 'terminal', title: 'Terminal' },
-  { id: 'telemetry', title: 'Privacy & diagnostics' },
-  { id: 'developer', title: 'Developer Settings' },
+  { id: 'telemetry', title: 'Privacy & Diagnostics' },
+  { id: 'developer', title: 'Advanced' },
 ];
 
 /** Next's preferred native Settings size and the minimum supported by the window host. */
@@ -123,7 +123,7 @@ export async function openSettings(env, container, params = {}) {
 
 /** Chooses a page in the expanded Settings tree and waits for its content in either container. */
 export async function goToPage(page, id) {
-  await page.locator(`[data-settings-part="tree"] [role="treeitem"][data-settings-page="${id}"]`).click();
+  await page.locator(`[data-settings-part="nav"] [role="treeitem"][data-ov-id="${id}"]`).click();
   // `attached`, not visible: Playwright's WebKit does not call a page's section visible when it is taller than the pane that scrolls it (its header and rows are).
   await page.waitForSelector(`[data-settings-part="page"][data-settings-page-id="${id}"]`, { state: 'attached', timeout: 5000 });
 }
