@@ -555,13 +555,16 @@ function FlowTools({ reductions, nouns, groups, waitingLabel, cyclesLabel, activ
   readonly onCollapse: NonNullable<ReadyProps['onCollapse']>;
   readonly openList: (target: ListTarget) => void;
 }) {
-  if (groups.length === 0 && waitingLabel === undefined && cyclesLabel === undefined && !REDUCTIONS.some((key) => reductions[key] > 0)) {
-    return null;
+  const commands = groups.length > 0 || waitingLabel !== undefined || REDUCTIONS.some((key) => reductions[key] > 0);
+  // A count of connections that loop back is a note: no command and no reduction. It stands beside the group of the reductions, and alone where there is none.
+  const note = cyclesLabel === undefined ? null : <Chip data-ov-part="cycle-count">{cyclesLabel}</Chip>;
+  if (!commands) {
+    return note === null ? null : <div className={styles.reductions}>{note}</div>;
   }
 
   return (
     <div className={styles.reductions}>
-      <RovingGroup label="Graph reductions" gap={4} align="center" wrap data-ov-part="reductions">
+      <RovingGroup label="Graph reductions" gap={4} wrap data-ov-part="reductions">
         {waitingLabel === undefined ? null : (
           <Chip
             data-ov-part="waiting-count"
@@ -589,9 +592,9 @@ function FlowTools({ reductions, nouns, groups, waitingLabel, cyclesLabel, activ
             </Chip>
           );
         })}
-        {cyclesLabel === undefined ? null : <Chip data-ov-part="cycle-count">{cyclesLabel}</Chip>}
         <GroupActions key={groups[0]?.id} groups={groups} onCollapse={onCollapse} />
       </RovingGroup>
+      {note}
     </div>
   );
 }
@@ -689,8 +692,11 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const paint = drawing?.paint;
   const waiting = useMemo(() => placed === undefined ? undefined : waitingCounts(placed, shaped, originals ?? model.byId), [placed, shaped, originals, model.byId]);
   const waitingLabel = waiting === undefined || waiting.total === 0 ? undefined : waiting.activity === undefined ? WORDS.waiting(waiting.total) : `${WORDS.waiting(waiting.total)} · ${WORDS.activity[waiting.activity]}`;
-  const liveStatus = waitingLabel === undefined ? status : status ? `${status} · ${waitingLabel}` : waitingLabel;
   const cycles = useMemo(() => shaped === undefined ? 0 : cycleCount(placed?.flow?.reversed, shaped.bundles), [placed, shaped]);
+  const cyclesLabel = cycles === 0 ? undefined : words.cycles(cycles);
+  // What the status line says to the eye, a screen reader hears after the caller's own sentence: what waits, then the connections that loop back.
+  const noted = [waitingLabel, cyclesLabel].filter((part) => part !== undefined).join(' · ');
+  const liveStatus = noted === '' ? status : status ? `${status} · ${noted}` : noted;
   const canChangeView = !overloaded && (onViewChange !== undefined || localView);
   const showViewToggle = canChangeView && (localView || canvas.viewToggle !== 'external');
   const view = overloaded || (localView && inspecting) ? 'list' : canvas.view ?? 'graph';
@@ -2319,7 +2325,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
             nouns={nouns}
             groups={focusedGroups}
             waitingLabel={waitingLabel}
-            cyclesLabel={cycles === 0 ? undefined : words.cycles(cycles)}
+            cyclesLabel={cyclesLabel}
             activity={waiting?.activity}
             onCollapse={requestGroup}
             openList={(key) => {

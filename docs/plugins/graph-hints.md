@@ -35,7 +35,7 @@ Add a `graph` member to a pack your `plugin.yaml` already declares under `visual
 }
 ```
 
-The Kubernetes plugin ships a small `graph` section as a worked example (`visuals/kubernetes-kinds.json`: a tier for each of Deployments, ReplicaSets and Pods, replica counts and restarts as chips, and a fold threshold for Pods).
+The Kubernetes plugin carries a small `graph` section as a worked example in `visuals/kubernetes-kinds.json`: a tier for each of Deployments, ReplicaSets and Pods, replica counts and restarts as chips, and a fold threshold for Pods. It ships with [omniview-plugin-kubernetes#448](https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/448), which is open and not yet merged, so no released Kubernetes plugin has it.
 
 ## What you can say
 

@@ -193,8 +193,13 @@
     grid-area: 3 / 1;
   }
 
+  /* The commands of the reductions, and beside them the notes that are no command (a count of connections that loop back). */
   .reductions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     min-width: 0;
+    gap: var(--ov-spacing-4);
   }
 
   .tools:not(:empty),

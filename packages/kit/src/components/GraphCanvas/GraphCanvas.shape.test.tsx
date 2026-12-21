@@ -330,23 +330,50 @@ describe('GraphCanvas flow cycles', () => {
   const call = (id: string, from: string, to: string): CanvasEdge => ({ id, from, to, role: 'flow', label: 'calls', state: 'present' });
   const chain = [call('ab', 'a', 'b'), call('bc', 'b', 'c')];
   const props = { ...FLOW, centreId: undefined, nodes: hosts, onSelect: vi.fn() };
+  // The count is said twice, to the eye in the chip and to a screen reader in the live region, so ask for each by its part.
+  const chip = () => document.querySelector<HTMLElement>('[data-ov-part="cycle-count"]');
+  const live = () => document.querySelector<HTMLElement>('[role="status"][data-ov-part="status"]');
 
   it('says how many connections are drawn back to close a cycle, counting each original, and nothing for a graph without one', () => {
     const { rerender } = render(<GraphCanvas {...props} edges={chain} />);
     expect(screen.queryByText(/loops? back/)).toBeNull();
 
     rerender(<GraphCanvas {...props} edges={[...chain, call('ca', 'c', 'a')]} />);
-    const one = screen.getByText('1 connection loops back');
-    expect(one.closest('button')).toBeNull();
+    expect(chip()?.textContent).toBe('1 connection loops back');
+    expect(chip()?.closest('button')).toBeNull();
 
     // Two connections from c to a share one line. It is turned back once and holds both.
     rerender(<GraphCanvas {...props} edges={[...chain, call('ca', 'c', 'a'), call('ca-again', 'c', 'a')]} />);
-    expect(screen.getByText('2 connections loop back')).toBeTruthy();
+    expect(chip()?.textContent).toBe('2 connections loop back');
     expect(screen.getByRole('button', { name: /1 connection merged/i })).toBeTruthy();
   });
 
   it('counts a connection from a resource to itself', () => {
     render(<GraphCanvas {...props} nodes={hosts.slice(0, 1)} edges={[call('aa', 'a', 'a')]} />);
-    expect(screen.getByText('1 connection loops back')).toBeTruthy();
+    expect(chip()?.textContent).toBe('1 connection loops back');
+  });
+
+  it('stands beside the group of the reductions, not in it, and leaves no empty group where it is the only note', () => {
+    const { rerender } = render(<GraphCanvas {...props} edges={[...chain, call('ca', 'c', 'a'), call('ca-again', 'c', 'a')]} />);
+    const group = screen.getByRole('group', { name: 'Graph reductions' });
+    expect(within(group).getByRole('button', { name: /1 connection merged/i })).toBeTruthy();
+    expect(chip()).not.toBeNull();
+    expect(group.contains(chip())).toBe(false);
+    expect(chip()?.parentElement).toBe(group.parentElement);
+
+    rerender(<GraphCanvas {...props} edges={[...chain, call('ca', 'c', 'a')]} />);
+    expect(chip()?.textContent).toBe('1 connection loops back');
+    expect(screen.queryByRole('group', { name: 'Graph reductions' })).toBeNull();
+  });
+
+  it('says the count in the live region after the caller’s own sentence, and drops it with the cycle', () => {
+    const { rerender } = render(<GraphCanvas {...props} status="Read at 12:00" edges={chain} />);
+    expect(live()?.textContent).toBe('Read at 12:00');
+
+    rerender(<GraphCanvas {...props} status="Read at 12:01" edges={[...chain, call('ca', 'c', 'a')]} />);
+    expect(live()?.textContent).toBe('Read at 12:01 · 1 connection loops back');
+
+    rerender(<GraphCanvas {...props} status="Read at 12:02" edges={chain} />);
+    expect(live()?.textContent).toBe('Read at 12:02');
   });
 });

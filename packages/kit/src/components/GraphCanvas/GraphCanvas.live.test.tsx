@@ -414,6 +414,17 @@ describe('GraphCanvas: live announcements', () => {
     expect(camera(container).querySelectorAll('[data-ov-activity="healthy"]').length).toBeGreaterThan(1);
   });
 
+  it('speaks the connections that loop back after what waits, in the one line of a batch that closes a cycle', () => {
+    const { rerender } = render(<GraphCanvas {...base} />);
+    const arrivals = ['arrival-a', 'arrival-b'];
+    const nodes = [...base.nodes, ...arrivals.map((id) => node(id, { groupId: 'b' }))];
+    const edges = [...base.edges, link('a-ready', 'a-source'), ...arrivals.map((id) => link('b-source', id))];
+
+    expect(spoken(() => {
+      rerender(<GraphCanvas {...base} nodes={nodes} edges={edges} status="Read at 12:01" />);
+    })).toEqual(['status: Read at 12:01 · 1 waiting · 1 connection loops back']);
+  });
+
   it('speaks nothing for a batch that changes no more than what the cards show', () => {
     const { rerender } = render(<GraphCanvas {...base} />);
     const nodes = base.nodes.map((current): CanvasNode => ({ ...current, activity: 'progress', mark: 'changed' }));
