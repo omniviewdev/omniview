@@ -147,6 +147,8 @@ type entry struct {
 	targets   []invocation.Target
 	admission *invocation.Request
 	linking   bool
+	// findings says that the watches of the entry are told when the open findings of what they follow change. Only the person's own window asks it, and it is in the key.
+	findings bool
 
 	// Everything below is guarded by the lock of the registry.
 	live bool
@@ -430,12 +432,13 @@ func (u *Upkeep) FindingsChanged(plugin, connection string) {
 	}
 }
 
-// Entries are partitioned by admitted detail and owner. Only an authenticated
-// host window is granted DetailFull. A weak-link walk watches whole named
-// connections instead of a root. A scoped or typed feed cannot be invalidated
-// by a connection-only mark: it might concern something outside that feed.
+// Entries are partitioned by whether they follow findings, which only an
+// authenticated host window is granted, and by owner. That is no detail of the
+// runs a read is told. A weak-link walk watches whole named connections
+// instead of a root. A scoped or typed feed cannot be invalidated by a
+// connection-only mark: it might concern something outside that feed.
 func (e *entry) followsFindings(key access.Key) bool {
-	if e.principal.Kind() != invocation.KindWindow || e.watches[0].detail != DetailFull {
+	if !e.findings {
 		return false
 	}
 	if root := e.changes.Root; root != nil {
@@ -1194,6 +1197,8 @@ type newWatchFor struct {
 	reach     access.Reach
 	admission *invocation.Request
 	linking   bool
+	// findings is what the request asked of findings, for a caller that may be told them.
+	findings bool
 	// base is the signature of the reach that the watch is held against: the one the call computed, or the one of the cursor that it continues. gen is what the registry counted of the
 	// changes of what connections observe (see reachGen) when the call began to compute the reach, which the registry compares when it holds the watch: if the host said that a
 	// connection changed meanwhile, the reach may be from before the change, and no input of the host reaches an entry that was not held then.
@@ -1393,7 +1398,7 @@ func (r *registry) takeLocked(n *newWatchFor, held *ownerWatches) (*watch, bool)
 // entryForLocked finds the entry that the watch shares, or makes it, and puts the watch in it. It says whether the pump has something to do for the watch: a reach to compute, or a
 // nudge to tell.
 func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
-	key := n.request.Changes.key(reachKeyOf(n.principal), n.detail)
+	key := n.request.Changes.key(reachKeyOf(n.principal), n.detail, n.findings)
 	if n.admission != nil {
 		// A window's boundary can distinguish owners even when their access rules are identical.
 		key += n.principal.Owner()
@@ -1407,8 +1412,8 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 		changes := cloneChanges(n.request.Changes)
 		e = &entry{
 			key: key, changes: changes, targets: changes.targets(), admission: n.admission,
-			linking: n.linking && (changes.Root == nil || changes.Root.Links),
-			live:    true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
+			linking: n.linking && (changes.Root == nil || changes.Root.Links), findings: n.findings,
+			live: true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
 			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, computing: false, committed: false, last: time.Time{},
 			deferred: nil, linkMarks: nil, lastLinks: time.Time{}, generation: 0, resolved: 0, applied: 0, retryAt: time.Time{}, backoff: 0, peeked: n.start, peekedAt: 0, failing: false,
 			ticks: nil,

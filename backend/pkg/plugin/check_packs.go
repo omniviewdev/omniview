@@ -46,6 +46,8 @@ func runningCheckSource(record *plugintypes.PluginRecord) bool {
 // those files from its admitted source. As with the installed README, wait for
 // any install, rollback or rebind before opening the bundle, and close it before
 // the next transaction can replace it. No record lock is held across I/O.
+// A pack that would take the plugin past maxChecksPerPlugin checks is refused
+// whole, like one that fails to parse, and the packs after it that fit are kept.
 func (pm *pluginManager) readCheckPacks(id string) (*lifecycle.PluginStateMachine, []check.Pack) {
 	install := pm.installOpsLock(id)
 	install.Lock()
@@ -69,9 +71,11 @@ func (pm *pluginManager) readCheckPacks(id string) (*lifecycle.PluginStateMachin
 	}
 	defer root.Close()
 	packs := make([]check.Pack, 0, len(files))
+	held := 0
 	for _, file := range files {
 		pack, parseErr := parseCheckPack(id, root, file)
-		if parseErr == nil {
+		if parseErr == nil && held+len(pack.Checks) <= maxChecksPerPlugin {
+			held += len(pack.Checks)
 			packs = append(packs, pack)
 		}
 	}

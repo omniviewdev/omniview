@@ -514,8 +514,9 @@ func (b *linkBatch) permitted(ctx context.Context, e *entry, policy *access.Poli
 
 // Check each origin against the current reach, not the union of every origin
 // in the batch: losing one connection must not disclose its live reset through
-// an unrelated key change that remains readable.
-func (b *linkBatch) readable(reach access.Reach, root *WatchRoot, detail Detail) resets {
+// an unrelated key change that remains readable. A read is told of findings only
+// when it is the person's own, for a watch that asked.
+func (b *linkBatch) readable(reach access.Reach, root *WatchRoot, findings bool) resets {
 	if root != nil && !readsConnection(reach, rootKey(root)) {
 		return 0
 	}
@@ -525,7 +526,7 @@ func (b *linkBatch) readable(reach access.Reach, root *WatchRoot, detail Detail)
 			if readsConnection(reach, origin.key) {
 				return resetLinks // A link reset takes precedence and also refreshes the picture.
 			}
-		} else if detail == DetailFull && observesConnection(reach, origin.key) {
+		} else if findings && observesConnection(reach, origin.key) {
 			causes = resetLive
 		}
 	}
@@ -554,8 +555,8 @@ func (b *linkBatch) retained(e *entry) *linkBatch {
 }
 
 // A read without the window's stamp cannot see or consume a private mark.
-func (b *linkBatch) unread(detail Detail) *linkBatch {
-	if detail == DetailFull {
+func (b *linkBatch) unread(findings bool) *linkBatch {
+	if findings {
 		return nil
 	}
 	return b.without(func(origin liveKey) bool { return origin.cause != resetLive })

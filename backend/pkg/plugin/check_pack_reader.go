@@ -18,6 +18,9 @@ import (
 const (
 	maxCheckPackBytes = 256 << 10
 	maxChecksPerPack  = 128
+	// Every check of a plugin judges every object of every connection the plugin has, and each can hold findings. A plugin
+	// may declare config.MaxCheckPacks packs of maxChecksPerPack checks, which are 2,048 of them.
+	maxChecksPerPlugin = 2 * maxChecksPerPack
 	// Bound nested collections before decoding into SDK values. In particular,
 	// yaml.v3 compares each mapping key with every other key to find duplicates.
 	maxCheckPackDepth    = 32

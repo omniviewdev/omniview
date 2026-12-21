@@ -27,7 +27,10 @@ type graphChecks struct {
 }
 
 // EnableChecks wires the native pack loader to the ingest before plugins start.
-// The ingest owns the engine through shutdown; it is not a window service.
+// The ingest owns the engine through shutdown; it is not a window service. The
+// graph only counts what is open, so the engine keeps nothing that resolved:
+// a plugin cannot fill the host's memory with the findings of objects it made
+// and deleted.
 func (g *GraphIngest) EnableChecks(ctx context.Context) *checks.Engine {
 	if g.checks != nil {
 		return g.checks.engine
@@ -40,7 +43,7 @@ func (g *GraphIngest) EnableChecks(ctx context.Context) *checks.Engine {
 	gc.feed.onDemand = gc.demand
 	gc.engine = checks.New(invocation.HostContext(ctx), checks.Ports{
 		Inputs: gc.feed, Settings: gc.policy, Redactor: gc.policy, Clock: g.clock, Sink: gc.policy,
-	}, checks.Options{Workers: 0, Turn: 0})
+	}, checks.Options{Workers: 0, Turn: 0, PluginFindings: 0, DropResolved: true})
 	g.checks = gc
 	return gc.engine
 }

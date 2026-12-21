@@ -563,7 +563,8 @@ func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatc
 			defer release()
 		}
 		var err error
-		watched, err = q.hub.Watch(ctx, principalOf(ctx), request, u.watchDetail(ctx))
+		request.Findings = u.followsFindings(ctx)
+		watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
 		if err == nil && request.State != nil {
 			feed.state.touch()
 		}

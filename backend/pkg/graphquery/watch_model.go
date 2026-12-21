@@ -36,6 +36,10 @@ type WatchRequest struct {
 	// Cursor continues a watch that ended, or one that another caller held: the cursor that a delta of a watch of the same changes, for the same principal, gave. The watch
 	// then begins where that watch left off, and its first nudge says so at once. It is empty for a watch that begins now. A watch with no changes part takes none.
 	Cursor string `json:"cursor"`
+	// Findings asks to be told, by a reset (see [ResetLive]), when the open findings of what the watch follows changed: they are the person's own to see, so only a window of
+	// the host that the transport authenticated is granted it, and any other caller is taken for one that did not ask. It is no detail of the runs a read is told: a feed that
+	// reads trimmed is told the same, and a watch that does not ask is never told. It is part of what an entry shares, so that watches that differ in it share none.
+	Findings bool `json:"findings"`
 }
 
 // WatchChanges says what a watch follows of the history: the populations that the caller may read of some connections, which the watch follows as the reach changes, or, with a
@@ -459,7 +463,7 @@ func (c *WatchChanges) targets() []invocation.Target {
 }
 
 // key writes what two watches must share to share an entry, as text that no two requests write alike: each text with its length, each list with its count.
-func (c *WatchChanges) key(rk reachKey, detail Detail) string {
+func (c *WatchChanges) key(rk reachKey, detail Detail, findings bool) string {
 	var text strings.Builder
 	write := func(values ...string) {
 		for _, value := range values {
@@ -474,6 +478,11 @@ func (c *WatchChanges) key(rk reachKey, detail Detail) string {
 	}
 	write(rk.facts()...)
 	count(int(detail))
+	if findings {
+		count(1)
+	} else {
+		count(0)
+	}
 	count(len(c.Connections))
 	for i := range c.Connections {
 		connection := &c.Connections[i]

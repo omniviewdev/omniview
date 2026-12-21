@@ -24,14 +24,22 @@ func (f *graphCheckFeed) hasDemand() bool {
 	return len(f.connections) != 0
 }
 
-// Only a live neighbourhood follows findings. Feeds always hold trimmed watches,
-// even for a host window, so they can never carry full action runs.
-func (u *graphUpstream) watchDetail(ctx context.Context) graphquery.Detail {
+// Only a live walk around a root follows findings, and only for the person's own
+// window: a neighbourhood that shows badges, and the feed of the changes around a
+// root that the Graph page follows its own neighbourhood with. The watch is
+// always trimmed, so a feed can never carry full action runs.
+func (u *graphUpstream) followsFindings(ctx context.Context) bool {
 	q := u.arm.queries
-	if u.verb.operation != graphquery.OperationNeighbourhood || u.fixed || u.detail != graphquery.DetailFull || q.ingest == nil || q.ingest.checks == nil {
-		return graphquery.DetailTrimmed
+	if u.fixed || u.detail != graphquery.DetailFull || q.ingest == nil || q.ingest.checks == nil || !q.ownWindow(ctx) {
+		return false
 	}
-	return q.actionDetail(ctx)
+	switch read := u.read.(type) {
+	case neighbourhoodRead:
+		return true
+	case changesRead:
+		return read.request.Target.Reference != nil
+	}
+	return false
 }
 
 // projectFindings runs after the hub admitted the live answer, never while it

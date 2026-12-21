@@ -2,6 +2,7 @@ package checks
 
 import (
 	"encoding/json"
+	"runtime"
 	"testing"
 	"time"
 
@@ -73,6 +74,56 @@ func TestSchemaRevisionRetiresWhenItsLastTypeLetsGo(t *testing.T) {
 	e.dropEnv("k1")
 	if held() {
 		t.Fatal("the programs of a revision that no type declares its bodies with are still held")
+	}
+}
+
+// A turn holds the lock of its connection until it has recorded what it found, and whoever retires a run waits for it, with the
+// locks of its own held: a plugin that is turned off waits for every turn that is under way. A run that is retired stops first,
+// so that the turn judges no further object with it and the wait is for the evaluation it is in, not for the rest of the turn.
+func TestRetireStopsTheRunsBeforeItWaitsForTheTurnsUnderWay(t *testing.T) {
+	e := New(t.Context(), Ports{Inputs: nil, Settings: nil, Clock: SystemClock(), Sink: nil, Redactor: passthrough{}}, Options{Workers: 1, Turn: 0})
+	t.Cleanup(func() { _ = e.Close() })
+	c := newConnState(Connection{ID: "conn", Provider: testPlugin})
+	data := widgetCheck()
+	run := newCheckRun(load(t, data), nil, nil, FindingCheck{Plugin: testPlugin, ID: data.ID})
+
+	c.turns.RLock() // A turn that is under way.
+	retired := make(chan struct{})
+	go func() {
+		defer close(retired)
+		e.retire(c, plan{retired: []*checkRun{run}})
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for !run.retired.Load() {
+		if time.Now().After(deadline) {
+			c.turns.RUnlock()
+			<-retired
+			t.Fatal("the run was not stopped while a turn was under way: the turn judges every object it has left with it")
+		}
+		runtime.Gosched()
+	}
+	c.turns.RUnlock()
+	<-retired
+}
+
+// Every load of a pack visits every connection of the engine, and the turns of a plugin's checks on its own connection are the
+// whole of what its checks do. A connection that retires nothing does not wait for them.
+func TestRetireOfNothingWaitsForNoTurn(t *testing.T) {
+	e := New(t.Context(), Ports{Inputs: nil, Settings: nil, Clock: SystemClock(), Sink: nil, Redactor: passthrough{}}, Options{Workers: 1, Turn: 0})
+	t.Cleanup(func() { _ = e.Close() })
+	c := newConnState(Connection{ID: "conn", Provider: testPlugin})
+
+	c.turns.RLock() // A turn that is under way.
+	defer c.turns.RUnlock()
+	retired := make(chan struct{})
+	go func() {
+		defer close(retired)
+		e.retire(c, plan{})
+	}()
+	select {
+	case <-retired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a connection that retires nothing waited for the turn under way")
 	}
 }
 

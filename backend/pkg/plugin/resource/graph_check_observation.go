@@ -146,6 +146,7 @@ func (s *ingestSource) publishChecks(readErr error) {
 		g.policy.refresh(*f.lease, typ)
 		return
 	}
+	badged := f.hadBadge(g)
 	s.watching.Lock()
 	removed := f.removed[:0]
 	for _, address := range f.removed {
@@ -158,6 +159,27 @@ func (s *ingestSource) publishChecks(readErr error) {
 	s.watching.Unlock()
 	g.feed.remove(*f.lease, typ, removed)
 	g.feed.upsert(*f.lease, typ, f.subjects)
+	if badged {
+		// A badge read between the move and the verdict finds none, and a finding that holds is confirmed with
+		// nothing to tell: no transition would ever say the answer that read gave is old.
+		g.policy.wake(c.key)
+	}
+}
+
+// hadBadge says whether a subject that the frame stages again had an open badge at the version it replaces, which is
+// read before the positions move to the new one.
+func (f *graphCheckFrame) hadBadge(g *graphChecks) bool {
+	for address, pos := range f.positions {
+		old, held := f.source.checked.positions[address]
+		if !held || old.version == pos.version {
+			continue
+		}
+		subject, found := g.feed.lookup(*f.lease, f.source.typ.typ, old.key)
+		if found && subject.Version == old.version && g.engine.OpenBadge(f.lease.ID, old.key, subject.Reference, old.version).Count > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *ingestSource) dropChecks() {

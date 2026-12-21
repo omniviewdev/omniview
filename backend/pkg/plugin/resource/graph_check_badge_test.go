@@ -7,9 +7,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 func newBadgeRig(t *testing.T) (*graphArmRig, *graphReader) {
@@ -182,6 +186,65 @@ func TestGraphFindingsAloneChangeTheLiveAnswer(t *testing.T) {
 		require.Equal(t, first.ViewGeneration, last.ViewGeneration)
 		requireGraphFindings(t, []byte(viewAnswerOf(t, last)), nil)
 		require.Equal(t, []string{viewdata.KindAnswer}, kindsOf(other.window.told(trimmed.ViewID)))
+	})
+}
+
+// The Graph page reads the neighbourhood of its centre directly and follows the changes around it with a feed of the root, which reads trimmed runs. A change of the findings
+// alone is no change of the history, and the feed hears it as a reset of its own: only the person's own window is told, and no other window's feed is.
+func TestGraphFindingsReachAFeedOfTheRootOfAWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, own := newBadgeRig(t)
+		other := rig.reader(12)
+		feed := graphBindingText("changes", map[string]any{"target": rig.podTarget("busy"), "up": 1, "down": 1})
+		opened, trimmed := rig.open(own, feed), rig.open(other, feed)
+		first := firstTold(own, opened)
+		require.NotEmpty(t, rig.upstreamOf(own).token(), "the feed follows its root")
+
+		require.Empty(t, rig.ingest.checks.engine.LoadPacks("p1", nil))
+		rig.ingest.checks.engine.Flush()
+		rig.settle()
+		require.Equal(t, []string{viewdata.KindAnswer, viewdata.KindReset, viewdata.KindAnswer}, kindsOf(own.window.told(opened.ViewID)))
+		require.NotEqual(t, first.ViewGeneration, lastTold(own, opened).ViewGeneration, "the reader is told to read what it follows again")
+		require.Equal(t, []string{viewdata.KindAnswer}, kindsOf(other.window.told(trimmed.ViewID)))
+	})
+}
+
+// A fact that the history does not version can change what a check sees and not what it says: the subject is judged again, and the finding that holds is confirmed with no change to
+// tell. A badge that was read while the new version was not yet judged says there is none, and nothing would ever say otherwise, so the route is told that findings changed.
+func TestGraphFindingsAreToldAgainWhenABadgedSubjectIsJudgedAgainAndStillFires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, own := newBadgeRig(t)
+		engine := rig.ingest.checks.engine
+		still := check.Check{
+			ID: "p1/phase", Version: "1.0.0", Title: "Not failed", Category: check.CategoryReliability, Severity: severity.Warning, Maturity: check.MaturityStable,
+			Target: check.Target{Provider: "p1", Type: "pods"}, When: `self.facts.phase != "Failed"`, Message: "Resource has not failed",
+		}
+		require.Empty(t, engine.LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{still}}}))
+		engine.Flush()
+		rig.settle()
+		opened := rig.open(own, graphBindingText("changes", map[string]any{"target": rig.podTarget("busy"), "up": 1, "down": 1}))
+		require.Equal(t, []string{viewdata.KindAnswer}, kindsOf(own.window.told(opened.ViewID)))
+		connection := graphCheckConnection(ingestConnectionKey{pluginID: "p1", connection: "busy"}, "p1")
+		found := engine.Findings(checks.Query{Connection: connection.ID})
+		require.Equal(t, 1, found.Len())
+		key := found.At(0).Key
+		original, ok := rig.ingest.checks.feed.lookup(connection, "pods", key)
+		require.True(t, ok)
+
+		// The phase is no fact that the history keeps: it records nothing, the pod is judged again, and the finding holds.
+		pending := ingestObservationFacts(rig.sessions["busy/pods"], "pod-busy", "uid-busy", ingestNodeName("node-1"), map[string]string{"revision": "0"},
+			map[string]resourcev2.FactValue{"phase": resourcev2.StringFact("Pending")})
+		sourceSend(rig.sessions["busy/pods"].stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
+			Kind: resourcev2.SourceChangeUpsert, Observation: &pending,
+		}}}})
+		synctest.Wait()
+		engine.Flush()
+		rig.settle()
+		moved, ok := rig.ingest.checks.feed.lookup(connection, "pods", key)
+		require.True(t, ok)
+		require.Greater(t, moved.Version, original.Version, "the pod was judged again")
+		require.Equal(t, 1, engine.Findings(checks.Query{Connection: connection.ID}).Len())
+		require.Equal(t, []string{viewdata.KindAnswer, viewdata.KindReset, viewdata.KindAnswer}, kindsOf(own.window.told(opened.ViewID)))
 	})
 }
 

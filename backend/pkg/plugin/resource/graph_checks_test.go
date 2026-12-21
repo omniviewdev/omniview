@@ -56,6 +56,7 @@ func TestGraphChecksLatePackReplaysOnlyTheHeldInterest(t *testing.T) {
 	wantIngestCheck(t, rig, connection, key.pluginID, "uid-1")
 	require.Empty(t, engine.LoadPacks(key.pluginID, nil))
 	require.Zero(t, engine.Findings(checks.Query{Connection: connection.ID}).Len())
+	require.Zero(t, engine.Stats().Resolved, "the graph counts what is open: the findings that a withdrawal resolved are not kept")
 	loadIngestCheck(t, engine, key.pluginID, target.Provider, target.Type)
 	wantIngestCheck(t, rig, connection, key.pluginID, "uid-1")
 	require.Empty(t, rig.provider.opens)

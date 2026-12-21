@@ -22,23 +22,27 @@ func TestWatchFindingsOnlyNudgeAuthenticatedLiveGraphsOfTheNamedRoute(t *testing
 	window, plain := rig.admitted(scope)
 	ctx := windows.Authenticate(plain)
 	named := &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}}
-	watch := func(changes *WatchChanges) Watch {
+	// A watch hears findings when it asks to, and for the person's own window alone: the detail of the runs it is told is
+	// another matter, and a feed is told trimmed runs whatever it asks.
+	watch := func(changes *WatchChanges, detail Detail) Watch {
 		t.Helper()
-		w, err := rig.hub.Watch(ctx, window, WatchRequest{Changes: changes, Notify: true}, DetailFull)
+		w, err := rig.hub.Watch(ctx, window, WatchRequest{Changes: changes, Notify: true, Findings: true}, detail)
 		require.NoError(t, err)
 		return w
 	}
-	root := watch(rig.rootOf("web-0", false))
-	whole := watch(named)
-	watch(&WatchChanges{Connections: []WatchConnection{{PluginID: rigOther, Connection: rigOtherConn}}})
-	watch(&WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: []string{"nodes"}}}})
-	watch(&WatchChanges{})
+	root := watch(rig.rootOf("web-0", false), DetailFull)
+	whole := watch(named, DetailTrimmed)
+	watch(&WatchChanges{Connections: []WatchConnection{{PluginID: rigOther, Connection: rigOtherConn}}}, DetailTrimmed)
+	watch(&WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: []string{"nodes"}}}}, DetailTrimmed)
+	watch(&WatchChanges{}, DetailTrimmed)
 	trimmed := rig.watchConnection(window, ctx, "trimmed")
+	asked, askedErr := rig.hub.Watch(ctx, window, WatchRequest{Changes: named, Notify: true}, DetailFull)
+	require.NoError(t, askedErr)
 	var guestReads []func() Delta
 	for _, guest := range []*invocation.Scope{scope, invocation.ForPlugin(rigPlugin), invocation.ForAgent("session"), invocation.NewScope(invocation.KindHost)} {
 		p, unstamped := rig.admitted(guest)
-		w, err := rig.hub.Watch(unstamped, p, WatchRequest{Changes: named, Notify: true}, DetailFull)
-		require.NoError(t, err)
+		w, watchErr := rig.hub.Watch(unstamped, p, WatchRequest{Changes: named, Notify: true, Findings: true}, DetailFull)
+		require.NoError(t, watchErr)
 		guestReads = append(guestReads, func() Delta { return rig.next(p, unstamped, w, w.Cursor) })
 	}
 	rig.hub.FindingsChanged(rigOther, rigConnection)
@@ -48,7 +52,7 @@ func TestWatchFindingsOnlyNudgeAuthenticatedLiveGraphsOfTheNamedRoute(t *testing
 	for range 20 {
 		rig.hub.FindingsChanged(rigPlugin, rigConnection)
 	}
-	joining := watch(named)
+	joining := watch(named, DetailTrimmed)
 	reads := rig.reader.calls("Changes") + rig.reader.calls("PopulationChanges")
 	rig.step()
 	assert.Equal(t, reads, rig.reader.calls("Changes")+rig.reader.calls("PopulationChanges"), "no history reads to determine a badge wake")
@@ -56,11 +60,15 @@ func TestWatchFindingsOnlyNudgeAuthenticatedLiveGraphsOfTheNamedRoute(t *testing
 	for _, read := range guestReads {
 		assert.Nil(t, read().Reset, "polling must not disclose a private wake even without notifications")
 	}
-	assert.Nil(t, rig.next(window, ctx, trimmed, trimmed.Cursor).Reset)
+	assert.Nil(t, rig.next(window, ctx, trimmed, trimmed.Cursor).Reset, "a watch that did not ask hears nothing")
+	assert.Nil(t, rig.next(window, ctx, asked, asked.Cursor).Reset, "the detail of the runs is not the findings: full detail alone follows none")
 	assert.Nil(t, rig.next(window, ctx, joining, joining.Cursor).Reset)
 	assert.Nil(t, rig.next(window, plain, whole, whole.Cursor).Reset, "a read without its stamp cannot see the mark")
+	// A feed reads trimmed, and hears the same: the reset says only to read again.
+	readAs := map[string]Detail{root.Token: DetailFull, whole.Token: DetailTrimmed}
 	for _, w := range []Watch{root, whole} {
-		delta := rig.next(window, ctx, w, w.Cursor)
+		delta, nextErr := rig.hub.Next(ctx, window, w.Token, w.Cursor, 0, readAs[w.Token])
+		require.NoError(t, nextErr)
 		require.NotNil(t, delta.Reset)
 		assert.Equal(t, ResetLive, delta.Reset.Cause)
 		assert.Equal(t, []WatchedConnection{{Plugin: rigPlugin, Connection: rigConnection}}, delta.Reset.Connections, "the connection to read again, as for any live reset")
@@ -69,7 +77,9 @@ func TestWatchFindingsOnlyNudgeAuthenticatedLiveGraphsOfTheNamedRoute(t *testing
 		assert.Empty(t, delta.Edges)
 		assert.Empty(t, delta.Runs)
 		assert.Empty(t, delta.Keys)
-		assert.Nil(t, rig.next(window, ctx, w, delta.Cursor).Reset, "one reset consumes the whole batch")
+		next, nextErr := rig.hub.Next(ctx, window, w.Token, delta.Cursor, 0, readAs[w.Token])
+		require.NoError(t, nextErr)
+		assert.Nil(t, next.Reset, "one reset consumes the whole batch")
 	}
 	rig.hub.FindingsChanged(rigPlugin, rigConnection)
 	require.NoError(t, rig.hub.Unwatch(ctx, window, root.Token))
@@ -95,7 +105,7 @@ func TestWatchFindingsRecheckRevocationAndCoalesceWithLiveChanges(t *testing.T) 
 	ctx, err := boundary.Admit(scope.Context(stamped), OperationWatch, invocation.Target{})
 	require.NoError(t, err)
 	root := rig.rootOf("web-0", true, WatchConnection{PluginID: rigOther, Connection: rigOtherConn})
-	watched, err := rig.hub.Watch(ctx, window, WatchRequest{Changes: root, Notify: true}, DetailFull)
+	watched, err := rig.hub.Watch(ctx, window, WatchRequest{Changes: root, Notify: true, Findings: true}, DetailTrimmed)
 	require.NoError(t, err)
 	rig.hub.FindingsChanged(rigOther, rigOtherConn)
 	deny = true

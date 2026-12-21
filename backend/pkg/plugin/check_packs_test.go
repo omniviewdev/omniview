@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +66,11 @@ func newPackEngineWithSettings(t *testing.T, pm *pluginManager, settings checks.
 
 func requirePackFindings(t *testing.T, pm *pluginManager, engine *checks.Engine, expected ...string) {
 	t.Helper()
+	require.ElementsMatch(t, expected, packFindings(t, pm, engine))
+}
+
+func packFindings(t *testing.T, pm *pluginManager, engine *checks.Engine) []string {
+	t.Helper()
 	// Wait for the ordered pack reader before flushing the scans it scheduled.
 	// In particular, an assertion of absence must not win a race with the load.
 	require.Eventually(t, func() bool {
@@ -77,7 +83,7 @@ func requirePackFindings(t *testing.T, pm *pluginManager, engine *checks.Engine,
 	for finding := range engine.Findings(checks.Query{Connection: "demo-route"}).All() {
 		actual = append(actual, finding.Check+"|"+finding.Key)
 	}
-	require.ElementsMatch(t, expected, actual)
+	return actual
 }
 
 func TestCheckPacksFollowEnabledRuntimeAndRejectLateReads(t *testing.T) {
@@ -181,6 +187,42 @@ func TestCheckPacksRetireAnInFlightPublication(t *testing.T) {
 		t.Fatal("failure did not finish retiring the in-flight check")
 	}
 	requirePackFindings(t, pm, engine)
+	require.NoError(t, pm.UnloadPlugin("rules"))
+}
+
+// checkPackOf is a pack of n checks, named for the pack, that all fire on a widget that failed.
+func checkPackOf(name string, n int) string {
+	header, item, _ := strings.Cut(widgetCheckPack, "checks:\n")
+	var text strings.Builder
+	text.WriteString(header + "checks:\n")
+	for i := range n {
+		text.WriteString(strings.Replace(item, "rules/failed", fmt.Sprintf("rules/%s-%d", name, i), 1))
+	}
+	return text.String()
+}
+
+// A plugin ships at most maxChecksPerPlugin checks, in as many packs as hold them, and every check of it judges every object of
+// every connection it has. A pack that would take the plugin past it is refused whole, like one that is not valid, and the packs
+// before and after it that fit are loaded.
+func TestCheckPacksRefuseWhatTakesAPluginPastItsChecks(t *testing.T) {
+	pm := newTestManager(t)
+	engine := newPackEngine(t, pm)
+	dir := pm.pluginsRoot.ResolvePath("rules")
+	writeBundleFile(t, dir, pluginMetaFile, strings.Replace(checksOnlyMeta, "[checks/rules.yaml]", "[checks/a.yaml, checks/b.yaml, checks/c.yaml, checks/d.yaml]", 1))
+	writeBundleFile(t, dir, "checks/a.yaml", checkPackOf("a", maxChecksPerPack))
+	writeBundleFile(t, dir, "checks/b.yaml", checkPackOf("b", maxChecksPerPack-1))
+	writeBundleFile(t, dir, "checks/c.yaml", checkPackOf("c", 2))
+	writeBundleFile(t, dir, "checks/d.yaml", checkPackOf("d", 1))
+	_, err := pm.LoadPlugin("rules", nil)
+	require.NoError(t, err)
+
+	// Every check fires on the one widget the engine observes: a finding for each check that was loaded, counted by pack.
+	loaded := make(map[string]int)
+	for _, line := range packFindings(t, pm, engine) {
+		pack, _, _ := strings.Cut(strings.TrimPrefix(line, "rules/"), "-")
+		loaded[pack]++
+	}
+	require.Equal(t, map[string]int{"a": maxChecksPerPack, "b": maxChecksPerPack - 1, "d": 1}, loaded)
 	require.NoError(t, pm.UnloadPlugin("rules"))
 }
 

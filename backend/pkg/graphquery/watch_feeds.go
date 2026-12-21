@@ -102,7 +102,8 @@ func (h *Hub) watch(ctx context.Context, principal invocation.Principal, request
 	}
 	n := newWatchFor{
 		principal: principal, request: &request, state: nil, detail: h.actionDetail(ctx, principal, detail), reach: access.Reach{}, admission: nil, linking: h.linkCaller(ctx, principal),
-		base: 0, gen: 0, agentGen: 0, start: "", cleared: "", resumed: false, swap: false,
+		findings: request.Findings && request.Changes != nil && h.ownWindow(ctx, principal),
+		base:     0, gen: 0, agentGen: 0, start: "", cleared: "", resumed: false, swap: false,
 	}
 	if err := h.watches.reserve(&n); err != nil {
 		return Watch{}, err
@@ -581,6 +582,7 @@ type watchRead struct {
 	cleared   graphhistory.Instant
 	health    health
 	detail    Detail
+	findings  bool
 	signature uint64
 	applied   uint64
 }
@@ -596,7 +598,7 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 	narrowed := w.narrowed
 	held := watchRead{
 		follow: reads.follow, state: w.unread, events: w.resets, overflow: w.overflow, links: w.links, ticks: nil, tickSeq: w.tickSeq, cleared: w.cleared,
-		health: w.health, detail: reads.detail, signature: w.lastReach, applied: 0,
+		health: w.health, detail: reads.detail, findings: w.entry != nil && w.entry.findings && h.ownWindow(ctx, w.principal), signature: w.lastReach, applied: 0,
 	}
 	if w.entry != nil {
 		held.applied = w.entry.applied
@@ -647,7 +649,7 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 		w.nudge &^= flagLive
 	}
 	if w.links == held.links {
-		w.links, w.telling = w.links.unread(held.detail), w.telling.unread(held.detail)
+		w.links, w.telling = w.links.unread(held.findings), w.telling.unread(held.findings)
 		if w.telling == nil {
 			w.nudge &^= flagLinks
 		}
@@ -714,7 +716,7 @@ func (h *Hub) deltaOf(ctx context.Context, c *call, w *watch, cursor string, hel
 		return held, ctx.Err()
 	}
 	if held.links != nil && permitsRoot(ctx, entry.admission, entry.changes.Root) {
-		next.events |= held.links.readable(c.reach, entry.changes.Root, held.detail)
+		next.events |= held.links.readable(c.reach, entry.changes.Root, held.findings)
 	}
 	// What the cursor stands for was read under the reach it was made under: a reach that is another says that the watcher must read again. From here the position is that of the
 	// reach of this moment, so that every cursor made from it says so.
