@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { lazy } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deferred } from '../core/fields/testing';
 import { WindowKindScreen } from './WindowKindScreen';
@@ -50,6 +51,26 @@ describe('in a native window', () => {
       </WindowKindScreen>,
     );
     expect(await screen.findByText('the settings window')).toBeInTheDocument();
+    expect(screen.queryByText('the shell')).toBeNull();
+  });
+
+  it('keeps the shell out while the hidden Settings window loads and mounts its page when ready', async () => {
+    const kind = deferred<WindowKind>();
+    const chunk = deferred<{ default: () => typeof settings }>();
+    const Settings = lazy(async () => chunk.promise);
+    const view = render(
+      <WindowKindScreen native resolve={async () => kind.promise} settings={<Settings />} report={report}>
+        {shell}
+      </WindowKindScreen>,
+    );
+    await act(async () => {
+      kind.resolve('settings');
+    });
+    expect(view.container).toBeEmptyDOMElement();
+    await act(async () => {
+      chunk.resolve({ default: () => settings });
+    });
+    expect(screen.getByText('the settings window')).toBeInTheDocument();
     expect(screen.queryByText('the shell')).toBeNull();
   });
 

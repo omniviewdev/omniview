@@ -21,7 +21,9 @@ Both draw `view/Body.tsx`, so both list the same pages: the host's categories (`
 
 The window follows the host's window service (`backend/window/settings.go`): `OpenSettings(target)` makes a request `{requestId, target, visible}` (event `settings/state`; `GetSettingsState` reads it); a new `requestId` with `/settings?category=<id>` selects that page (`model/target.ts`), a change of `visible` is a show or a hide, a show refetches. A window that is hidden draws nothing (`content-visibility: hidden`) and runs nothing.
 
-The host creates the window hidden once the main window has painted, and leaves it hidden (one resident web view): the first `OpenSettings` finds the page booted. The window is not in the focus order, takes no drop and is no window of the Dock: a click on the Dock icon never shows it. The page says when it has drawn a request (`SettingsRendered(requestId)`, from the commit that drew it, after layout is forced and the fonts are in: the window is hidden, so no animation frame comes) and the host shows the window then, or after 250 ms without the word. A late word, one for another request or one from another window changes nothing. A request without a new target (`OpenSettings('')` on a window that has one) shows the page as it was, at once.
+The host creates one hidden Settings web view after the main window paints. An immediate click can race that startup. `WindowKindScreen` transitions from an empty Suspense boundary to Settings so React can mount the lazy page without first committing a fallback and delaying the retry. The window stays out of focus order, takes no drop and remains hidden on a Dock click.
+
+The page says when it has drawn a request (`SettingsRendered(requestId)`, from the commit that drew it, after layout is forced and the fonts are in: the window is hidden, so no animation frame comes) and the host shows the window then, or after 250 ms without the word. A late word, one for another request or one from another window changes nothing. A request without a new target (`OpenSettings('')` on a window that has one) shows the page as it was, at once.
 
 ## Layers
 

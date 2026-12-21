@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { startTransition, Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { WindowKind } from './windowKind';
 
 export type WindowKindScreenProps = {
@@ -29,7 +29,13 @@ export function WindowKindScreen({ native, resolve, settings, report, children }
     let current = true;
     void resolve().then((resolved) => {
       if (current) {
-        setKind(resolved);
+        if (resolved === 'settings') {
+          // Keep the empty boundary mounted while the chunk loads. Committing a
+          // fallback instead can delay React's retry past the host's render grace.
+          startTransition(() => setKind(resolved));
+        } else {
+          setKind(resolved);
+        }
       }
     });
     return () => {
@@ -37,12 +43,8 @@ export function WindowKindScreen({ native, resolve, settings, report, children }
     };
   }, [native, resolve]);
 
-  if (kind === undefined) {
-    return null;
-  }
-
-  if (kind === 'settings') {
-    return <Suspense fallback={null}>{settings}</Suspense>;
+  if (kind === undefined || kind === 'settings') {
+    return <Suspense fallback={null}>{kind === 'settings' ? settings : null}</Suspense>;
   }
 
   return kind === 'report' ? <Suspense fallback={null}>{report}</Suspense> : <>{children}</>;
