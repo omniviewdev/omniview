@@ -39,6 +39,7 @@ import type { AcceptedAction, KeymapBindings } from '../../shell/chords/bindings
 import { chordGlyphs } from '@omniviewdev/kit';
 import { shortcutText } from '../../shell/core/keymap/shortcuts';
 import { defaultKeymap, type Keymap } from '../../shell/core/keymap/keymap';
+import { activePageIn } from '../../shell/core/context';
 import type { TabRoute } from '../../shell/core/tabs';
 import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
 import { openable } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
@@ -317,7 +318,7 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
   // A plugin that is the product of a brand is drawn by the brand's mark, as the rail draws it, unless it did not load: the fault glyph says that.
   const brands = new Map([...rail, ...failedOf(entries)].flatMap((entry) => (entry.brand === undefined || entry.status === 'error' ? [] : [[entry.id, entry.brand] as const])));
   const wanted = inRailOrder(entries).filter((entry) => only === null || entry.id === only);
-  const active = activeRoute(tabs);
+  const active = paletteRoute(activePageIn(tabs)?.location.route);
   const onScreen = active?.plugin;
   const rows: PaletteCandidate[] = [];
   const owners = new Map<number, string>();
@@ -755,11 +756,6 @@ function paletteRoute(route: TabRoute | undefined): Route | undefined {
   return route === undefined || route.kind === 'extension-view' ? undefined : route;
 }
 
-function activeRoute(tabs: TabsStore): Route | undefined {
-  const state = tabs.getSnapshot();
-  return paletteRoute(state.active === null ? undefined : state.tabs[state.active]?.location.route);
-}
-
 /** The command a connection's row runs: the plugin and the connection's key are its argument. */
 const GO_CONNECTION = 'host.connection.go';
 
@@ -1172,8 +1168,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
   /** The route on screen, and the chips that narrow the search to the tab's own plugin and scope when that plugin is ready (ch16 S69). */
   const opening = (): OpenPalette => {
-    const state = tabs.getSnapshot();
-    const tab = state.active === null ? undefined : state.tabs[state.active];
+    const tab = activePageIn(tabs)?.tab;
     if (tab === undefined) {
       return { current: undefined, scope: [] };
     }
@@ -1209,7 +1204,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
     attached += 1;
     syncProviders();
-    let shown = activeRoute(tabs);
+    let shown = paletteRoute(activePageIn(tabs)?.location.route);
     let inventory = plugins.getSnapshot();
     const connections = deps.connections?.store;
     let roster = connections?.getSnapshot().connections ?? [];
@@ -1218,7 +1213,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       // Invalidate context-dependent evidence before tab or connection listeners publish their new state.
       ...(deps.resources === undefined ? [] : [refreshObservedResources(store, deps.resources.context, deps.resources.transport)]),
       tabs.subscribe(() => {
-        const route = activeRoute(tabs);
+        const route = paletteRoute(activePageIn(tabs)?.location.route);
         const moved = route !== shown;
         if (moved) {
           shown = route;
@@ -1239,7 +1234,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         }
 
         syncProviders();
-        remember(activeRoute(tabs));
+        remember(paletteRoute(activePageIn(tabs)?.location.route));
         refresh();
       }),
       nodes.subscribe(refresh),

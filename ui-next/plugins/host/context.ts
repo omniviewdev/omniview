@@ -4,7 +4,7 @@ import { addressKey, addressOfKey } from '../../../packages/omniviewdev-runtime/
 import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { GRAPH_PAGE, requestOf, type GraphRequest } from '../../graph/route';
 import { useDrawnPage, type Location, type TabId, type TabsStore } from '../../shell';
-import { activePageOf, derivePageContext, type ActivePage, type PageContextV1, type PageInput, type PageInstance, type PageKindV1, type PanelToolV1, type SelectionV1, type TabContextStore, type TabParts } from '../../shell/core/context';
+import { activePageIn, derivePageContext, type ActivePage, type PageContextV1, type PageInput, type PageInstance, type PageKindV1, type PanelToolV1, type SelectionV1, type TabContextStore, type TabParts } from '../../shell/core/context';
 import type { PanelState, PanelStore } from '../../shell/core/panel';
 import type { TabContext, TabRoute, TabsState } from '../../shell/core/tabs';
 import type { ActionEvidence, ActionHost } from './actions/host';
@@ -293,7 +293,8 @@ export function createPageContext({ tabs, plugins, connections, scopes, parts, f
       }
     }
 
-    const active = activePageOf(state, before?.active);
+    // The page on screen is the window's, worked out once for this state for every reader that asks the store (`activePageIn`).
+    const active = activePageIn(tabs, state);
     const next = active === undefined ? undefined : gather(active, entries, known, scopes);
     const kept = next !== undefined && before !== undefined && sameFacts(before, next) ? before : next;
     seen = { state, entries, known, facts: kept };

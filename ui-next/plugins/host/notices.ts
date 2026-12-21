@@ -1,5 +1,7 @@
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
+import { activePageIn } from '../../shell/core/context';
+import type { TabRoute } from '../../shell/core/tabs';
 import { routeKey, type PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';
 import type { ExtensionAuthority } from './extensionAuthority';
@@ -78,10 +80,8 @@ export function failureNotice(store: NoticesStore, plugin: string, error: unknow
   });
 }
 
-/** The route of the tab on screen: the same object until the tab moves. */
-function activeRoute(tabs: TabsStore): Route | undefined {
-  const state = tabs.getSnapshot();
-  const route = state.active === null ? undefined : state.tabs[state.active]?.location.route;
+/** The route of the tab on screen, as a destination: the same object until the tab moves, and none for a view an extension mounted, which is never offered as a destination. */
+function destinationOf(route: TabRoute | undefined): Route | undefined {
   return route?.kind === 'extension-view' ? undefined : route;
 }
 
@@ -110,7 +110,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
     open: (destination, options) => tabs.open(destination, options),
     availability: contributions.availability,
     current: (route) => {
-      const on = activeRoute(tabs);
+      const on = destinationOf(activePageIn(tabs)?.location.route);
       return on !== undefined && routeKey(on) === routeKey(route);
     },
     announce: announcer.announce,
@@ -122,7 +122,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
   const attach = (modal: ModalSource): (() => void) => {
     const ready = (): Set<string> => new Set(plugins.getSnapshot().flatMap((entry) => (entry.phase === 'ready' ? [entry.id] : [])));
     let known = ready();
-    let shown = activeRoute(tabs);
+    let shown = destinationOf(activePageIn(tabs)?.location.route);
     let held = false;
 
     const syncModal = (): void => {
@@ -159,7 +159,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
       }),
       // A route is not opened when it is the page the user is on (OF3): the model asks again when the tab on screen moves.
       tabs.subscribe(() => {
-        const route = activeRoute(tabs);
+        const route = destinationOf(activePageIn(tabs)?.location.route);
         if (route !== shown) {
           shown = route;
           store.refresh();

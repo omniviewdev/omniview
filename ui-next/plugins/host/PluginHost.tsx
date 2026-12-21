@@ -67,7 +67,7 @@ import {
   type TabsStore,
 } from '../../shell';
 import type { ExtensionViewRoute, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
-import { createTabContextStore, type TabContextStore } from '../../shell/core/context';
+import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
@@ -558,10 +558,6 @@ function highlighted(state: PaletteState): Route | undefined {
 
 function createWarmup({ plugins, tabs, contributions, connections, selection, connectionsHosts }: WarmupDeps): Warmup {
   const connectionSettings = connectionSettingsOf(connectionsHosts);
-  const activeRoute = (): TabRoute | undefined => {
-    const state = tabs.getSnapshot();
-    return state.active === null ? undefined : state.tabs[state.active]?.location.route;
-  };
 
   // The page a route opens, found as `HostPage` finds it, when its plugin is ready and the page has a warm-up.
   const warmPage = (route: Route) => {
@@ -625,7 +621,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
   const intent: Warmup['intent'] = (key, route, source) => {
     // The route a click would open: as the tab model completes it from the tab on screen, and in its canonical form, so that one key is one route and the page that opens is the page that was warmed. An open the plugin would refuse is no intent.
     const { complete } = contributions;
-    const completed = route === undefined ? undefined : complete === undefined ? route : complete(route, { from: activeRoute(), source: OPENED_BY[source] });
+    const completed = route === undefined ? undefined : complete === undefined ? route : complete(route, { from: activePageIn(tabs)?.location.route, source: OPENED_BY[source] });
     const to = normaliseRoute(completed);
     if (to === undefined) {
       perfMark('prefetch.off');
@@ -793,19 +789,14 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
       return undefined;
     }
 
-    const { active, tabs: byId } = tabs.getSnapshot();
-    const route = active === null ? undefined : byId[active]?.location.route;
-    if (route === undefined || route.kind === 'extension-view') {
-      return undefined;
-    }
-
-    const owner = ownerOf(route.plugin);
-    if (owner?.phase !== 'ready' || owner.contribution.pages[pageOf(owner.contribution, route)]?.kind !== 'filter-list') {
+    // The page on screen is a filter list when the window's page context says so; its tab is the one whose slot holds the button.
+    const facts = pageContext.facts();
+    if (facts?.kind !== 'filter-list') {
       return undefined;
     }
 
     for (const slot of document.querySelectorAll<HTMLElement>('[data-page-slot]')) {
-      if (slot.dataset.tabId === active) {
+      if (slot.dataset.tabId === facts.active.tabId) {
         return slot.querySelector<HTMLButtonElement>('[data-ov-part="list-filter-bar"] > [data-ov-part="add-filter"]') ?? undefined;
       }
     }
@@ -2499,12 +2490,10 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // A host list that cannot be read takes Delete away; the window says so, with a Retry.
   useEffect(() => watchHostCatalogFailure(host.actions, host.notices.store), [host]);
 
-  const location = useSyncExternalStore(tabs.subscribe, () => {
-    const state = tabs.getSnapshot();
-    return state.active === null ? undefined : state.tabs[state.active]?.location;
-  });
+  // Where the window is, read once: the tab on screen, its visit and its location, as every other reader of the page on screen has them. A change of the tab's own title or flags is not a change of this.
+  const place = useSyncExternalStore(tabs.subscribe, () => activePlaceIn(tabs));
+  const { location, tabId: activeId, visit: activeVisit } = place;
   const route = location?.route;
-  const activeId = useSyncExternalStore(tabs.subscribe, () => tabs.getSnapshot().active);
   const rail = railOf(entries);
   const failed = failedOf(entries);
 
@@ -2582,7 +2571,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const quick = useSyncExternalStore(host.inspectors.subscribe, () => (activeId === null ? undefined : host.inspectors.get(activeId)));
   const inspector = useMemo<ShellInspector | undefined>(() => (quick === undefined ? undefined : { label: quick.record.panel.title, content: <QuickView view={quick} />, onClose: quick.close }), [quick]);
   const published = useSyncExternalStore(sidebarNodes.subscribe, () => (shown === undefined ? undefined : sidebarNodes.get(shown.id)));
-  const activeVisit = useSyncExternalStore(tabs.subscribe, () => tabs.getSnapshot().activeVisit);
   // A different rail owner gets a different lease holder in useSidebarMount, even with the same active document.
   const origin = useMemo(() => ({ id: activeId, location, visit: activeVisit }), [activeId, location, activeVisit]);
   const mount = useSidebarMount(authority, inventory === 'ready' ? shown : undefined, sidebarLocation, knownConnections, published, origin);
