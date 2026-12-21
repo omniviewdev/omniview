@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -92,11 +93,112 @@ func objectScope(catalog resourcev2.Catalog, address resourcev2.ResourceAddress)
 		if catalog.Types[i].Type != address.Type {
 			continue
 		}
-		point := slices.ContainsFunc(catalog.Types[i].QueryDimensions, func(d resourcev2.Dimension) bool { return d.SelectsID })
 		scope, err := resourcev2.ScopeForPointRead(address, catalog.Types[i])
-		return scope, point, err
+		return scope, selectsID(catalog.Types[i]), err
 	}
 	return nil, false, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
+}
+
+// selectsID says that the type declares the dimension that selects its id: an object of it is read as a point read.
+func selectsID(descriptor resourcev2.ResourceType) bool {
+	return slices.ContainsFunc(descriptor.QueryDimensions, func(d resourcev2.Dimension) bool { return d.SelectsID })
+}
+
+// errObjectReadChanged is how an object session ends when the catalog no longer reads its object as the session does: as a point read where the type stopped
+// declaring the dimension that selects its id, or as its collection where the type started to. The session never reads the other way for readers admitted for the
+// one it read: it fails, and the binding is opened again, admitted for what it reads then.
+var errObjectReadChanged = resourcev2.NewError(scopeCodeResetRequired, "The catalog changed how this object is read. Open the binding again.")
+
+// readsAsCatalog says that the object session reads its object as the catalog says it is read: a point read exactly when the type declares the dimension that selects
+// its id. A session of no object, and a catalog without the type, are not its to say.
+func (o *sourceObject) readsAsCatalog(catalog resourcev2.Catalog, typ string) bool {
+	if o == nil {
+		return true
+	}
+	for i := range catalog.Types {
+		if catalog.Types[i].Type == typ {
+			return selectsID(catalog.Types[i]) == o.point
+		}
+	}
+	return true
+}
+
+// retireObjectRead ends an object session whose catalog no longer reads its object as it does (errObjectReadChanged): its stream, its rows, its reads and its
+// readers' state, at once. It never opens the session again: a refresh of it fails the same way before it asks the plugin. A generation names the attempt that found
+// it, and an attempt that is no longer the session's retires nothing; an empty one is any.
+func (s *sourceSession) retireObjectRead(generation string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sc := s.coordinator
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if s.closed || generation != "" && s.generation != generation {
+		return
+	}
+	s.rebindFailedLocked(errObjectReadChanged)
+	s.readBindingRetired = true
+}
+
+// retireChangedObjectRead retires the object session (retireObjectRead) when the catalog no longer reads its object as it does, and says whether it did.
+func (s *sourceSession) retireChangedObjectRead(catalog resourcev2.Catalog) bool {
+	if s.object == nil {
+		return false
+	}
+	s.mu.Lock()
+	typ := s.target.Type
+	s.mu.Unlock()
+	if s.object.readsAsCatalog(catalog, typ) {
+		return false
+	}
+	s.retireObjectRead("")
+	return true
+}
+
+// admitPointOpen asks the host, immediately before a point read asks its plugin, whether the session's principal and every owner that reads it (its views, its demands
+// and the follows that hold neither) may still read the record. An owner that may not is retired, and a session whose principal may not fails. It says whether the
+// open is to be made: not when the session was refused, was left with no owner, or moved on to another attempt. Any other session opens as it did.
+func (s *sourceSession) admitPointOpen(ctx context.Context, generation string) bool {
+	if s.object == nil || !s.object.point {
+		return true
+	}
+	// An agent's session runs under the call that opened it, which the relay admitted for that call alone (sessionContext): its readers are asked below.
+	if s.audience.Class() != access.ClassAgent {
+		if _, err := s.coordinator.ctrl.boundary.Admit(ctx, sourceOpenOperation, s.object.grant); err != nil {
+			s.receiveError(generation, nil, err)
+			return false
+		}
+	}
+	if !s.lockAdmitted(true, false) {
+		return false
+	}
+	current := !s.closed && s.generation == generation
+	s.unlockAdmitted()
+	return current
+}
+
+// pointCoverage is what a point read keeps of the coverage its plugin reported: its words about what it did not read could name another record, so any limitation is
+// the host's own sentence.
+func pointCoverage(coverage resourcev2.SourceCoverage) resourcev2.SourceCoverage {
+	if len(coverage.Limitations) != 0 {
+		coverage.Limitations = []string{pointReadLimitation}
+	}
+	return coverage
+}
+
+// pointFrame is the frame with pointCoverage applied to every coverage it carries. The plugin's frame is not changed.
+func pointFrame(frame resourcev2.SourceFrame) resourcev2.SourceFrame {
+	if frame.SnapshotEnd != nil {
+		end := *frame.SnapshotEnd
+		end.Coverage = pointCoverage(end.Coverage)
+		frame.SnapshotEnd = &end
+	}
+	if frame.Changes != nil && frame.Changes.Coverage != nil {
+		changes := *frame.Changes
+		coverage := pointCoverage(*changes.Coverage)
+		changes.Coverage = &coverage
+		frame.Changes = &changes
+	}
+	return frame
 }
 
 // An object session admits the collection and reference but retains only the requested
@@ -118,6 +220,9 @@ type sourceObject struct {
 	replacement *string
 	phase       viewdata.Phase
 }
+
+// pointReadLimitation is what the host says of a point read whose plugin reported limitations: the plugin's own words could name another record.
+const pointReadLimitation = "The source limited its read of this record."
 
 // pointAddress is the address the open of a point read names, and nil for any other session.
 func (o *sourceObject) pointAddress() *resourcev2.ResourceAddress {

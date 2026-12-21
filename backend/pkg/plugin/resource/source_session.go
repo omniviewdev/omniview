@@ -342,6 +342,9 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	}
 	accepted := resourcev2.WithCatalogRevision(ctx, binding.CatalogRevision)
 	selected := validatedTypeCatalog(catalog, target.Type)
+	if !s.object.readsAsCatalog(selected, target.Type) {
+		return resourcev2.Catalog{}, resourcev2.ResourceType{}, errObjectReadChanged
+	}
 	if err = resourcev2.CheckSourceCatalog(accepted, selected, request, binding.Descriptor); err != nil {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
 	}
@@ -416,11 +419,17 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	s.mu.Unlock()
 	if err != nil {
 		failure = sourceTraceError(err)
-		if !searchResnapshot && resourcev2.ErrorCode(err) == scopeCodeResetRequired {
+		switch {
+		case errors.Is(err, errObjectReadChanged):
+			s.retireObjectRead(request.Generation)
+		case !searchResnapshot && resourcev2.ErrorCode(err) == scopeCodeResetRequired:
 			s.invalidateBinding(request.Generation, expected, binding.Epoch)
-		} else {
+		default:
 			s.receiveError(request.Generation, nil, err)
 		}
+		return
+	}
+	if !s.admitPointOpen(attempt, request.Generation) {
 		return
 	}
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
@@ -1310,6 +1319,9 @@ func (s *sourceSession) sourceRemovalApplies(touched map[string]*sourceMember, k
 }
 
 func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sourceFrameContext) (bool, error) {
+	if s.object != nil && s.object.point {
+		frame = pointFrame(frame)
+	}
 	var frameContext sourceFrameContext
 	if len(frames) != 0 {
 		frameContext = frames[0]

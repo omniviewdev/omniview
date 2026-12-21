@@ -278,8 +278,11 @@ func recoveringSourceKey(pluginID string, audience access.Audience, target resou
 	return sourceKey(pluginID, audience, target, "")
 }
 
-//nolint:funlen,gocognit // prepare admits a source under every check of the route's catalog, in the order those checks depend on.
-func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, point *resourcev2.ResourceAddress) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, error) {
+// prepare admits a source under every check of the route's catalog, in the order those checks depend on. object is the object that the source reads, when it reads
+// one: it is read as the catalog it has now says it is (sourceObject.readsAsCatalog), or not at all.
+//
+//nolint:funlen,gocognit // The checks of the route's catalog, in the order they depend on.
+func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, object *sourceObject) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, error) {
 	c := sc.ctrl
 	if updates != "none" && updates != "ifSupported" && updates != "required" {
 		return nil, nil, nil, nil, "", resourcev2.NewError("INVALID_REQUEST", "Invalid updates mode.")
@@ -322,6 +325,10 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 		return fail(resourcev2.NewError("RESET_REQUIRED", "Target authority is not current for this route."))
 	}
 	catalog = validatedTypeCatalog(catalog, target.Type)
+	if !object.readsAsCatalog(catalog, target.Type) {
+		return fail(errObjectReadChanged)
+	}
+	point := object.pointAddress()
 	if point != nil && !ok {
 		return fail(resourcev2.NewError("UNSUPPORTED", "The plugin has no source transport to read one record by its ID."))
 	}
@@ -476,7 +483,7 @@ func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID st
 // registered interest. Only a new session keeps the prepared context.
 func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID, updates string, principal invocation.Principal, audience access.Audience, viewKey viewdata.Key, object *sourceObject) error {
 	target := interest.target
-	opener, generation, opctx, cancel, mode, err := sc.prepare(interest.ctx, pluginID, target, updates, object.pointAddress())
+	opener, generation, opctx, cancel, mode, err := sc.prepare(interest.ctx, pluginID, target, updates, object)
 	if err != nil {
 		return err
 	}

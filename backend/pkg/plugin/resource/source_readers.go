@@ -97,6 +97,15 @@ func (s *sourceSession) admitReader(ctx context.Context, operation string, targe
 	return err
 }
 
+// readmit asks the host whether the interest's own principal may still read what its session reads now (admitReader), as a view's owner is asked at every frame.
+func (i *sourceInterest) readmit() error {
+	s := i.session
+	s.mu.Lock()
+	target := s.target
+	s.mu.Unlock()
+	return s.admitReader(context.WithoutCancel(i.ctx), observedWatchOperation, target)
+}
+
 // askReaders asks the host about the owners that read the session, each by its own principal, for the operation of opening the source on the target. A frame that gives
 // no rows asks nothing. It holds no lock.
 func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, selection readerSelection) readerTicket {
@@ -105,8 +114,10 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 	if owners == nil || !rows {
 		return ticket
 	}
+	// Every owner of a point read is given what it reads, the follows of a record that hold no view included: each is asked.
+	point := s.object != nil && s.object.point
 	ask := func(owner string, held sourceOwner) {
-		given := held.views > 0 || held.demands > 0
+		given := held.views > 0 || held.demands > 0 || point
 		if pending := selection.pending; pending != nil && owner == pending.owner {
 			given, held.ctx = true, pending.ctx
 		}
@@ -249,8 +260,9 @@ func (s *sourceSession) retireRefusedLocked(owners []string) bool {
 			}
 		}
 	}
+	point := s.object != nil && s.object.point
 	for _, interest := range sc.interests {
-		if interest.demand && interest.session == s && slices.Contains(owners, interest.owner) {
+		if (interest.demand || point) && interest.session == s && slices.Contains(owners, interest.owner) {
 			interests = append(interests, interest)
 		}
 	}

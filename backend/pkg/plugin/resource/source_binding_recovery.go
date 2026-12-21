@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -111,7 +112,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	var cancel context.CancelFunc
 	var nextMode string
 	if err == nil {
-		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates, s.object.pointAddress())
+		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates, s.object)
 	}
 	s.mu.Lock()
 	sc.mu.Lock()
@@ -161,6 +162,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	if err != nil {
 		s.rebindFailedLocked(err)
+		s.readBindingRetired = s.readBindingRetired || errors.Is(err, errObjectReadChanged)
 		s.ctx = context.WithValue(s.ctx, sourceRecoveryFailureKey{}, sourceRecoveryFailure{epoch: epoch, message: s.status.Error.Message})
 	}
 	sc.mu.Unlock()

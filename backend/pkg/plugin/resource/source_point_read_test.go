@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -75,16 +76,64 @@ func pointWidgetScope(id string) resourcev2.QueryScope {
 // pointWidgetsFixture is a host with one plugin whose source the test scripts frame by frame.
 func pointWidgetsFixture(t *testing.T, selects bool) (*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget) {
 	t.Helper()
+	ctrl, events, provider, target, _ := pointWidgetsCatalogFixture(t, selects)
+	return ctrl, events, provider, target
+}
+
+// pointCatalog is the plugin's catalog of widgets, which a test changes: whether the name dimension selects the ID, under which revision and binding epoch.
+type pointCatalog struct {
+	mu      sync.Mutex
+	epoch   string
+	label   string
+	selects bool
+}
+
+func (c *pointCatalog) get(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	catalog := canonicalTestCatalog("p1", pointWidgetType)
+	catalog.Types[0] = pointWidgetDescriptor(c.selects, true)
+	var err error
+	catalog.Revision, err = resourcev2.BindCatalogRevision(c.epoch, c.label)
+	return catalog, err
+}
+
+// set makes the plugin declare (or stop declaring) the dimension that selects the ID, in a new revision of the same binding epoch. The host reads it when it next asks.
+func (c *pointCatalog) set(selects bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.selects, c.label = selects, c.label+"+"
+}
+
+// declare is set, and has the host read the revision.
+func (c *pointCatalog) declare(t *testing.T, ctrl *controller, selects bool) {
+	t.Helper()
+	c.set(selects)
+	_, _, err := ctrl.ObserveCatalog(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: "conn-1"})
+	require.NoError(t, err)
+}
+
+// recoverRoute moves the route's source epoch and binds every session of the route again, in a recovery of its own, as a change of the connection's configuration does.
+func recoverRoute(ctrl *controller) {
+	const connection = "conn-1"
+	ctrl.pluginsMu.Lock()
+	generation := ctrl.plugins["p1"]
+	if generation.sourceEpoch == nil {
+		generation.sourceEpoch = make(map[string]uint64)
+	}
+	generation.sourceEpoch[connection]++
+	epoch := generation.sourceEpoch[connection]
+	ctrl.pluginsMu.Unlock()
+	ctrl.sources.recoverBinding("p1", connection, generation, epoch)
+}
+
+func pointWidgetsCatalogFixture(t *testing.T, selects bool) (*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget, *pointCatalog) {
+	t.Helper()
 	ctrl, events := newTestControllerWithEmitter(t)
-	provider := &scriptedSourceProvider{opens: make(chan scriptedSourceOpen, 16), mockProvider: &mockProvider{
-		CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			catalog := canonicalTestCatalog("p1", pointWidgetType)
-			catalog.Types[0] = pointWidgetDescriptor(selects, true)
-			return catalog, nil
-		},
-	}}
+	catalog := &pointCatalog{epoch: bindingTestEpoch(t), label: "widgets", selects: selects}
+	provider := &scriptedSourceProvider{opens: make(chan scriptedSourceOpen, 16), mockProvider: &mockProvider{CatalogFunc: catalog.get}}
 	registerMockPlugin(ctrl, "p1", provider)
-	return ctrl, events, provider, admittedReadTarget(t, ctrl, "p1", "conn-1", pointWidgetType)
+	return ctrl, events, provider, admittedReadTarget(t, ctrl, "p1", "conn-1", pointWidgetType), catalog
 }
 
 // viewRows are the ids of the rows a view holds: what its events say, applied in order.

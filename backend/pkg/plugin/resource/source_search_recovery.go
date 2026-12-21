@@ -22,6 +22,9 @@ type catalogSearchRefresh struct {
 
 // A revision change ends search evidence even when it does not end source
 // continuity. Only existing live watches may take a replacement snapshot.
+// An object session that the revision no longer reads as it does (a point
+// read whose type stopped selecting its id, or a collection read of an object
+// whose type started to) is retired at once, search or not.
 func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *catalogSearchRefresh) {
 	sc.mu.Lock()
 	var sessions []*sourceSession
@@ -34,6 +37,9 @@ func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *cata
 	for _, s := range sessions {
 		if sc.ctrl.guardCatalogAuthority(refresh.admission.generation.ctx, pluginID, refresh.admission, refresh.stamp) != nil {
 			return
+		}
+		if s.retireChangedObjectRead(refresh.catalog) {
+			continue
 		}
 		s.refreshSearchCatalog(refresh)
 	}
