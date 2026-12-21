@@ -254,5 +254,4 @@ func TestCatalogBuiltinWinsEarlierPluginCollision(t *testing.T) {
 	require.True(t, catalog[1].BuiltIn)
 	require.Equal(t, StatusOK, catalog[1].Status)
 	require.Equal(t, catalog[0].MCPName, catalog[1].MCPName)
-	require.Equal(t, StatusInvalidName, listConnectionsInfo("bad/name", "Bad").Status)
 }

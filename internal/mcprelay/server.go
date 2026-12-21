@@ -32,6 +32,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/ownservers"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
@@ -83,11 +84,15 @@ type Options struct {
 	BorrowedChanged func(changed func()) (stop func())
 	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, actions.HostFamily).
 	HostTools []actions.HostFamily
+	// RefusedPluginIDs are the ids of the installed plugins that the host refuses for their id (ident.CheckPluginID). A saved grant that one of them could have owned is quarantined (Config.quarantine). nil: none.
+	RefusedPluginIDs func() ([]string, error)
+	// QuarantineSettled tells the application that the grants that these refused ids could have owned are quarantined in the saved document, so that it may forget the ids once their plugins are gone. nil: nobody is told.
+	QuarantineSettled func(ids []string)
 	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
 	Names func(pluginID string) string
 	// Resources and Prompts are the providers of the resources and prompts the host serves to agents (providers.go). The
 	// relay advertises a kind only when a provider of it is registered, and New panics on a fault of the host's own code (an
-	// area that does not exist or that two providers claim, a fault in an entry that has no plugin); a fault in the entry
+	// area that does not exist or that two providers claim, a fault in an entry of the host's or in one with no plugin); a fault in the entry
 	// of a plugin is logged and the entry left out.
 	Resources []ResourceProvider
 	Prompts   []PromptProvider
@@ -122,6 +127,9 @@ type Relay struct {
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	hostTools            []actions.HostFamily
 	names                func(pluginID string) string
+	refusedPluginIDs     func() ([]string, error)
+	quarantineSettled    func(ids []string)
+	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
 	access               *access.Policy
 	resourceProviders    []ResourceProvider
 	promptProviders      []PromptProvider
@@ -210,6 +218,8 @@ func New(o Options) *Relay {
 	r.borrowedConnections = o.BorrowedConnections
 	r.hostTools = o.HostTools
 	r.names = o.Names
+	r.refusedPluginIDs = o.RefusedPluginIDs
+	r.quarantineSettled = o.QuarantineSettled
 	r.access = o.Access
 	r.resourceProviders = o.Resources
 	r.promptProviders = o.Prompts
@@ -666,6 +676,7 @@ func (r *Relay) discoverLoop() {
 
 func (r *Relay) discover(revision uint64) {
 	hosted, hostCalls := hostCatalog(r.hostTools)
+	refused, refusedErr := r.refusedIDs()
 	declared := r.tools.ListAll()
 	catalog := BuildCatalog(declared)
 	catalog = append(catalog, hosted...)
@@ -707,6 +718,7 @@ func (r *Relay) discover(revision uint64) {
 	if r.stopped || r.discoveryDirty {
 		return
 	}
+	r.quarantineLocked(refused, refusedErr)
 	if r.configRevision != revision {
 		// Discovery is policy-independent, but publication must use a fresh fence.
 		// Keep the inventory and project only the current revision.
@@ -790,6 +802,7 @@ func (r *Relay) toolsChanged() {
 	r.mu.Unlock()
 
 	hosted, hostCalls := hostCatalog(r.hostTools)
+	refused, refusedErr := r.refusedIDs()
 	catalog := BuildCatalog(r.tools.ListAll())
 	catalog = append(catalog, hosted...)
 	r.mu.Lock()
@@ -806,6 +819,7 @@ func (r *Relay) toolsChanged() {
 	catalog = withListConnections(catalog)
 	finalizeCatalog(catalog)
 	refuseHostCalls(catalog, hostCalls)
+	r.quarantineLocked(refused, refusedErr)
 	changed := !sameCatalog(r.catalog, catalog)
 	r.catalog = catalog
 	r.hostCalls = hostCalls
@@ -815,6 +829,68 @@ func (r *Relay) toolsChanged() {
 	r.projectPolicyLocked(r.configRevision, changed)
 	r.mu.Unlock()
 	r.requestDiscovery()
+}
+
+// ownerOfLocked is the plugin that owns the tool named mcpName in the catalog now, or "" when no tool has the name.
+func (r *Relay) ownerOfLocked(mcpName string) string {
+	for _, tool := range r.catalog {
+		if tool.MCPName == mcpName && tool.Status == StatusOK {
+			return tool.PluginID
+		}
+	}
+	return ""
+}
+
+// refusedIDs are the ids of the installed plugins that the host refuses for their id, as the application says now.
+func (r *Relay) refusedIDs() ([]string, error) {
+	if r.refusedPluginIDs == nil {
+		return nil, nil
+	}
+	return r.refusedPluginIDs()
+}
+
+// quarantineLocked keeps the saved grants that a refused plugin could have owned out of the active document, before a catalog that may hold another plugin's tool of the same name is published. It saves the
+// document when it moved any. A save that fails leaves the move in effect in memory, which only restricts, and the relay owes the save until one succeeds. The refused ids also ride the policy, so that a grant
+// that one of them could have owned applies to nothing whether or not it has been moved yet; and when the application cannot say which ids it refuses (unknown), no grant without an owner applies at all.
+//
+// A change of what applies is a new revision of the policy, as an edit of the settings is: a question that was asked of the revision before is withdrawn, so that a yes to it cannot write back the document
+// as it was before the quarantine, and the agents' list is projected anew by the caller.
+//
+// The application is told which refused ids are settled, so that it may forget them, only when their grants are quarantined in the durable store: the save was acknowledged, or nothing needed saving since the
+// document was read from it. Never while the store is missing (the document lives in memory and a restart reads the store's own), a save is owed, or the ids are unknown.
+func (r *Relay) quarantineLocked(refused []string, unknown error) {
+	if !r.loaded {
+		return
+	}
+	next := r.cfg.clone()
+	next.refused, next.refusedUnknown = slices.Clone(refused), unknown != nil
+	moved := next.quarantine(refused)
+	if moved || r.quarantineUnsaved {
+		if err := r.save(next); err != nil {
+			r.quarantineUnsaved = true
+			r.log.Warnw(context.Background(), "mcp relay: could not save the quarantine of saved grants", "errorClass", telemetryutil.ErrorClass(err))
+		} else {
+			r.quarantineUnsaved = false
+		}
+	}
+	if moved || next.refusedUnknown != r.cfg.refusedUnknown || !slices.Equal(next.refused, r.cfg.refused) {
+		r.adoptPolicyLocked(next)
+		r.emit(EventConfigChanged, "")
+	}
+	if r.store != nil && !r.quarantineUnsaved && !next.refusedUnknown && r.quarantineSettled != nil && len(refused) > 0 {
+		r.quarantineSettled(refused)
+	}
+}
+
+// adoptPolicyLocked makes next the policy in force as a new revision: it withdraws every settings question asked of the revision before, and the caller projects the new one.
+func (r *Relay) adoptPolicyLocked(next Config) {
+	r.cfg = next
+	r.configRevision++
+	if r.settingsCancel != nil {
+		r.settingsCancel()
+		r.settingsCtx, r.settingsCancel = nil, nil
+	}
+	r.authority.UpdatePolicy(next)
 }
 
 // finalizeCatalog sorts the catalog and resolves each name as a unit. A host

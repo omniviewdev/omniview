@@ -54,7 +54,7 @@ type readBinding struct {
 	operation ReadOperation
 	// subject is the registered area of a resource or the registered name of a prompt, and "unknown" for anything else.
 	subject string
-	// plugin is the plugin whose content is read, and empty for the host's own.
+	// plugin is the plugin whose content is read, [ident.HostPlugin] for the host's own, and empty when the read names no entry.
 	plugin string
 }
 
@@ -126,9 +126,9 @@ func (b BoundRead) Reach(ctx context.Context, targets ...invocation.Target) (acc
 }
 
 // contentOn says whether an agent may be shown the content of a plugin: the plugin is switched on and so is its agent content. The
-// host's own content has no plugin.
+// host's own content, and a read that names no entry (an empty plugin), is not a plugin's.
 func (c *Config) contentOn(plugin string) bool {
-	return plugin == "" || (c.PluginOn(plugin) && c.agentContentOn(plugin))
+	return plugin == "" || hostOwned(plugin) || (c.PluginOn(plugin) && c.agentContentOn(plugin))
 }
 
 // BindRead admits one read of the content of a provider for the session that ctx names (see [Authority.Session]) and

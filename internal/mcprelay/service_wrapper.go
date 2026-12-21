@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,6 +95,10 @@ type ConfigView struct {
 	// AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
 	// switch is off shows no content to agents whatever it says.
 	AgentContentOff []string `json:"agentContentOff"`
+	// Quarantined are the saved grants that are kept and applied to nothing, because they could have belonged to a plugin that can no longer be loaded. They wait for the person to review them.
+	Quarantined []QuarantinedGrantView `json:"quarantined"`
+	// RefusedIDsUnknown says that the application cannot read its list of refused plugin ids, so that no saved grant without an owner is applied until it can.
+	RefusedIDsUnknown bool `json:"refusedIdsUnknown"`
 }
 
 // ToolView is one catalog row with its effective state in a scope.
@@ -167,6 +172,8 @@ func (s *ServiceWrapper) GetConfig() ConfigView {
 		ContextSearchText:         r.cfg.Context.SearchText,
 		ResponseBytes:             r.cfg.Response.Bytes,
 		AgentContentOff:           r.cfg.agentContentOff(),
+		Quarantined:               r.cfg.quarantinedViews(),
+		RefusedIDsUnknown:         r.cfg.refusedUnknown,
 	}
 }
 
@@ -477,10 +484,14 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 		override.Confirm = new(*override.Confirm)
 	}
 	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		// A global override is keyed by the tool's name alone: it records which plugin owns that name now, so that no other plugin can inherit it.
+		if scope.global() {
+			override.Owner = s.Relay.ownerOfLocked(mcpName)
+		}
 		if err := next.SetToolOverride(scope, mcpName, override); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
-		old := scopedToolOverride(before, scope, mcpName)
+		old := scopedToolOverride(before.grantsInForce(), scope, mcpName)
 		if !overrideWidens(old.Enabled, override.Enabled, true) && !overrideWidens(old.Confirm, override.Confirm, false) {
 			return settingsWithoutConfirmation(nil)
 		}
@@ -497,12 +508,24 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 	})
 }
 
+// ClearQuarantine deletes the saved grants that are kept and applied to nothing (ConfigView.Quarantined). It deletes nothing that is in force: a denial or a required confirmation that was saved for the same tool stays.
+// It changes the person's agent policy for good, and every page of a window can call it, a plugin's included, so it is admitted as a change that asks is: from the person's own native window, once the person
+// agrees there.
+func (s *ServiceWrapper) ClearQuarantine(ctx context.Context) error {
+	return s.updateSettings(ctx, func(before *Config, next *Config) (access.Confirmation, error) {
+		next.Quarantine = nil
+		return settingsConfirmation("clear-quarantine", "Remove saved tool choices that are not applied",
+			"These saved tool choices belong to a plugin id that is no longer allowed. Removing them cannot be undone.",
+			"Remove", Scope{PluginID: "", ConnectionID: ""}, map[string]string{"saved tool choices": strconv.Itoa(len(before.Quarantine))}), nil
+	})
+}
+
 func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name string) error {
 	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		if err := next.ApplyPreset(scope, name); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
-		if !presetWidens(before, next, scope) && !inheritanceRemovesRestriction(before, scope, name) {
+		if !presetWidens(before.grantsInForce(), next.grantsInForce(), scope) && !inheritanceRemovesRestriction(before, scope, name) {
 			return settingsWithoutConfirmation(nil)
 		}
 		details := map[string]string{
@@ -522,17 +545,18 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error {
 	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		enabled := make([]string, 0, len(s.Relay.catalog))
-		seen := map[string]bool{}
+		owners := map[string]string{}
 		for _, tool := range s.Relay.catalog {
-			if tool.Status == StatusOK && before.GlobalEnabled(tool) && !seen[tool.MCPName] {
-				seen[tool.MCPName] = true
+			if tool.Status == StatusOK && before.GlobalEnabled(tool) && !slices.Contains(enabled, tool.MCPName) {
+				owners[tool.MCPName] = tool.PluginID
 				enabled = append(enabled, tool.MCPName)
 			}
 		}
 		if err := next.SaveUserPreset(name, enabled); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
-		if !savedPresetWidens(before, next, name) {
+		next.SetPresetOwners(name, owners)
+		if !savedPresetWidens(before.grantsInForce(), next.grantsInForce(), name) {
 			return settingsWithoutConfirmation(nil)
 		}
 		details := map[string]string{

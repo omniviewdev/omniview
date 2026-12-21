@@ -54,7 +54,7 @@ func describe(text string) string {
 // names by its plugin, is quoted as data. A reply of the host's own is not quoted, and a provider that quotes the parts of
 // a plugin's content itself has them defused inside the envelope that the relay writes.
 func shown(plugin, kind, text string) string {
-	if plugin == "" {
+	if hostOwned(plugin) {
 		return agentout.Redact(text) // the host's own text is not quoted, and nothing cleans it after it
 	}
 	return agentout.Quote(agentout.Source{Plugin: plugin, Kind: kind, Connection: ""}, agentout.RedactShown(text))

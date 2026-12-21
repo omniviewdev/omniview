@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // logged returns the fields of every record that the relay logged with a message.
@@ -42,7 +43,7 @@ func TestProvidersATemplateNeverServesWhatAnotherPluginsSwitchGates(t *testing.T
 	f := newProvidersFixture(t)
 	f.resources.set(
 		ResourceSpec{Area: AreaPlugins, Plugin: fixturePlugin, URI: readme, Name: "readme"},
-		ResourceSpec{Area: AreaPlugins, Plugin: "", URITemplate: "omniview://plugins/{id}/readme", Name: "any readme"},
+		ResourceSpec{Area: AreaPlugins, Plugin: ident.HostPlugin, URITemplate: "omniview://plugins/{id}/readme", Name: "any readme"},
 	)
 	f.refreshed()
 	session := f.connect(t, nil)
@@ -154,11 +155,6 @@ func TestProvidersURIPatterns(t *testing.T) {
 }
 
 func TestProvidersPromptNamesAreUnambiguous(t *testing.T) {
-	require.Equal(t, "a_b_x", PromptName("a", "b_x"))
-	require.Equal(t, "a__b_x", PromptName("a_b", "x"))
-	require.Equal(t, "a___b", PromptName("a_", "b"))
-	require.Equal(t, "omniview_triage", PromptName("", "omniview_triage"))
-
 	f := newProvidersFixture(t)
 	var mu sync.Mutex
 	var refs []PromptRef
@@ -168,31 +164,32 @@ func TestProvidersPromptNamesAreUnambiguous(t *testing.T) {
 		mu.Unlock()
 		return agentout.Result{Text: "ok"}, nil
 	}
+	// A plugin id has no underscore, so a_b_x is one prompt of one plugin. The id a_b would write the same name, and the relay does not serve a prompt of an id the rule refuses.
 	f.prompts.set(PromptSpec{Plugin: "a", Name: "b_x"}, PromptSpec{Plugin: "a_b", Name: "x"})
 	f.refreshed()
 	session := f.connect(t, nil)
 	listed, err := session.ListPrompts(t.Context(), nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{"a__b_x", "a_b_x"}, promptNames(listed.Prompts), "no plugin can take the name of another plugin's prompt")
-	for _, name := range []string{"a_b_x", "a__b_x"} {
-		_, err = session.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: name})
-		require.NoError(t, err)
-	}
-	require.ElementsMatch(t, []PromptRef{{Plugin: "a", Name: "b_x"}, {Plugin: "a_b", Name: "x"}}, refs, "a prompt is read by its identity")
+	require.Equal(t, []string{"a_b_x"}, promptNames(listed.Prompts), "no plugin can take the name of another plugin's prompt")
+	_, err = session.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "a_b_x"})
+	require.NoError(t, err)
+	require.Equal(t, []PromptRef{{Plugin: "a", Name: "b_x"}}, refs, "a prompt is read by its identity")
+	_, err = session.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "a__b_x"})
+	require.Error(t, err, "the name that doubled an underscore is not served")
 
-	f.prompts.set(PromptSpec{Name: "omniview_triage"}, PromptSpec{Plugin: "omniview", Name: "triage"},
+	f.prompts.set(hostPromptSpec("triage"), PromptSpec{Plugin: ident.HostPlugin, Name: "other"},
 		PromptSpec{Plugin: "p", Name: "same"}, PromptSpec{Plugin: "p", Name: "same"}, PromptSpec{Plugin: "q", Name: "fine"})
 	f.refreshed()
 	listed, err = session.ListPrompts(t.Context(), nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{"omniview_triage", "q_fine"}, promptNames(listed.Prompts),
-		"the host's own prompt keeps its name against a plugin's, and prompts that share a name leave each other out")
+	require.Equal(t, []string{"omniview_other", "omniview_triage", "q_fine"}, promptNames(listed.Prompts),
+		"the host's own prompts are omniview_<name>, and prompts of a plugin that share a name leave each other out")
 	mu.Lock()
 	refs = nil
 	mu.Unlock()
 	_, err = session.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "omniview_triage"})
 	require.NoError(t, err)
-	require.Equal(t, []PromptRef{{Plugin: "", Name: "omniview_triage"}}, refs)
+	require.Equal(t, []PromptRef{{Plugin: ident.HostPlugin, Name: "triage"}}, refs)
 }
 
 func TestProvidersAFaultInAPluginsEntryNeverPanics(t *testing.T) {
@@ -208,11 +205,12 @@ func TestProvidersAFaultInAPluginsEntryNeverPanics(t *testing.T) {
 			ResourceSpec{Area: AreaSkills, Plugin: "p", URITemplate: "omniview://skills/{x}{x}", Name: "repeats"},
 			ResourceSpec{Area: AreaSkills, Plugin: "p", URI: "omniview://skills/p/twice", Name: "twice"},
 			ResourceSpec{Area: AreaSkills, Plugin: "q", URI: "omniview://skills/p/twice", Name: "twice"},
-			ResourceSpec{Area: AreaSkills, Plugin: "", URI: "omniview://skills/p/host", Name: "host's own"},
+			ResourceSpec{Area: AreaSkills, Plugin: ident.HostPlugin, URI: "omniview://skills/p/host", Name: "host's own"},
 			ResourceSpec{Area: AreaSkills, Plugin: "p", URI: "omniview://skills/p/host", Name: "against the host's"},
 		)}, Prompts: []PromptProvider{newFakePrompts(
 			PromptSpec{Plugin: "p", Name: "bad name"},
-			PromptSpec{Plugin: "p", Name: "_leading"},
+			PromptSpec{Plugin: "p", Name: "Leading"},
+			PromptSpec{Plugin: "a_b", Name: "x"},
 			PromptSpec{Plugin: "p", Name: strings.Repeat("x", 200)},
 			PromptSpec{Plugin: "p", Name: "many", Arguments: make([]PromptArgument, maxPromptArguments+1)},
 			PromptSpec{Plugin: "p", Name: "ok"},
@@ -227,7 +225,7 @@ func TestProvidersAFaultInAPluginsEntryNeverPanics(t *testing.T) {
 	}())
 	plugin, listed := relay.lists.exact["omniview://skills/p/host"]
 	require.True(t, listed)
-	require.Empty(t, plugin, "the host's entry stays against a plugin's")
+	require.Equal(t, ident.HostPlugin, plugin, "the host's entry stays against a plugin's")
 	require.Len(t, relay.lists.prompts, 1)
 	require.Equal(t, "p_ok", relay.lists.prompts[0].name)
 	reasons := map[string]int{}
@@ -242,7 +240,7 @@ func TestProvidersAFaultInAPluginsEntryNeverPanics(t *testing.T) {
 	}
 	require.Equal(t, map[string]int{
 		"character not allowed in a URI": 1, "URI outside its area": 1, "invalid MIME type": 1,
-		"URI template repeats a variable": 1, "duplicate URI": 2, "invalid prompt name": 3, "too many prompt arguments": 1,
+		"URI template repeats a variable": 1, "duplicate URI": 2, "invalid prompt name": 3, "too many prompt arguments": 1, "invalid plugin": 1,
 	}, reasons)
 
 	// A fault in the host's own entry, and one in the area that the host chose, still panic.
@@ -251,7 +249,7 @@ func TestProvidersAFaultInAPluginsEntryNeverPanics(t *testing.T) {
 	})
 	require.PanicsWithValue(t, `mcprelay: providers: invalid MIME type: "text/plain; charset=utf-8"`, func() {
 		New(Options{Log: log, Tools: &fakeTools{}, Resources: []ResourceProvider{newFakeResources(
-			ResourceSpec{Area: AreaContext, URI: "omniview://context/a", Name: "n", MIMEType: "text/plain; charset=utf-8"})}})
+			ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://context/a", Name: "n", MIMEType: "text/plain; charset=utf-8"})}})
 	})
 }
 
@@ -275,7 +273,7 @@ func TestProvidersTextOfAPluginIsBoundedAndDefusedInEveryList(t *testing.T) {
 			Title: "title\r\n" + hostileText + long, Description: hostileText + strings.Repeat("d", 3*maxDescriptionBytes), MIMEType: "text/markdown"},
 		ResourceSpec{Area: AreaSkills, Plugin: fixturePlugin, URITemplate: "omniview://skills/fixture-plugin/{name}", Name: "\x1b[31m",
 			Description: hostileText},
-		ResourceSpec{Area: AreaContext, Plugin: "", URI: "omniview://context/current", Name: "host", Description: hostileText},
+		ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://context/current", Name: "host", Description: hostileText},
 	)
 	f.prompts.set(PromptSpec{Plugin: fixturePlugin, Name: "x", Title: "title\r\n" + hostileText + long, Description: hostileText + strings.Repeat("d", 3*maxDescriptionBytes),
 		Arguments: []PromptArgument{{Name: "a", Description: hostileText, Required: false}}})

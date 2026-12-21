@@ -85,7 +85,7 @@ func BenchmarkProviderComplete(b *testing.B) {
 		return values, nil
 	}
 	session := serveInMemory(b, relay)
-	params := completePrompt("fixture-plugin-00_prompt-0000", "connection", "c")
+	params := completePrompt("fixture-plugin-00_prompt_0000", "connection", "c")
 	durations := make([]time.Duration, 0, 4096)
 	b.ReportAllocs()
 	for b.Loop() {

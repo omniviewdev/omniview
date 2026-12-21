@@ -324,6 +324,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		mcp + "RotateToken",
 		mcp + "SetEnabled",
 		mcp + "SetPort",
+		mcp + "ClearQuarantine",
 	}
 
 	reflected := make(map[string]struct{})

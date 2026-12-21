@@ -21,6 +21,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 func readParams(uri string) *mcp.ReadResourceParams { return &mcp.ReadResourceParams{URI: uri} }
@@ -154,9 +155,9 @@ func TestProvidersServeResources(t *testing.T) {
 
 func TestProvidersAcceptEveryShapeOfURIAndTemplate(t *testing.T) {
 	resources := newFakeResources(
-		ResourceSpec{Area: AreaChecks, URI: "omniview://checks/prod%2Dcluster/summary-v1.json", Name: "escaped"},
-		ResourceSpec{Area: AreaProblems, URITemplate: "omniview://problems/{id}", Name: "problem"},
-		ResourceSpec{Area: AreaProblemGroups, URITemplate: "omniview://problem-groups/{group_1}-{Kind}", Name: "group"},
+		ResourceSpec{Area: AreaChecks, Plugin: ident.HostPlugin, URI: "omniview://checks/prod%2Dcluster/summary-v1.json", Name: "escaped"},
+		ResourceSpec{Area: AreaProblems, Plugin: ident.HostPlugin, URITemplate: "omniview://problems/{id}", Name: "problem"},
+		ResourceSpec{Area: AreaProblemGroups, Plugin: ident.HostPlugin, URITemplate: "omniview://problem-groups/{group_1}-{Kind}", Name: "group"},
 	)
 	h := newHarnessWith(t, func(o *Options) { o.Resources = []ResourceProvider{resources} })
 	session := h.connect(t, nil)
@@ -419,8 +420,12 @@ func TestProvidersUnauthenticatedRequestNeverReachesTheHandlers(t *testing.T) {
 func TestProvidersRegistrationPanicsOnWhatCannotBeServed(t *testing.T) {
 	resource := func(specs ...ResourceSpec) []ResourceProvider { return []ResourceProvider{newFakeResources(specs...)} }
 	prompt := func(specs ...PromptSpec) []PromptProvider { return []PromptProvider{newFakePrompts(specs...)} }
-	fixed := func(area Area, uri string) ResourceSpec { return ResourceSpec{Area: area, URI: uri, Name: "n"} }
-	template := func(area Area, uri string) ResourceSpec { return ResourceSpec{Area: area, URITemplate: uri, Name: "n"} }
+	fixed := func(area Area, uri string) ResourceSpec {
+		return ResourceSpec{Area: area, Plugin: ident.HostPlugin, URI: uri, Name: "n"}
+	}
+	template := func(area Area, uri string) ResourceSpec {
+		return ResourceSpec{Area: area, Plugin: ident.HostPlugin, URITemplate: uri, Name: "n"}
+	}
 	cases := []struct {
 		name      string
 		resources []ResourceProvider
@@ -435,10 +440,12 @@ func TestProvidersRegistrationPanicsOnWhatCannotBeServed(t *testing.T) {
 			want: `area claimed by two providers: "context"`},
 		{name: "a duplicate URI", resources: resource(fixed(AreaContext, "omniview://context/a"), fixed(AreaContext, "omniview://context/a")), want: `duplicate URI: "omniview://context/a"`},
 		{name: "a duplicate template", resources: resource(template(AreaContext, "omniview://context/{a}"), template(AreaContext, "omniview://context/{a}")), want: `duplicate URI: "omniview://context/{a}"`},
-		{name: "both a URI and a template", resources: resource(ResourceSpec{Area: AreaContext, URI: "omniview://context/a", URITemplate: "omniview://context/{a}", Name: "n"}),
+		{name: "both a URI and a template", resources: resource(ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://context/a", URITemplate: "omniview://context/{a}", Name: "n"}),
 			want: `resource must set one of URI and URITemplate: "n"`},
-		{name: "neither a URI nor a template", resources: resource(ResourceSpec{Area: AreaContext, Name: "n"}), want: `resource must set one of URI and URITemplate: "n"`},
-		{name: "no name", resources: resource(ResourceSpec{Area: AreaContext, URI: "omniview://context/a"}), want: `resource without a name: "omniview://context/a"`},
+		{name: "neither a URI nor a template", resources: resource(ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, Name: "n"}), want: `resource must set one of URI and URITemplate: "n"`},
+		{name: "no name", resources: resource(ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://context/a"}), want: `resource without a name: "omniview://context/a"`},
+		{name: "a resource with no plugin", resources: resource(ResourceSpec{Area: AreaContext, URI: "omniview://context/a", Name: "n"}), want: `invalid plugin: "n"`},
+		{name: "a prompt with no plugin", prompts: prompt(PromptSpec{Name: "x"}), want: `invalid plugin: "x"`},
 		{name: "a space in a URI", resources: resource(fixed(AreaContext, "omniview://context/a b")), want: `character not allowed in a URI: "omniview://context/a b"`},
 		{name: "a query in a URI", resources: resource(fixed(AreaContext, "omniview://context/a?b=c")), want: `character not allowed in a URI: "omniview://context/a?b=c"`},
 		{name: "a bad escape", resources: resource(fixed(AreaContext, "omniview://context/a%zz")), want: `character not allowed in a URI: "omniview://context/a%zz"`},
@@ -448,13 +455,14 @@ func TestProvidersRegistrationPanicsOnWhatCannotBeServed(t *testing.T) {
 		{name: "an empty expression", resources: resource(template(AreaContext, "omniview://context/{}")), want: `invalid URI template variable: "omniview://context/{}"`},
 		{name: "a repeated variable", resources: resource(template(AreaContext, "omniview://context/{a}/{a}")), want: `URI template repeats a variable: "omniview://context/{a}/{a}"`},
 		{name: "a template without a variable", resources: resource(template(AreaContext, "omniview://context/a")), want: `URI template without a variable: "omniview://context/a"`},
-		{name: "a prompt name with a space", prompts: prompt(PromptSpec{Name: "bad name"}), want: `invalid prompt name: "bad name"`},
-		{name: "an empty prompt name", prompts: prompt(PromptSpec{Name: ""}), want: `invalid prompt name: ""`},
-		{name: "a duplicate prompt name", prompts: []PromptProvider{newFakePrompts(PromptSpec{Name: "omniview_x"}), newFakePrompts(PromptSpec{Name: "omniview_x"})},
+		{name: "a prompt name with a space", prompts: prompt(PromptSpec{Plugin: ident.HostPlugin, Name: "bad name"}), want: `invalid prompt name: "bad name"`},
+		{name: "a prompt name with a capital", prompts: prompt(PromptSpec{Plugin: ident.HostPlugin, Name: "Triage"}), want: `invalid prompt name: "Triage"`},
+		{name: "an empty prompt name", prompts: prompt(PromptSpec{Plugin: ident.HostPlugin, Name: ""}), want: `invalid prompt name: ""`},
+		{name: "a duplicate prompt name", prompts: []PromptProvider{newFakePrompts(PromptSpec{Plugin: ident.HostPlugin, Name: "x"}), newFakePrompts(PromptSpec{Plugin: ident.HostPlugin, Name: "x"})},
 			want: `duplicate prompt name: "omniview_x"`},
-		{name: "too many arguments", prompts: prompt(PromptSpec{Name: "omniview_x", Arguments: make([]PromptArgument, maxPromptArguments+1)}), want: `too many prompt arguments: "omniview_x"`},
-		{name: "an argument without a name", prompts: prompt(PromptSpec{Name: "omniview_x", Arguments: []PromptArgument{{Name: ""}}}), want: `invalid prompt argument name: "omniview_x "`},
-		{name: "a repeated argument", prompts: prompt(PromptSpec{Name: "omniview_x", Arguments: []PromptArgument{{Name: "a"}, {Name: "a"}}}), want: `duplicate prompt argument: "omniview_x a"`},
+		{name: "too many arguments", prompts: prompt(PromptSpec{Plugin: ident.HostPlugin, Name: "x", Arguments: make([]PromptArgument, maxPromptArguments+1)}), want: `too many prompt arguments: "x"`},
+		{name: "an argument without a name", prompts: prompt(PromptSpec{Plugin: ident.HostPlugin, Name: "x", Arguments: []PromptArgument{{Name: ""}}}), want: `invalid prompt argument name: "x "`},
+		{name: "a repeated argument", prompts: prompt(PromptSpec{Plugin: ident.HostPlugin, Name: "x", Arguments: []PromptArgument{{Name: "a"}, {Name: "a"}}}), want: `duplicate prompt argument: "x a"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -825,7 +833,7 @@ func TestProvidersChangedRefreshesTheLists(t *testing.T) {
 		PromptListChangedHandler:   func(context.Context, *mcp.PromptListChangedRequest) { promptsChanged <- struct{}{} },
 	})
 
-	added := ResourceSpec{Area: AreaProblems, URI: "omniview://problems/summary", Name: "summary"}
+	added := ResourceSpec{Area: AreaProblems, Plugin: ident.HostPlugin, URI: "omniview://problems/summary", Name: "summary"}
 	f.resources.set(append(fixtureResources(), added)...)
 	f.relay.refresh.passes.Wait()
 	listed, err := session.ListResources(t.Context(), nil)
@@ -853,7 +861,7 @@ func TestProvidersChangedRefreshesTheLists(t *testing.T) {
 	require.ErrorContains(t, err, "Resource not found")
 
 	// An entry that cannot be served is left out and logged with its reason, never with its detail.
-	f.resources.set(ResourceSpec{Area: AreaContext, URI: "omniview://skills/secret-detail", Name: "bad"}, fixtureResources()[0])
+	f.resources.set(ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://skills/secret-detail", Name: "bad"}, fixtureResources()[0])
 	f.relay.refresh.passes.Wait()
 	listed, err = session.ListResources(t.Context(), nil)
 	require.NoError(t, err)
@@ -929,7 +937,7 @@ func TestProvidersAtRestHoldNoPassAndNoRead(t *testing.T) {
 
 func TestProvidersProjectionGivesTheServerOnlyWhatChanged(t *testing.T) {
 	held := map[string]*heldEntry[listedResource]{}
-	first := listedResource{provider: 0, spec: ResourceSpec{Area: AreaContext, URI: "omniview://context/a", Name: "a"}}
+	first := listedResource{provider: 0, spec: ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://context/a", Name: "a"}}
 	changed := first
 	changed.spec.Description = "different"
 

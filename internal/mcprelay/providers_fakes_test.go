@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 const (
@@ -197,14 +198,14 @@ func (f *fakePrompts) Get(ctx context.Context, call BoundRead, ref PromptRef, ar
 	for _, key := range keys {
 		parts = append(parts, key+"="+args[key])
 	}
-	return agentout.Result{Text: "prompt " + PromptName(ref.Plugin, ref.Name) + " " + strings.Join(parts, ","), Structured: nil}, nil
+	return agentout.Result{Text: "prompt " + ident.MCPName(ref.Plugin, ref.Name) + " " + strings.Join(parts, ","), Structured: nil}, nil
 }
 
 func (f *fakePrompts) Complete(ctx context.Context, call BoundRead, ref CompletionRef, argument, prefix string) ([]string, error) {
 	f.calls.Add(1)
 	f.check()
 	f.mu.Lock()
-	f.completed = append(f.completed, PromptName(ref.Prompt.Plugin, ref.Prompt.Name)+"/"+argument+"/"+prefix)
+	f.completed = append(f.completed, ident.MCPName(ref.Prompt.Plugin, ref.Prompt.Name)+"/"+argument+"/"+prefix)
 	f.mu.Unlock()
 	if f.complete != nil {
 		return f.complete(ctx, call, ref, argument, prefix)
@@ -248,7 +249,7 @@ func (f *fakePrompts) completions() []string {
 // fixtureResources are a resource of the host, a resource of a plugin and a template of the plugin's.
 func fixtureResources() []ResourceSpec {
 	return []ResourceSpec{
-		{Area: AreaContext, URI: fixtureContext, Name: "current", Title: "Current context", Description: "What the person has open.", MIMEType: "application/json"},
+		{Area: AreaContext, Plugin: ident.HostPlugin, URI: fixtureContext, Name: "current", Title: "Current context", Description: "What the person has open.", MIMEType: "application/json"},
 		{Area: AreaPlugins, Plugin: fixturePlugin, URI: fixtureInstructions, Name: "fixture-plugin instructions", MIMEType: "text/markdown"},
 		{Area: AreaSkills, Plugin: fixturePlugin, URITemplate: "omniview://skills/fixture-plugin/{name}", Name: "fixture-plugin skill", MIMEType: "text/markdown"},
 	}
@@ -259,7 +260,7 @@ func fixturePrompts() []PromptSpec {
 	return []PromptSpec{
 		{Plugin: fixturePlugin, Name: "explain", Title: "Explain", Description: "Explain a resource.",
 			Arguments: []PromptArgument{{Name: "connection", Description: "Which connection.", Required: true}, {Name: "kind", Description: "", Required: false}}},
-		{Plugin: "", Name: "omniview_triage", Title: "", Description: "Triage the problems.", Arguments: nil},
+		{Plugin: ident.HostPlugin, Name: "triage", Title: "", Description: "Triage the problems.", Arguments: nil},
 		{Plugin: otherPlugin, Name: "check", Title: "", Description: "", Arguments: nil},
 	}
 }
@@ -357,7 +358,7 @@ func manyPrompts(plugins, count int) []PromptSpec {
 	for p := range plugins {
 		plugin := fmt.Sprintf("fixture-plugin-%02d", p)
 		for i := range count {
-			specs = append(specs, PromptSpec{Plugin: plugin, Name: fmt.Sprintf("prompt-%04d", i), Title: "", Description: "A prompt.",
+			specs = append(specs, PromptSpec{Plugin: plugin, Name: fmt.Sprintf("prompt_%04d", i), Title: "", Description: "A prompt.",
 				Arguments: []PromptArgument{{Name: "connection", Description: "", Required: false}}})
 		}
 	}

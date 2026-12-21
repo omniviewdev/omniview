@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // The relay's authority says to the access policy which connections the session of an agent may read.
@@ -89,7 +90,7 @@ func (a *Authority) connectionReadableLocked(plugin, connection string) bool {
 	}
 	preset := a.cfg.effectivePreset(Scope{PluginID: plugin, ConnectionID: connection})
 	var read ToolInfo
-	read.PluginID, read.MCPName = plugin, plugin+"_resource_"+resourceReadGroup
+	read.PluginID, read.MCPName = plugin, ident.MCPName(plugin, "resource_"+resourceReadGroup)
 	read.Group, read.ReadOnly = resourceReadGroup, true
 	return preset != PresetNone && a.cfg.ConnectionEnabled(plugin, connection, read)
 }
