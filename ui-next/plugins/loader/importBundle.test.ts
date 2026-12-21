@@ -4,6 +4,7 @@ import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify }
 import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { providePageTelemetry } from './pageTelemetry';
+import { APPLY_ACTION, providePageApplyGate } from './pageApplyGate';
 import { pluginOfScript } from './attribution';
 import { createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { ATTR, METRIC } from '../../telemetry/registry';
@@ -118,6 +119,46 @@ describe('importBundle', () => {
       expect(run).toHaveBeenCalledOnce();
       // The plugin is the one the loader loaded, and the request is the page's own: no member of the call names a flag, an approval or another plugin.
       expect(run.mock.lastCall?.[0]).toEqual({ pluginID, request: actionOptions.request, signal: expect.any(AbortSignal) });
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('sends a page\'s apply only when the window\'s gate says the record is the one it shows, and denies it otherwise without asking anything', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+    files[entryUrl(pluginID)] = { body: RUN };
+    const apply: Runtime.RunActionOptions = {
+      pluginID,
+      request: { route: { connection: 'dev' }, action: APPLY_ACTION, input: { kind: 'null' }, reference: { address: { provider: 'native', authority: 'test', type: 'items', scope: [], id: 'one' }, incarnation: 'uid-1' } },
+    };
+    const asked: unknown[] = [];
+    let allowed = false;
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      // No window, no apply.
+      await expect(page.run(apply)).resolves.toEqual({ status: 'denied' });
+      const stop = providePageApplyGate((plugin, request) => {
+        asked.push([plugin, request]);
+        return allowed;
+      });
+      try {
+        await expect(page.run(apply)).resolves.toEqual({ status: 'denied' });
+        expect(run).not.toHaveBeenCalled();
+        allowed = true;
+        await expect(page.run(apply)).resolves.toBe(ran);
+        expect(run).toHaveBeenCalledOnce();
+        expect(asked).toEqual([[pluginID, apply.request], [pluginID, apply.request]]);
+        // Any other action is not the gate's to decide.
+        await expect(page.run(actionOptions)).resolves.toBe(ran);
+        expect(asked).toHaveLength(2);
+      } finally {
+        stop();
+      }
+
+      await expect(page.run(apply)).resolves.toEqual({ status: 'denied' });
+      expect(run).toHaveBeenCalledTimes(2);
     } finally {
       clearBundle(pluginID);
     }

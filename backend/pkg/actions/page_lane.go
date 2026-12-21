@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -43,6 +44,7 @@ const maxPageDeclines = 256
 
 const (
 	pageTargetRefusal = "A page runs actions on a resource or a resource type."
+	pageApplyRefusal  = "A page applies an edit to one resource."
 	pageHostRefusal   = "A page cannot run an action of the host."
 	pageReadRefusal   = "This call runs only actions that read. Use runAction to run an action that changes something."
 	pageDeclinedText  = "The request was not approved."
@@ -93,9 +95,16 @@ func readLaneRefusal() error {
 	return classifyRunError(refusal, true)
 }
 
-// requirePageRequest refuses a request of a page lane that is not about a resource or a resource type, and one that names an action of the host. The registry refuses
-// a host id too; the lane says it first, as a refusal of the page's own, so that the page reads it as it reads every other refusal.
-func requirePageRequest(request resourcev2.ActionRequest) error {
+// requirePageRequest refuses a request of a page lane that is not about a resource or a resource type, and one that names an action of the host, but for one: the
+// run lane takes the host's apply on one resource (pageApplies). The registry refuses a host id too; the lane says it first, as a refusal of the page's own, so that
+// the page reads it as it reads every other refusal.
+func requirePageRequest(lane string, request resourcev2.ActionRequest) error {
+	if lane == laneRun && request.Action == ApplyActionID {
+		if request.Scope() != sdkaction.ScopeInstance {
+			return resourcev2.NewError(actionForbiddenCode, pageApplyRefusal)
+		}
+		return nil
+	}
 	if inHostNamespace(request.Action) {
 		return resourcev2.NewError(actionForbiddenCode, pageHostRefusal)
 	}
@@ -142,7 +151,7 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 	if err := decodeRun(ctx, "resource.Action", pluginID, lane, encoded, &request); err != nil {
 		return RunResult{}, err
 	}
-	if err := requirePageRequest(request); err != nil {
+	if err := requirePageRequest(lane, request); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
 	// Only a run holds a place in the window's count; a read holds none, and what it can put in front of the person is held to the pages' share in the broker.
@@ -153,6 +162,9 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		}
 		defer release()
 	}
+	if request.Action == ApplyActionID {
+		return s.runPageApply(withPageLane(ctx, lane, principal), principal, pluginID, request)
+	}
 	value, err := s.controller.Action(withPageLane(ctx, lane, principal), pluginID, request)
 	if err != nil {
 		var refused readLaneRefusalError
@@ -162,6 +174,21 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		return RunResult{}, err
 	}
 	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
+}
+
+// runPageApply runs a page's apply on the window's own apply path, with every fence of it: only a window the host made, the stored object read at the revision the
+// page names, the change list asked of the person in the native window, one fenced update, and the run recorded. The page is told the outcome, never the record.
+// That the resource is one the page shows is the window's to check before it sends the request (the page shares the window's realm, so the lane is not a boundary);
+// that it is a resource of the page's own plugin is the catalog's to check here.
+func (s *Service) runPageApply(ctx context.Context, principal invocation.Principal, pluginID string, request resourcev2.ActionRequest) (RunResult, error) {
+	if err := s.requireHostWindow(ctx, principal); err != nil {
+		return RunResult{}, err
+	}
+	if _, err := s.controller.RunApply(ctx, pluginID, ApplyRequest{Route: request.Route, Reference: request.Reference, Input: request.Input}); err != nil {
+		return RunResult{}, classifyRunError(err, false)
+	}
+	null := resourcev2.Value{Kind: valueKindNull, Bool: false, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil}
+	return RunResult{Value: &null, Handle: "", Record: nil, Delete: nil}, nil
 }
 
 // pageDeclines is what the hub remembers of the declines of pages' runs: for each window and each action on each target, until when the same call is answered
@@ -239,6 +266,36 @@ func pageDenied(text string) error {
 	denied := apperror.ForResource(resourcev2.NewError(actionDeclinedCode, text), uuid.NewString())
 	denied.NotDispatched = true
 	return denied
+}
+
+// pageApply is RunNativeApply for a page's run: a decline is remembered and the same apply is denied without a question for a while, and an expired question is a
+// denial, as pageRun does for a page's action.
+func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest, run func(context.Context) (sdkactivity.Record, error)) (sdkactivity.Record, error) {
+	var none sdkactivity.Record
+	key, named := pageDeclineKeyOf(ctx, pluginID, resourcev2.ActionRequest{
+		Route: input.Route, Reference: input.Reference, TypeTarget: nil, Action: ApplyActionID, Input: input.Input, OperationID: "", ExpectedDescriptor: nil,
+		DelegationToken: nil,
+	})
+	if named && h.pageDeclines.holds(key, h.registry.now()) {
+		return none, pageDenied(pageDeclinedText)
+	}
+	record, err := run(ctx)
+	if err == nil {
+		return record, nil
+	}
+	var expired expiredConfirmationError
+	var app *apperror.AppError
+	switch {
+	case errors.As(err, &expired):
+		err = pageDenied(pageExpiredText)
+	case errors.As(err, &app) && app.Code == actionDeclinedCode:
+	default:
+		return record, err
+	}
+	if named {
+		h.pageDeclines.remember(key, h.registry.now())
+	}
+	return record, err
 }
 
 // pageRun is Action for a call of a page lane (the run lane or the read lane: a read that confirms asks the person too, and a decline through either is the person's

@@ -488,6 +488,9 @@ func TestABrowserDocumentMayNotApply(t *testing.T) {
 			`","input":{"kind":"map","value":{"object":{"kind":"map","value":{}},"expectedRevision":{"kind":"string","value":"r1"}}}}`
 		_, err = service.Preview(ctx, "p1", preview)
 		requireActionBindingCode(t, err, "FORBIDDEN")
+		// A page of the document applies nothing either.
+		_, err = service.Run(ctx, "p1", laneRun, preview)
+		requireActionBindingCode(t, err, "FORBIDDEN")
 		require.Zero(t, applied)
 		require.Zero(t, controller.previews)
 

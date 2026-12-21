@@ -3,6 +3,7 @@ import { useBindingAs } from '../../../packages/omniviewdev-runtime/src/viewdata
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { registerPluginScripts, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
+import { pageMayRun } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
 import { readDependencies } from './preflight';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
@@ -128,12 +129,13 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
   };
 
   // A page's run is for its own plugin too. Another plugin's id is a denial, answered as the host answers a refusal before dispatch, and a page that was withdrawn starts nothing: its run is cancelled.
+  // The host's apply is sent only for the record the window shows the page with (`pageApplyGate.ts`); any other is a denial, and nothing is asked.
   const runAction: typeof Runtime.runAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
     if (signal.aborted || requestSignal?.aborted === true) {
       return { status: 'cancelled' };
     }
 
-    if (requested !== pluginID) {
+    if (requested !== pluginID || !pageMayRun(pluginID, request)) {
       return { status: 'denied' };
     }
 

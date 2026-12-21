@@ -222,7 +222,17 @@ func applyProblem(ctx context.Context, err error, sent bool) error {
 // RunNativeApply runs the host's apply for an admitted window: it reads the stored object through prepare, asks the person with the change list, and
 // sends one update fenced by the revision the object was read at. The run is recorded as an activity operation and an ActionRun. A stale revision is
 // refused by prepare before anyone is asked; nothing is written without the person's yes.
-func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (_ sdkactivity.Record, retErr error) {
+func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (sdkactivity.Record, error) {
+	run := func(ctx context.Context) (sdkactivity.Record, error) {
+		return h.runNativeApply(ctx, pluginID, input, prepare)
+	}
+	if pageLaneOf(ctx) == laneRun {
+		return h.pageApply(ctx, pluginID, input, run)
+	}
+	return run(ctx)
+}
+
+func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (_ sdkactivity.Record, retErr error) {
 	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), applyOperation, attribute.String("plugin_id", pluginID))
 	defer end(&retErr)
 	var record sdkactivity.Record
