@@ -41,5 +41,8 @@ func (s *Service) StartStalls(visible bool) *stall.Monitor {
 		return nil
 	}
 	s.OnLevel(func(state LevelState) { mon.SetLevel(privacy.Level(state.Level)) })
+	pluginDiagnostics.Lock()
+	pluginDiagnostics.monitor = mon
+	pluginDiagnostics.Unlock()
 	return mon
 }

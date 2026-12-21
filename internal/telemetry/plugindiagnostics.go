@@ -2,14 +2,13 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"math"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
-	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -17,6 +16,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/stall"
+	"github.com/omniviewdev/plugin-sdk/pkg/diagnostics"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
 // Plugin diagnostics pull in-plugin measurements over the lifecycle RPC and
@@ -32,6 +35,7 @@ const (
 	pluginDiagnosticsTimeout  = 500 * time.Millisecond
 	// pluginDiagnosticsStale is three polling intervals.
 	pluginDiagnosticsStale = 3 * pluginDiagnosticsInterval
+	rpcFailureThreshold    = 3
 
 	maxPluginDiagnosticsBytes = 64 << 10
 	// Byte cost charged against the host-wide budget: a point, each of its attributes, each bucket.
@@ -85,6 +89,10 @@ type PluginDiagnosticsTarget struct {
 
 type pluginDiagnosticsEntry struct {
 	generation any
+	ordinal    uint64
+	window     stall.RPCWindow
+	failures   int
+	firstFail  time.Time
 	state      string
 	inFlight   bool
 	at         time.Time
@@ -115,9 +123,14 @@ type validatedDiagnostics struct {
 var pluginDiagnostics = struct {
 	sync.Mutex
 	entries map[string]*pluginDiagnosticsEntry
+	monitor *stall.Monitor
+	ordinal uint64
 	stop    context.CancelFunc
 	now     func() time.Time
-}{entries: map[string]*pluginDiagnosticsEntry{}, now: time.Now}
+}{
+	Mutex: sync.Mutex{}, entries: map[string]*pluginDiagnosticsEntry{},
+	monitor: nil, ordinal: 0, stop: nil, now: time.Now,
+}
 
 // RegisterPluginDiagnosticsSource supplies running backends and starts the
 // polling goroutine. Passing nil stops polling and drops every cached reply.
@@ -157,6 +170,11 @@ func StopPluginDiagnostics() { RegisterPluginDiagnosticsSource(nil) }
 func pollPluginDiagnostics(ctx context.Context, targets []PluginDiagnosticsTarget) {
 	sort.Slice(targets, func(i, j int) bool { return targets[i].PluginID < targets[j].PluginID })
 	pluginDiagnostics.Lock()
+	if ctx.Err() != nil {
+		pluginDiagnostics.Unlock()
+		return
+	}
+	window := pluginDiagnostics.monitor.RPCWindow()
 	live := make(map[string]bool, len(targets))
 	var launch []launchedDiagnostics
 	for _, target := range targets {
@@ -170,7 +188,10 @@ func pollPluginDiagnostics(ctx context.Context, targets []PluginDiagnosticsTarge
 		entry := pluginDiagnostics.entries[target.PluginID]
 		if entry == nil || entry.generation != target.Generation {
 			// New or replaced backend: the old reply and probe result are void.
-			entry = &pluginDiagnosticsEntry{generation: target.Generation}
+			pluginDiagnostics.ordinal++
+			entry = new(pluginDiagnosticsEntry)
+			entry.generation = target.Generation
+			entry.ordinal = pluginDiagnostics.ordinal
 			pluginDiagnostics.entries[target.PluginID] = entry
 		}
 		skipDiagnostics := entry.state == DiagnosticsUnsupported
@@ -187,7 +208,7 @@ func pollPluginDiagnostics(ctx context.Context, targets []PluginDiagnosticsTarge
 	}
 	pluginDiagnostics.Unlock()
 	for _, l := range launch {
-		go fetchPluginDiagnostics(ctx, l.target, l.skipDiagnostics)
+		go fetchPluginDiagnostics(ctx, l.target, l.skipDiagnostics, window)
 	}
 }
 
@@ -198,19 +219,23 @@ type launchedDiagnostics struct {
 	skipDiagnostics bool
 }
 
-func fetchPluginDiagnostics(ctx context.Context, target PluginDiagnosticsTarget, skipDiagnostics bool) {
+func fetchPluginDiagnostics(ctx context.Context, target PluginDiagnosticsTarget, skipDiagnostics bool, window stall.RPCWindow) {
+	start := time.Now()
 	state, valid := DiagnosticsUnsupported, (*validatedDiagnostics)(nil)
 	if !skipDiagnostics {
 		state, valid = fetchDiagnosticsReply(ctx, target)
 	}
-	health, healthKnown := (*validatedHealth)(nil), false
+	healthStart := time.Now()
+	var health *validatedHealth
+	code := codes.Unimplemented
 	if target.Health != nil {
-		health, healthKnown = fetchPluginHealth(ctx, target)
+		health, code = fetchPluginHealth(ctx, target)
 	}
+	end := time.Now()
 	pluginDiagnostics.Lock()
-	defer pluginDiagnostics.Unlock()
 	entry := pluginDiagnostics.entries[target.PluginID]
-	if entry == nil || entry.generation != target.Generation {
+	if ctx.Err() != nil || entry == nil || entry.generation != target.Generation {
+		pluginDiagnostics.Unlock()
 		return // backend replaced or removed while the call was in flight
 	}
 	entry.inFlight = false
@@ -221,9 +246,31 @@ func fetchPluginDiagnostics(ctx context.Context, target PluginDiagnosticsTarget,
 			entry.at = pluginDiagnostics.now()
 		}
 	}
-	if healthKnown {
+	if target.Health != nil && (code == codes.OK || code == codes.Unimplemented) {
 		entry.health = health
 		entry.healthAt = pluginDiagnostics.now()
+	}
+
+	// Three consecutive failed readiness RPCs, not a plugin reporting unhealthy.
+	// This diagnostic never participates in recovery or issues another call.
+	if entry.window != window {
+		entry.window = window
+		entry.failures = 0
+	}
+	if window == (stall.RPCWindow{}) || (code != codes.DeadlineExceeded && code != codes.Unavailable) {
+		entry.failures = 0
+		pluginDiagnostics.Unlock()
+		return
+	}
+	if entry.failures == 0 {
+		entry.firstFail = healthStart
+	}
+	entry.failures++
+	capture := entry.failures >= rpcFailureThreshold
+	ordinal, elapsed := entry.ordinal, end.Sub(entry.firstFail)
+	pluginDiagnostics.Unlock()
+	if capture {
+		window.Snapshot(ordinal, code == codes.DeadlineExceeded, healthStart.Sub(start), end.Sub(healthStart), elapsed)
 	}
 }
 
@@ -247,19 +294,18 @@ func fetchDiagnosticsReply(ctx context.Context, target PluginDiagnosticsTarget) 
 	return DiagnosticsOK, valid
 }
 
-// fetchPluginHealth reads the plugin's readiness. known is false when the call failed, so the
-// last reading stays until it goes stale; a plugin that reports no readiness is known, with none.
-func fetchPluginHealth(ctx context.Context, target PluginDiagnosticsTarget) (*validatedHealth, bool) {
+// fetchPluginHealth discards error text at the RPC boundary.
+func fetchPluginHealth(ctx context.Context, target PluginDiagnosticsTarget) (*validatedHealth, codes.Code) {
 	callCtx, cancel := context.WithTimeout(ctx, pluginDiagnosticsTimeout)
 	defer cancel()
 	reply, err := target.Health(callCtx)
-	switch {
-	case err != nil && status.Code(err) == codes.Unimplemented:
-		return nil, true
-	case err != nil:
-		return nil, false
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, codes.DeadlineExceeded
 	}
-	return validatePluginHealth(reply), true
+	if err != nil {
+		return nil, status.Code(err)
+	}
+	return validatePluginHealth(reply), codes.OK
 }
 
 // healthState is the token of a readiness; empty for a plugin that reports none or one this host
