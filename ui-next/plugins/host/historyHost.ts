@@ -156,7 +156,7 @@ async function ended<Answer>(start: () => Cancellable<Answer>, options: HistoryR
       },
       (error: unknown) => {
         signal?.removeEventListener('abort', onAbort);
-        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the host's own rejection is passed on as it is: the plugin reads it with `parseAppError`
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the host's own rejection is passed on as it is: the plugin reads it with `parseAppError`
         reject(error);
       },
     );

@@ -274,6 +274,10 @@ export type CanvasNode = {
         readonly stackAt?: number;
     } | undefined;
     readonly chips?: readonly GraphChip[] | undefined;
+    readonly findings?: {
+        readonly count: number;
+        readonly severity: Severity;
+    } | undefined;
 };
 
 // @public
@@ -1429,6 +1433,9 @@ export type FindingCell = {
 };
 
 // @public
+export function focusEntry(root: Element): boolean;
+
+// @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;
 
 // @public (undocumented)
@@ -1583,6 +1590,9 @@ export type GraphCanvasReady = {
     readonly onDirectionChange?: ((direction: GraphFlowDirection) => void) | undefined;
     readonly onViewChange?: ((view: GraphView) => void) | undefined;
     readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
+    readonly onVisibleNodes?: ((ids: readonly string[]) => void) | undefined;
+    readonly renderNodeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
+    readonly renderEdgeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
     readonly onEngineFailure?: ((reason: string) => void) | undefined;
 };
 
@@ -1593,6 +1603,16 @@ export type GraphChip = {
     readonly tone?: ChipTone;
     readonly icon?: IconName;
     readonly tip?: string;
+};
+
+// @public
+export type GraphChoice = {
+    readonly value: string;
+    readonly options: ReadonlyArray<{
+        readonly value: string;
+        readonly label: string;
+    }>;
+    readonly onValueChange: (value: string) => void;
 };
 
 // @public (undocumented)
@@ -1907,6 +1927,7 @@ export type GraphRow = {
     readonly slots: readonly string[];
     readonly group?: string | undefined;
     readonly context?: string | undefined;
+    readonly details?: readonly string[];
     readonly reduction?: string | undefined;
     readonly waiting?: boolean | undefined;
     readonly connections: readonly GraphConnectionRow[];
@@ -1962,6 +1983,7 @@ export type GraphSceneEdge = {
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
     readonly weak: boolean;
+    readonly equivalent?: boolean;
 };
 
 // @public
@@ -2013,6 +2035,8 @@ export type GraphSceneNode = {
     readonly state: GraphNodeState;
     readonly activity?: CanvasNode['activity'];
     readonly status?: NonNullable<CanvasNode['status']>;
+    readonly chips?: CanvasNode['chips'];
+    readonly findings?: CanvasNode['findings'];
     readonly rollup?: {
         readonly role: StatusRole;
         readonly affected: number;
@@ -2086,6 +2110,14 @@ export type GraphSlotShapeProps = {
 export type GraphSlotSide = 'above' | 'below' | 'left' | 'right';
 
 // @public
+export type GraphStructureControls = {
+    readonly layout: GraphLayoutKind | 'flow';
+    readonly onLayoutChange: (layout: GraphStructureControls['layout']) => void;
+    readonly lens?: GraphChoice | undefined;
+    readonly groupBy?: GraphChoice | undefined;
+};
+
+// @public
 export type GraphTime = 'live' | 'past' | 'gap';
 
 // @public
@@ -2107,6 +2139,7 @@ export type GraphViewToggleProps = {
     readonly onViewChange: (view: GraphView) => void;
     readonly label: string;
     readonly compact?: boolean | undefined;
+    readonly structure?: GraphStructureControls | undefined;
 } & DataAttributes;
 
 // @public
@@ -2517,6 +2550,9 @@ export const isKindTileTone: (name: string) => name is KindTileTone;
 
 // @public (undocumented)
 export const isRangePresetValue: (value: unknown) => value is RangePresetValue;
+
+// @public
+export const isSeverity: (name: string) => name is Severity;
 
 // @public
 export function isStatusRefinement(value: unknown): value is StatusRefinement;
@@ -4051,6 +4087,9 @@ export type RefCell = {
 };
 
 // @public
+export function requestEntry(root: Element): (() => void) | undefined;
+
+// @public
 export function resolveColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, layout: DataTableLayout | undefined, previous?: ReadonlyArray<DataTableColumn<TRow>>): ReadonlyArray<DataTableColumn<TRow>>;
 
 // @public
@@ -5570,7 +5609,7 @@ export type ToggleProps = {
 } & DataAttributes;
 
 // @public (undocumented)
-export type TokenName = '--ov-font-ui' | '--ov-font-code' | '--ov-font-features' | '--ov-text-scale' | '--ov-fs-12' | '--ov-fs-13' | '--ov-fs-16' | '--ov-fs-18' | '--ov-lh-16' | '--ov-lh-18' | '--ov-lh-20' | '--ov-lh-24' | '--ov-spacing-2' | '--ov-spacing-4' | '--ov-spacing-6' | '--ov-spacing-8' | '--ov-spacing-12' | '--ov-spacing-16' | '--ov-spacing-20' | '--ov-spacing-24' | '--ov-radius-mark' | '--ov-radius-control' | '--ov-radius-tab' | '--ov-radius-popup' | '--ov-radius-island' | '--ov-control-height' | '--ov-field-width-short' | '--ov-field-width-normal' | '--ov-field-width-wide' | '--ov-indent-step' | '--ov-disclosure-size' | '--ov-indent-gap' | '--ov-row-inset' | '--ov-glyph-size' | '--ov-settings-label-col' | '--ov-settings-control-max' | '--ov-page-pad' | '--ov-duration-short' | '--ov-easing-standard' | '--ov-shadow-tooltip' | '--ov-shadow-popup' | '--ov-row-height' | '--ov-row-pad' | '--ov-row-target' | '--ov-table-metadata-height' | '--ov-table-header-height' | '--ov-bg-window' | '--ov-bg-island' | '--ov-bg-editor' | '--ov-bg-dialog' | '--ov-bg-inline' | '--ov-bg-popup' | '--ov-bg-feedback' | '--ov-fg' | '--ov-fg-muted' | '--ov-fg-secondary' | '--ov-fg-disabled' | '--ov-fg-editor' | '--ov-fg-over-accent' | '--ov-fg-on-data' | '--ov-icon' | '--ov-icon-disabled' | '--ov-icon-active' | '--ov-border-subtle' | '--ov-border-popup' | '--ov-border-control' | '--ov-border-disabled' | '--ov-border-raised' | '--ov-accent' | '--ov-link' | '--ov-selection-active' | '--ov-selection-inactive' | '--ov-tab-bg' | '--ov-tab-border' | '--ov-tab-inactive-bg' | '--ov-tab-inactive-border' | '--ov-segment-bg' | '--ov-segment-border' | '--ov-segment-focused-bg' | '--ov-hover-row' | '--ov-hover-toolbar' | '--ov-pressed' | '--ov-success-fg' | '--ov-warning-fg' | '--ov-error-fg' | '--ov-info-bg' | '--ov-info-border' | '--ov-warning-bg' | '--ov-warning-border' | '--ov-error-bg' | '--ov-error-border' | '--ov-success-bg' | '--ov-success-border' | '--ov-error-control' | '--ov-error-control-inactive' | '--ov-warning-control' | '--ov-warning-control-inactive' | '--ov-progress-track' | '--ov-syntax-keyword' | '--ov-syntax-string' | '--ov-syntax-number' | '--ov-syntax-comment' | '--ov-syntax-function' | '--ov-syntax-key' | '--ov-syntax-type' | '--ov-syntax-variable' | '--ov-syntax-annotation' | '--ov-syntax-operator' | '--ov-icon-info' | '--ov-icon-success' | '--ov-icon-warning' | '--ov-icon-warning-mark' | '--ov-icon-error' | '--ov-icon-chevron' | '--ov-icon-help' | '--ov-brand-orange' | '--ov-brand-green' | '--ov-brand-blue' | '--ov-brand-purple' | '--ov-brand-pink' | '--ov-brand-red' | '--ov-brand-teal' | '--ov-tint-blue' | '--ov-tint-green' | '--ov-tint-amber' | '--ov-tint-red' | '--ov-tint-purple' | '--ov-tint-cyan' | '--ov-tint-gray' | '--ov-focus-ring' | '--ov-focus-ring-inner' | '--ov-terminal-bg' | '--ov-terminal-fg' | '--ov-terminal-cursor' | '--ov-terminal-cursor-accent' | '--ov-terminal-selection' | '--ov-terminal-selection-inactive' | '--ov-ansi-black' | '--ov-ansi-red' | '--ov-ansi-green' | '--ov-ansi-yellow' | '--ov-ansi-blue' | '--ov-ansi-magenta' | '--ov-ansi-cyan' | '--ov-ansi-white' | '--ov-ansi-bright-black' | '--ov-ansi-bright-red' | '--ov-ansi-bright-green' | '--ov-ansi-bright-yellow' | '--ov-ansi-bright-blue' | '--ov-ansi-bright-magenta' | '--ov-ansi-bright-cyan' | '--ov-ansi-bright-white' | '--ov-status-healthy' | '--ov-status-healthy-tint' | '--ov-status-running' | '--ov-status-running-tint' | '--ov-status-progress' | '--ov-status-progress-tint' | '--ov-status-attention' | '--ov-status-attention-tint' | '--ov-status-error' | '--ov-status-error-tint' | '--ov-status-stopped' | '--ov-status-stopped-tint' | '--ov-status-info' | '--ov-status-info-tint' | '--ov-data-blue' | '--ov-data-green' | '--ov-data-amber' | '--ov-data-red' | '--ov-data-purple' | '--ov-data-cyan' | '--ov-data-gray' | '--ov-chart-grid' | '--ov-chart-axis' | '--ov-graph-canvas' | '--ov-graph-canvas-past' | '--ov-graph-edge' | '--ov-graph-edge-weak' | '--ov-graph-ring' | '--ov-graph-selected' | '--ov-diff-added-bg' | '--ov-diff-removed-bg' | '--ov-diff-added-fg' | '--ov-diff-removed-fg' | '--ov-shadow-color' | '--ov-surface-backdrop' | '--ov-surface-chrome' | '--ov-surface-content' | '--ov-surface-menu' | '--ov-surface-sheet' | '--ov-surface-sheet-raised';
+export type TokenName = '--ov-font-ui' | '--ov-font-code' | '--ov-font-features' | '--ov-text-scale' | '--ov-fs-12' | '--ov-fs-13' | '--ov-fs-16' | '--ov-fs-18' | '--ov-lh-16' | '--ov-lh-18' | '--ov-lh-20' | '--ov-lh-24' | '--ov-spacing-2' | '--ov-spacing-4' | '--ov-spacing-6' | '--ov-spacing-8' | '--ov-spacing-12' | '--ov-spacing-16' | '--ov-spacing-20' | '--ov-spacing-24' | '--ov-radius-mark' | '--ov-radius-control' | '--ov-radius-tab' | '--ov-radius-popup' | '--ov-radius-island' | '--ov-control-height' | '--ov-field-width-short' | '--ov-field-width-normal' | '--ov-field-width-wide' | '--ov-indent-step' | '--ov-disclosure-size' | '--ov-indent-gap' | '--ov-row-inset' | '--ov-glyph-size' | '--ov-settings-label-col' | '--ov-settings-control-max' | '--ov-page-pad' | '--ov-duration-short' | '--ov-duration-exit' | '--ov-duration-move' | '--ov-duration-pulse' | '--ov-easing-standard' | '--ov-shadow-tooltip' | '--ov-shadow-popup' | '--ov-row-height' | '--ov-row-pad' | '--ov-row-target' | '--ov-table-metadata-height' | '--ov-table-header-height' | '--ov-bg-window' | '--ov-bg-island' | '--ov-bg-editor' | '--ov-bg-dialog' | '--ov-bg-inline' | '--ov-bg-popup' | '--ov-bg-feedback' | '--ov-fg' | '--ov-fg-muted' | '--ov-fg-secondary' | '--ov-fg-disabled' | '--ov-fg-editor' | '--ov-fg-over-accent' | '--ov-fg-on-data' | '--ov-icon' | '--ov-icon-disabled' | '--ov-icon-active' | '--ov-border-subtle' | '--ov-border-popup' | '--ov-border-control' | '--ov-border-disabled' | '--ov-border-raised' | '--ov-accent' | '--ov-link' | '--ov-selection-active' | '--ov-selection-inactive' | '--ov-tab-bg' | '--ov-tab-border' | '--ov-tab-inactive-bg' | '--ov-tab-inactive-border' | '--ov-segment-bg' | '--ov-segment-border' | '--ov-segment-focused-bg' | '--ov-hover-row' | '--ov-hover-toolbar' | '--ov-pressed' | '--ov-success-fg' | '--ov-warning-fg' | '--ov-error-fg' | '--ov-info-bg' | '--ov-info-border' | '--ov-warning-bg' | '--ov-warning-border' | '--ov-error-bg' | '--ov-error-border' | '--ov-success-bg' | '--ov-success-border' | '--ov-error-control' | '--ov-error-control-inactive' | '--ov-warning-control' | '--ov-warning-control-inactive' | '--ov-progress-track' | '--ov-syntax-keyword' | '--ov-syntax-string' | '--ov-syntax-number' | '--ov-syntax-comment' | '--ov-syntax-function' | '--ov-syntax-key' | '--ov-syntax-type' | '--ov-syntax-variable' | '--ov-syntax-annotation' | '--ov-syntax-operator' | '--ov-icon-info' | '--ov-icon-success' | '--ov-icon-warning' | '--ov-icon-warning-mark' | '--ov-icon-error' | '--ov-icon-chevron' | '--ov-icon-help' | '--ov-brand-orange' | '--ov-brand-green' | '--ov-brand-blue' | '--ov-brand-purple' | '--ov-brand-pink' | '--ov-brand-red' | '--ov-brand-teal' | '--ov-tint-blue' | '--ov-tint-green' | '--ov-tint-amber' | '--ov-tint-red' | '--ov-tint-purple' | '--ov-tint-cyan' | '--ov-tint-gray' | '--ov-focus-ring' | '--ov-focus-ring-inner' | '--ov-terminal-bg' | '--ov-terminal-fg' | '--ov-terminal-cursor' | '--ov-terminal-cursor-accent' | '--ov-terminal-selection' | '--ov-terminal-selection-inactive' | '--ov-ansi-black' | '--ov-ansi-red' | '--ov-ansi-green' | '--ov-ansi-yellow' | '--ov-ansi-blue' | '--ov-ansi-magenta' | '--ov-ansi-cyan' | '--ov-ansi-white' | '--ov-ansi-bright-black' | '--ov-ansi-bright-red' | '--ov-ansi-bright-green' | '--ov-ansi-bright-yellow' | '--ov-ansi-bright-blue' | '--ov-ansi-bright-magenta' | '--ov-ansi-bright-cyan' | '--ov-ansi-bright-white' | '--ov-status-healthy' | '--ov-status-healthy-tint' | '--ov-status-running' | '--ov-status-running-tint' | '--ov-status-progress' | '--ov-status-progress-tint' | '--ov-status-attention' | '--ov-status-attention-tint' | '--ov-status-error' | '--ov-status-error-tint' | '--ov-status-stopped' | '--ov-status-stopped-tint' | '--ov-status-info' | '--ov-status-info-tint' | '--ov-data-blue' | '--ov-data-green' | '--ov-data-amber' | '--ov-data-red' | '--ov-data-purple' | '--ov-data-cyan' | '--ov-data-gray' | '--ov-chart-grid' | '--ov-chart-axis' | '--ov-graph-canvas' | '--ov-graph-canvas-past' | '--ov-graph-edge' | '--ov-graph-edge-weak' | '--ov-graph-ring' | '--ov-graph-selected' | '--ov-diff-added-bg' | '--ov-diff-removed-bg' | '--ov-diff-added-fg' | '--ov-diff-removed-fg' | '--ov-shadow-color' | '--ov-surface-backdrop' | '--ov-surface-chrome' | '--ov-surface-content' | '--ov-surface-menu' | '--ov-surface-sheet' | '--ov-surface-sheet-raised';
 
 // @public
 export function tokenVar<Name extends TokenName>(name: Name): `var(${Name})`;

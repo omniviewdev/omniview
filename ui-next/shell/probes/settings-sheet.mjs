@@ -4,7 +4,7 @@
 //
 //   closed   at load nothing of Settings is in the document but the gear and the chord's listener: no dialog, no node of the sheet                                                                 sheet.closed
 //   open     the platform's chord, the web chord and the gear each open ONE modal dialog named Settings; the chord with Shift does not; asking again while it is open does nothing                  sheet.open
-//   modal    the dialog is modal (`:modal`), the keyboard is inside it on the page on screen, and the page behind refuses the focus                                                                sheet.modal
+//   modal    the dialog is modal (`:modal`), the keyboard is in Search settings, and the page behind refuses the focus                                                                           sheet.modal
 //   frame    the dialog covers the window; the centred frame prefers 1280 x 800, with a 41 px header, 24 px Close, and the mock's two islands, gutter and form width                               sheet.frame
 //   clamp    the browser always leaves at least 24 px on each side; narrower pages fit their pane and the narrowest layout stacks navigation above content                                          sheet.clamp
 //   paint    the frame's fill, edge, text, shadow and radius are the tokens they name, nothing is drawn over the page (no veil), nothing moves                                                   sheet.paint
@@ -39,7 +39,6 @@ const READ = () => {
     onOpener: active === opener,
     onBody: active === document.body || active === null,
     active: (active?.getAttribute?.('aria-label') ?? (active?.labels?.[0]?.textContent ?? active?.textContent ?? '')).replace(/\s+/g, ' ').trim().slice(0, 48) || active?.tagName.toLowerCase(),
-    focusedPage: active?.getAttribute('data-settings-page') ?? null,
     page: dialog?.querySelector('[data-settings-part="tree"] [aria-current="page"]')?.getAttribute('data-settings-page') ?? null,
     parts: document.querySelectorAll('[data-settings-part]').length,
   };
@@ -120,7 +119,7 @@ async function modalPart(env) {
     await plant(env, page);
     const r = await page.evaluate(READ);
     check(r.open === 1 && r.modal, where, 'sheet.modal', `${r.open} dialogs open, modal ${r.modal}`);
-    check(r.inside && r.focusedPage === 'appearance' && r.page === r.focusedPage, where, 'sheet.modal', `the keyboard is on ${JSON.stringify(r.active)} (inside the dialog: ${r.inside}), wanted the current Appearance tree item`);
+    check(r.inside && r.active === 'Search settings' && r.page === 'appearance', where, 'sheet.modal', `the keyboard is on ${JSON.stringify(r.active)} (inside the dialog: ${r.inside}), wanted Search settings with Appearance selected`);
     // Every control of the page behind refuses the focus.
     const took = await page.evaluate(() => {
       const dialog = document.querySelector('dialog[open]');

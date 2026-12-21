@@ -2,6 +2,8 @@ package mcprelay
 
 import (
 	"context"
+	"encoding/json"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,12 +12,16 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,11 +42,28 @@ func (recordedEverywhere) RetentionDays() int                  { return 30 }
 func (recordedEverywhere) MaxSizeBytes() int64                 { return 1 << 30 }
 func (recordedEverywhere) Promptness() graphhistory.Promptness { return graphhistory.PromptnessLive }
 
+type countedGraphReads struct {
+	graphquery.Reader
+	infos      atomic.Int32
+	statements atomic.Int32
+}
+
+func (r *countedGraphReads) Info(ctx context.Context) (graphhistory.Info, error) {
+	r.infos.Add(1)
+	return r.Reader.Info(ctx)
+}
+
+func (r *countedGraphReads) Statement(ctx context.Context, query graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+	r.statements.Add(1)
+	return r.Reader.Statement(ctx, query)
+}
+
 // countedEstate is a cluster of one connection of the plugin kubernetes: a node, a replica set that owns two pods, and the pods, which run on the node.
 type countedEstate struct {
 	service  *resource.GraphQueryService
 	hub      *graphquery.Hub
 	boundary *invocation.Boundary
+	reads    *countedGraphReads
 	// window is the context of a call of a window that the realm of the host created.
 	window context.Context
 }
@@ -120,10 +143,12 @@ func newCountedEstate(t *testing.T, authority invocation.Authorizer) countedEsta
 	validate := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	boundary := invocation.NewBoundary(authority)
 	admission := resource.NewGraphHistoryAdmission(validate, realm, boundary, recordedEverywhere{}, nil, logging.NewNop())
-	policy := access.New(accesstest.NewSources(accesstest.Observing("kubernetes", "c1", env, "nodes", "pods", "replicasets")),
-		access.WithWindows(windows), access.WithHostWindows(windows))
-	hub := resource.NewGraphHub(history, admission, policy, nil)
-	return countedEstate{service: resource.NewGraphQueryService(admission, hub, policy), hub: hub, boundary: boundary, window: caller}
+	sources := accesstest.NewSources(accesstest.Observing("kubernetes", "c1", env, "nodes", "pods", "replicasets"))
+	agents, _ := authority.(access.AgentPolicy)
+	policy := access.New(sources, access.WithWindows(windows), access.WithHostWindows(windows), access.WithAgents(agents))
+	reads := &countedGraphReads{Reader: history}
+	hub := resource.NewGraphHub(reads, admission, policy, nil)
+	return countedEstate{service: resource.NewGraphQueryService(admission, hub, policy), hub: hub, boundary: boundary, window: caller, reads: reads}
 }
 
 func TestGraphStatementWholePopulationUnderTheRealAuthority(t *testing.T) {
@@ -141,6 +166,78 @@ func TestGraphStatementWholePopulationUnderTheRealAuthority(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, window, answer)
 	}
+}
+
+func TestRelayGraphStatementAdmitsOnlyReadableConnectionsBeforeInfo(t *testing.T) {
+	a := NewAuthority()
+	estate := newCountedEstate(t, a)
+	family := graphtools.New(graphtools.Config{Hub: estate.hub, Reads: idleReads{}, Boundary: estate.boundary})
+	h := hostHarness(t, family, nil, func(options *Options) { options.Authority = a })
+	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "c1", AccessBlocked))
+	session := h.connect(t, nil)
+	events := captureRelayAudit(h.relay)
+	const tool = "omniview_graph_statement"
+	const statement = "MATCH (p:pods {scope: 'namespace=default', name: 'web-0'}) RETURN p.name"
+	const procedure = "CALL graph.catalog({facet:'edgeTypes'}) YIELD src_kind, dst_kind RETURN src_kind, dst_kind"
+	var sessionID string
+	ask := func(connection, text string, want sdkaction.Outcome, audited string) string {
+		t.Helper()
+		reply, failed := callText(t, session, tool, map[string]any{
+			"text": text, "connections": []any{map[string]any{"plugin": "kubernetes", "connection_id": connection}},
+		})
+		require.Equal(t, want == sdkaction.OutcomeDenied || text == procedure, failed, reply)
+		require.Len(t, events, 3)
+		var invocationID string
+		for _, outcome := range []string{auditAdmitted, "dispatched", string(want)} {
+			event := <-events
+			require.Equal(t, outcome, event.Outcome)
+			require.Equal(t, tool, event.Tool)
+			require.Equal(t, graphquery.OperationStatement, event.Operation)
+			if sessionID == "" {
+				require.NotEmpty(t, event.SessionID)
+				sessionID = event.SessionID
+			}
+			if invocationID == "" {
+				require.NotEmpty(t, event.InvocationID)
+				invocationID = event.InvocationID
+			}
+			require.Equal(t, sessionID, event.SessionID)
+			require.Equal(t, invocationID, event.InvocationID)
+			wire, err := json.Marshal(event)
+			require.NoError(t, err)
+			require.NotContains(t, string(wire), text)
+			require.NotContains(t, string(wire), "web-0")
+			if outcome == string(want) && audited != "" {
+				require.Equal(t, "kubernetes", event.PluginID)
+				require.Equal(t, audited, event.ConnectionID)
+			} else {
+				require.Equal(t, ident.HostPlugin, event.PluginID)
+				require.Empty(t, event.ConnectionID)
+			}
+		}
+		return reply
+	}
+
+	blocked := ask("c1", statement, sdkaction.OutcomeDenied, "")
+	require.Equal(t, "FORBIDDEN: "+apperror.ResourceSentence("FORBIDDEN"), blocked)
+	require.Equal(t, blocked, ask("unknown", statement, sdkaction.OutcomeDenied, "unknown"))
+	require.Contains(t, ask("c1", procedure, sdkaction.OutcomeFailed, ""), "INVALID_REQUEST")
+	require.Zero(t, estate.reads.infos.Load())
+	require.Zero(t, estate.reads.statements.Load())
+
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "c1", AccessAllowed))
+	require.Contains(t, ask("c1", statement, sdkaction.OutcomeSucceeded, "c1"), `"rows":[[{"string":"web-0"}]]`)
+	require.Equal(t, int32(1), estate.reads.infos.Load())
+	require.Equal(t, int32(2), estate.reads.statements.Load(), "plan and run")
+	require.Contains(t, ask("c1", "MATCH (", sdkaction.OutcomeFailed, "c1"), `"diagnostic"`)
+	require.Equal(t, int32(3), estate.reads.statements.Load(), "the language refused the plan")
+
+	// A window still reaches the language for procedures, even when the reference does not support one.
+	window, err := estate.service.Statement(estate.window, graphquery.StatementRequest{Target: countedConnection(), Text: procedure})
+	require.NoError(t, err)
+	require.NotNil(t, window.Diagnostic)
+	require.Equal(t, int32(4), estate.reads.statements.Load())
 }
 
 // The reads that count, each as a window asks it, and what the history holds: two pods, one node and one replica set.

@@ -20,17 +20,20 @@ function Matrix({ file }: { file: TokensFile }) {
   const [query, setQuery] = useState('');
   const { copy, toast } = useCopy();
   const needle = query.trim().toLowerCase();
-  const groups = useMemo(() => file.groups
-    .filter(({ kind }) => kind === 'color')
-    .map((group) => ({
-      group,
-      roles: group.tokens.filter((token): token is Role => token.by === 'theme' && (needle === '' || `${token.name} ${group.label}`.toLowerCase().includes(needle))),
-    }))
-    .filter(({ roles }) => roles.length > 0), [file, needle]);
-  const total = groups.reduce((sum, { roles }) => sum + roles.length, 0);
+  const { groups, total } = useMemo(() => {
+    const groups = [];
+    let total = 0;
+    for (const group of file.groups) {
+      if (group.kind !== 'color') continue;
+      const roles = group.tokens.filter((token): token is Role => token.by === 'theme' && (needle === '' || `${token.name} ${group.label}`.toLowerCase().includes(needle)));
+      if (!roles.length) continue;
+      groups.push({ group, roles, offset: total });
+      total += roles.length;
+    }
+    return { groups, total };
+  }, [file, needle]);
   // The name is the first cell of a row, and the themes follow it.
   const { root, onKeyDown, cell } = useRovingGrid<HTMLTableElement>(total, file.themes.length + 1);
-  let row = -1;
 
   return (
     <>
@@ -53,7 +56,7 @@ function Matrix({ file }: { file: TokensFile }) {
               ))}
             </tr>
           </thead>
-          {groups.map(({ group, roles }) => (
+          {groups.map(({ group, roles, offset }) => (
             <tbody key={group.id} id={`colors-${group.id}`}>
               <tr className="group-row" role="row">
                 <th scope="colgroup" colSpan={file.themes.length + 1}>
@@ -61,8 +64,8 @@ function Matrix({ file }: { file: TokensFile }) {
                   <p>{group.description}</p>
                 </th>
               </tr>
-              {roles.map((token) => {
-                const at = ++row;
+              {roles.map((token, index) => {
+                const at = offset + index;
                 return (
                   <tr key={token.name} role="row">
                     <th scope="row" role="rowheader">

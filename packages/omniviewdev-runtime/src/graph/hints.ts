@@ -1,7 +1,8 @@
-import type { formatUnit, GraphChip } from '@omniviewdev/kit';
+import type { GraphChip } from '@omniviewdev/kit';
 import { typeVisualKey } from '../visuals/keys';
 import type { GraphChipHint, GraphHints, GraphSelector, GraphTypeHint, VisualReader } from '../visuals/types';
-import { ATTRIBUTE_LIMIT, graphAttributes, graphLenses, isStatusFact, type GraphLens } from './lenses';
+import type { GraphKit } from './kit';
+import { ATTRIBUTE_LIMIT, graphAttributes, graphLenses, isStatusFact, STATUS_SINCE, type GraphLens } from './lenses';
 import type { ReadNeighbourhood, ReadNode } from './read';
 
 const CHIP_LIMIT = 4;
@@ -10,10 +11,16 @@ const builtIns = Object.freeze(Object.values(graphLenses));
 
 type Facts = ReadNode['attributes'];
 
-/** Only the fields that matched this node. A chip holds its display value, never a declaration or a missing mark. */
-export type NodeHint = Pick<GraphTypeHint, 'tier' | 'fold' | 'form' | 'groupBy'> & { readonly chips?: readonly GraphChip[] };
+/** Only the fields that matched this node. Keep signal declarations separate from chips with recorded values. */
+export type NodeHint = Pick<GraphTypeHint, 'tier' | 'fold' | 'form' | 'groupBy'> & {
+  readonly chips?: readonly GraphChip[];
+  readonly signalAlerts?: ReadonlyMap<string, GraphChipHint>;
+};
 
 export const fact = (facts: Facts, name: string): unknown => facts !== undefined && Object.hasOwn(facts, name) ? facts[name] : undefined;
+
+// The facts the host says by name as chips (`graphChips`), in the order in which they fill the places that a request has left.
+const hostChipFacts = ['restarts', 'readyReplicas', 'desiredReplicas', 'createdAt'] as const;
 
 function accepts(selector: GraphSelector, value: string | number | boolean): boolean {
   switch (selector.op) {
@@ -61,7 +68,11 @@ function matches(selector: GraphSelector, facts: Facts): boolean {
   return (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) && accepts(selector, value);
 }
 
-function chipOf(hint: GraphChipHint, value: unknown, format: typeof formatUnit | undefined): GraphChip | undefined {
+function hasThreshold(hint: GraphChipHint): hint is GraphChipHint & { readonly attentionAbove: number } {
+  return typeof hint.attentionAbove === 'number' && Number.isFinite(hint.attentionAbove);
+}
+
+function chipOf(hint: GraphChipHint, value: unknown, format: GraphKit['formatUnit']): GraphChip | undefined {
   let text: string | undefined;
   if (typeof value === 'number' && Number.isFinite(value)) {
     text = hint.format === 'duration' ? format?.(value / 1000, 'seconds') : format?.(value, hint.format ?? 'none');
@@ -75,13 +86,13 @@ function chipOf(hint: GraphChipHint, value: unknown, format: typeof formatUnit |
   }
 
   // A threshold is in the recorded unit, before scaling or rounding for display.
-  return typeof value === 'number' && hint.attentionAbove !== undefined && value > hint.attentionAbove
+  return typeof value === 'number' && hasThreshold(hint) && value > hint.attentionAbove
     ? { id: hint.fact, text, tone: 'warning' }
     : { id: hint.fact, text };
 }
 
 /** The host already matched the type. In its projection order the first matching declaration of each field and chip fact wins. */
-export function nodeHint(graph: GraphHints | undefined, facts: Facts, format?: typeof formatUnit): NodeHint | undefined {
+export function nodeHint(graph: GraphHints | undefined, facts: Facts, format?: GraphKit['formatUnit'], collectAlerts = false): NodeHint | undefined {
   if (!graph?.types?.length) {
     return undefined;
   }
@@ -89,8 +100,9 @@ export function nodeHint(graph: GraphHints | undefined, facts: Facts, format?: t
   let fold: GraphTypeHint['fold'];
   let form: GraphTypeHint['form'];
   let groupBy: GraphTypeHint['groupBy'];
-  let claimed: string[] | undefined;
+  let claimed: Set<string> | undefined;
   let chips: GraphChip[] | undefined;
+  let signalAlerts: Map<string, GraphChipHint> | undefined;
   for (const type of graph.types) {
     if (type.when && !type.when.every((selector) => matches(selector, facts))) {
       continue;
@@ -99,17 +111,26 @@ export function nodeHint(graph: GraphHints | undefined, facts: Facts, format?: t
     fold ??= type.fold;
     form ??= type.form;
     groupBy ??= type.groupBy;
-    if (facts && type.chips) {
+    if ((facts || collectAlerts) && type.chips) {
       for (const hint of type.chips) {
-        if (chips?.length === CHIP_LIMIT) {
+        if (chips?.length === CHIP_LIMIT && !collectAlerts) {
           break;
         }
-        const value = fact(facts, hint.fact);
-        if (value === undefined || claimed?.includes(hint.fact)) {
+        if (claimed?.has(hint.fact)) {
           continue;
         }
-        // Resolve precedence before formatting: a lower-priority declaration cannot reinterpret an incompatible value.
-        (claimed ??= []).push(hint.fact);
+        // Resolve precedence before formatting, including a measure whose value is not in history.
+        (claimed ??= new Set()).add(hint.fact);
+        if (collectAlerts && hasThreshold(hint)) {
+          (signalAlerts ??= new Map()).set(hint.fact, hint);
+        }
+        if (chips?.length === CHIP_LIMIT) {
+          continue;
+        }
+        const value = fact(facts, hint.fact);
+        if (value === undefined) {
+          continue;
+        }
         const chip = chipOf(hint, value, format);
         if (chip) {
           (chips ??= []).push(chip);
@@ -117,7 +138,7 @@ export function nodeHint(graph: GraphHints | undefined, facts: Facts, format?: t
       }
     }
   }
-  if (tier === undefined && !fold && !form && !groupBy && !chips) {
+  if (tier === undefined && !fold && !form && !groupBy && !chips && !signalAlerts) {
     return undefined;
   }
   return {
@@ -126,6 +147,7 @@ export function nodeHint(graph: GraphHints | undefined, facts: Facts, format?: t
     ...(form && { form }),
     ...(groupBy && { groupBy }),
     ...(chips && { chips }),
+    ...(signalAlerts && { signalAlerts }),
   };
 }
 
@@ -142,16 +164,7 @@ export function graphLensChoices(read?: ReadNeighbourhood, visuals?: Pick<Visual
   return lenses?.length ? [...builtIns, ...lenses] : builtIns;
 }
 
-/**
- * The next neighbourhood's projection. Start with status and the lens. Then reserve space for predicates before groups and chips,
- * including declarations that cannot match until their facts arrive. Omit the visual reader for rings.
- */
-export function graphHintAttributes(lens: GraphLens | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[] {
-  const base = graphAttributes(lens, status);
-  if (!read || !visuals || base.length === ATTRIBUTE_LIMIT) {
-    return base;
-  }
-
+function projectionsOf(read: ReadNeighbourhood, visuals: Pick<VisualReader, 'get'>): ReadonlySet<readonly GraphTypeHint[]> {
   const keys = new Set<string>();
   for (const node of read.nodes) {
     const key = typeOf(node);
@@ -167,7 +180,23 @@ export function graphHintAttributes(lens: GraphLens | undefined, status: boolean
       projections.add(types);
     }
   }
-  if (!projections.size) {
+  return projections;
+}
+
+/**
+ * Reserve status and lens facts, then every declared predicate, group and chip in priority order. The host facts of its own
+ * chips, and last the time of the status when status is asked for, fill the places that are left and take none from a plugin's
+ * explicit projection. Neither a missing value nor a predicate result can change the next request. Omit both the visual
+ * reader and host facts for rings. A type's own grouping decides the frames only where no lens and no choice of the person does, even a choice
+ * of none: otherwise its fact would be read for nothing.
+ */
+export function graphHintAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>, hostFacts = false): readonly string[] {
+  const base = graphAttributes(lens, status);
+  if (base.length === ATTRIBUTE_LIMIT) {
+    return base;
+  }
+  const projections = read && visuals ? projectionsOf(read, visuals) : undefined;
+  if (!projections?.size && !hostFacts) {
     return base;
   }
 
@@ -178,7 +207,7 @@ export function graphHintAttributes(lens: GraphLens | undefined, status: boolean
     }
     return names.length === ATTRIBUTE_LIMIT;
   }
-  for (const types of projections) {
+  for (const types of projections ?? NONE) {
     for (const type of types) {
       for (const selector of type.when ?? NONE) {
         if (fullAfter(selector.field)) {
@@ -187,20 +216,30 @@ export function graphHintAttributes(lens: GraphLens | undefined, status: boolean
       }
     }
   }
-  for (const types of projections) {
+  for (const types of lens?.groupBy === undefined ? projections ?? NONE : NONE) {
     for (const type of types) {
       if (type.groupBy && fullAfter(type.groupBy.fact)) {
         return names;
       }
     }
   }
-  for (const types of projections) {
+  for (const types of projections ?? NONE) {
     for (const type of types) {
       for (const chip of type.chips ?? NONE) {
         if (fullAfter(chip.fact)) {
           return names;
         }
       }
+    }
+  }
+  if (hostFacts) {
+    for (const name of hostChipFacts) {
+      if (fullAfter(name)) {
+        return names;
+      }
+    }
+    if (status) {
+      names.push(STATUS_SINCE);
     }
   }
   return names;

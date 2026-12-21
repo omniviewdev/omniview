@@ -6,7 +6,7 @@ export { GraphKey, type GraphKeyProps } from './GraphKey';
 export { GraphList, type GraphListProps } from './GraphList';
 export { GraphNodeShape, type GraphNodeShapeProps } from './GraphNodeShape';
 export { GraphSlotShape, type GraphSlotShapeProps } from './GraphSlotShape';
-export { GraphViewToggle, type GraphViewToggleProps } from './GraphViewToggle';
+export { GraphViewToggle, type GraphChoice, type GraphStructureControls, type GraphViewToggleProps } from './GraphViewToggle';
 export { pathData as graphPathData } from './path';
 export { graphRows, type GraphRowsInput } from './rows';
 export { shapeGraph, type ShapeInput, type ShapedGraph } from './shape';

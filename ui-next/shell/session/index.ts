@@ -7,7 +7,7 @@ export { createRailChoice } from './rail';
 export type { RailChoice, RailSource } from './rail';
 export { browserLifecycle } from './lifecycle';
 export type { Lifecycle } from './lifecycle';
-export { resolveWindowName, SESSION_SLOT, windowStorage } from './window';
+export { resolveWindowName, SESSION_SLOT, SUPPLIED_SLOT, takeSuppliedSession, windowStorage } from './window';
 export type { WindowNameOptions, WindowState, WindowStorageOptions } from './window';
 export { SESSION_VERSION } from './types';
 export type { FlagSource, PersistedSession, SessionStorage } from './types';

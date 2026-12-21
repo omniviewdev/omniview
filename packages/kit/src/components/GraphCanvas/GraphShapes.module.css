@@ -56,6 +56,7 @@
   /* ---- connections ---- */
   .edge {
     --_ink: var(--_mark-ink, var(--ov-graph-edge));
+    --_ground: var(--_graph-ground, var(--ov-graph-canvas));
 
     pointer-events: none;
   }
@@ -112,6 +113,22 @@
     stroke-width: 2.25;
     stroke-dasharray: 1.5 4;
     stroke-linecap: round;
+  }
+
+  /* The two ends of an equivalent pair are one thing seen from two places, so the line is double: it is drawn wide, in its ink and its dashes, and its core in the colour of the canvas is drawn down the middle.
+     What is left is a rail on each side, as thick as the line would be on its own (a line that is selected, hovered or picked has thicker rails). */
+  .core {
+    fill: none;
+    stroke: var(--_ground);
+    stroke-width: 1.5;
+  }
+
+  .edge[data-ov-equivalent] .line {
+    stroke-width: 4;
+  }
+
+  .edge[data-ov-equivalent]:is([data-ov-selected='true'], [data-ov-hovered='true'], [data-ov-picked='true']) .line {
+    stroke-width: 5.5;
   }
 
   /* A line that touches the selected node. */

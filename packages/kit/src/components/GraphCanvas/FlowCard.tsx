@@ -1,18 +1,22 @@
 import { memo, useMemo, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Badge } from '../Badge';
 import { Icon } from '../Icon';
 import { KindTile } from '../KindTile';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
+import { nodeDetails } from './describe';
 import type { GraphRect, GraphSceneIcon, GraphSceneNode } from './engine';
 import styles from './FlowCard.module.css';
-import { CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle } from './geometry';
+import { CARD_INSET, CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle } from './geometry';
+import { GraphChips } from './GraphChips';
 import { FailurePip, GraphStatus, statusDescription } from './GraphStatus';
 import type { GraphZoom } from './levels';
 import { nodeStatus } from './status';
 import type { CanvasNode, GraphMark } from './types';
-import { nodeStatusLabel, statusRoleLabel, statusRollupLabel, WORDS } from './words';
+import { useProgressTarget } from './useProgressMotion';
+import { FINDINGS_NOUN, nodeStatusLabel, statusRoleLabel, statusRollupLabel, WORDS } from './words';
 
 type FlowCardProps = {
   readonly node: GraphSceneNode;
@@ -20,9 +24,10 @@ type FlowCardProps = {
   readonly selected?: boolean | undefined;
   readonly focused?: boolean | undefined;
   readonly hovered?: boolean | undefined;
+  /** A delegated hover card owns this node's default tip, but not the tips of its parts. */
+  readonly hover?: boolean | undefined;
   readonly muted?: boolean | undefined;
   readonly inGap?: boolean | undefined;
-  readonly motion?: 'auto' | 'still' | undefined;
   readonly onImageError: (src: string) => void;
 };
 
@@ -72,13 +77,15 @@ function describe(node: Observation, activity = node.activity): string {
 
 type ItemProps = {
   readonly box: GraphRect;
-  readonly name: string;
+  readonly name: string | undefined;
   readonly label: string;
+  /** Where the count of hidden connections ends, from the card's left edge. A card with leaves and hidden connections gives its artwork the room up to there. */
+  readonly expansionEnd?: number | undefined;
   readonly children?: ReactNode;
 } & DataAttributes;
 
 /** Siblings, not nested hit areas: a docked leaf has its own target and its own name. All boxes are in world units. */
-function Item({ box, name, label, children, ...rest }: ItemProps) {
+function Item({ box, name, label, expansionEnd, children, ...rest }: ItemProps) {
   return (
     <span
       {...dataAttributes(rest)}
@@ -86,7 +93,10 @@ function Item({ box, name, label, children, ...rest }: ItemProps) {
       className={styles.item}
       role="img"
       aria-label={label}
-      style={{ '--_x': `${box.x0}px`, '--_y': `${box.y0}px`, '--_width': `${box.x1 - box.x0}px`, '--_height': `${box.y1 - box.y0}px` }}
+      style={{
+        '--_x': `${box.x0}px`, '--_y': `${box.y0}px`, '--_width': `${box.x1 - box.x0}px`, '--_height': `${box.y1 - box.y0}px`,
+        '--_expansion-end': expansionEnd === undefined ? undefined : `${expansionEnd}px`,
+      }}
     >
       {children}
     </span>
@@ -118,10 +128,12 @@ function Art({ icon, node, small, inGap, onImageError }: {
   );
 }
 
-function Verdict({ activity, moving }: { readonly activity: Activity; readonly moving: boolean }) {
+/** The work under way turns only while the canvas animates, its card is in view and for as long after its last change as `useProgressMotion` says. `progressId` is the card or leaf it belongs to; without it the glyph is still. */
+function Verdict({ activity, progressId }: { readonly activity: Activity; readonly progressId?: string | undefined }) {
+  const target = useProgressTarget(activity === 'progress' ? progressId : undefined);
   return (
-    <span className={statusPaintClass(styles.verdict, activity)} data-ov-role={activity}>
-      <StatusGlyph role={activity} size={16} motion={moving ? 'auto' : 'still'} />
+    <span ref={target} className={statusPaintClass(styles.verdict, activity)} data-ov-role={activity}>
+      <StatusGlyph role={activity} size={16} />
     </span>
   );
 }
@@ -148,9 +160,18 @@ export function WaitingPill({ parent, count, activity, onTidy }: {
       style={{ '--_x': `${parent?.x ?? 0}px`, '--_y': `${parent?.y ?? 0}px` }}
       onClick={onTidy}
     >
-      {activity === undefined ? null : <Verdict activity={activity} moving={false} />}
+      {activity === undefined ? null : <Verdict activity={activity} />}
       {WORDS.waitingPill(count)}
     </button>
+  );
+}
+
+/** The open findings of a card: how many, and the highest step of the severity scale, drawn as the scale draws it everywhere. It sits on the top right corner, as the pip of the failures below sits on the top left. */
+function Findings({ findings }: { readonly findings: NonNullable<CanvasNode['findings']> }) {
+  return (
+    <span className={styles.findings} data-ov-part="findings">
+      <Badge severity={findings.severity} label={FINDINGS_NOUN} count={findings.count} focusable={false} />
+    </span>
   );
 }
 
@@ -192,7 +213,7 @@ function dockName(text: string, box: GraphRect): string {
   return characters.length <= room ? text : `…${characters.slice(1 - room).join('')}`;
 }
 
-function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false, motion = 'auto', onImageError }: FlowCardProps) {
+function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap = false, onImageError }: FlowCardProps) {
   const { form, members, docked } = node;
   // Only non-dot flow nodes reach this layer. Their box is the same at every level.
   const box = node.box!;
@@ -207,6 +228,11 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
   const small = form === 'pill';
   const hasDock = docked !== undefined && docked.length > 0;
   const hidden = node.hiddenConnections > 0 ? `${String(node.hiddenConnections)} more ${node.hiddenConnections === 1 ? 'connection' : 'connections'}` : undefined;
+  const expansion = full && hidden !== undefined ? flowPillBox(box, node.hiddenConnections, hasDock) : undefined;
+  const card = full && form === 'card';
+  const original = form === 'card' && node.state === 'present';
+  const chips = full && original ? node.chips : undefined;
+  const findings = full && original && node.findings !== undefined && node.findings.count > 0 ? node.findings : undefined;
   const available = node.state === 'present' || node.state === 'group';
   const aggregate = available ? node.rollup : undefined;
   const failures = available ? node.failures : undefined;
@@ -214,17 +240,21 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
   const role = aggregate?.role ?? status?.role;
   const word = aggregate === undefined ? status?.label : statusRoleLabel(aggregate.role);
   const statusText = word === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
-  const spoken = [title, description, describe(node, activity), statusText, hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
+  const spoken = [title, description, describe(node, activity), statusText, ...(original ? nodeDetails(node) : []), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
   // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
-  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus role={role} word={word} full={full && !small} />;
+  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={word} full={full && !small} />;
   const detailLine = full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(detail))}>{detail}</span> : null;
   return (
     <>
       <Item
         box={box}
-        name={statusText === undefined ? name : `${name}, ${statusText}`}
+        name={hover ? undefined : statusText === undefined ? name : `${name}, ${statusText}`}
         label={spoken}
+        expansionEnd={hasDock && expansion !== undefined ? expansion.x1 - box.x0 : undefined}
         data-ov-id={node.id}
+        data-ov-graph-node={hover ? node.id : undefined}
+        data-ov-full-card={card ? 'true' : undefined}
+        data-ov-has-expand={expansion === undefined ? undefined : 'true'}
         data-ov-form={form}
         data-ov-hue={node.hue}
         data-ov-state={node.state}
@@ -246,7 +276,7 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
               <Art icon={node.icon} node={node} small={small} inGap={inGap} onImageError={onImageError} />
               <span className={styles.words}>
                 <span className={styles.name}>
-                  <MiddleEllipsis tail={small ? 4 : 6}>{stack ? title : node.label}</MiddleEllipsis>
+                  <MiddleEllipsis tail={small ? 4 : 6} {...dataAttributes(tip(!stack && name !== node.label ? name : undefined))}>{stack ? title : node.label}</MiddleEllipsis>
                 </span>
                 {full && !small && observation !== null ? <span className={styles.meta}>{observation}{detailLine}</span> : detailLine}
               </span>
@@ -256,19 +286,21 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
                   {`${String(aggregate.affected)}/${String(aggregate.total)}`}
                 </span>
               ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
-              {activity === undefined ? null : <Verdict activity={activity} moving={motion === 'auto' && !inGap && node.state === 'present'} />}
+              {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
             </span>
+            {chips !== undefined && chips.length > 0 ? <GraphChips chips={chips} room={box.x1 - box.x0 - CARD_INSET} /> : null}
             {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
             {full && form === 'summary' && aggregate !== undefined ? (
               <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate.affected, aggregate.total)}</span>
             ) : full && form === 'summary' && rollup !== undefined ? <span className={styles.detail}>{rollup.summary}</span> : null}
+            {findings === undefined ? null : <Findings findings={findings} />}
             {failures === undefined ? null : <FailurePip failures={failures} />}
           </>
         )}
       </Item>
-      {full && hidden !== undefined ? (
+      {expansion !== undefined && hidden !== undefined ? (
         <Item
-          box={flowPillBox(box, node.hiddenConnections, hasDock)}
+          box={expansion}
           name={hidden}
           label={`${name}, ${hidden}`}
           data-ov-expand={node.id}
@@ -311,8 +343,8 @@ function Drawing({ node, zoom, selected, focused, hovered, muted, inGap = false,
             <span className={styles.line}>
               <Art icon={visual.icon} node={leaf} small inGap={inGap} onImageError={onImageError} />
               <span className={styles.end}><bdi>{dockName(leaf.label, bounds)}</bdi></span>
-              {leafStatus?.role === undefined ? null : <GraphStatus role={leafStatus.role} word={leafStatus.label} full={false} />}
-              {leaf.activity === undefined ? null : <Verdict activity={leaf.activity} moving={false} />}
+              {leafStatus?.role === undefined ? null : <GraphStatus id={leaf.id} role={leafStatus.role} word={leafStatus.label} full={false} />}
+              {leaf.activity === undefined ? null : <Verdict activity={leaf.activity} progressId={!inGap && leaf.state === 'present' && leafStatus?.role !== 'progress' ? leaf.id : undefined} />}
             </span>
           </Item>
         );

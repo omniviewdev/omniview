@@ -347,7 +347,21 @@ export const TOOLBAR = {
   steps: 'Steps',
   stepsLabel: 'Steps from the centre',
   view: 'Show as',
+  automatic: 'Automatic',
+  group: { auto: 'Default', none: 'None', scope: 'Scope', kind: 'Kind', connection: 'Connection', plugin: 'Plugin' },
   stepOption: (count: number): string => plural(count, 'step', 'steps'),
+} as const;
+
+/** The choices come from the resources in view. An empty list does not establish that a measure is unavailable. */
+export const MEASURES = {
+  title: 'Live measures',
+  label: (selection: string): string => `Live measures: ${selection}`,
+  off: 'Off',
+  catalog: 'From catalog',
+  automatic: 'Automatic',
+  empty: 'None listed',
+  notListed: 'Not listed',
+  missing: (id: string): string => `${id} (not listed)`,
 } as const;
 
 /**
@@ -621,6 +635,39 @@ export const INSPECTOR = {
   endedChange: 'Ended by a change',
 } as const;
 
+/**
+ * What a card on the canvas and the inspector both say of a resource or a relationship: one list of facts, made once (`disclosure.ts`), in these words. `severity` is the kit's word for a step of the scale, and the page never spells one itself.
+ * No sentence holds a number the page did not read.
+ */
+export const DISCLOSURE = {
+  status: 'Status',
+  recordedStatus: 'Recorded status',
+  since: (moment: string): string => `since ${moment}`,
+  findings: 'Findings',
+  /** What the kit's badge of a step of the scale says it is of: `Warning findings`. */
+  findingsName: 'findings',
+  findingCount: (count: number, severity: string): string => `${plural(count, 'finding', 'findings')} · ${severity}`,
+  facts: 'Facts',
+  relationships: 'Relationships',
+  relationCount: (sense: string, count: number): string => `${sense} ${String(count)}`,
+  strength: 'Strength',
+  strong: 'Strong',
+  weak: 'Weak',
+  origin: 'Source',
+  origins: { stored: 'Recorded', keys: 'From keys', live: 'Live' },
+  sense: 'Direction',
+  senses: { forward: 'Forward', inverse: 'Reverse', symmetric: 'Both ways' },
+  whyLinked: 'Why linked',
+  reason: 'Reason',
+  reasons: { stored: 'Declared by a resource and recorded', keys: 'Joined by keys', live: 'Read from the connection as it is now' },
+  joinedBy: 'Joined by',
+  rule: 'Rule',
+  loading: INSPECTOR.loading,
+  failed: INSPECTOR.failed,
+  unavailable: 'Explanation unavailable',
+  cardLabel: (name: string): string => `${name}, details`,
+} as const;
+
 /** The screens of a page that has no graph to draw because the history cannot be read for the connection: a glyph, a title and at most one action, and no tip. The `description` is the sentence the screen does not draw, for assistive technology. */
 export const ACCESS = {
   loading: 'Reading…',
@@ -795,6 +842,11 @@ export const stateWords = {
 export const SCENE_WORDS: SceneWords = {
   relationship: relationshipWord,
   stateLabel: (state, unobserved, unresolved) => (unresolved ? stateWords.unresolved : stateWords.label(state, unobserved)),
+  chips: {
+    restarts: (count) => plural(count, 'restart', 'restarts'),
+    ready: (count, desired) => (desired === undefined ? `${String(count)} ready` : `${String(count)}/${String(desired)} ready`),
+    age: (seconds) => (seconds < 60 ? `Age ${String(seconds)} s` : `Age ${String(Math.floor(seconds / 60))} min`),
+  },
 };
 
 /** What the rows and the comparisons of versions say in words. The runtime makes them and says none. */
@@ -840,7 +892,7 @@ export const STATEMENT = {
     unsafe: (name: string): string => `Unsafe integer: $${name}`,
     tooLong: 'Parameters over 16 KiB',
   },
-  view: { label: 'Result view', table: 'Table', graph: 'Graph', plan: 'Plan', raw: 'Raw', notRun: 'Not run', noResources: 'No resources' },
+  view: { label: 'Result view', table: 'Table', graph: 'Result graph', plan: 'Plan', raw: 'Raw', notRun: 'Not run', noResources: 'No resources' },
   cost: { label: LEGEND.rows.planCost.name, rounds: 'rounds', operations: 'operations', anchors: 'anchors', rows: 'rows' },
   raw: 'Raw JSON',
   previewCut: LEGEND.rows.previewCut.name,

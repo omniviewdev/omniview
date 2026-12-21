@@ -1,5 +1,5 @@
 import { Button, Field, FileButton, IconButton, KindTile, Notice, Select, Stack, Text, TextInput, Toggle, isIconName, type IconName, type KindTileTone, type TileVisual } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   MAX_CONDITION_VALUES, MAX_CONDITIONS, NAMED_FACTS, VISUAL_TONES, assetSource, visualProblem,
   type VisualAsset, type VisualCatalog, type VisualEngineClient, type VisualFactField, type VisualFactKind, type VisualOp, type VisualPreview, type VisualRule,
@@ -215,10 +215,6 @@ export function VisualRuleEditor({ catalog, engine, initial, seed, id, onSave, o
   const [busy, setBusy] = useState<'save' | 'upload'>();
   const [problem, setProblem] = useState<string>();
   const [preview, setPreview] = useState<{ readonly draft: string; readonly result: VisualPreview | string }>();
-  const editor = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    editor.current?.querySelector('input')?.focus();
-  }, []);
 
   const chosen = catalog.targets.find((target) => typeKey(target.provider, target.type) === type);
   const known = targetKind === 'type' ? (chosen?.facts ?? []) : NAMED_FACTS;
@@ -331,9 +327,9 @@ export function VisualRuleEditor({ catalog, engine, initial, seed, id, onSave, o
   const tileTone: KindTileTone | undefined = tone === '' ? undefined : tone;
   const answer = preview !== undefined && preview.draft === draft ? preview.result : undefined;
   return (
-    <section ref={editor} aria-label={initial === undefined ? 'New visual rule' : 'Edit visual rule'} className={styles.group}>
+    <section aria-label={initial === undefined ? 'New visual rule' : 'Edit visual rule'} className={styles.group}>
       <Stack gap={8}>
-        <Field label="Rule name" required><TextInput value={label} maxLength={128} onValueChange={setLabel} /></Field>
+        <Field label="Rule name" required><TextInput autoFocus value={label} maxLength={128} onValueChange={setLabel} /></Field>
         <Field label="Applies to" required><Select value={targetKind} options={TARGET_KINDS} width="normal" onValueChange={(next) => {
           retarget(next === 'connection' || next === 'folder' ? next : 'type');
         }} /></Field>

@@ -174,4 +174,13 @@ describe('the header and the group landing page', () => {
     await user.click(screen.getByRole('button', { name: 'Revert changes' }));
     expect(onRevert).toHaveBeenCalledTimes(1);
   });
+
+  it('says so when the revert did not go through', async () => {
+    const build = (await pages()).find((page) => page.id === 'build')!;
+    view(build, createSlotRegistry(), { changes: 2, onRevert: vi.fn(), revertFailed: true });
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t revert the changes.');
+    cleanup();
+    view(build, createSlotRegistry(), { changes: 2, onRevert: vi.fn() });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

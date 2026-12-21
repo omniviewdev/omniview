@@ -1616,6 +1616,154 @@ describe('the state of the binding a source view reads', () => {
   });
 });
 
+describe('the early first page of a source view', () => {
+  const live = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-20T09:00:05Z', source: { owner: 'sessions', key: 'audience:digest' } } as const;
+  const early = { phase: 'loading', freshness: 'stale', coverage: 'partial', truncated: 'limit', asOf: '2026-12-20T09:00:00Z', source: live.source } as const;
+  const reading = { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } } as const;
+  const page = (rows: string[], generation = 'page') => event(generation, '1', 'page', { records: rows.map(record), status: reading, state: early });
+
+  it('shows the rows of the page while the snapshot is read, as some of the rows, and replaces them whole at the snapshot\'s end: a row both hold is one object and a row only the page holds is gone', async () => {
+    const view = await openSourceView('plugin', request);
+    page(['a', 'b', 'c']);
+    expect([...view.getSnapshot().records.keys()]).toEqual(['a', 'b', 'c']);
+    expect(view.getSnapshot().complete).toBe(false);
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+    expect(view.getSnapshot().state).toEqual(early);
+    const told = view.getSnapshot().records.get('a');
+
+    // The snapshot is staged beside the page: the reader still holds the page, in the same state, until the snapshot ends.
+    event('one', '1', 'snapshot', { records: [record('a'), record('d')] });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['a', 'b', 'c']);
+    expect(view.getSnapshot().state).toEqual(early);
+    event('one', '2', 'snapshotEnd', { status, state: live });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['a', 'd']);
+    expect(view.getSnapshot().records.get('a')).toBe(told);
+    expect(view.getSnapshot().complete).toBe(true);
+    expect(view.getSnapshot().state).toEqual(live);
+    view.close();
+  });
+
+  it('never shows a page after a snapshot began, after one ended or twice, so the rows of a snapshot never step back to those of a page', async () => {
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshot', { records: [record('a')] });
+    page(['late']);
+    event('one', '2', 'snapshotEnd', { status, state: live });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['a']);
+    page(['later'], 'another');
+    expect([...view.getSnapshot().records.keys()]).toEqual(['a']);
+    expect(view.getSnapshot().state).toEqual(live);
+    view.close();
+
+    const twice = await openSourceView('plugin', request);
+    page(['a']);
+    page(['b'], 'second');
+    expect([...twice.getSnapshot().records.keys()]).toEqual(['a']);
+    twice.close();
+  });
+
+  it('is told no page by a view that holds none to replace: a page that is not the first event of its generation is not a page', async () => {
+    const view = await openSourceView('plugin', request);
+    event('page', '2', 'page', { records: [record('a')], status: reading, state: early });
+    expect(view.getSnapshot().records.size).toBe(0);
+    event('page', '1', 'page', { records: [record('a')], status: reading });
+    expect(view.getSnapshot().records.size).toBe(0);
+    view.close();
+  });
+
+  it('loses the rows of a page with the access of its reader: a denial that ends the snapshot is terminal, and the state is the host\'s words for it', async () => {
+    const view = await openSourceView('plugin', request);
+    page(['a', 'b']);
+    expect(view.recordCount()).toBe(2);
+    event('one', '1', 'snapshotEnd', {
+      status: { ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'FORBIDDEN', title: '', message: 'private text' } },
+      state: { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
+    });
+    expect(view.recordCount()).toBe(0);
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', error: { code: 'FORBIDDEN' } });
+    // Neither another page nor automatic reconnect can restore access.
+    page(['again'], 'after');
+    reconnect();
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(view.getSnapshot().state.phase).toBe('denied');
+    expect(view.recordCount()).toBe(0);
+    view.close();
+  });
+
+  it.each([false, true])('clears a closed page without denying access and reopens it, including during resync: %s', async resync => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    try {
+      event('page', '1', 'page', { records: [{ ...record('a'), addressKey: 'address' }], status: reading, state: early });
+      if (resync) {
+        event('page', '2', 'reset', { reset: { reason: 'resync', message: 'Resync.' } });
+        event('one', '1', 'snapshot', { records: [{ ...record('b'), addressKey: 'replacement' }] });
+      }
+      expect(view.recordCount()).toBe(1);
+      const listener = vi.fn();
+      view.subscribe(listener);
+      event('one', '2', 'reset', { reset: { reason: 'closed', message: 'Source view closed.' } });
+      expect(listener).toHaveBeenCalledOnce();
+      expect(view.getSnapshot().state).toMatchObject({ phase: 'idle', coverage: 'unknown' });
+      expect(view.getSnapshot().status).toMatchObject({ state: 'closed', count: { kind: 'unknown' } });
+      expect(view.getSnapshot().status?.error).toBeUndefined();
+      expect(view.recordCount()).toBe(0);
+      expect(mocks.release.mock.calls).toEqual(resync ? [['address'], ['replacement']] : [['address']]);
+      page(['again'], 'after');
+      event('late', '1', 'snapshot', { records: [record('late')] });
+      event('late', '2', 'snapshotEnd', { status, state: live });
+      expect(view.getSnapshot().state.phase).toBe('idle');
+      expect(view.recordCount()).toBe(0);
+
+      mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: reading.mode, pullCursor: 'new-cursor', target: request.target });
+      if (resync) {
+        await view.visible(false);
+        mocks.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'No such view.' });
+        await view.visible(true);
+      } else {
+        reconnect();
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(mocks.sync.mock.calls).toEqual([['view'], ['new-view']]);
+      event('fresh', '1', 'snapshot', { viewId: 'new-view', records: [record('fresh')] });
+      event('fresh', '2', 'snapshotEnd', { viewId: 'new-view', status, state: live });
+      expect(view.getSnapshot().state).toEqual(live);
+      expect([...view.getSnapshot().records.keys()]).toEqual(['fresh']);
+    } finally {
+      await view.close();
+    }
+  });
+
+  it('holds a page address without clearing another view’s visuals for the same object', async () => {
+    mocks.open.mockResolvedValueOnce({ viewId: 'detail', mode: 'snapshotAndUpdates', pullCursor: 'detail-cursor', target: request.target, targetId: request.targetId });
+    const detail = await openSourceView('plugin', request);
+    const list = await openSourceView('plugin', request);
+    try {
+      const visuals = { self: { id: 7, icon: 'layers' } };
+      const shared = { ...record('detail-key'), addressKey: 'same-address', visuals };
+      event('detail', '1', 'snapshot', { viewId: 'detail', records: [shared] });
+      event('detail', '2', 'snapshotEnd', { viewId: 'detail', status, state: live });
+      event('page', '1', 'page', { records: [{ ...record('list-key'), addressKey: shared.addressKey }], status: reading, state: early });
+      expect(mocks.hold.mock.calls).toEqual([['same-address'], ['same-address']]);
+      await list.close();
+      expect(mocks.release.mock.calls).toEqual([['same-address']]);
+      expect(mocks.admit.mock.calls).toEqual([['same-address', visuals]]);
+      expect(detail.getSnapshot().records.get('detail-key')?.visuals).toEqual(visuals);
+    } finally {
+      await list.close();
+      await detail.close();
+    }
+  });
+
+  it('keeps the rows of a page while the host asks for the snapshot again, as loading and with nothing said of the page\'s own bound', async () => {
+    const view = await openSourceView('plugin', request);
+    page(['a']);
+    event('page', '2', 'reset', { reset: { reason: 'resync', message: 'The host asks for a new snapshot.' } });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['a']);
+    expect(view.getSnapshot().state).toEqual({ phase: 'loading', freshness: 'stale', coverage: 'unknown', asOf: early.asOf, source: early.source });
+    view.close();
+  });
+});
+
 describe('a source view\'s record count', () => {
   it('is how many records the view lists now, read without handing out a snapshot', async () => {
     const view = await openSourceView('plugin', request);

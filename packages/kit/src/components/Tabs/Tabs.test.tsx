@@ -7,6 +7,8 @@ import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { TabPanel, Tabs, type TabPanelProps, type TabsItem, type TabsProps } from './Tabs';
 import * as examples from './Tabs.examples';
+import { SearchField } from '../SearchField';
+import { WorkspaceToolbar } from '../WorkspaceToolbar';
 
 const TABS: readonly TabsItem[] = [
   { id: 'overview', label: 'Overview' },
@@ -298,6 +300,59 @@ describe('Tabs', () => {
       }
 
       expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('keeps arrows on the strip and enters the active toolbar without taking an incidental field', () => {
+      function Sections() {
+        const [selected, select] = useState('overview');
+        return (
+          <>
+            <Tabs id="record" label="Record" tabs={TABS} selected={selected} onSelect={select} />
+            <TabPanel id="record" selected={selected}>
+              <input aria-label="Rename" />
+              <div hidden><button type="button" data-page-entry="">Unavailable</button></div>
+              <WorkspaceToolbar label="Find">
+                <SearchField label="Filter rows" value="" onValueChange={() => undefined} />
+              </WorkspaceToolbar>
+            </TabPanel>
+          </>
+        );
+      }
+
+      render(<Sections />);
+      tab('Overview').focus();
+      press(tab('Overview'), 'ArrowRight');
+      expect(document.activeElement).toBe(tab('Items 3'));
+      press(tab('Items 3'), 'Enter');
+      expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+      fireEvent.click(tab('Events'));
+      expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+    });
+
+    it('enters a delayed panel only while the initiating tab still owns the keyboard', async () => {
+      function Sections({ ready }: { readonly ready: boolean }) {
+        const [selected, select] = useState('overview');
+        return (
+          <>
+            <Tabs id="lazy" label="Record" tabs={TABS} selected={selected} onSelect={select} />
+            <TabPanel id="lazy" selected={selected}>
+              {ready ? <input data-page-entry="" aria-label="Search" /> : null}
+            </TabPanel>
+          </>
+        );
+      }
+
+      const page = render(<Sections ready={false} />);
+      fireEvent.click(tab('Events'));
+      page.rerender(<Sections ready />);
+      await Promise.resolve();
+      expect(document.activeElement).toBe(screen.getByRole('textbox'));
+      page.rerender(<Sections ready={false} />);
+      fireEvent.click(tab('Overview'));
+      press(tab('Overview'), 'ArrowRight');
+      page.rerender(<Sections ready />);
+      await Promise.resolve();
+      expect(document.activeElement).toBe(tab('Items 3'));
     });
 
     it('scrolls the tab that took the focus into view', () => {

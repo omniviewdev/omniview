@@ -1,0 +1,21 @@
+@layer ov.components {
+  .root {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Keep each caption with its select. Long option labels shorten inside the select, not at the edge of the toolbar. */
+  .choice {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    width: calc(13 * var(--ov-fs-13));
+    min-width: 0;
+    max-width: 100%;
+  }
+}

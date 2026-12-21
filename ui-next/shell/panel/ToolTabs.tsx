@@ -46,7 +46,8 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
       tabIndex={stop ? 0 : -1}
       data-tab-id={id}
       data-shell-focus={stop ? '' : undefined}
-      onClick={() => {
+      onClick={(event) => {
+        event.currentTarget.focus();
         store.activateTool(id);
         // A tool brought on screen by a press is wanting to work in it: the keyboard goes into the body of its session (./bodyFocus.ts), which takes it when it can.
         askShownBodyFocus(store);

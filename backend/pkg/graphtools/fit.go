@@ -1,6 +1,7 @@
 package graphtools
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
@@ -8,20 +9,30 @@ import (
 
 // fitted sizes an answer for a reply: the JSON of the answer, compact, whose text with the envelope of data is at most [agentout.DefaultResponseBytes]. An answer that is larger is cut by whole
 // entries (see [result.cut]) and says what it left out. It reports whether it cut.
-func fitted(source agentout.Source, answer result) (string, bool, error) {
+func fitted(ctx context.Context, source agentout.Source, answer result) (string, bool, error) {
 	budget := agentout.Budget{ResponseBytes: agentout.DefaultResponseBytes - len(agentout.Quote(source, "")), ItemLimit: 0}
-	shown, truncation := agentout.Fit(answer, budget)
-	if !truncation.Truncated {
-		return shown.Text, false, nil
+	// A statement may be much larger than a reply. Stop sizing its rows as soon as they alone exceed the budget.
+	statement, ok := answer.(*statementResult)
+	if !ok || statement.measure(ctx, budget.ResponseBytes) {
+		shown, truncation := agentout.Fit(answer, budget)
+		if !truncation.Truncated {
+			return shown.Text, false, ctx.Err()
+		}
 	}
-	if changes, ok := answer.(*changesResult); ok && changes.resume != nil {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	if changes, following := answer.(*changesResult); following && changes.resume != nil {
 		if err := changes.cutFollow(budget.ResponseBytes); err != nil {
 			return "", false, err
 		}
 	} else {
 		answer.cut(budget.ResponseBytes)
 	}
-	shown, truncation = agentout.Fit(answer, budget)
+	shown, truncation := agentout.Fit(answer, budget)
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
 	if truncation.Truncated || shown.Structured == nil {
 		return "", false, refused("RESOURCE_LIMIT", "The answer is larger than a reply can hold, even cut. Ask for less.")
 	}

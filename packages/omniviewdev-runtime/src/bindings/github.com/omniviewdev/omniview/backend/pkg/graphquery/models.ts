@@ -1602,6 +1602,12 @@ export class DiffRequest {
     "to": Instant;
 
     /**
+     * Links says which of the links that keys make the diff follows: see [LinkMode] and [ChangesRequest.Links]. The default is strong. A link is in the diff as an edge is, added or removed by the same measure,
+     * and says what made it; a resource that is live only has no history, so its links are left out and the coverage says which types were (see [Coverage.Left]). Only a window or the host follows links.
+     */
+    "links"?: LinkMode;
+
+    /**
      * Runs includes action runs that touched the resource or an admitted neighbour. Off by default.
      */
     "runs"?: boolean;
@@ -1932,6 +1938,13 @@ export class ExplainRequest {
      */
     "hops": number;
 
+    /**
+     * Links says which of the links that keys make the chain crosses, besides the relationships that resources declare, as [PathRequest.Links] says it of a path: strong ones when it is empty, none for
+     * [LinksOff], and the weak ones as well for [LinksAll]. A call that follows them tells, in [Explanation.Keys], what the keys of the two resources say, and a window or the host may name the second
+     * resource in another connection that it may read and that bears keys.
+     */
+    "links"?: LinkMode;
+
     /** Creates a new ExplainRequest instance. */
     constructor($$source: Partial<ExplainRequest> = {}) {
         if (!("from" in $$source)) {
@@ -2000,6 +2013,12 @@ export class Explanation {
     "nodes": Node[];
     "edges": Edge[];
 
+    /**
+     * Keys is what the keys of the two resources say, for a call that follows links: the keys that joined the links of the chain, and, when the two are not related and the read is of now, why no key
+     * links them (see [KeyReason]). It is left out for every other call, and for two resources of which the caller may not read both.
+     */
+    "keys"?: KeyReason[];
+
     /** Creates a new Explanation instance. */
     constructor($$source: Partial<Explanation> = {}) {
         if (!("next" in $$source)) {
@@ -2032,6 +2051,7 @@ export class Explanation {
         const $$createField2_0 = $$createType9;
         const $$createField6_0 = $$createType60;
         const $$createField7_0 = $$createType62;
+        const $$createField8_0 = $$createType64;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -2044,6 +2064,9 @@ export class Explanation {
         }
         if ("edges" in $$parsedSource) {
             $$parsedSource["edges"] = $$createField7_0($$parsedSource["edges"]);
+        }
+        if ("keys" in $$parsedSource) {
+            $$parsedSource["keys"] = $$createField8_0($$parsedSource["keys"]);
         }
         return new Explanation($$parsedSource as Partial<Explanation>);
     }
@@ -2173,6 +2196,12 @@ export class FindRequest {
     "key"?: FindKey | null;
 
     /**
+     * Identifier finds holders of a value in every non-sensitive kind that recognizes it. It takes a prefix, type or scope but no name, labels, key, count or cursor.
+     * A host or authenticated host window can also find holders across admitted connections, including current live holders. The answer is one page.
+     */
+    "identifier"?: string;
+
+    /**
      * Attributes names the recorded facts to return on each match, at most MaxAttributeNames of them. Empty asks for none.
      */
     "attributes"?: string[];
@@ -2214,11 +2243,11 @@ export class FindRequest {
      */
     static createFrom($$source: any = {}): FindRequest {
         const $$createField0_0 = $$createType4;
-        const $$createField2_0 = $$createType64;
-        const $$createField9_0 = $$createType65;
-        const $$createField10_0 = $$createType67;
-        const $$createField11_0 = $$createType25;
-        const $$createField12_0 = $$createType69;
+        const $$createField2_0 = $$createType66;
+        const $$createField9_0 = $$createType67;
+        const $$createField10_0 = $$createType69;
+        const $$createField12_0 = $$createType25;
+        const $$createField13_0 = $$createType71;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -2233,12 +2262,41 @@ export class FindRequest {
             $$parsedSource["key"] = $$createField10_0($$parsedSource["key"]);
         }
         if ("attributes" in $$parsedSource) {
-            $$parsedSource["attributes"] = $$createField11_0($$parsedSource["attributes"]);
+            $$parsedSource["attributes"] = $$createField12_0($$parsedSource["attributes"]);
         }
         if ("count" in $$parsedSource) {
-            $$parsedSource["count"] = $$createField12_0($$parsedSource["count"]);
+            $$parsedSource["count"] = $$createField13_0($$parsedSource["count"]);
         }
         return new FindRequest($$parsedSource as Partial<FindRequest>);
+    }
+}
+
+/**
+ * FindingBadge is the number of confirmed open findings on a resource and its parts,
+ * with the highest effective severity. It carries no finding identities or evidence.
+ */
+export class FindingBadge {
+    "count": number;
+    "severity": string;
+
+    /** Creates a new FindingBadge instance. */
+    constructor($$source: Partial<FindingBadge> = {}) {
+        if (!("count" in $$source)) {
+            this["count"] = 0;
+        }
+        if (!("severity" in $$source)) {
+            this["severity"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FindingBadge instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FindingBadge {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FindingBadge($$parsedSource as Partial<FindingBadge>);
     }
 }
 
@@ -2395,7 +2453,7 @@ export class HistoryResult {
     static createFrom($$source: any = {}): HistoryResult {
         const $$createField1_0 = $$createType14;
         const $$createField2_0 = $$createType9;
-        const $$createField4_0 = $$createType71;
+        const $$createField4_0 = $$createType73;
         const $$createField5_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
@@ -2527,7 +2585,7 @@ export class InfoRequest {
      * Creates a new InfoRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoRequest {
-        const $$createField1_0 = $$createType72;
+        const $$createField1_0 = $$createType74;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -2601,6 +2659,28 @@ export class KeyChange {
 }
 
 /**
+ * KeyEnd says which of the two resources of an explanation a reason is about.
+ */
+export enum KeyEnd {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The two resources of an explanation. They are declared together, in one block of one file.
+     *
+     * KeyEndFrom is the first of the two resources of the request.
+     */
+    KeyEndFrom = "from",
+
+    /**
+     * KeyEndTo is the second.
+     */
+    KeyEndTo = "to",
+};
+
+/**
  * KeyKind is a kind of key, as the catalogs the caller may read declare it: how a resource holds a value of it, how sure a link of it is, and whether its values are stored as a hash and
  * never told. It carries no value and no count.
  */
@@ -2648,6 +2728,89 @@ export class KeyKind {
         return new KeyKind($$parsedSource as Partial<KeyKind>);
     }
 }
+
+/**
+ * KeyReason is one thing that the keys say of two resources that an explanation follows links between. It names no resource and holds no value that a window may not be told: a value of a
+ * kind that the host stores as a hash is never told, and no reason says anything of a resource that the caller may not read.
+ */
+export class KeyReason {
+    "reason": KeyReasonKind;
+
+    /**
+     * End is the resource that the reason is about, left out when it is about both.
+     */
+    "end"?: KeyEnd;
+
+    /**
+     * Kind is the kind of the key the reason is about, left out when it is about none.
+     */
+    "kind"?: string;
+
+    /**
+     * Rule and Strength are the rule that joined the two and how sure it is, for a reason that they were matched.
+     */
+    "rule"?: string;
+    "strength"?: string;
+
+    /**
+     * Value is the value that the two hold, for a match of a kind whose values a window may be told.
+     */
+    "value"?: string;
+
+    /** Creates a new KeyReason instance. */
+    constructor($$source: Partial<KeyReason> = {}) {
+        if (!("reason" in $$source)) {
+            this["reason"] = KeyReasonKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeyReason instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeyReason {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KeyReason($$parsedSource as Partial<KeyReason>);
+    }
+}
+
+/**
+ * KeyReasonKind says what an explanation that follows links found of the keys of two resources, or why no key links them: the word a window chooses its sentence from.
+ */
+export enum KeyReasonKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons of an explanation that follows links. They are declared together, in one block of one file.
+     *
+     * KeyReasonMatched means a rule joined the two by a key: Kind, Rule and Strength say which, and Value says the value that both hold, when the host may tell it.
+     */
+    KeyReasonMatched = "matched",
+
+    /**
+     * KeyReasonNoKey means the resource at End holds no key that a rule joins.
+     */
+    KeyReasonNoKey = "noKey",
+
+    /**
+     * KeyReasonNoMatch means that no reference of one holds a value that the other holds. Kind is the kind of a reference of End that the other does not hold, when there is one.
+     */
+    KeyReasonNoMatch = "noMatch",
+
+    /**
+     * KeyReasonNoRule means the two hold a value of Kind and that no rule in force joins it in the mode of the read.
+     */
+    KeyReasonNoRule = "noRule",
+
+    /**
+     * KeyReasonCold means the live key index does not know the keys of the type of the resource at End as of now: a link of them may exist, which is not that it has none.
+     */
+    KeyReasonCold = "cold",
+};
 
 /**
  * KeysLeft says that values of a kind were left out of the keys of the resources of a connection, and why: it carries no part of a value. The reasons are the words the host's extraction
@@ -2822,7 +2985,7 @@ export class Linked {
     static createFrom($$source: any = {}): Linked {
         const $$createField1_0 = $$createType14;
         const $$createField2_0 = $$createType9;
-        const $$createField4_0 = $$createType74;
+        const $$createField4_0 = $$createType76;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -2907,7 +3070,7 @@ export class LinkedRequest {
      */
     static createFrom($$source: any = {}): LinkedRequest {
         const $$createField0_0 = $$createType4;
-        const $$createField1_0 = $$createType76;
+        const $$createField1_0 = $$createType78;
         const $$createField3_0 = $$createType25;
         const $$createField4_0 = $$createType25;
         const $$createField5_0 = $$createType25;
@@ -3104,8 +3267,8 @@ export class Matches {
     static createFrom($$source: any = {}): Matches {
         const $$createField1_0 = $$createType14;
         const $$createField2_0 = $$createType9;
-        const $$createField4_0 = $$createType78;
-        const $$createField5_0 = $$createType80;
+        const $$createField4_0 = $$createType80;
+        const $$createField5_0 = $$createType82;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -3181,8 +3344,8 @@ export class Neighbourhood {
         const $$createField2_0 = $$createType9;
         const $$createField4_0 = $$createType60;
         const $$createField5_0 = $$createType62;
-        const $$createField6_0 = $$createType82;
-        const $$createField7_0 = $$createType84;
+        const $$createField6_0 = $$createType84;
+        const $$createField7_0 = $$createType86;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -3333,6 +3496,12 @@ export class Node {
     "stub"?: Stub | null;
 
     /**
+     * Findings is added by the host only to an admitted live neighbourhood for the person's own window.
+     * Absence says nothing about whether the resource has been checked.
+     */
+    "findings"?: FindingBadge | null;
+
+    /**
      * Attributes is the JSON object of the recorded facts that the request named, as they were recorded in the state that was read: a fact that the resource does not hold is absent, never a null, and a
      * resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none. A live walk projects the same names from current facts.
      */
@@ -3361,13 +3530,17 @@ export class Node {
      */
     static createFrom($$source: any = {}): Node {
         const $$createField0_0 = $$createType58;
-        const $$createField4_0 = $$createType86;
+        const $$createField4_0 = $$createType88;
+        const $$createField5_0 = $$createType90;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
         }
         if ("stub" in $$parsedSource) {
             $$parsedSource["stub"] = $$createField4_0($$parsedSource["stub"]);
+        }
+        if ("findings" in $$parsedSource) {
+            $$parsedSource["findings"] = $$createField5_0($$parsedSource["findings"]);
         }
         return new Node($$parsedSource as Partial<Node>);
     }
@@ -3661,6 +3834,13 @@ export class PathRequest {
      */
     "relationships": string[];
 
+    /**
+     * Links says which of the links that keys make the path crosses, besides the relationships that resources declare: strong ones when it is empty, none for [LinksOff], and the weak ones as well
+     * for [LinksAll]. A link is crossed in the sense its rule gives it, is limited by Relationships like an edge, and reads as an edge of the origin [OriginKeys]. Only a window or the host crosses
+     * links, and then the second resource may be of another connection than the first: of a connection the caller may read that bears keys, whole.
+     */
+    "links"?: LinkMode;
+
     /** Creates a new PathRequest instance. */
     constructor($$source: Partial<PathRequest> = {}) {
         if (!("from" in $$source)) {
@@ -3789,7 +3969,7 @@ export class PopulationCoverage {
      */
     static createFrom($$source: any = {}): PopulationCoverage {
         const $$createField0_0 = $$createType33;
-        const $$createField3_0 = $$createType88;
+        const $$createField3_0 = $$createType92;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("population" in $$parsedSource) {
             $$parsedSource["population"] = $$createField0_0($$parsedSource["population"]);
@@ -3908,7 +4088,7 @@ export class Reset {
      * Creates a new Reset instance from a string or object.
      */
     static createFrom($$source: any = {}): Reset {
-        const $$createField1_0 = $$createType90;
+        const $$createField1_0 = $$createType94;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField1_0($$parsedSource["connections"]);
@@ -3962,6 +4142,12 @@ export enum ResetCause {
     ResetLinks = "links",
 
     /**
+     * ResetLive means that what the host reads beside the history changed, and no history holds what: a population that the history does not record, and that the watch follows in the source the host keeps open for it,
+     * changed there, or the open findings of a node that the watch follows did. The watcher reads again what it follows. Neither the nudge nor the delta carries the change.
+     */
+    ResetLive = "live",
+
+    /**
      * ResetUnavailable means the history became unavailable, or became available again: off, closed, or failed.
      */
     ResetUnavailable = "unavailable",
@@ -4010,9 +4196,9 @@ export class Resource {
      * Creates a new Resource instance from a string or object.
      */
     static createFrom($$source: any = {}): Resource {
-        const $$createField1_0 = $$createType72;
-        const $$createField2_0 = $$createType91;
-        const $$createField3_0 = $$createType93;
+        const $$createField1_0 = $$createType74;
+        const $$createField2_0 = $$createType95;
+        const $$createField3_0 = $$createType97;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -4507,6 +4693,13 @@ export class StatementRequest {
      */
     "maxRows": number;
 
+    /**
+     * Links opts into strong key links with [LinksStrong] and weak ones as well with [LinksAll]. Empty and [LinksOff] follow declared relationships alone.
+     * A named connection still selects its own environments. Omit it to cross connections. Only the host and its authenticated windows may follow links,
+     * and only over populations they may read whole. The plan and the run use the same mode and reach.
+     */
+    "links"?: LinkMode;
+
     /** Creates a new StatementRequest instance. */
     constructor($$source: Partial<StatementRequest> = {}) {
         if (!("target" in $$source)) {
@@ -4614,9 +4807,9 @@ export class StatementResult {
      * Creates a new StatementResult instance from a string or object.
      */
     static createFrom($$source: any = {}): StatementResult {
-        const $$createField2_0 = $$createType95;
-        const $$createField3_0 = $$createType96;
-        const $$createField4_0 = $$createType97;
+        const $$createField2_0 = $$createType99;
+        const $$createField3_0 = $$createType100;
+        const $$createField4_0 = $$createType101;
         const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diagnostic" in $$parsedSource) {
@@ -4693,8 +4886,8 @@ export class Target {
      * Creates a new Target instance from a string or object.
      */
     static createFrom($$source: any = {}): Target {
-        const $$createField1_0 = $$createType72;
-        const $$createField2_0 = $$createType91;
+        const $$createField1_0 = $$createType74;
+        const $$createField2_0 = $$createType95;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -4729,7 +4922,7 @@ export class Truncation {
      * Creates a new Truncation instance from a string or object.
      */
     static createFrom($$source: any = {}): Truncation {
-        const $$createField1_0 = $$createType98;
+        const $$createField1_0 = $$createType102;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("causes" in $$parsedSource) {
             $$parsedSource["causes"] = $$createField1_0($$parsedSource["causes"]);
@@ -4797,7 +4990,7 @@ export class Unit {
      * Creates a new Unit instance from a string or object.
      */
     static createFrom($$source: any = {}): Unit {
-        const $$createField1_0 = $$createType64;
+        const $$createField1_0 = $$createType66;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField1_0($$parsedSource["scope"]);
@@ -5000,7 +5193,7 @@ export class Version {
      * Creates a new Version instance from a string or object.
      */
     static createFrom($$source: any = {}): Version {
-        const $$createField5_0 = $$createType65;
+        const $$createField5_0 = $$createType67;
         const $$createField6_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
@@ -5047,7 +5240,7 @@ export class Via {
      * Creates a new Via instance from a string or object.
      */
     static createFrom($$source: any = {}): Via {
-        const $$createField4_0 = $$createType100;
+        const $$createField4_0 = $$createType104;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("with" in $$parsedSource) {
             $$parsedSource["with"] = $$createField4_0($$parsedSource["with"]);
@@ -5155,7 +5348,7 @@ export class WatchChanges {
      */
     static createFrom($$source: any = {}): WatchChanges {
         const $$createField0_0 = $$createType27;
-        const $$createField1_0 = $$createType102;
+        const $$createField1_0 = $$createType106;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -5395,43 +5588,47 @@ const $$createType59 = Node.createFrom;
 const $$createType60 = $Create.Array($$createType59);
 const $$createType61 = Edge.createFrom;
 const $$createType62 = $Create.Array($$createType61);
-const $$createType63 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType63 = KeyReason.createFrom;
 const $$createType64 = $Create.Array($$createType63);
-const $$createType65 = $Create.Map($Create.Any, $Create.Any);
-const $$createType66 = FindKey.createFrom;
-const $$createType67 = $Create.Nullable($$createType66);
-const $$createType68 = FindCount.createFrom;
+const $$createType65 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType66 = $Create.Array($$createType65);
+const $$createType67 = $Create.Map($Create.Any, $Create.Any);
+const $$createType68 = FindKey.createFrom;
 const $$createType69 = $Create.Nullable($$createType68);
-const $$createType70 = Version.createFrom;
-const $$createType71 = $Create.Array($$createType70);
-const $$createType72 = resourcev2$0.AccessRoute.createFrom;
-const $$createType73 = LinkedRoot.createFrom;
-const $$createType74 = $Create.Array($$createType73);
-const $$createType75 = resourcev2$0.ResourceReference.createFrom;
+const $$createType70 = FindCount.createFrom;
+const $$createType71 = $Create.Nullable($$createType70);
+const $$createType72 = Version.createFrom;
+const $$createType73 = $Create.Array($$createType72);
+const $$createType74 = resourcev2$0.AccessRoute.createFrom;
+const $$createType75 = LinkedRoot.createFrom;
 const $$createType76 = $Create.Array($$createType75);
-const $$createType77 = Match.createFrom;
+const $$createType77 = resourcev2$0.ResourceReference.createFrom;
 const $$createType78 = $Create.Array($$createType77);
-const $$createType79 = CountRow.createFrom;
+const $$createType79 = Match.createFrom;
 const $$createType80 = $Create.Array($$createType79);
-const $$createType81 = LinkCut.createFrom;
+const $$createType81 = CountRow.createFrom;
 const $$createType82 = $Create.Array($$createType81);
-const $$createType83 = Counts.createFrom;
-const $$createType84 = $Create.Nullable($$createType83);
-const $$createType85 = Stub.createFrom;
+const $$createType83 = LinkCut.createFrom;
+const $$createType84 = $Create.Array($$createType83);
+const $$createType85 = Counts.createFrom;
 const $$createType86 = $Create.Nullable($$createType85);
-const $$createType87 = Gap.createFrom;
-const $$createType88 = $Create.Array($$createType87);
-const $$createType89 = WatchedConnection.createFrom;
-const $$createType90 = $Create.Array($$createType89);
-const $$createType91 = $Create.Nullable($$createType75);
-const $$createType92 = resourcev2$0.Part.createFrom;
-const $$createType93 = $Create.Nullable($$createType92);
-const $$createType94 = Diagnostic.createFrom;
-const $$createType95 = $Create.Nullable($$createType94);
-const $$createType96 = StatementCost.createFrom;
-const $$createType97 = StatementBudget.createFrom;
-const $$createType98 = $Create.Array($Create.Any);
-const $$createType99 = ViaKey.createFrom;
-const $$createType100 = $Create.Nullable($$createType99);
-const $$createType101 = WatchRoot.createFrom;
-const $$createType102 = $Create.Nullable($$createType101);
+const $$createType87 = Stub.createFrom;
+const $$createType88 = $Create.Nullable($$createType87);
+const $$createType89 = FindingBadge.createFrom;
+const $$createType90 = $Create.Nullable($$createType89);
+const $$createType91 = Gap.createFrom;
+const $$createType92 = $Create.Array($$createType91);
+const $$createType93 = WatchedConnection.createFrom;
+const $$createType94 = $Create.Array($$createType93);
+const $$createType95 = $Create.Nullable($$createType77);
+const $$createType96 = resourcev2$0.Part.createFrom;
+const $$createType97 = $Create.Nullable($$createType96);
+const $$createType98 = Diagnostic.createFrom;
+const $$createType99 = $Create.Nullable($$createType98);
+const $$createType100 = StatementCost.createFrom;
+const $$createType101 = StatementBudget.createFrom;
+const $$createType102 = $Create.Array($Create.Any);
+const $$createType103 = ViaKey.createFrom;
+const $$createType104 = $Create.Nullable($$createType103);
+const $$createType105 = WatchRoot.createFrom;
+const $$createType106 = $Create.Nullable($$createType105);

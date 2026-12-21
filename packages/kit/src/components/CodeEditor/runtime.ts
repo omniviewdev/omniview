@@ -201,6 +201,15 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     lease = undefined;
   }
 
+  // A page can enter this viewport before Monaco loads or return later. Only a direct focus on the viewport
+  // asks for the text; focus inside Monaco's own tools must stay there.
+  function enter() {
+    if (active && (input?.autoFocus === true || (input?.onChange !== undefined && !input.readOnly))) {
+      widget.focus();
+    }
+  }
+
+  container.addEventListener('focus', enter);
   const start = widget.onDidCompositionStart(() => {
     composing = true;
     edited = true;
@@ -374,12 +383,13 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         });
       }
 
-      if (!previous && canFocus && next.autoFocus && active && container.getClientRects().length) {
-        widget.focus();
+      if (!previous && (container.ownerDocument.activeElement === container || (canFocus && next.autoFocus && container.getClientRects().length))) {
+        enter();
       }
     },
     dispose() {
       disposed = true;
+      container.removeEventListener('focus', enter);
       escape?.dispose();
       runKey?.dispose();
       markers?.dispose();

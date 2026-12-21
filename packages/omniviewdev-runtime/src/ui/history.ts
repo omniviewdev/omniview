@@ -273,6 +273,11 @@ export type GraphHistoryFindRequest = {
   readonly labels?: Readonly<Record<string, string>>;
   /** Matches resources that hold this key or refer to it under the given relationship. The host normalizes the value and hashes it for sensitive kinds. */
   readonly key?: GraphHistoryFindKey;
+  /**
+   * Finds holders of a value in non-sensitive kinds that recognize it. Accepts a type, scope or prefix,
+   * but no name, labels, key, count or cursor. A plugin page does not forward this filter.
+   */
+  readonly identifier?: string;
   /** The recorded facts to return on each match, at most 16 names. Empty asks for none. */
   readonly attributes?: readonly string[];
   /**
@@ -394,6 +399,11 @@ export type GraphHistoryNode = {
    * The facts the request named, from the state that was read. A missing fact is absent, never null. A resource holding none of the facts has an empty object. Left out when the request named none.
    */
   readonly attributes?: GraphHistoryFacts;
+  /**
+   * The open findings on the resource: how many, and the highest step of the severity scale among them, with no identity or evidence of any. The host adds it only to an admitted live neighbourhood for the person's own window. Absence says nothing about
+   * whether the resource has been checked.
+   */
+  readonly findings?: { readonly count: number; readonly severity: string } | null;
 };
 
 /** A relationship between two nodes of a neighbourhood, as it was recorded or, for a connection that has no recorded history, as the connection shows it now. `source` and `target` index `nodes`. */

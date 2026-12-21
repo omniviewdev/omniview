@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 3,
+  "revision": 5,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -416,12 +416,32 @@
       "since": 1
     },
     {
+      "key": "export:GraphProjection",
+      "since": 4
+    },
+    {
+      "key": "export:GraphProjectionEdge",
+      "since": 4
+    },
+    {
+      "key": "export:GraphProjectionOptions",
+      "since": 4
+    },
+    {
       "key": "export:GraphRelationHint",
       "since": 2
     },
     {
       "key": "export:GraphSelector",
       "since": 2
+    },
+    {
+      "key": "export:GraphSignalDemand",
+      "since": 4
+    },
+    {
+      "key": "export:GraphSignalSubject",
+      "since": 4
     },
     {
       "key": "export:GraphTypeHint",
@@ -1192,6 +1212,10 @@
       "since": 0
     },
     {
+      "key": "export:offeredGraphLenses",
+      "since": 4
+    },
+    {
       "key": "export:openLogSession",
       "since": 0
     },
@@ -1210,6 +1234,10 @@
     {
       "key": "export:populationOf",
       "since": 0
+    },
+    {
+      "key": "export:projectGraph",
+      "since": 4
     },
     {
       "key": "export:recordedOfVersion",
@@ -1270,6 +1298,10 @@
     {
       "key": "export:useConnections",
       "since": 0
+    },
+    {
+      "key": "export:useGraphSignalDemand",
+      "since": 4
     },
     {
       "key": "export:useMetricCatalog",
@@ -1650,6 +1682,10 @@
     {
       "key": "member:Binding.connection",
       "since": 0
+    },
+    {
+      "key": "member:Binding.first",
+      "since": 3
     },
     {
       "key": "member:Binding.params",
@@ -2352,6 +2388,14 @@
       "since": 1
     },
     {
+      "key": "member:GraphGroupBy.group",
+      "since": 4
+    },
+    {
+      "key": "member:GraphGroupBy.kind",
+      "since": 4
+    },
+    {
       "key": "member:GraphGroupBy.name",
       "since": 1
     },
@@ -2656,6 +2700,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphHistoryNode.findings",
+      "since": 5
+    },
+    {
       "key": "member:GraphHistoryNode.resource",
       "since": 0
     },
@@ -2952,6 +3000,14 @@
       "since": 0
     },
     {
+      "key": "member:GraphKit.formatUnit",
+      "since": 4
+    },
+    {
+      "key": "member:GraphKit.isSeverity",
+      "since": 4
+    },
+    {
       "key": "member:GraphKit.isStatusRole",
       "since": 3
     },
@@ -3004,6 +3060,90 @@
       "since": 1
     },
     {
+      "key": "member:GraphProjection.boundaries",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.direction",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.edges",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.groups",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.kinds",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.lanes",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.nodes",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjection.spine",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionEdge.edge",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionEdge.id",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionEdge.source",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionEdge.target",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.fold",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.formatUnit",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.graphVisuals",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.groupBy",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.kindName",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.layout",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.lens",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.marks",
+      "since": 4
+    },
+    {
+      "key": "member:GraphProjectionOptions.words",
+      "since": 4
+    },
+    {
       "key": "member:GraphRelationHint.first",
       "since": 2
     },
@@ -3034,6 +3174,22 @@
     {
       "key": "member:GraphSelector.values",
       "since": 2
+    },
+    {
+      "key": "member:GraphSignalDemand.measures",
+      "since": 4
+    },
+    {
+      "key": "member:GraphSignalDemand.subjects",
+      "since": 4
+    },
+    {
+      "key": "member:GraphSignalSubject.id",
+      "since": 4
+    },
+    {
+      "key": "member:GraphSignalSubject.resource",
+      "since": 4
     },
     {
       "key": "member:GraphTypeHint.chips",
@@ -4476,6 +4632,10 @@
       "since": 0
     },
     {
+      "key": "member:ReadNode.findings",
+      "since": 4
+    },
+    {
       "key": "member:ReadNode.resource",
       "since": 0
     },
@@ -4824,6 +4984,10 @@
       "since": 0
     },
     {
+      "key": "member:ResourcesBinding.first",
+      "since": 3
+    },
+    {
       "key": "member:ResourcesBinding.plugin",
       "since": 0
     },
@@ -4858,6 +5022,10 @@
     {
       "key": "member:Scene.centreId",
       "since": 0
+    },
+    {
+      "key": "member:Scene.centreRoles",
+      "since": 4
     },
     {
       "key": "member:Scene.centreUnobserved",
@@ -4976,8 +5144,16 @@
       "since": 1
     },
     {
+      "key": "member:SceneNode.chips",
+      "since": 4
+    },
+    {
       "key": "member:SceneNode.depth",
       "since": 0
+    },
+    {
+      "key": "member:SceneNode.findings",
+      "since": 4
     },
     {
       "key": "member:SceneNode.id",
@@ -4986,6 +5162,10 @@
     {
       "key": "member:SceneNode.resource",
       "since": 0
+    },
+    {
+      "key": "member:SceneNode.signalAlerts",
+      "since": 4
     },
     {
       "key": "member:SceneNode.state",
@@ -5024,6 +5204,10 @@
       "since": 0
     },
     {
+      "key": "member:SceneOptions.isSeverity",
+      "since": 4
+    },
+    {
       "key": "member:SceneOptions.isStatusRole",
       "since": 3
     },
@@ -5046,6 +5230,14 @@
     {
       "key": "member:SceneOptions.marks",
       "since": 0
+    },
+    {
+      "key": "member:SceneOptions.parseInstant",
+      "since": 4
+    },
+    {
+      "key": "member:SceneOptions.pictureAt",
+      "since": 4
     },
     {
       "key": "member:SceneOptions.recordedStatus",
@@ -5074,6 +5266,10 @@
     {
       "key": "member:SceneRelationshipFacet.label",
       "since": 0
+    },
+    {
+      "key": "member:SceneWords.chips",
+      "since": 4
     },
     {
       "key": "member:SceneWords.relationship",

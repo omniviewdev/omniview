@@ -151,7 +151,7 @@ function connectionCount(rows: readonly GraphRow[]): number {
 }
 
 /**
- * The text alternative of a graph. It keeps every original node and connection, even when the picture folds or merges them. The rows carry status, roll-ups and descendant counts in the same words as the screen reader's
+ * The text alternative of a graph. It keeps every original node and connection, even when the picture folds or merges them. The rows carry status, roll-ups, descendant counts and node details in the same words as the screen reader's
  * sentences. A node's name selects it, a connection is a button that selects it, a node that is live has an Open command, and a node with
  * connections left out has a command that asks for them: what the picture does by pointer is here by button. The buttons are one Tab stop (the arrows move between them). Props are closed: no `className`, no `style`;
  * `data-*` passes through.
@@ -300,7 +300,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
               // Roving focus lands on the button, not the table cells. Reference the same visible words in either mode.
               const waitingId = row.waiting === true ? `${prefix}-waiting-${String(index)}` : undefined;
               const groupId = row.group === undefined ? undefined : `${prefix}-group-${String(index)}`;
-              const detailId = row.reduction === undefined && row.context === undefined ? undefined : `${prefix}-detail-${String(index)}`;
+              const detailId = row.reduction === undefined && row.context === undefined && row.details === undefined ? undefined : `${prefix}-detail-${String(index)}`;
               const description = [groupId === undefined ? undefined : `${groupHeading} ${groupId}`, waitingId, detailId].filter((id) => id !== undefined).join(' ') || undefined;
               const kind = kindOf(kinds, node.kind);
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
@@ -331,6 +331,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                       <span id={detailId}>
                         {row.reduction === undefined ? null : <span className={styles.detail}>{row.reduction}</span>}
                         {row.context === undefined ? null : <span className={styles.detail}>{row.context}</span>}
+                        {row.details === undefined ? null : <span className={styles.detail}>{row.details.join(' · ')}</span>}
                       </span>
                     )}
                   </th>

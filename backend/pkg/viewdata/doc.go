@@ -46,13 +46,14 @@
 //
 // # The key
 //
-// [KeyOf] makes the key of a binding for an audience, as [access.AudienceOf] says it for a caller. Two readers share one upstream when their keys are equal. The key is
+// [KeyOf] makes the key of a binding for an audience, as [access.AudienceOf] says it for a caller. Two readers normally share one upstream when their keys are equal. The key is
 // the audience and the SHA-256 digest of the canonical JSON of the binding's source fields. A reader's projection, whether its panel is shown and the first member of a
 // resources binding are not part of the key, so panels that draw other columns of one source share it. The audience is part of the key, so two audiences never share
 // an upstream: a window and an agent, two agents, and the UI of two plugins read apart. The access epoch joins the key when the permission model adds it. The detail that a
 // graph read is told with is part of the key as well ([KeyOf]): the authenticated window of the host is told a neighbourhood in full and every other window in the
 // trimmed form, and the two never share an upstream. What the graph hub computes (the reach, the links that join resources, the stubs, the detail) is the caller's, so the graph arm
-// keeps one upstream for each window and key and reads the hub as that window does: two windows never share one, whatever their keys.
+// keeps one upstream for each window and key and reads the hub as that window does. A read action that follows types also needs the window's own watch of the hub:
+// it runs once per window and key, shared by that window's views. Other read actions, including ones that follow only their target's record, run once per key.
 //
 // An explicit unrestricted dimension of a collection and an omitted dimension give the same key. The binding keeps every explicit dimension for the arm to
 // check against the catalog before looking up an upstream. Graph page sizes, walk depths and bounds use exact integers and the hub's defaults. The key keeps
@@ -80,6 +81,10 @@
 //
 // A window holds at most [MaxWindowViews] views, in every arm together: an arm takes a place with [Delivery.TakeView] before it makes a view, and gives it back with
 // [Delivery.ReleaseView].
+//
+// A resources binding with first set to page can show the first staged rows of its own snapshot ([KindPage], [StateOfPage]). The host never starts another read. After Sync, the reader
+// can receive one page in arrival order, cut to its projection and the window's batch limit. Publication and delivery require admission for the collection and every returned reference.
+// The snapshot replaces the page whole. If the snapshot is ready first, the reader receives only the snapshot.
 //
 // A window has one queue and one byte budget, whatever the number of its views and the arms they read. It is told at most one batch in an interval, and never two at once.
 // A native window is told the batch through its own. A page of a browser cannot be addressed: it is sent the topic with no data, and pulls the events of its own views with

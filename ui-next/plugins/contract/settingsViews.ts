@@ -77,12 +77,7 @@ export function admitSettingsViews(exports: unknown): SettingsViewRegistrations 
       continue;
     }
 
-    seen[kind] += 1;
-    if (seen[kind] > caps[kind]) {
-      problems.push(`The settings ${kind} "${id}" was left out: a plugin may register at most ${String(caps[kind])}.`);
-      continue;
-    }
-
+    // A second registration of an id is judged before the cap: the cap is for distinct views, and two views under one id are both left out.
     const table: Map<string, unknown> = kind === 'editor' ? editors : pages;
     const key = `${kind}:${id}`;
     if (duplicated.has(key)) {
@@ -94,6 +89,12 @@ export function admitSettingsViews(exports: unknown): SettingsViewRegistrations 
       table.delete(id);
       duplicated.add(key);
       problems.push(`The settings ${kind} "${id}" was registered twice, so it was left out.`);
+      continue;
+    }
+
+    seen[kind] += 1;
+    if (seen[kind] > caps[kind]) {
+      problems.push(`The settings ${kind} "${id}" was left out: a plugin may register at most ${String(caps[kind])}.`);
       continue;
     }
 

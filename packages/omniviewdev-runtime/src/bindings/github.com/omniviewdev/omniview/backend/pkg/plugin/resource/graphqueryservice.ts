@@ -16,8 +16,7 @@
  * that were not observed, whether it reaches before the history starts, and which bound cut it. The services of the graph history share one admission, so they
  * draw on the same slots.
  * 
- * The runs of actions are the one answer that depends on who asks: a window of the host that the transport authenticated is shown the session and the parameters
- * of a run, and every other caller the same runs without them.
+ * Only a window of the host that the transport authenticated sees the session and parameters of a run or the findings badges of a live neighbourhood.
  * @module
  */
 
@@ -93,7 +92,7 @@ export function Diff(request: graphquery$0.DiffRequest): $CancellablePromise<gra
 }
 
 /**
- * Explain says whether two resources of one connection are related as of an instant or now, how, and why not when they are not. See [graphquery.Hub.Explain].
+ * Explain says whether two resources are related as of an instant or now, how, and why not when they are not: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Explain].
  */
 export function Explain(request: graphquery$0.ExplainRequest): $CancellablePromise<graphquery$0.Explanation> {
     return $Call.ByID(1778408459, request).then(($result: any) => {
@@ -102,7 +101,7 @@ export function Explain(request: graphquery$0.ExplainRequest): $CancellablePromi
 }
 
 /**
- * Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
+ * Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or an identifier or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
  */
 export function Find(request: graphquery$0.FindRequest): $CancellablePromise<graphquery$0.Matches> {
     return $Call.ByID(3241672871, request).then(($result: any) => {
@@ -149,7 +148,7 @@ export function Neighbourhood(request: graphquery$0.NeighbourhoodRequest): $Canc
 }
 
 /**
- * Path returns the shortest chain of relationships between two resources of one connection, as of an instant or now. See [graphquery.Hub.Path].
+ * Path returns the shortest chain of relationships between two resources, as of an instant or now: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Path].
  */
 export function Path(request: graphquery$0.PathRequest): $CancellablePromise<graphquery$0.Path> {
     return $Call.ByID(518040675, request).then(($result: any) => {

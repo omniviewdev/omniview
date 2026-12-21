@@ -1,4 +1,4 @@
-import { createGraphReads, ResourceClient } from '@omniviewdev/runtime/api';
+import { createGraphReads, GraphQueryClient, ResourceClient } from '@omniviewdev/runtime/api';
 import { liveStatus, recordedConnections } from '../shell/settings/runtime';
 import { createKindsPort } from './kinds';
 import { createHistoryOffer } from './offer';
@@ -15,11 +15,12 @@ const reads = createGraphReads();
 export const graphHistoryOffer = createHistoryOffer(reads.info);
 
 export const graphPage = createGraphPage({
-  history: reads,
+  // A relationship's card asks why its ends are linked of the two resources as the picture holds them, with the authority that its own read gave them.
+  history: { ...reads, explain: GraphQueryClient.Explain },
   kinds: createKindsPort({
-    /* eslint-disable @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
+    /* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
     catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),
-    /* eslint-enable @typescript-eslint/promise-function-async */
+    /* oxlint-enable typescript/promise-function-async */
   }),
   // The list of the connections whose history is recorded, made when the first Graph page opens and shared by every Graph tab of the window.
   recorded: recordedConnections,

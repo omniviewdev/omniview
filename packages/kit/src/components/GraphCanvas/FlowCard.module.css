@@ -61,8 +61,18 @@
     --_tint: var(--ov-tint-cyan);
   }
 
-  .item[data-ov-has-dock] {
-    padding-block-end: var(--ov-spacing-6);
+  /* The last track stays put even without a sample. A dock or a connection count covers the bottom eight units. */
+  .item[data-ov-full-card] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, calc(2 * var(--ov-lh-16))) var(--ov-lh-16);
+    align-content: center;
+    gap: var(--ov-spacing-2);
+  }
+
+  .item[data-ov-full-card]:is([data-ov-has-dock], [data-ov-has-expand]) {
+    padding-block-end: var(--ov-spacing-8);
+    gap: 0;
   }
 
   .line {
@@ -112,8 +122,38 @@
   .name {
     display: block;
     font-weight: 600;
-    /* The card owns the full name tip, not the already shortened name. */
-    pointer-events: none;
+  }
+
+  /* When both counts are present the expansion target sits above the artwork, not over the title or either badge: the artwork reaches the end of the target (less the card's padding and border), so the title starts clear of it. */
+  .item[data-ov-has-dock][data-ov-has-expand] .art {
+    align-self: end;
+    width: calc(var(--_expansion-end, 0px) - var(--ov-spacing-8) - 1px);
+    height: 16px;
+  }
+
+  .item[data-ov-has-dock][data-ov-has-expand] .sign {
+    top: 0;
+  }
+
+  .item[data-ov-full-card] .words {
+    display: grid;
+    align-self: stretch;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .item[data-ov-full-card] .name,
+  .item[data-ov-full-card] .words > .detail {
+    display: grid;
+    align-content: center;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .item[data-ov-full-card] .name:only-child {
+    grid-row: span 2;
   }
 
   .detail {
@@ -133,6 +173,8 @@
   }
 
   .meta {
+    min-height: 0;
+    overflow: hidden;
     gap: var(--ov-spacing-6);
   }
 
@@ -159,6 +201,14 @@
     padding: 0 var(--ov-spacing-4);
     border-radius: var(--ov-radius-popup);
     font-weight: 600;
+  }
+
+  /* The open findings sit on the opposite corner. The step of the severity scale draws its own glyph, tint and ink (`Badge`), so the card adds only its place. */
+  .findings {
+    position: absolute;
+    top: 0;
+    right: 0;
+    transform: translate(50%, -50%);
   }
 
   /* A pill is 22px high, so the pip is lifted until it clears its artwork. */

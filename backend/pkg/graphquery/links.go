@@ -139,8 +139,67 @@ func (l *linkCall) weak() bool { return l != nil && l.mode == LinksAll }
 // stubsTold says whether the call asks the history for the links to what lies outside its reach.
 func (l *linkCall) stubsTold() bool { return l != nil && l.stubs }
 
-// linksFor gates the join itself, not the underlying neighbourhood read.
-func linksFor(kind invocation.Kind) bool {
+// viaOf says what made a link, in the terms of a window: a value of a kind that the host stores as a hash is never told.
+func (l *linkCall) viaOf(rule *graphhistory.KeyLinkRule, value string, with *graphhistory.LinkKey) *Via {
+	if l.src.Sensitive(rule.Kind) {
+		value = ""
+	}
+	via := &Via{Kind: rule.Kind, Value: value, Rule: rule.Name, Strength: string(rule.Strength), With: nil}
+	if with != nil {
+		secondary := with.Value
+		if l.src.Sensitive(with.Kind) {
+			secondary = ""
+		}
+		via.With = &ViaKey{Kind: with.Kind, Value: secondary}
+	}
+	return via
+}
+
+// keyedEdge makes the edge of a link that the history made from keys, once it has held the link to the rules that the read follows: what the history returns that no rule makes is its fault, and so is
+// a link of keys in a read that asked for none. held and target are the positions of the two ends as the history stored the link; the edge reads in the sense of its rule.
+func (c *call) keyedEdge(link *graphhistory.Link, held, target int) (Edge, *graphhistory.KeyLinkRule, error) {
+	if c.link == nil {
+		return Edge{}, nil, answeredWrongly("Graph history returned a link that keys made when none was asked for.")
+	}
+	rule, err := c.link.rules.check(link)
+	if err != nil {
+		return Edge{}, nil, err
+	}
+	sense, _ := edgeSense(link.Sense)
+	source, end := edgeEnds(sense, held, target)
+	return Edge{
+		Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginKeys, Via: c.link.viaOf(rule, link.Via.Value, link.Via.With),
+		Conflict: link.Conflict, Attributes: nil, From: Instant(link.From), To: Instant(link.To),
+	}, rule, nil
+}
+
+// checkLinkCuts holds what the history counted of the holders it left out of the links of a read to the rules the read follows. It counts resources that the hub cannot check, so no read that
+// does not admit by member tells the count; a count of a rule that is not in force, or of none, is the history's fault.
+func (c *call) checkLinkCuts(cuts []graphhistory.LinkCut) error {
+	for _, cut := range cuts {
+		if cut.Count <= 0 || c.link == nil || c.link.rules.byName[cut.Rule] == nil {
+			return resourcev2.NewError("INTERNAL", "Graph history counted links that no rule in force makes.")
+		}
+	}
+	return nil
+}
+
+// withholdFanOut takes the bound on how many holders one reference joins out of what a read that follows links says it was cut by: the bound counts holders that the hub cannot check, so its presence
+// would change with a resource that the caller may not read.
+func withholdFanOut(truncation *graphhistory.Truncation) {
+	truncation.Causes = slices.DeleteFunc(truncation.Causes, func(cause graphhistory.Cause) bool { return cause == graphhistory.CauseFanOut })
+	truncation.Truncated = len(truncation.Causes) > 0
+}
+
+// wholeReader checks the population through the connection actually offering it, before the access walk spends a slot on it.
+func (c *call) wholeReader(ctx context.Context) func(access.Location) bool {
+	return func(location access.Location) bool {
+		return c.hub.wholePopulation != nil && c.hub.wholePopulation(ctx, c.operation, location)
+	}
+}
+
+// windowOrHost identifies the kinds that need the window/host boundary, not which individual windows may follow links.
+func windowOrHost(kind invocation.Kind) bool {
 	switch kind {
 	case invocation.KindWindow, invocation.KindHost:
 		return true
@@ -150,22 +209,39 @@ func linksFor(kind invocation.Kind) bool {
 	return false
 }
 
-// beginLinks decides whether the call follows links, and keeps what it needs for them when it does: a hub with no source follows none, a request that says off follows none, and with no rule
-// in force there is no link to make, which leaves the read as it always was.
-func (c *call) beginLinks(mode LinkMode, relationships []string) {
-	src := c.hub.links
-	if src == nil || mode == LinksOff || !linksFor(c.principal.Kind()) || !c.hub.gate.Active() {
+// linkCaller is checked at the call boundary and again when reading. A browser or audit session can also have KindWindow.
+func (h *Hub) linkCaller(ctx context.Context, principal invocation.Principal) bool {
+	return principal.Kind() == invocation.KindHost || h.ownWindow(ctx, principal)
+}
+
+func (h *Hub) eligibleRules(ctx context.Context, principal invocation.Principal, mode LinkMode) []graphhistory.KeyLinkRule {
+	if h.links == nil || mode == LinksOff || !mode.Valid() || !h.linkCaller(ctx, principal) || !h.gate.Active() {
+		return nil
+	}
+	return h.links.Rules()
+}
+
+// FollowsLinks reports whether the caller can cross a key link in this mode over the requested relationships.
+// The service checks this before admitting a second connection. The hub checks again at execution.
+func (h *Hub) FollowsLinks(ctx context.Context, principal invocation.Principal, mode LinkMode, relationships []string) bool {
+	rules := h.eligibleRules(ctx, principal, mode)
+	return slices.ContainsFunc(rules, func(rule graphhistory.KeyLinkRule) bool { return followed(&rule, mode, relationships) })
+}
+
+func (c *call) beginLinks(ctx context.Context, mode LinkMode, relationships []string) {
+	active := c.hub.eligibleRules(ctx, c.principal, mode)
+	if len(active) == 0 {
 		return
 	}
 	if mode == "" {
 		mode = LinksStrong
 	}
-	rules := newLinkRules(src.Rules(), mode, relationships)
+	rules := newLinkRules(active, mode, relationships)
 	if len(rules.byName) == 0 {
 		return
 	}
 	c.link = &linkCall{
-		rules: rules, src: src, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false,
+		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false,
 		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
 	}
 }
@@ -191,7 +267,11 @@ func (c *call) reachLinked(ctx context.Context) error {
 	}
 	l.only[access.HostKey()] = struct{}{}
 	request, _ := invocation.FromContext(ctx)
-	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive)
+	var keep func(access.Location) bool
+	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind {
+		keep = c.wholeReader(ctx)
+	}
+	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive, keep)
 	if err != nil {
 		return c.words(ctx, err)
 	}
@@ -203,6 +283,26 @@ func (c *call) reachLinked(ctx context.Context) error {
 	l.widened = len(reach.Allow()) > len(c.reach.Allow())
 	c.reach, c.isLaid = reach, false
 	return nil
+}
+
+type endpointKeys [2][]links.Key
+
+// endpoint reads only the admitted endpoints of an explanation. A cold index cannot prove absence.
+func (l *linkCall) endpoint(target *Target) ([]links.Key, KeyReasonKind) {
+	address := &target.Reference.Address
+	connection := access.Key{Plugin: target.PluginID, Connection: target.Route.Connection}
+	if !slices.ContainsFunc(l.indexed[connection], func(state links.TypeState) bool { return state.Type == address.Type }) {
+		return nil, KeyReasonNoKey
+	}
+	if !l.current(connection, address.Type) {
+		return nil, KeyReasonCold
+	}
+	resource := links.Resource{Plugin: target.PluginID, Connection: target.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID}
+	keys, _ := l.src.Keys(resource, nil)
+	if len(keys) == 0 {
+		return nil, KeyReasonNoKey
+	}
+	return keys, ""
 }
 
 // hasLive asks the host once, after connection admission. Absence from recorded reach alone never admits a type.

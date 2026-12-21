@@ -64,7 +64,9 @@
 //     that spends it skips the rest of the pass.
 //   - A check that breaks a budget three times in ten minutes, or that holds more
 //     than MaxOpenFindings findings on a connection, is quarantined for that
-//     connection until Reenable.
+//     connection until Reenable. So is every check of a plugin whose findings
+//     on a connection, live and resolved, the store has no room for
+//     (MaxPluginFindings).
 //   - Nothing runs while nothing changes. The only timers are one for the end of
 //     the next suppression and one for the next step of a check that reads the
 //     clock, folded into one, armed on the injected clock.
@@ -79,8 +81,8 @@
 // stale in the same way, and a complete list of a population that no longer
 // names a subject resolves the findings on it. A resolved finding that fires
 // again reopens with its id and its history, for as long as the store keeps it
-// (Retention, by the injected clock). A suppression marks the findings it
-// covers, and lifts that when it ends.
+// (Retention, by the injected clock, or not at all with Options.DropResolved).
+// A suppression marks the findings it covers, and lifts that when it ends.
 //
 // A *Finding that the store gives out never changes: a change makes a new value,
 // so a Snapshot and a Transition hold findings without a lock. The store tells

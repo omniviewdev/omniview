@@ -1,4 +1,4 @@
-import { createMatcher, Highlight, RovingGroup, SearchField, Text, Tree, type Matcher, type TreeNode } from '@omniviewdev/kit';
+import { createMatcher, focusEntry, Highlight, RovingGroup, SearchField, Text, Tree, type Matcher, type TreeNode } from '@omniviewdev/kit';
 import { allGroupIds, revealed } from '@omniviewdev/kit/tree';
 import { useMemo, useRef, useState, useSyncExternalStore, type FocusEvent } from 'react';
 import type { PageView } from './Page';
@@ -128,26 +128,46 @@ function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined):
       hits.push({ page, title: page.title, path });
     }
 
-    const sections = new Map<string, string>();
-    const members = new Map<string, string[]>();
-    for (const section of page.form.getSnapshot().sections) {
-      if (section.id !== page.id && section.label !== '') {
-        for (const id of section.fields) {
-          sections.set(id, section.label);
-          members.set(section.label, [...(members.get(section.label) ?? []), id]);
+    // The groups of this page only (every core page shares one form), by section identity and not by label: a group is its fields and those of the groups nested in it.
+    const own = new Set(page.fields);
+    const sections = page.form.getSnapshot().sections.filter((section) => section.id !== page.id && section.label !== '');
+    const sectionOf = new Map<string, (typeof sections)[number]>();
+    const ownerOf = new Map<string, string>();
+    for (const section of sections) {
+      sectionOf.set(section.id, section);
+      for (const id of section.fields) {
+        if (own.has(id)) {
+          ownerOf.set(id, section.id);
         }
       }
     }
 
+    // What nests under what is declared with the page's sections, not in the form's state of them.
+    const parentOf = new Map((page.sections ?? []).map((section) => [section.id, section.parent]));
+    const membersOf = (sectionId: string): string[] => {
+      const members = sections.filter((section) => section.id === sectionId || parentOf.get(section.id) === sectionId).flatMap((section) => section.id === sectionId ? section.fields : membersOf(section.id));
+      return members.filter((id) => own.has(id));
+    };
+
     const groups = new Set<string>();
     for (const id of page.fields) {
       const field = page.form.field(id);
-      const group = sections.get(id);
-      if (group !== undefined && !groups.has(group) && matcher.test(group)) {
-        groups.add(group);
-        hits.push({ page, title: group, path, needs: members.get(group) });
+      const owner = ownerOf.get(id);
+      // The group the field is in and the ones above it, outermost first, so that a group with nothing of its own is still found by its name.
+      const chain: string[] = [];
+      for (let up = owner; up !== undefined && sectionOf.has(up) && !chain.includes(up); up = parentOf.get(up)) {
+        chain.unshift(up);
       }
 
+      for (const sectionId of chain) {
+        const label = sectionOf.get(sectionId)?.label ?? '';
+        if (!groups.has(sectionId) && matcher.test(label)) {
+          groups.add(sectionId);
+          hits.push({ page, title: label, path, needs: membersOf(sectionId) });
+        }
+      }
+
+      const group = owner === undefined ? undefined : sectionOf.get(owner)?.label;
       if (field !== undefined && (matcher.test(field.label) || reads(field.spec.keywords))) {
         hits.push({ page, title: field.label, field: id, needs: [id], path: group === undefined ? path : `${path} › ${group}` });
       }
@@ -245,7 +265,8 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
 
   const choose = (hit: Hit) => {
     setQuery('');
-    onResult(hit.page.id, hit.field, matcher);
+    // A group opens on its first visible setting: a folded group opens for the setting a result names.
+    onResult(hit.page.id, hit.field ?? hit.needs?.find((id) => hit.page.form.field(id)?.visible === true), matcher);
   };
 
   const follow = (event: FocusEvent<HTMLElement>) => {
@@ -275,19 +296,20 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
       event.preventDefault();
       event.stopPropagation();
       setQuery('');
-      nav.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+      focusEntry(event.currentTarget);
     }
   };
 
   const invalid = made !== undefined && 'error' in made;
   const results = needle === '' ? NOTHING : hits;
-  const keyOf = (hit: Hit) => JSON.stringify([hit.page.id, hit.field, hit.title]);
+  // A page, a group and a setting can share a title: the kind tells their results apart.
+  const keyOf = (hit: Hit) => JSON.stringify([hit.page.id, hit.field === undefined ? hit.needs === undefined ? 'page' : 'group' : 'field', hit.field, hit.title]);
   // The row Enter chooses, or the one the focus is on: the tree's selected row, muted until the results hold the focus.
   const marked = results.find((hit) => keyOf(hit) === current) ?? results[0];
   return (
     <nav ref={nav} className={styles.nav} aria-label="Settings pages" data-settings-part="nav" onKeyDown={onSearchKey}>
       <div className={styles.search}>
-        <SearchField label="Search settings" data-settings-part="search" value={query} onValueChange={setQuery} invalid={invalid} />
+        <SearchField label="Search settings" data-settings-part="search" data-page-entry="" value={query} onValueChange={setQuery} invalid={invalid} />
       </div>
       <div key={needle === '' ? 'browse' : 'search'} className={styles.scroll} data-settings-part="tree-scroll">
         {needle === '' ? (
@@ -308,7 +330,10 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
                 type="button"
                 className={styles.notice}
                 onClick={() => {
-                  nav.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+                  if (nav.current) {
+                    focusEntry(nav.current);
+                  }
+
                   note.retry?.();
                 }}
               >{note.label}</button>
@@ -344,7 +369,10 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
             ) : null}
             {notices.map((note) => note.retry ? (
               <button key={note.id} type="button" className={styles.result} onClick={() => {
-                nav.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+                if (nav.current) {
+                  focusEntry(nav.current);
+                }
+
                 note.retry?.();
               }}>{note.label}</button>
             ) : <p key={note.id} className={styles.empty} role="status">{note.label}</p>)}

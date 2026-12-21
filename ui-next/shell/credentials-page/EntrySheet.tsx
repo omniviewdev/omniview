@@ -280,6 +280,7 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
       onClose={onClose}
       closeDisabledReason={pending ? 'Working' : undefined}
       data-cu-part="entry"
+      data-ov-form={choosingKind ? 'gallery' : usable ? 'fields' : undefined}
       footer={
         choosingKind ? (
           <FormActions
@@ -341,7 +342,7 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
           {labelled && usable ? (
             <SectionCard title="Credential" level={3} pad>
               <Field label={nameWords?.label ?? 'Name'} required layout="stacked" lane help={nameWords?.help} message={label.trim() !== '' && problems.label !== undefined ? { kind: 'error', text: problems.label } : undefined}>
-                <TextInput value={label} onValueChange={setLabel} placeholder={nameWords?.placeholder} />
+                <TextInput autoFocus={creating} value={label} onValueChange={setLabel} placeholder={nameWords?.placeholder} />
               </Field>
             </SectionCard>
           ) : null}

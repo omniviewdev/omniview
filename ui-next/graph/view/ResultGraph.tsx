@@ -1,19 +1,21 @@
-import { Button, GraphCanvas, Stack, StatusSummary, type GraphLegend, type StatusSummaryItem } from '@omniviewdev/kit';
+import { Button, formatUnit, GraphCanvas, GraphViewToggle, Stack, StatusSummary, type GraphLegend, type StatusSummaryItem } from '@omniviewdev/kit';
 import type { Envelope } from '@omniviewdev/runtime/api';
+import { visualSource, type VisualReader } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { drawnTarget, expansionLane, mergeResult, resultGraph, resultKinds, type ResultGraph } from '../core/resultGraph';
+import { drawnTarget, expansionLane, mergeResult, projectResult, resultGraph, resultKinds, typeKeysOf, type ResultGraph } from '../core/resultGraph';
 import type { HistoryPort, Selection } from '../core/types';
-import { BANNER, CANVAS, LANDMARK, RESULT_GRAPH, SCHEMA, STATUS_LINE } from '../words';
+import { BANNER, CANVAS, LANDMARK, RESULT_GRAPH, SCHEMA, STATUS_LINE, TOOLBAR } from '../words';
+import { useGraphPacks } from './useGraphPacks';
+import { useNarrow } from './useNarrow';
+import { STRUCTURE_ROOM, useStructure, useStructureCanvas } from './useStructure';
 
-const LEGEND: GraphLegend = {
-  title: CANVAS.key,
-  entries: [
-    { kind: 'node', state: 'present', label: CANVAS.keyExists },
-    { kind: 'edge', state: 'present', label: SCHEMA.key.joined },
-    { kind: 'node', state: 'group', label: RESULT_GRAPH.group },
-    { kind: 'more', label: SCHEMA.key.itself },
-  ],
-};
+const ENTRIES: GraphLegend['entries'] = [
+  { kind: 'node', state: 'present', label: CANVAS.keyExists },
+  { kind: 'edge', state: 'present', label: SCHEMA.key.joined },
+  { kind: 'node', state: 'group', label: RESULT_GRAPH.group },
+];
+const RING_LEGEND: GraphLegend = { title: CANVAS.key, entries: [...ENTRIES, { kind: 'more', label: SCHEMA.key.itself }] };
+const FLOW_LEGEND: GraphLegend = { title: CANVAS.key, entries: [...ENTRIES, { kind: 'node', state: 'unknown', label: CANVAS.keyUnresolved }] };
 
 type Props = {
   readonly envelope: Envelope;
@@ -25,14 +27,25 @@ type Props = {
   /** The answer keeps an expansion when the person visits another result view. */
   readonly expanded: ResultGraph | undefined;
   readonly onExpand: (graph: ResultGraph | undefined) => void;
+  /** The packs a flow reads its hints from, which it follows. The window's, unless a test says otherwise. */
+  readonly visuals?: VisualReader | undefined;
 };
 
-/** The kit keeps the position of every existing node while its centre, steps and fit key stay fixed. The rings the data needs beyond `steps` are drawn automatically. */
-export default function GraphResult({ envelope, at, read, kindName, selection, onSelect, expanded, onExpand }: Props) {
+/** Only an explicit walk in rings reads neighbours. Structure and the list redraw the bounded answer and any walks already made. */
+export default function GraphResult({ envelope, at, read, kindName, selection, onSelect, expanded, onExpand, visuals = visualSource }: Props) {
   const original = useMemo(() => resultGraph(envelope), [envelope]);
   const graph = expanded ?? original;
-  const selected = drawnTarget(graph, selection);
-  const kinds = useMemo(() => resultKinds(graph, kindName), [graph, kindName]);
+  const binding = useStructure('query');
+  const { structure, projection, fit, view, onViewChange } = binding;
+  // A pack can arrive, or change, after the answer: the flow is drawn again from the hints it holds then, as the explorer's is.
+  const packs = useGraphPacks(useMemo(() => typeKeysOf(graph), [graph]), visuals);
+  const flow = useMemo(() => projection.layout === 'flow'
+    ? projectResult(graph, { ...projection, kindName, graphVisuals: packs, formatUnit })
+    : undefined, [graph, kindName, projection, packs]);
+  const structured = useStructureCanvas(binding, flow);
+  const [bar, narrow] = useNarrow<HTMLDivElement>(STRUCTURE_ROOM);
+  const selected = drawnTarget(graph, selection, projection.layout);
+  const kinds = useMemo(() => flow?.kinds ?? resultKinds(graph, kindName), [flow, graph, kindName]);
   const instant = envelope.meta.asOf || at;
   const lane = useMemo(() => expansionLane(read, instant), [read, instant]);
   useLayoutEffect(() => lane.stop, [lane, envelope]);
@@ -60,7 +73,7 @@ export default function GraphResult({ envelope, at, read, kindName, selection, o
   const reset = (): void => {
     lane.stop();
     setActivity(undefined);
-    if (selection !== undefined && !(selection.kind === 'node' ? original.byId.has(selection.id) : original.edgeIds.has(selection.id))) {
+    if (selection !== undefined && !(selection.kind === 'node' ? original.byId.has(selection.id) || original.hidden.has(selection.id) : original.edgeIds.has(selection.id))) {
       onSelect(selection.kind, undefined);
     }
 
@@ -68,7 +81,7 @@ export default function GraphResult({ envelope, at, read, kindName, selection, o
   };
 
   const resources = RESULT_GRAPH.count(graph.byId.size, graph.totalNodes, STATUS_LINE.resources(graph.totalNodes));
-  const relationships = RESULT_GRAPH.count(graph.shownEdges, graph.totalEdges, STATUS_LINE.relationships(graph.totalEdges));
+  const relationships = RESULT_GRAPH.count(flow?.edges.length ?? graph.connections.length, graph.totalEdges, STATUS_LINE.relationships(graph.totalEdges));
   const status: StatusSummaryItem[] = [resources, relationships];
   if (graph.cut) {
     status.push({ badge: { icon: 'ellipsis', label: RESULT_GRAPH.cut } });
@@ -87,20 +100,26 @@ export default function GraphResult({ envelope, at, read, kindName, selection, o
   const counts = RESULT_GRAPH.summary(resources, relationships);
   return (
     <Stack gap={4}>
+      <div ref={bar}>
+        <GraphViewToggle label={TOOLBAR.view} view={view} onViewChange={onViewChange} structure={structure} compact={narrow} />
+      </div>
       <GraphCanvas
+        {...structured}
         state="ready"
         label={RESULT_GRAPH.label(counts)}
         status={counts}
         time={envelope.meta.live ? 'live' : 'past'}
-        nodes={graph.nodes}
-        edges={graph.edges}
+        nodes={flow?.nodes ?? graph.nodes}
+        edges={flow?.edges ?? graph.edges}
         kinds={kinds}
         nouns={{ node: CANVAS.nodes, edge: CANVAS.edges }}
-        layout="rings"
-        centreId={graph.centreId}
+        view={view}
+        onViewChange={onViewChange}
+        fit={fit}
+        centreId={flow === undefined ? graph.centreId : undefined}
         steps={1}
-        ringLabels={graph.ringLabels}
-        legend={LEGEND}
+        ringLabels={flow === undefined ? graph.ringLabels : undefined}
+        legend={flow === undefined ? RING_LEGEND : FLOW_LEGEND}
         selectedId={selected?.kind === 'node' ? selected.id : undefined}
         selectedEdgeId={selected?.kind === 'edge' ? selected.id : undefined}
         onSelect={(id) => {
@@ -109,13 +128,13 @@ export default function GraphResult({ envelope, at, read, kindName, selection, o
         onSelectEdge={(id) => {
           onSelect('edge', id);
         }}
-        onActivate={expand}
+        onActivate={flow === undefined ? expand : undefined}
       />
       <Stack direction="row" align="center" justify="between" gap={8}>
         <StatusSummary label={LANDMARK.status} items={status} />
         {expanded === undefined && phase === undefined ? null : (
           <Stack direction="row" gap={4}>
-            {phase?.kind === 'failed' ? (
+            {phase?.kind === 'failed' && flow === undefined ? (
               <Button size="row" variant="ghost" onClick={() => {
                 expand(phase.id);
               }}>

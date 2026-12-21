@@ -256,9 +256,10 @@ describe('facts requested for the graph scene', () => {
       [job.target, { types: [{ ...job, chips: chips('pgo.backupZ', 'pgo.backupA', 'pgo.backupB', 'pgo.backupC') }] }],
     ]);
 
+    // The lens's frames replace the types' own grouping, so the fact a type groups by (`pgo.role`) is no longer asked for as a grouping: only as the chip it also is.
     expect(graphHintAttributes(lens, true, pgoRead, visuals)).toEqual([
-      'status', 'statusRole', 'environment', 'account', 'pgo.cluster', 'pgo.role',
-      'pgo.backupZ', 'pgo.backupA', 'pgo.backupB', 'pgo.backupC', 'pgo.lagMs', 'pgo.podZ', 'pgo.podA',
+      'status', 'statusRole', 'environment', 'account', 'pgo.cluster',
+      'pgo.backupZ', 'pgo.backupA', 'pgo.backupB', 'pgo.backupC', 'pgo.role', 'pgo.lagMs', 'pgo.podZ', 'pgo.podA',
       'pgo.settingZ', 'pgo.settingA', 'pgo.settingB',
     ]);
   });

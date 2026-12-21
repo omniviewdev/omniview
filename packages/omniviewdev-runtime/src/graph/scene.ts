@@ -1,11 +1,12 @@
-import type { CanvasEdge, CanvasNode, DataColor, GraphBoundary, GraphEdgeRole, GraphEdgeState, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphMark, GraphNodeState, VisualRef, formatUnit } from '@omniviewdev/kit';
+import type { CanvasEdge, CanvasNode, DataColor, GraphBoundary, GraphChip, GraphEdgeRole, GraphEdgeState, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphMark, GraphNodeState, VisualRef } from '@omniviewdev/kit';
 import { unobservedSet } from '../ui/historyScope';
 import { resourceVisualKey, typeVisualKey } from '../visuals/keys';
-import type { GraphHints, GraphRelationHint, VisualReader } from '../visuals/types';
+import type { GraphChipHint, GraphHints, GraphRelationHint, VisualReader } from '../visuals/types';
+import { graphChips } from './graphChips';
 import { groupingOf } from './grouping';
 import { fact, nodeHint, type NodeHint } from './hints';
 import type { GraphKit } from './kit';
-import { flowPolicy, isStatusFact, type GraphLens } from './lenses';
+import { flowPolicy, isStatusFact, STATUS_SINCE, type FlowPolicy, type GraphLens } from './lenses';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadReference, ReadResource } from './read';
 import { isCoreRelation, isEquivalence, roleOf } from './roles';
 
@@ -18,6 +19,12 @@ export type SceneWords = {
   readonly relationship: (type: string) => string;
   /** What a node that is not simply present is called, in the list's State column and to a screen reader: removed, replaced since, last known, or only referenced (`unresolved`: the history holds no state of it). */
   readonly stateLabel: (state: ReadNodeState, unobserved: boolean, unresolved: boolean) => string;
+  /** The caller's words for the recorded counts and the whole seconds of age that the host says as chips. Without them it says none. */
+  readonly chips?: {
+    readonly restarts: (count: number) => string;
+    readonly ready: (count: number, desired?: number) => string;
+    readonly age: (seconds: number) => string;
+  };
 };
 
 export type SceneOptions = {
@@ -36,13 +43,19 @@ export type SceneOptions = {
   /** The window's resolved type visuals. Only reachable, recorded nodes of a flow contribute hints. */
   readonly graphVisuals?: Pick<VisualReader, 'get'> | undefined;
   /** The host's Kit formatter for declared fact units. */
-  readonly formatUnit?: typeof formatUnit | undefined;
-  /** Opt in only for a fresh read of the current neighbourhood, never a retained or historical answer. */
+  readonly formatUnit?: GraphKit['formatUnit'];
+  /** Opt in only for a fresh read of the current neighbourhood, never a retained or historical answer. Open findings and signal declarations of a live node of a flow are admitted by this and by nothing else. */
   readonly liveStatus?: boolean | undefined;
   /** Keep independently requested history facts in the inspector. This never opts the drawing into live status. */
   readonly recordedStatus?: boolean | undefined;
   /** The caller's Kit guard. An absent or unrecognised role leaves the recorded word unadorned. */
   readonly isStatusRole?: GraphKit['isStatusRole'];
+  /** The caller's Kit guard for a step of the severity scale. Without it no badge of findings is drawn. */
+  readonly isSeverity?: GraphKit['isSeverity'];
+  /** The instant of the picture: the requested instant, or the host-certified watermark of a current read. Never a local clock. Without it, or with a comparison, no chip says an age. */
+  readonly pictureAt?: string | undefined;
+  /** The kit's reader of an instant: the caller's, like its formatter. Without it `pictureAt` says nothing. */
+  readonly parseInstant?: GraphKit['parseInstant'] | undefined;
   /** The marks of a comparison, by the id of the node or of the relationship: what is drawn as added, removed or changed. Without them nothing is marked. */
   readonly marks?: {
     readonly nodes: ReadonlyMap<string, GraphMark>;
@@ -51,6 +64,9 @@ export type SceneOptions = {
     readonly unknown?: ReadonlySet<string> | undefined;
   } | undefined;
 };
+
+/** Drawing choices shared by neighbourhoods and graphs that have no centre or reachability filters. */
+export type GraphProjectionOptions = Pick<SceneOptions, 'kindName' | 'words' | 'layout' | 'lens' | 'groupBy' | 'fold' | 'graphVisuals' | 'formatUnit' | 'marks'>;
 
 /** A resource that stands for one: a stub names a plugin and a type and has no reference. */
 export type NamedResource<Resource extends ReadResource> = Resource & { readonly reference: ReadReference };
@@ -61,6 +77,12 @@ export type SceneNode<Resource extends ReadResource = ReadResource> = {
   readonly resource: NamedResource<Resource>;
   /** Facts the host supplied for this resource, including any requested by the lens. */
   readonly attributes?: ReadNode['attributes'];
+  /** The recorded chips of the card of a flow, as drawn before any live signal chip: the host's first, then the plugin's. */
+  readonly chips?: readonly GraphChip[];
+  /** The open findings of a live node of a current flow, as its card shows them. */
+  readonly findings?: NonNullable<CanvasNode['findings']>;
+  /** The plugin's declarations with a threshold that matched this live node of a current flow, by the exact fact each one declares, for the caller to check against the signal catalogue. */
+  readonly signalAlerts?: ReadonlyMap<string, GraphChipHint>;
   /** Signed: negative for what is reached by following relationships up, positive down. */
   readonly depth: number;
   readonly state: ReadNodeState;
@@ -79,11 +101,17 @@ export type SceneEdge = {
   readonly target: string;
 };
 
+/** The ends are node ids. A graph that already knows them needs no neighbourhood indices or synthetic read interval. */
+export type GraphProjectionEdge = Pick<SceneEdge, 'id' | 'source' | 'target'> & {
+  readonly edge: Pick<ReadEdge, 'type' | 'sense' | 'to' | 'via'>;
+};
+
 export type SceneKindFacet = { readonly id: string; readonly label: string; readonly count: number; readonly checked: boolean; readonly hue: DataColor; readonly visual: VisualRef };
 export type SceneRelationshipFacet = { readonly id: string; readonly label: string; readonly count: number; readonly checked: boolean };
 
-export type Scene<Resource extends ReadResource = ReadResource> = {
-  /** The nodes and relationships to draw, after the filters. */
+/** The canvas data for a graph, with or without a centre. */
+export type GraphProjection = {
+  /** The nodes and relationships to draw. */
   readonly nodes: readonly CanvasNode[];
   readonly edges: readonly CanvasEdge[];
   readonly kinds: Readonly<Record<string, GraphKind>>;
@@ -93,7 +121,12 @@ export type Scene<Resource extends ReadResource = ReadResource> = {
   readonly lanes: readonly GraphLane[];
   readonly direction: GraphFlowDirection;
   readonly spine: readonly GraphEdgeRole[];
+};
+
+export type Scene<Resource extends ReadResource = ReadResource> = GraphProjection & {
   readonly centreId: string;
+  /** Incident roles in a flow, after user filters but before the lens hides lines. Equivalence and unavailable endpoints don't offer lenses. */
+  readonly centreRoles?: readonly GraphEdgeRole[];
   /** How many rings have a node on them. */
   readonly steps: number;
   /** What was read, before the filters: the counts of the kinds and the relationships. */
@@ -140,11 +173,11 @@ function statusOf(attributes: ReadNode['attributes'], isStatusRole: GraphKit['is
   return typeof role === 'string' && isStatusRole !== undefined && isStatusRole(role) ? { label, role } : { label };
 }
 
-// A retained answer can still contain both facts after opt-out. Withhold them from every visual
+// A retained answer can still contain these facts after opt-out: the word, the role and the time of the status. Withhold them from every visual
 // projection without reading the old values or dropping other independently requested facts.
 function withoutStatus<Resource extends ReadResource>(node: SceneNode<Resource>): SceneNode<Resource> {
   const facts = node.attributes;
-  if (facts === undefined || (!Object.hasOwn(facts, 'status') && !Object.hasOwn(facts, 'statusRole'))) {
+  if (facts === undefined || (!Object.hasOwn(facts, 'status') && !Object.hasOwn(facts, 'statusRole') && !Object.hasOwn(facts, STATUS_SINCE))) {
     return node;
   }
   let attributes: Record<string, unknown> | undefined;
@@ -157,7 +190,7 @@ function withoutStatus<Resource extends ReadResource>(node: SceneNode<Resource>)
   return { ...node, attributes };
 }
 
-const edgeStateOf = (edge: SceneEdge, nodes: ReadonlyMap<string, SceneNode<ReadResource>>): GraphEdgeState => {
+const edgeStateOf = (edge: GraphProjectionEdge, nodes: ReadonlyMap<string, SceneNode<ReadResource>>): GraphEdgeState => {
   if (nodes.get(edge.source)?.unobserved === true || nodes.get(edge.target)?.unobserved === true) {
     return 'last-seen';
   }
@@ -170,12 +203,24 @@ export const idOfEdge = (edge: Pick<ReadEdge, 'type' | 'from'>, source: string, 
 /** Whether a node stands for a resource that is drawn: a stub does not. It names a plugin and a type, and nothing in it makes an id, a name or a place. */
 const isDrawn = <Resource extends ReadResource>(node: ReadNode<Resource>): node is ReadNode<NamedResource<Resource>> => (node.stub === undefined || node.stub === null) && node.resource.reference !== undefined && node.resource.reference !== null;
 
+/**
+ * The badge of a card: the count of open findings, above zero, and the highest step of the one severity scale, as the hub says it. Text that is no step of the scale says nothing, and neither does a value of another type:
+ * nothing is coerced, and only these two fields are kept. Without the kit's guard no step can be told from any other text.
+ */
+function findingMark(value: ReadNode['findings'], isSeverity: GraphKit['isSeverity']): CanvasNode['findings'] {
+  if (!value || isSeverity === undefined || !Object.hasOwn(value, 'count') || !Object.hasOwn(value, 'severity')) {
+    return undefined;
+  }
+  const { count, severity } = value;
+  return Number.isSafeInteger(count) && count > 0 && typeof severity === 'string' && isSeverity(severity) ? { count, severity } : undefined;
+}
+
 const byIdentity = (a: { readonly id: string }, b: { readonly id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const NONE: readonly never[] = [];
 
 // A plugin's relation can join two other types. Collect declarations from the visible types only, once per type in stable node order.
 // A conditional type hint, in contrast, must be matched against each resource's own recorded facts.
-function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>, formatUnit: SceneOptions['formatUnit']) {
+function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>, formatUnit: SceneOptions['formatUnit'], current: boolean) {
   const types = new Map<string, GraphHints | null>();
   let hints: Map<string, NodeHint> | undefined;
   let roles: Map<string, GraphRelationHint> | undefined;
@@ -200,7 +245,7 @@ function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>
       }
     }
     if (graph?.types?.length) {
-      const hint = nodeHint(graph, node.attributes, formatUnit);
+      const hint = nodeHint(graph, node.attributes, formatUnit, current && node.state === 'live' && !node.unobserved);
       if (hint !== undefined) {
         hints ??= new Map();
         hints.set(node.id, hint);
@@ -215,6 +260,7 @@ function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>
 export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<Resource>, options: SceneOptions): Scene<Resource> {
   const lens = flowPolicy(options);
   const missing = unobservedSet(read.coverage.unobserved);
+  let reported: Map<string, NonNullable<ReadNode['findings']>> | undefined;
   const all: SceneNode<Resource>[] = [];
   const ids: Array<string | undefined> = [];
   for (const node of read.nodes) {
@@ -235,6 +281,9 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
       ...(node.unresolved || node.attributes === undefined ? {} : { attributes: node.attributes }),
     };
     all.push(held);
+    if (Object.hasOwn(node, 'findings') && node.findings) {
+      (reported ??= new Map()).set(id, node.findings);
+    }
   }
 
   const centre = all[0];
@@ -313,36 +362,74 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     }
   }
   const connections = open.filter((edge) => reached.has(edge.source) && reached.has(edge.target));
+  const projection = projectVisible(lens === undefined ? nodes : nodes.sort(byIdentity), connections, byId, options, lens, ids[0], liveStatus, observed, reported);
+  const rings = nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1);
+  return {
+    ...projection,
+    centreId: centre?.id ?? '',
+    steps: rings,
+    kindFacets,
+    relationshipFacets,
+    read: { resources: all.length, relationships: edgeById.size },
+    shown: { resources: projection.nodes.length, relationships: projection.edges.length },
+    byId,
+    edgeById,
+    centreUnobserved: Boolean(centre?.unobserved),
+  };
+}
+
+/** Draw the supplied resources, including disconnected ones. Only connections between supplied ids can contribute to the picture. */
+export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], options: GraphProjectionOptions): GraphProjection {
+  const lens = flowPolicy(options);
+  const byId = new Map<string, SceneNode>();
+  for (const node of nodes) {
+    byId.set(node.id, node);
+  }
+  const connections = edges.filter(({ source, target }) => byId.has(source) && byId.has(target));
+  return projectVisible(lens === undefined ? nodes : [...nodes].sort(byIdentity), connections, byId, options, lens);
+}
+
+// Flow nodes arrive in stable id order. The filtered connections are private to this projection. A graph with no centre (`projectGraph`) draws no live status: only a fresh read of the current neighbourhood opts in, and `sceneOf` says so.
+function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectionEdge[], byId: Map<string, SceneNode>, options: GraphProjectionOptions & Pick<SceneOptions, 'isStatusRole' | 'isSeverity' | 'pictureAt' | 'parseInstant'>, lens: FlowPolicy | undefined, centreId?: string, liveStatus = false, observed = false, reported?: ReadonlyMap<string, NonNullable<ReadNode['findings']>>): GraphProjection & Pick<Scene, 'centreRoles'> {
   if (lens !== undefined) {
-    nodes.sort(byIdentity);
     connections.sort(byIdentity);
   }
 
-  const advice = lens !== undefined && options.graphVisuals !== undefined ? hintsOf(nodes, options.graphVisuals, options.formatUnit) : undefined;
+  // Open findings and signal declarations belong to a fresh read of the present, drawn as one picture: never a comparison, which has two.
+  const current = liveStatus && lens !== undefined && options.marks === undefined;
+  // The host's chips say recorded facts of a flow whose centre was read. An age needs the picture's own instant, which a comparison has two of.
+  const chipWords = lens !== undefined && observed ? options.words.chips : undefined;
+  const pictureAt = chipWords !== undefined && options.marks === undefined && options.pictureAt !== undefined ? options.parseInstant?.(options.pictureAt) : undefined;
+  const advice = lens !== undefined && options.graphVisuals !== undefined ? hintsOf(nodes, options.graphVisuals, options.formatUnit, current) : undefined;
   const kinds: Record<string, GraphKind> = {};
   for (const node of nodes) {
     const type = node.resource.reference.address.type;
     kinds[type] ??= { label: options.kindName(type), hue: hueOf(type), glyph: 'box' };
   }
 
-  const relations = lens === undefined || lens.relations === 'all' ? undefined : new Set(lens.relations);
+  const relations = lens === undefined || typeof lens.relations === 'string' ? undefined : new Set(lens.relations);
+  const centreRoles: GraphEdgeRole[] | undefined = lens !== undefined && centreId !== undefined ? [] : undefined;
   const canvasEdges: CanvasEdge[] = [];
   let constrainTiers = advice?.hasTiers ?? false;
   for (const line of connections) {
     const { id, source, target, edge } = line;
-    if (relations !== undefined && !relations.has(edge.type)) {
-      continue;
-    }
-
     // The host already oriented source and target by sense. Only the role may turn the drawing around; IDs and marks stay on the original relationship.
     const declared = advice?.roles?.get(edge.type);
     const drawing = lens !== undefined && declared === undefined ? roleOf(edge.type) : undefined;
-    const reverse = declared === undefined ? drawing?.reverse : declared.first === 'target';
     const role = declared?.role ?? drawing?.role;
+    const equivalent = lens !== undefined && isEquivalence(edge.type);
+    if (centreRoles && role !== undefined && !equivalent && source !== target && (source === centreId || target === centreId)
+      && !centreRoles.includes(role) && !byId.get(source)?.unresolved && !byId.get(target)?.unresolved) {
+      centreRoles.push(role);
+    }
+    if ((relations !== undefined && !relations.has(edge.type)) || (lens?.relations === 'spine' && (equivalent || role === undefined || !lens.spine.includes(role)))) {
+      continue;
+    }
+
+    const reverse = declared === undefined ? drawing?.reverse : declared.first === 'target';
     if (declared !== undefined && lens?.spine.includes(declared.role)) {
       constrainTiers = true;
     }
-    const equivalent = lens !== undefined && isEquivalence(edge.type);
     const strength = lens === undefined ? undefined : edge.via?.strength;
     const mark = options.marks?.edges.get(id);
     canvasEdges.push({
@@ -364,12 +451,25 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
   const canvasNodes = nodes.map((node): CanvasNode => {
     const state = stateOf(node);
     const status = liveStatus ? statusOf(node.attributes, options.isStatusRole) : undefined;
-    const place = placeOf(node.resource);
+    const place = lens !== undefined && node.unresolved ? '' : placeOf(node.resource);
     const mark = options.marks?.nodes.get(node.id);
     const groupId = grouping?.groupIds.get(node.id);
     const tier = grouping?.tiers.get(node.id);
     const hint = advice?.hints?.get(node.id);
     const fold = lens?.fold ?? (hint?.fold === undefined ? undefined : { stackAt: hint.fold.atLeast });
+    // A node that was not observed or has no state here keeps the plugin's chips as before and gets none from the host. Only a resource that exists has an age.
+    const chips = graphChips(node.attributes, hint?.chips, node.unobserved || node.unresolved ? undefined : chipWords, node.state === 'live' ? pictureAt : undefined);
+    const findings = current && node.state === 'live' && !node.unresolved && !node.unobserved ? findingMark(reported?.get(node.id), options.isSeverity) : undefined;
+    const signalAlerts = hint?.signalAlerts;
+    if (chips || findings || signalAlerts) {
+      // Keep the inspector's original resource and recorded fields, not a filtered drawing or a frame summary.
+      byId.set(node.id, {
+        ...(byId.get(node.id) ?? node),
+        ...(chips && { chips }),
+        ...(findings && { findings }),
+        ...(signalAlerts && { signalAlerts }),
+      });
+    }
     return {
       id: node.id,
       kind: node.resource.reference.address.type,
@@ -380,7 +480,8 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
       ...(tier === undefined ? {} : { tier }),
       ...(fold === undefined ? {} : { fold }),
       ...(hint?.form === undefined ? {} : { form: hint.form }),
-      ...(hint?.chips === undefined ? {} : { chips: hint.chips }),
+      ...(chips && { chips }),
+      ...(findings && { findings }),
       ...(status === undefined ? {} : { status }),
       state,
       stateLabel: state === 'present' ? undefined : options.words.stateLabel(node.state, node.unobserved, node.unresolved),
@@ -389,7 +490,6 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
       ...(mark === undefined ? {} : { mark }),
     };
   });
-  const rings = nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1);
   return {
     nodes: canvasNodes,
     edges: canvasEdges,
@@ -399,15 +499,7 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     lanes: grouping?.lanes ?? NONE,
     direction: lens?.direction ?? 'right',
     spine: lens?.spine ?? NONE,
-    centreId: centre?.id ?? '',
-    steps: rings,
-    kindFacets,
-    relationshipFacets,
-    read: { resources: all.length, relationships: edgeById.size },
-    shown: { resources: canvasNodes.length, relationships: canvasEdges.length },
-    byId,
-    edgeById,
-    centreUnobserved: Boolean(centre?.unobserved),
+    ...(centreRoles === undefined ? {} : { centreRoles }),
   };
 }
 
@@ -430,18 +522,11 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
     return scene;
   }
 
-  const { status: _status, chips, ...canvas } = ghost.canvas;
-  const retained = chips?.some((chip) => isStatusFact(chip.id)) ? chips.filter((chip) => !isStatusFact(chip.id)) : chips;
+  // A resource that is gone has nothing live to say: neither the facts that the lens projected, nor a badge, nor a signal's declaration. The inspector keeps what was recorded of it.
+  const { status: _status, chips: _chips, findings: _findings, ...canvas } = ghost.canvas;
+  const { chips: _recorded, findings: _reported, signalAlerts: _alerts, ...held } = ghost.node;
   const lostGroup = canvas.groupId !== undefined && !scene.groups.some((group) => group.id === canvas.groupId);
-  const gone: CanvasNode = {
-    ...canvas,
-    ...(retained?.length ? { chips: retained } : {}),
-    ...(lostGroup ? { groupId: undefined } : {}),
-    state: 'removed',
-    stateLabel: words.stateLabel('removed', false, false),
-    live: false,
-    mark: undefined,
-  };
+  const gone: CanvasNode = { ...canvas, ...(lostGroup ? { groupId: undefined } : {}), state: 'removed', stateLabel: words.stateLabel('removed', false, false), live: false, mark: undefined };
   const kinds = ghost.kind === undefined || scene.kinds[gone.kind] !== undefined ? scene.kinds : { ...scene.kinds, [gone.kind]: ghost.kind };
-  return { ...scene, nodes: [...scene.nodes, gone], kinds, byId: new Map([...scene.byId, [ghost.id, { ...withoutStatus(ghost.node), state: 'removed', unobserved: false, unresolved: false }]]) };
+  return { ...scene, nodes: [...scene.nodes, gone], kinds, byId: new Map([...scene.byId, [ghost.id, { ...withoutStatus(held), state: 'removed', unobserved: false, unresolved: false }]]) };
 }

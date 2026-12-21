@@ -113,6 +113,91 @@ func TestAnInfoThatNamesNoConnectionIsToldWheneverRecordingOrTheRecordOfAConnect
 	})
 }
 
+// The registry checked the connection before it sent the nudge. Losing it while the arm is reading, or just before delivery, must not even move the count in the next answer.
+func TestGraphInfoIgnoresAStateNudgeAfterTheWindowLostItsConnection(t *testing.T) {
+	for _, at := range []string{"read", "delivery"} {
+		t.Run(at, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newGraphArmRig(t)
+				reader := rig.reader(11)
+				rig.askedAboutOlderDetails("quiet", "keys", rig.quiet)
+				opened := rig.open(reader, graphBindingText("info", map[string]any{}))
+				require.Zero(t, heardOf(t, firstTold(reader, opened)))
+				reads := rig.readsOf(graphquery.OperationInfo, "")
+				var resume func()
+				if at == "read" {
+					resume = rig.hold(graphquery.OperationInfo)
+				} else {
+					gate := &graphBudgetGate{Delivery: rig.delivery, entered: make(chan struct{}), resume: make(chan struct{})}
+					rig.arm.delivery = gate
+					resume = func() { close(gate.resume) }
+				}
+				rig.settings.silence("p1", "busy", true)
+				rig.ingest.SettingsChanged()
+				rig.settleState()
+				rig.refuseConnectionTo(reader.owner, "busy")
+				resume()
+				synctest.Wait()
+				require.Greater(t, rig.readsOf(graphquery.OperationInfo, ""), reads, "the nudge reached the arm")
+				assert.Equal(t, []string{viewdata.KindAnswer}, kindsOf(reader.window.told(opened.ViewID)), "not even a denial")
+
+				rig.choseToRemoveOlderDetails("quiet", "keys")
+				rig.settleState()
+				assert.Equal(t, uint64(1), heardOf(t, lastTold(reader, opened)), "only the change of the connection the window still reads")
+				assert.Equal(t, 1, rig.slotsHeld(reader.owner))
+			})
+		})
+	}
+}
+
+// While a browser page has not pulled, a second nudge can arrive. Withholding the first must not lose the change that the page may still read.
+func TestGraphInfoPendingNudgeDoesNotHideTheNextReadableChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		rig.windows.windows[reader.owner] = &watchPage{watchWindow: newWatchWindow(11), client: "page"}
+		rig.askedAboutOlderDetails("quiet", "keys", rig.quiet)
+		opened := rig.open(reader, graphBindingText("info", map[string]any{}))
+		pull := func(cursor string) viewdata.Batch {
+			return rig.delivery.Pull(reader.owner, []string{opened.ViewID}, map[string]string{opened.ViewID: cursor})
+		}
+		first := pull(opened.PullCursor)
+		require.Len(t, first.Events, 1)
+		cursor := first.Cursors[opened.ViewID]
+		require.Empty(t, pull(cursor).Events)
+
+		rig.settings.silence("p1", "busy", true)
+		rig.ingest.SettingsChanged()
+		rig.settleState()
+		rig.refuseConnectionTo(reader.owner, "busy")
+		rig.choseToRemoveOlderDetails("quiet", "keys")
+		rig.settleState()
+
+		told := pull(cursor).Events
+		if len(told) == 0 {
+			synctest.Wait()
+			told = pull(cursor).Events
+		}
+		require.Len(t, told, 1)
+		assert.Equal(t, uint64(1), heardOf(t, told[0]))
+		assert.Equal(t, "2", told[0].Sequence)
+		assert.Equal(t, first.Events[0].ViewGeneration, told[0].ViewGeneration)
+	})
+}
+
+// A question that makes a connection appear in Settings for the first time is itself news.
+func TestGraphInfoHearsANewConnectionsFirstRecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		rig.refuseConnectionTo(reader.owner, "busy")
+		opened := rig.open(reader, graphBindingText("info", map[string]any{}))
+		rig.askedAboutOlderDetails("previous", "keys", "previous-environment")
+		rig.settleState()
+		assert.Positive(t, heardOf(t, lastTold(reader, opened)))
+	})
+}
+
 // An info that names a connection holds what changed in the answer itself: it carries no count.
 func TestAnInfoThatNamesAConnectionCarriesNoCountOfWhatTheHubTold(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

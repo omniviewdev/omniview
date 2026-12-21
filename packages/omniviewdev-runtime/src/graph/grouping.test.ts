@@ -23,7 +23,7 @@ function node(id: string, { plugin = 'acme', connection = 'east', type = 'item',
   };
 }
 
-const edge = (source: string, target: string): SceneEdge => ({ id: JSON.stringify([source, target]), source, target, edge: { source: 0, target: 1, type: 'runs_on', from: '', to: '' } });
+const edge = (source: string, target: string, type = 'runs_on'): SceneEdge => ({ id: JSON.stringify([source, target]), source, target, edge: { source: 0, target: 1, type, from: '', to: '' } });
 const project = (options: Partial<GraphLens>, nodes: readonly SceneNode[], edges: readonly SceneEdge[] = []) => groupingOf(lens(options), nodes, edges, (type) => type.toUpperCase(), hueOf);
 
 describe('lens grouping', () => {
@@ -64,6 +64,46 @@ describe('lens grouping', () => {
     expect(result.groupIds.get('x')).not.toBe(result.groupIds.get('y'));
     expect([...result.groupIds.keys()]).toEqual(['x', 'y']);
     expect(result.boundaries.map((boundary) => boundary.memberIds)).toEqual([['x'], ['x', 'y']]);
+  });
+
+  it('keeps overlapping selections separate from target-based frames for the same relation', () => {
+    const nodes = [node('a', { name: 'same' }), node('b', { name: 'same' }), node('x'), node('y')];
+    const edges = [edge('a', 'x', 'selects'), edge('a', 'y', 'selects'), edge('a', 'x', 'selects'), edge('b', 'y', 'selects')];
+    const options = {
+      groupBy: [{ by: 'relation', type: 'selects' }],
+      boundaries: [{ by: 'relation', type: 'selects', group: 'source', kind: 'network' }],
+    } as const;
+    const result = project(options, nodes, edges);
+    expect(result).toEqual(project(options, [...nodes].reverse(), [...edges].reverse()));
+    expect(result.groups.map(({ label, kind }) => [label, kind])).toEqual([['x', 'placement'], ['y', 'placement']]);
+    expect(result.boundaries.map(({ label, kind, memberIds }) => [label, kind, memberIds])).toEqual([
+      ['same', 'network', ['x', 'y']], ['same', 'network', ['y']],
+    ]);
+  });
+
+  it('does not turn ambiguous, weak, expired or unavailable connections into selection membership', () => {
+    const connection = edge('a', 'x', 'selects');
+    const edges = [
+      { ...connection, edge: { ...connection.edge, sense: 'symmetric' as const } },
+      { ...connection, edge: { ...connection.edge, to: '100' } },
+      { ...connection, edge: { ...connection.edge, via: { kind: 'k', rule: 'r', value: '', strength: 'weak' } } },
+      edge('a', 'a', 'selects'), edge('missing', 'x', 'selects'), edge('a', 'missing', 'selects'),
+      edge('unresolved', 'x', 'selects'), edge('a', 'unresolved', 'selects'),
+    ];
+    const nodes = [node('a'), node('x'), { ...node('unresolved'), unresolved: true }];
+    const result = project({ boundaries: [{ by: 'relation', type: 'selects', group: 'source' }] }, nodes, edges);
+    expect(result.boundaries).toEqual([]);
+  });
+
+  it('does not invent a network for an absent or incomplete scope path', () => {
+    const nodes = [
+      node('outside'), node('empty', { scope: [{ dimension: 'area', value: ' ' }] }),
+      node('partial', { scope: [{ dimension: 'region', value: '' }, { dimension: 'area', value: 'edge' }] }),
+      node('inside', { scope: [{ dimension: 'region', value: 'east' }, { dimension: 'area', value: 'edge' }] }),
+    ];
+    const result = project({ groupBy: [{ by: 'scope', dimension: '', kind: 'network' }] }, nodes);
+    expect([...result.groupIds.keys()]).toEqual(['inside']);
+    expect(result.groups).toMatchObject([{ label: 'east / edge', kind: 'network' }]);
   });
 
   it('projects only recorded scalars and distinguishes numbers, strings and booleans without losing zero or false', () => {

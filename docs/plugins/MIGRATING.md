@@ -39,4 +39,4 @@ A plugin installed from the built-in registry before this change keeps `registry
 
 ## The plugin development guide
 
-`docs/plugin-development.md` is deleted. Start at the SDK [quickstart](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/quickstart.md); [plugin layout and entry](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/plugins/layout.md) carries the backend material that still holds.
+`docs/plugin-development.md` is deleted. Start at the SDK [quickstart](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/quickstart.md); [plugin layout and entry](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/plugins/layout.md) carries the backend material that still holds. The host keeps one page for each part of a plugin that it draws or offers: [settings](settings.md), [graph hints](graph-hints.md) and [actions](../actions/AUTHORING.md).

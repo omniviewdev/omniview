@@ -139,6 +139,48 @@ func (r Reach) Narrow(keep func(key Key, typ, scope string) bool) Reach {
 	return r
 }
 
+// admittedTypes uses a locator for this reader alone. A second reader of the same population must never inherit the first one's permission.
+func admittedTypes(key Key, provider string, types []Observed, keep func(Location) bool) []Observed {
+	var single Reach
+	single.readers = []reader{newReader(key, provider, types)}
+	locate := single.Locator()
+	out := types
+	for i, observed := range types {
+		scopes := observed.narrowedScopes(key, func(_ Key, typ, scope string) bool {
+			location, ok := locate(graphhistory.Ref{Environment: observed.Environment, Type: typ, Scope: scope, Name: ""})
+			return ok && keep(location)
+		})
+		if len(scopes) != len(observed.Scopes) && len(out) == len(types) {
+			out = make([]Observed, i, len(types))
+			copy(out, types[:i])
+		}
+		if len(out) < len(types) && len(scopes) != 0 {
+			observed.Scopes = scopes
+			out = append(out, observed)
+		}
+	}
+	return out
+}
+
+// EveryPopulation checks the location of every retained reader, including aliases of the same environment.
+func (r Reach) EveryPopulation(keep func(Location) bool) bool {
+	for i := range r.readers {
+		from := &r.readers[i]
+		var single Reach
+		single.readers = r.readers[i : i+1]
+		locate := single.Locator()
+		for _, observed := range from.types {
+			for _, scope := range observed.Scopes {
+				location, ok := locate(graphhistory.Ref{Environment: observed.Environment, Type: observed.Type, Scope: scope, Name: ""})
+				if !ok || !keep(location) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // Share the immutable scope list until the first exclusion.
 func (o *Observed) narrowedScopes(key Key, keep func(key Key, typ, scope string) bool) []string {
 	scopes := o.Scopes

@@ -1,11 +1,14 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { CARD_BINDING_ATTRIBUTE, type HoverCardAttributes } from './card';
-import { createHoverCards } from './controller';
+import { createHoverCards, type HoverCards } from './controller';
 import styles from './HoverCard.module.css';
 
 /** What the card of one key says and holds. */
 export type HoverCardContent = {
-  /** The accessible name of the card: it becomes the `aria-label` of its `dialog`. */
+  /**
+   * The accessible name of the card: it becomes the `aria-label` of its `dialog`. The card of a part's own item (a graph's node or line), which the keyboard's ring opens, is said once by it, politely, since the focus
+   * stays on the part and nothing else says that a card opened. What a card holds is never read out as it changes.
+   */
   readonly label: string;
   /**
    * What the card holds. React draws it inside the host's own element, so the providers above the host apply to it (a link needs its provider),
@@ -31,7 +34,18 @@ export type HoverCardHostProps = {
   readonly children?: ReactNode;
 };
 
-const HoverCardBindings = createContext<((key: string, content: HoverCardContent | undefined) => void) | null>(null);
+const HoverCardBindings = createContext<{
+  readonly bind: (key: string, content: HoverCardContent | undefined) => void;
+  readonly cards: HoverCards<HoverCardContent>;
+} | null>(null);
+
+/**
+ * For kit parts that stand for many items with one element and keep their own focus (a graph's nodes and lines): the host's `track`, or `undefined` without a host above.
+ * It is the part's side of the host, not part of the public surface. See `HoverCards.track` for what a part may ask.
+ */
+export function useHoverCardTarget() {
+  return useContext(HoverCardBindings)?.cards.track;
+}
 
 /**
  * Binds a read-only preview to the enclosing window's `HoverCardHost`. Spread the result onto a focusable trigger. The preview opens on
@@ -39,7 +53,7 @@ const HoverCardBindings = createContext<((key: string, content: HoverCardContent
  * Keep essential information available without hovering, e.g. in the trigger's accessible description or a disclosure.
  */
 export function useHoverCard(content: HoverCardContent | undefined): HoverCardAttributes {
-  const bind = useContext(HoverCardBindings);
+  const bind = useContext(HoverCardBindings)?.bind;
   const key = useId();
   // Updating content must not run the unmount cleanup: an open preview stays open.
   useLayoutEffect(() => () => bind?.(key, undefined), [bind, key]);
@@ -47,7 +61,7 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
     bind?.(key, content);
   }, [bind, key, content]);
 
-  return bind === null || content === undefined ? {} : { [CARD_BINDING_ATTRIBUTE]: key };
+  return bind === undefined || content === undefined ? {} : { [CARD_BINDING_ATTRIBUTE]: key };
 }
 
 /**
@@ -66,7 +80,7 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
 export function HoverCardHost({ render, children }: HoverCardHostProps): ReactElement {
   const popover = useRef<HTMLDivElement>(null);
   const region = useRef<HTMLDivElement>(null);
-  const [{ cards, bind }] = useState(() => {
+  const [context] = useState(() => {
     const bindings = new Map<string, HoverCardContent>();
     const cards = createHoverCards((key) => bindings.get(key));
     const bind = (key: string, content: HoverCardContent | undefined) => {
@@ -85,8 +99,9 @@ export function HoverCardHost({ render, children }: HoverCardHostProps): ReactEl
 
     return { cards, bind };
   });
+  const { cards } = context;
   const card = useSyncExternalStore(cards.subscribe, cards.getSnapshot, getNone);
-  const content = card === null ? undefined : card.attribute === CARD_BINDING_ATTRIBUTE ? card.preview : render?.(card.key);
+  const content = card === null ? undefined : card.preview ?? render?.(card.key);
 
   useLayoutEffect(() => {
     cards.setAvailability((key) => render?.(key) !== undefined);
@@ -107,12 +122,12 @@ export function HoverCardHost({ render, children }: HoverCardHostProps): ReactEl
     if (content === undefined) {
       cards.close();
     } else {
-      cards.settle(content.announce);
+      cards.settle(content.announce, content.label);
     }
   });
 
   return (
-    <HoverCardBindings value={bind}>
+    <HoverCardBindings value={context}>
       {children}
       <div ref={popover} role="dialog" popover="manual" hidden={content === undefined} aria-label={content?.label} className={styles.root} data-ov-part="hover-card">
         {card === null || content === undefined ? null : (

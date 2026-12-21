@@ -1151,6 +1151,7 @@ const (
 	SpanGraphLinkedV1                                                = "omniview.graph.linked.v1"
 	SpanGraphNeighbourhoodV1                                         = "omniview.graph.neighbourhood.v1"
 	SpanGraphPathV1                                                  = "omniview.graph.path.v1"
+	SpanGraphStatementV1                                             = "omniview.graph.statement.v1"
 	SpanResourceV2ResourceAncillaryCall                              = "omniview.resource.v2.resource_ancillary.call"
 	SpanResourceV2ResourceAncillaryCancelAction                      = "omniview.resource.v2.resource_ancillary.cancel_action"
 	SpanResourceV2ResourceProviderCall                               = "omniview.resource.v2.resource_provider.call"
@@ -1555,6 +1556,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanGraphLinkedV1:                                                {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanGraphNeighbourhoodV1:                                         {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanGraphPathV1:                                                  {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
+	SpanGraphStatementV1:                                             {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanResourceV2ResourceAncillaryCall:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
 	SpanResourceV2ResourceAncillaryCancelAction:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
 	SpanResourceV2ResourceProviderCall:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},

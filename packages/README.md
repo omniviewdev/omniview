@@ -4,6 +4,12 @@ This directory contains the UI packages used by Omniview. pnpm manages the works
 
 ## Linting plugin views
 
+Run `pnpm lint:native` at the workspace root for fast feedback. Build the workspace packages with `task packages` first so typed lint can resolve their declarations. Run `pnpm lint` for the full gate, including React compiler checks, architecture rules, UI policy and CSS. Only file-local checks use the content cache.
+
+Use `oxlint-disable-next-line` for native rules and `eslint-disable-next-line` for compatibility rules. Name the rule and explain why it does not apply. Both tools reject unused directives.
+
+Plugin projects can extend `./node_modules/@omniviewdev/vite-plugin/oxlint.json` in `.oxlintrc.json` for the shared correctness rules. These do not replace the view guards below.
+
 Plugin authors can use the same ESLint flat config as `ui-next`. Import the tooling subpath from an `@omniviewdev/vite-plugin` release that includes it. Add the preset to the existing config that parses your view sources:
 
 ```js

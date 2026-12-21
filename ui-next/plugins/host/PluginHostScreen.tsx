@@ -6,7 +6,7 @@ import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW } from '../../shell/session/window';
-import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
+import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
@@ -92,10 +92,10 @@ const historySource: HistorySource = {
   reads: createGraphReads(),
   changes: windowFollower,
   authority: {
-    // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
+    // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
     resolve: (plugin, request) => ResourceClient.ResolveTarget(plugin, request),
   },
-  // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
+  // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
   catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),
   recorded: recordedConnections(),
   offered: () => graphHistoryOffer.unavailable() === undefined,
@@ -150,7 +150,7 @@ const windowName = async (): Promise<string> => resolveWindowName({ name: async 
 /** The host's window service over the runtime's calls: `WindowClient` and the runtime's events. */
 const windowService: WindowService = {
   name: windowName,
-  open: async (session, at) => WindowClient.Open({ kind: windowModels.Kind.KindWorkspace, initialState: { session }, anchorWindow: at?.window ?? '', clientX: at?.x ?? 0, clientY: at?.y ?? 0, hasPosition: at !== undefined, width: 0, height: 0 }),
+  open: async (session, at) => WindowClient.Open({ kind: windowModels.Kind.KindWorkspace, initialState: { session, [SUPPLIED_SLOT]: 'true' }, anchorWindow: at?.window ?? '', clientX: at?.x ?? 0, clientY: at?.y ?? 0, hasPosition: at !== undefined, width: 0, height: 0 }),
   close: async (name) => WindowClient.Close(name),
   focus: async (name) => WindowClient.Focus(name),
   place: async (name, x, y) => WindowClient.MoveToPointer(name, x, y),
@@ -172,9 +172,10 @@ const windowService: WindowService = {
  * instance's state root). It never rejects: a window that cannot name itself, or whose slots cannot be read, starts empty and saves nothing, with a note on the console (`shell/session`).
  */
 const loadWindowSession = async (): Promise<LoadedSession> => {
-  // The person's "Reopen tabs on launch" is read beside the session, bounded and yes by default (`restoreSession.ts`).
-  const [session, reopen] = await Promise.all([loadSession(windowStorage({ client: WindowClient, name: windowName })), readRestoreSession()]);
-  return reopen ? session : withoutTabs(session);
+  // The person's "Reopen tabs on launch" is read beside the session, bounded and yes by default (`restoreSession.ts`). It decides what comes back from an earlier run, not the tabs a new window was opened with.
+  const storage = { client: WindowClient, name: windowName };
+  const [session, reopen, supplied] = await Promise.all([loadSession(windowStorage(storage)), readRestoreSession(), takeSuppliedSession(storage)]);
+  return reopen || supplied ? session : withoutTabs(session);
 };
 
 /**

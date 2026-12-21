@@ -13,12 +13,14 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
-    "./eslint": "./eslint/index.cjs"
+    "./eslint": "./eslint/index.cjs",
+    "./oxlint": "./oxlint.json"
   },
   "files": [
     "dist",
     "shims",
     "eslint/*.cjs",
+    "oxlint.json",
     "LICENSE"
   ],
   "scripts": {

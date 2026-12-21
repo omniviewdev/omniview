@@ -155,7 +155,7 @@ describe('what fails is contained (a throwing action, a rejecting one, a seam th
 
   it('turns a promise that rejects with the host\'s error into its notice, in the caller\'s own title', async () => {
     const { store, clock } = makeNotices();
-    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the host rejects with its parsed envelope, a plain object, and that is what is under test
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the host rejects with its parsed envelope, a plain object, and that is what is under test
     store.forSource('cloud').notify({ title: 'Cart is slow', severity: 'warning', actions: [{ id: 'scale', label: 'Scale it', run: async () => Promise.reject(timeout) }] });
     expect(store.run('n1', 'scale')).toEqual({ status: 'done' });
     await clock.flush();
@@ -164,7 +164,7 @@ describe('what fails is contained (a throwing action, a rejecting one, a seam th
 
   it('says nothing when the promise rejects because the work was cancelled', async () => {
     const { store, clock } = makeNotices();
-    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the host rejects with its parsed envelope, a plain object, and that is what is under test
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the host rejects with its parsed envelope, a plain object, and that is what is under test
     store.notify({ title: 'Cart is slow', actions: [{ id: 'scale', label: 'Scale it', run: async () => Promise.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }) }] });
     store.run('n1', 'scale');
     await clock.flush();

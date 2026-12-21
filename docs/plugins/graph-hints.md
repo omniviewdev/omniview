@@ -1,0 +1,104 @@
+# Graph hints: advise how the graph draws your resources
+
+A plugin can advise the graph with data. The hints sit in a visual pack, beside the icons and tones of your resource types, and the host reads them with the pack. You write no drawing code and no style: the Kit's canvas never reads a resource's name or a relationship's name, and a plugin never draws on it. The Graph page, the graph of the Relationships section and any page of yours that uses the runtime's scene helpers apply what you declare.
+
+Use hints when the structured view (**Structure**) draws your resources in a poor order, in too many cards or without the facts a person reads first. The defaults need none of them, and a pack with no `graph` section behaves as it did.
+
+## Where they go
+
+Add a `graph` member to a pack your `plugin.yaml` already declares under `visuals.packs` (capability `visuals`). The pack's `schema` stays `omniview.visuals/v1`.
+
+```json
+{
+  "schema": "omniview.visuals/v1",
+  "id": "pgo/kinds",
+  "graph": {
+    "relations": [{ "type": "pgo.replicates", "role": "flow", "first": "source" }],
+    "types": [{
+      "target": { "provider": "kubernetes", "type": "k8s:/pods" },
+      "when": [{ "field": "pgo.cluster", "op": "present" }],
+      "tier": 2,
+      "groupBy": { "fact": "pgo.role" },
+      "chips": [{ "fact": "pgo.lagMs", "format": "duration", "attentionAbove": 1000 }]
+    }],
+    "lenses": [{
+      "id": "pgo.replication",
+      "label": "Replication",
+      "spine": ["flow"],
+      "groupBy": [{ "by": "fact", "name": "pgo.role" }],
+      "lanes": false,
+      "direction": "right",
+      "fold": { "dock": false, "stackAt": 4 },
+      "relations": "all"
+    }]
+  }
+}
+```
+
+The Kubernetes plugin carries a small `graph` section as a worked example in `visuals/kubernetes-kinds.json`: a tier for each of Deployments, ReplicaSets and Pods, replica counts and restarts as chips, and a fold threshold for Pods. It ships with [omniview-plugin-kubernetes#448](https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/448), which is open and not yet merged, so no released Kubernetes plugin has it.
+
+## What you can say
+
+All three lists are optional. An unknown field, a field written twice or a `null` is an error, and so is a `graph` section declared twice.
+
+**`relations`: the role of your own relationship types.** `type` must be your own `<plugin>.<name>`. `role` says what the line means to the layout. A lens's `spine` names the roles whose lines set ranks: by default `hierarchy` and `flow`, and `flow` and `reference` in the Dependencies lens.
+
+| Role | Meaning | Drawn as |
+| --- | --- | --- |
+| `hierarchy` | The source makes or runs the target. | A trunk and branches, with no arrow. |
+| `flow` | Requests or data move along it. | An elbow line with an arrow. |
+| `reference` | The source reads or needs the target. | A thin line with an arrow, or a pill docked on the target. |
+| `placement` | The source sits on or in the target. | The target is drawn first. A lens that groups by the relationship draws it as a frame. |
+
+`first` is `source` or `target` and names the end that is drawn first. A relationship of the SDK's core set (`owns`, `selects`, `runs_on` and the rest) keeps its role, and a hint for one is refused. Without a hint your relationship is a `reference` in read order.
+
+**`types`: what a resource of one type looks like in a structured view.** Each entry needs a `target` (`provider` and `type`) and at least one of:
+
+| Field | Meaning |
+| --- | --- |
+| `tier` | A whole number from 0 to 15 that orders the types of one chain. A lens that draws lanes (Traffic does) pins the rank by it and names the lane; without lanes it only orders peers that the lines leave tied. A line always wins: a pin that the lines make impossible is not obeyed. |
+| `fold` | `{ "atLeast": N }`, from 2 to 50: how many siblings of this type that have the same connections become one stack. |
+| `form` | `card` or `dot`. |
+| `groupBy` | `{ "fact": "name" }`: frame the resources by a recorded fact. |
+| `chips` | At most four facts to show on the card, in priority order. `fact` names a recorded fact. `format` is a unit the Kit knows, or `duration` for a number of milliseconds. `attentionAbove` marks a number above it, in the unit as recorded, before it is scaled for display. A card draws as many of its first three chips as fit, each whole (cut at fourteen characters, with the whole text in its tip), and counts the rest as "+N". The host says four facts of its own (restarts, replicas ready of replicas wanted, and the age of a new resource) and its chips come first: if you declare a chip for one of them, the host's takes over that fact and the tone yours would have had, and yours is not drawn a second time. |
+
+`when` narrows an entry to the resources whose recorded facts match all of up to eight selectors. A selector is `{ "field", "op", "value" | "values", "key" }`: `op` is `present`, `eq` or `in` (one to 32 values of one type), and `key` reads an entry of a fact that is a map of strings. A hint aimed at another provider's type needs a selector on a fact of your own named `<plugin>.<fact>`, so that it applies only to the resources you mark. The first matching entry sets each field, and an entry never reinterprets a value that an earlier chip already claimed. A fact that is missing is not zero: it matches no `eq` and draws no chip.
+
+**`lenses`: your own presets for the lens picker.** A preset has the fields of the runtime's `GraphLens`: `id`, `label`, `spine` (up to four distinct roles; `[]` packs the frames without ranking), `groupBy` (at most two frames, outermost first), optional `boundaries` (at most three overlapping sets) and `keepTogether`, `lanes`, `direction` (`right` or `down`), `fold` (`dock` and `stackAt`) and `relations` (`"all"` or a list of relationship types). Every member but `boundaries` and `keepTogether` is required, so that an omitted filter never means "all". An `id` is 1 to 128 letters, digits and `. _ : / -`, and is not one of the four built-ins (`ownership`, `traffic`, `placement`, `dependencies`). A `label` is plain text of at most 128 characters. A person sees your presets next to the built-in lenses when the resource at the centre is one of your types.
+
+A frame or boundary is chosen `by` one of: `scope` (with a `dimension`; an empty one is the whole scope), `fact` (with a `name`), `relation` (with a `type`), `connection`, `plugin` or `kind`.
+
+## Who wins
+
+A person's own choice (Group by, the direction) wins over the lens, and the lens wins over your pack. So a type's `groupBy` frames the resources, and its `fold` sets a stack size, only where the person has chosen no lens and no grouping. A `tier`, a `form` and `chips` have no lens or choice of their own and apply in every structured view. Rings never read a hint.
+
+## What the host asks for
+
+A hint reads recorded facts, so the host asks for the facts you name (the selectors' `field`s, the `groupBy` facts and the chips' facts) with the next read of the neighbourhood, after the first answer has told which types are drawn. A read carries at most 16 fact names in all, and the host fills them in this order: the status facts of the live-status setting, then the lens's own, then your selectors, groupings and chips, and last the host's own chip facts (`restarts`, `readyReplicas`, `desiredReplicas` and `createdAt`) and, with live status on, the instant the status began: those take the places that are left and none from you. Declare few. `status`, `statusRole` and `statusSince` are reserved: a pack cannot ask for them.
+
+## Bounds
+
+The host refuses a pack that goes past a bound, so that the style of every type stays small.
+
+- 256 relations, 8 lenses and 4,096 type entries for the whole plugin.
+- At most 14 distinct chip facts in a pack and four chips for a type.
+- One `groupBy` for a type.
+- At most 296 declarations and 32 KiB of relations, lenses and wildcard type entries together, because the style of every type carries them, and the same sum with the entries of one exact type.
+
+A `tier` outside 0 to 15, a `fold.atLeast` outside 2 to 50 and a lens's `fold.stackAt` outside 2 to 50 are not refused: they are set to the nearest value and reported as a warning.
+
+## Check a pack
+
+```sh
+omniview-dev plugin verify --path <plugin-directory>
+```
+
+The command reads `plugin.yaml`, parses every declared pack with the host's own decoder and prints each clamped value as a warning (`graph.types[0].tier clamped to 15; use an integer from 0 to 15`). An error stops it with the place of the first fault (`graph.types[2]: …`), and it never prints the contents of your files. It does not build, run, install or publish the plugin.
+
+## Not supported
+
+- Drawing code, custom node or line renderers, arbitrary styling, and a card decorator or hover section of your own. Plugins give data; the host draws.
+- A change to the role of a core relationship. Describe your own relationship types instead.
+- A hint for a resource you do not record facts for: a hint that depends on a fact is silent until the fact arrives.
+
+The decisions behind these rules are in [`docs/graph/DECISIONS.md`](../graph/DECISIONS.md) and the entry for a pack's `graph` section in [`docs/graph/MIGRATING.md`](../graph/MIGRATING.md#add-drawing-hints-to-a-visual-pack-f12). What the Graph page does with the result is in [`ui-next/graph/README.md`](../../ui-next/graph/README.md#plugin-hints).

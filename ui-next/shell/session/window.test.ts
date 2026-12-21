@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolveWindowName, SESSION_SLOT, windowStorage, type WindowState } from './window';
+import { resolveWindowName, SESSION_SLOT, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, type WindowState } from './window';
 
 // The session kept in the slots of the window the host's Go side holds for it (`backend/window`: `GetState` and `SaveState`, persisted to `windows.json` in the instance's state root). The
 // client and the window's name are injected, so what is under test is the mapping: which slot, what is written, what is asked, and when.
@@ -101,5 +101,29 @@ describe('the name of the window a page is in', () => {
   it('rejects when the runtime cannot name the window or the service cannot list its windows: the session then starts empty and saves nothing', async () => {
     await expect(resolveWindowName({ name: async () => Promise.reject(new Error('no runtime')), list: windows('main') })).rejects.toThrow('no runtime');
     await expect(resolveWindowName({ name: async () => 'main', list: async () => Promise.reject(new Error('the service is down')) })).rejects.toThrow('the service is down');
+  });
+});
+
+describe('a session that the action opening the window handed to it', () => {
+  it('is taken once: the mark is read and cleared, so the next start restores as any other', async () => {
+    const { calls, client, named } = world({ [SUPPLIED_SLOT]: 'true' });
+    expect(await takeSuppliedSession({ client, name: named })).toBe(true);
+    expect(calls.save).toEqual([['main', SUPPLIED_SLOT, 'false']]);
+  });
+
+  it('is not there for a window without the mark, or one that already gave it up', async () => {
+    for (const slots of [{}, { [SUPPLIED_SLOT]: 'false' }]) {
+      const { calls, client, named } = world(slots);
+      expect(await takeSuppliedSession({ client, name: named })).toBe(false);
+      expect(calls.save).toEqual([]);
+    }
+  });
+
+  it('is no mark when the window cannot be read: the person\'s choice decides', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const client: WindowState = { GetState: async () => Promise.reject(new Error('down')), SaveState: async () => undefined };
+    expect(await takeSuppliedSession({ client, name: async () => 'main' })).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

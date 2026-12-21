@@ -341,9 +341,9 @@ describe.each(['right', 'down'] as const)('steady flow, direction %s', (directio
 });
 
 describe('docked cards in a live flow', () => {
-  // A docked card stands taller than its body: the row of its leaves and the count pill beside it hang past it. A full layout
-  // pads each such member by what the 20 units between neighbours do not already give (4 above and 4 below), and a live
-  // placement has to keep the same room.
+  // A docked card stands taller than its body: the row of its leaves hangs past it, and its count pill stands inside its upper left corner. A full layout
+  // pads each such member by what the 20 units between neighbours do not already give (4 above and 4 below), and a card that is placed again in a live
+  // flow has to keep the same room. One that keeps its place needs only what it draws to be clear.
   const dockedBy = (...ids: readonly string[]): FlowOptions['docked'] => new Map(ids.map((id) => [id, [`${id}-leaf`]]));
   const modelOf = (graph: Pick<FlowGraph, 'nodes' | 'edges'>) => buildModel(graph.nodes, graph.edges, undefined, false);
   const family = (ids: readonly string[], groupId?: string): FlowGraph => ({
@@ -360,25 +360,36 @@ describe('docked cards in a live flow', () => {
       const above = stacked.at(i - 1)!;
       const below = stacked.at(i)!;
       expect(rowOf(layout, above.id).y1, `${above.id} above ${below.id}`).toBeLessThanOrEqual(flowPillBox(below.box, 99, true).y0 + EPS);
-      // What a full layout reserves between two docked cards: the gap between neighbours and the padding of each.
+    }
+  }
+
+  // What a full layout reserves between two docked cards: the gap between neighbours and the padding of each.
+  function expectReservedGaps(layout: GraphLayout, ids: readonly string[]): void {
+    const stacked = ids.map((id) => layout.byId.get(id)!).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < stacked.length; i += 1) {
+      const above = stacked.at(i - 1)!;
+      const below = stacked.at(i)!;
       expect(below.box.y0 - above.box.y1, `${above.id} above ${below.id}`).toBeGreaterThanOrEqual(NODE_GAP + dockPad(above.box, 1) - EPS);
     }
   }
 
   it('leaves a new docked card the room that its neighbour needs for its row, as a full layout does', () => {
     const options: FlowOptions = { direction: 'right', groups: [], docked: dockedBy('a', 'b', 'c') };
-    expectRowsClearOfPills(layoutGraph(modelOf(family(['a', 'b', 'c'])), 'flow', 0, undefined, options), ['a', 'b', 'c']);
+    const whole = layoutGraph(modelOf(family(['a', 'b', 'c'])), 'flow', 0, undefined, options);
+    expectRowsClearOfPills(whole, ['a', 'b', 'c']);
+    expectReservedGaps(whole, ['a', 'b', 'c']);
 
     // One new card takes the spare place after the last, the next one extends the family: each is placed against what the one before reserved.
     const initial = layoutGraph(modelOf(family(['a'])), 'flow', 0, undefined, options);
     const next = layoutGraph(modelOf(family(['a', 'b', 'c'])), 'flow', 0, initial, options);
     expect(['b', 'c'].map((id) => next.byId.has(id))).toEqual([true, true]);
     expectRowsClearOfPills(next, ['a', 'b', 'c']);
+    expectReservedGaps(next, ['a', 'b', 'c']);
   });
 
   it('does not draw the row of a card that gained docks into the pill of the card below it', () => {
-    // Two leaves 20 apart that both gain a docked card: the row of the first reaches 14 below its body and the pill of the second 8 above its
-    // top, so they overlap by 2 although the 4 that each is padded keep their reservations 12 apart.
+    // Two leaves 20 apart that both gain a docked card: the row of the first reaches 14 below its body, and the pill of the second stands inside its
+    // top. The two clear each other where they are, so neither moves, and what each reserves is no more than what it draws.
     const graph = family(['a', 'b']);
     const counted: FlowGraph = { ...graph, nodes: graph.nodes.map((node) => node.id === 'b' ? { ...node, hiddenConnections: 3 } : node) };
     const plain: FlowOptions = { direction: 'right', groups: [] };
@@ -386,6 +397,7 @@ describe('docked cards in a live flow', () => {
     const next = layoutGraph(modelOf(counted), 'flow', 0, initial, { ...plain, docked: dockedBy('a', 'b') });
     expect(next.byId.has('b')).toBe(true);
     expectRowsClearOfPills(next, ['a', 'b']);
+    expect(['a', 'b'].map((id) => next.byId.get(id)!.y)).toEqual(['a', 'b'].map((id) => initial.byId.get(id)!.y));
   });
 
   it('encloses a new docked card in its frame with room for its row', () => {
@@ -417,6 +429,7 @@ describe('docked cards in a live flow', () => {
     const tidy = tidyGraph(modelOf(queued), waiting, options);
     expect(tidy.steady?.waiting.size).toBe(0);
     expectRowsClearOfPills(tidy, owners);
+    expectReservedGaps(tidy, owners);
   });
 
   it.each(['right', 'down'] as const)('keeps the places of a closed frame’s members through Tidy, so that opening it puts them back, flowing %s', (direction) => {

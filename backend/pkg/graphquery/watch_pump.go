@@ -309,7 +309,9 @@ func (r *registry) applyReachedLocked(now time.Time) {
 		}
 		e.resolved, e.backoff = done.generation, 0
 		e.applied++
+		r.applyLiveLocked(e, done.reach)
 		changed := r.reindexLocked(e, done.reach, done.signature)
+		r.replayTicksLocked(e)
 		r.retryPartialLocked(e)
 		if e.deferred != nil {
 			r.replayLocked(e, changed)
@@ -377,7 +379,8 @@ func (r *registry) replayLocked(e *entry, changed bool) {
 	}
 }
 
-// A key change is coarser than a history commit. Coalesce it independently; it never spends a data interval.
+// Live graph changes are coarser than history commits. Coalesce them
+// independently; they never spend a data interval.
 const linkInterval = time.Second
 
 type linkWork struct {
@@ -459,10 +462,13 @@ func (r *registry) publishLinksLocked(work []linkWork, now time.Time) {
 }
 
 func (work *linkWork) forWatch(order uint64) *linkBatch {
-	var keys []access.Key
+	var keys []liveKey
 	for _, mark := range work.marks {
 		if order <= mark.order {
-			keys = append(keys, mark.key)
+			keys = append(keys, liveKey{key: mark.key, cause: resetLinks})
+		}
+		if order <= mark.liveOrder && (work.e.changes.Root == nil || work.e.rooted) && observesConnection(work.e.reach, mark.key) {
+			keys = append(keys, liveKey{key: mark.key, cause: resetLive})
 		}
 	}
 	if len(keys) == 0 {
@@ -494,28 +500,80 @@ func (b *linkBatch) merged(previous *linkBatch) *linkBatch {
 	return &linkBatch{keys: keys}
 }
 
-func (b *linkBatch) permitted(ctx context.Context, e *entry) bool {
+func (b *linkBatch) permitted(ctx context.Context, e *entry, policy *access.Policy) bool {
 	if !permitsRoot(ctx, e.admission, e.changes.Root) {
 		return false
 	}
-	return slices.ContainsFunc(b.keys, func(key access.Key) bool { return permitsConnection(ctx, e.admission, key) })
+	return slices.ContainsFunc(b.keys, func(origin liveKey) bool {
+		if origin.cause == resetLive && !policy.Permits(e.admission.Principal(), access.HostKey()) {
+			return false
+		}
+		return permitsConnection(ctx, e.admission, origin.key)
+	})
 }
 
-func (b *linkBatch) readable(reach access.Reach, root *WatchRoot) bool {
-	return (root == nil || readsConnection(reach, rootKey(root))) &&
-		slices.ContainsFunc(b.keys, func(key access.Key) bool { return readsConnection(reach, key) })
+// Check each origin against the current reach, not the union of every origin
+// in the batch: losing one connection must not disclose its live reset through
+// an unrelated key change that remains readable. A read is told of findings only
+// when it is the person's own, for a watch that asked.
+func (b *linkBatch) readable(reach access.Reach, root *WatchRoot, findings bool) resets {
+	if root != nil && !readsConnection(reach, rootKey(root)) {
+		return 0
+	}
+	var causes resets
+	for _, origin := range b.keys {
+		if origin.cause == resetLinks {
+			if readsConnection(reach, origin.key) {
+				return resetLinks // A link reset takes precedence and also refreshes the picture.
+			}
+		} else if findings && observesConnection(reach, origin.key) {
+			causes = resetLive
+		}
+	}
+	if causes == resetLive && root != nil {
+		if _, why := reach.Ref(root.Target.PluginID, root.Target.Route, *root.Target.Reference); why != access.Reads {
+			return 0
+		}
+	}
+	return causes
 }
 
 // A batch already published can still be waiting for a read, a watch interval or an outbox.
 func (b *linkBatch) retained(e *entry) *linkBatch {
-	if b == nil || !b.readable(e.reach, e.changes.Root) {
+	if b == nil {
 		return nil
 	}
-	denied := func(key access.Key) bool { return !e.reads(key) }
-	if !slices.ContainsFunc(b.keys, denied) {
+	if root := e.changes.Root; root != nil && !e.reads(rootKey(root)) {
+		return nil
+	}
+	return b.without(func(origin liveKey) bool {
+		if origin.cause == resetLive {
+			return (e.changes.Root != nil && !e.rooted) || !observesConnection(e.reach, origin.key)
+		}
+		return !e.reads(origin.key)
+	})
+}
+
+// A read without the window's stamp cannot see or consume a private mark.
+func (b *linkBatch) unread(findings bool) *linkBatch {
+	if findings {
+		return nil
+	}
+	return b.without(func(origin liveKey) bool { return origin.cause != resetLive })
+}
+
+func (b *linkBatch) without(drop func(liveKey) bool) *linkBatch {
+	if b == nil || !slices.ContainsFunc(b.keys, drop) {
 		return b
 	}
-	return &linkBatch{keys: slices.DeleteFunc(slices.Clone(b.keys), denied)}
+	if len(b.keys) == 1 {
+		return nil
+	}
+	keys := slices.DeleteFunc(slices.Clone(b.keys), drop)
+	if len(keys) == 0 {
+		return nil
+	}
+	return &linkBatch{keys: keys}
 }
 
 // stateLocked puts state on a watch: it holds it until a read takes it, and tells the watch when it is told of things.
@@ -729,7 +787,7 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 		}
 		bits := w.nudge
 		if w.entry != nil && w.entry.suspended() {
-			bits &^= flagData | flagLinks
+			bits &^= flagData | flagLinks | flagLive
 			if bits == 0 {
 				kept = append(kept, w)
 				continue
@@ -747,7 +805,7 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 		if w.notify {
 			r.tellLocked(w, Nudge{
 				Token: w.token, Data: bits&flagData != 0, Recording: bits&flagRecording != 0, Record: bits&flagRecord != 0, Ended: "",
-			}, links)
+			}, links, bits&flagLive != 0)
 		}
 		w.nudge &^= bits
 		w.queued, w.last = w.nudge != 0, now

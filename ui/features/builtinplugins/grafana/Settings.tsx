@@ -10,6 +10,12 @@ import { SiGrafana } from 'react-icons/si';
 import { LuCheck, LuDatabase, LuExternalLink, LuKeyRound, LuPlug, LuSettings, LuTrash2 } from 'react-icons/lu';
 import DatasourceSelector, { MetricsSelect } from './DatasourceSelector';
 
+function clearCredential(input: HTMLInputElement | null) {
+  if (input) {
+    input.value = '';
+  }
+}
+
 const credentialLabels: Record<string, string> = {
   'grafana-service-account': 'Grafana service account token',
   'cloud-access-policy': 'Grafana Cloud access policy token',
@@ -115,9 +121,8 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
           return;
         }
 
-        editorGeneration.current++; discoveryGeneration.current++; if (credential.current) {
-          credential.current.value = '';
-        }
+        editorGeneration.current++; discoveryGeneration.current++;
+        clearCredential(credential.current);
 
         setEditing(undefined); setMappingDrafts({}); setDraftEpoch(value => value + 1); 
       },
@@ -168,9 +173,8 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
   const credential = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => {
-    editorGeneration.current++; discoveryGeneration.current++; if (credential.current) {
-      credential.current.value = '';
-    } 
+    editorGeneration.current++; discoveryGeneration.current++;
+    clearCredential(credential.current);
   }, []);
   useEffect(() => {
     let active = true; Promise.all([MetricClient.GetProviderConnections('grafana'), MetricClient.GetMetricDefinitions(), MetricClient.GetMetricSourceDefaults()]).then(([catalog, mappings, defaults]) => {
@@ -208,9 +212,7 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
     }
 
     editorGeneration.current++; discoveryGeneration.current++;
-    if (credential.current) {
-      credential.current.value = '';
-    }
+    clearCredential(credential.current);
 
     setEditing(connection ?? { id: crypto.randomUUID(), name: '', plugin_id: 'grafana', kind: 'prometheus', url: '', has_credentials: false, public_config: { credentialKind: 'cloud-access-policy', username: '' } });
     setStep(0); setError('');
@@ -248,9 +250,7 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
     const generation = editorGeneration.current;
     setBusy(true); setError('');
     const token = credential.current?.value;
-    if (credential.current) {
-      credential.current.value = '';
-    }
+    clearCredential(credential.current);
 
     try {
       const saved = await MetricClient.SaveProviderConnection('grafana', { connection: editing, ...(token ? { credential: token } : {}) });
@@ -354,9 +354,8 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
       </Stack></div>
       {step === 2 && <Text size="sm">Save {editing.name} and check reachability. Use Test query to verify datasource permissions.</Text>}
       <Stack direction="row" spacing={2}><Button size="sm" disabled={busy} onClick={() => {
-        editorGeneration.current++; discoveryGeneration.current++; if (credential.current) {
-          credential.current.value = '';
-        }
+        editorGeneration.current++; discoveryGeneration.current++;
+        clearCredential(credential.current);
 
         setEditing(undefined); 
       }}>Cancel</Button>{step > 0 && <Button size="sm" disabled={busy} onClick={() => {

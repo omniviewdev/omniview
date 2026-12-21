@@ -26,6 +26,28 @@ import (
 // history; every resource that carries a key is in the live key index, which holds the keys of every open connection, recorded or not; a resource that is live only is in the index and nowhere
 // else. Each (plugin, environment) is a connection, and its resources are the ones it observes.
 
+// linkWindows stands for a native transport. Guest tests supply their own transport and host realm instead.
+type linkWindows struct{}
+
+func (linkWindows) HostWindow(p invocation.Principal) bool { return p.Kind() == invocation.KindWindow }
+
+func (linkWindows) AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
+	scope, ok := ctx.Value(linkWindows{}).(*invocation.Scope)
+	if !ok {
+		return invocation.WindowIdentity{}, nil, access.ErrNotPermitted
+	}
+	return invocation.WindowIdentity{}, scope, nil
+}
+
+func linkContext(ctx context.Context, scope *invocation.Scope) context.Context {
+	return scope.Context(context.WithValue(ctx, linkWindows{}, scope))
+}
+
+func linkPolicy(sources access.Sources, policy ...access.Option) *access.Policy {
+	options := []access.Option{access.WithWindows(linkWindows{}), access.WithHostWindows(linkWindows{})}
+	return access.New(sources, append(options, policy...)...)
+}
+
 // worldGate says which connections record.
 type worldGate struct{ recorded map[access.Key]bool }
 
@@ -198,7 +220,7 @@ func newHubWorld(t testing.TB, rules []linktest.Rule, sensitive []string, resour
 		sources = append(sources, connections[key])
 	}
 	w.hub, _ = New(Config{
-		Reader: ref, Policy: access.New(accesstest.NewSources(sources...), policy...), Admit: w.admit, Gate: w.gate, Depth: func() int { return 2 }, Report: w.failures,
+		Reader: ref, Policy: linkPolicy(accesstest.NewSources(sources...), policy...), Admit: w.admit, Gate: w.gate, Depth: func() int { return 2 }, Report: w.failures,
 		Live: worldLive{w: w}, Links: w.src,
 	})
 	return w
@@ -364,7 +386,7 @@ func (w *hubWorld) caller(scope *invocation.Scope, r *linktest.Resource) (invoca
 func (w *hubWorld) callerFor(operation string, scope *invocation.Scope, r *linktest.Resource) (invocation.Principal, context.Context) {
 	w.t.Helper()
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), operation, invocation.Target{
+	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(w.t.Context(), scope), operation, invocation.Target{
 		Provider: r.Plugin, Connection: w.connectionOf(r), ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	require.NoError(w.t, err)
