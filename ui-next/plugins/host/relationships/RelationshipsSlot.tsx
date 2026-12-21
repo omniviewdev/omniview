@@ -1,7 +1,8 @@
 import { ErrorBody, SectionCard } from '@omniviewdev/kit';
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
+import { afterFrames } from '../afterFrames';
 import type { RelationshipsSlotProps } from './port';
 import { FAILED_TO_DISPLAY, SECTION_ID, TITLE } from './section';
 
@@ -9,6 +10,16 @@ import { FAILED_TO_DISPLAY, SECTION_ID, TITLE } from './section';
 // paint, so that the entry of the window does not carry it. The section is for one object: another object, another record of the same name (its incarnation), is another section and reads once when it is drawn.
 
 const ConnectedSection = lazy(async () => import('./ConnectedSection').then(({ ConnectedSection: Section }) => ({ default: Section })));
+
+// A resolved lazy import mounts synchronously on subsequent visits. Keep the
+// graph's binding and catalog reads out of the detail's first commit too.
+function AfterDetailPaint(props: RelationshipsSlotProps) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => afterFrames(() => {
+    setReady(true);
+  }), []);
+  return ready ? <Suspense fallback={null}><ConnectedSection {...props} /></Suspense> : null;
+}
 
 export function RelationshipsSlot({ source, request, refreshes, history }: RelationshipsSlotProps) {
   const { plugin, connection, reference } = request;
@@ -25,9 +36,7 @@ export function RelationshipsSlot({ source, request, refreshes, history }: Relat
         </SectionCard>
       )}
     >
-      <Suspense fallback={null}>
-        <ConnectedSection key={identity} source={source} request={request} refreshes={refreshes} history={address ? history : undefined} />
-      </Suspense>
+      <AfterDetailPaint key={identity} source={source} request={request} refreshes={refreshes} history={address ? history : undefined} />
     </PlacementBoundary>
   );
 }

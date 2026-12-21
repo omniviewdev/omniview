@@ -16,6 +16,7 @@ import {
   TabPanel,
   Tabs,
   TagList,
+  type DataTableProps,
   type FormAction,
   type PageHeaderCommands,
   type PageHeaderProps,
@@ -24,7 +25,8 @@ import {
   usePendingVisible,
   ViewFrame,
 } from '@omniviewdev/kit';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useId, useRef, useState, type ReactNode } from 'react';
+import { StagedPageContext } from '../shell/tabs/settle';
 import styles from './DetailPage.module.css';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
@@ -78,8 +80,11 @@ export type DetailPageProps = {
 /** The bars of a detail body that is loading: it has no table, so the region draws lines where the content will be, under the header and the tabs, which are already there. */
 const SKELETON_LINES = 8;
 
+type InitialFit = DataTableProps<unknown>['initialFit'];
+type SectionProps = { readonly section: DetailSection; readonly initialFit: InitialFit };
+
 /** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). */
-function SectionView({ section }: { readonly section: DetailSection }) {
+function SectionView({ section, initialFit }: SectionProps) {
   const { action } = section;
   const actions =
     action === undefined ? undefined : (
@@ -98,7 +103,7 @@ function SectionView({ section }: { readonly section: DetailSection }) {
     case 'table':
       return (
         <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
-          <DataTable label={section.title} rows={section.rows} getRowKey={section.getRowKey} columns={section.columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />
+          <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={section.columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />
         </SectionCard>
       );
     case 'tags':
@@ -156,7 +161,7 @@ function SectionView({ section }: { readonly section: DetailSection }) {
  * A section of the Overview in a boundary of its own (S2): what one section's data or cells do while they draw is that section's failure, said in its card (`<title> failed to display.`, with the kit's failure notice and its Retry), and every other
  * section and the header stay. A section the plugin gives anew is another try: a failure belongs to the data that caused it. Overviews and detail pages share it.
  */
-function Section({ section }: { readonly section: DetailSection }) {
+function Section({ section, initialFit }: SectionProps) {
   // The plugin's own words for the section, when they are text: the fallback is drawn when the section is NOT what its type says, so it reads nothing else of it.
   const id = typeof section.id === 'string' && section.id.trim() !== '' ? section.id : undefined;
   const title = typeof section.title === 'string' && section.title.trim() !== '' ? section.title : undefined;
@@ -166,12 +171,14 @@ function Section({ section }: { readonly section: DetailSection }) {
         <ErrorBody title={`${title ?? 'This section'} failed to display.`} onRetry={retry} />
       </SectionCard>
     )}>
-      <SectionView section={section} />
+      <SectionView section={section} initialFit={initialFit} />
     </PlacementBoundary>
   );
 }
 
+type Slots = { single: InitialFit; main: InitialFit; aside: InitialFit };
 type OverviewProps = {
+  readonly slots: Slots | undefined;
   readonly content: Extract<DetailTabContent, { readonly kind: 'overview' }>;
   /** The host's Relationships section: after the main column's sections, before `afterMainSections`. */
   readonly relationships?: ReactNode;
@@ -184,12 +191,12 @@ type OverviewProps = {
  * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip
  * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
  */
-function Overview({ content, relationships, afterMainSections, arranged }: OverviewProps) {
+function Overview({ content, relationships, afterMainSections, arranged, slots }: OverviewProps) {
   const { main, aside } = overviewColumns(content.sections, arranged);
   const column = (
     <Stack gap={12}>
       {main.map((section) => (
-        <Section key={section.id} section={section} />
+        <Section key={section.id} section={section} initialFit={aside.length === 0 ? slots?.single : slots?.main} />
       ))}
       {relationships}
       {afterMainSections}
@@ -211,7 +218,7 @@ function Overview({ content, relationships, afterMainSections, arranged }: Overv
       <div className={styles.aside} data-detail-part="aside" role="group" aria-label="Side sections">
         <Stack gap={12}>
           {aside.map((section) => (
-            <Section key={section.id} section={section} />
+            <Section key={section.id} section={section} initialFit={slots?.aside} />
           ))}
         </Stack>
       </div>
@@ -221,9 +228,42 @@ function Overview({ content, relationships, afterMainSections, arranged }: Overv
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
 function Body({ body, relationships, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly relationships?: ReactNode; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
+  // While loading, let CSS resolve the actual pane width, including wrapping
+  // and the scrollbar. Never force layout or wait for a measurement to arrive.
+  const [slots, setSlots] = useState<Slots>();
+  const sizeSlots = useCallback((node: HTMLDivElement | null) => {
+    if (!node || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(() => {
+      const width = node.clientWidth;
+      if (!width) {
+        return;
+      }
+
+      const style = getComputedStyle(node);
+      const fontFamily = style.fontFamily;
+      const fontSize = Number.parseFloat(style.fontSize);
+      const fit = (pixels: number): InitialFit => ({ width: pixels, fontFamily, fontSize });
+      setSlots({ single: fit(width), main: fit(node.children[0].clientWidth), aside: fit(node.children[1].clientWidth) });
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
   switch (body.kind) {
     case 'loading':
-      return <LoadingRegion label={body.label} lines={SKELETON_LINES} />;
+      return <>
+        <div className={styles.sizing} aria-hidden="true">
+          <div className={styles.pair} ref={sizeSlots}>
+            <div className={styles.main} />
+            <div className={styles.aside} />
+          </div>
+        </div>
+        <LoadingRegion label={body.label} lines={SKELETON_LINES} />
+      </>;
     case 'not-found':
       return <EmptyBody title={body.title} hint={body.hint} action={notFoundAction} />;
     case 'denied':
@@ -236,7 +276,7 @@ function Body({ body, relationships, afterMainSections, arranged, notFoundAction
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <Overview content={body.content} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <Overview content={body.content} slots={slots} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /> : <>{body.content.content}</>;
   }
 
   return null;
@@ -259,13 +299,18 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const [opened] = useState(() => memory?.read());
   // What the person arranged for this kind of page: the order and hiding of the owner's tabs and sections, from the first frame (the store holds it before any page is drawn).
   const { arrangement } = useDetailLayout(layout);
-  const model = deriveDetailModel(definition, params, source, { tab: chosen }, arrangement);
+  // The host settles from the live source. Keep the route chrome and loading
+  // timer in place until reveal: changing either before the focused list
+  // leaves forces layout on removal, then again for the incoming tables.
+  const staged = useContext(StagedPageContext);
+  const presented = staged && source.view !== undefined ? { ...source, view: undefined } : source;
+  const model = deriveDetailModel(definition, params, presented, { tab: chosen }, arrangement);
   // The progress word waits for the pending delay, so an object that is read quickly never flashes it; the object's own state replaces it, so it has no minimum to stay.
   const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
   const regionLabel = `${definition.kind} content`;
-  const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: undefined });
+  const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: staged ? 'suspended' : undefined });
   const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
 
   // A read that failed while the object stays on screen is said in the header's slot, where the page's other acknowledgements go, with the plugin's Retry; it moves nothing below it. It is put

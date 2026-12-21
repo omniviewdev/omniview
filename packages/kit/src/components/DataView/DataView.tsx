@@ -97,6 +97,7 @@ function TableOf<TRow>({ label, table, rows, pending = table.pending }: TableOfP
       onRowActivate={table.onRowActivate}
       onRowFocus={table.onRowFocus}
       rowsAreImmutable={table.rowsAreImmutable}
+      initialFit={table.initialFit}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
       pending={pending}

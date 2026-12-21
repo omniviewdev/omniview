@@ -110,6 +110,8 @@ export type DataTableSelection<TRow> = {
 export type DataTableProps<TRow> = {
   /** Names the scroll region: the table's own name ("Items"). */
   readonly label: string;
+  /** The previous content's measured slot and UI font (CSS pixels). A first-render hint only; the table checks its own box and font before paint. */
+  readonly initialFit?: { readonly width: number; readonly fontFamily: string; readonly fontSize: number } | undefined;
   readonly rows: readonly TRow[];
   /** The identity of a row: stable across updates, never a field a person edits. */
   readonly getRowKey: (row: TRow) => string;

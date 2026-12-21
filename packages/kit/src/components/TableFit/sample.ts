@@ -50,6 +50,10 @@ export function sampleIndexes(count: number, visible?: { readonly first: number;
     return [];
   }
 
+  if (count <= SAMPLE_HEAD + SAMPLE_TAIL) {
+    return Array.from({ length: count }, (_, index) => index);
+  }
+
   const wanted = new Set<number>();
   for (let index = 0; index < Math.min(count, SAMPLE_HEAD); index += 1) {
     wanted.add(index);

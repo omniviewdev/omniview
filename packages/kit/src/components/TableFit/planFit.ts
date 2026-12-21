@@ -97,7 +97,9 @@ export function planFit(columns: readonly FitInput[], available: number, options
   // Nothing to fit into yet (the container has not been measured, or is hidden): the columns as they want to be.
   if (!(available > 0)) {
     const widths = columns.map((input) => input.natural);
-    return { widths, total: naturalTotal, scroll: false, floor: 'read', pinned: columns.map(() => false), offsets: columns.map(() => 0), end: -1 };
+    // Until the container imposes a limit, keep the leading pins. A table
+    // with room then fits its widths without rebuilding its rows.
+    return { widths, total: naturalTotal, scroll: false, floor: 'read', ...pinPlan(columns, widths, Infinity, false) };
   }
 
   const scroll = fixedTotal + sumOf(minOf) > available;

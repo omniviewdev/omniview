@@ -800,6 +800,11 @@ export type DataTableLayout = {
 // @public (undocumented)
 export type DataTableProps<TRow> = {
     readonly label: string;
+    readonly initialFit?: {
+        readonly width: number;
+        readonly fontFamily: string;
+        readonly fontSize: number;
+    } | undefined;
     readonly rows: readonly TRow[];
     readonly getRowKey: (row: TRow) => string;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;

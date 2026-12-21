@@ -23,27 +23,71 @@ const OTHER = neighbourhood([node('widgets', 'beta', 0), node('gadgets', 'h', 1)
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
+
+// React starts the lazy import when the second frame commits. Wait for that
+// import directly rather than racing a cold module transform against waitFor.
+async function paintDetail() {
+  await act(async () => {
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+  });
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
+}
 
 describe('the slot a detail page is given', () => {
   it('is one section for one object: another record of the same name is another section, and binds once', async () => {
     const { source, double, asked } = createSourceDouble(ANSWER);
     hub.use = double.use as (binding: unknown) => unknown;
     const refreshes = createRefreshes();
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     const view = render(<RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />);
-    // The section is read after the page's first paint: it is drawn when its code has come.
-    await waitFor(() => {
-      expect(asked).toHaveLength(1);
-    });
+    expect(asked).toHaveLength(0);
+    await paintDetail();
+    expect(asked).toHaveLength(1);
     // The binding is made with the authority that is current for the kind, not the one the reference was saved under.
     expect(asked[0]).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { authority: 'current' } } }, up: 1, down: 1 });
 
     view.rerender(<RelationshipsSlot source={source} request={{ ...REQUEST, reference: { ...REQUEST.reference, address: { ...REQUEST.reference.address } } }} refreshes={refreshes} />);
     expect(asked).toHaveLength(1);
     view.rerender(<RelationshipsSlot source={source} request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'two' } }} refreshes={refreshes} />);
+    expect(asked).toHaveLength(1);
+    await paintDetail();
+    expect(asked).toHaveLength(2);
+  });
+
+  it('does not start graph reads for a replacement abandoned before its first paint, even with the section loaded', async () => {
+    const { source, double, asked } = createSourceDouble(ANSWER);
+    hub.use = double.use as (binding: unknown) => unknown;
+    const refreshes = createRefreshes();
+    const view = render(<RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />);
     await waitFor(() => {
-      expect(asked).toHaveLength(2);
+      expect(asked).toHaveLength(1);
     });
+
+    const resolve = vi.spyOn(source.authority, 'resolve');
+    const catalog = vi.spyOn(source, 'catalog');
+    const next = { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'next' } };
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    try {
+      view.rerender(<RelationshipsSlot source={source} request={next} refreshes={refreshes} />);
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      view.unmount();
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(resolve).not.toHaveBeenCalled();
+      expect(catalog).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      resolve.mockRestore();
+      catalog.mockRestore();
+    }
   });
 
   it('opens only the page’s centre through its history handle and loses that action without rebinding when recording is withdrawn', async () => {

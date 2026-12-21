@@ -4,6 +4,7 @@ import type { ColumnLayouts } from '../../../page/columnLayout';
 import type { NoticesStore } from '../../../shell';
 import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
+import { afterFrames } from '../afterFrames';
 import type { PluginSource } from '../contributions';
 import type { ExtensionAuthority } from '../extensionAuthority';
 import { tell } from '../extensionDiagnostics';
@@ -31,16 +32,6 @@ export type ChromeSources = {
   /** The window's navigation as it is now: it changes with the page on screen, and the bars are not made again for it. */
   readonly navigation: ExtensionMenuNavigation | null;
 };
-
-/** After the window's first paint: the frame that follows the next one is requested from the next, and runs once the first has been drawn. The answer cancels it. */
-function afterFrames(then: () => void): () => void {
-  let frame = requestAnimationFrame(() => {
-    frame = requestAnimationFrame(then);
-  });
-  return () => {
-    cancelAnimationFrame(frame);
-  };
-}
 
 /**
  * Once the window has painted, follows the points of the bars and the host's items until there is something to arrange; then reads the code that draws the bars, starts it and hands its bindings to `seat`. Answers what ends it: it lets go of what it follows, stops what it

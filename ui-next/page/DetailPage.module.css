@@ -14,6 +14,15 @@
     min-width: 0;
   }
 
+  /* Measure the same flex tracks as the overview without moving the loading bars. */
+  .sizing {
+    block-size: 0;
+    overflow: clip;
+    visibility: hidden;
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+  }
+
   /* The Overview with an aside: a main column that takes two shares and an aside that takes one, side by side from 992 px of page width (680 + 12 + 300) and stacked below it. */
   .pair {
     display: flex;

@@ -103,6 +103,27 @@ const first = (text: number) => text + 12 + 10;
 const last = (text: number) => text + 10 + 12;
 
 describe('the widths of the columns', () => {
+  it('fits the first render with the slot font and corrects a changed font before paint', () => {
+    const drawn: number[] = [];
+    const data = rows(40, 30);
+    function Hinted() {
+      const scope = useRef<HTMLDivElement>(null);
+      const fit = useTableFit({
+        columns, rows: data, window: undefined, available: 0, scope, epoch: 24,
+        initialFit: { width: 700, fontFamily: 'sans-serif', fontSize: 13 },
+      });
+      drawn.push(fit.plan.widths[0]!);
+      return <div ref={scope} />;
+    }
+
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => {
+      widthOf = (text) => text.length * 4;
+      return Object.assign(document.createElement('div').style, { fontSize: '12px', fontFamily: 'sans-serif', fontWeight: '400' });
+    });
+    render(<Hinted />);
+    expect(drawn).toEqual([first(40 * 5), first(40 * 4)]);
+  });
+
   it('reads only entering rows on a scroll and measures a replacement in the same window', () => {
     const out: Probe = { widths: [] };
     const data = Array.from({ length: 1000 }, (_, i) => ({ name: `row-${i}`, note: '' }));

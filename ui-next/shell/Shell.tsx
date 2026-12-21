@@ -112,12 +112,28 @@ export type ShellProps = {
   readonly tabLabels?: TabLabels | undefined;
 };
 
+// A page settling changes only the island. Keep the release update below the
+// surrounding navigation, providers and window controls.
+function PageIsland({ registration, tabs, renderPage, pageKey, empty, prefix, panelId }: Pick<ShellProps, 'registration' | 'tabs' | 'renderPage' | 'pageKey' | 'empty'> & {
+  readonly prefix: string;
+  readonly panelId: string;
+}) {
+  const { plugin, layout = 'document' } = registration;
+  const hold = usePageHold(tabs, layout, pageKey);
+  const shown = hold.held?.layout ?? layout;
+  return (
+    <main className={styles.island} data-shell-region="island" data-split={shown === 'split' ? '' : undefined} data-shell-focus="" tabIndex={-1} aria-label={`${plugin.name} workspace`}>
+      <PageHost renderPage={renderPage} pageKey={pageKey} empty={empty} layout={layout} hold={hold} prefix={prefix} panelId={panelId} />
+    </main>
+  );
+}
+
 /**
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
 export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, chrome, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
-  const { plugin, rail, sidebar, scope, layout = 'document', pending = false, held = false, inspector } = registration;
+  const { plugin, rail, sidebar, scope, pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
   const panelId = `${ids}-panel`;
@@ -131,9 +147,6 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   useRegionKeys(root, drawn?.onClose);
   usePanelChords(panel?.store);
   useTabChords(tabs, onCloseWindow);
-  // The page on screen: while the tab on screen holds the page it left (the page it moved to loads), that page, laid out as it was drawn. The island is clear under a page that draws its own islands.
-  const hold = usePageHold(tabs, layout, pageKey);
-  const shown = hold.held?.layout ?? layout;
 
   const hasRail = (rail !== undefined && rail.entries.length > 0) || pending || held;
   const hasSidebar = sidebar !== undefined || pending || held;
@@ -144,11 +157,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
         <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined} data-inspector={drawn === undefined ? undefined : ''}>
           {hasRail ? <Rail rail={rail} onSelect={onSelectRail} onSelectFooter={onSelectRailFooter} onMove={onMoveRail} onHide={onHideRail} /> : null}
           {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} onIntent={onSidebarIntent} /> : null}
-          <main className={styles.island} data-shell-region="island" data-split={shown === 'split' ? '' : undefined} data-shell-focus="" tabIndex={-1} aria-label={`${plugin.name} workspace`}>
-            {/* A document page that scrolls is a tab stop of its own, as the tabs pattern asks of a panel that may hold no focusable content: a page of text
-                scrolls from the keyboard. A pane scrolls nothing here: its own region is the stop. */}
-            <PageHost renderPage={renderPage} pageKey={pageKey} empty={empty} layout={layout} hold={hold} prefix={prefix} panelId={panelId} />
-          </main>
+          <PageIsland registration={registration} tabs={tabs} renderPage={renderPage} pageKey={pageKey} empty={empty} prefix={prefix} panelId={panelId} />
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}

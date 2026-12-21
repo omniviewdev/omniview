@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
@@ -101,6 +101,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
  */
 export function DataTable<TRow>({
   label,
+  initialFit,
   rows,
   getRowKey,
   columns,
@@ -134,8 +135,13 @@ export function DataTable<TRow>({
   const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
   const visible = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
-  const width = useMeasure(regionRef, widthOf, 0);
-  const windowed = useVirtualRows({ count: sorted.length, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP, anticipate: true });
+  const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
+  // One visible row plus overscan covers a short list. Draw it directly but
+  // keep observing the viewport so a burst of rows needs no second commit.
+  const count = sorted.length;
+  const small = count <= OVERSCAN + 1;
+  const windowed = useVirtualRows({ count: small ? 0 : count, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP, anticipate: true });
+  const items = small ? undefined : windowed.items;
 
   const hasSelection = selection !== undefined;
   const placeholder = pending && sorted.length === 0;
@@ -146,8 +152,8 @@ export function DataTable<TRow>({
   const canSort = onSortChange !== undefined;
   const widths = layout?.widths;
   const fitted = useMemo(() => fitColumns(visible, hasSelection, canSort, widths), [visible, hasSelection, canSort, widths]);
-  const first = windowed.items[0];
-  const last = windowed.items.at(-1);
+  const first = items?.[0];
+  const last = items?.at(-1);
   const { plan, inputs } = useTableFit({
     columns: fitted,
     rows: sorted,
@@ -155,6 +161,7 @@ export function DataTable<TRow>({
     available: width,
     scope: regionRef,
     epoch: rowHeight,
+    initialFit,
   });
   // A handle on the end edge of each column the person may size, and only where the table can keep what they do. A drag runs outside React and the keys of a handle do not
   // drag: the controller reads what the last commit drew from a ref (`useResize`), so nothing here depends on it.
@@ -243,7 +250,7 @@ export function DataTable<TRow>({
     region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
   };
 
-  const onBodyClick = (event: MouseEvent<HTMLTableSectionElement>) => {
+  const onBodyClick = useCallback((event: MouseEvent<HTMLTableSectionElement>) => {
     const target = event.target;
     if (event.defaultPrevented || !(target instanceof Element)) {
       return;
@@ -266,7 +273,27 @@ export function DataTable<TRow>({
     }
 
     onRowActivate?.(original, event);
-  };
+  }, [sorted, selectReason, selection, onRowActivate]);
+
+  const { totalSize } = windowed;
+  const body = useMemo(() => (
+    <TableBody
+      rows={sorted}
+      items={items}
+      totalSize={totalSize}
+      rowHeight={rowHeight}
+      columns={visible}
+      selection={selection}
+      reason={selectReason}
+      reasonId={reasonId}
+      pins={pins}
+      menu={rowMenu}
+      groupStart={sort === undefined ? groupStart : undefined}
+      span={fitted.length}
+      placeholder={placeholder}
+      onClick={onBodyClick}
+    />
+  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, sort, groupStart, fitted.length, placeholder, onBodyClick]);
 
   // Moving the body window changes none of the header controls or their drag bindings.
   const header = useMemo(() => (
@@ -343,22 +370,7 @@ export function DataTable<TRow>({
           ))}
         </colgroup>
         {header}
-        <TableBody
-          rows={sorted}
-          items={windowed.items}
-          totalSize={windowed.totalSize}
-          rowHeight={rowHeight}
-          columns={visible}
-          selection={selection}
-          reason={selectReason}
-          reasonId={reasonId}
-          pins={pins}
-          menu={rowMenu}
-          groupStart={sort === undefined ? groupStart : undefined}
-          span={fitted.length}
-          placeholder={placeholder}
-          onClick={onBodyClick}
-        />
+        {body}
       </table>
     </div>
   );
