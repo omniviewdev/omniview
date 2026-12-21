@@ -137,7 +137,7 @@ func ownBulkRequests(ctx context.Context, input []resourcev2.ActionRequest) ([]r
 
 func validateBulkMember(ctx context.Context, request resourcev2.ActionRequest) (string, []byte, error) {
 	descriptor := request.ExpectedDescriptor
-	if request.Scope() != sdkaction.ScopeInstance || descriptor == nil || descriptor.ID != request.Action || isHostActionID(request.Action) {
+	if request.Scope() != sdkaction.ScopeInstance || descriptor == nil || descriptor.ID != request.Action || reservedActionID(request.Action) {
 		return "", nil, resourcev2.NewError("INVALID_REQUEST", "Bulk actions require an exact advertised instance action for every resource.")
 	}
 	if err := validateHostActionRequest(ctx, request); err != nil {

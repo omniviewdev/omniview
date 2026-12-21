@@ -261,15 +261,16 @@ This changes host code. A plugin is not rebuilt for it. No SDK change goes with 
 | Before | Now |
 | --- | --- |
 | The host's delete action is `@host/delete`. | It is `omniview/resource.delete.v1`, the host id form (`ident.HostActionID`). |
-| The registry refuses an action id that has the old host prefix or that parses as a host id. | It refuses an action id that parses as a host id. An id with the old prefix is an ordinary id of no meaning to the host, and a request with it is refused as an action that does not exist. |
-| `hostActionPrefix` and `reservedHostActionID` in `backend/pkg/actions`. | Deleted. `isHostActionID` is the one test, and it calls `ident.ParseHostActionID`. |
+| The registry refuses a provider action id that parses as a host id or that has the old host prefix. | It refuses a provider action id that begins with `omniview/`, whatever follows (`omniview/dev.plugins.v0` included), in the provider's catalog, in `Registry.Resolve` and in a bulk member. A plugin's tool id was already refused: a tool id has no `/`. |
+| A provider may advertise an id with the old prefix once the host stops reading it. | It may not. The prefix is retired: history holds runs under the old delete id, which mean the host's delete, so no provider may make new rows under that string. A catalog that advertises an id with it is refused. Nothing accepts the old id, and a request with it is refused as an action that does not exist. |
+| `hostActionPrefix` and `reservedHostActionID` in `backend/pkg/actions`. | Deleted. `reservedActionID` is the one test for a provider's catalog and a bulk member: the `omniview/` namespace or the retired prefix. `Registry.Resolve` refuses the namespace. |
 | The history digest of a delete run hashes the namespace `omniview/native/action/v1:` and the old delete id. | It hashes the same namespace and `omniview/resource.delete.v1`. |
 | The ids of a row menu item and of a bulk command begin with the old host prefix, then `action:row` or `action:bulk:<id>`. | They are `omniview.menu:row:…` and `omniview.menu:bulk:<id>`. |
 | The consent window's strict decode of a delete request accepts only the old delete id. | It accepts only `omniview/resource.delete.v1`. A delete request with any other action is unreadable, and nothing can be approved. |
 
 - **History.** A run that the history provider recorded before this change keeps its old `actionId` and its old digest. A read of the history lists it, and it does not match a run of the delete made now. There is no alias and no rewrite.
-- **Agents.** No tool name changes. The delete has no tool of its own: the relay's resource tools name a delete by resource, and the host's families keep their names. The `actionId` that `omniview/graph.action_runs.v1` reports for a delete run recorded after this change is the new id.
-- **Plugins.** A plugin that advertised an id of the host form was already refused, and still is. No plugin of the Kubernetes, AWS or Vault repositories declares one.
+- **Agents.** No tool name changes. The delete has no tool of its own: the relay's resource tools name a delete by resource, and the host's families keep their names. The `action_id` that `omniview/graph.action_runs.v1` reports for a delete run recorded after this change is the new id.
+- **Plugins.** A plugin that advertised an id of the host form was already refused, and still is, and so is every id that begins with `omniview/`. No plugin of the Kubernetes (its Helm package included), AWS, Vault or Containers repositories declares an id with that prefix or the retired one.
 - **Keymaps, pins and saved menus.** None holds the delete's id or a menu id. The delete is not in the action catalog, so it has no shortcut, and menu ids are made when a menu is drawn.
 
 ## Check the migration

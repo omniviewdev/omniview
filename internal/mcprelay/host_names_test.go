@@ -101,7 +101,7 @@ func TestAHostDescriptorWithoutAHostIDIsNotOffered(t *testing.T) {
 }
 
 func TestToolAdmissionRejectsTheWholeInvalidPluginCatalog(t *testing.T) {
-	for _, id := range []string{"omniview/dev.plugins.v1", actions.DeleteActionID, "Find", "find-it", "graph.find"} {
+	for _, id := range []string{"omniview/dev.plugins.v1", actions.DeleteActionID, "omniview/dev.plugins.v0", "omniview/anything", "Find", "find-it", "graph.find"} {
 		t.Run(id, func(t *testing.T) {
 			ctrl := tools.NewController(logging.NewNop(), nil)
 			good := hostToolOf("find", sdkaction.EffectRead).Descriptor
@@ -120,7 +120,7 @@ func TestToolAdmissionRejectsTheWholeInvalidPluginCatalog(t *testing.T) {
 
 // Exercise the relay's own name check with descriptors that would not get past controller admission.
 func TestAPluginDescriptorWithAHostIDIsNotOffered(t *testing.T) {
-	ids := []string{"find", "omniview/graph.find.v1", "omniview/dev.plugins.v1", "host/delete", "Find", "find-it", "graph.find"}
+	ids := []string{"find", "omniview/graph.find.v1", "omniview/dev.plugins.v1", "omniview/dev.plugins.v0", "omniview/anything", "host/delete", "Find", "find-it", "graph.find"}
 	descriptors := make([]sdkaction.Descriptor, len(ids))
 	for i, id := range ids {
 		descriptors[i] = hostToolOf(id, sdkaction.EffectRead).Descriptor
@@ -135,6 +135,8 @@ func TestAPluginDescriptorWithAHostIDIsNotOffered(t *testing.T) {
 		"find":                    StatusOK,
 		"omniview/graph.find.v1":  StatusInvalidName,
 		"omniview/dev.plugins.v1": StatusInvalidName,
+		"omniview/dev.plugins.v0": StatusInvalidName,
+		"omniview/anything":       StatusInvalidName,
 		"host/delete":             StatusInvalidName,
 		"Find":                    StatusInvalidName,
 		"find-it":                 StatusInvalidName,
@@ -321,10 +323,22 @@ func TestPluginToolActivityUsesItsFullMCPName(t *testing.T) {
 	require.Equal(t, name, requireAgentActivity(t, h, sdkaction.OutcomeSucceeded).Presentation.Title)
 }
 
-// The host's delete belongs to the host, and a plugin offers it by no lane. A tool of a plugin is refused by the name rule, since a host id is not a plugin's tool id. A resource action has
-// no name rule of its own: the registry refuses a provider that advertises a host id before the relay sees it. The host's own families are not held to this: they are host code, and the
-// host catalog (action P9, PR 5a) refuses a second entry with the id of the delete.
-func TestTheHostsDeleteIsOfferedByNoPluginLane(t *testing.T) {
+// The host's delete belongs to the host, and no lane of the relay offers it as a tool. A tool of a plugin and a tool of a family are refused by their name rules, since it passes
+// neither: a family is held to the host id rule and, beside it, to never declaring the native delete. A resource action has no name rule of its own: the registry refuses a provider
+// that advertises an id of the host's namespace before the relay sees it.
+func TestTheHostsDeleteIsOfferedByNoLane(t *testing.T) {
+	t.Run("a host family", func(t *testing.T) {
+		catalog, calls := hostCatalog([]HostTools{idFamily{declared: []actions.MCPHostTool{
+			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive), hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead),
+		}}})
+		status := map[string]string{}
+		for _, info := range catalog {
+			status[info.Name] = info.Status
+		}
+		require.Equal(t, map[string]string{actions.DeleteActionID: StatusInvalidName, "omniview/fixture.echo.v1": StatusOK}, status)
+		require.Equal(t, []string{"omniview_fixture_echo"}, slices.Sorted(maps.Keys(calls)))
+	})
+
 	t.Run("a plugin's tools", func(t *testing.T) {
 		catalog := BuildCatalog(map[string]tools.PluginTools{"acme": {Meta: config.PluginMeta{ID: "acme"}, Tools: []sdkaction.Descriptor{
 			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive).Descriptor, hostToolOf("check", sdkaction.EffectRead).Descriptor,
@@ -370,7 +384,9 @@ func TestTheHostsDeleteIsOfferedByNoPluginLane(t *testing.T) {
 		plugins := map[string]tools.PluginTools{"acme": {Meta: config.PluginMeta{ID: "acme", Name: "Acme"}, Tools: []sdkaction.Descriptor{
 			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive).Descriptor, hostToolOf("check", sdkaction.EffectRead).Descriptor,
 		}}}
-		family := idFamily{declared: []actions.MCPHostTool{hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead)}}
+		family := idFamily{declared: []actions.MCPHostTool{
+			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive), hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead),
+		}}
 		h := hostHarness(t, family, plugins)
 		require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
 		h.relay.resync()

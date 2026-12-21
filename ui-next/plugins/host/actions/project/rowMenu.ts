@@ -6,7 +6,8 @@ type RowMenuSections = {
   readonly destructive: readonly MenuItem[];
 };
 
-const PREFIX = 'omniview.menu:row';
+const NAMESPACE = 'omniview.menu:';
+const PREFIX = `${NAMESPACE}row`;
 const ACTIONS: MenuItem = { kind: 'separator', id: `${PREFIX}:actions` };
 const DANGER: MenuItem = { kind: 'separator', id: `${PREFIX}:danger` };
 
@@ -55,11 +56,14 @@ export function projectRowMenu(items: readonly ActionItemV1[], select: (item: Ac
   return { regular, destructive };
 }
 
-/** Keep the extension source's item IDs and callbacks; put destructive items in the final section. */
-export function joinRowMenu(existing: readonly MenuItem[], { regular, destructive }: RowMenuSections): readonly MenuItem[] {
+/**
+ * Keep the extension source's item IDs and callbacks; put destructive items in the final section. The host draws its items under `omniview.menu:`. A page's own item
+ * that chose an id in that namespace is given the prefix `page:`, so that no two items of a menu have the key of a host item. Every other id, an extension's included, is as it was.
+ */
+export function joinRowMenu(source: readonly MenuItem[], { regular, destructive }: RowMenuSections): readonly MenuItem[] {
   const menu: MenuItem[] = [];
   const existingDanger: MenuItem[] = [];
-  for (const item of existing) {
+  for (const item of source.map(own => (own.id.startsWith(NAMESPACE) ? { ...own, id: `page:${own.id}` } : own))) {
     if ('destructive' in item && item.destructive) {
       existingDanger.push(item);
     } else {

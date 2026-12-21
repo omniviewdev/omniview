@@ -285,7 +285,8 @@ func (r *Registry) list(ctx context.Context, source Source, plugin string, route
 }
 
 func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, input resourcev2.ActionRequest, streaming *bool) (Plan, error) {
-	if isHostActionID(input.Action) {
+	// An id of the retired prefix is not refused here: no catalog holds it, so it answers as an id that never existed.
+	if inHostNamespace(input.Action) {
 		return Plan{}, resourcev2.NewError("INVALID_REQUEST", "This action ID is reserved for the host.")
 	}
 	if source.Discovery {
@@ -822,7 +823,7 @@ func fetchActionDescriptors(ctx context.Context, source Source, provider resourc
 		return nil, false, err
 	}
 	for i := range list {
-		if isHostActionID(list[i].ID) {
+		if reservedActionID(list[i].ID) {
 			return nil, false, resourcev2.NewError("PROVIDER_ERROR", "A provider advertised an action ID reserved for the host.")
 		}
 	}

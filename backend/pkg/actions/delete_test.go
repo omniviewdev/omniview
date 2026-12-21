@@ -85,7 +85,6 @@ func TestDeleteActionIDIsTheHostIDForm(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ident.HostActionID{Area: "resource", Verb: "delete", Major: 1}, parsed)
 	require.Equal(t, DeleteActionID, parsed.String())
-	require.True(t, isHostActionID(DeleteActionID))
 }
 
 // The history digest of a delete run is the hash of the native action namespace and the delete id, and of nothing a catalog pins.
@@ -103,22 +102,71 @@ func TestDeleteRunDigestIsTheHashOfTheDeleteID(t *testing.T) {
 	require.NotEqual(t, deleteRunDigest, hex.EncodeToString(old[:]))
 }
 
-// The old delete string is no longer the host's. It is an id no provider advertises, so a request with it is refused as an action that does not exist, and not as a reserved one.
+// The old delete string is accepted by nothing. A request with it is refused as an action that the provider does not advertise, and the request
+// for an id the provider does advertise resolves, so that the refusal is the id's.
 func TestTheOldDeleteStringIsAnUnknownAction(t *testing.T) {
 	oldDeleteID := "@" + "host/delete" // Written in two parts so that a search for the old prefix finds only the migration note.
-	require.False(t, isHostActionID(oldDeleteID))
 	fixture := newRegistryFixture(t, 1, 1)
 	ctx := t.Context()
 	source := fixture.source(ctx)
+	registry := NewRegistry()
+
+	control := fixture.request()
+	_, err := registry.Resolve(ctx, source, registryTestPlugin, control, nil)
+	require.NoError(t, err, "the fixture's own id resolves")
+
 	request := fixture.request()
 	request.Action = oldDeleteID
-	_, err := NewRegistry().Resolve(ctx, source, registryTestPlugin, request, nil)
+	_, err = registry.Resolve(ctx, source, registryTestPlugin, request, nil)
 	require.Error(t, err)
-	require.NotContains(t, err.Error(), "reserved for the host")
+	unadvertised := fixture.request()
+	unadvertised.Action = "never-advertised"
+	_, want := registry.Resolve(ctx, source, registryTestPlugin, unadvertised, nil)
+	require.Equal(t, resourcev2.ErrorCode(want), resourcev2.ErrorCode(err), "the old id answers as an id that never existed")
+	require.Equal(t, want.Error(), err.Error())
+}
+
+// Recorded history holds rows under the old delete string that mean the host's delete. The string is retired, not aliased: no provider may advertise an id
+// that begins with it, so that no new row can be made under it, and nothing accepts it.
+func TestProviderCannotAdvertiseTheRetiredHostPrefix(t *testing.T) {
+	for _, id := range []string{"@" + "host/delete", "@" + "host/other", "@" + "host/"} {
+		t.Run(id, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			fixture.list[0].ID = id
+			ctx := t.Context()
+			source := fixture.source(ctx)
+			request := fixture.request()
+			registry := NewRegistry()
+			list, err := registry.List(ctx, source, registryTestPlugin, request.Route, request.TypeTarget.Type)
+			require.Equal(t, "PROVIDER_ERROR", resourcev2.ErrorCode(err))
+			require.Empty(t, list)
+			_, err = registry.Resolve(ctx, source, registryTestPlugin, request, nil)
+			require.Error(t, err, "a catalog that advertises the retired id plans nothing")
+		})
+	}
+}
+
+// A bulk member of either kind of reserved id is refused before the descriptor is looked at.
+func TestBulkMemberRefusesEveryReservedID(t *testing.T) {
+	for _, id := range []string{DeleteActionID, "omniview/dev.plugins.v0", "omniview/anything", "@" + "host/delete"} {
+		t.Run(id, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			request := fixture.request()
+			request.Action = id
+			descriptor := fixture.list[0].Clone()
+			descriptor.ID = id
+			request.ExpectedDescriptor = &descriptor
+			_, _, err := validateBulkMember(t.Context(), request)
+			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+		})
+	}
 }
 
 func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
-	for _, id := range []string{DeleteActionID, "omniview/resource.apply.v1", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v2147483647"} {
+	for _, id := range []string{
+		DeleteActionID, "omniview/resource.apply.v1", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v2147483647",
+		"omniview/dev.plugins.v0", "omniview/Delete.v1", "omniview/anything", "omniview/",
+	} {
 		t.Run(id, func(t *testing.T) {
 			fixture := newRegistryFixture(t, 1, 1)
 			fixture.list[0].ID = id
@@ -136,9 +184,17 @@ func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
 	}
 }
 
-func TestProviderCanUseNonHostActionSelectors(t *testing.T) {
+// The reserved namespace is the prefix `omniview/`. An id that only looks like it is the provider's own.
+func TestProviderCanUseIDsOutsideTheHostNamespace(t *testing.T) {
+	for _, id := range []string{"omniview", "omniview-dev/x", "omniview.dev.plugins.v1", "acme/omniview/x", "Omniview/x"} {
+		t.Run(id, func(t *testing.T) { providerMayUseID(t, id) })
+	}
+}
+
+func providerMayUseID(t *testing.T, id string) {
+	t.Helper()
 	fixture := newRegistryFixture(t, 1, 1)
-	fixture.list[0].ID = "omniview/dev.plugins.v0" // Not a host ID: majors start at one.
+	fixture.list[0].ID = id
 	ctx := t.Context()
 	source := fixture.source(ctx)
 	request := fixture.request()
