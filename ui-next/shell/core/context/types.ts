@@ -14,7 +14,7 @@ export type ScopeDimensionV1 = { readonly dimension: string; readonly values: re
  * One bounded, serialisable record of the page on screen. A hint, never authority: a page writes part of it and plugin code shares the window's JavaScript realm, so nothing may treat it as proof of what the person is looking at.
  * It holds no row, log or terminal text: only labels (a record's display name, a resource's name, the tab's title and crumbs).
  */
-export interface PageContextV1 {
+export type PageContextV1 = {
   readonly v: 1;
   /** Changes when another tab is shown, even if the person returns to the same one. */
   readonly visit: number;
@@ -26,7 +26,7 @@ export interface PageContextV1 {
   readonly scope?: readonly ScopeDimensionV1[];
   readonly panel?: { readonly tool: PanelToolV1; readonly subject?: SubjectV1 };
   readonly unsaved: boolean;
-}
+};
 
 /** What the host gathers, unbounded. The deriver bounds it. */
 export type PageInput = Omit<PageContextV1, 'v'>;

@@ -148,7 +148,7 @@ const absent = (value: unknown): boolean => value === undefined || value === nul
  * The own data members `keys` of an object, in that order, read once: `undefined` for what is not an object, or has an accessor for one of them, or has one of them only by inheritance. A member it does not have is `undefined` in the answer. No getter runs and
  * nothing is read twice, so a value that changes when it is read cannot show two faces.
  */
-function dataOf(value: unknown, keys: readonly string[]): unknown[] | undefined {
+export function dataOf(value: unknown, keys: readonly string[]): unknown[] | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return undefined;
   }
@@ -320,7 +320,122 @@ export function boundedLabel(text: unknown): string | undefined {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? MAX_LABEL_UNITS - 1 : MAX_LABEL_UNITS);
 }
 
-/** Stub: filled in by the change that follows the tests. */
-export function admitSubject(_value: unknown): SubjectV1 | undefined {
-  return undefined;
+/** The subjects `admitSubject` made. They are frozen copies, so an admitted subject is admitted again as the same object, at no cost. */
+const ADMITTED = new WeakSet<object>();
+
+function freezeSubject<T extends SubjectV1>(subject: T): T {
+  Object.freeze(subject.route);
+  if (subject.kind === 'resource') {
+    const { address } = subject.reference;
+    address.scope.forEach((entry) => Object.freeze(entry));
+    Object.freeze(address.scope);
+    Object.freeze(address);
+    Object.freeze(subject.reference);
+    if (subject.part) {
+      Object.freeze(subject.part);
+    }
+  }
+
+  ADMITTED.add(subject);
+  return Object.freeze(subject);
+}
+
+/**
+ * The UTF-16 units of every text a subject holds, counted up to `limit` and a little past it. A unit is at least one byte of UTF-8, so a subject of more units than a number of bytes cannot fit in that many bytes, and nothing past the limit is
+ * added.
+ */
+function textUnits(subject: SubjectV1, limit: number): number {
+  let units = subject.route.connection.length + (subject.label?.length ?? 0);
+  if (subject.kind === 'type') {
+    return units + subject.plugin.length + subject.provider.length + subject.type.length;
+  }
+
+  if (subject.kind === 'resource') {
+    const { address, incarnation } = subject.reference;
+    units += address.provider.length + address.authority.length + address.type.length + address.id.length + (incarnation?.length ?? 0) + (subject.part ? subject.part.kind.length + subject.part.name.length : 0);
+    for (let at = 0; at < address.scope.length && units <= limit; at += 1) {
+      units += (address.scope[at]?.dimension.length ?? 0) + (address.scope[at]?.value.length ?? 0);
+    }
+  }
+
+  return units;
+}
+
+function admit(value: unknown, maxUnits: number): SubjectV1 | undefined {
+  const members = dataOf(value, ['kind', 'route', 'reference', 'part', 'plugin', 'provider', 'type', 'label']);
+  if (members === undefined) {
+    return undefined;
+  }
+
+  const [kind, routeValue, reference, part, plugin, provider, type, label] = members;
+  const route = dataOf(routeValue, ['connection']);
+  if (route === undefined || !isToken(route[0]) || (!absent(label) && typeof label !== 'string')) {
+    return undefined;
+  }
+
+  const connection = { connection: route[0] };
+  const named = typeof label === 'string' ? boundedLabel(label) : undefined;
+  const labelled = named === undefined ? {} : { label: named };
+  // A subject is of one arm. A member that belongs to another arm is a subject that says two things, and is refused, not narrowed to one of them.
+  if (kind === 'connection') {
+    return [reference, part, plugin, provider, type].every(absent) ? freezeSubject({ kind, route: connection, ...labelled }) : undefined;
+  }
+
+  if (kind === 'type') {
+    if (!absent(reference) || !absent(part) || !isToken(plugin) || !isToken(provider) || !isToken(type)) {
+      return undefined;
+    }
+
+    return freezeSubject({ kind, route: connection, plugin, provider, type, ...labelled });
+  }
+
+  if (kind !== 'resource' || ![plugin, provider, type].every(absent)) {
+    return undefined;
+  }
+
+  const held = dataOf(reference, ['address', 'incarnation']);
+  const address = addressOfJSON(held?.[0]);
+  const incarnation = held?.[1];
+  if (address === undefined || (!absent(incarnation) && typeof incarnation !== 'string')) {
+    return undefined;
+  }
+
+  let narrowed: PartV1 | undefined;
+  if (!absent(part)) {
+    const text = dataOf(part, ['kind', 'name']);
+    if (text === undefined || typeof text[0] !== 'string' || typeof text[1] !== 'string') {
+      return undefined;
+    }
+
+    narrowed = { kind: text[0], name: text[1] };
+  }
+
+  const subject: SubjectV1 = {
+    kind,
+    route: connection,
+    reference: { address, ...(typeof incarnation === 'string' ? { incarnation } : {}) },
+    ...(narrowed ? { part: narrowed } : {}),
+    ...labelled,
+  };
+  // The size is checked before the key, which is made of the address's text.
+  return textUnits(subject, maxUnits) > maxUnits || subjectKey(subject) === undefined ? undefined : freezeSubject(subject);
+}
+
+/**
+ * A subject a page or a plugin wrote in code, as a frozen copy the host can hold: of one arm (`kind` is required and the members of another arm are refused), within Go's ceilings, with a label cut at 120 units. It reads own data members once and
+ * never runs a getter or an iterator, so a subject that changes when it is read, or one made of a Proxy, is refused and cannot throw. `undefined` for what is not a subject, has no `subjectKey`, or holds more than `maxUnits` UTF-16 units of text
+ * (the caller's bound on what it will hold: it is checked before any text is made of the subject). A subject this function made is returned as it is.
+ */
+export function admitSubject(value: unknown, maxUnits = Number.MAX_SAFE_INTEGER): SubjectV1 | undefined {
+  if (typeof value === 'object' && value !== null && ADMITTED.has(value)) {
+    return textUnits(value as SubjectV1, maxUnits) > maxUnits ? undefined : (value as SubjectV1);
+  }
+
+  try {
+    const subject = admit(value, maxUnits);
+    return subject !== undefined && textUnits(subject, maxUnits) > maxUnits ? undefined : subject;
+  } catch {
+    // An object whose own traps throw (a Proxy) is not data.
+    return undefined;
+  }
 }

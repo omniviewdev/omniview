@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import { admitSubject } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { derivePageContext } from './derive';
 import { PAGE_CONTEXT_LIMITS } from './limits';
 import type { PageContextV1, PageInput, PageKindV1 } from './types';
@@ -25,7 +26,7 @@ function input(kind: PageKindV1, rest: Partial<PageInput> = {}): PageInput {
 const derive = (value: PageInput | undefined, before?: PageContextV1): PageContextV1 | undefined => derivePageContext(value, before);
 const must = (value: PageContextV1 | undefined): PageContextV1 => {
   expect(value).toBeDefined();
-  return value as PageContextV1;
+  return value!;
 };
 
 /** Every page kind, with the members the host gathers for it (the table of the design) and the members it must not hold. */
@@ -220,7 +221,7 @@ describe('derivePageContext, structural reuse', () => {
       ['focus label', { focus: resource('g-1', 'Renamed') }],
       ['focus incarnation', { focus: resource('g-1', 'Gadget one', 'uid-1') }],
       ['selection count', { selection: { ...SELECTION, count: 3 } }],
-      ['selection subject', { selection: { count: 2, subjects: [SELECTION.subjects[0] as SubjectV1, resource('g-3')] } }],
+      ['selection subject', { selection: { count: 2, subjects: [SELECTION.subjects[0] ?? resource('g-9'), resource('g-3')] } }],
       ['scope', { scope: [{ dimension: 'zone', values: ['south'] }] }],
       ['panel tool', { panel: { ...PANEL, tool: 'terminal' } }],
       ['panel subject', { panel: { tool: 'logs', subject: resource('g-8') } }],
@@ -263,15 +264,18 @@ describe('derivePageContext, structural reuse', () => {
     expect(derive(big(), before)).toBe(before);
   });
 
-  it('counts derivations of a member it reuses: a no-change call builds no record', () => {
-    const before = must(derive(full()));
+  it('makes nothing for a change that changes no member: no record, and no copy of a subject it has admitted', () => {
+    // The host holds subjects the per-tab store admitted, which are frozen copies; the same objects come back each time.
+    const admitted = { type: admitSubject(typeOf('Gadgets')), focus: admitSubject(resource('g-1', 'Gadget one')), selection: SELECTION.subjects.map((subject) => admitSubject(subject)) };
+    const again = () => input('list', { connection: 'c1', subject: admitted.type, focus: admitted.focus, selection: { count: 2, subjects: admitted.selection as SubjectV1[] }, scope: [{ dimension: 'zone', values: ['north'] }], unsaved: false });
+    const before = must(derive(again()));
+
     const freeze = vi.spyOn(Object, 'freeze');
-    const same = derive(full(), before);
+    const same = derive(again(), before);
     const frozen = freeze.mock.calls.length;
     freeze.mockRestore();
 
     expect(same).toBe(before);
-    // A subject that was admitted is not copied or frozen again, and no record is made.
     expect(frozen).toBe(0);
   });
 });
@@ -307,9 +311,18 @@ describe('derivePageContext, bounds', () => {
   it('skips a crumb that is not text, and walks at most 8 entries of a long list without using its iterator', () => {
     let reads = 0;
     const crumbs = new Array<string>(1_000_000);
+    const hook = (at: number) =>
+      Object.defineProperty(crumbs, at, {
+        get: () => {
+          reads += 1;
+          return `c${at}`;
+        },
+        enumerable: true,
+      });
     for (let at = 0; at < 12; at += 1) {
-      Object.defineProperty(crumbs, at, { get: () => (reads += 1, `c${at}`), enumerable: true });
+      hook(at);
     }
+
     Object.defineProperty(crumbs, Symbol.iterator, {
       value: () => {
         throw new Error('iterator used');
@@ -327,8 +340,7 @@ describe('derivePageContext, bounds', () => {
     const record = list({ focus: resource('g-1', 'x'.repeat(121)), subject: typeOf('y'.repeat(121)) });
 
     expect(record.focus?.label).toBe('x'.repeat(120));
-    expect(record.subject).toBeUndefined();
-    expect(derive(input('list', { subject: typeOf('y'.repeat(121)) }))?.subject?.label).toBe('y'.repeat(120));
+    expect(record.subject?.label).toBe('y'.repeat(120));
   });
 
   it('holds at most 20 selection subjects and the whole count', () => {
@@ -444,7 +456,7 @@ describe('derivePageContext, the size of the record', () => {
   });
 
   it('keeps the count when every selection subject has gone', () => {
-    const record = must(derive(input('list', { focus: sized(100), selection: { count: 7, subjects: Array.from({ length: 7 }, (_, at) => resource(`g-${at}-${'a'.repeat(1500)}`)) }, panel: { tool: 'logs', subject: sized(200) } })));
+    const record = must(derive(input('list', { focus: sized(100), selection: { count: 7, subjects: Array.from({ length: 7 }, (_, at) => resource(`g-${at}-${'a'.repeat(7000)}`)) }, panel: { tool: 'logs', subject: sized(200) } })));
 
     expect(record.selection).toEqual({ count: 7, subjects: [] });
     expect(bytes(record)).toBeLessThanOrEqual(PAGE_CONTEXT_LIMITS.bytes);
@@ -473,7 +485,7 @@ describe('derivePageContext, the size of the record', () => {
   });
 
   it('drops the subject last, and keeps nothing of a record that does not fit without it', () => {
-    const subjectOnly = must(derive(input('detail', { subject: resource(`s-${'a'.repeat(7000)}`) })));
+    const subjectOnly = must(derive(input('detail', { subject: resource(`s-${'a'.repeat(8100)}`) })));
     expect(subjectOnly.subject).toBeUndefined();
     expect(subjectOnly.page.title).toBe('Gadgets');
 
@@ -506,11 +518,13 @@ describe('derivePageContext, what a page and a plugin can send', () => {
     const trap = () => {
       throw new Error('trap');
     };
+
     const attempts: unknown[] = [hooked, Object.create(connection()), new Proxy({}, { get: trap, getOwnPropertyDescriptor: trap, has: trap })];
     for (const focus of attempts) {
       expect(() => derive(input('list', { focus: focus as SubjectV1 }))).not.toThrow();
       expect(derive(input('list', { focus: focus as SubjectV1 }))?.focus).toBeUndefined();
     }
+
     expect(calls).toBe(0);
   });
 

@@ -219,9 +219,18 @@ describe('what a page writes is bounded and read as data, once', () => {
     const { a, store } = world();
     let reads = 0;
     const subjects = new Array<SubjectV1>(1_000_000);
+    const hook = (at: number) =>
+      Object.defineProperty(subjects, at, {
+        get: () => {
+          reads += 1;
+          return subject(`g-${at}`);
+        },
+        enumerable: true,
+      });
     for (let at = 0; at < 25; at += 1) {
-      Object.defineProperty(subjects, at, { get: () => (reads += 1, subject(`g-${at}`)), enumerable: true });
+      hook(at);
     }
+
     // Entries read through an accessor are refused, so none counts; what matters is that the walk is bounded.
     store.set(a, { selection: { count: 1_000_000, subjects } });
     expect(reads).toBe(0);
@@ -233,6 +242,7 @@ describe('what a page writes is bounded and read as data, once', () => {
     const trap = () => {
       throw new Error('trap');
     };
+
     let calls = 0;
     const hooked = { kind: 'connection', route };
     Object.defineProperty(hooked, 'label', { get: () => (calls += 1, 'Hooked'), enumerable: true });
@@ -245,9 +255,12 @@ describe('what a page writes is bounded and read as data, once', () => {
       Object.create({ kind: 'connection', route }),
     ];
     for (const focus of refused) {
-      expect(() => store.set(a, { focus: focus as SubjectV1 })).not.toThrow();
+      expect(() => {
+        store.set(a, { focus: focus as SubjectV1 });
+      }).not.toThrow();
       expect(store.get(a)).toBeUndefined();
     }
+
     expect(calls).toBe(0);
   });
 
@@ -263,7 +276,7 @@ describe('what a page writes is bounded and read as data, once', () => {
   it('ignores parts it does not know, and a parts object that is not one', () => {
     const { a, store } = world();
     const extra: Record<string, unknown> = { focus: subject('g-1'), hover: subject('g-2'), time: 5 };
-    store.set(a, extra as TabParts);
+    store.set(a, extra);
     expect(Object.keys(store.get(a) ?? {})).toEqual(['focus']);
 
     store.set(a, null as unknown as TabParts);

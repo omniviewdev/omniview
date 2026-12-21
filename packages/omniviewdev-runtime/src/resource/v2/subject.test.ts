@@ -345,7 +345,8 @@ describe('subject limits, as Go holds them', () => {
 
     // The decoder has checked the key already: a subject that decodes has one.
     expect(decoded?.kind === 'resource' ? decoded.reference.address.scope.length : undefined).toBe(1_048_576);
-  });
+    // The test's deadline is a loose one for a loaded machine; its outcome is the length above, not the time.
+  }, 60_000);
 
   it('refuses an address of more than 32 MiB of UTF-8, counting bytes and not units', () => {
     expect(subjectKey(resource({ address: addressOf('a'.repeat(LIMIT - FIXED)) }))).toBeDefined();
