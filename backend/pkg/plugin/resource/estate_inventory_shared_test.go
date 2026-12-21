@@ -595,6 +595,55 @@ func TestEstateInventoryFailureReachesEachWindowAsItsOwnState(t *testing.T) {
 	})
 }
 
+func TestEstateInventoryRouteBackoffAcrossPartitions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, inv, seen := estateSharedFixture(t, []string{"a", "b", "c", "d", "e", "f"}, 1)
+		var down atomic.Bool
+		down.Store(true)
+		seen.holdReads(func(context.Context, string, int) error {
+			if down.Load() {
+				return resourcev2.NewError("UNAVAILABLE", "offline")
+			}
+			return nil
+		})
+		estateSharedWindow(t, inv)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		t.Logf("provider calls in first second: %d", seen.enumerations.Load())
+		require.EqualValues(t, 4, seen.enumerations.Load())
+		down.Store(false)
+		report := estateTestReportWithin(t, inv, 700*time.Millisecond, func(r EstateInventoryReport) bool {
+			return r.Exhausted == 6
+		})
+		require.EqualValues(t, 4, report.Retries)
+		require.EqualValues(t, 10, seen.enumerations.Load())
+	})
+}
+
+func TestEstateInventoryPersistentFailureCapsProbeDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, inv, seen := estateSharedFixture(t, []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"}, 1)
+		calls := make(chan time.Time, 13)
+		seen.holdReads(func(context.Context, string, int) error {
+			calls <- time.Now()
+			return resourcev2.NewError("TIMEOUT", "offline")
+		})
+		estateSharedWindow(t, inv)
+		previous := <-calls
+		delay := 100 * time.Millisecond
+		for range 12 {
+			select {
+			case now := <-calls:
+				require.GreaterOrEqual(t, now.Sub(previous), delay)
+				previous = now
+				delay = min(2*delay, time.Minute)
+			case <-time.After(delay + time.Second):
+				t.Fatal("route did not probe within its bounded delay")
+			}
+		}
+	})
+}
+
 func TestEstateInventorySharedDiscoveryFencesCatalogChanges(t *testing.T) {
 	for _, op := range []string{"catalog", "values"} {
 		t.Run(op, func(t *testing.T) {

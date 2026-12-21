@@ -34,6 +34,7 @@ const (
 	estateInventoryMaxOwnerScopes  = estateInventoryMaxScopes / 2
 	estateInventoryMaxPages        = 2048
 	estateInventoryBackoff         = 100 * time.Millisecond
+	estateInventoryMaxBackoff      = time.Minute
 	estateInventoryRefresh         = 2 * time.Minute
 	estateInventoryMinScanDuration = 2 * time.Minute
 	estateInventoryPruneInterval   = 30 * time.Second
@@ -139,6 +140,7 @@ type estateInventoryLane struct {
 	batches        map[string]*estateInventoryBatch
 	active         *estateInventoryJob
 	ready          time.Time
+	backoff        time.Duration
 	created, turn  uint64
 	start          uint64
 	stopped        bool
@@ -425,6 +427,11 @@ func (s *EstateInventory) connectionReady(pluginID, connection string) {
 		return
 	}
 	lane.start++
+	if lane.backoff != 0 {
+		lane.backoff = 0
+		lane.ready = time.Now().Add(s.options.PagePace)
+		signalEstateInventory(s.wake)
+	}
 	// A page read before the start is not evidence after it, whoever asks.
 	lane.share.reset()
 	if !lane.stopped {
