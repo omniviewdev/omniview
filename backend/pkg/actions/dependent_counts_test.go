@@ -1,0 +1,230 @@
+package actions
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// dependentCounterFunc is a counter whose answer a test writes.
+type dependentCounterFunc func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts
+
+func (f dependentCounterFunc) CountDependents(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts {
+	return f(ctx, plugin, route, reference)
+}
+
+func widgetReference(request resourcev2.ActionRequest) resourcev2.ResourceReference {
+	return resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+		Provider: request.TypeTarget.Provider, Authority: request.TypeTarget.Authority, Type: request.TypeTarget.Type, ID: "widget-1",
+		Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}},
+	}, Incarnation: nil}
+}
+
+func countedDependents(n int, partial bool, types ...access.DependentCount) access.DependentCounts {
+	return access.DependentCounts{Total: &access.DependentNumber{N: n, AtLeast: false}, ByType: types, OmittedTypes: 0, Partial: partial, Reason: ""}
+}
+
+func dependentsOf(typ string, n int) access.DependentCount {
+	return access.DependentCount{Type: typ, DependentNumber: access.DependentNumber{N: n, AtLeast: false}}
+}
+
+// A question that carries counts is one that a person is asked about a destructive action on one resource. The counts are those of the target of the run, read as the window that asks, and no
+// other effect gets a member: the question of a write is what it always was.
+func TestOnlyADestructiveWindowRunsQuestionCarriesWhatDependsOnItsTarget(t *testing.T) {
+	for _, test := range []struct {
+		effect  sdkaction.Effect
+		counted bool
+	}{
+		{sdkaction.EffectRead, false},
+		{sdkaction.EffectWrite, false},
+		{sdkaction.EffectDestructive, true},
+	} {
+		t.Run(string(test.effect), func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			requireActionConsent(fixture, false, test.effect)
+			fixture.list[0].Scope = sdkaction.ScopeInstance
+			fixture.list[0].ParamsSchema = nil
+			hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+			usePipelineGuardRecorder(t, hub)
+			var reads atomic.Int32
+			var asked resourcev2.ResourceReference
+			hub.SetDependents(dependentCounterFunc(func(_ context.Context, plugin string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts {
+				reads.Add(1)
+				require.Equal(t, pipelineGuardPlugin, plugin)
+				asked = reference
+				return countedDependents(5, false, dependentsOf("widgets", 3), dependentsOf("gadgets", 2))
+			}))
+			presented := make(chan access.Confirmation, 1)
+			hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, req access.Confirmation) (bool, error) {
+				presented <- req
+				return false, nil
+			})))
+			request := pipelineGuardRequest(fixture)
+			request.Reference = widgetReference(request)
+			request.TypeTarget = nil
+
+			_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+
+			requirePipelineCode(t, err, "DECLINED")
+			confirmation := receiveConsentTest(t, presented)
+			require.Zero(t, provider.dispatches.Load())
+			wire, err := json.Marshal(confirmation)
+			require.NoError(t, err)
+			var fields map[string]any
+			require.NoError(t, json.Unmarshal(wire, &fields))
+			if !test.counted {
+				require.Nil(t, confirmation.DependentCounts)
+				require.NotContains(t, fields, "dependentCounts", "the question of an effect that is not destructive is what it always was")
+				require.Zero(t, reads.Load(), "and the graph is not read for it")
+				return
+			}
+			require.Equal(t, int32(1), reads.Load())
+			require.Equal(t, request.Reference, asked)
+			require.Equal(t, new(countedDependents(5, false, dependentsOf("gadgets", 2), dependentsOf("widgets", 3))), confirmation.DependentCounts, "the types are listed in order")
+			require.Equal(t, map[string]any{
+				"total": map[string]any{"n": float64(5)},
+				"byType": []any{
+					map[string]any{"type": "gadgets", "n": float64(2)},
+					map[string]any{"type": "widgets", "n": float64(3)},
+				},
+			}, fields["dependentCounts"])
+		})
+	}
+}
+
+// Whatever kept the graph from counting, the question says that it gave no count: it never carries zero for a graph that did not answer.
+func TestADestructiveQuestionWithoutACounterSaysNothingWasCounted(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	requireActionConsent(fixture, false, sdkaction.EffectDestructive)
+	fixture.list[0].Scope = sdkaction.ScopeInstance
+	fixture.list[0].ParamsSchema = nil
+	hub, _, ctx := newPipelineGuardHub(t, fixture, nil)
+	usePipelineGuardRecorder(t, hub)
+	presented := make(chan access.Confirmation, 1)
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, req access.Confirmation) (bool, error) {
+		presented <- req
+		return false, nil
+	})))
+	request := pipelineGuardRequest(fixture)
+	request.Reference = widgetReference(request)
+	request.TypeTarget = nil
+
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+
+	requirePipelineCode(t, err, "DECLINED")
+	confirmation := receiveConsentTest(t, presented)
+	require.Equal(t, new(access.NotCounted()), confirmation.DependentCounts)
+	require.Nil(t, confirmation.DependentCounts.Total)
+}
+
+// Only a window that a person is at is shown the count; the rule is the kind of the caller, never what the request says of itself.
+func TestOnlyAWindowIsAskedWithADependentCount(t *testing.T) {
+	destructive := &sdkaction.Descriptor{Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectDestructive}
+	write := &sdkaction.Descriptor{Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}
+	connection := &sdkaction.Descriptor{Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectDestructive}
+	window := invocation.ForWindow(func(string) application.Window { return nil }, "", nil)
+	allow := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+	for kind, scope := range map[invocation.Kind]*invocation.Scope{
+		invocation.KindWindow:     window,
+		invocation.KindHost:       invocation.NewScope(invocation.KindHost),
+		invocation.KindAgent:      invocation.ForAgent("session-1"),
+		invocation.KindAutomation: invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "plugin-a", "connection-a")),
+		invocation.KindPlugin:     invocation.ForPlugin("plugin-a"),
+		invocation.KindPluginUI:   invocation.ForPluginUI("plugin-a", window.Principal()),
+	} {
+		t.Run(string(kind), func(t *testing.T) {
+			ctx, err := allow.Admit(scope.Context(t.Context()), "resource.Action", invocation.Target{})
+			require.NoError(t, err)
+			require.Equal(t, kind == invocation.KindWindow, asksDependents(ctx, destructive))
+			require.False(t, asksDependents(ctx, write), "a write has no count")
+			require.False(t, asksDependents(ctx, connection), "only an action on one resource instance has a target to count")
+		})
+	}
+}
+
+func TestCountDependentsSaysNothingWasCountedWhenTheCounterDidNotAnswerInTime(t *testing.T) {
+	hub := New(diagnosticHost{}, nil)
+	var route resourcev2.AccessRoute
+	var reference resourcev2.ResourceReference
+	require.Equal(t, access.NotCounted(), hub.CountDependents(t.Context(), "acme", route, reference), "a hub with no counter says so")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	hub.SetDependents(dependentCounterFunc(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {
+		cancel()
+		return countedDependents(0, false)
+	}))
+	require.Equal(t, access.NotCounted(), hub.CountDependents(ctx, "acme", route, reference), "an answer that came after the question was given up is not shown")
+}
+
+func TestDependentCountsAreCutToWhatAQuestionMayCarry(t *testing.T) {
+	var many []access.DependentCount
+	for i := range access.MaxDependentTypes + 4 {
+		many = append(many, dependentsOf(fmt.Sprintf("type-%02d", i), 1))
+	}
+	bounded := boundDependentCounts(countedDependents(len(many), true, many...))
+	require.Len(t, bounded.ByType, access.MaxDependentTypes)
+	require.Equal(t, 4, bounded.OmittedTypes)
+	require.True(t, bounded.Partial)
+	require.Equal(t, len(many), bounded.Total.N, "what the list leaves out stays in the total")
+
+	odd := boundDependentCounts(countedDependents(4, false,
+		dependentsOf("widgets", 1), dependentsOf("bad\u202etype", 1), dependentsOf(strings.Repeat("t", maxDependentTypeBytes+1), 1), dependentsOf("gadgets", 0)))
+	require.Equal(t, []access.DependentCount{dependentsOf("widgets", 1)}, odd.ByType, "a type named in words that are not plain text, or too long, is not drawn")
+	require.Equal(t, 2, odd.OmittedTypes, "and the question says that it left some out; a type with none is not one")
+
+	negative := countedDependents(-1, false)
+	require.Equal(t, access.NotCounted(), boundDependentCounts(negative))
+	require.Equal(t, access.NotCounted(), boundDependentCounts(access.NotCounted()))
+	require.Equal(t, access.NotCounted(), boundDependentCounts(access.DependentCounts{Total: nil, ByType: many, OmittedTypes: 0, Partial: true, Reason: ""}), "a count with no total is not a count")
+}
+
+// A batch of a destructive action carries the count of each of its targets with the target; a batch that is not destructive carries none.
+func TestABulkQuestionCarriesTheCountOfEachTargetOfADestructiveAction(t *testing.T) {
+	for _, effect := range []sdkaction.Effect{sdkaction.EffectWrite, sdkaction.EffectDestructive} {
+		t.Run(string(effect), func(t *testing.T) {
+			f := newBulkTestFixture(t, 2, false, nil)
+			descriptor := &f.catalog.list[0]
+			descriptor.Effect = effect
+			descriptor.Confirmation = &sdkaction.Confirmation{Title: "Confirm batch", Message: "Check the selected resources.", Label: "Continue"}
+			for i := range f.input.Requests {
+				f.input.Requests[i].ExpectedDescriptor = new(descriptor.Clone())
+			}
+			f.hub.SetDependents(dependentCounterFunc(func(_ context.Context, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts {
+				if reference.Address.ID == "deployment-0" {
+					return countedDependents(2, false, dependentsOf("widgets", 2))
+				}
+				return access.NotCounted()
+			}))
+			arguments := make(chan string, 1)
+			f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, req access.Confirmation) (bool, error) {
+				arguments <- req.ArgumentsJSON
+				return false, nil
+			})))
+
+			_, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+
+			requirePipelineCode(t, err, "DECLINED")
+			var shown batchConsentArguments
+			require.NoError(t, json.Unmarshal([]byte(receiveConsentTest(t, arguments)), &shown))
+			require.Len(t, shown.Targets, 2)
+			if effect != sdkaction.EffectDestructive {
+				require.Nil(t, shown.Targets[0].DependentCounts)
+				require.Nil(t, shown.Targets[1].DependentCounts)
+				return
+			}
+			require.Equal(t, new(countedDependents(2, false, dependentsOf("widgets", 2))), shown.Targets[0].DependentCounts)
+			require.Equal(t, new(access.NotCounted()), shown.Targets[1].DependentCounts)
+		})
+	}
+}

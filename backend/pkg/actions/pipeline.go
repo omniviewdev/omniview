@@ -34,6 +34,7 @@ type Hub struct {
 	tracer           trace.Tracer
 	traceStageFilter TraceStageFilter
 	broker           *Broker
+	dependents       DependentCounter
 	consentLifetime  context.Context
 	stopConsent      context.CancelFunc
 	consentMu        sync.Mutex
@@ -46,7 +47,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 	return &Hub{
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
 		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
-		broker: nil, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
+		broker: nil, dependents: nil, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{},
 	}
 }

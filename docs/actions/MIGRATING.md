@@ -288,6 +288,22 @@ This changes host code. A plugin is not rebuilt for it. No SDK change goes with 
 - **The delete.** A family that declares `omniview/resource.delete.v1` has no entry in the catalog, and the relay still refuses the name. The hub's entry is the only one.
 - **Names.** Two family tools that write one MCP name are both left out of the catalog. `RegisterHub` refuses a second hub entry with the id or the MCP name of one it holds, and keeps the first. A hub entry beats a family tool: a family tool that writes the id or the MCP name of a hub entry is left out, whichever came first.
 
+## Show what depends on a target in a confirmation
+
+This changes host code and a plugin's delete review. The consent window and the host's `access` types change with it. No SDK change goes with it.
+
+| Before | Now |
+| --- | --- |
+| A type declares the link `delete.dependent`, and its record names the dependents of a deletion with `DerivedLink`s of that relation. The delete review lists them. | The host no longer reads a `DerivedLink` of that relation, and no code names the link. A plugin stops declaring it. A plugin keeps the facts `delete.propagation`, `delete.finalizers` and `delete.warnings`. |
+| The delete review lists at most 16 exact, admitted dependents, from the host's ownership walk, and says nothing of how many there are. | It still lists them. It also carries `dependentCounts` for each target: the graph hub's `Dependents` count by resource type, read as the window that deletes. |
+| A destructive action that a window starts shows its confirmation and nothing about what depends on the target. | The question carries `dependentCounts` (`access.Confirmation.DependentCounts`) for one resource instance. A bulk batch carries the count of each target in its argument list. An agent's question, an automation's and a write's carry none. |
+
+- **The count is a count.** It names no resource. It is read as the person's own window, never wider. A type name in it is a plugin's text: the consent window draws it quoted and escaped, and the host leaves out a name that is not plain display text.
+- **When the graph cannot answer.** No history, an index that is not ready, a connection the person may not read, a busy pool and a read past its bound all give one answer, `notCounted`. The window says that the graph gave no count of what depends on the target. It never draws that as none. A count that the graph read only in part is marked partial, and a bounded one says "at least".
+- **Cost.** One hub read for each target of a destructive confirmation, bounded by five seconds for a question and by the deadline of the review for a deletion.
+- **Consent window.** A question with `dependentCounts` on a question that is not a window's destructive one, or with a malformed member, is unreadable. A question without it is drawn as it was. The window the stable build ships (`ui/consent`) shows the counts as rows in its details only.
+>>>>>>> df2a6a797 (feat(actions): show what depends on the target in the delete review and in destructive confirmations (P9 PR 7))
+
 ## Check the migration
 
 - Run the plugin and matching host together. Exercise discovery and execution for each scope and lane you use. Verify that incompatible wire versions and stale descriptors, resource identities, and declared revisions are refused. After stale catalog rejection, check that refreshed actions require fresh selection and do not dispatch by themselves. A warm menu should not request the action catalog again.

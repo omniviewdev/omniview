@@ -56,14 +56,11 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 		{Name: "delete.finalizers", Kind: resourcev2.FactKindStrings},
 		{Name: "delete.warnings", Kind: resourcev2.FactKindStrings},
 	}
-	catalog.Types[0].Links = []string{"delete.dependent"}
 	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		record := batchDeleteRecord(req)
 		record.Body.Map["unrelated"] = resourcev2.Value{Kind: "string", String: "never render an entire source body"}
 		if req.Reference.Address.ID == "one" {
-			dependent := record.Reference
-			dependent.Address.ID, dependent.Incarnation = "dependent", new("child-uid")
 			record.Derived = &resourcev2.DerivedFacts{
 				Facts: map[string]resourcev2.FactValue{
 					"delete.propagation": resourcev2.StringFact("Foreground"),
@@ -71,7 +68,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 					"delete.warnings":    resourcev2.StringsFact([]string{"Cleanup can take time."}),
 				},
 				Parts: nil,
-				Links: []resourcev2.DerivedLink{{Relation: "delete.dependent", Target: dependent, UID: "child-uid", Facts: nil}},
+				Links: nil,
 			}
 		}
 		return record, nil
@@ -89,6 +86,16 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
 	}
 	registerMockPlugin(ctrl, "p1", provider)
+	var counted []string
+	var countedAs []invocation.Kind
+	ctrl.SetDependents(dependentCounterFunc(func(ctx context.Context, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts {
+		request, _ := invocation.FromContext(ctx)
+		counted, countedAs = append(counted, reference.Address.ID), append(countedAs, request.Principal().Kind())
+		if reference.Address.ID == "one" {
+			return countedOf(3, false, access.DependentCount{Type: "native::Pod", DependentNumber: access.DependentNumber{N: 3, AtLeast: false}})
+		}
+		return access.NotCounted()
+	}))
 	input := nativeDeleteBatchRequest(t, ctrl, "one", "two", "three")
 	presented := make(chan access.Confirmation, 3)
 	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
@@ -118,10 +125,15 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.NotNil(t, display.Targets[0].Evidence)
 	require.Equal(t, "Foreground", display.Targets[0].Evidence.Propagation)
 	require.Equal(t, []string{"example.org/cleanup"}, display.Targets[0].Evidence.Finalizers)
-	require.Equal(t, []string{"Cleanup can take time."}, display.Targets[0].Evidence.Warnings)
-	require.Len(t, display.Targets[0].Evidence.Dependents, 1)
-	require.Equal(t, "dependent", display.Targets[0].Evidence.Dependents[0].Address.ID)
-	require.Nil(t, display.Targets[1].Evidence)
+	require.Equal(t, []string{"Cleanup can take time.", deleteEvidenceLimited}, display.Targets[0].Evidence.Warnings,
+		"the plugin offers relationships and the test host has no live graph to walk, so the list of owned dependents is said to be missing")
+	require.Empty(t, display.Targets[0].Evidence.Dependents, "no plugin names the dependents of a deletion with its record")
+	require.Equal(t, []string{"one", "two", "three"}, counted, "the graph is asked about each target, in order")
+	require.Equal(t, []invocation.Kind{invocation.KindWindow, invocation.KindWindow, invocation.KindWindow}, countedAs, "as the window of the person who deletes")
+	require.Equal(t, new(countedOf(3, false, access.DependentCount{Type: "native::Pod", DependentNumber: access.DependentNumber{N: 3, AtLeast: false}})), display.Targets[0].Evidence.DependentCounts)
+	require.NotNil(t, display.Targets[1].Evidence, "every target says what the graph counted of its dependents, even when it has nothing else to show")
+	require.Equal(t, new(access.NotCounted()), display.Targets[1].Evidence.DependentCounts, "and a graph that gave no count says so")
+	require.Empty(t, display.Targets[1].Evidence.Dependents)
 	require.Len(t, dispatches, 3)
 	for i, dispatched := range dispatches {
 		require.Equal(t, input.Targets[i].Reference, display.Targets[i].Reference)

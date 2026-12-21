@@ -66,7 +66,11 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 		return sdkactivity.Record{}, err
 	}
 	defer release()
-	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, displayName, requests)
+	var counts []access.DependentCounts
+	if asksDependents(admitted, first.ExpectedDescriptor) {
+		counts = h.countEach(admitted, pluginID, requests)
+	}
+	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, displayName, requests, counts)
 	if err != nil {
 		return sdkactivity.Record{}, err
 	}
@@ -173,6 +177,8 @@ func bulkRequestForReference(common resourcev2.ActionRequest, reference resource
 
 type batchConsentTarget struct {
 	Reference resourcev2.ResourceReference `json:"reference"`
+	// DependentCounts is what the graph counted of what depends on this target, for a destructive action. It is absent from the target of every other batch.
+	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
 }
 
 type batchConsentArguments struct {
@@ -181,11 +187,14 @@ type batchConsentArguments struct {
 	Targets []batchConsentTarget   `json:"targets"`
 }
 
-func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName string, requests []resourcev2.ActionRequest) (access.Confirmation, error) {
+func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName string, requests []resourcev2.ActionRequest, counts []access.DependentCounts) (access.Confirmation, error) {
 	first := requests[0]
 	targets := make([]batchConsentTarget, len(requests))
 	for i, request := range requests {
-		targets[i] = batchConsentTarget{Reference: request.Reference}
+		targets[i] = batchConsentTarget{Reference: request.Reference, DependentCounts: nil}
+		if counts != nil {
+			targets[i].DependentCounts = &counts[i]
+		}
 	}
 	arguments, err := json.Marshal(batchConsentArguments{Route: first.Route, Input: first.Input, Targets: targets})
 	if err != nil {

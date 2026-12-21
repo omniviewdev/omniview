@@ -12,18 +12,39 @@ type Address = {
 
 type Reference = { readonly address: Address; readonly incarnation?: string };
 
+/** A number the graph counted: exact unless `atLeast`, then a bound stopped the count and there are `n` or more. */
+export type DependentNumber = { readonly n: number; readonly atLeast?: boolean };
+
+/** What the graph counted of what depends on the target of a destructive action, by resource type. The type names are a plugin's: draw them as data. It counts and never names a resource. */
+export type DependentCounts = {
+  /** Absent when the graph gave no count, which is not a count of none. */
+  readonly total?: DependentNumber;
+  readonly byType?: ReadonlyArray<DependentNumber & { readonly type: string }>;
+  /** How many types `byType` leaves out. */
+  readonly omittedTypes?: number;
+  /** The graph did not read everything that could depend on the target. */
+  readonly partial?: boolean;
+  /** The one reason there is no count. */
+  readonly reason?: 'notCounted';
+};
+
 type DeleteEvidence = {
   readonly propagation?: string;
   readonly finalizers?: readonly string[];
   readonly dependents?: readonly Reference[];
   readonly warnings?: readonly string[];
+  readonly dependentCounts?: DependentCounts;
 };
 
 type BatchTarget = {
   readonly reference: Reference;
   readonly expectedRevision?: string;
   readonly evidence?: DeleteEvidence;
+  /** Only the target of a destructive batch action has one: a delete carries its counts in its evidence. */
+  readonly dependentCounts?: DependentCounts;
 };
+
+const MAX_DEPENDENT_TYPES = 16;
 
 export type NativeDetails =
   | { readonly kind: 'batch'; readonly targets: readonly BatchTarget[]; readonly inputJSON: string }
@@ -106,6 +127,53 @@ function scanJSON(raw: string): { readonly input: string | undefined } | undefin
   return { input };
 }
 
+function readNumber(value: unknown): DependentNumber | undefined {
+  if (!isObject(value) || !onlyFields(value, ['n', 'atLeast']) || typeof value.n !== 'number' || !Number.isSafeInteger(value.n) || value.n < 0
+    || (value.atLeast !== undefined && typeof value.atLeast !== 'boolean')) {
+    return undefined;
+  }
+
+  return { n: value.n, atLeast: value.atLeast };
+}
+
+/**
+ * The counts of what depends on a target, read from a copy of what the host sent. A count has one of two shapes, a total or the reason there is none, and a member that is there and wrong is
+ * not a count the page can show: every other answer is `undefined`.
+ */
+export function readDependentCounts(value: unknown): DependentCounts | undefined {
+  if (!isObject(value) || !onlyFields(value, ['total', 'byType', 'omittedTypes', 'partial', 'reason'])) {
+    return undefined;
+  }
+
+  const { total, byType, omittedTypes, partial, reason } = value;
+  if ((total === undefined) === (reason === undefined) || (reason !== undefined && reason !== 'notCounted')
+    || (omittedTypes !== undefined && (typeof omittedTypes !== 'number' || !Number.isSafeInteger(omittedTypes) || omittedTypes < 1))
+    || (partial !== undefined && typeof partial !== 'boolean')) {
+    return undefined;
+  }
+
+  if (total === undefined) {
+    return byType === undefined && omittedTypes === undefined && partial === undefined ? { reason } : undefined;
+  }
+
+  const counted = readNumber(total);
+  if (counted === undefined || (byType !== undefined && (!Array.isArray(byType) || byType.length === 0 || byType.length > MAX_DEPENDENT_TYPES))) {
+    return undefined;
+  }
+
+  const types: Array<DependentNumber & { readonly type: string }> = [];
+  for (const row of (byType ?? []) as unknown[]) {
+    const number = isObject(row) && onlyFields(row, ['type', 'n', 'atLeast']) ? readNumber({ n: row.n, atLeast: row.atLeast }) : undefined;
+    if (number === undefined || !isObject(row) || !text(row.type) || number.n === 0) {
+      return undefined;
+    }
+
+    types.push({ type: row.type, ...number });
+  }
+
+  return { total: counted, byType: byType === undefined ? undefined : types, omittedTypes, partial };
+}
+
 function isScopeEntry(value: unknown): value is Address['scope'][number] {
   return isObject(value) && onlyFields(value, ['dimension', 'value'])
     && text(value.dimension) && typeof value.value === 'string';
@@ -140,25 +208,30 @@ function isReference(value: unknown): value is Reference {
 }
 
 function isEvidence(value: unknown): value is DeleteEvidence {
-  return isObject(value) && onlyFields(value, ['propagation', 'finalizers', 'dependents', 'warnings'])
+  return isObject(value) && onlyFields(value, ['propagation', 'finalizers', 'dependents', 'warnings', 'dependentCounts'])
     && optionalText(value.propagation)
+    && (value.dependentCounts === undefined || readDependentCounts(value.dependentCounts) !== undefined)
     && (value.finalizers === undefined || (Array.isArray(value.finalizers) && value.finalizers.every(text)))
     && (value.dependents === undefined || (Array.isArray(value.dependents) && value.dependents.every(isReference)))
     && (value.warnings === undefined || (Array.isArray(value.warnings) && value.warnings.every(text)));
 }
 
-function isBatchTarget(value: unknown, deleting: boolean): value is BatchTarget {
+function isBatchTarget(value: unknown, deleting: boolean, destructive: boolean): value is BatchTarget {
   if (!isObject(value) || !isReference(value.reference)) {
     return false;
   }
 
   // Bulk actions bind the reference but do not carry mutation revision
   // preconditions. The native delete lane requires both pins.
-  return deleting
-    ? onlyFields(value, ['reference', 'expectedRevision', 'evidence'])
+  if (deleting) {
+    return onlyFields(value, ['reference', 'expectedRevision', 'evidence'])
       && text(value.reference.incarnation) && text(value.expectedRevision)
-      && (value.evidence === undefined || isEvidence(value.evidence))
-    : onlyFields(value, ['reference']);
+      && (value.evidence === undefined || isEvidence(value.evidence));
+  }
+
+  // The host counts what depends on a target only for a destructive action. A batch that is not one has no member to show it in.
+  return onlyFields(value, ['reference', 'dependentCounts'])
+    && (value.dependentCounts === undefined || (destructive && readDependentCounts(value.dependentCounts) !== undefined));
 }
 
 function isActionInput(value: unknown): value is JsonObject & { readonly kind: string } {
@@ -217,14 +290,14 @@ function matchesDeleteScope(scope: TargetBinding['Scope'], address: Address): bo
   return mirrored.every(({ dimension, value }) => values.get(dimension) === value);
 }
 
-function readBatch(stage: NativeStage, body: JsonObject, inputJSON: string, target: TargetBinding, incarnation: string): NativeDetails | undefined {
+function readBatch(stage: NativeStage, body: JsonObject, inputJSON: string, target: TargetBinding, incarnation: string, destructive: boolean): NativeDetails | undefined {
   const { route, input, targets } = body;
   const deleting = stage === 'resource-delete';
   if (!onlyFields(body, ['route', 'input', 'targets']) || !isObject(route) || !onlyFields(route, ['connection'])
     || !text(route.connection) || route.connection !== target.Connection
     || !isActionInput(input) || (deleting && (target.Action !== 'omniview/resource.delete.v1' || input.kind !== 'null'))
     || !Array.isArray(targets) || targets.length === 0 || targets.length > 50
-    || !targets.every((candidate): candidate is BatchTarget => isBatchTarget(candidate, deleting))) {
+    || !targets.every((candidate): candidate is BatchTarget => isBatchTarget(candidate, deleting, destructive))) {
     return undefined;
   }
 
@@ -273,12 +346,13 @@ function readCommand(body: JsonObject, inputJSON: string, target: TargetBinding,
 }
 
 export function readNativeDetails(stage: NativeStage, {
-  argumentsJSON: raw, incarnation, label, target,
+  argumentsJSON: raw, incarnation, label, target, effect,
 }: {
   readonly argumentsJSON: string;
   readonly incarnation: string;
   readonly label?: unknown;
   readonly target: TargetBinding;
+  readonly effect: string;
 }): NativeDetails | undefined {
   let body: unknown;
   try {
@@ -298,5 +372,5 @@ export function readNativeDetails(stage: NativeStage, {
 
   return stage === 'command'
     ? readCommand(body, inputJSON, target, label)
-    : readBatch(stage, body, inputJSON, target, incarnation);
+    : readBatch(stage, body, inputJSON, target, incarnation, effect === 'destructive');
 }

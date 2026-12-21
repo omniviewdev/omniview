@@ -19,7 +19,6 @@ const (
 	deletePropagationFact = "delete.propagation"
 	deleteFinalizersFact  = "delete.finalizers"
 	deleteWarningsFact    = "delete.warnings"
-	deleteDependentLink   = "delete.dependent"
 	deleteEvidenceItems   = 16
 	deleteEvidenceBytes   = 256
 	// One budget for all targets. Stop opening and waiting for listings early enough to verify the completed snapshots and recheck their roots.
@@ -128,6 +127,7 @@ type deletePreview struct {
 }
 
 // read groups the targets in first-seen scope order. Each root is checked before its scope is listed and again before using the listing; the consent stays in request order.
+// Every target carries the graph's count of what depends on it: the review always says either the count or that the graph gave none.
 func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationRequest) ([]*actions.DeleteEvidence, error) {
 	proof, cancel := context.WithTimeout(ctx, deleteReadTimeout)
 	defer cancel()
@@ -145,9 +145,7 @@ func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationR
 		if p.limited {
 			p.Warnings = append(p.Warnings, deleteEvidenceLimited)
 		}
-		if p.Propagation != "" || len(p.Finalizers)+len(p.Dependents)+len(p.Warnings) > 0 {
-			evidence[i] = &p.DeleteEvidence
-		}
+		evidence[i] = &p.DeleteEvidence
 	}
 	return evidence, ctx.Err()
 }
@@ -173,6 +171,7 @@ func deleteScopes(requests []resourcev2.MutationRequest, previews []deletePrevie
 func (r *deleteReview) readScope(proof, read context.Context, group []*deletePreview) error {
 	roots := group[:0]
 	for _, preview := range group {
+		preview.DependentCounts = r.countDependents(read, preview)
 		if read.Err() != nil {
 			preview.limited = true
 			continue
@@ -191,8 +190,18 @@ func (r *deleteReview) readScope(proof, read context.Context, group []*deletePre
 	return r.relationships(proof, read, roots)
 }
 
+// countDependents reads the graph's count of what depends on one root, as the window that deletes it, under the deadline of the review. A review whose time ran out says that the graph gave
+// no count: it never counts for a target it did not read.
+func (r *deleteReview) countDependents(ctx context.Context, p *deletePreview) *access.DependentCounts {
+	counts := access.NotCounted()
+	if ctx.Err() == nil {
+		counts = r.source.ctrl.CountDependents(ctx, r.source.plugin, p.request.Route, p.request.Reference)
+	}
+	return &counts
+}
+
 func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, error) {
-	derived, graph := deleteDependentsRule(r.source, r.descriptor)
+	graph := offersRelationships(r.source)
 	c := r.source.ctrl
 	record, err := c.observeDeleteRecord(ctx, r.source, r.catalog, r.descriptor, *p.request)
 	switch {
@@ -203,12 +212,12 @@ func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, erro
 		return false, err
 	case record.SourceRevision == nil:
 		// A record without a revision cannot be taken for the selected resource.
-		p.limited = derived || graph
+		p.limited = graph
 		if p.limited {
 			c.logDeleteGap(r.descriptor.Type, "missing root revision", nil)
 		}
 	default:
-		c.addDerivedDeleteEvidence(ctx, r.source, r.catalog, r.descriptor, record.Derived, p)
+		c.addDerivedDeleteEvidence(r.descriptor, record.Derived, p)
 		p.addRepresentationFinalizers(record)
 		return graph, nil
 	}
@@ -220,20 +229,17 @@ func missingDeleteRead(ctx context.Context, err error) bool {
 	return errors.Is(err, errDeleteReadRefused) || (err != nil && ctx.Err() == context.DeadlineExceeded && apperror.ForResource(err, "").Code == timeoutCode)
 }
 
-// deleteDependentsRule says how the review of a type learns what a deletion takes with the resource. The plugin may name the dependents with its record, which it does for a type that
-// declares the link for it, and the host lists them from its graph for a type of a plugin that offers relationships and declares no such link. A type that has neither has no rule
-// that names dependents: nothing is missing from its review when there are none to show. It answers whether the plugin names them with its record, and whether the graph lists them.
-func deleteDependentsRule(source actionCatalogSource, descriptor resourcev2.ResourceType) (bool, bool) {
+// offersRelationships says whether the host lists the dependents that a deletion takes with the resource from its ownership walk: a plugin that offers relationships has one. A plugin that
+// offers none has no rule that names dependents, and nothing is missing from its review when there are none to show. The graph's count of what depends on the target is read for every plugin
+// (see [deleteReview.countDependents]).
+func offersRelationships(source actionCatalogSource) bool {
 	_, relationships := source.provider.(resourcev2.RelationshipProvider)
-	derived := slices.Contains(descriptor.Links, deleteDependentLink)
-	return derived, relationships && !derived
+	return relationships
 }
 
-// addDerivedDeleteEvidence adds what the plugin gave with its record: its facts, and the dependents it names. The evidence is the plugin's to give for the types that declare it, and
-// one fact or link that the type does not declare makes all of it invalid: none of it is shown, and the review says that it is missing.
-func (c *controller) addDerivedDeleteEvidence(
-	ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, derived *resourcev2.DerivedFacts, preview *deletePreview,
-) {
+// addDerivedDeleteEvidence adds what the plugin gave with its record: its facts. The evidence is the plugin's to give for the types that declare it, and one fact that the type does not
+// declare makes all of it invalid: none of it is shown, and the review says that it is missing.
+func (c *controller) addDerivedDeleteEvidence(descriptor resourcev2.ResourceType, derived *resourcev2.DerivedFacts, preview *deletePreview) {
 	if derived == nil {
 		return
 	}
@@ -243,11 +249,6 @@ func (c *controller) addDerivedDeleteEvidence(
 		return
 	}
 	preview.addFacts(derived.Facts)
-	for _, link := range derived.Links {
-		if link.Relation == deleteDependentLink && !c.addDeleteDependent(ctx, source, catalog, preview, link.Target, link.UID) {
-			return
-		}
-	}
 }
 
 // addRepresentationFinalizers adds the finalizers that the representation of a record names. Kubernetes already declares its versioned representation, which supplies finalizers

@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { ActionConfirmProps } from './ConsentPage';
-import type { NativeDetails } from './NativeArguments';
+import type { DependentCounts, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
@@ -52,6 +52,49 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
   });
 }
 
+/**
+ * What the graph counted of what depends on a target, in the host's own words. The graph's absence of a count is never put as a count of none, and a count of none that the graph could not
+ * fully read is never put as "nothing depends on this". Nothing of a plugin is in these words: the resource types it names are drawn apart, by `DependentTypes`.
+ */
+export function dependentsSummary({ total, partial = false }: DependentCounts): string {
+  if (total === undefined) {
+    return 'The graph gave no count of what depends on this, so nothing can be said about it.';
+  }
+
+  const incomplete = partial ? ' The graph does not cover everything that could depend on this.' : '';
+  if (total.n === 0 && total.atLeast !== true) {
+    return `The graph counted nothing that depends on this.${incomplete}`;
+  }
+
+  const number = `${total.atLeast === true ? 'At least ' : ''}${String(total.n)}`;
+  return `${number} ${total.n === 1 && total.atLeast !== true ? 'resource depends' : 'resources depend'} on this.${incomplete}`;
+}
+
+/** The counts by resource type. The type names are a plugin's, so each is drawn as data and never inside a sentence. */
+export function DependentTypes({ counts: { byType = [], omittedTypes = 0 } }: { readonly counts: DependentCounts }) {
+  if (byType.length === 0 && omittedTypes === 0) {
+    return null;
+  }
+
+  return (
+    <ul aria-label="Dependents by type">
+      {byType.map(({ type, n, atLeast }) => (
+        <li key={type}><bdi>{visibleText(type)}</bdi>: {atLeast === true ? 'at least ' : ''}{n}</li>
+      ))}
+      {omittedTypes > 0 && <li>{`${String(omittedTypes)} more types not listed`}</li>}
+    </ul>
+  );
+}
+
+function Dependents({ counts }: { readonly counts: DependentCounts }) {
+  return (
+    <>
+      <p>{dependentsSummary(counts)}</p>
+      <DependentTypes counts={counts} />
+    </>
+  );
+}
+
 function Prose({ title, message }: { readonly title: string; readonly message: string }) {
   return (
     <>
@@ -91,6 +134,10 @@ function DeletionEvidence({ evidence }: Pick<BatchTarget, 'evidence'>) {
 
   return (
     <dl>
+      {evidence.dependentCounts !== undefined && <>
+        <dt>Counted by the graph</dt>
+        <dd><Dependents counts={evidence.dependentCounts} /></dd>
+      </>}
       {evidence.propagation !== undefined && <>
         <dt>Propagation</dt>
         <dd><bdi>{visibleText(evidence.propagation)}</bdi></dd>
@@ -129,7 +176,7 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
       <h2>Affected targets ({targets.length})</h2>
       {deleting && <p>Warnings may include provider text. This preview may not include every dependent or finalizer.</p>}
       <ol aria-label="Affected targets">
-        {targets.map(({ reference, expectedRevision, evidence }, index) => (
+        {targets.map(({ reference, expectedRevision, evidence, dependentCounts }, index) => (
           <li key={index}>
             {deleting && <DeletionIdentity address={reference.address} />}
             <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference.address, null, 2), true)}</pre>
@@ -142,6 +189,10 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
               </>}
             </dl>
             {deleting && <DeletionEvidence evidence={evidence} />}
+            {dependentCounts !== undefined && <dl>
+              <dt>Counted by the graph</dt>
+              <dd><Dependents counts={dependentCounts} /></dd>
+            </dl>}
           </li>
         ))}
       </ol>
@@ -199,6 +250,10 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         {(!details && (request.incarnation || (request.stage === 'exact' && request.target.Object))) && <>
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
+        </>}
+        {request.dependentCounts !== undefined && <>
+          <dt>Counted by the graph</dt>
+          <dd><Dependents counts={request.dependentCounts} /></dd>
         </>}
         {request.subject && <>
           <dt>Subject</dt>

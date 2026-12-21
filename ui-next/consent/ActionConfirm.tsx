@@ -1,7 +1,8 @@
 import { Chip, Disclosure, Field, FormActions, MissingValue, Status, Text, TextInput, formatTime } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, visibleText } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, DependentTypes, dependentsSummary, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
+import type { DependentCounts } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 
 // The header and the footer are the parts of the page that do not scroll, and the command that approves is in the footer. What a plugin writes in the header of a question
@@ -123,6 +124,23 @@ function Why({ context }: { readonly context: RunContext }) {
   );
 }
 
+// What depends on the one target the question is about, as the graph counted it. The sentence is the host's own and says so when the graph gave no count or did not read everything; the type names
+// are a plugin's, so they are quoted. A question about several targets carries its counts with each target, in the details.
+function Dependents({ counts }: { readonly counts: DependentCounts }) {
+  const hasTypes = (counts.byType?.length ?? 0) + (counts.omittedTypes ?? 0) > 0;
+  const mark = counts.total === undefined ? 'Not counted' : counts.partial === true ? 'Partly counted' : undefined;
+  return (
+    <section className={styles.why} aria-label="Dependents">
+      <Text as="h2" variant="title">Dependents</Text>
+      <div className={styles.changesHead}>
+        <Text as="p">{dependentsSummary(counts)}</Text>
+        {mark !== undefined && <Status role="attention">{mark}</Status>}
+      </div>
+      {hasTypes && <blockquote className={styles.quote} tabIndex={0} aria-label="Dependents by type"><DependentTypes counts={counts} /></blockquote>}
+    </section>
+  );
+}
+
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
 export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
@@ -188,6 +206,9 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   }, []);
 
   const { subject, origin, context } = request;
+  const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
+  const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
+  const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
   const isExplained = subject !== undefined || origin !== undefined || context !== undefined;
   // A question the host explains is cut where it is long. One that it does not is drawn as it always was.
   const limited = (text: string, limit: number): Cut => (isExplained ? cut(text, limit) : { text, hidden: 0 });
@@ -238,7 +259,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
         </div>
       </header>
-      <div ref={scroller} className={styles.scroll} tabIndex={open || context !== undefined ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} tabIndex={open || context !== undefined || dependentCounts !== undefined ? 0 : undefined}>
+        {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
