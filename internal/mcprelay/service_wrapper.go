@@ -409,7 +409,8 @@ func (s *ServiceWrapper) SetResponseBytes(ctx context.Context, bytes int) error 
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("response-bytes", "Send agents larger replies",
-				"Clients with the relay credential may be sent larger replies of what they are already allowed to read.",
+				"Replies to AI tools go from "+sizeText(before.Response.Bytes)+" to "+sizeText(bytes)+". "+
+					"Clients with the relay credential may be sent larger replies of what they are already allowed to read.",
 				"Allow larger replies", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Reply size in bytes", settingsBeforeKey: strconv.Itoa(before.Response.Bytes), settingsAfterKey: strconv.Itoa(bytes),
 				}), nil

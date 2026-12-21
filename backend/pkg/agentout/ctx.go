@@ -16,12 +16,13 @@ func WithResponseBytes(ctx context.Context, n int) context.Context {
 }
 
 // ResponseBytesFrom returns the size of a reply that ctx carries, within
-// [MinPersonBytes] and [MaxResponseBytes]. It is [DefaultResponseBytes] when ctx carries
-// none or a size that is not positive.
+// [MinPersonBytes] and [MaxResponseBytes]. It is [MinPersonBytes] when ctx carries none or
+// a size that is not positive: a call without the person's size is a bug of the caller,
+// and the smallest reply is the safe one.
 func ResponseBytesFrom(ctx context.Context) int {
 	n, ok := ctx.Value(responseBytesKey{}).(int)
 	if !ok || n <= 0 {
-		return DefaultResponseBytes
+		return MinPersonBytes
 	}
 	return min(max(n, MinPersonBytes), MaxResponseBytes)
 }

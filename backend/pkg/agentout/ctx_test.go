@@ -9,10 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestResponseBytesFromIsTheDefaultWhenNothingIsSet(t *testing.T) {
-	require.Equal(t, DefaultResponseBytes, ResponseBytesFrom(context.Background()))
-	require.Equal(t, DefaultResponseBytes, ResponseBytesFrom(WithResponseBytes(context.Background(), 0)))
-	require.Equal(t, DefaultResponseBytes, ResponseBytesFrom(WithResponseBytes(context.Background(), -5)))
+// A context that carries no size, or a size that is not one, is a bug of the caller, and the smallest reply is the safe one.
+func TestResponseBytesFromIsTheLeastWhenNothingIsSet(t *testing.T) {
+	require.Equal(t, MinPersonBytes, ResponseBytesFrom(context.Background()))
+	require.Equal(t, MinPersonBytes, ResponseBytesFrom(WithResponseBytes(context.Background(), 0)))
+	require.Equal(t, MinPersonBytes, ResponseBytesFrom(WithResponseBytes(context.Background(), -5)))
 }
 
 func TestResponseBytesFromClampsToWhatAPersonCanSet(t *testing.T) {

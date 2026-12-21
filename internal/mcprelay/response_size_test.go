@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
@@ -97,7 +98,8 @@ func TestResponseSizeAChangeAsksOnlyWhenItRaises(t *testing.T) {
 	asked := refusing.questions()
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"response-bytes", asked[0].MCPName)
-	require.Equal(t, "Clients with the relay credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
+	require.Equal(t, "Replies to AI tools go from 32 KiB to 64 KiB. "+
+		"Clients with the relay credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
 	require.Equal(t, map[string]string{"scope": "Reply size in bytes", "before": "32768", "after": "65536"}, detailsOf(t, asked[0]))
 
 	relay.broker = nil
@@ -131,6 +133,85 @@ func TestResponseSizeAChangeAsksOnlyWhenItRaises(t *testing.T) {
 	var saved Config
 	require.True(t, func() bool { found, err := store.LoadMCPRelayConfig(&saved); require.NoError(t, err); return found }())
 	require.Equal(t, 16384, saved.Response.Bytes, "the size is in the document")
+}
+
+// TestResponseSizeTheQuestionSaysBothSizesOnItsFace: the person reads the two numbers in the message, not only in the details.
+func TestResponseSizeTheQuestionSaysBothSizesOnItsFace(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		to            int
+		prepare       step
+		wantSentence  string
+		wantAfterSize string
+	}{
+		{"the default to the most", agentout.MaxResponseBytes, nil, "Replies to AI tools go from 32 KiB to 256 KiB. ", "262144"},
+		{"the least to the default", agentout.DefaultResponseBytes, responseBytes(agentout.MinPersonBytes), "Replies to AI tools go from 8 KiB to 32 KiB. ", "32768"},
+		{"a size that is not whole KiB", 100000, nil, "Replies to AI tools go from 32 KiB to 100000 bytes. ", "100000"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			relay, service, ctx := keysRelay(t)
+			if c.prepare != nil {
+				require.NoError(t, c.prepare(ctx, service))
+			}
+			person := &askedBroker{answer: true}
+			relay.broker = person.broker()
+			require.NoError(t, service.SetResponseBytes(ctx, c.to))
+			asked := person.questions()
+			require.Len(t, asked, 1)
+			require.Equal(t, c.wantSentence+"Clients with the relay credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
+			require.Equal(t, c.wantAfterSize, detailsOf(t, asked[0])["after"], "the details are as they were")
+		})
+	}
+}
+
+// TestResponseSizeAnApprovalIsForTheSizeThatWasAskedFor: a question for 256 KiB is open when one for 64 KiB is made, and the person
+// refuses the first and approves the second. Only 64 KiB applies, and the refusal of one size does not stand for the other. The
+// broker puts one question to the person at a time, so the second is shown after the first is answered.
+func TestResponseSizeAnApprovalIsForTheSizeThatWasAskedFor(t *testing.T) {
+	relay, service, ctx := keysRelay(t)
+	asked := make(chan access.Confirmation, 2)
+	answers := map[string]chan bool{"262144": make(chan bool, 1), "65536": make(chan bool, 1)}
+	relay.broker = actions.NewBroker(settingsApproverFunc(func(ctx context.Context, req access.Confirmation) (bool, error) {
+		var details map[string]string
+		if err := json.Unmarshal([]byte(req.ArgumentsJSON), &details); err != nil {
+			return false, err
+		}
+		asked <- req
+		select {
+		case answer := <-answers[details["after"]]:
+			return answer, nil
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}))
+
+	largest := make(chan error, 1)
+	go func() { largest <- service.SetResponseBytes(ctx, agentout.MaxResponseBytes) }()
+	require.Equal(t, "262144", detailsOf(t, awaitSettingsEvent(t, asked))["after"])
+	smaller := make(chan error, 1)
+	go func() { smaller <- service.SetResponseBytes(ctx, 65536) }()
+
+	answers["262144"] <- false
+	require.ErrorContains(t, awaitSettingsEvent(t, largest), "approval denied")
+	require.Equal(t, "65536", detailsOf(t, awaitSettingsEvent(t, asked))["after"])
+	answers["65536"] <- true
+	require.NoError(t, awaitSettingsEvent(t, smaller))
+	require.Equal(t, 65536, relaySettingsConfig(relay).Response.Bytes, "what was approved is what applies")
+}
+
+// TestResponseSizeAMissingSizeIsTheLeastThatAPersonCanSet: a call that carries no admitted size is a bug, and the smallest reply is the
+// safe one. A policy that holds no size, a read that was not admitted and a context with no call all answer it.
+func TestResponseSizeAMissingSizeIsTheLeastThatAPersonCanSet(t *testing.T) {
+	var unbound BoundRead
+	require.Equal(t, agentout.MinPersonBytes, unbound.Budget().ResponseBytes)
+	empty := Config{}
+	require.Equal(t, agentout.MinPersonBytes, BoundRead{config: &empty}.Budget().ResponseBytes, "a document with no size")
+
+	a, _, _, ctx := authorityFixture(t)
+	require.Equal(t, agentout.MinPersonBytes, a.responseBytes(t.Context()), "a context with no call")
+	_, call, err := a.BindRead(ctx, ResourcesRead, string(AreaContext), "", nil)
+	require.NoError(t, err)
+	require.Equal(t, agentout.DefaultResponseBytes, call.Budget().ResponseBytes, "a read that was admitted has the person's size")
 }
 
 // TestResponseSizeACallerThatIsNotTheWindowOfThePersonChangesNothing: a lowering is as much a change as a raise.
@@ -170,7 +251,7 @@ func TestResponseSizeABoundReadHoldsTheSizeItWasAdmittedUnder(t *testing.T) {
 	require.Equal(t, agentout.MinPersonBytes, third.Budget().ResponseBytes)
 
 	var unbound BoundRead
-	require.Equal(t, agentout.DefaultResponseBytes, unbound.Budget().ResponseBytes, "a read that the authority did not admit has the default")
+	require.Equal(t, agentout.MinPersonBytes, unbound.Budget().ResponseBytes, "a read that the authority did not admit has the least size")
 }
 
 // sizeFamily is a host family whose one read says which reply size its handler's context carries.

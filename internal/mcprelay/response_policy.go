@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 )
@@ -30,12 +31,22 @@ func (p ResponsePolicy) validate() error {
 // responseWidens says whether the size after shows an agent more in one reply than the size before.
 func responseWidens(before, after int) bool { return after > before }
 
+// sizeText says a size of a reply as a person reads it: whole KiB as KiB, any other size in bytes.
+func sizeText(bytes int) string {
+	const kib = 1 << 10
+	if bytes%kib == 0 {
+		return strconv.Itoa(bytes/kib) + " KiB"
+	}
+	return strconv.Itoa(bytes) + " bytes"
+}
+
 // responseBytes is the size of a reply in the policy that the call was admitted under, which the call's context carries to a host
-// handler ([agentout.WithResponseBytes]). A context that holds no bound call answers the default.
+// handler ([agentout.WithResponseBytes]). Every dispatch of a tool has a bound call, so a context that holds none is a bug, and it
+// answers the least that a person can set.
 func (a *Authority) responseBytes(ctx context.Context) int {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
-		return agentout.DefaultResponseBytes
+		return agentout.MinPersonBytes
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

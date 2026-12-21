@@ -106,10 +106,11 @@ func (b BoundRead) Sharing() ContextSharing {
 func (b BoundRead) SearchText() bool { return b.config != nil && b.config.Context.SearchText }
 
 // Budget is the room that the reply has: the size that the person set, in the policy the call was admitted under, as
-// [BoundRead.Sharing] is. A BoundRead that was not made by [Authority.BindRead] has the default size.
+// [BoundRead.Sharing] is. A BoundRead that was not made by [Authority.BindRead], or whose policy holds no size, has the least size that
+// a person can set: a read without the person's size is a bug, and the smallest reply is the safe one.
 func (b BoundRead) Budget() agentout.Budget {
-	size := agentout.DefaultResponseBytes
-	if b.config != nil {
+	size := agentout.MinPersonBytes
+	if b.config != nil && b.config.Response.Bytes > 0 {
 		size = b.config.Response.Bytes
 	}
 	return agentout.Budget{ResponseBytes: size, ItemLimit: 0}
