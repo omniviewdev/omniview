@@ -29,7 +29,6 @@ function flatRows<F extends TableFeatures, T extends RowData>(table: Table<F, T>
 
     const reuse = compatible && meta && 'dataTableImmutableRows' in meta && meta.dataTableImmutableRows === true;
     const rows: RowModel<F, T>['rows'] = new Array(data.length);
-    const rowsById: RowModel<F, T>['rowsById'] = Object.create(null);
     for (let index = 0; index < data.length; index++) {
       const original = data[index]!;
       const prior = reuse ? model?.rows[index] : undefined;
@@ -37,11 +36,27 @@ function flatRows<F extends TableFeatures, T extends RowData>(table: Table<F, T>
         ? prior
         : constructRow(table, table.getRowId(original, index), original, index, 0);
       rows[index] = row;
-      rowsById[row.id] = row;
     }
 
+    // Most windows and stable permutations never look up a row by ID. A lookup belongs to this snapshot only.
+    let indexById: RowModel<F, T>['rowsById'] | undefined;
     previous = options;
-    model = { rows, flatRows: rows, rowsById };
+    model = {
+      rows,
+      flatRows: rows,
+      get rowsById() {
+        if (indexById === undefined) {
+          const index: RowModel<F, T>['rowsById'] = Object.create(null);
+          for (const row of rows) {
+            index[row.id] = row;
+          }
+
+          indexById = index;
+        }
+
+        return indexById;
+      },
+    };
     return model;
   };
 }
