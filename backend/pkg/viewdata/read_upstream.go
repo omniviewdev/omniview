@@ -56,6 +56,9 @@ type readUpstream struct {
 	version    uint64
 	asOf       time.Time
 	failure    string
+	// redeliver says that the next answer is told though it equals the last: a run failed since. A reader that saw the state leave ready has no other way to know that what it holds is current again. While nothing
+	// of the kind happened (a refresh in steady state included) an equal answer is told to nobody.
+	redeliver bool
 	// state is what the readers are told of the runs now.
 	state DataState
 
@@ -407,13 +410,13 @@ func (u *readUpstream) finish(pin *sdkaction.Descriptor, value resourcev2.Value,
 	}
 	var stops []func()
 	if err == nil {
-		if !u.answered || !bytes.Equal(u.answerJSON, encoded) {
+		if !u.answered || u.redeliver || !bytes.Equal(u.answerJSON, encoded) {
 			u.value, u.answerJSON, u.answered = value, encoded, true
 			u.version++
 		}
-		u.failure, u.asOf = "", u.arm.now()
+		u.failure, u.asOf, u.redeliver = "", u.arm.now(), false
 	} else {
-		u.failure = runFailureCode(err)
+		u.failure, u.redeliver = runFailureCode(err), true
 		if u.failure == codeNotFound {
 			u.clearAnswerLocked()
 		}

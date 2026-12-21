@@ -49,6 +49,10 @@ export function ownState(phase: DataPhase, held?: DataState, error?: DataState['
   };
 }
 
+/** Whether the host says that it withholds an answer (it was refused, the object is gone or another has its address, or the read failed): what an event of that state carries is no delivery of data. */
+export const withdraws = (state: DataState | undefined): boolean => state !== undefined
+  && (state.phase === 'denied' || state.phase === 'not-found' || state.phase === 'replaced' || state.phase === 'failed' || state.phase === 'unavailable');
+
 /** The state of a binding before the host has said anything of it: the first answer is on its way. */
 export const loadingState: DataState = Object.freeze(ownState('loading'));
 /** The state of a binding that no upstream runs for: it names nothing yet, its connection is not ready, or its view was closed. */

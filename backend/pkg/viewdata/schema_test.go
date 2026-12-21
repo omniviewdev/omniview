@@ -668,6 +668,38 @@ func TestARefreshWithinTheIntervalIsServedAndAFailedUpstreamIsReadAgainWheneverA
 	})
 }
 
+func TestAnEqualSchemaAnswerIsToldAfterAFailedReadAndNotWhileSteadyARefreshIncluded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		window := rig.window(1)
+		opened := rig.open(window, acmeSchema(""))
+		synctest.Wait()
+		reader := rig.owner.readers()[0]
+		require.Equal(t, []string{"a"}, window.answers(opened.ViewID))
+
+		reader.catalogChanged()
+		synctest.Wait()
+		require.Equal(t, []string{"a"}, window.answers(opened.ViewID), "the same answer while steady is told to nobody")
+
+		rig.owner.answers(func(int) (SchemaPayload, error) { return SchemaPayload{}, resourcev2.NewError("UNAVAILABLE", "down") })
+		reader.catalogChanged()
+		synctest.Wait()
+		rig.owner.answers(func(int) (SchemaPayload, error) { return widgetAnswer("a"), nil })
+		rig.d.clock.advance(time.Second)
+		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "after a failed read the next answer is told, equal as it is")
+
+		reader.catalogChanged()
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "and steady again")
+		rig.d.clock.advance(SchemaRefreshInterval)
+		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "a refresh that the host takes, in steady state, tells an equal answer to nobody")
+	})
+}
+
 func TestAReadThatMakesNoAnswerKeepsTheLastAnswerAndSaysSoUntilOneIsMade(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newSchemaRig(t)
@@ -692,7 +724,7 @@ func TestAReadThatMakesNoAnswerKeepsTheLastAnswerAndSaysSoUntilOneIsMade(t *test
 		rig.owner.readers()[0].catalogChanged()
 		synctest.Wait()
 		require.Equal(t, PhaseReady, window.lastState(opened.ViewID).Phase)
-		require.Equal(t, []string{"a"}, window.answers(opened.ViewID), "an answer that equals the one the window holds is not told again")
+		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "after a failed read the answer is told again, equal to the one the window holds: the window saw the state leave ready")
 	})
 }
 

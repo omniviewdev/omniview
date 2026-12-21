@@ -453,6 +453,8 @@ type schemaUpstream struct {
 	epoch uint64
 	// readStarted is when the last read began.
 	readStarted time.Time
+	// redeliver says that the next answer is told though it equals the last: a read failed since. While nothing of the kind happened (a refresh in steady state included) an equal answer is told to nobody.
+	redeliver bool
 }
 
 var _ Admitter = (*schemaUpstream)(nil)
@@ -465,7 +467,7 @@ func newSchemaUpstream(a *SchemaArm, key Key, binding SchemaBinding, reader Sche
 	return &schemaUpstream{
 		arm: a, key: key, binding: binding, reader: reader, ctx: ctx, cancel: cancel,
 		mu: sync.Mutex{}, views: make(map[string]*schemaView), answer: pending, stop: nil, closed: false, started: false, owed: false, running: false,
-		reading: false, epoch: 0, readStarted: time.Time{},
+		reading: false, epoch: 0, readStarted: time.Time{}, redeliver: false,
 	}
 }
 
@@ -608,7 +610,7 @@ func (u *schemaUpstream) run() {
 	}
 }
 
-// finish keeps what a read said, and tells the views what changed. An answer that equals the one the upstream holds, by the bytes of its JSON, is told to nobody.
+// finish keeps what a read said, and tells the views what changed. An answer that equals the one the upstream holds, by the bytes of its JSON, is told to nobody, unless a read failed since.
 func (u *schemaUpstream) finish(epoch uint64, payload SchemaPayload, readErr error) {
 	var text []byte
 	// Measure the final projection, not just the document. Avoid encoding an ID that alone cannot fit.
@@ -630,11 +632,13 @@ func (u *schemaUpstream) finish(epoch uint64, payload SchemaPayload, readErr err
 		finding = u.answer.finding
 	} else if readErr == nil {
 		finding = SchemaFinding{Pending: false, Status: payload.Status, Code: payload.Code, Truncation: payload.TruncationReason}
-		if u.answer.payload == nil || !bytes.Equal(u.answer.text, text) {
+		if u.answer.payload == nil || u.redeliver || !bytes.Equal(u.answer.text, text) {
 			u.answer.payload, u.answer.text = &payload, text
 			u.answer.payloadVersion++
 		}
-		u.answer.asOf = now
+		u.answer.asOf, u.redeliver = now, false
+	} else {
+		u.redeliver = true
 	}
 	if finding != u.answer.finding {
 		u.answer.finding = finding

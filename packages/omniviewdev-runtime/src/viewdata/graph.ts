@@ -5,13 +5,20 @@ import type { ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
 import type { GraphRead } from './binding';
 import * as ViewData from './client';
 import { openSourceDenial } from './failure';
-import { failedState, loadingState, ownState, type DataState } from './state';
+import { freshAnswers } from './freshness';
+import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
 import { closeHostView, listenToView, viewVisibility } from './store';
 
 /** What a graph view holds now: the answer (a feed's `{ first, deltas }`), and the one state of its binding. An equal delivery is the same object. */
 export interface GraphSnapshot {
   readonly data: unknown;
   readonly state: DataState;
+  /**
+   * How many fresh answers the host has delivered to this view: an `answer` event (and for a feed each `delta`) that replaces the data with another object, or that is told after any status-only event since the last fresh
+   * answer (loading, replaced, reset, failed, unavailable, denied, not found, a view opened again), even if it equals the data held. An equal answer told while the view is steadily `ready` changes nothing. A status alone and an
+   * answer that the host withholds are none. It is 0 before the first.
+   */
+  readonly answers: number;
 }
 
 export interface GraphViewClient {
@@ -57,7 +64,8 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   let deltas: unknown[] = [];
   let hostState: DataState | undefined;
   let resyncs: number[] = [];
-  let snapshot: GraphSnapshot = { data: undefined, state: loadingState };
+  let snapshot: GraphSnapshot = { data: undefined, state: loadingState, answers: 0 };
+  const fresh = freshAnswers();
   let recovery: Promise<void> | undefined;
   const listeners = new Set<() => void>();
 
@@ -71,9 +79,11 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
    * Tells what changed to the readers. A generation that opens gives its first answer as it is, and not as the object the reader holds when it says the same: the host builds a view again when what a
    * reader follows may be stale in ways the answer does not hold (a reset of a feed), and a reader that is given the same object would never know.
    */
-  function publish(opens = false) {
-    const next: GraphSnapshot = { data: opens ? dataNow() : replaceEqualDeep(snapshot.data, dataNow()), state: replaceEqualDeep(snapshot.state, stateNow()) };
-    if (next.data === snapshot.data && next.state === snapshot.state) return;
+  function publish(opens = false, delivered = false) {
+    const data = opens ? dataNow() : replaceEqualDeep(snapshot.data, dataNow());
+    const state = replaceEqualDeep(snapshot.state, stateNow());
+    const next: GraphSnapshot = { data, state, answers: fresh.applied({ accepted: delivered, changed: data !== snapshot.data, phase: state.phase }) };
+    if (next.data === snapshot.data && next.state === snapshot.state && next.answers === snapshot.answers) return;
     snapshot = next;
     for (const listener of [...listeners]) listener();
   }
@@ -156,10 +166,12 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
       return;
     }
     sequence = BigInt(event.sequence);
+    let delivers = false;
     switch (event.kind) {
       case 'answer':
         first = event.graph?.answer;
         deltas = [];
+        delivers = true;
         break;
       case 'delta':
         if (!feed || first === undefined || event.graph?.delta === undefined || deltas.length >= MAX_DELTAS) {
@@ -167,6 +179,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
           return;
         }
         deltas = [...deltas, event.graph.delta];
+        delivers = true;
         break;
       case 'status':
         break;
@@ -181,7 +194,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
         deltas = [];
       }
     }
-    publish(opens);
+    publish(opens, delivers && !withdraws(event.state));
   }
 
   function listen(view: ViewDataOpened) {

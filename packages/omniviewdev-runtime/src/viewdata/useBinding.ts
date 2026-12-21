@@ -13,7 +13,7 @@ import type { Binding, BindingProjection, GraphAnswers, ObjectBinding, PluginGra
 import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
 import { bindingOpenOf } from './open';
-import { acquireView, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
+import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
 import { openSchemaView } from './schemaView';
 import { failedState, idleState, loadingState, ownState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
@@ -34,20 +34,29 @@ export interface BindingResult<Data> {
   /** The one state of the binding. Map it onto the words of a list or a detail page with `listSourceStateOf` and `detailStateOf`. */
   readonly state: DataState;
   /**
+   * Which delivery `data` came from, 0 before the host has answered. It goes up by one when the host delivers an answer and either that answer replaces `data` with another object, or the binding was not steadily `ready` on that
+   * data when it came: any status-only event (loading, replaced, reset, failed, unavailable, denied, not found, a view opened again) since the last answer counts, and then an answer that equals `data` is fresh too. An equal answer
+   * delivered while the binding is steadily `ready` on that data changes nothing and renders nothing. An event that tells only a status, and an answer that the host withholds, never move it: the runtime keeps `data` through those.
+   * After a withdrawal or any non-ready state, `data` is fresh exactly when `generation` is greater than the value you saw then. It holds for every source: the answer of a `schema` binding is delivered with each event that carries it,
+   * that of a `read` binding with each run of its action that the host tells, and that of a graph binding with each answer and, for a feed, each delta. Readers that share a binding's view see the same number, and it only goes up
+   * for a reader that stays: it carries on when the connection is replaced and the binding is read again.
+   */
+  readonly generation: number;
+  /**
    * Reads the upstream again, once for every reader of it and at most once in 5 s for an upstream. It resolves when the host has taken the request and rejects when it could not; a view that went away
    * meanwhile is no failure. A binding that is not open reads nothing.
    */
   readonly refresh: () => Promise<void>;
 }
 
-type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | Value | undefined; readonly state: DataState };
+type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | Value | undefined; readonly state: DataState; readonly answers: number };
 type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
 
 const emptyRecords: readonly HostRecord[] = [];
 
 /** What the shared registry holds a binding's view by. A schema binding's view is the schema view's: it holds no records. */
-const specOf = (open: ViewOpen, source: Binding['source']): ViewSpec => ({
-  pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => source === 'schema' ? openSchemaView(open) : openView(open),
+const specOf = (open: ViewOpen, source: Binding['source'], bindingKey: string): ViewSpec => ({
+  pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => source === 'schema' ? openSchemaView(open) : openView(open), bindingKey,
 });
 
 /**
@@ -78,6 +87,7 @@ const served: readonly string[] = ['resources', 'object', 'schema', 'read'];
 const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown => ({
   data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' ? snapshot.schema : source === 'read' ? snapshot.read : snapshot.records.values().next().value,
   state: snapshot.state,
+  answers: snapshot.answers,
 });
 
 /**
@@ -89,7 +99,7 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  * last reader leaves.
  * The host is told whether the panel is shown: a view that nobody holds, and one whose every panel is hidden (`PanelVisibility`), is hidden. The host closes the view of a panel that stays hidden for 5 s and its upstream
  * with its last view (30 s later, for a source of resources), so a forgotten tab holds no watch of a plugin. A panel that is shown after that keeps the rows it held, as stale, until the host's current snapshot arrives.
- * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders.
+ * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders, unless the binding was not steadily `ready` (see `generation`), when the answer is fresh and renders once.
  */
 export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
   return useBindingAs(undefined, binding, projection);
@@ -134,11 +144,15 @@ export function useBindingAs<B extends Binding | PluginGraphBinding | undefined>
   const viewKey = open && generation !== undefined ? hashKey([key, generation]) : '';
   const [published, setPublished] = React.useState<Published>();
   const observer = useViewObserver();
+  const reads = open !== undefined;
+
+  // The binding is held for as long as this reader reads it, through the views of every connection generation, so that the count of its fresh answers is kept for the view that replaces one.
+  React.useEffect(() => (reads ? holdBinding(registryFor(queryClient), key) : undefined), [queryClient, key, reads]);
 
   React.useEffect(() => {
     if (!registry || !open || !source || generation === undefined) return;
     const panel = observer.current;
-    const entry = acquireView(registry, viewKey, specOf(open, source), generation, speculative, panel);
+    const entry = acquireView(registry, viewKey, specOf(open, source, key), generation, speculative, panel);
     let active = true;
     let unsubscribe = () => {};
     const publish = (shown: Shown) => { setPublished({ key: viewKey, entry, ...shown }); };
@@ -152,7 +166,7 @@ export function useBindingAs<B extends Binding | PluginGraphBinding | undefined>
           if (!current()) return;
           const next = shownOf(client.getSnapshot(), source);
           // Avoid dispatching even an equal state: React may render once before bailing out.
-          if (last && last.data === next.data && last.state === next.state) return;
+          if (last && last.data === next.data && last.state === next.state && last.answers === next.answers) return;
           publish(last = next);
         };
         unsubscribe = client.subscribe(update);
@@ -160,13 +174,13 @@ export function useBindingAs<B extends Binding | PluginGraphBinding | undefined>
       }, (error: unknown) => {
         if (!current()) return;
         const problem = parseAppError(error);
-        publish({ data: source === 'resources' ? emptyRecords : undefined, state: failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail) });
+        publish({ data: source === 'resources' ? emptyRecords : undefined, state: failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail), answers: 0 });
       });
     };
     entry.listeners.add(observe);
     observe(entry.attempt);
     return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, panel, source); };
-  }, [registry, open, source, generation, viewKey, pluginID, connectionID, speculative, observer]);
+  }, [registry, open, source, generation, viewKey, key, pluginID, connectionID, speculative, observer]);
 
   const entry = registry?.views.get(viewKey);
   const told = published?.key === viewKey && published.entry === entry ? published : undefined;
@@ -176,15 +190,18 @@ export function useBindingAs<B extends Binding | PluginGraphBinding | undefined>
   const refresh = React.useCallback(async () => {
     const live = registry?.views.get(viewKey);
     if (!registry || !open || !source || !live || generation === undefined) return;
-    await refreshView(registry, viewKey, live, specOf(open, source), generation).catch((error: unknown) => {
+    await refreshView(registry, viewKey, live, specOf(open, source, key), generation).catch((error: unknown) => {
       if (!(error instanceof CancelledError)) throw error;
     });
-  }, [registry, open, source, viewKey, generation]);
-  if (refused || isGraph && graphPlugin === undefined) return { data: undefined, state: unsupported, refresh: async () => undefined } as BindingResult<BindingData<B>>;
+  }, [registry, open, source, viewKey, generation, key]);
+  // The count is the view's, added to what the binding's readers had before the view opened, so every reader of the view reports the same number. With no view (the connection is not ready) a reader reports what it last told.
+  const answered = entry ? entry.base + (shown?.answers ?? 0) : published ? published.entry.base + published.answers : 0;
+  if (refused || isGraph && graphPlugin === undefined) return { data: undefined, state: unsupported, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   if (isGraph) return graph as BindingResult<BindingData<B>>;
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),
     state: shown?.state.phase === 'ready' && hiddenPausePassed(entry?.hiddenAt) ? ownState('loading', shown.state) : shown?.state ?? (registry ? loadingState : idleState),
+    generation: answered,
     refresh,
   } as BindingResult<BindingData<B>>;
 }

@@ -735,6 +735,53 @@ func TestReadAnEqualAnswerIsNotToldAndADifferentOneIsNeverHeldBack(t *testing.T)
 	})
 }
 
+func TestReadAnEqualAnswerIsToldAfterAFailedRunAndNotWhileSteadyARefreshIncluded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newReadRig(t)
+		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true}, 250))
+		r.host.answer = func(n int) (resourcev2.Value, error) {
+			if n == 3 {
+				return resourcev2.Value{}, resourcev2.NewError(codeForbidden, "private refusal")
+			}
+			return textValue("a"), nil
+		}
+		reader := r.window()
+		opened := r.open(reader, inspectBinding(instanceTarget()))
+		r.sync(reader, opened.ViewID)
+		follow := r.host.followOf(0)
+		require.NotNil(t, follow.record)
+		changes := func() int {
+			count := 0
+			for _, event := range r.events(reader, opened.ViewID) {
+				if event.Kind == KindChanges {
+					count++
+				}
+			}
+			return count
+		}
+		run := func() {
+			time.Sleep(250 * time.Millisecond)
+			follow.changed(nil)
+			synctest.Wait()
+		}
+
+		run()
+		assert.Equal(t, 0, changes(), "the same answer while steady is told to nobody")
+		run()
+		events := r.events(reader, opened.ViewID)
+		require.Equal(t, PhaseFailed, events[len(events)-1].State.Phase)
+		assert.Equal(t, 0, changes(), "a failed run tells a state, and no answer")
+		run()
+		assert.Equal(t, 1, changes(), "after a failed run the next answer is told, equal as it is")
+		run()
+		assert.Equal(t, 1, changes(), "and steady again")
+		time.Sleep(ReadRefreshInterval)
+		require.NoError(t, r.arm.Refresh(reader.ctx, opened.ViewID))
+		synctest.Wait()
+		assert.Equal(t, 1, changes(), "a refresh that the host takes, in steady state, tells an equal answer to nobody")
+	})
+}
+
 func TestReadARefusesAnActionThatIsNotAFiniteReadWithNoQuestionAndNamesTheField(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for name, mutate := range map[string]func(*sdkaction.Descriptor){
@@ -999,9 +1046,9 @@ func TestReadAFailedRunKeepsTheLastAnswerSaysItFailedInTheHostsWordsAndARecovery
 		follow.changed(nil)
 		synctest.Wait()
 		events = r.events(reader, opened.ViewID)
-		require.Equal(t, []string{kindSnapshot, kindSnapshotEnd, kindStatus, kindStatus}, kindsOf(events), "the answer after the recovery is the one the reader holds: only the state is told")
-		assert.Equal(t, PhaseReady, events[3].State.Phase)
-		assert.Equal(t, FreshnessLive, events[3].State.Freshness)
+		require.Equal(t, []string{kindSnapshot, kindSnapshotEnd, kindStatus, KindChanges, kindStatus}, kindsOf(events), "the answer after the recovery is told though it is the one the reader holds, and before the state that says ready")
+		assert.Equal(t, PhaseReady, events[4].State.Phase)
+		assert.Equal(t, FreshnessLive, events[4].State.Freshness)
 	})
 }
 

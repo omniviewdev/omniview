@@ -1,5 +1,6 @@
 import type { Cancellable, GraphBinding, GraphData, GraphFeed, GraphHistoryFollowed, GraphHistoryFollower, GraphHistorySignal, GraphRead, GraphReads, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { BindingResult, DataState } from '@omniviewdev/runtime/ui/v2';
+import { replaceEqualDeep } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import type {
   GraphActionRunsResult,
@@ -22,6 +23,8 @@ import type {
   GraphHistoryResult,
   GraphWatchDelta,
 } from '@omniviewdev/runtime/models';
+import { freshAnswers, type FreshAnswers } from '../../packages/omniviewdev-runtime/src/viewdata/freshness';
+import { withdraws } from '../../packages/omniviewdev-runtime/src/viewdata/state';
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from '../graph/core/catalogStatements';
 import type { GraphModel } from '../graph/core/model';
 
@@ -162,6 +165,11 @@ export type BindingsDouble = {
   readonly say: (...reply: GraphReply) => void;
   /** Takes back what the double said of a read, and what it says without being told: the bindings of that read are in `state` (loading unless it says another), with no data, until a test says more. */
   readonly unsay: (read: GraphRead, state?: DataState) => void;
+  /**
+   * Says only the state of every binding of `read` (the ones that are bound and the ones that will be; `matches` narrows it to the bound ones that it names), as a status event of the host does: what they hold is kept, and so is their
+   * `generation`. A binding's `generation` is its own, and it moves as the runtime's does (`freshAnswers`): for an answer that `say` tells and that the state does not withhold, when it differs from what the binding held or comes after a state that was not `ready`.
+   */
+  readonly status: (read: GraphRead, state: DataState, matches?: (binding: GraphBinding) => boolean) => void;
   /** Says the feed of changes a page follows: its first page, and the deltas of the host's watch since, in order. */
   readonly feed: (first: GraphChanges, deltas?: readonly GraphWatchDelta[], state?: DataState) => void;
   /** Tells the feed a delta more, as the host's watch tells it. A delta that holds no change is the host's word that something changed: `more()`. */
@@ -333,6 +341,27 @@ function bindingsDouble(): BindingsDouble {
   };
 
   const keyOf = (binding: GraphBinding): string => JSON.stringify(binding);
+  // What a binding reports as its `generation` is counted for each binding, by the runtime's own rule (`freshAnswers`), from what the test says: an answer counts, a status alone does not.
+  const told = new WeakSet<GraphReply>();
+  const counts = new Map<string, FreshAnswers>();
+  const boundTo = (read: GraphRead, matches?: (binding: GraphBinding) => boolean): Array<readonly [string, GraphBinding]> =>
+    [...first].filter(([, binding]) => binding.read === read && (matches === undefined || matches(binding)));
+  const countOf = (key: string, binding: GraphBinding): FreshAnswers => {
+    let count = counts.get(key);
+    if (count === undefined) {
+      count = freshAnswers();
+      counts.set(key, count);
+      // A binding that is bound after the host answered is told what it says now, as its first answer.
+      const reply = bare.has(binding.read) ? undefined : replyOf(key, binding);
+      if (reply !== undefined && told.has(reply)) {
+        const state = reply[2] ?? LIVE_STATE;
+        count.applied({ accepted: !withdraws(state), changed: true, phase: state.phase });
+      }
+    }
+
+    return count;
+  };
+
   const subscribe = (listener: () => void): (() => void) => {
     listeners.add(listener);
     return () => {
@@ -363,13 +392,17 @@ function bindingsDouble(): BindingsDouble {
     return held;
   };
 
+  // What the double says of a binding: what a test said of it, else what it said of the bindings that a predicate names, else what it said of the read.
+  const replyOf = (key: string, binding: GraphBinding): GraphReply | undefined =>
+    byBinding.get(key) ?? matched.findLast((held) => held[0] === binding.read && held[3]?.(binding) === true) ?? byRead.get(binding.read);
+
   const sayOf = <B extends GraphBinding>(binding: B): BindingSaid<GraphData<B> | undefined> => {
     const bareState = bare.get(binding.read);
     if (bareState !== undefined) {
       return { data: undefined, state: stateOf(bareState) };
     }
 
-    const reply = byBinding.get(keyOf(binding)) ?? matched.findLast((held) => held[0] === binding.read && held[3]?.(binding) === true) ?? byRead.get(binding.read);
+    const reply = replyOf(keyOf(binding), binding);
     if (!answersBinding(reply, binding)) {
       return { data: undefined, state: LOADING_STATE };
     }
@@ -398,27 +431,91 @@ function bindingsDouble(): BindingsDouble {
     };
   };
 
-  const say: BindingsDouble['say'] = (...reply) => {
-    const [read, , , matches] = reply;
-    bare.delete(read);
+  // What the host's word makes of what a binding held, as the runtime's views make it: data and a state that equal the ones held are those objects, and a denial, or a subject that is gone, clears the data for good.
+  const settle = (held: { readonly data: unknown; readonly state: DataState } | undefined, data: unknown, state: DataState, share = true): { readonly data: unknown; readonly state: DataState } => ({
+    data: state.phase === 'denied' || state.phase === 'not-found' ? undefined : share ? replaceEqualDeep(held?.data, data) : data,
+    state: replaceEqualDeep(held?.state, state),
+  });
+  const heldOf = (reply: GraphReply | undefined): { readonly data: unknown; readonly state: DataState } | undefined => (reply === undefined ? undefined : { data: reply[1], state: reply[2] ?? LIVE_STATE });
+  const storedAs = (read: GraphRead, next: { readonly data: unknown; readonly state: DataState }, matches?: (binding: GraphBinding) => boolean): GraphReply =>
+    (matches === undefined ? [read, next.data, next.state] : [read, next.data, next.state, matches]) as GraphReply;
+
+  // `share` is false for an answer that opens a view again (a feed told from its start): it is given as it is, and not as the object a reader holds when it says the same, so that a reader that is not told would never read again.
+  const announce = (reply: GraphReply, share: boolean): void => {
+    const [read, data, state = LIVE_STATE, matches] = reply;
+    const before = boundTo(read, matches).map(([key, binding]) => [key, sayOf(binding).data, counts.get(key)?.count()] as const);
+    let moved = bare.delete(read);
+    const keep = (prior: GraphReply | undefined): GraphReply => {
+      const held = heldOf(prior);
+      const next = settle(held, data, state, share);
+      moved = moved || held === undefined || next.data !== held.data || next.state !== held.state;
+      const stored = storedAs(read, next, matches);
+      told.add(stored);
+      return stored;
+    };
+
     if (matches === undefined) {
-      byRead.set(read, reply);
+      byRead.set(read, keep(byRead.get(read)));
+      // What was said of the bindings that a predicate names is taken back by what is said of the whole read.
       matched.splice(0, matched.length, ...matched.filter((held) => held[0] !== read));
+      // What a binding says of its own (a status that was said of it) gives way to what is said of the read, and a binding is told only if that is another thing than it said.
+      const said = heldOf(byRead.get(read));
       for (const [key, binding] of first) {
-        if (binding.read === read) {
+        const own = binding.read === read ? heldOf(byBinding.get(key)) : undefined;
+        if (own !== undefined && !(said !== undefined && replaceEqualDeep(own.data, said.data) === own.data && replaceEqualDeep(own.state, said.state) === own.state)) {
           byBinding.delete(key);
+          moved = true;
         }
       }
     } else {
+      // It holds for the bindings that are bound later as for those bound now.
+      told.add(reply);
       matched.push(reply);
-      for (const [key, binding] of first) {
-        if (binding.read === read && matches(binding)) {
-          byBinding.set(key, reply);
-        }
+      for (const [key, binding] of boundTo(read, matches)) {
+        byBinding.set(key, keep(replyOf(key, binding)));
       }
     }
 
-    tell();
+    for (const [key, held, count] of before) {
+      const after = counts.get(key)?.applied({ accepted: !withdraws(state), changed: replaceEqualDeep(held, data) !== held, phase: state.phase });
+      moved = moved || after !== count;
+    }
+
+    if (moved) {
+      tell();
+    }
+  };
+
+  const say: BindingsDouble['say'] = (...reply) => {
+    announce(reply, true);
+  };
+
+  /** Says the state of the bindings of `read`, as a status event does, and whether anything a page reads changed. */
+  const setStatus = (read: GraphRead, state: DataState, matches?: (binding: GraphBinding) => boolean): boolean => {
+    let moved = false;
+    const keep = (prior: GraphReply | undefined): GraphReply => {
+      const held = heldOf(prior);
+      const next = settle(held, held?.data, state);
+      moved = moved || held === undefined || next.data !== held.data || next.state !== held.state;
+      const stored = storedAs(read, next, matches);
+      if (prior !== undefined && told.has(prior)) {
+        told.add(stored);
+      }
+
+      return stored;
+    };
+
+    for (const [key, binding] of boundTo(read, matches)) {
+      byBinding.set(key, keep(replyOf(key, binding)));
+      counts.get(key)?.applied({ accepted: false, changed: false, phase: state.phase });
+    }
+
+    const prior = byRead.get(read);
+    if (matches === undefined && prior !== undefined) {
+      byRead.set(read, keep(prior));
+    }
+
+    return moved;
   };
 
   const feedOf = (): BindingSaid<GraphFeed<'changes'>> => {
@@ -428,7 +525,9 @@ function bindingsDouble(): BindingsDouble {
 
   const reset: BindingsDouble['reset'] = (page) => {
     const { data, state } = feedOf();
-    say('changes', { first: page ?? { ...data.first }, deltas: [] }, state);
+    // The host reads the feed again: its bindings are loading until the first page comes, and the page that comes is a new delivery even when it says the same.
+    setStatus('changes', LOADING_STATE);
+    announce(['changes', { first: page ?? { ...data.first }, deltas: [] }, state], false);
   };
 
   return {
@@ -439,12 +538,12 @@ function bindingsDouble(): BindingsDouble {
       // A binding is held for as long as what it says is the same: the key is the binding, said in text.
       useEffect(() => (key === undefined ? undefined : hold(JSON.parse(key) as GraphBinding)), [key]);
       if (binding === undefined) {
-        return { data: undefined, state: IDLE_STATE, refresh };
+        return { data: undefined, state: IDLE_STATE, generation: 0, refresh };
       }
 
       remember(binding);
       const { data, state } = sayOf(binding);
-      return { data, state, refresh };
+      return { data, state, generation: countOf(keyOf(binding), binding).count(), refresh };
     },
     bound: (read) => [...first.values()].filter((binding) => read === undefined || binding.read === read),
     held: (read) => [...holds.values()].flatMap(({ binding, count }) => (read === undefined || binding.read === read ? Array.from({ length: count }, () => binding) : [])),
@@ -462,7 +561,17 @@ function bindingsDouble(): BindingsDouble {
         }
       }
 
+      // What the bindings held is withdrawn: the answer that comes next is a new delivery, equal as it may be.
+      for (const [key] of boundTo(read)) {
+        counts.get(key)?.applied({ accepted: false, changed: false, phase: (state ?? LOADING_STATE).phase });
+      }
+
       tell();
+    },
+    status: (read, state, matches) => {
+      if (setStatus(read, state, matches)) {
+        tell();
+      }
     },
     feed: (page, deltas = [], state = LIVE_STATE) => {
       say('changes', { first: page, deltas }, state);
