@@ -15,7 +15,7 @@ type Golden = {
 const golden = JSON.parse(readFileSync(resolve(__dirname, 'testdata/subject.json'), 'utf8')) as Golden;
 
 const scopeOf = (...pairs: ReadonlyArray<readonly [string, string]>): ScopeEntry[] => pairs.map(([dimension, value]) => ({ dimension, value }));
-const addressOf = (id = 'g-1', scope: ScopeEntry[] = []): ResourceAddress => ({ provider: 'widgets', authority: 'acme', type: 'gadgets', scope, id });
+const addressOf = (id = 'g-1', scope: readonly ScopeEntry[] = []): ResourceAddress => ({ provider: 'widgets', authority: 'acme', type: 'gadgets', scope, id });
 const resource = (reference: ResourceReference, rest: { connection?: string; part?: { kind: string; name: string }; label?: string } = {}): SubjectV1 => ({
   kind: 'resource',
   route: { connection: rest.connection ?? 'c1' },
@@ -241,7 +241,8 @@ describe('boundedLabel', () => {
     expect(boundedLabel(`${'a'.repeat(118)}${pair}b`)).toBe(`${'a'.repeat(118)}${pair}`);
     expect(boundedLabel(`${'a'.repeat(120)}${pair}`)).toBe('a'.repeat(120));
     for (const cut of [boundedLabel(`${'a'.repeat(119)}${pair}`), boundedLabel(`${'a'.repeat(118)}${pair}b`)]) {
-      expect(cut?.isWellFormed()).toBe(true);
+      // encodeURIComponent throws on a lone surrogate.
+      expect(() => encodeURIComponent(cut ?? '')).not.toThrow();
     }
   });
 

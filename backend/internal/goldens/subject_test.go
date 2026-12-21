@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // subjectGolden is the runtime's fixture of resourcev2.Subject: the exact JSON Go writes for each subject, and the subjects ValidateSubject refuses. The runtime's
@@ -90,8 +91,10 @@ func unwritableSubjects() []subjectCase {
 	}
 }
 
-// runtimeOnly are the refused subjects Go cannot hold: JSON text with a lone surrogate decodes in Go to U+FFFD, which is valid text, so only the runtime has to refuse them.
-var runtimeOnly = []string{"lone surrogate in part name", "lone surrogate in connection", "lone surrogate in address ID", "lone surrogate in incarnation"}
+// runtimeOnlySubjects names the refused subjects Go cannot hold: JSON text with a lone surrogate decodes in Go to U+FFFD, which is valid text, so only the runtime has to refuse them.
+func runtimeOnlySubjects() []string {
+	return []string{"lone surrogate in part name", "lone surrogate in connection", "lone surrogate in address ID", "lone surrogate in incarnation"}
+}
 
 func loadSubjectFixture(t *testing.T) subjectFixture {
 	t.Helper()
@@ -133,6 +136,7 @@ func TestSubjectGoldenIsTheJSONGoWrites(t *testing.T) {
 
 	invalid := invalidSubjects()
 	unwritable := unwritableSubjects()
+	runtimeOnly := runtimeOnlySubjects()
 	require.Len(t, fixture.Invalid, len(invalid)+len(unwritable)+len(runtimeOnly), "the fixture and the tables list different refused subjects")
 	for index, want := range invalid {
 		got := fixture.Invalid[index]
