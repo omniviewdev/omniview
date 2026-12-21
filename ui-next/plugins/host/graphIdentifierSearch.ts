@@ -1,19 +1,22 @@
 import { scoreExactTextMatch } from '@omniviewdev/kit';
 import { addressOfKey } from '@omniviewdev/runtime/api';
-import type { GraphMatch, GraphMatches } from '@omniviewdev/runtime/models';
+import type { GraphFindRequest, GraphMatch, GraphMatches } from '@omniviewdev/runtime/models';
 import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { PaletteCandidate } from '../../shell';
 import { LIMITS } from '../../shell/core/palette/types';
+import { recordsConnection } from '../../shell/settings/model/recordedConnections';
 import type { HostConnection } from './connections/types';
 import { IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import type { ObservedTarget, ResolveTarget } from './resourceSearch';
 
-// What the identifier search does once a person has pasted something: the read, its rows, and the finding of a row's resource again when it is chosen. It is read when the first identifier is searched or chosen, and not before
-// (`graphIdentifierSource.ts` is the part the window holds).
+// What the identifier search does once a person has pasted something: the choice of the connection the read is made through, the read, its rows, and the finding of a row's resource again when it is chosen. It is read when the first identifier is
+// searched or chosen, and not before (`graphIdentifierSource.ts` is the part the window holds).
 
 const REMOVED = 'Removed';
 const SEARCH_FAILED = 'Identifiers could not be searched.';
 const SEPARATOR = ' / ';
+/** The most matches one find holds: a palette narrowed to a plugin asks for all of them, because the hub cannot narrow to a plugin and the rows of the others are dropped here. */
+const MOST_MATCHES = 250;
 
 /** The resource a row's `openRef` names, or `undefined` for text this source did not write. The page is found from it by the caller, from the contributions the window has admitted. */
 export const resolveIdentifier: ResolveTarget = async (ref) => {
@@ -68,32 +71,77 @@ function rowOf(match: GraphMatch, host: GraphIdentifierHost): PaletteCandidate {
 }
 
 /**
- * The resources that hold `text`, when the hub reads it as an identifier: one read through `connection`, ended when `signal` aborts. The answer says it is partial while a live index is still being built, or when the hub cut the page. `plugin` is the plugin the
- * palette is narrowed to, and `null` when it is not: a narrowed palette lists that plugin's resources alone.
+ * The connection the read is made through, and whether the person records it. A recorded connection is preferred, since the hub reads through one across the other connections the window may read, and a connection that is live only is read alone. Among
+ * the connections that qualify the one the page on screen is read in comes first, and else the first the window lists.
  */
-export async function searchIdentifier(host: GraphIdentifierHost, connection: HostConnection, text: string, plugin: string | null, signal: AbortSignal) {
+function targetOf(host: GraphIdentifierHost): { readonly connection: HostConnection; readonly recorded: boolean } | undefined {
+  const open = host.connections().filter((connection) => connection.state === 'connected');
+  const state = host.recorded.getSnapshot();
+  const recorded = state.phase === 'ready' && state.on ? open.filter(({ plugin, key }) => recordsConnection(state, { plugin, connection: key })) : [];
+  const pool = recorded.length > 0 ? recorded : open;
+  const active = host.active();
+  const connection = pool.find(({ plugin, key }) => plugin === active?.pluginID && key === active.connectionID) ?? pool[0];
+  return connection === undefined ? undefined : { connection, recorded: recorded.length > 0 };
+}
+
+/**
+ * The resources that hold `text`, when the hub reads it as an identifier: one read, ended when `signal` aborts. Through a recorded connection the read asks for the resources that are gone as well, which only a recorded connection answers; when the hub answers
+ * that it holds nothing of the connection (the setting is on and nothing is recorded yet) the read is made again without them. `plugin` is the plugin the palette is narrowed to, and `null` when it is not: a narrowed palette lists that plugin's resources alone.
+ * The answer is partial while a live index is still being built, when a connection did not answer, when the hub cut the page, and when no connection is recorded, so that only one could be searched, which the answer says.
+ */
+export async function searchIdentifier(host: GraphIdentifierHost, text: string, plugin: string | null, signal: AbortSignal) {
   signal.throwIfAborted();
-  const call = host.find({ target: { pluginID: connection.plugin, route: { connection: connection.key } }, identifier: text, limit: LIMITS.rowsPerProvider });
-  const cancel = () => {
-    call.cancel();
+  const target = targetOf(host);
+  if (target === undefined) {
+    return [];
+  }
+
+  const { connection, recorded } = target;
+  const read = async (includeRemoved: boolean): Promise<GraphMatches> => {
+    const call = host.find({
+      target: { pluginID: connection.plugin, route: { connection: connection.key } },
+      identifier: text,
+      limit: plugin === null ? LIMITS.rowsPerProvider : MOST_MATCHES,
+      ...(includeRemoved ? { includeRemoved } : {}),
+    } satisfies GraphFindRequest);
+    const cancel = () => {
+      call.cancel();
+    };
+
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      return await call;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
   };
 
-  signal.addEventListener('abort', cancel, { once: true });
   let answer: GraphMatches;
   try {
-    answer = await call;
+    answer = await read(recorded).catch(async (error: unknown) => {
+      signal.throwIfAborted();
+      if (!recorded) {
+        throw error;
+      }
+
+      return read(false);
+    });
   } catch {
     signal.throwIfAborted();
     throw new Error(SEARCH_FAILED);
-  } finally {
-    signal.removeEventListener('abort', cancel);
   }
 
   signal.throwIfAborted();
-  const { matches, coverage, truncation } = answer;
-  const rows = matches
+  const { coverage, truncation } = answer;
+  // A find that nothing holds may come as `null` and not as an empty list.
+  const rows = (answer.matches ?? [])
     .filter((match) => plugin === null || match.resource.pluginID === plugin)
     .slice(0, LIMITS.rowsPerProvider)
     .map((match) => rowOf(match, host));
-  return { rows, partial: (coverage.indexing?.length ?? 0) > 0 || truncation.truncated };
+  const name = host.connectionName?.(connection.plugin, connection.key) ?? connection.name;
+  return {
+    rows,
+    partial: !recorded || coverage.partial || (coverage.indexing?.length ?? 0) > 0 || truncation.truncated,
+    ...(recorded ? {} : { coverage: `Searched ${name} only` }),
+  };
 }

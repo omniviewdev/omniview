@@ -739,6 +739,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const identifiers = history === undefined ? undefined : {
     find: history.reads.find,
     offered: history.offered,
+    recorded: history.recorded,
+    active: () => observedRankingContext(tabs, ownerOf, connections, scopes?.saved.store),
     open: openResolvedResource(resolveIdentifier, plugins, tabs, navigation.ask, resourceRefused),
   };
   // The Terminal's screen reader choice is the window's: it comes back from the session as the person left it (off when the session says nothing), and the session saves it again. A command that ran long in a terminal that is not in front is

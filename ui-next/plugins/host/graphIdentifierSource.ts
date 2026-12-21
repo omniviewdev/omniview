@@ -1,7 +1,8 @@
 import type { GraphFindRequest, GraphMatches } from '@omniviewdev/runtime/models';
 import type { PaletteSource } from '../../shell';
+import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnection } from './connections/types';
-import { eligibleKind, type ResolveTarget } from './resourceSearch';
+import { eligibleKind, type ObservedRankingContext, type ResolveTarget } from './resourceSearch';
 
 // The palette's identifier search: a person pastes a security group ID, an ARN or a DNS name, and the palette lists the resources that hold it, in every plugin. The window asks the hub once, with the text as it is, and the hub reads it as
 // an identifier (`link.ParseIdentifier`); text that is no identifier answers empty at once, so nothing here parses or recognises one. The call names one connection the window has open, because the request needs a target, and the hub reads
@@ -15,17 +16,18 @@ export const IDENTIFIER_REF = 'identifier:';
 
 /** What the source reads of the window: the hub's find, whether this build has a graph history, and the connections the window knows. */
 export type GraphIdentifierHost = {
-  /** The window's read of a find (`createGraphReads().find`): the call the source ends when its ask is superseded. */
+  /** The window's read of a find: the call the source ends when its ask is superseded. */
   readonly find: (request: GraphFindRequest) => PromiseLike<GraphMatches> & { readonly cancel: () => void };
   /** Whether this build has a graph history at all. */
   readonly offered: () => boolean;
   readonly connections: () => readonly HostConnection[];
+  /** The connections the person records: the call is made through one of them when there is one, since the hub reads through a recorded connection across the others the window may read. */
+  readonly recorded: Pick<RecordedStore, 'getSnapshot'>;
+  /** The connection the page on screen is read in, which a search prefers among the connections that qualify. */
+  readonly active: () => ObservedRankingContext | undefined;
   /** What a person calls a connection, when the window has a name for it. */
   readonly connectionName?: ((plugin: string, id: string) => string | undefined) | undefined;
 };
-
-/** The connection the call is made through: any one the window has open. */
-const openConnection = (host: GraphIdentifierHost): HostConnection | undefined => host.connections().find((connection) => connection.state === 'connected');
 
 const load = async () => import('./graphIdentifierSearch');
 
@@ -33,8 +35,14 @@ const load = async () => import('./graphIdentifierSearch');
 export const resolveIdentifier: ResolveTarget = async (ref, signal) => (await load()).resolveIdentifier(ref, signal);
 
 /**
- * The resources that hold the text the palette holds, when the hub reads it as an identifier. One hub read for each query the palette asks (it debounces and ends a superseded ask, and the read is ended with it), and none while the window has no open connection to
- * name. The answer says it is partial while a live index is still being built, or when the hub cut the page: the palette marks the source for it. The palette says whose source it is.
+ * Whether a text may be an identifier, which is all the window says of it (the hub reads it): it has no white space, and it holds a `:`, a `/` or a `.` or is at least six characters long. An ARN, a DNS name and an ID of a resource do. The palette
+ * waits for every source it asks before it shows any result (`runner.ts`: only a settled batch is published), so a source that is asked of every word a person types would hold back the pages, commands and tabs that answer at once.
+ */
+export const looksLikeIdentifier = (text: string): boolean => !/\s/.test(text) && (/[:/.]/.test(text) || text.length >= 6);
+
+/**
+ * The resources that hold the text the palette holds, when it looks like an identifier and the hub reads it as one. One hub read for each query the palette asks (it debounces and ends a superseded ask, and the read is ended with it), and none while the window
+ * has no open connection to name. The answer says it is partial while a live index is still being built, when the hub cut the page, when a connection did not answer, and when only one connection could be searched. The palette says whose source it is.
  */
 export function graphIdentifierSource(host: GraphIdentifierHost): Omit<PaletteSource, 'plugin' | 'pluginName'> {
   return {
@@ -42,14 +50,7 @@ export function graphIdentifierSource(host: GraphIdentifierHost): Omit<PaletteSo
     title: 'Identifiers',
     section: { id: 'identifiers', title: 'Identifiers' },
     // Narrowed past the plugin (to a connection, a type, a resource), a pasted identifier is not what is searched for.
-    supports: (scope, query) => eligibleKind(scope.kind) && scope.chips.length === 0 && query.trim() !== '' && host.offered() && openConnection(host) !== undefined,
-    search: async (query, scope, signal) => {
-      const connection = openConnection(host);
-      if (connection === undefined) {
-        return [];
-      }
-
-      return (await load()).searchIdentifier(host, connection, query.trim(), scope.plugin, signal);
-    },
+    supports: (scope, query) => eligibleKind(scope.kind) && scope.chips.length === 0 && looksLikeIdentifier(query.trim()) && host.offered() && host.connections().some((connection) => connection.state === 'connected'),
+    search: async (query, scope, signal) => (await load()).searchIdentifier(host, query.trim(), scope.plugin, signal),
   };
 }

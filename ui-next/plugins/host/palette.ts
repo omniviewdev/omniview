@@ -162,10 +162,10 @@ export type HostPaletteDeps = {
   readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
   readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
   /**
-   * The window's identifier search: a text the person pastes is read by the hub as an identifier (a security group ID, an ARN, a DNS name) and the resources that hold it are listed, in every plugin. `find` and `offered` are the window's reads, and `open` opens a row of it. The connection the
+   * The window's identifier search: a text the person pastes is read by the hub as an identifier (a security group ID, an ARN, a DNS name) and the resources that hold it are listed, in every plugin. `find` and `offered` are the window's reads, `recorded` is which connections the person records, `active` is the connection the page on screen is read in, and `open` opens a row of it. The connection the
    * read is made through, and the names the rows say, are the window's own (`connections`, `names`). Absent: the window has no graph history, and the palette has no such source.
    */
-  readonly identifiers?: (Pick<GraphIdentifierHost, 'find' | 'offered'> & { readonly open: NonNullable<PaletteSeam['openDeferred']> }) | undefined;
+  readonly identifiers?: (Pick<GraphIdentifierHost, 'find' | 'offered' | 'recorded' | 'active'> & { readonly open: NonNullable<PaletteSeam['openDeferred']> }) | undefined;
   /** The window's single catalog and runner for actions eligible in the foreground. */
   readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
   /** What a person chose for the keys (the host commands and the actions they accepted a chord for). Absent: the defaults, and no suggestion is offered. */
