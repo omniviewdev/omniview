@@ -29,6 +29,8 @@ const (
 	errorBytes = 512
 	// idBytes is the most bytes of the id of a plugin that the short answer to an action says.
 	idBytes = 128
+	// halve is the divisor of a binary search.
+	halve = 2
 	// noteProblems is what an answer says when it left problems out.
 	noteProblems = "Problems were left out to fit the size of a reply. Read them with omniview_dev_problems."
 )
@@ -184,7 +186,10 @@ type shortAction struct {
 
 // shortActionAnswer is the answer to an action that ran and whose plugin is more than a reply can hold even with its problems cut: the outcome and the plugin, and nothing else.
 func shortActionAnswer(plugin Plugin, failure error) shortAction {
-	short := shortAction{OK: failure == nil, Omitted: len(plugin.Problems), Note: noteProblems}
+	short := shortAction{OK: failure == nil, Error: "", Plugin: struct {
+		ID    string `json:"id"`
+		Phase Phase  `json:"phase"`
+	}{ID: "", Phase: ""}, Omitted: len(plugin.Problems), Note: noteProblems}
 	if failure != nil {
 		short.Error = clip(summary(failure.Error()), echoBytes)
 	}
@@ -246,7 +251,7 @@ func clipEntry(entry devserver.LogEntry, space int) (devserver.LogEntry, error) 
 	}
 	low, high := 0, len(entry.Message)
 	for low < high {
-		middle := (low + high + 1) / 2
+		middle := low + (high-low+1)/halve
 		if fits(middle) {
 			low = middle
 		} else {

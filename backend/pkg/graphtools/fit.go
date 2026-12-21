@@ -37,11 +37,11 @@ func fitted(ctx context.Context, answer result) (string, bool, error) {
 		}
 	} else {
 		rows := 0
-		if statement, isStatement := answer.(*statementResult); isStatement {
-			rows = len(statement.Rows)
+		if asked, isStatement := answer.(*statementResult); isStatement {
+			rows = len(asked.Rows)
 		}
 		answer.cut(room)
-		if statement, isStatement := answer.(*statementResult); isStatement && rows > 0 && len(statement.Rows) == 0 {
+		if cutStatement, isStatement := answer.(*statementResult); isStatement && rows > 0 && len(cutStatement.Rows) == 0 {
 			// Not even the first row fits: an answer with no row is not the answer to the statement.
 			return "", false, refused("RESOURCE_LIMIT", "The answer is larger than a reply can hold, even cut. Ask for less.")
 		}
