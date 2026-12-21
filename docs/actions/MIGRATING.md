@@ -176,7 +176,7 @@ For MCP `write` and `destructive` actions on a resource instance, submit the exa
 
 ## Switch host bindings and approval
 
-- Next-shell plugins use the curated `@omniviewdev/runtime/ui/v2` entry, which exposes owner-bound `callAction` for a finite instance or type action. It does not expose action discovery or `useActivityActions`. Keep sensitive results local to the calling page rather than putting them in a shared cache.
+- Next-shell plugins use the curated `@omniviewdev/runtime/ui/v2` entry, which exposes owner-bound `callAction` for a finite instance or type action that reads, and owner-bound `runAction` for one that changes something (see "Run an action from a plugin page"). It does not expose action discovery or `useActivityActions`. Keep sensitive results local to the calling page rather than putting them in a shared cache.
 - In the current shell, the main `@omniviewdev/runtime` entry provides resource action discovery and execution hooks, and `useActivityActions().startResourceAction` for adopted work. Do not import the main entry in a next-shell plugin; the next shell rejects it.
 - The contributor runtime does not grant either execution capability.
 
@@ -306,6 +306,21 @@ This changes host code and a plugin's delete review. The consent window and the 
 - **Cost and order.** The review reads its verified evidence first, as it always did, and counts afterwards: all the counts share one bound of five seconds, within what is left of the review's deadline. The question of a single run or a batch counts under the same bound, and the counts stop when the window closes. The caller stops waiting at the bound whether or not the read has returned. A read that never returns keeps its place of the graph's read pool, so the hub allows at most 2 such reads for a window and 4 in all (the pool is 16 and a window's quota 8); past that a count is `notCounted` at once.
 - **The in-app delete review.** The review in the page (`resourceDelete.tsx`) shows no evidence, on main or here. The counts are in the native confirmation only.
 - **Consent window.** A question with `dependentCounts` on a question that is not a window's destructive one, with a malformed member, or with counts that cannot be true (an exact zero with a type under it, types that add up to more than an exact total, a type twice) is unreadable. A question without it is drawn as it was. The window the stable build ships (`ui/consent`) shows the counts as rows in its details only.
+
+## Run an action from a plugin page
+
+This changes the host and the plugin runtime. No SDK change goes with it, and a plugin backend is not rebuilt.
+
+| Before | Now |
+| --- | --- |
+| `callAction` runs any finite instance or type action, and the host asks for a confirmation when the action needs one. | Unchanged in this release. `callAction` will become read-only in a following release: the host will refuse an action that writes or is destructive on it. |
+| A page had no call that answered an outcome. | `runAction({ pluginID, request, signal? })` runs an action of the page's own plugin as a window run, and answers `ok`, `error`, `cancelled` or `denied`. |
+
+- **Move writes before the following release.** A page that uses `callAction` to run a write or a destructive action moves to `runAction`. A plugin tests for the name: a host that predates it has an entry without it. The Kubernetes plugin's ConfigMap and Secret Data tab Save is such a call (`kubernetes.data-update.v1`, a write): it moves to `runAction` first, and then `callAction` is narrowed. Its other `callAction` calls are reads.
+- **Outcomes.** `error` carries the host's class (`code`) and its public sentence (`message`) and nothing else: a connection that is not ready says a fixed sentence of its class, never the provider's text. `denied` is the person's decline or silence (`DECLINED`) or a refusal of permission before dispatch. A deadline of the host's own work is an `error` of class `TIMEOUT`. The host's provider errors carry no field map today, so the outcome has none.
+- **What the host holds.** The same admission, target check and policy as a row-menu run. The person is asked in the native window when the action is destructive or declares a confirmation, and a write is recorded in Activity. A preview is a separate request that `runAction` does not make. A window has at most four `runAction` runs in flight, from the call to its outcome, and the questions of all pages together hold at most eight places in the confirmation line, so that pages alone cannot fill the line (the agents' questions share the rest): a run past either, or one that finds the whole line full, is an `error` of class `RESOURCE_LIMIT`. After the person declines a page's run (or lets it expire, which is also `denied`), the same window, action and target are answered as `denied` for 30 seconds without a question; a press in a menu is never held back by it. An action of the host (`omniview/…`) and a connection or plugin action are refused, and an action that opens the host's view is refused by the registry. The Wails `Run` method gains one lane, `run`; the `unary` lane is unchanged.
+- **Not a boundary.** A page shares its window's JavaScript realm. The lanes narrow what the sanctioned calls ask for. Code in the page can still call the host's bindings as the window.
+- **Not yet.** The confirmation window does not say which plugin asked: that needs a plugin-UI caller kind that the permission phases add.
 
 ## Check the migration
 

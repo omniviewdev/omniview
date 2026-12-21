@@ -92,6 +92,7 @@ type Service struct {
 	windows         invocation.AuthenticatedWindows
 	commandResolver CommandResolver
 	hostCatalog     *HostCatalog
+	pageRuns        pageRunQuota
 }
 
 func NewService(controller wailsController, windows invocation.AuthenticatedWindows, commandResolver CommandResolver, hostCatalog *HostCatalog) *Service {
@@ -238,11 +239,14 @@ func (s *Service) ListHost(ctx context.Context) (string, error) {
 func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
-		return RunResult{}, classifyRunError(err, lane == laneDelete)
+		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
+		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneRun)
 	}
 	switch lane {
 	case laneUnary, laneStream:
 		return s.runAction(ctx, pluginID, lane, encoded)
+	case laneRun:
+		return s.runPageLane(ctx, scope.Principal(), pluginID, encoded)
 	case laneTracked:
 		return s.runTracked(ctx, scope.Principal(), pluginID, encoded)
 	case laneBulk:

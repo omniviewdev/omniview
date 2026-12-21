@@ -48,8 +48,9 @@ describe('registered in SystemJS', () => {
   it('shares the host hooks but leaves the calls that are bound to an owner to plugin page loads', async () => {
     const served = await systemJs.import<typeof runtime>('@omniviewdev/runtime/ui/v2');
 
-    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'callAction').sort());
+    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'callAction' && name !== 'runAction').sort());
     expect(served.callAction).toBeUndefined();
+    expect(served.runAction).toBeUndefined();
     expect(served.useResources).toBe(runtime.useResources);
     expect(served.useConnections).toBe(runtime.useConnections);
     expect(served.parseAppError).toBe(runtime.parseAppError);

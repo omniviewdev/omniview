@@ -1,6 +1,6 @@
 import type { CancellablePromise } from '@wailsio/runtime';
 import type { HostActionRequest } from '../action/hostTypes';
-import { Action } from '../action/native';
+import { Action, type ActionLane } from '../action/native';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
@@ -44,7 +44,33 @@ const forbidden: AppError = {
 
 /** The one shape a rejection has: an `Error` that holds the host's public problem and nothing else. `parseAppError` reads it back, as it reads a rejection of any other call. */
 function rejection(problem: AppError): Error {
-  return Object.assign(new Error(problem.detail), problem);
+  const raised = Object.assign(new Error(problem.detail), problem);
+  raisedHere.add(raised);
+  return raised;
+}
+
+/** The rejections that this file made itself, as against what a check it waited on threw. */
+const raisedHere = new WeakSet<Error>();
+
+/**
+ * What a page's run says of a failure before its action was sent. Everything on that side is the host's refusal and says so (`notDispatched`). A readiness failure carries a
+ * sentence that a connection's provider may have written (`ConnectionStatus.error` and `details`), so a run says the class's own fixed sentence and nothing the provider wrote.
+ */
+function beforeSending(cause: unknown, ready: boolean): AppError {
+  if (cause instanceof ResourceActionTargetError) {
+    return { ...forbidden, notDispatched: true };
+  }
+
+  const problem = parseAppError(cause);
+  // Once the readiness wait has ended, what fails is the call's own (its encoding, its fence, its caller): the generic public problem it already is.
+  if (ready || problem.code === 'CANCELLED' || (cause instanceof Error && raisedHere.has(cause))) {
+    return { ...problem, notDispatched: true };
+  }
+
+  const refusal = problem.code === 'FORBIDDEN' || problem.code === 'UNAUTHORIZED' || problem.code === 'NOT_FOUND' || problem.code === 'CONNECTION_ERROR' ? problem.code : 'UNAVAILABLE';
+  const sentence = refusal === 'NOT_FOUND' ? 'The connection was not found.'
+    : refusal === 'CONNECTION_ERROR' ? 'The connection is not connected.' : 'The connection is not ready.';
+  return { ...parseAppError({ code: refusal, title: 'Connection not ready', message: sentence }), notDispatched: true };
 }
 
 /**
@@ -69,12 +95,21 @@ function rejection(problem: AppError): Error {
  * Use this caller-only lane for quiet finite reads. The host obtains any required confirmation before dispatch.
  */
 export function callAction(input: CallActionOptions): Promise<Value> {
-  return callOnce(input, true);
+  return callOnce(input, 'unary', true);
+}
+
+/**
+ * The page's run lane, as `runAction` (`./runAction.ts`) uses it. The host runs the action as a window's run: it asks the person in the native window when the action needs it, records a
+ * change, and bounds the runs a window has in flight. A refusal before the action is sent says so (`notDispatched`) and never carries a sentence the connection's provider wrote.
+ * Not exported from `ui/v2`: a page gets `runAction`, which answers an outcome and not a rejection.
+ */
+export function callPageRun(input: CallActionOptions): Promise<Value> {
+  return callOnce(input, 'run', true);
 }
 
 /** Run a unary action from the host, including connection and plugin actions. */
 export function callHostAction(options: CallHostActionOptions): Promise<Value> {
-  return callOnce(options, false);
+  return callOnce(options, 'unary', false);
 }
 
 /**
@@ -105,7 +140,7 @@ function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean
   signal?.throwIfAborted();
 }
 
-async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, resourceOnly: boolean): Promise<Value> {
+async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean): Promise<Value> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -123,10 +158,14 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
     if (!(await authorize())) throw rejection(forbidden);
   };
   const beforeSend = signal || currentTarget ? () => requireCurrent(signal, currentTarget) : undefined;
+  let ready = false;
+  let sending = false;
   const dispatch = async (): Promise<Value> => {
+    ready = true;
     signal?.throwIfAborted();
     // Untyped callers of the curated entry cannot send a non-resource target.
-    running = Action(pluginID, sent, resourceOnly, beforeSend);
+    running = Action(pluginID, sent, resourceOnly, beforeSend, lane);
+    sending = true;
     const value = await running;
     answered = true;
     return value;
@@ -137,6 +176,7 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
     } catch (cause) {
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
       if (answered) throw rejection(changed);
+      if (lane === 'run' && !sending) throw rejection(beforeSending(cause, ready));
       throw rejection(cause instanceof ResourceActionTargetError ? forbidden : parseAppError(cause));
     }
   })();

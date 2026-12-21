@@ -36,6 +36,8 @@ Supply the selected resource reference and its current record to the host's acti
 
 The host owns required confirmation and records writes such as Cordon in Activity before dispatch. Quiet reads do not create Activity entries. Never bypass confirmation with a plugin dialog or treat a lost response as proof that nothing changed.
 
+A page that needs the outcome of a write calls `runAction({ pluginID, request, signal? })` from `@omniviewdev/runtime/ui/v2`, with the action's own plugin id and a resource or type target. It reads `status`: `ok` has the action's `value`; `error` has the host's class (`code`) and public sentence (`message`), and a sent run may have changed something before it failed; `cancelled` is a stop by the page's signal or the host; `denied` means the action did not run because the person declined or the confirmation expired, or the host refused the request before sending it; after a decline the same call is `denied` again for a short time without asking the person again. The person is asked only when the action is destructive or declares a confirmation, and a write is recorded in Activity. The page cannot approve for the person or pass anything that skips a question. Word `denied` as "Not approved", and never retry it automatically: the person's answer stands. A preview is a separate request that `runAction` does not make. `callAction` will refuse an action that is not a read in a following release: run a write with `runAction` now. Neither call is isolated from the rest of the page's code, which shares the window's JavaScript realm: do not rely on them to keep a page from reaching the host.
+
 ## Run the example
 
 From the Kubernetes plugin checkout containing the [runnable cordon example][sample], run:

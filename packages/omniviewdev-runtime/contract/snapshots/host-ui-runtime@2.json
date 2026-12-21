@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 9,
+  "revision": 10,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -42,6 +42,10 @@
     {
       "key": "export:ActionOrigin",
       "since": 0
+    },
+    {
+      "key": "export:ActionOutcome",
+      "since": 10
     },
     {
       "key": "export:ActionPresentation",
@@ -936,6 +940,10 @@
       "since": 0
     },
     {
+      "key": "export:RunActionOptions",
+      "since": 10
+    },
+    {
       "key": "export:Scene",
       "since": 0
     },
@@ -1272,6 +1280,10 @@
       "since": 1
     },
     {
+      "key": "export:runAction",
+      "since": 10
+    },
+    {
       "key": "export:sameNeighbourhood",
       "since": 0
     },
@@ -1554,6 +1566,22 @@
     {
       "key": "member:ActionOrigin.ofRun",
       "since": 0
+    },
+    {
+      "key": "member:ActionOutcome.code",
+      "since": 10
+    },
+    {
+      "key": "member:ActionOutcome.message",
+      "since": 10
+    },
+    {
+      "key": "member:ActionOutcome.status",
+      "since": 10
+    },
+    {
+      "key": "member:ActionOutcome.value",
+      "since": 10
     },
     {
       "key": "member:ActionPresentation.agent",
@@ -5122,6 +5150,18 @@
     {
       "key": "member:ResourcesBinding.updates",
       "since": 0
+    },
+    {
+      "key": "member:RunActionOptions.pluginID",
+      "since": 10
+    },
+    {
+      "key": "member:RunActionOptions.request",
+      "since": 10
+    },
+    {
+      "key": "member:RunActionOptions.signal",
+      "since": 10
     },
     {
       "key": "member:Scene.boundaries",

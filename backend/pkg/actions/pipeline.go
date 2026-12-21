@@ -42,6 +42,7 @@ type Hub struct {
 	consentMu        sync.Mutex
 	pendingConsent   sync.WaitGroup
 	activeBatches    sync.WaitGroup
+	pageDeclines     pageDeclines
 }
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
@@ -50,7 +51,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
 		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
-		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{},
+		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, until: nil},
 	}
 }
 
@@ -225,7 +226,14 @@ func (h *Hub) beginRecording(ctx context.Context, pluginID string, a *preparedAc
 	return recording, nil
 }
 
-func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (_ resourcev2.Value, retErr error) {
+func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if pageLaneOf(ctx) == laneRun {
+		return h.pageRun(ctx, pluginID, input)
+	}
+	return h.action(ctx, pluginID, input)
+}
+
+func (h *Hub) action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (_ resourcev2.Value, retErr error) {
 	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action", pluginID, input)
 	if err != nil {
 		return resourcev2.Value{}, err
