@@ -307,7 +307,7 @@ Removed:
 
 - In `@omniviewdev/runtime/ui/v2`: the function `useResources` and the types `UseResourcesOptions` and `AcquiredResourcePage`.
 - In the copy of the entry that a contribution's view is given (`ui-next/plugins/host/extensionRuntime.ts`): `useResources`, which was bound to the contributor. `useBinding` is bound to the contributor as `useResources` was.
-- The surface items `export:useResources`, `export:UseResourcesOptions`, `export:AcquiredResourcePage` and their members, from `host/ui-runtime@2`: not done yet, see the open decision in the PR (the gate refuses a removal under the same major).
+- The surface items `export:useResources`, `export:UseResourcesOptions`, `export:AcquiredResourcePage` and their members, from `host/ui-runtime@2`. The owner chose a straight removal, with no new major: the surface gate records it in `approvedRemovals` (`packages/omniviewdev-runtime/scripts/surface.ts`, V3 PR 14b, PR 1505), and the snapshot moves to revision 13.
 
 Release: the first host release after v0.36.0. A plugin built for an earlier one that still reads `useResources` from `@omniviewdev/runtime/ui/v2` is given `undefined` for it by the loader and fails with "is not a function" when its page first renders: the host does not read a bundle's text for removed names. A contribution that names it does not build (the published types no longer have it).
 

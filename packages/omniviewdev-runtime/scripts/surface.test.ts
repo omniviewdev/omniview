@@ -23,6 +23,40 @@ describe('the published UI runtime contract', () => {
     expect(() => runtimeSurface(api, gone)).toThrow('export:RemovedLater');
   });
 
+  // The snapshot as it was at revision 12, before the removal: the three exports, with a member each, beside names that only share their prefix.
+  describe('the real approved list against the revision-12 snapshot', () => {
+    const named = ['useResources', 'UseResourcesOptions', 'AcquiredResourcePage'];
+    const similar = ['useResourcesX', 'AcquiredResourcePageInfo'];
+    const before: RuntimeSurface = {
+      ...committed,
+      revision: 12,
+      items: [
+        ...committed.items,
+        ...[...named, ...similar].flatMap((name) => [
+          { key: `export:${name}`, since: 1 },
+          { key: `member:${name}.field`, since: 1 },
+        ]),
+      ],
+    };
+    // The committed API report plus the declarations that the next report still holds.
+    const reportWith = (kept: readonly string[]): string => {
+      const close = api.lastIndexOf('\n```');
+      return `${api.slice(0, close)}\n${kept.map((name) => `export interface ${name} { field: string }`).join('\n')}${api.slice(close)}`;
+    };
+
+    it('permits the three names, with their members, and nothing else', () => {
+      const next = runtimeSurface(reportWith(similar), before);
+      expect(next.revision).toBe(13);
+      const keys = next.items.map(({ key }) => key);
+      expect(keys).toStrictEqual(expect.arrayContaining(similar.map((name) => `export:${name}`)));
+      expect(keys.filter((key) => named.some((name) => key === `export:${name}` || key.startsWith(`member:${name}.`)))).toStrictEqual([]);
+    });
+
+    it.each(similar)('refuses the removal of %s, which the list does not name', (name) => {
+      expect(() => runtimeSurface(reportWith(similar.filter((other) => other !== name)), before)).toThrow(`export:${name}`);
+    });
+  });
+
   it('exposes the graph helpers, lenses and edge fields', () => {
     const keys = committed.items.map(({ key }) => key);
     expect(keys).toEqual(expect.arrayContaining([

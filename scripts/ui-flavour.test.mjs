@@ -189,7 +189,7 @@ describe('UI Next production bundle', () => {
   test('the next build holds no module of the previous UI libraries, with the runtime shared through its curated entry', () => {
     const modules = bundle.chunks.flatMap(chunk => chunk.modules);
     assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v2.ts')), 'the curated runtime entry is in the build (the shared list serves it)');
-    assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/hooks/resource/useResources.ts')), 'and the data hooks a plugin reads through it');
+    assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/viewdata/useBinding.ts')), 'and the data hook a plugin reads through it');
     assert.deepEqual(oldUiModules(modules), []);
     assert.ok(modules.some(id => id.endsWith('/packages/kit/dist/editor/editorRuntime.js')), 'the lazy kit editor is in the build');
     assert.deepEqual(initialEditorFiles(bundle), [], 'initial HTML, scripts and assets stay Monaco-free');

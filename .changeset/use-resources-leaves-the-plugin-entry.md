@@ -6,4 +6,4 @@ Breaking: `useResources`, and the types `UseResourcesOptions` and `AcquiredResou
 
 A contribution that names it fails to build against the new types. The main entry (`@omniviewdev/runtime`) keeps `useResources` for the old app, with its signature, reading through the same binding store.
 
-Open decision: `contract/surface.ts` forbids a removal from the `host/ui-runtime@2` surface under the same major. This change is not mergeable until the owner chooses a new major or a reviewed mechanism in the gate that permits this one removal.
+The owner chose a straight removal under the same major. The surface gate (`packages/omniviewdev-runtime/scripts/surface.ts`) records it in `approvedRemovals`, and the `host/ui-runtime@2` snapshot moves to revision 13.
