@@ -647,6 +647,7 @@ func TestContextPolicyARaiseThatIsStaleWhenItIsAnsweredIsRefused(t *testing.T) {
 	}{
 		{"sharing", "context-sharing", []step{sharingLevel(SharingOff)}, sharingLevel(SharingSelection)},
 		{"search text", "context-search-text", nil, searchTextSwitch(true)},
+		{"response size", "response-bytes", nil, responseBytes(65536)},
 		{"agent content", "agent-content", []step{contentSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true)},
 	} {
 		t.Run(c.name, func(t *testing.T) {

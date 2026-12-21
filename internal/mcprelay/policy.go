@@ -69,6 +69,7 @@ type Config struct {
 	UserPresets               map[string]UserPreset                  `json:"userPresets"`
 	Connections               map[string]map[string]ConnectionPolicy `json:"connections"` // pluginID -> connectionID
 	Context                   ContextPolicy                          `json:"context"`
+	Response                  ResponsePolicy                         `json:"response"`
 	AgentContent              map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 }
 
@@ -84,6 +85,7 @@ func DefaultConfig(token string) Config {
 		UserPresets:   map[string]UserPreset{},
 		Connections:   map[string]map[string]ConnectionPolicy{},
 		Context:       defaultContext(),
+		Response:      defaultResponse(),
 		AgentContent:  map[string]bool{},
 	}
 }
@@ -94,6 +96,7 @@ func DefaultConfig(token string) Config {
 func configBase() Config {
 	var base Config
 	base.Context = defaultContext()
+	base.Response = defaultResponse()
 	return base
 }
 
@@ -111,6 +114,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	}
 	var keys struct {
 		Context      json.RawMessage `json:"context"`
+		Response     json.RawMessage `json:"response"`
 		GraphReads   json.RawMessage `json:"graphReads"`
 		AgentContent json.RawMessage `json:"agentContent"`
 	}
@@ -126,12 +130,20 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
+	var response struct {
+		Bytes json.RawMessage `json:"bytes"`
+	}
+	if len(keys.Response) > 0 && string(keys.Response) != jsonNull {
+		if err := json.Unmarshal(keys.Response, &response); err != nil {
+			return err
+		}
+	}
 	for _, key := range []struct {
 		name  string
 		value json.RawMessage
 	}{
 		{"context", keys.Context}, {"context.sharing", policy.Sharing}, {"context.searchText", policy.SearchText}, {"agentContent", keys.AgentContent},
-		{"graphReads", keys.GraphReads},
+		{"graphReads", keys.GraphReads}, {"response", keys.Response}, {"response.bytes", response.Bytes},
 	} {
 		if string(key.value) == jsonNull {
 			return fmt.Errorf("%s is null: a key has a value or is not there", key.name)
@@ -244,6 +256,9 @@ func (c *Config) Validate() error {
 	}
 	if !c.Context.Sharing.valid() {
 		return fmt.Errorf("context sharing %q is not one of off, page, selection", c.Context.Sharing)
+	}
+	if err := c.Response.validate(); err != nil {
+		return err
 	}
 	for pluginID, policies := range c.Connections {
 		for connectionID, policy := range policies {

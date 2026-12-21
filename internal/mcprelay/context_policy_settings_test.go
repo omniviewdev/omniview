@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
@@ -198,6 +199,9 @@ func TestContextPolicyEveryChangeOfAKeyIsAdmittedFromTheWindowOfThePerson(t *tes
 		{"leave search text out", []step{searchTextSwitch(true)}, searchTextSwitch(false)},
 		{"leave out search text that is left out", nil, searchTextSwitch(false)},
 		{"include search text", nil, searchTextSwitch(true)},
+		{"lower the size of a reply", nil, responseBytes(agentout.MinPersonBytes)},
+		{"keep the size of a reply", nil, responseBytes(agentout.DefaultResponseBytes)},
+		{"raise the size of a reply", nil, responseBytes(agentout.MaxResponseBytes)},
 		{"turn off the content of a plugin", nil, contentSwitch(fixturePlugin, false)},
 		{"turn on content that is on", nil, contentSwitch(fixturePlugin, true)},
 		{"turn on the content of a plugin", []step{contentSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true)},
@@ -293,13 +297,16 @@ func TestContextPolicyAChangeOfAKeyIsRecorded(t *testing.T) {
 		{"leave search text out", searchTextSwitch(false), line("context-search-text", "", false, "on", "off")},
 		{"turn off the content of a plugin", contentSwitch(fixturePlugin, false), line("agent-content", fixturePlugin, false, "on", "off")},
 		{"turn it on", contentSwitch(fixturePlugin, true), line("agent-content", fixturePlugin, true, "off", "on")},
+		{"raise the size of a reply", responseBytes(65536), line("response-bytes", "", true, "32768", "65536")},
+		{"lower the size of a reply", responseBytes(agentout.DefaultResponseBytes), line("response-bytes", "", false, "65536", "32768")},
 	} {
 		apply(ctx, t, service, c.change)
 		require.Equal(t, []map[string]any{c.want}, recorded(), c.name)
 	}
 
 	// A change that changes nothing is no change: the document is as the person left it, and the line that says so would say nothing.
-	apply(ctx, t, service, sharingLevel(SharingOff), searchTextSwitch(false), contentSwitch(fixturePlugin, true), contentSwitch(otherPlugin, true))
+	apply(ctx, t, service, sharingLevel(SharingOff), searchTextSwitch(false), contentSwitch(fixturePlugin, true), contentSwitch(otherPlugin, true),
+		responseBytes(agentout.DefaultResponseBytes))
 	require.Empty(t, recorded())
 
 	// What was refused is not recorded: no one to ask, a person who says no, a caller that is no window of the person.
@@ -311,6 +318,8 @@ func TestContextPolicyAChangeOfAKeyIsRecorded(t *testing.T) {
 	require.ErrorIs(t, sharingLevel(SharingPage)(t.Context(), service), errSettingsWindow)
 	require.ErrorIs(t, sharingLevel(SharingOff)(t.Context(), service), errSettingsWindow)
 	require.Error(t, sharingLevel("everything")(ctx, service))
+	require.ErrorIs(t, responseBytes(agentout.MinPersonBytes)(t.Context(), service), errSettingsWindow)
+	require.Error(t, responseBytes(agentout.MaxResponseBytes+1)(ctx, service))
 	require.Empty(t, recorded())
 	require.Equal(t, SharingOff, relaySettingsConfig(relay).Context.Sharing)
 }

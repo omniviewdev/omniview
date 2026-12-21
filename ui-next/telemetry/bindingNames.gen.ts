@@ -37,6 +37,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   397372286: '_exec_servicewrapper.CloseResourceShell',
   421198049: '_resource_servicewrapper.RemoveConnection',
   430679748: 'Diagnostics.DeleteCapture',
+  447539198: '_mcprelay_servicewrapper.SetResponseBytes',
   452812343: 'Diagnostics.CancelCapture',
   463434978: '_resource_graphhistoryadminservice.ListClearable',
   469303774: '_viewdata_service.Sync',

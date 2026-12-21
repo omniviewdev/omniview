@@ -389,6 +389,7 @@
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetGraphReads", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetPluginEnabled", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetPort", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
+    {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetResponseBytes", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetToolOverride", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/processinfo.Service.GetSnapshot", "decision": "allow", "reason": "read-only host and plugin process inventory (PIDs, executable paths) (Q12)"},
     {"fqn": "github.com/omniviewdev/omniview/internal/profiling.ServiceWrapper.GetStatus", "decision": "allow", "reason": "read-only host profiling status (pprof loopback URL) (Q12)"},
