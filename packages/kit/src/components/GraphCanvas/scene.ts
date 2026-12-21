@@ -139,6 +139,38 @@ function secondLine(drawn: string | undefined, node: CanvasNode, form: GraphScen
   return nodeSublabel(node.sublabel, form);
 }
 
+/** A fresh read can reconstruct every chip. Order and full text matter, not array identity or the visible cut. */
+export function sameChips(a: CanvasNode['chips'], b: CanvasNode['chips']): boolean {
+  if (a === b) {
+    return true;
+  }
+
+  if (a === undefined || b === undefined) {
+    return false;
+  }
+
+  if (a.length !== b.length) {
+    return false;
+  }
+
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a.at(i)!;
+    const right = b.at(i)!;
+    if (left !== right && (left.id !== right.id || left.text !== right.text || left.tip !== right.tip || left.icon !== right.icon || left.tone !== right.tone)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/** A retained fold can have new observations on both the visible originals and its hidden members. */
+export function sameObservedNode(a: CanvasNode, b: CanvasNode): boolean {
+  return a === b || (sameNodeExceptStatus(a, b) && sameStatus(a.status, b.status)
+    && a.fold?.dock === b.fold?.dock && a.fold?.stackAt === b.fold?.stackAt
+    && a.findings?.count === b.findings?.count && a.findings?.severity === b.findings?.severity && sameChips(a.chips, b.chips));
+}
+
 /** Resolve the shape's ids once, retaining the original objects and unchanged arrays across paint updates. */
 function originalsOf(ids: readonly string[] | undefined, originals: ReadonlyMap<string, CanvasNode> | undefined, previous?: readonly CanvasNode[], omit?: ReadonlySet<string>): readonly CanvasNode[] | undefined {
   if (ids === undefined || originals === undefined) {
@@ -154,7 +186,7 @@ function originalsOf(ids: readonly string[] | undefined, originals: ReadonlyMap<
 
     const original = originals.get(id)!;
     const prior = previous?.[count];
-    if (changed === undefined && prior !== original && (prior === undefined || !sameStatus(prior.status, original.status) || !sameNodeExceptStatus(prior, original))) {
+    if (changed === undefined && (prior === undefined || !sameObservedNode(prior, original))) {
       changed = previous?.slice(0, count) ?? [];
     }
 
@@ -184,17 +216,38 @@ export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: Shap
     const sublabel = form !== undefined && drawn.fullSublabel === node.sublabel ? drawn.sublabel : secondLine(drawn.sublabel, node, form);
     const changed = form !== undefined && (drawn.fullLabel !== node.label || drawn.stateLabel !== node.stateLabel || drawn.fullSublabel !== node.sublabel || drawn.members !== members || drawn.docked !== docked);
     const status = form === undefined ? undefined : nodeStatus(node);
+    const facts = form !== undefined && node.state === 'present' ? node : undefined;
+    const chips = facts?.chips;
+    const findings = facts?.findings;
     const rollup = paint?.rollups.get(node.id);
     const failures = paint?.failures.get(node.id);
     const statusChanged = !sameStatus(drawn.status, status)
       || drawn.rollup?.role !== rollup?.role || drawn.rollup?.affected !== rollup?.affected || drawn.rollup?.total !== rollup?.total
       || drawn.failures?.role !== failures?.role || drawn.failures?.count !== failures?.count;
-    if (changed || statusChanged || drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed || drawn.sublabel !== sublabel) {
+    const chipsChanged = !sameChips(drawn.chips, chips);
+    const findingsChanged = drawn.findings?.count !== findings?.count || drawn.findings?.severity !== findings?.severity;
+    if (changed || statusChanged || chipsChanged || findingsChanged || drawn.state !== node.state || drawn.activity !== node.activity || drawn.mark !== node.mark || drawn.dimmed !== dimmed || drawn.sublabel !== sublabel) {
       nodes ??= scene.nodes.slice();
       const next = {
         ...drawn, sublabel, state: node.state, activity: node.activity, mark: node.mark, dimmed,
         ...(changed ? { label: flowLabel(node.label, form), fullLabel: node.label, stateLabel: node.stateLabel, fullSublabel: node.sublabel, members, docked } : undefined),
       };
+      if (chipsChanged) {
+        if (chips === undefined) {
+          delete next.chips;
+        } else {
+          next.chips = chips;
+        }
+      }
+
+      if (findingsChanged) {
+        if (findings === undefined) {
+          delete next.findings;
+        } else {
+          next.findings = findings;
+        }
+      }
+
       if (statusChanged) {
         if (status === undefined) {
           delete next.status;
@@ -313,11 +366,16 @@ export function buildScene(
     }
 
     const status = form === undefined ? undefined : nodeStatus(node);
+    const facts = form !== undefined && node.state === 'present' ? node : undefined;
+    const chips = facts?.chips;
+    const findings = facts?.findings;
     const rollup = paint?.rollups.get(node.id);
     const failures = paint?.failures.get(node.id);
     nodes.push({
       id: node.id,
       ...(status === undefined ? undefined : { status }),
+      ...(chips === undefined ? undefined : { chips }),
+      ...(findings === undefined ? undefined : { findings }),
       ...(rollup === undefined ? undefined : { rollup }),
       ...(failures === undefined ? undefined : { failures }),
       x: placed.x,
@@ -396,6 +454,7 @@ export function buildScene(
       mark: edge.mark,
       dimmed: edge.dimmed === true,
       weak: edge.strength === 'weak',
+      ...(edge.equivalent === true ? { equivalent: true } : undefined),
     });
   }
 

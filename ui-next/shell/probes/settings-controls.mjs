@@ -10,7 +10,7 @@ const SCROLL = (top) => {
   document.addEventListener(
     'click',
     (event) => {
-      if (event.target instanceof Element && event.target.closest('[data-settings-part="tree"] [data-settings-page]') !== null) {
+      if (event.target instanceof Element && event.target.closest('[data-settings-part="nav"] [data-ov-id]') !== null) {
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
             const content = document.querySelector('[data-settings-part="content"]');
@@ -81,28 +81,28 @@ export const PERTURBATIONS = {
     parts: ['nav'],
     says: /^page\.nav /,
     fault: 'a page\'s row in the navigation is 34 px high, as the original window\'s were',
-    plant: { css: '[data-settings-part="tree"] [data-settings-page] { block-size: 34px !important; }' },
+    plant: { css: '[data-settings-part="nav"] [data-ov-id] { block-size: 34px !important; }' },
   },
   'nav-selected-paint': {
     section: 'page',
     parts: ['navstates'],
     says: /^page\.navstates /,
     fault: 'the page on screen is painted in a colour that is no role of the theme',
-    plant: { css: '[data-settings-part="tree"] [data-settings-page][aria-current="page"] { background-color: rgb(200, 0, 0) !important; }' },
+    plant: { css: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"] { background-color: rgb(200, 0, 0) !important; }' },
   },
   'group-size': {
     section: 'page',
     parts: ['group'],
     says: /^page\.group\.size /,
-    fault: 'the Core label uses the 12 px caption size instead of the mock’s 13 px tree label',
-    plant: { css: '[data-settings-branch="core"] [data-settings-part="tree-label"] { font-size: var(--ov-fs-12) !important; }' },
+    fault: 'the Plugins caption starts at the row inset, not in the column of the pages\' labels',
+    plant: { css: '[data-settings-part="plugins-heading"] { padding-inline-start: var(--ov-row-inset) !important; }' },
   },
   'group-tabbable': {
     section: 'page',
     parts: ['group'],
     says: /^page\.group\.label /,
-    fault: 'the Core branch remains in the Tab sequence alongside the current page',
-    plant: { js: () => { document.querySelector('[data-settings-branch="core"]').tabIndex = 0; } },
+    fault: 'a Core branch node stands over the pages again',
+    plant: { js: () => { const row = document.createElement('div'); row.setAttribute('role', 'treeitem'); row.dataset.settingsBranch = 'core'; row.textContent = 'Core'; row.style.cssText = 'position: absolute'; document.querySelector('[data-settings-part="tree"]').prepend(row); } },
   },
   'heading-lane': {
     section: 'page',
@@ -116,7 +116,7 @@ export const PERTURBATIONS = {
     parts: ['heading'],
     says: /^page\.heading\.type /,
     fault: 'the page title is 22 px',
-    plant: { css: '[data-settings-part="page"] > header > :first-child { font-size: 22px !important; }' },
+    plant: { css: '[data-settings-part="page"] > header > :first-child > :is(h1, h2, h3) { font-size: 22px !important; }' },
   },
   'heading-oneline': {
     section: 'page',
@@ -143,8 +143,8 @@ export const PERTURBATIONS = {
     section: 'page',
     parts: ['list'],
     says: /^page\.rows\.order /,
-    fault: 'the first row of the page is drawn last',
-    plant: { stage: 'rows', js: () => document.querySelector('[data-settings-part="rows"]').append(document.querySelector('[data-settings-part="rows"]').firstElementChild) },
+    fault: 'the first two rows of a group are swapped',
+    plant: { stage: 'rows', js: () => { const list = [...document.querySelectorAll('[data-settings-part="rows"]')].find((rows) => rows.children.length >= 3); list?.children[1].after(list.children[0]); } },
   },
   'rows-pitch': {
     section: 'page',
@@ -157,15 +157,15 @@ export const PERTURBATIONS = {
     section: 'page',
     parts: ['list'],
     says: /^page\.rows\.separator /,
-    fault: 'the list draws no separator between two rows',
-    plant: { css: '[data-settings-row] { box-shadow: none !important; }' },
+    fault: 'the dividers between two rows are drawn in no colour of the theme',
+    plant: { css: '[data-settings-row] [data-ov-part="divider"] { background-color: transparent !important; }' },
   },
   'rows-column': {
     section: 'page',
     parts: ['list'],
     says: /^page\.rows\.column /,
-    fault: 'a row has no 24 px slot for its Reset',
-    plant: { css: '[data-settings-row] [data-ov-part="trailing"] { display: none !important; }' },
+    fault: 'the slot of a row for its Reset is 20 px wide, not 24',
+    plant: { css: '[data-settings-row] [data-ov-part="reset-slot"] { flex-basis: 20px !important; width: 20px !important; }' },
   },
   'scroll-pane': {
     section: 'page',
@@ -250,7 +250,7 @@ export const PERTURBATIONS = {
     parts: ['paint'],
     says: /^page\.paint /,
     fault: 'in Obsidian the page on screen is painted in a colour that is no role of the theme',
-    plant: { css: 'html[data-ov-theme="obsidian"] [data-settings-part="tree"] [data-settings-page][aria-current="page"] { background-color: rgb(1, 2, 3) !important; }' },
+    plant: { css: 'html[data-ov-theme="obsidian"] [data-settings-part="nav"] [data-ov-id][aria-selected="true"] { background-color: rgb(1, 2, 3) !important; }' },
   },
 
   // ---------------------------------------------------------------- sheet
@@ -397,7 +397,7 @@ export const PERTURBATIONS = {
     parts: ['nav'],
     says: /^keys\.nav /,
     fault: 'a second page is a Tab stop of its own',
-    plant: { js: () => { document.querySelector('[data-settings-part="tree"] [data-settings-page="editor"]').tabIndex = 0; } },
+    plant: { js: () => { document.querySelector('[data-settings-part="nav"] [data-ov-id="editor"]').tabIndex = 0; } },
   },
   'keys-unreachable': {
     section: 'keys',

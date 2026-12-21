@@ -17,6 +17,7 @@ import { useDecoratedScene, useFrameDecoration } from './frameDecoration';
 import { LABELLED_NODE_LIMIT, overlaps } from './geometry';
 import styles from './GraphCanvas.module.css';
 import { GraphToolbar } from './GraphControls';
+import { GraphHover } from './GraphHover';
 import { GraphKey } from './GraphKey';
 import { GraphList } from './GraphList';
 import { GraphSceneView } from './GraphSceneView';
@@ -31,8 +32,10 @@ import { flowRows, graphRows } from './rows';
 import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph } from './shape';
 import type { GraphStatus } from './status';
 import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
+import { useChipCadence } from './useChipCadence';
 import { useGraphMotion } from './useGraphMotion';
 import { ProgressMotionContext, useProgressMotion } from './useProgressMotion';
+import { useVisibleNodes } from './useVisibleNodes';
 import { cameraTransform, fitContent, flowPreview, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
 import { WaitingView, waitingCounts, type Waiting } from './WaitingView';
 import { statusRoleLabel, WORDS, wordsFor } from './words';
@@ -453,6 +456,16 @@ function survivingParent(id: string, before: Drawing, shaped: ShapedGraph, layou
 const REDUCTIONS = ['docked', 'stacked', 'collapsed', 'merged', 'overBudget'] as const;
 type ListTarget = keyof GraphReductions | 'waiting';
 
+/** The connections the ranker drew back against the ranks to break a cycle (a loop on one card too), counted as originals: a line that bundles several counts each. */
+function cycleCount(reversed: ReadonlySet<string> | undefined, bundles: ShapedGraph['bundles']): number {
+  let count = 0;
+  for (const id of reversed ?? []) {
+    count += bundles.get(id)?.length ?? 1;
+  }
+
+  return count;
+}
+
 /** Take the person to the relevant part of the full list, without filtering out other members or connections. */
 function listTarget(rows: readonly GraphRow[], shaped: ShapedGraph, reduction: keyof GraphReductions): { row: number; connection?: number } | undefined {
   if (reduction === 'merged') {
@@ -532,17 +545,21 @@ function GroupActions({ groups, onCollapse }: {
   );
 }
 
-function FlowTools({ reductions, nouns, groups, waitingLabel, activity, onCollapse, openList }: {
+function FlowTools({ reductions, nouns, groups, waitingLabel, cyclesLabel, activity, onCollapse, openList }: {
   readonly reductions: GraphReductions;
   readonly nouns: ReadyProps['nouns'];
   readonly groups: readonly GraphGroup[];
   readonly waitingLabel: string | undefined;
+  readonly cyclesLabel: string | undefined;
   readonly activity: Waiting['activity'];
   readonly onCollapse: NonNullable<ReadyProps['onCollapse']>;
   readonly openList: (target: ListTarget) => void;
 }) {
-  if (groups.length === 0 && waitingLabel === undefined && !REDUCTIONS.some((key) => reductions[key] > 0)) {
-    return null;
+  const commands = groups.length > 0 || waitingLabel !== undefined || REDUCTIONS.some((key) => reductions[key] > 0);
+  // A count of connections that loop back is a note: no command and no reduction. It stands beside the group of the reductions, and alone where there is none.
+  const note = cyclesLabel === undefined ? null : <Chip data-ov-part="cycle-count">{cyclesLabel}</Chip>;
+  if (!commands) {
+    return note === null ? null : <div className={styles.reductions}>{note}</div>;
   }
 
   return (
@@ -577,6 +594,7 @@ function FlowTools({ reductions, nouns, groups, waitingLabel, activity, onCollap
         })}
         <GroupActions key={groups[0]?.id} groups={groups} onCollapse={onCollapse} />
       </RovingGroup>
+      {note}
     </div>
   );
 }
@@ -674,16 +692,23 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const paint = drawing?.paint;
   const waiting = useMemo(() => placed === undefined ? undefined : waitingCounts(placed, shaped, originals ?? model.byId), [placed, shaped, originals, model.byId]);
   const waitingLabel = waiting === undefined || waiting.total === 0 ? undefined : waiting.activity === undefined ? WORDS.waiting(waiting.total) : `${WORDS.waiting(waiting.total)} · ${WORDS.activity[waiting.activity]}`;
-  const liveStatus = waitingLabel === undefined ? status : status ? `${status} · ${waitingLabel}` : waitingLabel;
+  const cycles = useMemo(() => shaped === undefined ? 0 : cycleCount(placed?.flow?.reversed, shaped.bundles), [placed, shaped]);
+  const cyclesLabel = cycles === 0 ? undefined : words.cycles(cycles);
+  // What the status line says to the eye, a screen reader hears after the caller's own sentence: what waits, then the connections that loop back.
+  const noted = [waitingLabel, cyclesLabel].filter((part) => part !== undefined).join(' · ');
+  const liveStatus = noted === '' ? status : status ? `${status} · ${noted}` : noted;
   const canChangeView = !overloaded && (onViewChange !== undefined || localView);
   const showViewToggle = canChangeView && (localView || canvas.viewToggle !== 'external');
   const view = overloaded || (localView && inspecting) ? 'list' : canvas.view ?? 'graph';
+  const nodeHover = layout === 'flow' && time !== 'gap' && canvas.renderNodeHover !== undefined;
+  const edgeHover = layout === 'flow' && time !== 'gap' && canvas.renderEdgeHover !== undefined;
   const edgesSelectable = onSelectEdge !== undefined;
-  const needLines = view === 'graph' && (edgesSelectable || selectedEdgeId !== undefined);
+  const edgesFocusable = edgesSelectable || edgeHover;
+  const needLines = view === 'graph' && (edgesFocusable || selectedEdgeId !== undefined);
   const aliases = useMemo(() => needLines ? bundleLines(shaped) : undefined, [needLines, shaped]);
   const lines = placed?.edges;
   const focusableLines = useMemo(() => {
-    if (!edgesSelectable || lines === undefined || view !== 'graph') {
+    if (!edgesFocusable || lines === undefined || view !== 'graph') {
       return undefined;
     }
 
@@ -693,7 +718,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     }
 
     return index;
-  }, [edgesSelectable, lines, view]);
+  }, [edgesFocusable, lines, view]);
   const [openLine, setOpenLine] = useState<readonly string[]>();
   const inspected = useMemo(() => matchingBundle(shaped, aliases, openLine), [shaped, aliases, openLine]);
   const choices = inspected !== undefined && focusableLines?.has(inspected) ? openLine : undefined;
@@ -843,7 +868,9 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     layout: frameModel === undefined ? undefined : placed, model: frameModel, groups, lanes, shaped,
     direction: direction ?? 'right', boundaries, visibleIds, onCollapse: controlledGroups && !engineOn ? requestGroup : undefined,
   });
-  const scene = useDecoratedScene(drawing?.scene, decoration);
+  // Chips repaint at most once a frame and four times a second for each card. Only a live picture of a flow has any to pace.
+  const paced = useChipCadence(drawing?.scene, layout === 'flow' && view === 'graph' && time === 'live');
+  const scene = useDecoratedScene(paced, decoration);
   // Moving the keyboard changes which focus a frame command restores. It must not invalidate
   // the spoken index on every key press, or let a previous observation's labels stay on screen.
   const byId = decoration?.byId;
@@ -908,6 +935,17 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   }, [groupIndex, groupId, names, controls]);
   const [ring, setRing] = useState(false);
   const [hover, setHover] = useState<GraphTarget | undefined>(undefined);
+  // The viewport is unmounted in list view, so neither a pointer leave nor a blur is guaranteed.
+  if (layout === 'flow' && view === 'list') {
+    if (hover !== undefined) {
+      setHover(undefined);
+    }
+
+    if (ring) {
+      setRing(false);
+    }
+  }
+
   const hoveredNode = hover === undefined || hover.kind === 'edge' ? undefined : dockOwner(shaped, hover.id) ?? hover.id;
   const hoveredId = stays || (hoveredNode !== undefined && placed?.byId.has(hoveredNode)) ? hoveredNode : undefined;
   const hoveredEdgeId = useMemo(() => hover?.kind === 'edge' && (stays || lines?.some((edge) => edge.id === hover.id)) ? hover.id : undefined, [hover, stays, lines]);
@@ -1116,6 +1154,10 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
 
   // Picking a drawn line is not permission to select an arbitrary original behind it.
   const pickLine = (id: string | undefined) => {
+    if (!edgesSelectable) {
+      return;
+    }
+
     if (id === undefined) {
       selectEdge(undefined);
       return;
@@ -1206,8 +1248,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       const role = (member === undefined ? paint?.edges.get(connection.edge.id) : paint?.originalEdges.get(member.id))?.role;
       const verdict = role === undefined ? '' : `, ${statusRoleLabel(role)}`;
       const selected = edgeId === selectedLine ? `. ${words.selected}` : '';
-      const action = originalId === undefined ? 'Press Enter to choose.' : 'Press Enter to select.';
-      setAnnouncement(`${name}${verdict}${selected}. ${countText(count)} merged ${edgePlural}. ${action}`);
+      const action = !edgesSelectable ? '' : originalId === undefined ? ' Press Enter to choose.' : ' Press Enter to select.';
+      setAnnouncement(`${name}${verdict}${selected}. ${countText(count)} merged ${edgePlural}.${action}`);
     }
   };
 
@@ -1401,6 +1443,9 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     painted.current = at;
   }, [viewport, size, stays, crowded, cameraNodes, engineOn, fitKey, controlled]);
 
+  // Only the cards that draw their chips are named: below full detail a card draws none, so nothing in view is worth a signal.
+  const notifyVisible = useVisibleNodes(view === 'graph' && !stays && time === 'live' && zoom === 'full' ? scene?.nodes : undefined, size, painted, viewport, canvas.onVisibleNodes, box);
+
   const paintCamera = () => {
     cameraFrame.current = undefined;
     const live = desired.current;
@@ -1425,6 +1470,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     }
 
     painted.current = at;
+    notifyVisible();
   };
 
   // Screen-space controls belong to the settled pose. Hide them once, before the first frame.
@@ -1582,9 +1628,13 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const targetAt = (point: GraphPoint, target: EventTarget): GraphTarget | undefined => {
     // The nearest form wins, so a nested pill selects its own original, not the card behind it.
     if (!stays && !engineOn && target instanceof Element) {
-      const part = target.closest<HTMLElement>('[data-ov-id][data-ov-form], [data-ov-expand], [data-ov-dock-more]');
+      const part = target.closest<HTMLElement | SVGElement>('[data-ov-id][data-ov-form], [data-ov-expand], [data-ov-dock-more], [data-ov-graph-edge]');
       if (part !== null && camera.current?.contains(part)) {
-        const { ovId, ovExpand, ovDockMore } = part.dataset;
+        const { ovId, ovExpand, ovDockMore, ovGraphEdge } = part.dataset;
+        if (ovGraphEdge !== undefined) {
+          return { kind: 'edge', id: ovGraphEdge };
+        }
+
         if (ovExpand !== undefined) {
           return { kind: 'pill', id: ovExpand };
         }
@@ -1935,7 +1985,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
         moveFocus(stepThrough(neighboursOf(model, placed, from), focusId === from ? undefined : focusId, key === 'n' || key === 'N' ? 1 : -1));
       }
     } else if (key === 'c' || key === 'C') {
-      if (!edgesSelectable || focusId === undefined) {
+      if (!edgesFocusable || focusId === undefined) {
         return;
       }
 
@@ -1945,6 +1995,10 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       moveFocus(home);
     } else if (key === 'Enter' || key === ' ') {
       if (focusedEdge !== undefined) {
+        if (!edgesSelectable) {
+          return;
+        }
+
         if (focusedOriginal !== undefined) {
           selectEdge(focusedOriginal);
         } else {
@@ -2194,6 +2248,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
                 scene={frame.scene}
                 motion={motion}
                 decoration={decoration}
+                nodeHover={nodeHover}
+                edgeHover={edgeHover}
                 highlight={highlight}
                 viewport={viewport}
                 size={size}
@@ -2214,6 +2270,22 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
             </ProgressMotionContext.Provider>
           </div>
         )}
+        {!choosing && (nodeHover || edgeHover) ? (
+          <GraphHover
+            key={`${fitKey}|${time}`}
+            box={box}
+            scene={frame.scene}
+            viewport={viewport}
+            size={size}
+            zoom={zoom}
+            focusedId={ring ? focusId : undefined}
+            focusedEdgeId={ring ? focusedEdge : undefined}
+            hovered={hover}
+            engine={engineOn}
+            renderNodeHover={canvas.renderNodeHover}
+            renderEdgeHover={canvas.renderEdgeHover}
+          />
+        ) : null}
       </div>
       {stays || placed === undefined || waiting === undefined ? null : (
         <WaitingView
@@ -2253,6 +2325,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
             nouns={nouns}
             groups={focusedGroups}
             waitingLabel={waitingLabel}
+            cyclesLabel={cyclesLabel}
             activity={waiting?.activity}
             onCollapse={requestGroup}
             openList={(key) => {

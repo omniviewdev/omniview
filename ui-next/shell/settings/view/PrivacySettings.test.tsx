@@ -5,7 +5,7 @@ import { mount, settle, teardown, type Mounted } from '../testing';
 import { PrivacyActionsContext, type PrivacyActions } from './privacyActions';
 import { effectiveLevelOf, LevelReaderContext, type EffectiveLevel, type LevelReader } from './telemetryLevel';
 
-// The Privacy & diagnostics page over the real session and form, with a host in memory and a level reader the test drives: the first read and the
+// The Privacy & Diagnostics page over the real session and form, with a host in memory and a level reader the test drives: the first read and the
 // `telemetry/level` events the host publishes after it.
 
 afterEach(teardown);
@@ -55,13 +55,13 @@ async function mountWith(first: EffectiveLevel | undefined, { actions = idleActi
 }
 
 async function goTo(m: Mounted, title: string): Promise<void> {
-  await m.user.click(screen.getByRole('treeitem', { name: title }));
+  await m.user.click(screen.getByRole('treeitem', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(, Modified)?$`) }));
   await settle(m.clock);
 }
 
 async function openPrivacy(first: EffectiveLevel | undefined, options: OpenOptions = {}) {
   const opened = await mountWith(first, options);
-  await goTo(opened.m, 'Privacy & diagnostics');
+  await goTo(opened.m, 'Privacy & Diagnostics');
   return opened;
 }
 
@@ -69,7 +69,7 @@ const SETTINGS_LEVEL: EffectiveLevel = { level: 'local', locked: false, source: 
 const HEADER = 'telemetry.endpoint_header';
 const SENTINEL = 'Authorization: Bearer privacy-sentinel-7c1e';
 
-const advanced = () => screen.getByRole('button', { name: 'Advanced' });
+const advanced = () => screen.getByRole('button', { name: 'Export Endpoint' });
 const levelNote = () => document.querySelector('[data-settings-part="level-note"]');
 
 async function openAdvanced(m: Mounted): Promise<void> {
@@ -79,15 +79,15 @@ async function openAdvanced(m: Mounted): Promise<void> {
 }
 
 describe('the Privacy page', () => {
-  it('leads with what Omniview shares and keeps the self-hosted fields folded under Advanced', async () => {
+  it('leads with what Omniview shares and keeps the self-hosted fields folded under Export Endpoint', async () => {
     const { m } = await openPrivacy({ level: 'local', locked: false, source: 'settings' });
-    expect(screen.getByRole('region', { name: 'Privacy & diagnostics' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Privacy & Diagnostics' })).toBeInTheDocument();
     expect(document.querySelector('[data-settings-row="telemetry.level"]')).not.toBeNull();
     expect(advanced()).toHaveAttribute('aria-expanded', 'false');
     expect(document.querySelector('[data-settings-row="telemetry.endpoint"]')).toBeNull();
     await openAdvanced(m);
-    const rows = [...document.querySelectorAll<HTMLElement>('[data-settings-part="advanced"] [data-settings-row]')].map((row) => row.dataset.settingsRow);
-    expect(rows).toEqual(['telemetry.endpoint', 'telemetry.endpoint_header', 'telemetry.profiling', 'telemetry.crash_auto_send', 'telemetry.deployment_tag']);
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-settings-group="Export Endpoint"] [data-settings-row]')].map((row) => row.dataset.settingsRow);
+    expect(rows).toEqual(['telemetry.endpoint', 'telemetry.endpoint_header', 'telemetry.deployment_tag']);
     expect(levelNote()).toBeNull();
   });
 
@@ -98,10 +98,10 @@ describe('the Privacy page', () => {
     expect(m.host.calls.commit).toEqual([{ 'telemetry.level': 'error' }]);
   });
 
-  it('opens Advanced by itself when an endpoint is already set up', async () => {
+  it('opens Export Endpoint by itself when an endpoint is already set up', async () => {
     await openPrivacy({ level: 'all', locked: false, source: 'settings' }, { values: { 'telemetry.endpoint': 'localhost:4318', 'telemetry.level': 'all' } });
     expect(advanced()).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('textbox', { name: 'Endpoint' })).toHaveValue('localhost:4318');
+    expect(screen.getByRole('textbox', { name: 'OTLP endpoint' })).toHaveValue('localhost:4318');
   });
 
   it('says when the organization fixes the level, and the choice cannot be changed', async () => {
@@ -154,7 +154,7 @@ describe('the Privacy page', () => {
     expect(document.querySelector('[data-settings-row="telemetry.level"]')).not.toBeNull();
   });
 
-  it('opens Advanced for a search result in it, and puts the focus on that setting', async () => {
+  it('opens Export Endpoint for a search result in it, and puts the focus on that setting', async () => {
     const { m } = await openPrivacy({ level: 'local', locked: false, source: 'settings' });
     expect(advanced()).toHaveAttribute('aria-expanded', 'false');
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Deployment tag{Enter}');
@@ -162,21 +162,21 @@ describe('the Privacy page', () => {
     expect(screen.getByRole('textbox', { name: 'Deployment tag' })).toHaveFocus();
   });
 
-  it('opens Advanced for a search result in it found from another page, and a later visit from the sidebar finds it folded', async () => {
+  it('opens Export Endpoint for a search result in it found from another page, and a later visit from the sidebar finds it folded', async () => {
     const { m } = await mountWith(SETTINGS_LEVEL);
     await goTo(m, 'Editor');
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Deployment tag{Enter}');
     await settle(m.clock);
-    expect(screen.getByRole('region', { name: 'Privacy & diagnostics' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Privacy & Diagnostics' })).toBeInTheDocument();
     expect(advanced()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('textbox', { name: 'Deployment tag' })).toHaveFocus();
     await goTo(m, 'Editor');
-    await goTo(m, 'Privacy & diagnostics');
+    await goTo(m, 'Privacy & Diagnostics');
     expect(advanced()).toHaveAttribute('aria-expanded', 'false');
     expect(document.querySelector('[data-settings-row="telemetry.deployment_tag"]')).toBeNull();
   });
 
-  it('can fold Advanced again after a search opened it', async () => {
+  it('can fold Export Endpoint again after a search opened it', async () => {
     const { m } = await openPrivacy({ level: 'local', locked: false, source: 'settings' });
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Deployment tag{Enter}');
     await m.user.click(advanced());
@@ -223,7 +223,7 @@ describe('the buttons of the Privacy page', () => {
     expect(screen.getByRole('cell', { name: 'local (default)' })).toBeInTheDocument();
     await m.user.click(within(screen.getByRole('dialog', { name: 'What’s collected' })).getByRole('button', { name: 'Close' }));
     expect(catalogSheet()).toBeNull();
-    expect(screen.getByRole('region', { name: 'Privacy & diagnostics' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Privacy & Diagnostics' })).toBeInTheDocument();
   });
 
   it('says when the catalogue could not be read, and reads it again on Retry', async () => {
@@ -299,10 +299,10 @@ describe('the buttons of the Privacy page', () => {
   });
 });
 
-describe('a secret the host refused, under Advanced', () => {
+describe('a secret the host refused, under Export Endpoint', () => {
   async function refuseHeader(m: Mounted): Promise<void> {
     m.host.next.commit = async () => Promise.reject(new Error('refused'));
-    await m.user.type(screen.getByLabelText('Endpoint header'), `${SENTINEL}{Enter}`);
+    await m.user.type(screen.getByLabelText('Auth header'), `${SENTINEL}{Enter}`);
     await settle(m.clock);
   }
 
@@ -315,7 +315,7 @@ describe('a secret the host refused, under Advanced', () => {
     return state.form;
   }
 
-  it('is gone from the form when Advanced folds: reopened, the field is empty and Enter sends nothing', async () => {
+  it('is gone from the form when Export Endpoint folds: reopened, the field is empty and Enter sends nothing', async () => {
     const { m } = await openPrivacy(SETTINGS_LEVEL, { stored: { [HEADER]: false } });
     await openAdvanced(m);
     await refuseHeader(m);
@@ -329,10 +329,10 @@ describe('a secret the host refused, under Advanced', () => {
     expect(form.stats().secrets).toBe(0);
     expect(form.field(HEADER)?.secret).toEqual({ presence: 'unset', changed: false });
     await openAdvanced(m);
-    expect(screen.getByLabelText('Endpoint header')).toHaveValue('');
+    expect(screen.getByLabelText('Auth header')).toHaveValue('');
     expect(document.documentElement.outerHTML).not.toContain(SENTINEL);
     const sent = m.host.calls.commit.length;
-    await m.user.click(screen.getByLabelText('Endpoint header'));
+    await m.user.click(screen.getByLabelText('Auth header'));
     await m.user.keyboard('{Enter}');
     await settle(m.clock);
     expect(m.host.calls.commit.length).toBe(sent);
@@ -351,8 +351,8 @@ describe('a secret the host refused, under Advanced', () => {
     expect(form.stats().secrets).toBe(0);
     expect(form.field(HEADER)?.secret).toEqual({ presence: 'set', changed: false });
     await openAdvanced(m);
-    expect(screen.getByLabelText('Endpoint header')).toHaveAttribute('placeholder', 'Saved · hidden');
-    expect(screen.getByRole('textbox', { name: 'Endpoint' })).toHaveValue('localhost:4318');
+    expect(screen.getByLabelText('Auth header')).toHaveAttribute('placeholder', 'Saved · hidden');
+    expect(screen.getByRole('textbox', { name: 'OTLP endpoint' })).toHaveValue('localhost:4318');
   });
 });
 

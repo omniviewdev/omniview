@@ -91,6 +91,7 @@ type graphAdmission struct {
 	up     *graphUpstream
 	far    graphDisclosures
 	notice *graphStateNotice
+	badges []graphBadgeGrant
 }
 
 // A state nudge names no connection. Pin the connections whose change the arm saw to the proposed count, and keep the last answer until hand-off confirms it.
@@ -195,7 +196,7 @@ func newGraphUpstream(
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "", reason: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
-	u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil}
+	u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil, badges: nil}
 	u.pic.state = viewdata.StateOfGraph(key, u.observationLocked())
 	if verb.operation == graphquery.OperationNeighbourhood {
 		// Keep only the digest suffix for correlation. The key prefix identifies the audience.
@@ -246,6 +247,9 @@ func (g *graphAdmission) AdmitDelivery(owner string) bool {
 	}
 	if !g.admits(v) {
 		g.up.refuseViews()
+		return false
+	}
+	if len(g.badges) != 0 && !g.badgesCurrent() {
 		return false
 	}
 	return g.notice == nil || g.admitNotice(v)
@@ -559,6 +563,7 @@ func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatc
 			defer release()
 		}
 		var err error
+		request.Findings = u.followsFindings(ctx)
 		watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
 		if err == nil && request.State != nil {
 			feed.state.touch()
@@ -664,8 +669,14 @@ func graphConnectionsText(connections []graphquery.WatchConnection) string {
 // that it is over the limit. The page that fitted is the one that is read until a reader asks again.
 func (u *graphUpstream) readHub() (graphEncoded, error) {
 	u.mu.Lock()
-	read := u.current
+	read, unwatched := u.current, u.watch.token == ""
 	u.mu.Unlock()
+	// Bind freshness to this read, not to the request or to the window's right to see stubs.
+	// An unfollowed answer must omit badges before sizing and comparing pages.
+	if n, ok := read.(neighbourhoodRead); ok && n.unwatched != unwatched {
+		n.unwatched = unwatched
+		read = n
+	}
 	for shrinks := 0; ; shrinks++ {
 		answer, err := u.readOnce(read)
 		if err != nil {
@@ -847,7 +858,7 @@ func (u *graphUpstream) discloseDeltaLocked(delta *graphquery.Delta) {
 	for key := range far {
 		if _, held := u.pic.admission.far[key]; !held {
 			maps.Copy(far, u.pic.admission.far)
-			u.pic.admission = &graphAdmission{up: u, far: far, notice: nil}
+			u.pic.admission = &graphAdmission{up: u, far: far, notice: nil, badges: nil}
 			return
 		}
 	}
@@ -891,8 +902,8 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 			u.first = marks
 		}
 	}
-	if changed && (u.pic.admission.notice != encoded.answer.notice || !maps.Equal(u.pic.admission.far, encoded.answer.far)) {
-		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far, notice: encoded.answer.notice}
+	if changed && (u.pic.admission.notice != encoded.answer.notice || len(u.pic.admission.badges) != 0 || len(encoded.answer.badges) != 0 || !maps.Equal(u.pic.admission.far, encoded.answer.far)) {
+		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far, notice: encoded.answer.notice, badges: encoded.answer.badges}
 	}
 	u.setStateLocked(changed)
 	views := u.viewListLocked()
@@ -935,6 +946,11 @@ func (u *graphUpstream) setStateLocked(answerChanged bool) {
 	state := viewdata.StateOfGraph(u.key, u.observationLocked())
 	if state.Phase == viewdata.PhaseDenied || state.Phase == viewdata.PhaseNotFound {
 		u.withdrawLocked()
+	} else if state.Freshness == viewdata.FreshnessStale && len(u.pic.admission.badges) != 0 {
+		// Keep the graph after a failed refresh or a lost watch, but not last-known findings.
+		u.clearBadgesLocked()
+		u.revokeLocked()
+		answerChanged = true
 	}
 	moved := !sameGraphState(state, u.pic.state)
 	if !moved && !answerChanged {
@@ -953,13 +969,18 @@ func (u *graphUpstream) withdrawLocked() {
 		return
 	}
 	u.pic.answer, u.pic.identity, u.pic.deltas, u.deltaBytes = nil, [sha256.Size]byte{}, nil, 0
-	if len(u.pic.admission.far) != 0 || u.pic.admission.notice != nil {
-		u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil}
+	if len(u.pic.admission.far) != 0 || u.pic.admission.notice != nil || len(u.pic.admission.badges) != 0 {
+		u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil, badges: nil}
 	}
 	u.pic.answerVersion++
-	u.pic.epoch++
 	u.answered, u.unavailable = false, false
 	u.first, u.since = noMarks(), noMarks()
+	u.revokeLocked()
+}
+
+// Revoke queued bytes before a worker can stamp the replacement picture with its revision.
+func (u *graphUpstream) revokeLocked() {
+	u.pic.epoch++
 	for _, v := range u.views {
 		v.revoke()
 	}

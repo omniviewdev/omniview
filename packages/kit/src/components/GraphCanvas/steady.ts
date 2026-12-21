@@ -50,8 +50,8 @@ type Doubt = {
 };
 
 /** What a card draws, as one rectangle. A dot: its ring and its label to the right of it. Any other card: its body, the row of the cards docked on it
- * below, and its count pill, above when there is a row and below when there is not. `reservedBox` holds only part of what a docked card draws past its
- * body, because neighbours share the room between them, so two cards can be reserved apart and still draw over each other. */
+ * below, and its count pill, inside the upper left corner when there is a row and across the lower right corner when there is not. `reservedBox` holds
+ * only part of what a docked card draws past its body, because neighbours share the room between them, so two cards can be reserved apart and still draw over each other. */
 function drawnBox(node: CanvasNode, at: GraphPoint, leaves: number): GraphRect {
   const count = node.hiddenConnections ?? 0;
   const hidden = Number.isFinite(count) ? Math.floor(count) : 0;

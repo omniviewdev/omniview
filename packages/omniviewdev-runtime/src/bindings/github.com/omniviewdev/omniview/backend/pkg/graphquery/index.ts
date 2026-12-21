@@ -39,6 +39,7 @@ export {
     FindCount,
     FindKey,
     FindRequest,
+    FindingBadge,
     Gap,
     HistoryRequest,
     HistoryResult,

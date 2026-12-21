@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -283,6 +284,37 @@ func waitRecorder(t *testing.T, r *recorder, running bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("recorder running = %v, want %v", !running, running)
+}
+
+func TestRPCWindowAfterStallCap(t *testing.T) {
+	dir := t.TempDir()
+	m := newHarness(t, Options{FlightDir: dir, Getenv: func(string) string { return "" }}).mon
+	m.SetLevel(privacy.LevelLocal)
+	if err := m.Arm(); err != nil {
+		t.Fatal(err)
+	}
+	m.flight.mu.Lock()
+	m.flight.taken = FlightMaxPerSession
+	m.flight.last = time.Now()
+	m.flight.mu.Unlock()
+	old := m.RPCWindow()
+	m.SetLevel(privacy.LevelOff)
+	old.Snapshot(1, true, 0, 0, 0)
+	waitRecorder(t, m.flight, false)
+	m.SetLevel(privacy.LevelLocal)
+	waitRecorder(t, m.flight, true)
+	old.Snapshot(1, true, 0, 0, 0)
+	current := m.RPCWindow()
+	current.Snapshot(2, false, time.Millisecond, time.Second, 5*time.Second)
+	current.Snapshot(3, true, 0, 0, 0)
+	files, err := filepath.Glob(filepath.Join(dir, "*.trace"))
+	if err != nil || len(files) != 1 || !strings.HasSuffix(files[0], "-rpc_unavailable.trace") {
+		t.Fatalf("expected one current RPC snapshot, got %v (%v)", files, err)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil || !bytes.Contains(data, []byte("backend=2 health=unavailable fetch_us=1000 health_us=1000000 streak_us=5000000")) {
+		t.Fatalf("missing RPC trace marker: %v", err)
+	}
 }
 
 func TestArmWaitsForTheLevel(t *testing.T) {

@@ -77,6 +77,8 @@ type graphAnswer struct {
 	far graphDisclosures
 	// notice is the change an all-connections info counts, subject to a final check at hand-off.
 	notice *graphStateNotice
+	// badges names just the positive projections to recheck before handing the encoded answer to a window.
+	badges []graphBadgeGrant
 }
 
 // graphVerbOf is the row of the verb, and false for a verb that the arm does not serve.
@@ -85,7 +87,9 @@ func graphVerbOf(read string) (graphVerb, bool) {
 	switch read {
 	case "neighbourhood":
 		return graphVerb{operation: graphquery.OperationNeighbourhood, decode: func(b viewdata.GraphBinding) (graphRead, error) {
-			return decodeGraphRead(b, func(r graphquery.NeighbourhoodRequest) (graphRead, error) { return neighbourhoodRead{request: r}, nil })
+			return decodeGraphRead(b, func(r graphquery.NeighbourhoodRequest) (graphRead, error) {
+				return neighbourhoodRead{request: r, unwatched: false}, nil
+			})
 		}}, true
 	case "find":
 		return graphVerb{operation: graphquery.OperationFind, decode: func(b viewdata.GraphBinding) (graphRead, error) {
@@ -341,7 +345,8 @@ func followsLinks(mode graphquery.LinkMode) bool { return mode != graphquery.Lin
 func followsWeakLinks(mode graphquery.LinkMode) bool { return mode == graphquery.LinksAll }
 
 type neighbourhoodRead struct {
-	request graphquery.NeighbourhoodRequest
+	request   graphquery.NeighbourhoodRequest
+	unwatched bool
 }
 
 func (r neighbourhoodRead) targets() []graphquery.Target {
@@ -381,7 +386,12 @@ func (r neighbourhoodRead) read(ctx context.Context, q *GraphQueryService, princ
 	if err != nil {
 		return graphAnswer{}, err
 	}
-	answer := pagedAnswer(result, func(n *graphquery.Neighbourhood) *graphquery.Page { return &n.Page })
+	var badges []graphBadgeGrant
+	if detail == graphquery.DetailFull && !r.fixed() && !r.unwatched && principal == principalOf(ctx) {
+		q.projectFindings(ctx, &result, &badges)
+	}
+	answer := neighbourhoodAnswer(result)
+	answer.badges = badges
 	if followsLinks(r.request.Links) {
 		answer.linked = linkedConnections(result, r.request.Target)
 		for i := range result.Nodes {
@@ -392,6 +402,10 @@ func (r neighbourhoodRead) read(ctx context.Context, q *GraphQueryService, princ
 		answer.far.coverage(r.request.Target, result.Coverage)
 	}
 	return answer, nil
+}
+
+func neighbourhoodAnswer(result graphquery.Neighbourhood) graphAnswer {
+	return pagedAnswer(result, func(n *graphquery.Neighbourhood) *graphquery.Page { return &n.Page })
 }
 
 type findRead struct{ request graphquery.FindRequest }

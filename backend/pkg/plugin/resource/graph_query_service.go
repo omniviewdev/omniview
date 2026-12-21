@@ -34,8 +34,7 @@ type GraphQueryInfo struct {
 // that were not observed, whether it reaches before the history starts, and which bound cut it. The services of the graph history share one admission, so they
 // draw on the same slots.
 //
-// The runs of actions are the one answer that depends on who asks: a window of the host that the transport authenticated is shown the session and the parameters
-// of a run, and every other caller the same runs without them.
+// Only a window of the host that the transport authenticated sees the session and parameters of a run or the findings badges of a live neighbourhood.
 type GraphQueryService struct {
 	*GraphHistoryAdmission
 	hub    *graphquery.Hub
@@ -177,7 +176,11 @@ func (s *GraphQueryService) actionDetail(ctx context.Context) graphquery.Detail 
 // ownWindow says whether the caller of an admitted call is a window the host created itself that the transport authenticated for the call: the person's own, which
 // is shown what is the person's own to see, the whole of an action run and the size of the history on disk. Without authenticated windows nobody is.
 func (s *GraphQueryService) ownWindow(ctx context.Context) bool {
-	principal := principalOf(ctx)
+	return s.ownsWindow(ctx, principalOf(ctx))
+}
+
+// A queued answer belongs to the principal that opened the view, not to a later occupant of the same window.
+func (s *GraphQueryService) ownsWindow(ctx context.Context, principal invocation.Principal) bool {
 	window, authenticated := s.policy.AuthenticatedWindow(ctx)
 	hosts := hostWindowsOf(s.realm)
 	return authenticated && window == principal && hosts != nil && hosts.HostWindow(principal)
@@ -192,6 +195,9 @@ func (s *GraphQueryService) Neighbourhood(ctx context.Context, request graphquer
 		// once: no other caller is told of either.
 		if s.ownWindow(ctx) {
 			result, err = s.hub.Neighbourhood(ctx, principal, request, graphquery.WithPerson(), graphquery.WithStubs())
+			if err == nil && request.At == "" {
+				s.projectFindings(ctx, &result, nil)
+			}
 			return err
 		}
 		result, err = s.hub.Neighbourhood(ctx, principal, request)

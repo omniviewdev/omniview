@@ -136,8 +136,13 @@ func newGraphArmRig(t testing.TB) *graphArmRig {
 // it tells any other. With no realm none is.
 func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 	t.Helper()
+	return newGraphArmRigSetup(t, host, nil)
+}
+
+func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphIngest)) *graphArmRig {
+	t.Helper()
 	rig := &graphArmRig{
-		watchHostRig: newWatchHostRig(t), t: t, windows: &viewWindows{windows: make(map[string]application.Window)},
+		watchHostRig: newWatchHostRigSetup(t, setup), t: t, windows: &viewWindows{windows: make(map[string]application.Window)},
 		refused: make(map[string]bool), refusedOperations: make(map[string]bool), refusedTo: make(map[[2]string]bool), holds: make(map[string]chan struct{}), calls: make(map[string]int),
 		connectionCalls: make(map[[2]string]int), readers: make(map[string]bool),
 	}

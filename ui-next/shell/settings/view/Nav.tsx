@@ -1,8 +1,7 @@
-import { brandMarkOfIconName, focusEntry, Icon, isIconName, PluginIcon, RovingGroup, SearchField, Text, type IconName } from '@omniviewdev/kit';
-import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { press, stopOf, toggled, visibleRows } from '../../core/tree';
+import { createMatcher, focusEntry, Highlight, RovingGroup, SearchField, Text, Tree, type Matcher, type TreeNode } from '@omniviewdev/kit';
+import { allGroupIds, revealed } from '@omniviewdev/kit/tree';
+import { useMemo, useRef, useState, useSyncExternalStore, type FocusEvent } from 'react';
 import type { PageView } from './Page';
-import { kitGlyphOf } from './glyph';
 import styles from './Nav.module.css';
 
 /** Inventory progress and retry actions are not pages and never become search hits. */
@@ -13,65 +12,164 @@ type NavProps = {
   readonly selected: string | undefined;
   readonly notices: readonly NavNotice[];
   readonly onSelect: (id: string) => void;
-  readonly onResult: (id: string, field: string | undefined) => void;
+  readonly onResult: (id: string, field: string | undefined, matcher: Matcher | undefined) => void;
 };
 
-type Item = {
-  readonly id: string;
-  readonly label: string;
-  readonly icon?: IconName | undefined;
-  /** Where the host serves the image the page's plugin ships: drawn in the glyph's place, which is what stands when it cannot be loaded. */
-  readonly image?: string | undefined;
-  /** The brand the page's plugin is the product of: its mark stands in the glyph's place while there is no image. */
-  readonly brand?: string | undefined;
-  readonly page?: PageView;
-  readonly retry?: () => void;
-  readonly children?: readonly Item[];
-};
+type NavNode = TreeNode & { readonly children?: readonly NavNode[] };
 
-const BRANCHES = { core: 'Core', plugins: 'Plugins' } as const;
-const BOTH: ReadonlySet<string> = new Set(Object.keys(BRANCHES));
-const pageKey = (id: string) => `page:${id}`;
-
-function branchesOf(pages: readonly PageView[], notices: readonly NavNotice[]): readonly Item[] {
-  const core: Item[] = [];
-  const plugins: Item[] = [];
+/** The pages of one branch as a forest: a page whose `parent` names another page of the branch nests under it; any other is top level. Roots keep their order unless `byTitle`. */
+function forestOf(pages: readonly PageView[], modified: ReadonlySet<string>, byTitle: boolean, strong: boolean): readonly NavNode[] {
+  const ids = new Set(pages.map((page) => page.id));
+  const kids = new Map<string, PageView[]>();
+  const roots: PageView[] = [];
   for (const page of pages) {
-    const icon = isIconName(page.icon) ? page.icon : kitGlyphOf(page.icon) ?? (page.branch === 'plugins' ? 'package' : undefined);
-    (page.branch === 'core' ? core : plugins).push({ id: pageKey(page.id), label: page.title, icon, image: page.iconUrl, brand: brandMarkOfIconName(page.icon), page });
+    if (page.parent !== undefined && page.parent !== '' && page.parent !== page.id && ids.has(page.parent)) {
+      const list = kids.get(page.parent) ?? [];
+      list.push(page);
+      kids.set(page.parent, list);
+    } else {
+      roots.push(page);
+    }
   }
 
-  plugins.push(...notices);
-  if (core.length === 0) {
-    core.push({ id: 'empty:core', label: 'No core settings available.' });
+  if (byTitle) {
+    roots.sort((a, b) => a.title.localeCompare(b.title));
   }
 
-  if (plugins.length === 0) {
-    plugins.push({ id: 'empty:plugins', label: 'No plugin settings available.' });
-  }
+  const build = (page: PageView, depth: number, trail: ReadonlySet<string>): NavNode => {
+    const own = trail.has(page.id) ? undefined : kids.get(page.id);
+    const next = new Set(trail).add(page.id);
+    const children = own?.map((child) => build(child, depth + 1, next));
+    return {
+      id: page.id,
+      label: page.title,
+      ...(strong && depth === 0 ? { emphasis: 'strong' as const } : {}),
+      ...(modified.has(page.id) ? { modified: true } : {}),
+      ...(children !== undefined && children.length > 0 ? { children } : {}),
+    };
+  };
 
-  return [
-    { id: 'core', label: BRANCHES.core, icon: 'settings', children: core },
-    { id: 'plugins', label: BRANCHES.plugins, icon: 'puzzle', children: plugins },
-  ];
+  return roots.map((page) => build(page, 0, new Set()));
 }
 
-type Hit = { readonly page: PageView; readonly title: string; readonly field?: string };
+/** The ids of the pages that hold a value that differs from its default, or a draft: the dot of their row. One string per form, so the snapshot is stable until a page changes. */
+function modifiedKeyOf(pages: readonly PageView[]): string {
+  const ids: string[] = [];
+  for (const page of pages) {
+    for (const id of page.fields) {
+      const field = page.form.field(id);
+      if (field !== undefined && field.visible && (field.modified || field.dirty)) {
+        ids.push(page.id);
+        break;
+      }
+    }
+  }
 
-/** Match labels only, including those that can become visible while a search is open. */
-function candidatesOf(pages: readonly PageView[], needle: string): readonly Hit[] {
-  const hits: Hit[] = [];
-  if (needle !== '') {
+  return ids.join('\n');
+}
+
+function useModified(pages: readonly PageView[]): ReadonlySet<string> {
+  const store = useMemo(() => {
+    const forms = new Map<PageView['form'], PageView[]>();
     for (const page of pages) {
-      if (page.title.toLowerCase().includes(needle)) {
-        hits.push({ page, title: page.title });
+      forms.set(page.form, [...(forms.get(page.form) ?? []), page]);
+    }
+
+    return {
+      subscribe: (changed: () => void) => {
+        const stops = [...forms].map(([form, own]) => form.subscribeTo(() => modifiedKeyOf(own), changed));
+        return () => {
+          for (const stop of stops) {
+            stop();
+          }
+        };
+      },
+      read: () => modifiedKeyOf(pages),
+    };
+  }, [pages]);
+  const key = useSyncExternalStore(store.subscribe, store.read);
+  return useMemo(() => new Set(key === '' ? [] : key.split('\n')), [key]);
+}
+
+type Hit = {
+  readonly page: PageView;
+  /** What matched, as the row says it. */
+  readonly title: string;
+  readonly field?: string;
+  /** The settings the hit is about: it is listed while one of them is visible. Absent for a page. */
+  readonly needs?: readonly string[];
+  /** Where it is: the page's path, and the group of a setting. */
+  readonly path: string;
+};
+
+function pathOf(page: PageView, byId: ReadonlyMap<string, PageView>): string {
+  const names = [page.title];
+  const seen = new Set([page.id]);
+  for (let up = page.parent === undefined ? undefined : byId.get(page.parent); up !== undefined && !seen.has(up.id); up = up.parent === undefined ? undefined : byId.get(up.parent)) {
+    seen.add(up.id);
+    names.unshift(up.title);
+  }
+
+  return names.join(' › ');
+}
+
+/** Pages, groups, setting labels and the words that name them: everything a search can reach, with where it is. Settings that can become visible later are kept; `searchOf` drops the hidden ones. */
+function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined): readonly Hit[] {
+  const hits: Hit[] = [];
+  if (matcher === undefined) {
+    return hits;
+  }
+
+  const byId = new Map(pages.map((page) => [page.id, page]));
+  const reads = (words: readonly string[] | undefined) => words?.some((word) => matcher.test(word)) === true;
+  for (const page of pages) {
+    const path = pathOf(page, byId);
+    if (matcher.test(page.title) || reads(page.keywords)) {
+      hits.push({ page, title: page.title, path });
+    }
+
+    // The groups of this page only (every core page shares one form), by section identity and not by label: a group is its fields and those of the groups nested in it.
+    const own = new Set(page.fields);
+    const sections = page.form.getSnapshot().sections.filter((section) => section.id !== page.id && section.label !== '');
+    const sectionOf = new Map<string, (typeof sections)[number]>();
+    const ownerOf = new Map<string, string>();
+    for (const section of sections) {
+      sectionOf.set(section.id, section);
+      for (const id of section.fields) {
+        if (own.has(id)) {
+          ownerOf.set(id, section.id);
+        }
+      }
+    }
+
+    // What nests under what is declared with the page's sections, not in the form's state of them.
+    const parentOf = new Map((page.sections ?? []).map((section) => [section.id, section.parent]));
+    const membersOf = (sectionId: string): string[] => {
+      const members = sections.filter((section) => section.id === sectionId || parentOf.get(section.id) === sectionId).flatMap((section) => section.id === sectionId ? section.fields : membersOf(section.id));
+      return members.filter((id) => own.has(id));
+    };
+
+    const groups = new Set<string>();
+    for (const id of page.fields) {
+      const field = page.form.field(id);
+      const owner = ownerOf.get(id);
+      // The group the field is in and the ones above it, outermost first, so that a group with nothing of its own is still found by its name.
+      const chain: string[] = [];
+      for (let up = owner; up !== undefined && sectionOf.has(up) && !chain.includes(up); up = parentOf.get(up)) {
+        chain.unshift(up);
       }
 
-      for (const id of page.fields) {
-        const field = page.form.field(id);
-        if (field?.label.toLowerCase().includes(needle)) {
-          hits.push({ page, title: field.label, field: id });
+      for (const sectionId of chain) {
+        const label = sectionOf.get(sectionId)?.label ?? '';
+        if (!groups.has(sectionId) && matcher.test(label)) {
+          groups.add(sectionId);
+          hits.push({ page, title: label, path, needs: membersOf(sectionId) });
         }
+      }
+
+      const group = owner === undefined ? undefined : sectionOf.get(owner)?.label;
+      if (field !== undefined && (matcher.test(field.label) || reads(field.spec.keywords))) {
+        hits.push({ page, title: field.label, field: id, needs: [id], path: group === undefined ? path : `${path} › ${group}` });
       }
     }
   }
@@ -79,16 +177,16 @@ function candidatesOf(pages: readonly PageView[], needle: string): readonly Hit[
   return hits;
 }
 
-function searchOf(pages: readonly PageView[], needle: string) {
-  const candidates = candidatesOf(pages, needle);
+function searchOf(pages: readonly PageView[], matcher: Matcher | undefined) {
+  const candidates = candidatesOf(pages, matcher);
   let hits: readonly Hit[] = [];
 
   return {
     subscribe: (changed: () => void) => {
       const stops: Array<() => void> = [];
-      for (const { page: { form }, field } of candidates) {
-        if (field !== undefined) {
-          stops.push(form.subscribeTo(() => form.field(field)?.visible, changed));
+      for (const { page: { form }, needs } of candidates) {
+        if (needs !== undefined) {
+          stops.push(form.subscribeTo(() => needs.some((id) => form.field(id)?.visible === true), changed));
         }
       }
 
@@ -102,7 +200,7 @@ function searchOf(pages: readonly PageView[], needle: string) {
       let next: Hit[] | undefined;
       let index = 0;
       for (const hit of candidates) {
-        if (hit.field !== undefined && !hit.page.form.field(hit.field)?.visible) {
+        if (hit.needs !== undefined && !hit.needs.some((id) => hit.page.form.field(id)?.visible === true)) {
           continue;
         }
 
@@ -120,77 +218,66 @@ function searchOf(pages: readonly PageView[], needle: string) {
   };
 }
 
-/** The search stays fixed above the scrollable tree. Browsing follows focus; search previews nothing until a result is chosen. */
+const NOTHING: readonly Hit[] = [];
+
+/**
+ * Core pages at the top level in semibold with their child pages nested; then a "Plugins" caption and the pages of the plugins with theirs. The search stays fixed above; browsing follows focus, and a search lists what
+ * it found (pages, groups, settings) with its matches marked until one is chosen.
+ */
 export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) {
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(BOTH);
-  const [lastStop, setLastStop] = useState<string>();
+  const [current, setCurrent] = useState<string>();
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const nav = useRef<HTMLElement>(null);
+  const needle = query.trim();
+  const made = useMemo(() => (needle === '' ? undefined : createMatcher(needle)), [needle]);
+  const matcher = made !== undefined && !('error' in made) ? made : undefined;
+  const search = useMemo(() => searchOf(pages, matcher), [pages, matcher]);
+  const hits = useSyncExternalStore(search.subscribe, search.read);
+  const modified = useModified(pages);
+
+  const core = useMemo(() => forestOf(pages.filter((page) => page.branch === 'core'), modified, false, true), [pages, modified]);
+  const plugins = useMemo(() => forestOf(pages.filter((page) => page.branch === 'plugins'), modified, true, true), [pages, modified]);
+  const all = useMemo(() => [...core, ...plugins], [core, plugins]);
+  // Every group is open unless the person closed it. A page that becomes selected (a search, a plugin that went away) opens the groups above it once; a deliberate close then stays.
   const [shown, setShown] = useState(selected);
-  // A disappearing plugin can select a different page. Reveal its branch once; a deliberate collapse then stays closed.
   if (shown !== selected) {
     setShown(selected);
-    const branch = pages.find(page => page.id === selected)?.branch;
-    if (branch && !open.has(branch)) {
-      setOpen(toggled(open, branch, true));
+    if (selected !== undefined) {
+      const above = revealed(all, [], selected);
+      if ([...above].some((id) => closed.has(id))) {
+        setClosed(new Set([...closed].filter((id) => !above.has(id))));
+      }
     }
   }
 
-  const nav = useRef<HTMLElement>(null);
-  const needle = query.trim().toLowerCase();
-  const search = useMemo(() => searchOf(pages, needle), [pages, needle]);
-  const hits = useSyncExternalStore(search.subscribe, search.read);
-  const nodes = useMemo(() => branchesOf(pages, notices), [pages, notices]);
-  const rows = useMemo(() => visibleRows(nodes, open), [nodes, open]);
-  const stop = stopOf(rows, lastStop, selected === undefined ? undefined : pageKey(selected));
+  const open = useMemo(() => {
+    const groups = new Set(allGroupIds(all));
+    for (const id of closed) {
+      groups.delete(id);
+    }
+
+    return groups;
+  }, [all, closed]);
+  const setOpen = (next: ReadonlySet<string>) => {
+    setClosed(new Set([...allGroupIds(all)].filter((id) => !next.has(id))));
+  };
 
   const choose = (hit: Hit) => {
-    setOpen(before => toggled(before, hit.page.branch, true));
-    setLastStop(pageKey(hit.page.id));
     setQuery('');
-    onResult(hit.page.id, hit.field);
+    // A group opens on its first visible setting: a folded group opens for the setting a result names.
+    onResult(hit.page.id, hit.field ?? hit.needs?.find((id) => hit.page.form.field(id)?.visible === true), matcher);
   };
 
-  const activate = (item: Item) => {
-    if (item.children) {
-      setOpen(before => toggled(before, item.id));
-    } else if (item.page) {
-      onSelect(item.page.id);
-    } else if (item.retry) {
-      // Retrying removes the action. Keep keyboard focus on its parent branch.
-      nav.current?.querySelector<HTMLElement>('[data-settings-branch="plugins"]')?.focus();
-      item.retry();
+  const follow = (event: FocusEvent<HTMLElement>) => {
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="treeitem"]') : null;
+    const id = row?.dataset.ovId;
+    if (row === event.target && id !== undefined && pages.some((page) => page.id === id)) {
+      onSelect(id);
     }
   };
 
-  const onTreeKey = (event: KeyboardEvent<HTMLUListElement>) => {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
-      return;
-    }
-
-    const next = press(rows, open, stop, event.key);
-    if (!next.handled) {
-      return;
-    }
-
-    event.preventDefault();
-    setOpen(next.open);
-    if (next.activate !== undefined) {
-      const row = rows.find(item => item.id === next.activate);
-      if (row) {
-        activate(row.node);
-      }
-    }
-
-    if (next.stop !== stop) {
-      const index = rows.findIndex(row => row.id === next.stop);
-      const target = event.currentTarget.children.item(index);
-      if (target instanceof HTMLElement) {
-        target.focus();
-      }
-    }
-  };
-
-  const onSearchKey = (event: KeyboardEvent<HTMLElement>) => {
+  const onSearchKey = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
@@ -213,85 +300,74 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
     }
   };
 
+  const invalid = made !== undefined && 'error' in made;
+  const results = needle === '' ? NOTHING : hits;
+  // A page, a group and a setting can share a title: the kind tells their results apart.
+  const keyOf = (hit: Hit) => JSON.stringify([hit.page.id, hit.field === undefined ? hit.needs === undefined ? 'page' : 'group' : 'field', hit.field, hit.title]);
+  // The row Enter chooses, or the one the focus is on: the tree's selected row, muted until the results hold the focus.
+  const marked = results.find((hit) => keyOf(hit) === current) ?? results[0];
   return (
     <nav ref={nav} className={styles.nav} aria-label="Settings pages" data-settings-part="nav" onKeyDown={onSearchKey}>
       <div className={styles.search}>
-        <SearchField
-          label="Search settings"
-          data-settings-part="search"
-          data-page-entry=""
-          value={query}
-          onValueChange={setQuery}
-        />
+        <SearchField label="Search settings" data-settings-part="search" data-page-entry="" value={query} onValueChange={setQuery} invalid={invalid} />
       </div>
       <div key={needle === '' ? 'browse' : 'search'} className={styles.scroll} data-settings-part="tree-scroll">
         {needle === '' ? (
-          <ul className={styles.tree} role="tree" aria-label="Settings pages" data-settings-part="tree" onKeyDown={onTreeKey}>
-            {rows.map(({ node, level, expandable, expanded, position, setSize }) => {
-              const current = node.page !== undefined && node.page.id === selected;
-              const note = !node.page && !expandable;
-              return (
-                <li
-                  key={node.id}
-                  role="treeitem"
-                  className={styles.item}
-                  tabIndex={node.id === stop ? 0 : -1}
-                  aria-expanded={expandable ? expanded : undefined}
-                  aria-selected={node.page ? current : undefined}
-                  aria-current={current ? 'page' : undefined}
-                  aria-disabled={note && !node.retry ? true : undefined}
-                  aria-level={level}
-                  aria-setsize={setSize}
-                  aria-posinset={position}
-                  data-settings-branch={expandable ? node.id : undefined}
-                  data-settings-page={node.page?.id}
-                  data-settings-notice={note || undefined}
-                  onFocus={() => {
-                    if (node.id !== stop) {
-                      setLastStop(node.id);
-                    }
+          <div className={styles.browse} onFocus={follow}>
+            {core.length === 0 ? (
+              <p className={styles.empty} role="status">No core settings available.</p>
+            ) : (
+              <Tree label="Settings pages" data-settings-part="tree" height="content" nodes={core} open={open} onOpenChange={setOpen} selected={selected} onSelect={onSelect} />
+            )}
+            <h2 className={styles.heading} data-settings-part="plugins-heading">Plugins</h2>
+            {plugins.length === 0 ? null : (
+              <Tree label="Plugin settings" data-settings-part="plugin-tree" height="content" nodes={plugins} open={open} onOpenChange={setOpen} selected={selected} onSelect={onSelect} />
+            )}
+            {plugins.length === 0 && notices.length === 0 ? <p className={styles.empty} role="status">No plugin settings available.</p> : null}
+            {notices.map((note) => note.retry ? (
+              <button
+                key={note.id}
+                type="button"
+                className={styles.notice}
+                onClick={() => {
+                  if (nav.current) {
+                    focusEntry(nav.current);
+                  }
 
-                    if (node.page) {
-                      onSelect(node.page.id);
-                    }
-                  }}
-                  onClick={event => {
-                    event.currentTarget.focus({ preventScroll: true });
-                    activate(node);
-                  }}
-                >
-                  {expandable ? <span className={styles.chevron}><Icon name={expanded ? 'chevron-down' : 'chevron-right'} /></span> : null}
-                  {node.icon ? <span className={styles.glyph}>{node.image === undefined && node.brand === undefined ? <Icon name={node.icon} /> : <PluginIcon src={node.image} fallback={node.icon} brand={node.brand} size={16} />}</span> : null}
-                  <span className={styles.label} data-settings-part="tree-label" data-ov-clip="">{node.label}</span>
-                </li>
-              );
-            })}
-          </ul>
+                  note.retry?.();
+                }}
+              >{note.label}</button>
+            ) : <p key={note.id} className={styles.empty} role="status">{note.label}</p>)}
+          </div>
         ) : (
           <div className={styles.results}>
-            <p role="status" className={hits.length === 0 ? styles.empty : styles.live}>
-              {hits.length === 0 ? (notices.length === 0 ? 'No matching settings.' : 'No matches on loaded pages.') : `${hits.length} ${hits.length === 1 ? 'result' : 'results'}`}
+            <p role="status" className={results.length === 0 ? styles.empty : styles.live}>
+              {results.length === 0 ? (invalid ? 'Not a valid search.' : notices.length === 0 ? 'No matching settings.' : 'No matches on loaded pages.') : `${results.length} ${results.length === 1 ? 'result' : 'results'}`}
             </p>
-            {hits.length > 0 ? (
+            {results.length > 0 ? (
               <RovingGroup label="Search results" kind="column">
-                {hits.map(hit => (
+                {results.map((hit) => (
                   <button
-                    key={JSON.stringify([hit.page.id, hit.field])}
+                    key={keyOf(hit)}
                     type="button"
                     className={styles.result}
+                    data-ov-selected={hit === marked ? 'true' : undefined}
+                    onFocus={() => {
+                      setCurrent(keyOf(hit));
+                    }}
                     data-settings-result-page={hit.page.id}
                     data-settings-result-field={hit.field}
                     onClick={() => {
                       choose(hit);
                     }}
                   >
-                    <span data-ov-clip="">{hit.title}</span>
-                    <Text variant="caption" tone="muted">{BRANCHES[hit.page.branch]}{hit.field === undefined ? '' : ` › ${hit.page.title}`}</Text>
+                    <span data-ov-clip=""><Highlight text={hit.title} matcher={matcher} /></span>
+                    <Text variant="caption" tone="muted">{hit.path}</Text>
                   </button>
                 ))}
               </RovingGroup>
             ) : null}
-            {notices.map(note => note.retry ? (
+            {notices.map((note) => note.retry ? (
               <button key={note.id} type="button" className={styles.result} onClick={() => {
                 if (nav.current) {
                   focusEntry(nav.current);

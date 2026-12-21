@@ -38,7 +38,8 @@ const settle = async (): Promise<void> => {
   });
 };
 
-const pageIds = (): Array<string | null> => screen.getAllByRole('treeitem').flatMap((item) => (item.hasAttribute('data-settings-page') ? [item.getAttribute('data-settings-page')] : []));
+/** The pages of the navigation: the Keyboard page draws a tree of its own, which is not one of them. */
+const pageIds = (): Array<string | null> => within(screen.getByRole('navigation', { name: 'Settings pages' })).getAllByRole('treeitem').flatMap((item) => (item.dataset.ovId === undefined ? [] : [item.dataset.ovId]));
 
 async function mountWindow(windows = fakeWindows({ requestId: 1, target: '/settings?category=keymap', visible: true })) {
   render(<SettingsWindow client={withKeymap(fakeHost().client)} windows={windows.client} />);

@@ -18,7 +18,8 @@ import (
 )
 
 // Key is what two readers have in common when they may share one upstream: the audience that both are of, and a digest of the binding's source fields. It is a
-// comparable value, so it keys a map, and two audiences never have one key.
+// comparable value, so it keys a map, and two audiences never have one key. An arm whose upstream is one window's (the graph arm, and the read arm for an action that
+// follows types) names the window as well: the key is what the readers have in common, and the arm says what else they must.
 //
 // The digest is of the fields that name the upstream and of no other. The projection of a reader, whether the reader is shown, and the member of a binding that a
 // reader chooses for itself ([ResourcesBinding].First) are left out: two panels that draw other columns, or ask for an early page, of one source share its upstream.

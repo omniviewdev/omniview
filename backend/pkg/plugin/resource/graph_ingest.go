@@ -62,6 +62,8 @@ type GraphIngest struct {
 	cancel   context.CancelFunc
 	work     sync.WaitGroup
 	actions  graphActionRecorder
+	// checks borrows the recorded sources' admitted populations. It is wired once, before plugins start.
+	checks *graphChecks
 	// details is the host's record of how the details of each type were recorded, and of what the person decided about older
 	// ones. It is nil for an ingest that keeps none.
 	details *GraphHistoryDetailsRecord
@@ -290,6 +292,9 @@ func (g *GraphIngest) SettingsChanged() {
 	if g == nil {
 		return
 	}
+	if g.checks != nil {
+		g.checks.settingsChanged()
+	}
 	if g.keyFeed() != nil {
 		g.applyLinkSwitch()
 	}
@@ -404,14 +409,19 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	cancelWrites := g.stopActionRecording()
 	g.cancel()
 	g.closeWatches()
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
 		g.work.Wait()
-		close(done)
+		// Sources must finish their last reset before the engine drains its sink.
+		var err error
+		if g.checks != nil {
+			err = g.checks.close()
+		}
+		done <- err
 	}()
 	select {
-	case <-done:
-		return nil
+	case err := <-done:
+		return err
 	case <-ctx.Done():
 		if cancelWrites != nil {
 			cancelWrites()

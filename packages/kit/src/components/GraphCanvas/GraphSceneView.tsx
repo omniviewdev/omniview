@@ -5,9 +5,11 @@ import type { FrameDecoration } from './frameDecoration';
 import { FrameBands, FrameControls, FrameFills, FrameLayer } from './FrameLayer';
 import { GraphDefs } from './GraphDefs';
 import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape';
+import { canPreviewEdge, canPreviewNode } from './GraphHover';
 import { ForegroundLabel, GraphNodeShape } from './GraphNodeShape';
 import { GraphSlotShape } from './GraphSlotShape';
 import styles from './GraphSceneView.module.css';
+import { EDGE_SLOP } from './hit';
 import { visibleScene, type GraphZoom } from './levels';
 import { progressLimit } from './scene';
 import { GraphMotionFrame, type GraphMotion } from './useGraphMotion';
@@ -36,6 +38,10 @@ export type GraphSceneViewProps = {
   readonly focusedEdgeId: string | undefined;
   readonly hoveredId: string | undefined;
   readonly hoveredEdgeId: string | undefined;
+  /** A flow with a hover card for its cards and dots: each is marked as a target (`data-ov-graph-node`) when it is a present original. */
+  readonly nodeHover?: boolean | undefined;
+  /** A flow with a hover card for its lines: each present line of its own gets a stroke for the pointer (`data-ov-graph-edge`) under the line it draws. */
+  readonly edgeHover?: boolean | undefined;
   readonly labels: GraphEngineFrame['labels'];
   readonly edgeLabels: boolean;
   /** The second line of a node is drawn (it thins out when the graph is far out, before anything else does). */
@@ -46,12 +52,15 @@ export type GraphSceneViewProps = {
   readonly onImageError: (src: string) => void;
 };
 
-type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'size' | 'motion'>;
+type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'size' | 'motion'> & {
+  /** The width of a line's stroke for the pointer, in the scene's units: the camera scales it, so it is what keeps the reach of the hit test (`EDGE_SLOP` screen pixels each side) at any zoom. */
+  readonly reach: number | undefined;
+};
 
-type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeLabels' | 'detail' | 'zoom'> & { readonly edges: GraphScene['edges'] };
+type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeHover' | 'edgeLabels' | 'detail' | 'zoom'> & { readonly edges: GraphScene['edges'] };
 
 /** The lines and their words need no reconciliation when only a node's paint changes. */
-const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, selectedEdgeId, focusedEdgeId, hoveredEdgeId, edgeLabels, detail, zoom }: EdgeLayersProps) {
+const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, selectedEdgeId, focusedEdgeId, hoveredEdgeId, edgeHover, edgeLabels, detail, zoom }: EdgeLayersProps) {
   const lines: ReactElement[] = [];
   const words: ReactElement[] = [];
   const readable = zoom === undefined || zoom === 'full';
@@ -66,6 +75,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
     // A flow only reveals the word of the line under the pointer or selected. Below full detail each bundle is just one line.
     const word = edgeLabels && edge.label !== undefined && (zoom === undefined || picked || hovered);
     const showWord = readable && (word || (edge.path.count ?? 1) > 1);
+    const hit = edgeHover === true && zoom !== undefined && canPreviewEdge(edge, zoom);
     lines.push(
       <GraphEdgeShape
         key={edge.id}
@@ -76,6 +86,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
         focused={focused}
         data-ov-muted={muted}
         data-ov-with-word={showWord && edge.status !== undefined ? 'true' : undefined}
+        data-ov-hit={hit ? 'true' : undefined}
         showArrow={arrows}
       />,
     );
@@ -89,6 +100,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
           picked={edgeLabels && picked}
           hovered={edgeLabels && hovered}
           data-ov-muted={muted}
+          data-ov-graph-edge={hit ? edge.id : undefined}
         />,
       );
     }
@@ -103,7 +115,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
 });
 
 /** Both layers draw in graph units. Neither the settled camera nor a gesture belongs on the SVG. */
-const Content = memo(function Content({ scene, decoration, highlight, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError, zoom }: ContentProps) {
+const Content = memo(function Content({ scene, decoration, highlight, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, nodeHover, edgeHover, reach, labels, edgeLabels, sublabels, detail, time, onImageError, zoom }: ContentProps) {
   const base = useId().replaceAll(':', '');
   const hatchId = `${base}-hatch`;
   const overview = zoom === 'overview';
@@ -134,6 +146,7 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
     const hovered = node.id === hoveredId;
     const muted = highlight !== undefined && !highlight.nodes.has(node.id) && !focused;
     const motion = zoom === undefined && time === 'live' && (node.activity !== 'progress' || index <= limit) ? 'auto' : 'still';
+    const hover = nodeHover === true && canPreviewNode(node);
     if (zoom !== undefined && node.form !== 'dot') {
       cards.push(
         <FlowCard
@@ -141,6 +154,7 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
           node={node}
           zoom={zoom}
           selected={selected}
+          hover={hover}
           focused={focused}
           hovered={hovered}
           muted={muted}
@@ -164,6 +178,7 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
         key={node.id}
         node={node}
         data-ov-muted={muted ? 'true' : undefined}
+        data-ov-graph-node={hover ? node.id : undefined}
         selected={selected}
         focused={focused}
         hovered={hovered}
@@ -182,14 +197,14 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
 
   return (
     <>
-      <svg className={styles.scene} data-ov-time={time} data-ov-summary-control={decoration !== undefined && decoration.controls.size > decoration.groups.length ? 'true' : undefined} aria-hidden="true" focusable="false">
+      <svg className={styles.scene} style={{ '--_hit': reach === undefined ? undefined : String(reach) }} data-ov-time={time} data-ov-summary-control={decoration !== undefined && decoration.controls.size > decoration.groups.length ? 'true' : undefined} aria-hidden="true" focusable="false">
         <GraphDefs hatchId={hatchId} masks={maskList} />
         {decoration !== undefined && decoration.bands.length > 0 ? <FrameBands bands={decoration.bands} /> : null}
         {decoration !== undefined && (decoration.runs.length > 0 || (overview && decoration.groups.length > 0)) ? (
           <FrameFills groups={decoration.groups} choices={decoration.choices} runs={decoration.runs} overview={overview} />
         ) : null}
         {scene.rings.length > 0 && <g>{scene.rings.map((ring) => <GraphRingShape key={ring.step} ring={ring} />)}</g>}
-        <EdgeLayers edges={scene.edges} highlight={highlight} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeLabels={edgeLabels} detail={detail} zoom={zoom} />
+        <EdgeLayers edges={scene.edges} highlight={highlight} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeHover={edgeHover} edgeLabels={edgeLabels} detail={detail} zoom={zoom} />
         {decoration !== undefined && (decoration.groups.length > 0 || decoration.runs.length > 0) ? (
           <FrameLayer groups={decoration.groups} choices={decoration.choices} runs={decoration.runs} crossings={decoration.crossings} overview={overview} interactive={decoration.onCollapse !== undefined} />
         ) : null}
@@ -224,6 +239,7 @@ function View(props: GraphSceneViewProps) {
         scene={visible}
         decoration={decoration}
         zoom={zoom}
+        reach={props.edgeHover === true && zoom !== undefined ? (2 * EDGE_SLOP) / viewport.k : undefined}
         highlight={props.highlight}
         selectedId={props.selectedId}
         selectedEdgeId={props.selectedEdgeId}
@@ -231,6 +247,8 @@ function View(props: GraphSceneViewProps) {
         focusedEdgeId={props.focusedEdgeId}
         hoveredId={props.hoveredId}
         hoveredEdgeId={props.hoveredEdgeId}
+        nodeHover={props.nodeHover}
+        edgeHover={props.edgeHover}
         labels={props.labels}
         edgeLabels={props.edgeLabels}
         sublabels={props.sublabels}

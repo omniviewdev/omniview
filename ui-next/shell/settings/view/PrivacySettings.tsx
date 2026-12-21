@@ -1,13 +1,9 @@
-import { Button, Disclosure, ErrorBody, Line, LoadingBody, Markdown, Notice, Sheet, Stack } from '@omniviewdev/kit';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { Button, ErrorBody, Line, LoadingBody, Markdown, Notice, Sheet, Stack } from '@omniviewdev/kit';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormStore } from '../../core/fields';
-import { SettingsJumpContext } from '../context';
-import type { ScopeSession } from '../model/session';
-import styles from './Page.module.css';
 import { PrivacyActionsContext } from './privacyActions';
 import { SentSheet } from './SentLedger';
-import { SettingRow } from './SettingRow';
-import { LevelReaderContext, type EffectiveLevel } from './telemetryLevel';
+import { LevelReaderContext, type EffectiveLevel, type LevelReader } from './telemetryLevel';
 
 // The Privacy & diagnostics page (plan 01 §2.3): what Omniview shares, as one choice, a note when the machine policy or the environment decides the level in
 // effect, the buttons of the plan that the host can answer today (what is collected, open the diagnostics folder), and the advanced fields for a self-hosted
@@ -18,14 +14,6 @@ import { LevelReaderContext, type EffectiveLevel } from './telemetryLevel';
 export const LEVEL_FIELD = 'telemetry.level';
 
 export const POLICY_LOCK = 'Set by your organization.';
-
-/** The order of the advanced fields on the page (plan 01 §2.3): where the data goes, then what is sent there. A field the host adds later comes after them. */
-const ADVANCED_ORDER: readonly string[] = ['telemetry.endpoint', 'telemetry.endpoint_header', 'telemetry.profiling', 'telemetry.crash_auto_send', 'telemetry.deployment_tag'];
-
-const rank = (id: string): number => {
-  const at = ADVANCED_ORDER.indexOf(id);
-  return at === -1 ? ADVANCED_ORDER.length : at;
-};
 
 /** What the host's level is called on the page: the label of its option, as the setting declares it. */
 function levelLabel(form: FormStore, level: string): string {
@@ -53,29 +41,62 @@ function levelNote(state: EffectiveLevel | undefined, form: FormStore): { readon
     : { title: 'Limited by your organization', text: `Your organization's policy allows no more than ${label}, so Omniview shares that for now.` };
 }
 
-/** Reads the level in effect, and follows it. */
-function useEffectiveLevel(): EffectiveLevel | undefined {
-  const reader = useContext(LevelReaderContext);
-  const [state, setState] = useState<EffectiveLevel>();
-  useEffect(() => {
-    let live = true;
+type LevelStore = { state: EffectiveLevel | undefined; readonly listeners: Set<() => void>; stop: (() => void) | undefined; /** Counts the lifetimes of the subscription: a read belongs to the one it began in, and is dropped when the last listener left or another began since. */ lifetime: number };
+
+const stores = new WeakMap<LevelReader, LevelStore>();
+
+/** One subscription to the host per reader, shared by every part of the page that shows the level (the note over the rows, the lock on the level row). */
+function storeOf(reader: LevelReader): LevelStore {
+  let store = stores.get(reader);
+  if (store === undefined) {
+    store = { state: undefined, listeners: new Set(), stop: undefined, lifetime: 0 };
+    stores.set(reader, store);
+  }
+
+  return store;
+}
+
+function follow(reader: LevelReader, store: LevelStore, listener: () => void): () => void {
+  store.listeners.add(listener);
+  if (store.listeners.size === 1) {
+    store.lifetime += 1;
+    const mine = store.lifetime;
     let heard = false;
-    const stop = reader.subscribe((next) => {
+    const tell = (next: EffectiveLevel | undefined) => {
+      store.state = next;
+      for (const one of store.listeners) {
+        one();
+      }
+    };
+
+    store.stop = reader.subscribe((next) => {
       heard = true;
-      setState(next);
+      tell(next);
     });
     void reader.read().then((first) => {
       // An event that came while the first read was on its way is newer than the read.
-      if (live && !heard && first !== undefined) {
-        setState(first);
+      if (store.lifetime === mine && !heard && first !== undefined) {
+        tell(first);
       }
     });
-    return () => {
-      live = false;
-      stop();
-    };
-  }, [reader]);
-  return state;
+  }
+
+  return () => {
+    store.listeners.delete(listener);
+    if (store.listeners.size === 0) {
+      store.lifetime += 1;
+      store.stop?.();
+      store.stop = undefined;
+      store.state = undefined;
+    }
+  };
+}
+
+/** Reads the level in effect, and follows it. */
+function useEffectiveLevel(): EffectiveLevel | undefined {
+  const reader = useContext(LevelReaderContext);
+  const store = storeOf(reader);
+  return useSyncExternalStore((listener) => follow(reader, store, listener), () => store.state);
 }
 
 /** The catalogue, read when the sheet opens: what Omniview may record and what each level uploads, as the host's binary carries it. */
@@ -162,53 +183,16 @@ function PrivacyButtons() {
   );
 }
 
-type PrivacyProps = {
-  readonly fields: readonly string[];
-  readonly form: FormStore;
-  readonly session: ScopeSession;
-  readonly level: 'h3' | 'h4';
-};
+/** The level row is locked while the machine's policy sets it. */
+export function usePrivacyRules(): { readonly disabledReason: string | undefined } {
+  const state = useEffectiveLevel();
+  return { disabledReason: state?.locked === true ? POLICY_LOCK : undefined };
+}
 
-export function PrivacySettings({ fields, form, session, level }: PrivacyProps) {
+/** What stands above the privacy rows: the policy file warning, the note on the level in effect, and the buttons. The rows and their groups are the generic ones. */
+export function PrivacySummary({ form }: { readonly form: FormStore }) {
   const state = useEffectiveLevel();
   const note = levelNote(state, form);
-  const lead = fields.filter((id) => id === LEVEL_FIELD);
-  const advanced = fields.filter((id) => id !== LEVEL_FIELD).toSorted((a, b) => rank(a) - rank(b));
-  // Advanced starts open when a field in it is not at its default (someone set up an endpoint), and opens for a search result that names one of its fields,
-  // in the same render, so the row is there for the jump to focus: a result on another page mounts this one with its jump, a result on this page brings a
-  // new one. A page entered from the sidebar comes with no jump (the body drops it), so a result followed earlier does not open Advanced again.
-  const jump = useContext(SettingsJumpContext);
-  const names = (target: typeof jump) => target?.field !== undefined && advanced.includes(target.field);
-  const [open, setOpen] = useState(() => names(jump) || advanced.some((id) => form.field(id)?.modified === true));
-  const [seen, setSeen] = useState(jump);
-  if (jump !== seen) {
-    setSeen(jump);
-    if (names(jump)) {
-      setOpen(true);
-    }
-  }
-
-  // The secret input goes with the body and comes back empty, so while Advanced is folded no secret typed under it waits in the form (one the host refused,
-  // or one sent again as the focus left the field, once its answer is in): nothing sits behind an input that reads empty for Enter to send again. A secret
-  // already saved stays saved, and the other fields keep their values.
-  useEffect(() => {
-    if (open) {
-      return undefined;
-    }
-
-    const folded = fields.filter((id) => id !== LEVEL_FIELD);
-    const drop = () => {
-      for (const id of folded) {
-        if (form.field(id)?.secret?.changed === true) {
-          form.revert(id);
-        }
-      }
-    };
-
-    drop();
-    return form.subscribe(drop);
-  }, [open, fields, form]);
-
   return (
     <Stack gap={12}>
       {state?.policyWarning === undefined ? null : (
@@ -221,21 +205,7 @@ export function PrivacySettings({ fields, form, session, level }: PrivacyProps) 
           {note.text}
         </Notice>
       )}
-      <div className={styles.rows} data-settings-part="rows">
-        {lead.map((id) => (
-          <SettingRow key={id} form={form} session={session} id={id} disabledReason={state?.locked === true ? POLICY_LOCK : undefined} />
-        ))}
-      </div>
       <PrivacyButtons />
-      {advanced.length === 0 ? null : (
-        <Disclosure title="Advanced" level={level === 'h3' ? 3 : 4} open={open} onOpenChange={setOpen} data-settings-part="advanced">
-          <div className={styles.rows} data-settings-part="rows">
-            {advanced.map((id) => (
-              <SettingRow key={id} form={form} session={session} id={id} />
-            ))}
-          </div>
-        </Disclosure>
-      )}
     </Stack>
   );
 }

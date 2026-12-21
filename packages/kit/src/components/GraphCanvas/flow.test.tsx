@@ -119,22 +119,33 @@ describe('a flow', () => {
       ['volume-driver', 'volumes'],
     ] as const;
 
-    // Keep all 28 alignments and the reading order without fixing the widths of the routing gaps.
-    const identity = at(layout, 'id-balancer-controller');
-    const role = at(layout, 'role-balancer-controller');
-    const service = at(layout, 'svc-balancer');
-    expect(identity.box.x1).toBeLessThan(role.box.x0);
-    expect(role.box.x1).toBeLessThan(service.box.x0);
-    // A row with no service can tuck into the preceding subtree's unused space.
+    // The cards are 64 high, so each tier wraps by aspect into two columns that stand side by side: the first five rows run down the first, and the sixth starts again at the top of the second.
     const anchors = rows.map(([name]) => at(layout, `id-${name}`));
-    for (let i = 1; i < anchors.length; i += 1) {
-      expect(anchors.at(i - 1)!.box.y1).toBeLessThan(anchors.at(i)!.box.y0);
+    const roles = rows.map(([name]) => at(layout, `role-${name}`));
+    const services = rows.flatMap(([, target]) => target === undefined ? [] : [at(layout, `svc-${target}`)]);
+    const columnsOf = (tier: ReadonlyArray<{ readonly x: number }>) => [...new Set(tier.map(({ x }) => x))].sort((a, b) => a - b);
+    const identityXs = columnsOf(anchors);
+    const roleXs = columnsOf(roles);
+    const serviceXs = columnsOf(services);
+    expect([identityXs, roleXs, serviceXs].map((xs) => xs.length)).toEqual([2, 2, 2]);
+
+    // Keep all 28 alignments and the reading order without fixing the widths of the routing gaps: both columns of a tier end before the next tier begins.
+    for (const [before, after] of [[anchors, roles], [roles, services]] as const) {
+      expect(Math.max(...before.map(({ box }) => box.x1))).toBeLessThan(Math.min(...after.map(({ box }) => box.x0)));
     }
 
+    // A row with no service can tuck into the preceding subtree's unused space. The rows of a column read from the top down.
+    for (let i = 1; i < anchors.length; i += 1) {
+      if (anchors.at(i - 1)!.x === anchors.at(i)!.x) {
+        expect(anchors.at(i - 1)!.box.y1).toBeLessThan(anchors.at(i)!.box.y0);
+      }
+    }
+
+    const column = (i: number) => Math.floor(i / 5);
     expect(layout.nodes.map(({ id, x, y }) => [id, x, y])).toEqual([
-      ...rows.map(([name], i) => [`id-${name}`, identity.x, anchors.at(i)!.y]),
-      ...rows.map(([name], i) => [`role-${name}`, role.x, anchors.at(i)!.y]),
-      ...rows.flatMap(([, target], i) => target === undefined ? [] : [[`svc-${target}`, service.x, anchors.at(i)!.y]]),
+      ...rows.map(([name], i) => [`id-${name}`, identityXs.at(column(i)), anchors.at(i)!.y]),
+      ...rows.map(([name], i) => [`role-${name}`, roleXs.at(column(i)), anchors.at(i)!.y]),
+      ...rows.flatMap(([, target], i) => target === undefined ? [] : [[`svc-${target}`, serviceXs.at(column(i)), anchors.at(i)!.y]]),
     ]);
     expect(flow([...nodes].reverse(), [...edges].reverse()).nodes).toEqual(layout.nodes);
   });

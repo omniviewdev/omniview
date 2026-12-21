@@ -36,6 +36,10 @@ type WatchRequest struct {
 	// Cursor continues a watch that ended, or one that another caller held: the cursor that a delta of a watch of the same changes, for the same principal, gave. The watch
 	// then begins where that watch left off, and its first nudge says so at once. It is empty for a watch that begins now. A watch with no changes part takes none.
 	Cursor string `json:"cursor"`
+	// Findings asks to be told, by a reset (see [ResetLive]), when the open findings of what the watch follows changed: they are the person's own to see, so only a window of
+	// the host that the transport authenticated is granted it, and any other caller is taken for one that did not ask. It is no detail of the runs a read is told: a feed that
+	// reads trimmed is told the same, and a watch that does not ask is never told. It is part of what an entry shares, so that watches that differ in it share none.
+	Findings bool `json:"findings"`
 }
 
 // WatchChanges says what a watch follows of the history: the populations that the caller may read of some connections, which the watch follows as the reach changes, or, with a
@@ -120,8 +124,8 @@ const (
 	// ResetLinks means the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far
 	// the index knows a list: links that no history holds opened or closed, and no delta can hold them. The watcher reads again what it follows.
 	ResetLinks ResetCause = "links"
-	// ResetLive means a population that the history does not record, and that the watch follows in the source the host keeps open for it, changed there: no history holds what, so the
-	// watcher reads again what it follows. It is told for a change of the source and for nothing else: a source that sends no updates gives none.
+	// ResetLive means that what the host reads beside the history changed, and no history holds what: a population that the history does not record, and that the watch follows in the source the host keeps open for it,
+	// changed there, or the open findings of a node that the watch follows did. The watcher reads again what it follows. Neither the nudge nor the delta carries the change.
 	ResetLive ResetCause = "live"
 	// ResetUnavailable means the history became unavailable, or became available again: off, closed, or failed.
 	ResetUnavailable ResetCause = "unavailable"
@@ -459,7 +463,7 @@ func (c *WatchChanges) targets() []invocation.Target {
 }
 
 // key writes what two watches must share to share an entry, as text that no two requests write alike: each text with its length, each list with its count.
-func (c *WatchChanges) key(rk reachKey, detail Detail) string {
+func (c *WatchChanges) key(rk reachKey, detail Detail, findings bool) string {
 	var text strings.Builder
 	write := func(values ...string) {
 		for _, value := range values {
@@ -474,6 +478,11 @@ func (c *WatchChanges) key(rk reachKey, detail Detail) string {
 	}
 	write(rk.facts()...)
 	count(int(detail))
+	if findings {
+		count(1)
+	} else {
+		count(0)
+	}
 	count(len(c.Connections))
 	for i := range c.Connections {
 		connection := &c.Connections[i]

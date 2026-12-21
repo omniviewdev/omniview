@@ -67,6 +67,10 @@ export type GraphSceneNode = {
   readonly activity?: CanvasNode['activity'];
   /** The present node's own word and optional role, separate from the status of its members and descendants. */
   readonly status?: NonNullable<CanvasNode['status']>;
+  /** The present flow node's own facts, uncut and in priority order. */
+  readonly chips?: CanvasNode['chips'];
+  /** The present flow node's own findings, not a roll-up or a status verdict. */
+  readonly findings?: CanvasNode['findings'];
   /** A folded stack or summary: the worst role and how many of the original members have a problem (`attention` or `error`). */
   readonly rollup?: { readonly role: StatusRole; readonly affected: number; readonly total: number };
   /** The worst failure and the number of failing descendants on this node's spine. */
@@ -116,6 +120,8 @@ export type GraphSceneEdge = {
   readonly dimmed: boolean;
   /** The connection is `weak` (`CanvasEdge.strength`): an engine draws its line dashed, in the colour it draws any connection of this state and mark in. */
   readonly weak: boolean;
+  /** The two ends are equivalent (`CanvasEdge.equivalent`, and for a merged line only when every connection it holds is): an engine draws the line double, two rails of the line's ink and dashes with the canvas between them. */
+  readonly equivalent?: boolean;
 };
 
 /** A dotted ellipse around the centre: one step. */

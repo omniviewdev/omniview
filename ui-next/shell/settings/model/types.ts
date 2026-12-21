@@ -4,7 +4,38 @@
 /** The SDK's setting types (`settings.SettingType`), as the wire says them: `text`, `select`, `multiselect`, `integer`, `float`, `toggle`, `color`, `datetime`, `password`. A type this build does not know is read as it is. */
 export type HostSettingType = string;
 
-export type HostOption = { readonly value: unknown; readonly label: string; readonly description?: string | undefined };
+export type HostOption = {
+  readonly value: unknown;
+  readonly label: string;
+  readonly description?: string | undefined;
+  /** Shown but not choosable. */
+  readonly disabled?: boolean | undefined;
+  /** An optgroup label. */
+  readonly group?: string | undefined;
+};
+
+/** A predicate over sibling setting values (`settings.Condition`): a leaf (`setting` and at most one operator) or a combinator (`all`, `any`). A leaf with no operator tests that the setting is truthy. The host drops any condition that names a secret setting. */
+export type HostCondition = {
+  readonly setting?: string | undefined;
+  readonly equals?: unknown;
+  readonly notEquals?: unknown;
+  readonly in?: readonly unknown[] | undefined;
+  readonly truthy?: boolean | null | undefined;
+  readonly all?: readonly HostCondition[] | undefined;
+  readonly any?: readonly HostCondition[] | undefined;
+};
+
+/** A titled section of a page (`settings.Group`), in declared order. */
+export type HostGroup = {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string | undefined;
+  /** An enclosing group of the same page (nesting depth is at most 2). */
+  readonly parent?: string | undefined;
+  readonly collapsed?: boolean | undefined;
+  readonly order?: number | undefined;
+  readonly visibleWhen?: HostCondition | null | undefined;
+};
 
 export type HostFileSelection = { readonly enabled: boolean; readonly allowFolders: boolean; readonly extensions?: readonly string[] | null | undefined; readonly multiple: boolean; readonly relative: boolean };
 
@@ -23,6 +54,29 @@ export type HostSetting = {
   readonly devOnly?: boolean | undefined;
   readonly requiresRestart?: boolean | undefined;
   readonly pendingRestart?: boolean | undefined;
+  readonly connectionOverridable?: boolean | undefined;
+  /** The subsystems that react when this setting changes. */
+  readonly effects?: readonly string[] | null | undefined;
+  /** The id of a group of the same category; absent places the setting at the page top. */
+  readonly group?: string | undefined;
+  /** Ascending within its group; ties sort by label. */
+  readonly order?: number | undefined;
+  /** A rendering hint: `segmented`, `slider`, `radio`, `textarea`, `list`, `color`, `mono`. One this build does not know is read as it is. */
+  readonly display?: string | undefined;
+  /** A custom editor: `plugin:<id>` or a host slot name. */
+  readonly editor?: string | undefined;
+  readonly placeholder?: string | undefined;
+  readonly unit?: string | undefined;
+  readonly min?: number | null | undefined;
+  readonly max?: number | null | undefined;
+  readonly step?: number | null | undefined;
+  readonly keywords?: readonly string[] | null | undefined;
+  readonly visibleWhen?: HostCondition | null | undefined;
+  readonly enabledWhen?: HostCondition | null | undefined;
+  readonly disabledReason?: string | undefined;
+  readonly advanced?: boolean | undefined;
+  /** A message; the row is hidden unless the value differs from the default. */
+  readonly deprecated?: string | undefined;
 };
 
 export type HostCategory = {
@@ -32,6 +86,15 @@ export type HostCategory = {
   /** A glyph name of the SDK (`LuSettings2`): the view draws it when the kit has the glyph, and none when it has not. */
   readonly icon: string;
   readonly settings: Readonly<Record<string, HostSetting | undefined>>;
+  /** The id of the parent page: a non-empty value makes this a child page. Sorting is the reader's: pages sort by `order`, then label. */
+  readonly parent?: string | undefined;
+  readonly order?: number | undefined;
+  readonly keywords?: readonly string[] | null | undefined;
+  /** The titled sections of the page, in declared order. */
+  readonly groups?: readonly HostGroup[] | null | undefined;
+  /** A custom page (`plugin:<id>` or a host slot name); the rows draw below it unless `pageOnly`. */
+  readonly page?: string | undefined;
+  readonly pageOnly?: boolean | undefined;
 };
 
 /** A plugin's setting keys belong to that provider, not to a host category. */
@@ -50,7 +113,15 @@ export function touches(change: SettingsChange, ...categories: readonly string[]
 }
 
 /** Display metadata for an installed plugin whose backend has a settings provider: `icon` is the SDK's glyph name, `iconUrl` where the host serves the image the plugin ships (absent when it ships none). */
-export type SettingsPlugin = { readonly id: string; readonly name: string; readonly description: string; readonly icon: string; readonly iconUrl?: string | undefined };
+export type SettingsPlugin = {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly icon: string;
+  readonly iconUrl?: string | undefined;
+  /** Names this load of the plugin: the host's per-load token, the installed revision and version. A view of the plugin is valid only for the load it was imported from, so a changed value is a reload, an update or a stop and start (epoch fencing). */
+  readonly generation?: string | undefined;
+};
 
 export type HostSnapshot = {
   readonly categories: Readonly<Record<string, HostCategory | undefined>>;

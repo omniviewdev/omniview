@@ -28,16 +28,17 @@ afterEach(() => {
 describe('settings transport', () => {
   it('discovers the backend-negotiated settings provider, not a manifest declaration or built-in frontend', async () => {
     transport.list.mockResolvedValueOnce([
-      { id: 'example', capabilities: ['exec', 'resource', 'settings'], lastError: 'Diagnostic text stays out of settings.',
-        metadata: { name: 'Example', description: 'Example tools', icon: 'LuBox', capabilities: ['resource', 'exec'] } },
+      { id: 'example', capabilities: ['exec', 'resource', 'settings'], revision: 'r1', phase: 'running', extension: { generation: 'load-7' }, lastError: 'Diagnostic text stays out of settings.',
+        metadata: { name: 'Example', description: 'Example tools', icon: 'LuBox', version: '1.2.0', capabilities: ['resource', 'exec'] } },
       { id: 'builtin-without-provider', capabilities: [], origin: 'builtin', metadata: { capabilities: ['ui', 'settings'] } },
       { id: 'builtin-with-provider', capabilities: ['settings'], origin: 'builtin', metadata: { name: 'Built in', description: '', icon: '' } },
       { id: 'not-started', capabilities: null, metadata: { capabilities: ['settings'] } },
     ]).mockResolvedValueOnce(null);
     const client = runtimeClient();
     expect(await client.inventory()).toEqual([
-      { id: 'example', name: 'Example', description: 'Example tools', icon: 'LuBox' },
-      { id: 'builtin-with-provider', name: 'Built in', description: '', icon: '' },
+      // The generation names this load: the host's token, the revision, the version and the phase, so that a reload, an update or a stop is a different one.
+      { id: 'example', name: 'Example', description: 'Example tools', icon: 'LuBox', iconUrl: undefined, generation: 'load-7|r1|1.2.0|running' },
+      { id: 'builtin-with-provider', name: 'Built in', description: '', icon: '', iconUrl: undefined, generation: '|||' },
     ]);
     expect(await client.inventory()).toEqual([]);
     expect(transport.list).toHaveBeenCalledTimes(2);

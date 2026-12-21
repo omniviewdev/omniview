@@ -65,6 +65,9 @@ const (
 	QuarantineBreaches QuarantineCause = "breaches"
 	// QuarantineFindings says the check held more open findings on the connection than one check may hold.
 	QuarantineFindings QuarantineCause = "findings"
+	// QuarantineBudget says the checks of the plugin that ships the check held as many findings on the connection as the
+	// plugin may hold, live and resolved, and the store had no room for one more: every check of the plugin is quarantined.
+	QuarantineBudget QuarantineCause = "budget"
 )
 
 // Quarantine is told when a check stops running on a connection because it broke a budget. Its live findings are stale

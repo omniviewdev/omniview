@@ -111,7 +111,7 @@ function makeFrame(group: GraphGroup | undefined): Frame {
   };
 }
 
-/** The dock row and the count pill beside it hang past the body vertically. Neighbours stand ROW_GAP apart, so give
+/** The dock row hangs past the body vertically (the count pill of a card with leaves stands inside it). Neighbours stand ROW_GAP apart, so give
  * each side half of that gap and pad the rest. This is how much taller than its body a card with `leaves` docked is
  * reserved. The body box itself stays what routing and drawing use. */
 export function dockPad(box: GraphRect, leaves: number): number {

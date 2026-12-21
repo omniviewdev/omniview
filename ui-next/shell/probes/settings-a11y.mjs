@@ -30,7 +30,7 @@ const whereOf = (env, container) => `${env.engine}@${container === 'window' ? 'p
 
 async function pagesPart(env, container) {
   const found = {};
-  const { page, context, errors } = await openSettings(env, container, { plugins: 'installed', values: JSON.stringify({ 'terminal.cursorBlink': false }) });
+  const { page, context, errors } = await openSettings(env, container, { plugins: 'installed', values: JSON.stringify({ 'terminal.shellIntegration': false }) });
   try {
     await plant(env, page);
     for (const id of REFERENCE_THEMES) {
@@ -50,7 +50,7 @@ async function pagesPart(env, container) {
 
 async function themesPart(env, container) {
   const found = {};
-  const { page, context } = await openSettings(env, container, { values: JSON.stringify({ 'terminal.cursorBlink': false }) });
+  const { page, context } = await openSettings(env, container, { values: JSON.stringify({ 'terminal.shellIntegration': false }) });
   try {
     await goToPage(page, 'terminal');
     await plant(env, page);
@@ -69,19 +69,19 @@ async function statesPart(env) {
   const where = `${env.engine}@${env.viewportName} sheet`;
   // What a row can say: the host's refusal on a number, a restart note, a Reset, a secret that is saved.
   {
-    const { page, context } = await openSettings(env, 'sheet', { values: JSON.stringify({ 'developer.show_feature_channels': true, 'developer.registry_url': 'https://mkt.example.test' }), stored: JSON.stringify({ 'telemetry.endpoint_header': true }) });
+    const { page, context } = await openSettings(env, 'sheet', { values: JSON.stringify({ 'developer.plugin_pprof_enabled': true, 'developer.show_feature_channels': true, 'developer.registry_url': 'https://mkt.example.test' }), stored: JSON.stringify({ 'telemetry.endpoint_header': true }) });
     try {
       await goToPage(page, 'developer');
       await plant(env, page);
       await page.evaluate(() => {
         window.__host.next.validate = () => ({ valid: false, code: 'port_range', message: 'Enter a whole-number port from 0 to 65535.' });
       });
-      const port = page.getByRole('spinbutton', { name: 'Host profiling port' });
+      const port = page.getByRole('spinbutton', { name: 'Profiling port' });
       await port.click();
       await page.keyboard.press((await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta+a' : 'Control+a');
       await page.keyboard.type('70000');
       await page.keyboard.press('Enter');
-      await page.getByRole('switch', { name: 'Enable local pprof' }).click();
+      await page.getByRole('switch', { name: 'Host profiling' }).click();
       await sleep(300);
       const lanes = await page.evaluate(() => [...document.querySelectorAll('[data-settings-row] [data-ov-part="lane"]')].map((lane) => lane.textContent.trim()).filter(Boolean));
       check(lanes.some((text) => /whole-number port/.test(text)) && lanes.some((text) => /restart/i.test(text)), where, 'a11y.axe', `the page for the states has the lanes ${JSON.stringify(lanes)}, wanted the host's error and a restart note`);

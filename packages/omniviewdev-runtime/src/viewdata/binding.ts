@@ -47,7 +47,8 @@ export interface ReadActionTarget {
 /**
  * The answer of one read action: its output, as the tagged resource value that every action output is. The host runs the action once when the first reader of the binding attaches, and again only when something the
  * action follows changes (the action's own `follows` and `minIntervalMs`), when a reader asks for a refresh (`refresh`, at most once in 5 s), or never: it runs nothing on a timer, and shares one run with every reader of
- * the binding. A failed run retains the last answer, except that `not-found` clears it. Loss of access also clears the answer. Extension views cannot open these bindings.
+ * the binding in the person's windows; an action that follows types runs once for each window that holds it, and the views of one window share that run.
+ * A failed run retains the last answer, except that `not-found` clears it. Loss of access also clears the answer. Extension views cannot open these bindings.
  * The host refuses non-read, streaming and confirmation actions (`UNSUPPORTED`, naming `action`). `params` is the action's input, and the null value when left out.
  */
 export interface ReadBinding {

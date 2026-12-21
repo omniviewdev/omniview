@@ -39,8 +39,16 @@ type Options struct {
 	// Workers is how many evaluations run at the same time. Zero means half the cores, and at least one and at most
 	// MaxWorkers.
 	Workers int
-	// Turn is the most evaluations that a worker makes before it gives its place to another pass. Zero means DefaultTurn.
+	// Turn is the most evaluations that a worker makes before it gives its place to another pass. Zero means DefaultTurn. A
+	// check with Each is evaluated once for each part of a subject, and each part counts.
 	Turn int
+	// PluginFindings is how many findings, live and resolved, the checks of one plugin may hold on one connection. Zero means
+	// MaxPluginFindings.
+	PluginFindings int
+	// DropResolved says the engine keeps no resolved finding: the sink hears that a finding resolved, and the store forgets
+	// it at once, so that it never holds more than the live findings. A host that only counts the findings that are open has
+	// no use for the history that Retention keeps. Without it a resolved finding is kept for Retention.
+	DropResolved bool
 }
 
 // cadence is the time of the clock of the checks that share one step.
@@ -103,7 +111,14 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	e.ports = ports
 	e.ctx, e.cancel = context.WithCancel(ctx)
 	e.lib = newLibrary()
-	e.store = NewStore(ctx, ports.Clock, ports.Sink)
+	retention, budget := Retention, options.PluginFindings
+	if options.DropResolved {
+		retention = 0
+	}
+	if budget <= 0 {
+		budget = MaxPluginFindings
+	}
+	e.store = newStore(ctx, ports.Clock, ports.Sink, retention, budget)
 	workers := options.Workers
 	if workers <= 0 {
 		workers = min(MaxWorkers, max(1, runtime.GOMAXPROCS(0)/coresPerWorker))
@@ -678,11 +693,20 @@ func (e *Engine) reconcile(c *connState) error {
 }
 
 // retire stops the runs that were replaced or turned off, and withdraws the findings of the checks that are gone. It waits for
-// the turns that are recording what they found, so that none of them records a result of a run after it was withdrawn.
+// the turns that are recording what they found, so that none of them records a result of a run after it was withdrawn. The
+// runs stop first: a turn that is under way judges no further object with them, so that the wait is for the evaluation it is
+// in and not for the rest of its turn, with the locks of whoever turns a plugin off held. A connection that retires none waits
+// for no turn: every load of a pack visits every connection, and what one plugin's checks do on theirs is no business of
+// another's.
 func (e *Engine) retire(c *connState, pl plan) {
-	c.turns.Lock()
+	if len(pl.retired) == 0 {
+		return
+	}
 	for _, run := range pl.retired {
 		run.retired.Store(true)
+	}
+	c.turns.Lock()
+	for _, run := range pl.retired {
 		if run.quarantined.Load() {
 			e.store.Release(c.conn.ID, run.fc.ID)
 		}
