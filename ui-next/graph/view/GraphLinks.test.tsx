@@ -34,7 +34,7 @@ describe('the card of a resource a link reached', () => {
 
     expect(content?.label).toContain('secrets');
     render(<>{content?.content}</>);
-    const card = document.querySelector('[data-graph-card="stub"]') as HTMLElement;
+    const card = document.querySelector<HTMLElement>('[data-graph-card="stub"]')!;
     expect(within(card).getAllByText(/secrets/iu).length).toBeGreaterThan(0);
     expect(within(card).getByRole('img', { name: 'Not readable' })).toBeDefined();
     expect(within(card).queryByRole('link')).toBeNull();

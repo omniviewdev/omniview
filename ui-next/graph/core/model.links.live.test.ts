@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { GraphChangesRequest } from '@omniviewdev/runtime/models';
 import { deltaOf } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
 import { address, changePage, COMPLETE, edge, farNode, keyEdge, keyOf, neighbourhood, node, nodeChange, opened, PLUGIN, REQUEST, settle, stubNode, type World } from '../testing';
@@ -14,7 +15,7 @@ const settledAt = <Read extends Record<string, unknown>>(read: Read, after: numb
 const FORBIDDEN = { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'The host refuses it.' };
 const LINKED = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), FAR], [keyEdge(0, 1)]);
 const WITHHELD = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), stubNode('orbit', 'balancers', 1)], [keyEdge(0, 1)]);
-const feedsOf = (made: World) => made.bindings.held('changes').flatMap(({ request }) => ('target' in request ? [request] : []));
+const feedsOf = (made: World): GraphChangesRequest[] => made.bindings.held('changes').flatMap(({ request }) => ('target' in request ? [request as GraphChangesRequest] : []));
 
 /** A page drawn from a read complete up to an instant, with the far resource selected and its versions read. */
 async function selected(options: Parameters<typeof opened>[0] = {}) {
