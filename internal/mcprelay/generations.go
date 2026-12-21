@@ -1,10 +1,14 @@
 package mcprelay
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -13,7 +17,7 @@ import (
 // relay therefore keeps a few servers, the generations. A change of the composed text makes a new one; a new session is
 // served by the newest, and a session that started before keeps the server, and so the text, that it started with. Every
 // other change of what a server holds (tools, resources, prompts) is made to all the live generations, so a session never
-// sees a list that another session does not, and every session is told that a list changed.
+// sees a list that another session does not, and every live session is told that a list changed.
 //
 // What a generation holds that the relay's lock guards is its surface (what the server holds of the providers' lists).
 // Everything else is guarded by the one lock of [generations]. That lock is a leaf: nothing is called while it is held but
@@ -22,13 +26,23 @@ import (
 // waits for a session to end, none of which hold the relay's lock.
 //
 // Retention is bounded. At most [maxGenerations] are live. A generation that is not the newest is dropped as soon as no
-// session and no request that may create one holds it. Making a generation beyond the bound retires the oldest: its idle
-// sessions are closed at once, a session with a call in flight is closed when its last call returns, and the generation is
-// dropped when its last session has ended. A retired generation is kept only by such a call (or a request that may still
-// create a session), so what is kept beyond the bound is bounded by the calls in flight, each of which ends with the
-// call's own deadline. No timer, no goroutine at rest: every step follows a change, a request or the end of a session.
+// session and no request that may create one holds it. Making a generation beyond the bound retires the oldest. A retired
+// generation is told of nothing, so its sessions are never kept: each is closed as soon as it is idle (no call in the server,
+// no request whose answer is not written yet, no request that is creating it), a request that would start new work on it is
+// answered 404 as one of a closed session, and what is already running finishes. A generation is therefore retained after it
+// is retired only by work that began before: at most one retired generation for each session that was busy when its
+// generation was retired, and each of those ends when its calls end (each bounded by the call timeout) and the writes of their
+// answers end (each write is bounded by [writeStallTimeout]), whatever the client does. A text that a live generation has
+// already is that generation again, and an unused newest generation is dropped before the bound is counted, so a text that
+// flaps between a few values makes no new generation and closes no session.
+// No timer, no goroutine at rest: every step follows a change, a request or the end of a session.
 
 const maxGenerations = 4
+
+// writeStallTimeout bounds each write of a response to the client. It is a deadline on the socket, set again before every
+// write: a client that stopped reading ends its own response after this long, so a retiring session that is waiting for the
+// answer to be written is not held by it forever. A stream that is only idle is never timed out, as nothing is written.
+const writeStallTimeout = toolCallTimeout
 
 type genState uint8
 
@@ -53,17 +67,36 @@ type generation struct {
 
 // genSession is what the relay keeps of a session of a generation. A session is busy while a call of it runs in the server
 // (calls) and while a POST of it has not returned (requests): the SDK writes the answer of a call after the handler returns,
-// and a session closed before that loses the answer. Only the POST returning says that the answer was written.
+// and a session closed before that loses the answer. Only the POST returning says that the answer was written. A request to
+// listen stays open for as long as the client wants the stream, so it is not work: it is counted apart (listens), and the
+// close of the session ends it.
 type genSession struct {
 	gen           *generation
 	session       *mcp.ServerSession
-	calls         int  // requests of the session that the server is handling
-	requests      int  // POSTs of the session that have not returned
-	closeWhenIdle bool // the generation was retired: close the session when it is no longer busy
+	calls         int  // requests of the session that the server is handling, but listens
+	requests      int  // POSTs of the session that have not returned, listens included
+	listens       int  // requests to listen that the server is handling
+	closeWhenIdle bool // the generation was retired: take no new work, and close the session when it is idle
 	closing       bool // the relay started to close it
 }
 
-func (s *genSession) idle() bool { return s.calls == 0 && s.requests == 0 }
+func (s *genSession) idle() bool { return s.calls == 0 && s.requests <= s.listens }
+
+// refusing says that the session takes no new work: the relay decided to close it.
+func (s *genSession) refusing() bool { return s.closing || s.closeWhenIdle }
+
+// listenerGate is what one listener's handler knows of the shutdown of its relay: once fenced it takes no request, and it
+// says when the requests that may be creating a session have returned.
+type listenerGate struct {
+	fenced  bool // guarded by the lock of generations
+	leases  int  // guarded by the lock of generations
+	drained chan struct{}
+	closed  bool // drained is closed; guarded by the lock of generations
+}
+
+func newListenerGate() *listenerGate {
+	return &listenerGate{fenced: false, leases: 0, drained: make(chan struct{}), closed: false}
+}
 
 type generations struct {
 	mu       sync.Mutex
@@ -72,6 +105,7 @@ type generations struct {
 	retiring map[*generation]struct{}
 	byID     map[string]*genSession // the sessions of every generation that a client names with Mcp-Session-Id
 	made     uint64
+	closer   func(*mcp.ServerSession) // closes a session; a field so that a test can look at what is closed
 }
 
 func newGenerations() *generations {
@@ -82,11 +116,13 @@ func newGenerations() *generations {
 		retiring: map[*generation]struct{}{},
 		byID:     map[string]*genSession{},
 		made:     0,
+		closer:   closeSession,
 	}
 }
 
 // install makes g the newest. It answers the sessions that the relay is to close: those of the generations that this one
-// retires and that are idle. A generation left with nothing that holds it is dropped.
+// retires and that are idle. The generation that was the newest is dropped first if nothing holds it, so that an empty
+// generation never costs an occupied one its place.
 func (gs *generations) install(g *generation) []*mcp.ServerSession {
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
@@ -96,30 +132,47 @@ func (gs *generations) install(g *generation) []*mcp.ServerSession {
 	g.state = genLive
 	gs.newest = g
 	gs.live = append(gs.live, g)
+	if previous != nil {
+		gs.settleLocked(previous)
+	}
 	var toClose []*mcp.ServerSession
 	for len(gs.live) > maxGenerations {
 		toClose = append(toClose, gs.retireLocked(gs.live[0])...)
 	}
-	if previous != nil {
-		gs.settleLocked(previous)
-	}
 	return toClose
 }
 
-// retireLocked takes g out of the live generations.
+// reuse makes the live generation that has text the newest, and says whether there was one. A live generation is told of every
+// change, so it holds what a new one would.
+func (gs *generations) reuse(text string) bool {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	i := slices.IndexFunc(gs.live, func(g *generation) bool { return g.text == text })
+	if i < 0 {
+		return false
+	}
+	g := gs.live[i]
+	if g == gs.newest {
+		return true
+	}
+	previous := gs.newest
+	gs.live = append(slices.Delete(gs.live, i, i+1), g)
+	gs.newest = g
+	gs.settleLocked(previous)
+	return true
+}
+
+// retireLocked takes g out of the live generations. Its sessions take no new work from now on; those that are idle are
+// answered to the client's next request with the close, and the others are closed when they are.
 func (gs *generations) retireLocked(g *generation) []*mcp.ServerSession {
 	gs.live = slices.DeleteFunc(gs.live, func(other *generation) bool { return other == g })
 	g.state = genRetiring
 	gs.retiring[g] = struct{}{}
 	var toClose []*mcp.ServerSession
 	for session, held := range g.sessions {
-		switch {
-		case held.closing:
-		case held.idle():
-			held.closing = true
+		held.closeWhenIdle = true
+		if gs.closeLocked(held) {
 			toClose = append(toClose, session)
-		default:
-			held.closeWhenIdle = true
 		}
 	}
 	gs.settleLocked(g)
@@ -193,49 +246,156 @@ type leasedGenerationKey struct{}
 
 const sessionHeader = "Mcp-Session-Id"
 
-// serving wraps the SDK's HTTP handler with the two things that a generation needs to know of a request.
+// rpcHead is what the relay reads of a message of a POST: whether it asks for something.
+type rpcHead struct {
+	Method string          `json:"method"`
+	ID     json.RawMessage `json:"id"`
+}
+
+func (h rpcHead) isRequest() bool { return h.Method != "" && len(h.ID) > 0 }
+
+// peekMessages reads the messages of a POST and puts the body back for the SDK. The body is the bytes that the
+// authentication already read, within the size that the relay allows. A body that cannot be read as messages answers one
+// that asks for something, so that it is treated as work.
+func peekMessages(req *http.Request) []rpcHead {
+	if req.Body == nil {
+		return nil
+	}
+	body, err := io.ReadAll(req.Body)
+	_ = req.Body.Close()
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	if err != nil {
+		return []rpcHead{{Method: "unreadable", ID: json.RawMessage("0")}}
+	}
+	var heads []rpcHead
+	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+		err = json.Unmarshal(trimmed, &heads)
+	} else {
+		var one rpcHead
+		if err = json.Unmarshal(trimmed, &one); err == nil {
+			heads = []rpcHead{one}
+		}
+	}
+	if err != nil {
+		return []rpcHead{{Method: "unparsed", ID: json.RawMessage("0")}}
+	}
+	return heads
+}
+
+// newWork says that the messages ask for something. A notification (the cancellation of a call, the end of initialization)
+// and an answer to a request of the server do not.
+func newWork(heads []rpcHead) bool { return slices.ContainsFunc(heads, rpcHead.isRequest) }
+
+// onlyListens says that every message asks to listen.
+func onlyListens(heads []rpcHead) bool {
+	return len(heads) > 0 && !slices.ContainsFunc(heads, func(h rpcHead) bool { return h.Method != listenMethod })
+}
+
+// serving wraps the SDK's HTTP handler with what a generation needs to know of a request.
 //
 // A POST that names no session may create one. It holds the newest generation until it returns, and the SDK is given that
 // generation for it. Between the SDK's choice of a server and its first request to it nothing else says that a session is
-// coming, so without the lease a swap could drop the generation just before the session reached it.
+// coming, so without the lease a swap could drop the generation just before the session reached it, and a close could
+// reach the session before the SDK has set it up. A request to listen is not leased: it stays open as long as the client
+// wants.
 //
 // A POST that names a session is a request of that session until it returns, which is after the answer is written. A
-// retired generation closes a session only when no such request runs. Streams (GET) are not counted: they stay open for as
-// long as the client wants them, and closing the session ends them.
-func (gs *generations) serving(next http.Handler) http.Handler {
+// session that the relay decided to close takes no request that asks for something: it is answered as the SDK answers a
+// session that is closed (404), and is not dispatched. What runs finishes, and notifications still pass. A stream (GET) is
+// not counted: it stays open for as long as the client wants it, and the close of the session ends it.
+//
+// Once the gate is fenced no request is taken at all, which is how a relay that stops closes its sessions with none being made.
+//
+// Each write of the response is bounded by [writeStallTimeout].
+func (gs *generations) serving(gate *listenerGate, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodPost {
-			if id := req.Header.Get(sessionHeader); id == "" {
-				g := gs.lease()
-				defer gs.release(g)
+		bounded := boundWriteStalls(w, writeStallTimeout)
+		defer bounded.arm() // the end of the response is written by the server after the handler returns
+		id := req.Header.Get(sessionHeader)
+		switch {
+		case req.Method == http.MethodPost && id == "":
+			heads := peekMessages(req)
+			g, status := gs.admitNew(gate, !onlyListens(heads))
+			if status != 0 {
+				refuse(bounded, status)
+				return
+			}
+			if g != nil {
+				defer gs.release(gate, g)
 				req = req.WithContext(context.WithValue(req.Context(), leasedGenerationKey{}, g))
-			} else if held := gs.beginRequest(id); held != nil {
+			}
+		case req.Method == http.MethodPost:
+			held, status := gs.admitExisting(gate, id, newWork(peekMessages(req)), true)
+			if status != 0 {
+				refuse(bounded, status)
+				return
+			}
+			if held != nil {
 				defer gs.endRequest(held)
 			}
+		case req.Method == http.MethodGet:
+			if _, status := gs.admitExisting(gate, id, true, false); status != 0 {
+				refuse(bounded, status)
+				return
+			}
 		}
-		next.ServeHTTP(w, req)
+		next.ServeHTTP(bounded, req)
 	})
 }
 
-// beginRequest counts a POST of the session that id names. It answers nil for a session that is not held.
-func (gs *generations) beginRequest(id string) *genSession {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-	held := gs.byID[id]
-	if held != nil {
-		held.requests++
+func refuse(w http.ResponseWriter, status int) {
+	if status == http.StatusNotFound {
+		http.Error(w, "session not found", status)
+		return
 	}
-	return held
+	http.Error(w, "the relay is stopping", status)
 }
 
-// endRequest ends a POST of a session, and closes the session if its generation was retired and nothing else holds it busy.
+// admitNew takes a request that names no session. With lease it holds the newest generation until release.
+func (gs *generations) admitNew(gate *listenerGate, lease bool) (*generation, int) {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	if gate.fenced {
+		return nil, http.StatusServiceUnavailable
+	}
+	if !lease {
+		return nil, 0
+	}
+	gs.newest.leases++
+	gate.leases++
+	return gs.newest, 0
+}
+
+// admitExisting takes a request that names a session, or answers the status that refuses it. With count it answers the session
+// that it counted the request for, or nil when the relay holds none by that id (the SDK answers for it).
+func (gs *generations) admitExisting(gate *listenerGate, id string, work, count bool) (*genSession, int) {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	if gate.fenced {
+		return nil, http.StatusServiceUnavailable
+	}
+	held := gs.byID[id]
+	if held == nil {
+		return nil, 0
+	}
+	if work && held.refusing() {
+		return nil, http.StatusNotFound
+	}
+	if !count {
+		return nil, 0
+	}
+	held.requests++
+	return held, 0
+}
+
+// endRequest ends a POST of a session, and closes the session if the relay decided to and nothing else holds it busy.
 func (gs *generations) endRequest(held *genSession) {
 	gs.mu.Lock()
 	held.requests--
 	closeNow := gs.closeLocked(held)
 	gs.mu.Unlock()
 	if closeNow {
-		go closeSession(held.session)
+		go gs.closer(held.session)
 	}
 }
 
@@ -249,18 +409,16 @@ func (gs *generations) closeLocked(held *genSession) bool {
 	return true
 }
 
-func (gs *generations) lease() *generation {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-	gs.newest.leases++
-	return gs.newest
-}
-
 // release ends a lease. A session that a retired generation was to close, and that waited for the request that created it,
 // is closed now.
-func (gs *generations) release(g *generation) {
+func (gs *generations) release(gate *listenerGate, g *generation) {
 	gs.mu.Lock()
 	g.leases--
+	gate.leases--
+	if gate.fenced && gate.leases == 0 && !gate.closed {
+		gate.closed = true
+		close(gate.drained)
+	}
 	var toClose []*mcp.ServerSession
 	if g.state != genLive {
 		for session, held := range g.sessions {
@@ -271,7 +429,19 @@ func (gs *generations) release(g *generation) {
 	}
 	gs.settleLocked(g)
 	gs.mu.Unlock()
-	closeAll(toClose)
+	gs.closeAll(toClose)
+}
+
+// fence makes the gate take no request, and says through gate.drained when the requests that may be creating a session have
+// returned. The relay that stops closes its sessions after that, so that a close never meets a session that is being set up.
+func (gs *generations) fence(gate *listenerGate) {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	gate.fenced = true
+	if gate.leases == 0 && !gate.closed {
+		gate.closed = true
+		close(gate.drained)
+	}
 }
 
 // serverFor is the server that the SDK gets for a request: the one leased, else the newest. A request that creates no
@@ -290,22 +460,25 @@ func (gs *generations) tracking(g *generation) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			session, ok := req.GetSession().(*mcp.ServerSession)
-			if !ok || method == listenMethod {
+			if !ok {
 				return next(ctx, method, req)
 			}
-			held := gs.enter(g, session)
-			defer gs.leave(session, held)
+			listen := method == listenMethod
+			held := gs.enter(g, session, listen)
+			defer gs.leave(held, listen)
 			return next(ctx, method, req)
 		}
 	}
 }
 
 // enter counts a call of session, and registers the session the first time it is seen.
-func (gs *generations) enter(g *generation, session *mcp.ServerSession) *genSession {
+func (gs *generations) enter(g *generation, session *mcp.ServerSession, listen bool) *genSession {
 	gs.mu.Lock()
 	held, known := g.sessions[session]
 	if !known {
-		held = &genSession{gen: g, session: session, calls: 0, requests: 0, closeWhenIdle: false, closing: false}
+		held = &genSession{
+			gen: g, session: session, calls: 0, requests: 0, listens: 0, closeWhenIdle: false, closing: false,
+		}
 		g.sessions[session] = held
 		if id := session.ID(); id != "" {
 			gs.byID[id] = held
@@ -319,23 +492,36 @@ func (gs *generations) enter(g *generation, session *mcp.ServerSession) *genSess
 			}
 		}
 	}
-	held.calls++
+	closeNow := false
+	if listen {
+		held.listens++
+		closeNow = gs.closeLocked(held) // a listen that begins on a session that is to close ends with it
+	} else {
+		held.calls++
+	}
 	gs.mu.Unlock()
 	if !known {
 		go gs.await(g, session)
+	}
+	if closeNow {
+		go gs.closer(session)
 	}
 	return held
 }
 
 // leave ends a call of session. Over HTTP a POST of the session is still running (it writes the answer), so the session is
 // closed when that returns; a transport with no POST has nothing more to write.
-func (gs *generations) leave(session *mcp.ServerSession, held *genSession) {
+func (gs *generations) leave(held *genSession, listen bool) {
 	gs.mu.Lock()
-	held.calls--
+	if listen {
+		held.listens--
+	} else {
+		held.calls--
+	}
 	closeNow := gs.closeLocked(held)
 	gs.mu.Unlock()
 	if closeNow {
-		go closeSession(session)
+		go gs.closer(held.session)
 	}
 }
 
@@ -354,11 +540,39 @@ func (gs *generations) await(g *generation, session *mcp.ServerSession) {
 
 func closeSession(session *mcp.ServerSession) { _ = session.Close() }
 
-func closeAll(sessions []*mcp.ServerSession) {
+func (gs *generations) closeAll(sessions []*mcp.ServerSession) {
 	for _, session := range sessions {
-		go closeSession(session)
+		go gs.closer(session)
 	}
 }
+
+// stallBoundWriter sets a write deadline on the connection before every write, so that a client that stopped reading ends its
+// own response after the timeout and no longer than that, while a response that is only idle is never timed out. The
+// deadline is the socket's: nothing polls and no goroutine waits for it.
+type stallBoundWriter struct {
+	http.ResponseWriter
+	controller *http.ResponseController
+	timeout    time.Duration
+}
+
+func boundWriteStalls(w http.ResponseWriter, timeout time.Duration) *stallBoundWriter {
+	return &stallBoundWriter{ResponseWriter: w, controller: http.NewResponseController(w), timeout: timeout}
+}
+
+func (b *stallBoundWriter) arm() { _ = b.controller.SetWriteDeadline(time.Now().Add(b.timeout)) }
+
+func (b *stallBoundWriter) Write(p []byte) (int, error) {
+	b.arm()
+	return b.ResponseWriter.Write(p)
+}
+
+func (b *stallBoundWriter) Flush() {
+	b.arm()
+	_ = b.controller.Flush()
+}
+
+// Unwrap lets an [http.ResponseController] reach the writer under this one.
+func (b *stallBoundWriter) Unwrap() http.ResponseWriter { return b.ResponseWriter }
 
 // generationListing is the list that the relay's tools are given through: it applies each change to every live generation,
 // so a session of an old one is told that its list changed.
@@ -426,15 +640,19 @@ func (r *Relay) populateLocked(g *generation) {
 	}
 }
 
-// advanceGenerationLocked makes a generation when, and only when, the composed text is not the newest generation's. The
-// caller holds the relay's lock, and publishes what changed with the tools after it.
+// advanceGenerationLocked makes a generation when, and only when, the composed text is not the newest generation's, and
+// makes none when a live generation has the text already: that one is the newest again. The caller holds the relay's lock,
+// and publishes what changed with the tools after it.
 func (r *Relay) advanceGenerationLocked() {
 	if r.instructionsText == r.gens.newestText() {
 		return
 	}
+	if r.gens.reuse(r.instructionsText) {
+		return
+	}
 	g := r.newGeneration(r.instructionsText)
 	r.populateLocked(g)
-	closeAll(r.gens.install(g))
+	r.gens.closeAll(r.gens.install(g))
 	live, retiring := r.gens.counts()
 	r.log.Infow(r.lifecycleCtx, "mcp relay: instructions generation made", "generation", g.serial, "live", live, "retiring", retiring)
 }

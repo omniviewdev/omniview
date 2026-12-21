@@ -2,10 +2,16 @@ package mcprelay
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -214,7 +220,7 @@ func TestAFifthGenerationClosesTheIdleSessionsOfTheOldestAndNeverHoldsMoreThanFo
 
 	// The client of a closed session starts a new session on its next request and gets the newest text.
 	_, err := clients[0].ListTools(t.Context(), nil)
-	require.Error(t, err, "the session was closed")
+	require.ErrorIs(t, err, mcp.ErrSessionMissing, "the session was closed: the relay answers 404 to a request of it")
 	again := h.connect(t, nil)
 	require.Equal(t, composedFor("text 3"), again.InitializeResult().Instructions)
 
@@ -410,19 +416,181 @@ func TestOneChangeIsToldToTheApplicationOnceWhateverTheNumberOfGenerations(t *te
 // session's first request cannot drop it.
 func TestAGenerationThatARequestHoldsIsNotDroppedByASwap(t *testing.T) {
 	gs := newGenerations()
+	gate := newListenerGate()
 	first, second := newBareGeneration(), newBareGeneration()
 	gs.install(first)
-	leased := gs.lease()
+	leased, status := gs.admitNew(gate, true)
+	require.Zero(t, status)
 	require.Same(t, first, leased)
 
 	gs.install(second)
 	live, retiring := gs.counts()
 	require.Equal(t, [2]int{2, 0}, [2]int{live, retiring}, "the leased generation is live although no session holds it")
 
-	gs.release(leased)
+	gs.release(gate, leased)
 	live, retiring = gs.counts()
 	require.Equal(t, [2]int{1, 0}, [2]int{live, retiring}, "it is dropped when the request returns")
 	require.Same(t, second, gs.newestGeneration())
+}
+
+// What is closed is recorded, so that a test can see it without a session.
+func recordClosed(gs *generations) func() []*mcp.ServerSession {
+	var mu sync.Mutex
+	var closed []*mcp.ServerSession
+	gs.closer = func(s *mcp.ServerSession) {
+		mu.Lock()
+		closed = append(closed, s)
+		mu.Unlock()
+	}
+	return func() []*mcp.ServerSession {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(closed)
+	}
+}
+
+// Retirement applies the rule of every other close: a session whose generation holds a lease is the one that a request is
+// creating, and its answer to initialize is not written. It is not closed by the retirement, and is when the lease ends.
+func TestRetirementDoesNotCloseASessionWhoseInitializeIsNotAnswered(t *testing.T) {
+	gs := newGenerations()
+	gate := newListenerGate()
+	closed := recordClosed(gs)
+	oldest := newBareGeneration()
+	creating := new(mcp.ServerSession)
+	oldest.sessions[creating] = &genSession{gen: oldest, session: creating}
+	gs.install(oldest)
+	leased, _ := gs.admitNew(gate, true)
+	require.Same(t, oldest, leased)
+	for range maxGenerations {
+		g := newBareGeneration()
+		g.sessions[new(mcp.ServerSession)] = &genSession{gen: g}
+		require.Empty(t, gs.install(g), "the session that is being created is not returned to close")
+	}
+	require.Empty(t, closed())
+	require.True(t, oldest.sessions[creating].closeWhenIdle)
+
+	gs.release(gate, leased)
+	waitUntil(t, "the session is closed when its request returns", func() bool { return len(closed()) == 1 })
+	require.Equal(t, []*mcp.ServerSession{creating}, closed())
+}
+
+// A request to listen is open for as long as the client wants: it is not work that keeps a session that is to close.
+func TestAListenIsNotWorkThatKeepsASessionOpen(t *testing.T) {
+	held := &genSession{requests: 1, listens: 1}
+	require.True(t, held.idle(), "a session with only a listen is idle")
+	held.requests = 2
+	require.False(t, held.idle(), "another request of it is work")
+	held.requests, held.calls = 1, 1
+	require.False(t, held.idle(), "a call is work")
+}
+
+func TestSessionsWithOnlyAListenAreClosedByRetirement(t *testing.T) {
+	gs := newGenerations()
+	oldest := newBareGeneration()
+	listening := new(mcp.ServerSession)
+	oldest.sessions[listening] = &genSession{gen: oldest, session: listening, requests: 1, listens: 1}
+	gs.install(oldest)
+	for range maxGenerations - 1 {
+		g := newBareGeneration()
+		g.sessions[new(mcp.ServerSession)] = &genSession{gen: g}
+		gs.install(g)
+	}
+	require.Equal(t, []*mcp.ServerSession{listening}, gs.install(newBareGeneration()), "the close ends the stream")
+}
+
+// An unused newest generation is dropped before the bound is counted, so that it never costs an occupied one its place.
+func TestAnEmptyNewestGenerationIsDroppedBeforeAnOccupiedOneIsRetired(t *testing.T) {
+	gs := newGenerations()
+	for range maxGenerations - 1 {
+		g := newBareGeneration()
+		g.sessions[new(mcp.ServerSession)] = &genSession{gen: g}
+		gs.install(g)
+	}
+	require.Empty(t, gs.install(newBareGeneration()), "the fourth is empty")
+	require.Empty(t, gs.install(newBareGeneration()), "the fifth replaces the empty one: no occupied generation is retired")
+	live, retiring := gs.counts()
+	require.Equal(t, [2]int{maxGenerations, 0}, [2]int{live, retiring})
+}
+
+func TestALiveGenerationWithTheTextIsTheNewestAgain(t *testing.T) {
+	gs := newGenerations()
+	var made []*generation
+	for _, text := range []string{"a", "b", "c"} {
+		g := newBareGeneration()
+		g.text = text
+		g.sessions[new(mcp.ServerSession)] = &genSession{gen: g}
+		gs.install(g)
+		made = append(made, g)
+	}
+	require.False(t, gs.reuse("d"))
+	require.True(t, gs.reuse("a"))
+	require.Same(t, made[0], gs.newestGeneration())
+	require.Equal(t, []*generation{made[1], made[2], made[0]}, gs.liveGenerations(), "the newest is last")
+	require.True(t, gs.reuse("a"), "the newest is itself")
+
+	empty := newBareGeneration()
+	empty.text = "e"
+	gs.install(empty)
+	require.True(t, gs.reuse("c"))
+	live, _ := gs.counts()
+	require.Equal(t, 3, live, "the generation that was the newest and held nothing is dropped")
+}
+
+// After the fence the handler takes no request, and says when the requests that may be creating a session have returned.
+func TestAFencedHandlerTakesNoRequestAndWaitsForTheOnesThatCreateSessions(t *testing.T) {
+	gs := newGenerations()
+	gs.install(newBareGeneration())
+	gate := newListenerGate()
+	leased, status := gs.admitNew(gate, true)
+	require.Zero(t, status)
+
+	gs.fence(gate)
+	select {
+	case <-gate.drained:
+		t.Fatal("a request that may be creating a session has not returned")
+	default:
+	}
+	_, status = gs.admitNew(gate, true)
+	require.Equal(t, http.StatusServiceUnavailable, status)
+	_, status = gs.admitExisting(gate, "any", true, true)
+	require.Equal(t, http.StatusServiceUnavailable, status)
+
+	gs.release(gate, leased)
+	select {
+	case <-gate.drained:
+	default:
+		t.Fatal("the last request returned")
+	}
+}
+
+// A write deadline is set before every write and every flush, never beyond the timeout, so that a client that stopped reading
+// cannot hold a response for ever.
+func TestEveryWriteOfAResponseHasADeadline(t *testing.T) {
+	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	bounded := boundWriteStalls(rec, writeStallTimeout)
+	before := time.Now()
+	_, err := bounded.Write([]byte("one"))
+	require.NoError(t, err)
+	bounded.Flush()
+	_, err = bounded.Write([]byte("two"))
+	require.NoError(t, err)
+	after := time.Now()
+	require.Len(t, rec.deadlines, 3, "one for each write and flush")
+	for _, d := range rec.deadlines {
+		require.True(t, d.After(before), "the deadline is in the future of the write")
+		require.False(t, d.After(after.Add(writeStallTimeout)), "and not beyond the timeout")
+	}
+	require.Equal(t, "onetwo", rec.Body.String())
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
+	d.deadlines = append(d.deadlines, t)
+	return nil
 }
 
 func TestRetiringAGenerationClosesItsIdleSessionsAndMarksTheBusyOnes(t *testing.T) {
@@ -493,11 +661,14 @@ func TestSessionsEndingWhileGenerationsAreMade(t *testing.T) {
 			for range 3 {
 				client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 				session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: h.url, HTTPClient: h.bearer()}, nil)
+				if errors.Is(err, mcp.ErrSessionMissing) {
+					continue // a generation was made and evicted the session before it spoke: the client starts again
+				}
 				if err != nil {
 					t.Errorf("worker %d: %v", worker, err)
 					return
 				}
-				if _, err = session.ListTools(t.Context(), nil); err != nil {
+				if _, err = session.ListTools(t.Context(), nil); err != nil && !errors.Is(err, mcp.ErrSessionMissing) {
 					t.Errorf("worker %d: %v", worker, err)
 				}
 				_ = session.Close()
@@ -513,5 +684,227 @@ func TestSessionsEndingWhileGenerationsAreMade(t *testing.T) {
 	waitUntil(t, "only the newest generation is left", func() bool {
 		live, retiring := h.relay.gens.counts()
 		return live == 1 && retiring == 0
+	})
+}
+
+// retiredWithACallInFlight is a relay on which a session has a call blocked in the plugin's tool, and four more generations,
+// each with a session, were made: the first, which the busy session belongs to, is retired. release lets the call return;
+// answered holds its answer.
+type retiredWithACallInFlight struct {
+	h        *harness
+	busy     *mcp.ClientSession
+	release  func()
+	answered chan callAnswer
+}
+
+type callAnswer struct {
+	result *mcp.CallToolResult
+	err    error
+}
+
+func retireWithACallInFlight(t *testing.T) *retiredWithACallInFlight {
+	t.Helper()
+	source := &fakeInstructions{}
+	h := newHarnessWith(t, func(o *Options) { o.Instructions = source })
+	settle(h.relay)
+	started, gate := make(chan struct{}), make(chan struct{})
+	var once, closeGate sync.Once
+	h.tools.mu.Lock()
+	h.tools.callHook = func(ctx context.Context) error {
+		once.Do(func() { close(started) })
+		select {
+		case <-gate:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	h.tools.mu.Unlock()
+	release := func() { closeGate.Do(func() { close(gate) }) }
+	t.Cleanup(release)
+
+	busy := h.connect(t, nil)
+	answered := make(chan callAnswer, 1)
+	go func() {
+		result, err := busy.CallTool(t.Context(), &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}})
+		answered <- callAnswer{result, err}
+	}()
+	h.presenter.next(t).decide <- true
+	told(t, started, "the call to start")
+	for i := range 4 {
+		source.set(fixtureText(fmt.Sprint("text ", i)))
+		settle(h.relay)
+		if i < 3 {
+			h.connect(t, nil)
+		}
+	}
+	require.True(t, sessionState(t, h.relay, busy).closeWhenIdle, "the busy session is to be closed when it is idle")
+	return &retiredWithACallInFlight{h: h, busy: busy, release: release, answered: answered}
+}
+
+// rawPost sends one POST to the relay naming a session, as a client that does not read the answer's stream would.
+func rawPost(t *testing.T, h *harness, session, body string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, h.url, strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Session-Id", session)
+	req.Header.Set("MCP-Protocol-Version", "2025-11-25")
+	resp, err := h.bearer().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode
+}
+
+// A session that its generation retired while a call of it ran takes no new request: the relay answers 404 to it, as it
+// answers a closed session, and does not dispatch it. The call that runs finishes and its answer is written. A notification
+// and the cancellation of the call still reach the session.
+func TestARetiringSessionTakesNoNewRequestAndFinishesTheCallThatRuns(t *testing.T) {
+	f := retireWithACallInFlight(t)
+	// The go-sdk client abandons its session on a 404, and with it the call that runs, so the request is made beside it.
+	require.Equal(t, http.StatusNotFound, rawPost(t, f.h, f.busy.ID(), listToolsRequest), "a new request of a retiring session is answered as one of a closed session")
+
+	status := rawPost(t, f.h, f.busy.ID(), `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}`)
+	require.NotEqual(t, http.StatusNotFound, status, "a notification still reaches the session")
+
+	f.release()
+	got := <-f.answered
+	require.NoError(t, got.err, "the call that ran is answered")
+	require.False(t, got.result.IsError)
+	waitUntil(t, "the retired generation is dropped", func() bool {
+		_, retiring := f.h.relay.gens.counts()
+		return retiring == 0
+	})
+}
+
+// Calls that overlap cannot keep a retiring session alive: the second is refused, so the session closes when the first returns.
+func TestOverlappingCallsDoNotKeepARetiringSessionAlive(t *testing.T) {
+	f := retireWithACallInFlight(t)
+	server := serverSession(t, f.h.relay, f.busy)
+	for range 3 {
+		require.Equal(t, http.StatusNotFound, rawPost(t, f.h, f.busy.ID(),
+			`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"alpha_ping","arguments":{}}}`))
+	}
+	f.release()
+	require.NoError(t, (<-f.answered).err)
+	_ = server.Wait()
+	waitUntil(t, "the session ended and its generation was dropped", func() bool {
+		_, retiring := f.h.relay.gens.counts()
+		return retiring == 0
+	})
+}
+
+// The relay lists the same tools to every session of the live generations; a retiring session lists nothing stale because it
+// is refused.
+func TestARetiringSessionIsNeverListedAStaleSurface(t *testing.T) {
+	f := retireWithACallInFlight(t)
+	require.NoError(t, f.h.service.SetToolOverride(f.h.settingsCtx, Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(false)}))
+	require.Equal(t, http.StatusNotFound, rawPost(t, f.h, f.busy.ID(), listToolsRequest))
+	f.release()
+	<-f.answered
+}
+
+const listToolsRequest = `{"jsonrpc":"2.0","id":7,"method":"tools/list"}`
+
+// A session count of list_changed: with several live generations every session is told once for one change, not once for each
+// generation.
+func TestEverySessionIsToldOnceOfAChangeWithSeveralLiveGenerations(t *testing.T) {
+	source := &fakeInstructions{}
+	h := newHarnessWith(t, func(o *Options) { o.Instructions = source })
+	settle(h.relay)
+	var changes []*listChanges
+	var clients []*mcp.ClientSession
+	for i := range 3 {
+		c := newListChanges()
+		changes = append(changes, c)
+		clients = append(clients, h.connect(t, c.options()))
+		source.set(fixtureText(fmt.Sprint("text ", i)))
+		settle(h.relay)
+	}
+	require.Equal(t, 4, liveGenerationCount(h.relay), "three occupied generations and the newest")
+
+	for round, enabled := range []bool{false, true} {
+		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(enabled)}))
+		for i, c := range changes {
+			told(t, c.tools, fmt.Sprintf("tools/list_changed on session %d, round %d", i, round))
+		}
+	}
+	for i, c := range changes {
+		_, err := clients[i].ListTools(t.Context(), nil)
+		require.NoError(t, err)
+		require.Empty(t, c.tools, "session %d was told once for each change, not once for each generation", i)
+	}
+}
+
+// A text that flaps between two values uses two generations, not a new one for each flap, and closes no session.
+func TestAFlappingTextReusesTheLiveGenerationAndClosesNoSession(t *testing.T) {
+	source := &fakeInstructions{}
+	h := newHarnessWith(t, func(o *Options) { o.Instructions = source })
+	settle(h.relay)
+	flip := func(text string) {
+		source.set(fixtureText(text))
+		settle(h.relay)
+	}
+	flip("A")
+	a := h.connect(t, nil)
+	flip("B")
+	b := h.connect(t, nil)
+	made := madeGenerations(h.relay)
+	for range 6 {
+		flip("A")
+		flip("B")
+	}
+	require.Equal(t, made, madeGenerations(h.relay), "a text that a live generation has is that generation again")
+	require.Equal(t, 2, liveGenerationCount(h.relay))
+	for _, session := range []*mcp.ClientSession{a, b} {
+		_, err := session.ListTools(t.Context(), nil)
+		require.NoError(t, err, "no session was closed")
+	}
+	flip("A")
+	require.Equal(t, composedFor("A"), h.connect(t, nil).InitializeResult().Instructions, "a session that starts now gets the text that is current")
+}
+
+// A client that listens on a session keeps a POST open for as long as it wants the stream. When the session's generation is
+// retired the session is closed all the same, and the generation is not kept by the stream.
+func TestAListenOnASessionDoesNotKeepItsGenerationAfterRetirement(t *testing.T) {
+	source := &fakeInstructions{}
+	h := newHarnessWith(t, func(o *Options) { o.Instructions = source })
+	settle(h.relay)
+	listener := h.connect(t, nil)
+	server := serverSession(t, h.relay, listener)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url, strings.NewReader(
+		`{"jsonrpc":"2.0","id":9,"method":"subscriptions/listen","params":{"notifications":{"toolsListChanged":true}}}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Session-Id", listener.ID())
+	req.Header.Set("MCP-Protocol-Version", "2025-11-25")
+	opened := make(chan struct{})
+	go func() {
+		resp, err := h.bearer().Do(req)
+		if err == nil {
+			close(opened)
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+	}()
+	told(t, opened, "the listen stream to open")
+	waitUntil(t, "the relay counts the listen", func() bool { return sessionState(t, h.relay, listener).listens == 1 })
+
+	for i := range 5 {
+		source.set(fixtureText(fmt.Sprint("text ", i)))
+		settle(h.relay)
+		if i < 4 {
+			h.connect(t, nil)
+		}
+	}
+	_ = server.Wait() // the stream did not keep the session: the close ended both
+	waitUntil(t, "the generation of the listener is dropped", func() bool {
+		_, retiring := h.relay.gens.counts()
+		return retiring == 0
 	})
 }

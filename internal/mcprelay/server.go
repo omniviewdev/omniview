@@ -176,6 +176,7 @@ type Relay struct {
 	drain      func(context.Context, *http.Server, func()) error
 	unlisten   func() // removes the listener's address from the host's own servers (ownservers)
 	httpServer *http.Server
+	gate       *listenerGate // the shutdown state of the handler of httpServer (generations.go)
 	listenErr  string
 	listenAddr string // tests set "127.0.0.1:0"; empty means the configured port
 }
@@ -375,7 +376,9 @@ func (r *Relay) startListenerLocked() {
 		return
 	}
 	mux := http.NewServeMux()
-	mux.Handle(mcpPath, r.auth(boundErrors(r.gens.serving(mcp.NewStreamableHTTPHandler(
+	gate := newListenerGate()
+	r.gate = gate
+	mux.Handle(mcpPath, r.auth(boundErrors(r.gens.serving(gate, mcp.NewStreamableHTTPHandler(
 		r.gens.serverFor,
 		&mcp.StreamableHTTPOptions{Stateless: false},
 	)))))
@@ -424,6 +427,8 @@ func (r *Relay) stopListener() {
 func (r *Relay) stopListenerOwned() {
 	r.mu.Lock()
 	server := r.httpServer
+	gate := r.gate
+	r.gate = nil
 	cancel := r.listenerCancel
 	r.listenerCancel = nil
 	r.httpServer = nil
@@ -447,7 +452,17 @@ func (r *Relay) stopListenerOwned() {
 	if unlisten != nil {
 		defer unlisten() // the address is an own server until the server has stopped answering
 	}
+	// Fence the handler before the sessions are listed, and list them once no request that may be creating one is running:
+	// the SDK publishes a session before it has finished setting it up, and a close that meets it there races its set-up.
+	// What remains is a request to listen that began before the fence and is still being set up: it is not leased, because it
+	// stays open, and the window is the SDK's own connect.
+	r.gens.fence(gate)
 	if err := r.drain(ctx, server, func() {
+		select {
+		case <-gate.drained:
+		case <-ctx.Done():
+			return
+		}
 		var sessions sync.WaitGroup
 		for _, session := range r.gens.allSessions() {
 			sessions.Add(1)
