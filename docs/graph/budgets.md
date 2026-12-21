@@ -125,6 +125,26 @@ The twelve rows of the performance table of the Smart Graph layout and live stat
 
 Rows 702 to 705 were measured again after the cold-start work of `wip/smart-graph-perf4`; the figures are in [First calls after the cold-start work](#first-calls-after-the-cold-start-work-perf4). The table above keeps the figures of 2026-12-20.
 
+**Rows 702 to 705 are budgets of the page's thread from `wip/smart-graph-perf5` on** ([decision](DECISIONS.md#a-flow-is-laid-out-in-a-worker-decided-perf5)): the budget is the longest task on the page's thread while the drawing is made, and the compute time of the layout, which now runs in a worker, is recorded beside it from the same benches as before and is still not to regress. The figures are in [The page's thread with the layout worker](#the-pages-thread-with-the-layout-worker-perf5).
+
+### The page's thread with the layout worker (perf5)
+
+Measured on 2026-12-20 at the commit that adds the worker, on the M5 Max at one-minute loads of **38 to 70** (another session's work; none of these runs is quiet, so every figure is high by an unknown share). A page built by Vite from the packed kit (`dist/index.js`, which proves a consumer's bundler copies the worker) renders `GraphCanvas` in a 1200 by 800 box with production React. "Before" is the same build with `Worker` removed from the page, which is the synchronous path the canvas had before this change; "after" uses the worker. Each cell is the median of 7 fresh pages and, in brackets, the highest. *Longest task* is the longest gap between consecutive callbacks of a `MessageChannel` loop that runs from the render until two frames after the cards are in the document (Chromium's `longtask` entries agree within 10 ms; WebKit has none). *Drawn* is the time from the render to the cards being in the document. The update is the rollout of `graph-canvas.bench.tsx` (ten instances removed, ten added) on the 250-card cluster.
+
+| Case | Browser | Longest task, before | Longest task, after | Drawn, before | Drawn, after |
+| --- | --- | --- | --- | --- | --- |
+| 702: first drawing, cluster of 250 cards | Chromium | 86.9 (206.9) | 22.8 (59.8) | 87.4 | 69.9 |
+| | WebKit | 179 (211) | 39 (43) | 137 | 77 |
+| 703: update of 20 changes on 250 | Chromium | 12.2 (24.6) | 10.1 (30.6) | 11.0 | 30.7 |
+| | WebKit | 22 (30) | 10 (18) | 11 | 22 |
+| 705: first drawing, 4,096 inputs to 235 drawn | Chromium | 130.2 (182.5) | 54.4 (98.4) | 122.2 | 113.1 |
+| | WebKit | 217 (274) | 53 (122) | 171 | 133 |
+
+- The layout no longer blocks the page: the longest first-drawing task falls by 2.4 to 4.6 times, and the update's by up to half. What is left is the work that stays on the page's thread: React's commit of the cards and lines, the scene, structured clone of the answer, and at 4,096 inputs the shaper (about half of row 705's first call by the [instruction profile](#where-a-first-call-goes-by-instructions-perf5)). That split is an inference from the profile, not measured in the browser.
+- **No row meets its budget of the page's thread at these loads** (22.8 and 39 against 8 for 702, 54 against 16 for 705, 10 against 4 for 703). A run at a load under 4 is still needed, and the commit of 250 cards is now the larger part of the block.
+- An update reaches the screen later (11 to 31 ms in Chromium) because its layout is a round trip to the worker, but the page answers input during it. A first drawing reaches the screen sooner in both engines, because the page is not blocked while the worker lays out.
+- Row 704 (1,000 drawn) was not measured in a browser.
+
 #### Cards 44 high against 64 high (F11)
 
 F11 (#1430, `e7f36e86d`) makes every card 184 by 64; a plain card was 184 by 44 (stacks and folded groups 64). Its [decision](DECISIONS.md#chips-findings-hover-cards-and-a-card-of-one-size-f11) has the drawn area of each input at both heights and a paired timing of the layout. The benches of rows 702 to 705 were run again on 2026-12-20, alternating with a tree of F10 (`wip/smart-graph-join10`) whose `GraphCanvas`, `ui-next/graph` and runtime `graph` folders do not differ from `d4be74019`, so that both saw the same host. Each cell is the **lowest** p95 of the runs of that code, first call / warm, because contention only adds time: three runs of the 44-high code (the run of the rows above and two alternating rounds) and four of the 64-high code (two alternating rounds and two single runs). The one-minute loads at the start of the runs were 6.2 to 7.4, 5.9 and 13.7 for the 44-high code, and 5.8 to 6.8, 12.8 and 16.5 for the 64-high code. The first round of the F10 tree met a burst of other work (a load of 15 by its end: first updates of 14 to 48 ms) and one run of the 64-high code stalled on the 4,096-member release flowing down (65.3 first, 31.6 warm); the highest p95 of the 64-high runs is in the rows above.
