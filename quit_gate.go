@@ -18,7 +18,12 @@ const (
 	quitReady
 )
 
-func (q *quitGate) shouldQuit() bool {
+func (q *quitGate) shouldQuit(systemRequest bool) bool {
+	// A new application-only Quit cannot resume a cancelled logout, restart,
+	// or shutdown. Let Wails finish the original request synchronously.
+	if systemRequest {
+		return q.approve == nil || q.approve()
+	}
 	switch q.state.Load() {
 	case quitReady:
 		return true

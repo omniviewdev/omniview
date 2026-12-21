@@ -7,6 +7,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestQuitPreservesOriginalSystemRequest(t *testing.T) {
+	q := new(quitGate)
+	require.True(t, q.shouldQuit(true), "do not cancel logout and start an app-only quit")
+	q.approve = func() bool { return false }
+	require.False(t, q.shouldQuit(true), "respect the existing quit policy")
+}
+
 func TestQuitKeepsDispatchingUntilPluginsRetire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Model a plugin call waiting for a response on the same main loop
@@ -24,12 +31,12 @@ func TestQuitKeepsDispatchingUntilPluginsRetire(t *testing.T) {
 				<-response
 			},
 		}
-		q.resume = func() { resumed <- q.shouldQuit() }
-		require.False(t, q.shouldQuit(), "a veto must leave the app running")
+		q.resume = func() { resumed <- q.shouldQuit(false) }
+		require.False(t, q.shouldQuit(false), "a veto must leave the app running")
 		synctest.Wait()
 		require.Zero(t, drains)
-		require.False(t, q.shouldQuit())
-		require.False(t, q.shouldQuit(), "a repeated quit must not wait for or bypass the drain")
+		require.False(t, q.shouldQuit(false))
+		require.False(t, q.shouldQuit(false), "a repeated quit must not wait for or bypass the drain")
 		synctest.Wait()
 		require.Equal(t, 1, drains)
 		require.Empty(t, resumed)

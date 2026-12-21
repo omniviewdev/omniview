@@ -448,11 +448,7 @@ func main() {
 	}
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
-	var desktopQuit *quitGate
-	if themeBootEnabled && runtime.GOOS == "darwin" && !serverMode {
-		desktopQuit = &quitGate{approve: options.ShouldQuit}
-		options.ShouldQuit = desktopQuit.shouldQuit
-	}
+	desktopQuit := installQuitGate(&options)
 	if themeBootEnabled {
 		options.Assets.Middleware = application.ChainMiddleware(userThemeCallerMiddleware(serverMode), options.Assets.Middleware)
 	}
@@ -1336,10 +1332,7 @@ func main() {
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
 		desktopQuit.drain = func() {
-			// Preserve reverse service order. Wails collects the relay's
-			// shutdown error during its normal pass, after we resume Quit.
-			_ = relayService.ServiceShutdown()
-			bootstrap.StopPlugins(bootstrapSvc)
+			bootstrap.DrainPlugins(bootstrapSvc, relayService.ServiceShutdown)
 		}
 		desktopQuit.resume = app.Quit
 	}

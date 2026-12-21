@@ -39,6 +39,7 @@ type Service struct {
 	Settings             *settingsservice.Service
 	TelemetrySvc         *telemetry.Service
 	PluginManager        plugin.Manager
+	cancelPlugins        context.CancelFunc
 	stopPlugins          func()
 	PluginRegistryClient *registry.Client
 	// ResourceVisuals receives the resourceVisuals settings before plugins load and on every commit.
@@ -81,10 +82,8 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 
 	// Initialize the plugin system
 	pluginCtx, cancel := context.WithCancel(ctx)
-	b.stopPlugins = sync.OnceFunc(func() {
-		cancel()
-		b.PluginManager.Shutdown()
-	})
+	b.cancelPlugins = cancel
+	b.stopPlugins = sync.OnceFunc(b.PluginManager.Shutdown)
 	if err := b.PluginManager.Initialize(pluginCtx); err != nil {
 		// The plugins did not settle: plugins_ready is left for the startup deadline to count as incomplete.
 		b.Log.Errorw(ctx, "error while initializing plugin system",
@@ -157,9 +156,13 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 	})
 }
 
-// StopPlugins lets the desktop drain plugins before Wails stops dispatching
-// native events. Keep this off the bound service's method set.
-func StopPlugins(b *Service) {
+// DrainPlugins starts the remote deadline before waiting for relay callers,
+// just as Wails cancels the app before stopping services in reverse order.
+// Keep this off the bound service's method set.
+func DrainPlugins(b *Service, stopRelay func() error) {
+	b.cancelPlugins()
+	// The relay retains its result for Wails to collect on the final pass.
+	_ = stopRelay()
 	b.stopPlugins()
 }
 
@@ -167,6 +170,7 @@ func (b *Service) ServiceShutdown() error {
 	// DevServerManager and controllers have their own ServiceShutdown
 	// called by Wails v3 automatically.
 	b.Log.Infow(context.Background(), "host services shutting down")
+	b.cancelPlugins()
 	b.stopPlugins()
 	if err := b.TelemetrySvc.Shutdown(context.Background()); err != nil {
 		b.Log.Errorw(context.Background(), "failed to shut down telemetry",
