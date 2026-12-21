@@ -1,0 +1,27 @@
+{
+  "type": "cloudwatch::v1::LogGroup",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "/aws/eks/estate-eks-small/cluster",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Arn": "arn:aws:logs:eu-west-1:111122223333:log-group:/aws/eks/estate-eks-small/cluster:*",
+        "CreationTime": 1797290175025,
+        "DataProtectionStatus": "",
+        "DeletionProtectionEnabled": false,
+        "InheritedProperties": null,
+        "KmsKeyId": null,
+        "LogGroupArn": "arn:aws:logs:eu-west-1:111122223333:log-group:/aws/eks/estate-eks-small/cluster",
+        "LogGroupClass": "STANDARD",
+        "LogGroupName": "/aws/eks/estate-eks-small/cluster",
+        "MetricFilterCount": 0,
+        "Region": "eu-west-1",
+        "RetentionInDays": null,
+        "StoredBytes": 0
+      }
+    }
+  ]
+}

@@ -2,11 +2,12 @@
 // fixture recorded from the AWS emulator (floci) on a local port, starts the plugin built from the checkout that -aws-plugin names, and reads
 // it as the host does, through its resource RPC: it starts the connection, reads the catalog and lists each type of the fixture.
 //
-//	go run ./scripts/links/estate-eks-small -aws-plugin <checkout> -check
+//	go run ./scripts/links/estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> -check
 //
-// -check compares what the plugin listed with the golden files of the fixture and exits non-zero on a difference. -update rewrites the golden
-// files, and records in the manifest the AWS commit that made them. The goldens are what the plugin lists and never a body written by hand, so
-// that the key field paths of the links phases are tested against the shape the plugin really gives.
+// -check compares what the plugin listed, what its catalog declares of keys and the declaration golden of the Kubernetes plugin (-kubernetes-plugin)
+// with the captures that the proof of the hub reads (-captures, see capture.go), and exits non-zero on a difference. -update rewrites the captures,
+// and records in their manifest the commit of each plugin that made them. The captures are what the plugins give and never a body or a path written
+// by hand, so that the key declarations of the links phases are tested against the shape the plugins really give. The fixture is only read.
 //
 // -proof is the capture of the connection proof (backend/pkg/plugin/resource/testdata/connection-proof): what the AWS plugin says of its connections, of the keys its catalog declares and of the EKS
 // cluster of the estate, and what the Kubernetes plugin (-kubernetes-plugin) wrote as the keys of the estate's kubeconfig, once the script has checked that the plugin's copy of the kubeconfig is the
@@ -23,7 +24,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -51,8 +51,8 @@ const (
 )
 
 type options struct {
-	awsPlugin, kubernetesPlugin, fixture, record, scrubFile, proofDir string
-	check, update, verbose, proof                                     bool
+	awsPlugin, kubernetesPlugin, fixture, captures, record, scrubFile, proofDir string
+	check, update, verbose, proof                                               bool
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -62,12 +62,13 @@ func run(args []string, output, diagnostics io.Writer) int {
 	flags.SetOutput(diagnostics)
 	var o options
 	flags.StringVar(&o.awsPlugin, "aws-plugin", "", "a checkout of the AWS plugin to build and run (never written to)")
-	flags.StringVar(&o.kubernetesPlugin, "kubernetes-plugin", "", "with -proof, a checkout of the Kubernetes plugin whose golden file of connection keys is copied (never written to)")
+	flags.StringVar(&o.kubernetesPlugin, "kubernetes-plugin", "", "a checkout of the Kubernetes plugin: its declaration golden is captured (with -check or -update), or with -proof its golden file of connection keys is copied (never written to)")
 	flags.StringVar(&o.fixture, "fixture", defaultFixture, "the directory of the fixture")
-	flags.BoolVar(&o.proof, "proof", false, "capture the connection proof instead of the goldens: with -check compare it with its files, with -update write them")
+	flags.StringVar(&o.captures, "captures", defaultCaptures, "the directory of the captures that -check compares and -update writes")
+	flags.BoolVar(&o.proof, "proof", false, "capture the connection proof instead of the estate captures: with -check compare it with its files, with -update write them")
 	flags.StringVar(&o.proofDir, "proof-dir", defaultProofDir, "with -proof, the directory of the capture")
-	flags.BoolVar(&o.check, "check", false, "compare what the plugin lists with the golden files, and fail on a difference")
-	flags.BoolVar(&o.update, "update", false, "rewrite the golden files and the commit that made them in the manifest")
+	flags.BoolVar(&o.check, "check", false, "compare what the plugins give with the captures, and fail on a difference")
+	flags.BoolVar(&o.update, "update", false, "rewrite the captures and the commits that made them in their manifest")
 	flags.StringVar(&o.record, "record", "", "the URL of a local emulator to record from instead of replaying (needs -scrub)")
 	flags.StringVar(&o.scrubFile, "scrub", "", "the values that the emulator made up, each with the fixture's value, as seed.sh writes them")
 	flags.BoolVar(&o.verbose, "v", false, "show the log of the plugin")
@@ -80,9 +81,10 @@ func run(args []string, output, diagnostics io.Writer) int {
 			modes++
 		}
 	}
-	if flags.NArg() != 0 || o.awsPlugin == "" || modes > 1 || (o.record != "") != (o.scrubFile != "") || o.proof != (o.kubernetesPlugin != "") || (o.proof && o.record != "") || (o.proof && modes == 0) {
-		fmt.Fprintln(diagnostics, "usage: estate-eks-small -aws-plugin <checkout> [-check | -update | -record <url> -scrub <file>]")
+	if flags.NArg() != 0 || o.awsPlugin == "" || modes > 1 || (o.record != "") != (o.scrubFile != "") || ((o.check || o.update) && o.kubernetesPlugin == "") || (o.proof && o.record != "") || (o.proof && modes == 0) {
+		fmt.Fprintln(diagnostics, "usage: estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> (-check | -update)")
 		fmt.Fprintln(diagnostics, "       estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> -proof (-check | -update)")
+		fmt.Fprintln(diagnostics, "       estate-eks-small -aws-plugin <checkout> -record <url> -scrub <file>")
 		return exitUsage
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -110,7 +112,12 @@ func newSource(o options) (source, error) {
 		recorded := newRecorder(upstream)
 		return source{handler: recorded, replayed: nil, recorded: recorded}, nil
 	}
-	exchanges, err := loadExchanges(o.fixture)
+	// The estate captures add three exchanges to the fixture's (see capture.go). The connection proof lists the cluster alone, from the fixture's exchanges as they are recorded, so it reads none of them.
+	directories := []string{o.fixture, o.captures}
+	if o.proof {
+		directories = directories[:1]
+	}
+	exchanges, err := loadExchanges(directories...)
 	if err != nil {
 		return source{}, err
 	}
@@ -183,7 +190,7 @@ func execute(ctx context.Context, o options, output, diagnostics io.Writer) erro
 	if o.proof {
 		return runProof(ctx, o, proofRun{binary: binary, work: work, extraConfig: extraConfig, plugin: started, replayed: answers.replayed}, output, diagnostics)
 	}
-	listings, err := started.list(ctx, types)
+	catalog, listings, err := started.list(ctx, types)
 	if err != nil {
 		if answers.recorded != nil {
 			reportCaptured(answers.recorded, diagnostics)
@@ -200,13 +207,25 @@ func execute(ctx context.Context, o options, output, diagnostics io.Writer) erro
 	if unmatched := answers.replayed.unmatched; len(unmatched) > 0 {
 		return fmt.Errorf("the plugin made %d requests that no recorded exchange answers:\n  %s", len(unmatched), strings.Join(unmatched, "\n  "))
 	}
-	switch {
-	case o.update:
-		return updateGoldens(ctx, o, manifest, listings, output)
-	case o.check:
-		return checkGoldens(o.fixture, listings, diagnostics)
+	if !o.update && !o.check {
+		return nil
 	}
-	return nil
+	kubernetesKeys, err := kubernetesDeclarations(ctx, o.kubernetesPlugin)
+	if err != nil {
+		return err
+	}
+	files, err := captureFiles(catalog, listings, kubernetesKeys)
+	if err != nil {
+		return err
+	}
+	files["manifest.json"], err = captureManifest(ctx, o, types, output)
+	if err != nil {
+		return err
+	}
+	if o.update {
+		return updateCaptures(o, files, output)
+	}
+	return checkCaptures(o.captures, files, diagnostics)
 }
 
 // localURL parses the URL of the emulator, and refuses one that is not on this machine: the script never sends a request to AWS.
@@ -222,10 +241,6 @@ func localURL(raw string) (*url.URL, error) {
 	return nil, fmt.Errorf("the emulator must be on this machine, and %s is not", parsed.Hostname())
 }
 
-func goldenFile(fixture, typeID string) string {
-	return filepath.Join(fixture, "aws", "golden", strings.ReplaceAll(typeID, "::", ".")+".json")
-}
-
 // encodeListing writes a listing as the golden file holds it.
 func encodeListing(listed listing) ([]byte, error) {
 	var out bytes.Buffer
@@ -233,30 +248,6 @@ func encodeListing(listed listing) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
-}
-
-func checkGoldens(fixture string, listings []listing, diagnostics io.Writer) error {
-	var differ []string
-	for _, listed := range listings {
-		got, err := encodeListing(listed)
-		if err != nil {
-			return err
-		}
-		want, err := os.ReadFile(goldenFile(fixture, listed.Type))
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			differ = append(differ, listed.Type+": no golden file")
-		case err != nil:
-			return err
-		case !bytes.Equal(got, want):
-			differ = append(differ, listed.Type+": "+firstDifference(string(want), string(got)))
-		}
-	}
-	if len(differ) > 0 {
-		fmt.Fprintln(diagnostics, "the plugin lists something other than the golden files hold; run with -update to rewrite them")
-		return errors.New(strings.Join(differ, "\n"))
-	}
-	return nil
 }
 
 // firstDifference says where two texts first differ, by line.
@@ -275,34 +266,6 @@ func firstDifference(want, got string) string {
 		}
 	}
 	return "the files are the same"
-}
-
-func updateGoldens(ctx context.Context, o options, manifest manifest, listings []listing, output io.Writer) error {
-	if err := os.MkdirAll(filepath.Join(o.fixture, "aws", "golden"), 0o755); err != nil {
-		return err
-	}
-	written := make([]string, 0, len(listings))
-	for _, listed := range listings {
-		encoded, err := encodeListing(listed)
-		if err != nil {
-			return err
-		}
-		path := goldenFile(o.fixture, listed.Type)
-		if err = os.WriteFile(path, encoded, 0o600); err != nil {
-			return err
-		}
-		written = append(written, listed.Type)
-	}
-	commit, dirty, err := revisionOf(ctx, o.awsPlugin)
-	if err != nil {
-		return err
-	}
-	manifest.set(map[string]any{"awsCommit": commit, "awsTreeChanged": dirty, "sdk": sdkVersion(o.awsPlugin), "types": written}, "goldens")
-	if dirty {
-		fmt.Fprintln(output, "note: the AWS checkout has uncommitted changes, so its commit does not say what made these goldens")
-	}
-	fmt.Fprintf(output, "wrote %d golden files made by the AWS plugin at %s\n", len(written), commit)
-	return writeJSON(manifestFile(o.fixture), manifest)
 }
 
 // finishRecording scrubs what the proxy kept, and writes it to the fixture.

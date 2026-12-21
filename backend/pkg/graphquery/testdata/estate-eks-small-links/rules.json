@@ -1,0 +1,253 @@
+[
+  {
+    "name": "authenticates_with aws.arn",
+    "join": "reference",
+    "kind": "aws.arn",
+    "with": "",
+    "agree": null,
+    "relationship": "authenticates_with",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "aws.watches aws.arn",
+    "join": "reference",
+    "kind": "aws.arn",
+    "with": "",
+    "agree": null,
+    "relationship": "aws.watches",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "backed_by aws.ebs.volume",
+    "join": "reference",
+    "kind": "aws.ebs.volume",
+    "with": "",
+    "agree": null,
+    "relationship": "backed_by",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "backed_by aws.efs.accesspoint",
+    "join": "reference",
+    "kind": "aws.efs.accesspoint",
+    "with": "",
+    "agree": null,
+    "relationship": "backed_by",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "backed_by aws.efs.filesystem",
+    "join": "reference",
+    "kind": "aws.efs.filesystem",
+    "with": "",
+    "agree": null,
+    "relationship": "backed_by",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "exposes aws.elb.dns",
+    "join": "reference",
+    "kind": "aws.elb.dns",
+    "with": "",
+    "agree": null,
+    "relationship": "exposes",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "exposes dns.name",
+    "join": "reference",
+    "kind": "dns.name",
+    "with": "",
+    "agree": null,
+    "relationship": "exposes",
+    "sense": "forward",
+    "strength": "weak"
+  },
+  {
+    "name": "manages aws.ec2.instance",
+    "join": "reference",
+    "kind": "aws.ec2.instance",
+    "with": "",
+    "agree": null,
+    "relationship": "manages",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "member_of aws.account",
+    "join": "reference",
+    "kind": "aws.account",
+    "with": "",
+    "agree": null,
+    "relationship": "member_of",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "member_of aws.arn",
+    "join": "reference",
+    "kind": "aws.arn",
+    "with": "",
+    "agree": null,
+    "relationship": "member_of",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "member_of aws.efs.filesystem",
+    "join": "reference",
+    "kind": "aws.efs.filesystem",
+    "with": "",
+    "agree": null,
+    "relationship": "member_of",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "member_of aws.vpc.id",
+    "join": "reference",
+    "kind": "aws.vpc.id",
+    "with": "",
+    "agree": null,
+    "relationship": "member_of",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "owns aws.arn",
+    "join": "reference",
+    "kind": "aws.arn",
+    "with": "",
+    "agree": null,
+    "relationship": "owns",
+    "sense": "inverse",
+    "strength": "strong"
+  },
+  {
+    "name": "runs_on aws.ec2.instance",
+    "join": "reference",
+    "kind": "aws.ec2.instance",
+    "with": "",
+    "agree": null,
+    "relationship": "runs_on",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "same aws.account",
+    "join": "holders",
+    "kind": "aws.account",
+    "with": "",
+    "agree": null,
+    "relationship": "same_resource",
+    "sense": "symmetric",
+    "strength": "strong"
+  },
+  {
+    "name": "same aws.arn",
+    "join": "holders",
+    "kind": "aws.arn",
+    "with": "",
+    "agree": [
+      "aws.autoscaling.group",
+      "aws.ebs.volume",
+      "aws.ec2.instance",
+      "aws.efs.accesspoint",
+      "aws.efs.filesystem",
+      "aws.eks.nodegroup",
+      "aws.elb.dns",
+      "aws.vpc.id"
+    ],
+    "relationship": "same_resource",
+    "sense": "symmetric",
+    "strength": "strong"
+  },
+  {
+    "name": "same aws.vpc.id",
+    "join": "holders",
+    "kind": "aws.vpc.id",
+    "with": "",
+    "agree": [
+      "aws.arn"
+    ],
+    "relationship": "same_resource",
+    "sense": "symmetric",
+    "strength": "strong"
+  },
+  {
+    "name": "same x509.spki with http.origin",
+    "join": "pair",
+    "kind": "x509.spki",
+    "with": "http.origin",
+    "agree": null,
+    "relationship": "same_resource",
+    "sense": "symmetric",
+    "strength": "strong"
+  },
+  {
+    "name": "uses aws.arn",
+    "join": "reference",
+    "kind": "aws.arn",
+    "with": "",
+    "agree": null,
+    "relationship": "uses",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "uses aws.ebs.volume",
+    "join": "reference",
+    "kind": "aws.ebs.volume",
+    "with": "",
+    "agree": null,
+    "relationship": "uses",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "uses aws.elb.dns",
+    "join": "reference",
+    "kind": "aws.elb.dns",
+    "with": "",
+    "agree": null,
+    "relationship": "uses",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "uses aws.vpc.id",
+    "join": "reference",
+    "kind": "aws.vpc.id",
+    "with": "",
+    "agree": null,
+    "relationship": "uses",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "uses oci.repository",
+    "join": "reference",
+    "kind": "oci.repository",
+    "with": "",
+    "agree": null,
+    "relationship": "uses",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
+    "name": "manages aws.autoscaling.group",
+    "join": "reference",
+    "kind": "aws.autoscaling.group",
+    "with": "",
+    "agree": null,
+    "relationship": "manages",
+    "sense": "forward",
+    "strength": "strong"
+  }
+]

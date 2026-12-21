@@ -189,36 +189,37 @@ type listedRecord struct {
 
 // list starts the connection, reads the catalog and lists each type in the region of the profile, as the host does: every dimension of the
 // type that the read does not narrow is any, and each read is named after the catalog that admitted it.
-func (p *plugin) list(ctx context.Context, types []string) ([]listing, error) {
+func (p *plugin) list(ctx context.Context, types []string) (resource.Catalog, []listing, error) {
+	var none resource.Catalog
 	connections, err := p.client.LoadConnections(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("load the connections: %w", err)
+		return none, nil, fmt.Errorf("load the connections: %w", err)
 	}
 	if len(connections) != 1 || connections[0].ID != profile {
 		offered := make([]string, 0, len(connections))
 		for _, connection := range connections {
 			offered = append(offered, connection.ID)
 		}
-		return nil, fmt.Errorf("the plugin offers the connections %q, and not the one profile %q", offered, profile)
+		return none, nil, fmt.Errorf("the plugin offers the connections %q, and not the one profile %q", offered, profile)
 	}
 	route, catalog, _, err := p.connect(ctx)
 	if err != nil {
-		return nil, err
+		return none, nil, err
 	}
 	ctx = resource.WithCatalogRevision(ctx, catalog.Revision)
 	listings := make([]listing, 0, len(types))
 	for _, typeID := range types {
 		index := slices.IndexFunc(catalog.Types, func(descriptor resource.ResourceType) bool { return descriptor.Type == typeID })
 		if index < 0 {
-			return nil, fmt.Errorf("the catalog has no %s", typeID)
+			return none, nil, fmt.Errorf("the catalog has no %s", typeID)
 		}
 		listed, listErr := p.listType(ctx, route, catalog.Types[index])
 		if listErr != nil {
-			return nil, listErr
+			return none, nil, listErr
 		}
 		listings = append(listings, listed)
 	}
-	return listings, nil
+	return catalog, listings, nil
 }
 
 // connect starts the connection of the profile and reads its catalog, as the host does when it connects. It returns the status the start answered.
