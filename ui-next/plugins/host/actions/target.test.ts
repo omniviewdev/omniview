@@ -1,6 +1,7 @@
 import type { GraphSignalSubject, NamedResource, ReadResource } from '@omniviewdev/runtime/ui/v2';
 import { expect, it } from 'vitest';
 
+import { subjectFromJSON, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { targetOfSubject } from './target';
 
 // What the graph hub sends for one resource of an answer (the JSON of the Go `graphquery.Resource`, which embeds the `Subject`).
@@ -16,12 +17,18 @@ const GRAPH_RESOURCE = `{
 
 const resource = () => JSON.parse(GRAPH_RESOURCE) as NamedResource<ReadResource>;
 
+/** The action target of the JSON of a subject: the one decoder, then the one projection. */
+const targetOfJSON = (pluginID: string, json: unknown) => {
+  const subject = subjectFromJSON(json);
+  return subject === undefined ? undefined : targetOfSubject(pluginID, subject);
+};
+
 it('maps a graph result and a signals subject to equal targets', () => {
   const fromGraph = resource();
   const signal: GraphSignalSubject = { id: 'node-7', resource: resource() };
 
-  const a = targetOfSubject(fromGraph.pluginID, fromGraph);
-  const b = targetOfSubject(signal.resource.pluginID, signal.resource);
+  const a = targetOfJSON(fromGraph.pluginID, fromGraph);
+  const b = targetOfJSON(signal.resource.pluginID, signal.resource);
 
   expect(a).toEqual(b);
   expect(a).toEqual({
@@ -32,7 +39,7 @@ it('maps a graph result and a signals subject to equal targets', () => {
 });
 
 it('keeps no member of the hub resource that is not the subject', () => {
-  const target = targetOfSubject('widgets', resource());
+  const target = targetOfJSON('widgets', resource());
 
   expect(Object.keys(target ?? {}).sort()).toEqual(['pluginID', 'reference', 'route']);
   expect(JSON.stringify(target)).not.toContain('addressKey');
@@ -40,7 +47,7 @@ it('keeps no member of the hub resource that is not the subject', () => {
 
 it('drops an incarnation the hub leaves null and takes a part as it is', () => {
   const { reference } = resource();
-  const target = targetOfSubject('widgets', {
+  const target = targetOfJSON('widgets', {
     route: { connection: 'c1' },
     reference: { address: reference.address, incarnation: null },
     part: { kind: 'container', name: 'main' },
@@ -50,16 +57,25 @@ it('drops an incarnation the hub leaves null and takes a part as it is', () => {
   expect(target?.part).toEqual({ kind: 'container', name: 'main' });
 });
 
+it('has no label in the target of a subject that has one', () => {
+  const { reference } = resource();
+  const subject: SubjectV1 = { kind: 'resource', route: { connection: 'c1' }, reference: { address: reference.address, incarnation: 'uid-1' }, label: 'Gadget one' };
+
+  expect(targetOfSubject('widgets', subject)).toEqual({ pluginID: 'widgets', route: { connection: 'c1' }, reference: { address: reference.address, incarnation: 'uid-1' } });
+});
+
 it('refuses an empty incarnation instead of drawing an unpinned reference', () => {
   const { reference } = resource();
+  const route = { connection: 'c1' };
 
-  expect(targetOfSubject('widgets', { route: { connection: 'c1' }, reference: { address: reference.address, incarnation: '' } })).toBeUndefined();
+  expect(targetOfJSON('widgets', { route, reference: { address: reference.address, incarnation: '' } })).toBeUndefined();
+  expect(targetOfSubject('widgets', { kind: 'resource', route, reference: { address: reference.address, incarnation: '' } })).toBeUndefined();
 });
 
 it('refuses a part the SDK refuses', () => {
   const { reference } = resource();
   const route = { connection: 'c1' };
-  const withPart = (part: { kind: string; name: string }, held: typeof reference | null = reference) => targetOfSubject('widgets', { route, reference: held, part });
+  const withPart = (part: { kind: string; name: string }, held: typeof reference | null = reference) => targetOfJSON('widgets', { route, reference: held, part });
 
   expect(withPart({ kind: 'container', name: 'main' }, null)).toBeUndefined();
   expect(withPart({ kind: '', name: 'main' })).toBeUndefined();
@@ -70,10 +86,21 @@ it('refuses a part the SDK refuses', () => {
   expect(withPart({ kind: 'container', name: 'n'.repeat(256) })).toBeDefined();
   expect(withPart({ kind: 'container', name: 'é'.repeat(128) })).toBeDefined();
   expect(withPart({ kind: 'container', name: '😀' })).toBeDefined();
+
+  // A subject built in code is held to the same rule as one decoded.
+  const built = (part: { kind: string; name: string }): SubjectV1 => ({ kind: 'resource', route, reference: { address: reference.address }, part });
+  expect(targetOfSubject('widgets', built({ kind: 'container', name: '' }))).toBeUndefined();
+  expect(targetOfSubject('widgets', built({ kind: 'container', name: 'n'.repeat(257) }))).toBeUndefined();
+  expect(targetOfSubject('widgets', built({ kind: 'container', name: 'main' }))?.part).toEqual({ kind: 'container', name: 'main' });
 });
 
 it('is a connection target when the subject names no resource', () => {
-  const target = targetOfSubject('widgets', JSON.parse('{ "route": { "connection": "c1" }, "reference": null, "part": null }'));
+  const target = targetOfJSON('widgets', JSON.parse('{ "route": { "connection": "c1" }, "reference": null, "part": null }'));
 
   expect(target).toEqual({ pluginID: 'widgets', route: { connection: 'c1' } });
+  expect(targetOfSubject('widgets', { kind: 'connection', route: { connection: 'c1' }, label: 'Production' })).toEqual({ pluginID: 'widgets', route: { connection: 'c1' } });
+});
+
+it('has no action target for a type', () => {
+  expect(targetOfSubject('widgets', { kind: 'type', route: { connection: 'c1' }, plugin: 'widgets', provider: 'widgets', type: 'gadgets' })).toBeUndefined();
 });

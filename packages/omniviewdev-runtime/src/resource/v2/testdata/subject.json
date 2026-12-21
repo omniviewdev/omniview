@@ -1,0 +1,31 @@
+{
+  "version": "omniview.subject.v1",
+  "about": "The JSON of resourcev2.Subject as Go writes it, and the subjects ValidateSubject refuses. Each valid subject is the exact bytes of Go's json.Marshal; a nil reference and a nil part are left out. The last refused subjects hold a lone surrogate, which Go cannot hold (its JSON decoder turns one into U+FFFD), so only the runtime refuses them.",
+  "valid": [
+    {"name":"resource","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}}}},
+    {"name":"resource with incarnation","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"},"incarnation":"uid-1"}}},
+    {"name":"resource with part","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}},"part":{"kind":"container","name":"main"}}},
+    {"name":"resource with incarnation and part","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"},"incarnation":"uid-1"},"part":{"kind":"container","name":"main"}}},
+    {"name":"connection","subject":{"route":{"connection":"c1"}}},
+    {"name":"scope out of order","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[{"dimension":"account","value":"a-1"},{"dimension":"zone","value":"north"}],"id":"g-2"},"incarnation":"uid-2"}}},
+    {"name":"text Go escapes","subject":{"route":{"connection":"c\u003c1\u003e\u0026"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"a\u003cb\u003e\u0026\"c\"\u2028\\"},"incarnation":"u\"1\""},"part":{"kind":"k\u003c\u003e\u0026","name":"n\u2028\u2029"}}},
+    {"name":"part texts of 256 bytes","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}},"part":{"kind":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","name":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}}},
+    {"name":"astral text","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}},"part":{"kind":"container","name":"😀"}}}
+  ],
+  "invalid": [
+    {"name":"empty incarnation","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"},"incarnation":""}}},
+    {"name":"part without reference","subject":{"route":{"connection":"c1"},"part":{"kind":"container","name":"main"}}},
+    {"name":"empty part kind","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}},"part":{"kind":"","name":"main"}}},
+    {"name":"empty part name","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}},"part":{"kind":"container","name":""}}},
+    {"name":"part name over 256 bytes","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}},"part":{"kind":"container","name":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"}}},
+    {"name":"part kind over 256 bytes","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}},"part":{"kind":"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","name":"main"}}},
+    {"name":"empty connection","subject":{"route":{"connection":""},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}}}},
+    {"name":"empty connection of a connection","subject":{"route":{"connection":""}}},
+    {"name":"empty address ID","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":""}}}},
+    {"name":"repeated dimension","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[{"dimension":"zone","value":"north"},{"dimension":"zone","value":"south"}],"id":"g-1"}}}},
+    {"name":"lone surrogate in part name","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"}},"part":{"kind":"container","name":"\ud800"}}},
+    {"name":"lone surrogate in connection","subject":{"route":{"connection":"c\udc00"}}},
+    {"name":"lone surrogate in address ID","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-\ud800"}}}},
+    {"name":"lone surrogate in incarnation","subject":{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"},"incarnation":"u-\udc00"}}}
+  ]
+}
