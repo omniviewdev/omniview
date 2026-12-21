@@ -104,9 +104,11 @@ it('is a connection target when the subject names no resource', () => {
 it('has no target for a subject that holds the members of another arm, rather than a wider one', () => {
   const { reference } = resource();
   const route = { connection: 'c1' };
-  const withReference = { kind: 'connection', route, reference: { address: reference.address } } as SubjectV1;
-  const withPart = { kind: 'connection', route, part: { kind: 'container', name: 'main' } } as SubjectV1;
-  const typed = { kind: 'resource', route, reference: { address: reference.address }, plugin: 'widgets', provider: 'widgets', type: 'gadgets' } as SubjectV1;
+  // Inputs that are only structurally subjects, as a spread or a plugin's object can be: the type cannot rule out members of another arm.
+  const loose = (members: Record<string, unknown>): SubjectV1 => members as unknown as SubjectV1;
+  const withReference = loose({ kind: 'connection', route, reference: { address: reference.address } });
+  const withPart = loose({ kind: 'connection', route, part: { kind: 'container', name: 'main' } });
+  const typed = loose({ kind: 'resource', route, reference: { address: reference.address }, plugin: 'widgets', provider: 'widgets', type: 'gadgets' });
   const unknown = { kind: 'bogus', route } as unknown as SubjectV1;
 
   // Each of these would otherwise be the connection's target, which is a wider one than the person pointed at.
