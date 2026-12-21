@@ -2495,6 +2495,7 @@ export type Scene<Resource extends ReadResource = ReadResource> = GraphProjectio
         readonly relationships: number;
     };
     readonly byId: ReadonlyMap<string, SceneNode<Resource>>;
+    readonly stubs: ReadonlyMap<string, SceneStub>;
     readonly edgeById: ReadonlyMap<string, SceneEdge>;
     readonly centreUnobserved: boolean;
 };
@@ -2577,9 +2578,18 @@ export type SceneRelationshipFacet = {
 };
 
 // @public
+export type SceneStub = {
+    readonly id: string;
+    readonly plugin: string;
+    readonly type: string;
+    readonly depth: number;
+};
+
+// @public
 export type SceneWords = {
     readonly relationship: (type: string) => string;
     readonly stateLabel: (state: ReadNodeState, unobserved: boolean, unresolved: boolean) => string;
+    readonly stub?: string;
     readonly chips?: {
         readonly restarts: (count: number) => string;
         readonly ready: (count: number, desired?: number) => string;

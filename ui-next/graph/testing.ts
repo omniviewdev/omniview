@@ -60,6 +60,32 @@ export const resource = (type: string, id: string, scope: ReadonlyArray<readonly
 /** A neighbourhood node: the resource, how far it is from the centre, and how it stands. One the history holds a state of at the instant: `unresolved` is for a resource that only a relationship names. */
 export const node = (type: string, id: string, depth: number, state: GraphHistoryNodeState = 'live', scope: ReadonlyArray<readonly [string, string]> = [], unresolved = false): GraphNode => ({ resource: resource(type, id, scope), depth, state, unresolved });
 
+/** A resource of another plugin and connection than the page's: what a link of keys reaches. */
+export const farResource = (plugin: string, connection: string, type: string, id: string): GraphResource => {
+  const where: ResourceAddress = { provider: plugin, authority: `${connection}-authority`, type, scope: [], id };
+  return { pluginID: plugin, route: { connection }, reference: { address: where }, addressKey: keyOf(where) };
+};
+
+/** A node of another plugin's connection, as a link of keys brings it. */
+export const farNode = (plugin: string, connection: string, type: string, id: string, depth: number, state: GraphHistoryNodeState = 'live'): GraphNode => ({ resource: farResource(plugin, connection, type, id), depth, state, unresolved: false });
+
+/** What the hub tells of a resource that a link reaches and the caller may not read: the plugin and the kind, and no reference, no address key and no connection. */
+export const stubNode = (plugin: string, type: string, depth: number): GraphNode => ({
+  resource: { pluginID: plugin, route: { connection: '' }, addressKey: '' } as unknown as GraphResource,
+  depth,
+  state: 'live',
+  unresolved: false,
+  stub: { plugin, type },
+});
+
+/** A link that keys made, from the node at `source` to the one at `target`: `strength` says whether it is sure, and `kind` is the kind of key. */
+export const keyEdge = (source: number, target: number, strength: 'strong' | 'weak' = 'strong', kind = 'network.address', rule = 'shared-address'): GraphEdge => ({
+  ...edge(source, target, 'linked', '', ''),
+  sense: 'symmetric',
+  origin: 'keys',
+  via: { kind, value: 'value', rule, strength },
+});
+
 /** A node as the history gives it when it records which object held the name at the time read: the same node, with the incarnation of that object. */
 export const incarnate = (held: GraphNode, incarnation: string): GraphNode => ({ ...held, resource: { ...held.resource, reference: { ...held.resource.reference, incarnation } } });
 

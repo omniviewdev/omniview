@@ -271,6 +271,23 @@ it('does not promote an unavailable selector, its scope or an equivalence to a n
   expect(scene.lanes).toEqual([{ tier: 0, label: 'item' }, { tier: 1, label: 'item' }]);
 });
 
+it('offers a lens no choice for a stub that a page draws, and puts it in no frame, lane or boundary', () => {
+  const fixture = read(
+    [
+      resource('item', 'a', 0, ''),
+      { ...resource('item', 'c', -1, 'hidden'), stub: { plugin: 'acme', type: 'other' } },
+      resource('item', 'd', 1, ''),
+    ],
+    [['c', 'a', 'selects'], ['a', 'd', 'same_resource']],
+  );
+  const scene = sceneOf(fixture, { ...options, lens: graphLenses.traffic, words: { ...options.words, stub: 'Not readable' } });
+
+  expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['a', 'd', 'other']);
+  expect(scene.centreRoles).toEqual([]);
+  expect(scene.boundaries).toEqual([]);
+  expect(scene.groups).toEqual([]);
+});
+
 it('keeps both directed references of a dependency cycle in the downward spine for the layout to mark', () => {
   const scene = sceneOf(serviceDependencies, { ...options, lens: graphLenses.dependencies });
   const labels = new Map(scene.nodes.map(({ id, label }) => [id, label]));

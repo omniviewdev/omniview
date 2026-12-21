@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { address, changePage, edge, incarnate, keyOf, neighbourhood, node, nodeChange, resource } from '../testing';
+import { address, changePage, edge, incarnate, keyEdge, keyOf, neighbourhood, node, nodeChange, resource, stubNode } from '../testing';
 import { COMPARE } from '../words';
 import { changeRowsOf, compareOf, gapsIn, type CompareRead } from './compare';
 
@@ -144,6 +144,49 @@ describe('the list of changes', () => {
     expect(list).toHaveLength(2);
     expect(new Set(list.map((row) => row.id)).size).toBe(2);
     expect(list[0]).toMatchObject({ between: { from: '120', to: '150' } });
+  });
+});
+
+describe('links that a read leaves out', () => {
+  it('are incomplete when the index of keys is not, and when a read of a past time left out what only the live index knows', () => {
+    const quiet = neighbourhood([node('widgets', 'w1', 0)]);
+    const indexing = { ...quiet, coverage: { ...quiet.coverage, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const }] } };
+    const left = { ...quiet, coverage: { ...quiet.coverage, left: [{ plugin: 'orbit', connection: 'east', type: 'balancers' }] } };
+
+    expect(compareOf(read(quiet, quiet), ENDS).linksIncomplete).toBe(false);
+    expect(compareOf(read(quiet, indexing), ENDS).linksIncomplete).toBe(true);
+    expect(compareOf(read(left, quiet), ENDS).linksIncomplete).toBe(true);
+  });
+});
+
+describe('a resource the caller may not read', () => {
+  /** The widget, and a stub of another plugin reached by each of the rules given. */
+  const holding = (...rules: string[]) => neighbourhood([node('widgets', 'w1', 0), ...rules.map(() => stubNode('other', 'gizmos', 1))], rules.map((rule, index) => keyEdge(0, index + 1, 'strong', 'network.address', rule)));
+  const stubs = (data: ReturnType<typeof compareOf>) => data.read.nodes.filter((held) => held.stub !== undefined);
+
+  it('is one node when it is at both times, with one line that is not marked: the same link is the same stub, whatever place it has in either read', () => {
+    const later = neighbourhood([node('widgets', 'w1', 0), node('sprockets', 's9', 1), stubNode('other', 'gizmos', 1)], [edge(0, 1), keyEdge(0, 2, 'strong', 'network.address', 'shared')]);
+    const data = compareOf(read(holding('shared'), later), ENDS);
+
+    expect(stubs(data)).toHaveLength(1);
+    expect([...data.marks.edges.entries()]).toEqual([[expect.any(String), 'added']]);
+    expect(data.read.edges.filter((line) => line.origin === 'keys')).toHaveLength(1);
+  });
+
+  it('marks a link to it that was added or removed as any relationship is, and no resource: it is neither counted nor marked itself', () => {
+    const data = compareOf(read(holding('gone', 'kept'), holding('kept', 'new')), ENDS);
+
+    expect(stubs(data)).toHaveLength(3);
+    expect(data.marks.nodes.size).toBe(0);
+    expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, replaced: 0, unknown: 0 });
+    expect([...data.marks.edges.values()].sort()).toEqual(['added', 'removed']);
+  });
+
+  it('is marked by nothing when it is the same at both times', () => {
+    const data = compareOf(read(holding('shared'), holding('shared')), ENDS);
+
+    expect(stubs(data)).toHaveLength(1);
+    expect(data.marks.edges.size).toBe(0);
   });
 });
 

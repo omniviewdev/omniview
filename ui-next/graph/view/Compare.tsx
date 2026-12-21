@@ -1,9 +1,11 @@
 import { adjacentChange, Badge, Button, ChangeList, Chip, DiffView, EmptyState, InspectorPanel, isRangePresetValue, Notice, Pending, Status, TimeRange, Toggle, type BadgeProps, type InspectorPanelRow } from '@omniviewdev/kit';
 import { versionsCompare } from '@omniviewdev/runtime/api';
+import { nameOf } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { compareMarksOf, presetOptionsOf, typeDetailsOf, type Say } from '../core/present';
+import { compareMarksOf, detailsKnownOf, presetOptionsOf, typeDetailsOf, type Say } from '../core/present';
 import { GRAPH_KIT } from '../kit';
 import { CANVAS, COMPARE, dimensionLabel, HISTORY, INSPECTOR, relationshipTitle, relationshipWord, VERSION_WORDS } from '../words';
+import { StubDetails } from './Inspector';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
 
@@ -76,8 +78,12 @@ export function ChangesPane({ model, state, say, timeZone }: Props) {
 
       if (rows.rows.every((row) => row.kind !== 'change')) {
         const { data } = view;
-        const whole = !data.changesCut && compare.gaps?.length === 0 && data.truncation.a.length === 0 && data.truncation.b.length === 0 && data.counts.unknown === 0;
-        return <ChangeList {...frame} state="empty" why={whole ? 'observed' : 'not-observed'} title={whole ? COMPARE.empty.observed : COMPARE.empty.unknown} />;
+        const whole = !data.changesCut && compare.gaps?.length === 0 && data.truncation.a.length === 0 && data.truncation.b.length === 0 && data.counts.unknown === 0 && !data.linksIncomplete;
+        // A link to a resource that the window may not read that was added or removed has no row in the changes (they are of resources and of relationships between those it may read) and a mark on the canvas: it is a change.
+        // Only when all of it was seen and no resource is marked: otherwise the line says no more than that nothing was found, and the marks beside the counts say what is not known.
+        const linked = data.marks.edges.size > 0;
+        const onlyLinks = linked && whole && data.marks.nodes.size === 0;
+        return <ChangeList {...frame} state="empty" why={whole && !linked ? 'observed' : 'not-observed'} title={onlyLinks ? COMPARE.empty.links : whole && !linked ? COMPARE.empty.observed : COMPARE.empty.unknown} />;
       }
 
       return (
@@ -245,21 +251,35 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
         }}
       >
         {shown === undefined ? null : <Marks marks={[shown]} />}
-        {mark === 'changed' ? <Versions model={model} state={state} timeZone={timeZone} type={address.type} /> : null}
+        {mark !== 'changed' ? null : detailsKnownOf(state, node.resource) ? <Versions model={model} state={state} timeZone={timeZone} type={address.type} /> : <Marks marks={[{ icon: 'lock', ...INSPECTOR.marks.detailsWithheld }]} />}
       </InspectorPanel>
     );
   }
 
+  if (inspector.kind === 'stub') {
+    return (
+      <StubDetails
+        state={state}
+        inspector={inspector}
+        onClose={() => {
+          model.deselect('node');
+        }}
+      />
+    );
+  }
+
   const { edge, source, target } = inspector;
+  const sourceName = nameOf(source, state.kindName);
+  const targetName = nameOf(target, state.kindName);
   const rows: InspectorPanelRow[] = [
-    { label: INSPECTOR.from, value: `${state.kindName(source.type)} ${source.name}` },
-    { label: INSPECTOR.to, value: `${state.kindName(target.type)} ${target.name}` },
+    { label: INSPECTOR.from, value: source.stub ? sourceName : `${state.kindName(source.type)} ${source.name}` },
+    { label: INSPECTOR.to, value: target.stub ? targetName : `${state.kindName(target.type)} ${target.name}` },
     { label: INSPECTOR.relationship, value: relationshipTitle(edge.edge.type) },
   ];
   const mark = state.compare.view.kind === 'ready' ? state.compare.view.data.marks.edges.get(edge.id) : undefined;
   return (
     <InspectorPanel
-      title={INSPECTOR.edgeTitle(source.name, relationshipWord(edge.edge.type), target.name)}
+      title={INSPECTOR.edgeTitle(sourceName, relationshipWord(edge.edge.type), targetName)}
       icon="network"
       meta={INSPECTOR.relationship}
       rows={rows}

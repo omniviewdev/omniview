@@ -3,6 +3,7 @@ import type { GraphHistoryDetails, GraphHistoryOlderDetails, GraphHistoryRecordi
 import { ACCESS, AXIS, BANNER, CANVAS, causeName, causeWord, COMPARE, detailsLabel, detailsWord, FAILURE, FINDER, HISTORY, ignoredWord, INSPECTOR, RECORDED, STATUS_LINE, typeStateLabel, typeStateWord } from '../words';
 import type { GraphSnapshot } from './model';
 import { agoLong, agoShort, momentText, spanText, type ZoneMode } from './time';
+import { linksIncomplete } from './links';
 import type { Problem } from './problem';
 import type { FinderResults, Found, GraphData } from './types';
 import type { RecordedWhen } from '@omniviewdev/runtime/api';
@@ -221,6 +222,15 @@ export function compareMarksOf(state: GraphSnapshot, say: Say): readonly BadgePr
     marks.push({ icon: 'circle-dashed', count: data.counts.unknown, label: COMPARE.marks.unknown, description: COMPARE.unknown(data.counts.unknown) });
   }
 
+  // The hub's index of keys did not know every type at one of the two times: a link that is missing from either may only be unknown.
+  if (data.linksIncomplete) {
+    marks.push({ icon: 'link', ...STATUS_LINE.marks.linksIndexing });
+  }
+
+  if (state.ui.links === 'all' && state.request.compare === 'live') {
+    marks.push({ icon: 'link', ...STATUS_LINE.marks.probableRead });
+  }
+
   const start = historyStartOf(state);
   if ((data.beforeStart.a || data.beforeStart.b) && start !== '') {
     marks.push({ icon: 'history', label: STATUS_LINE.marks.beforeStart(say.moment(start)).label, description: COMPARE.beforeStart });
@@ -343,6 +353,16 @@ export function statusLineOf(state: GraphSnapshot, say: Say): readonly StatusSum
   } else if (read.coverage.skipped.length > 0) {
     // A connection the read left out is a part of what the caller may read that the answer does not hold: it is marked as partly observed, with no kinds to name.
     marks.push({ icon: 'circle-half', tone: 'warning', label: STATUS_LINE.marks.partial([], false), description: STATUS_LINE.marks.partial([], false) });
+  }
+
+  // The hub's live index of keys does not know every type the caller may read: a link that such a type would make is missing from what is drawn, which is not that there is none. One mark, naming no connection and no type.
+  if (linksIncomplete(read.coverage)) {
+    marks.push({ icon: 'link', ...STATUS_LINE.marks.linksIndexing });
+  }
+
+  // The probable links that the live index makes are told by no change the hub delivers, and an answer that says what the last said is not delivered at all: while they are chosen, they are as of the last read.
+  if (state.ui.links === 'all' && request.at === undefined) {
+    marks.push({ icon: 'link', ...STATUS_LINE.marks.probableRead });
   }
 
   if (truncated) {
@@ -522,6 +542,13 @@ export function recordedMarksOf(row: RecordedRow, say: Say): readonly BadgeProps
   const older = olderDetailsMark(row, say);
   return older === undefined ? marks : [...marks, older];
 }
+
+/**
+ * Whether the page knows what the host keeps of the details of a resource's kind. It reads what is recorded of its own connection alone (`Info`), so it knows nothing of the kinds of another plugin or connection that a link brought: the details of such a resource are
+ * withheld until the page can say what its connection keeps of them, and none is shown.
+ */
+export const detailsKnownOf = (state: Pick<GraphSnapshot, 'request'>, resource: { readonly pluginID: string; readonly route: { readonly connection: string } }): boolean =>
+  resource.pluginID === state.request.plugin && resource.route.connection === state.request.connection;
 
 /** What the host keeps of the labels and the facts of the resources of a kind: nothing is said when the history is not ready for the connection, or the host does not follow the kind. */
 export function typeDetailsOf(state: GraphSnapshot, type: string): GraphHistoryDetails | undefined {

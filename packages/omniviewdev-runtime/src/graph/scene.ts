@@ -9,6 +9,7 @@ import type { GraphKit } from './kit';
 import { flowPolicy, isStatusFact, STATUS_SINCE, type FlowPolicy, type GraphLens } from './lenses';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadReference, ReadResource } from './read';
 import { isCoreRelation, isEquivalence, roleOf } from './roles';
+import { stubNamesOf } from './stubs';
 
 // The filters apply to the read. A lens then changes how the remaining resources are drawn, not their identities or what the inspector holds.
 // Pure: the same read, options and words give the same scene. The words are the caller's: this module says none.
@@ -19,6 +20,8 @@ export type SceneWords = {
   readonly relationship: (type: string) => string;
   /** What a node that is not simply present is called, in the list's State column and to a screen reader: removed, replaced since, last known, or only referenced (`unresolved`: the history holds no state of it). */
   readonly stateLabel: (state: ReadNodeState, unobserved: boolean, unresolved: boolean) => string;
+  /** What a stub is called on its card, in the list's State column and to a screen reader: a resource that a link reaches and the caller may not read. A scene draws stubs only for a caller that gives it: without it a stub is not in the scene, and neither is the relationship that reaches it. */
+  readonly stub?: string;
   /** The caller's words for the recorded counts and the whole seconds of age that the host says as chips. Without them it says none. */
   readonly chips?: {
     readonly restarts: (count: number) => string;
@@ -92,6 +95,12 @@ export type SceneNode<Resource extends ReadResource = ReadResource> = {
   readonly unresolved: boolean;
 };
 
+/**
+ * A node that stands for a resource that a link reaches and the caller may not read: the plugin and the kind of it, and nothing else. It is never a resource, so it is not among the nodes of `Scene.byId`, has no reference, and nothing is read of it or opened from it.
+ * Its id is made of what can be seen of it (`stubNamesOf`): the resource the link reaches it from, its plugin and type, and the kind, rule and strength of the link. Never its place in the read, and never what the hub withheld.
+ */
+export type SceneStub = { readonly id: string; readonly plugin: string; readonly type: string; readonly depth: number };
+
 /** What the page keeps of a relationship it draws. */
 export type SceneEdge = {
   readonly id: string;
@@ -137,6 +146,8 @@ export type Scene<Resource extends ReadResource = ReadResource> = GraphProjectio
   readonly shown: { readonly resources: number; readonly relationships: number };
   /** The nodes the page holds, by the id the canvas uses, for the inspector. */
   readonly byId: ReadonlyMap<string, SceneNode<Resource>>;
+  /** The stubs that are drawn, by the id the canvas uses: apart from `byId`, because a stub is no resource. A relationship of `edgeById` can end at one. */
+  readonly stubs: ReadonlyMap<string, SceneStub>;
   readonly edgeById: ReadonlyMap<string, SceneEdge>;
   /** The centre's population was not observed at the instant: the whole picture is a last known state. */
   readonly centreUnobserved: boolean;
@@ -256,14 +267,26 @@ function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>
   return { hints, roles, hasTiers };
 }
 
-/** The scene of a read. A node that is a stub is not in it, and neither is a relationship that reaches one. */
+/** The scene of a read. A node that is a stub is a node of its own (`Scene.stubs`), never a resource, when the caller gives the words for one (`SceneWords.stub`): it is no part of the counts of what was read, of the kinds, or of what the page holds of resources. Without the words it is not in the scene. */
 export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<Resource>, options: SceneOptions): Scene<Resource> {
   const lens = flowPolicy(options);
   const missing = unobservedSet(read.coverage.unobserved);
   let reported: Map<string, NonNullable<ReadNode['findings']>> | undefined;
   const all: SceneNode<Resource>[] = [];
   const ids: Array<string | undefined> = [];
-  for (const node of read.nodes) {
+  const stubbed = new Map<string, SceneStub>();
+  const named = options.words.stub === undefined ? undefined : stubNamesOf(read.nodes, read.edges);
+  for (const [index, node] of read.nodes.entries()) {
+    if (node.stub !== undefined && node.stub !== null) {
+      const id = named?.get(index);
+      ids.push(id);
+      if (id !== undefined) {
+        stubbed.set(id, { id, plugin: node.stub.plugin, type: node.stub.type, depth: node.depth });
+      }
+
+      continue;
+    }
+
     if (!isDrawn(node)) {
       ids.push(undefined);
       continue;
@@ -324,6 +347,12 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     }
   }
 
+  for (const stub of stubbed.values()) {
+    if (!options.hiddenKinds.has(stub.type)) {
+      adjacent.set(stub.id, []);
+    }
+  }
+
   const open: SceneEdge[] = [];
   for (const edge of edgeById.values()) {
     const source = adjacent.get(edge.source);
@@ -346,7 +375,8 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
   }
 
   // An unavailable centre cannot promote a neighbour to a new source of current facts.
-  const observed = ids[0] !== undefined && centre !== undefined && !centre.unresolved && !centre.unobserved;
+  const centreKey = ids[0] === undefined || stubbed.has(ids[0]) ? undefined : ids[0];
+  const observed = centreKey !== undefined && centre !== undefined && !centre.unresolved && !centre.unobserved;
   const liveStatus = options.liveStatus === true && observed && centre.state === 'live';
   const recordedStatus = options.recordedStatus === true && observed;
   const byId = new Map<string, SceneNode<Resource>>();
@@ -362,8 +392,9 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     }
   }
   const connections = open.filter((edge) => reached.has(edge.source) && reached.has(edge.target));
-  const projection = projectVisible(lens === undefined ? nodes : nodes.sort(byIdentity), connections, byId, options, lens, ids[0], liveStatus, observed, reported);
-  const rings = nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1);
+  const drawnStubs = [...stubbed.values()].filter((stub) => reached.has(stub.id)).sort(byIdentity);
+  const projection = projectVisible(lens === undefined ? nodes : nodes.sort(byIdentity), connections, byId, options, lens, centreKey, liveStatus, observed, reported, drawnStubs);
+  const rings = drawnStubs.reduce((most, stub) => Math.max(most, Math.abs(stub.depth)), nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1));
   return {
     ...projection,
     centreId: centre?.id ?? '',
@@ -371,12 +402,25 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     kindFacets,
     relationshipFacets,
     read: { resources: all.length, relationships: edgeById.size },
-    shown: { resources: projection.nodes.length, relationships: projection.edges.length },
+    shown: { resources: projection.nodes.length - drawnStubs.length, relationships: projection.edges.length },
     byId,
+    stubs: new Map(drawnStubs.map((stub) => [stub.id, stub])),
     edgeById,
     centreUnobserved: Boolean(centre?.unobserved),
   };
 }
+
+/** What a stub draws: the kind in the person's words and the mark of the plugin's kind, and nothing of a resource: no name, place, status, chip, activity or action. */
+const stubNodeOf = (stub: SceneStub, options: Pick<GraphProjectionOptions, 'kindName' | 'words'>, flow: boolean): CanvasNode => ({
+  id: stub.id,
+  kind: stub.type,
+  label: options.kindName(stub.type),
+  step: flow ? stub.depth : Math.abs(stub.depth),
+  state: 'unknown',
+  ...(options.words.stub === undefined ? {} : { stateLabel: options.words.stub }),
+  live: false,
+  visual: { type: typeVisualKey(stub.plugin, stub.type), fallback: 'box' },
+});
 
 /** Draw the supplied resources, including disconnected ones. Only connections between supplied ids can contribute to the picture. */
 export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], options: GraphProjectionOptions): GraphProjection {
@@ -390,7 +434,7 @@ export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphP
 }
 
 // Flow nodes arrive in stable id order. The filtered connections are private to this projection. A graph with no centre (`projectGraph`) draws no live status: only a fresh read of the current neighbourhood opts in, and `sceneOf` says so.
-function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectionEdge[], byId: Map<string, SceneNode>, options: GraphProjectionOptions & Pick<SceneOptions, 'isStatusRole' | 'isSeverity' | 'pictureAt' | 'parseInstant'>, lens: FlowPolicy | undefined, centreId?: string, liveStatus = false, observed = false, reported?: ReadonlyMap<string, NonNullable<ReadNode['findings']>>): GraphProjection & Pick<Scene, 'centreRoles'> {
+function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectionEdge[], byId: Map<string, SceneNode>, options: GraphProjectionOptions & Pick<SceneOptions, 'isStatusRole' | 'isSeverity' | 'pictureAt' | 'parseInstant'>, lens: FlowPolicy | undefined, centreId?: string, liveStatus = false, observed = false, reported?: ReadonlyMap<string, NonNullable<ReadNode['findings']>>, stubs: readonly SceneStub[] = NONE): GraphProjection & Pick<Scene, 'centreRoles'> {
   if (lens !== undefined) {
     connections.sort(byIdentity);
   }
@@ -407,6 +451,10 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
     kinds[type] ??= { label: options.kindName(type), hue: hueOf(type), glyph: 'box' };
   }
 
+  for (const { type } of stubs) {
+    kinds[type] ??= { label: options.kindName(type), hue: hueOf(type), glyph: 'box' };
+  }
+
   const relations = lens === undefined || typeof lens.relations === 'string' ? undefined : new Set(lens.relations);
   const centreRoles: GraphEdgeRole[] | undefined = lens !== undefined && centreId !== undefined ? [] : undefined;
   const canvasEdges: CanvasEdge[] = [];
@@ -418,8 +466,11 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
     const drawing = lens !== undefined && declared === undefined ? roleOf(edge.type) : undefined;
     const role = declared?.role ?? drawing?.role;
     const equivalent = lens !== undefined && isEquivalence(edge.type);
+    // A stub, like a node that is only referred to, is an unavailable end: a relationship that reaches it offers no lens.
+    const from = byId.get(source);
+    const to = byId.get(target);
     if (centreRoles && role !== undefined && !equivalent && source !== target && (source === centreId || target === centreId)
-      && !centreRoles.includes(role) && !byId.get(source)?.unresolved && !byId.get(target)?.unresolved) {
+      && !centreRoles.includes(role) && from !== undefined && to !== undefined && !from.unresolved && !to.unresolved) {
       centreRoles.push(role);
     }
     if ((relations !== undefined && !relations.has(edge.type)) || (lens?.relations === 'spine' && (equivalent || role === undefined || !lens.spine.includes(role)))) {
@@ -430,7 +481,7 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
     if (declared !== undefined && lens?.spine.includes(declared.role)) {
       constrainTiers = true;
     }
-    const strength = lens === undefined ? undefined : edge.via?.strength;
+    const strength = edge.via?.strength;
     const mark = options.marks?.edges.get(id);
     canvasEdges.push({
       id,
@@ -447,7 +498,10 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
   }
 
   // Frames use the read's orientation, including relationships the lens doesn't draw. Tier constraints use only the drawn spine.
-  const grouping = lens === undefined ? undefined : groupingOf(lens, nodes, connections, options.kindName, hueOf, advice?.hints, constrainTiers ? canvasEdges : undefined);
+  // A stub is in no frame, lane or tier: the grouping is of resources, and sees only the connections between them.
+  const between = stubs.length === 0 ? connections : connections.filter(({ source, target }) => byId.has(source) && byId.has(target));
+  const spine = constrainTiers ? (stubs.length === 0 ? canvasEdges : canvasEdges.filter(({ from, to }) => byId.has(from) && byId.has(to))) : undefined;
+  const grouping = lens === undefined ? undefined : groupingOf(lens, nodes, between, options.kindName, hueOf, advice?.hints, spine);
   const canvasNodes = nodes.map((node): CanvasNode => {
     const state = stateOf(node);
     const status = liveStatus ? statusOf(node.attributes, options.isStatusRole) : undefined;
@@ -491,7 +545,7 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
     };
   });
   return {
-    nodes: canvasNodes,
+    nodes: stubs.length === 0 ? canvasNodes : [...canvasNodes, ...stubs.map((stub): CanvasNode => stubNodeOf(stub, options, lens !== undefined))],
     edges: canvasEdges,
     kinds,
     groups: grouping?.groups ?? NONE,

@@ -1,7 +1,7 @@
 import { Badge, Button, EmptyState, InspectorPanel, Notice, Pending, ResourceRef, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
-import type { Details, EdgeInspector, NodeInspector } from '../core/inspector';
+import { nameOf, type Details, type EdgeInspector, type NodeInspector, type StubInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
+import { detailsKnownOf, inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
 import { dimensionLabel, INSPECTOR, LANDMARK, NO_PAGE, relationshipSense, relationshipTitle, relationshipWord } from '../words';
 import { EdgeFactsView, NodeFactsView } from './Facts';
 import { Marks } from './Marks';
@@ -61,15 +61,22 @@ function Relationships({ state, inspector }: { readonly state: GraphSnapshot; re
           {inspector.relations.map((relation) => (
             <li key={relation.id} className={styles.relation}>
               <span className={styles.relationWord}>{relationshipSense(relation.type, relation.direction)}</span>
-              <ResourceRef
-                kind={state.kindName(relation.other.type)}
-                name={relation.other.name}
-                visual={relation.other.visual.visual}
-                type={relation.other.visual.type}
-                state={relation.other.state === 'live' ? undefined : 'removed'}
-                target={relation.other.resource === undefined ? undefined : { resource: relation.other.resource }}
-                unavailable={NO_PAGE}
-              />
+              {relation.other.stub ? (
+                <>
+                  <ResourceRef kind={state.kindName(relation.other.type)} type={relation.other.visual.type} state="stub" />
+                  <Badge icon="shield-off" {...INSPECTOR.marks.stub} focusable={false} />
+                </>
+              ) : (
+                <ResourceRef
+                  kind={state.kindName(relation.other.type)}
+                  name={relation.other.name}
+                  visual={relation.other.visual.visual}
+                  type={relation.other.visual.type}
+                  state={relation.other.state === 'live' ? undefined : 'removed'}
+                  target={relation.other.resource === undefined ? undefined : { resource: relation.other.resource }}
+                  unavailable={NO_PAGE}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -108,8 +115,19 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
       {mark === undefined ? null : <Marks marks={[mark]} />}
       {node.unresolved || state.selection === undefined ? null : <DetailsState model={model} details={details} />}
       {ready?.scanCut === true ? <Marks marks={[{ icon: 'circle-half', tone: 'warning', ...INSPECTOR.marks.timesScan }]} /> : null}
-      {ready === undefined ? null : <RecordedFacts recorded={ready.recorded} kindDetails={typeDetailsOf(state, address.type)} />}
+      {ready === undefined ? null : detailsKnownOf(state, node.resource) ? <RecordedFacts recorded={ready.recorded} kindDetails={typeDetailsOf(state, address.type)} /> : <Marks marks={[{ icon: 'lock', ...INSPECTOR.marks.detailsWithheld }]} />}
       <Relationships state={state} inspector={inspector} />
+    </InspectorPanel>
+  );
+}
+
+/** What is selected when it is a resource that a link reaches and this window may not read: the kind, the mark of its plugin's kind and that it is not readable. No name, no link, no fact, no version and no relationship is listed: none is known. */
+export function StubDetails({ state, inspector, onClose }: Pick<Props, 'state'> & { readonly inspector: StubInspector; readonly onClose: () => void }) {
+  const kind = state.kindName(inspector.stub.type);
+  return (
+    <InspectorPanel title={kind} visual={inspector.visual} rows={[{ label: INSPECTOR.kind, value: kind }]} onClose={onClose}>
+      <ResourceRef kind={kind} type={inspector.visual.type} state="stub" />
+      <Marks marks={[{ icon: 'shield-off', ...INSPECTOR.marks.stub }]} />
     </InspectorPanel>
   );
 }
@@ -117,13 +135,15 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
 function EdgeDetails({ model, state, say, inspector }: Props & { readonly inspector: EdgeInspector }) {
   const { edge, source, target } = inspector;
   const ended = edge.edge.to === '' ? undefined : edge.edge.to;
+  const sourceName = nameOf(source, state.kindName);
+  const targetName = nameOf(target, state.kindName);
   const rows: InspectorPanelRow[] = [
-    { label: INSPECTOR.from, value: `${state.kindName(source.type)} ${source.name}` },
-    { label: INSPECTOR.to, value: `${state.kindName(target.type)} ${target.name}` },
+    { label: INSPECTOR.from, value: source.stub ? sourceName : `${state.kindName(source.type)} ${source.name}` },
+    { label: INSPECTOR.to, value: target.stub ? targetName : `${state.kindName(target.type)} ${target.name}` },
   ];
   return (
     <InspectorPanel
-      title={INSPECTOR.edgeTitle(source.name, relationshipWord(edge.edge.type), target.name)}
+      title={INSPECTOR.edgeTitle(sourceName, relationshipWord(edge.edge.type), targetName)}
       icon="network"
       meta={INSPECTOR.relationship}
       status={ended === undefined ? { role: 'healthy', label: INSPECTOR.stateExists } : { role: 'stopped', label: INSPECTOR.stateEnded }}
@@ -148,6 +168,14 @@ export function Inspector({ model, state, say }: Props) {
         <EmptyState compact icon={INSPECTOR.empty.icon} title={INSPECTOR.empty.title} />
       ) : inspector.kind === 'node' ? (
         <NodeDetails model={model} state={state} say={say} inspector={inspector} />
+      ) : inspector.kind === 'stub' ? (
+        <StubDetails
+          state={state}
+          inspector={inspector}
+          onClose={() => {
+            model.select(undefined);
+          }}
+        />
       ) : (
         <EdgeDetails model={model} state={state} say={say} inspector={inspector} />
       )}

@@ -1113,8 +1113,8 @@ describe('a comparison that ends now, followed', () => {
     made.model.setProjection({ ...graphLenses.placement }, true);
     expect(calls).toHaveLength(6);
 
-    calls[4]?.resolve(READ);
-    calls[5]?.resolve(READ);
+    calls[4]?.resolve(settledAt(READ, 1_000));
+    calls[5]?.resolve(settledAt(READ, 1_000));
     windowOf(made)?.resolve(changePage());
     await settle();
     calls[2]?.resolve(BIGGER);

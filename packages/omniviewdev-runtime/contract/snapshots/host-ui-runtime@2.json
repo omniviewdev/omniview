@@ -972,6 +972,10 @@
       "since": 0
     },
     {
+      "key": "export:SceneStub",
+      "since": 9
+    },
+    {
       "key": "export:SceneWords",
       "since": 0
     },
@@ -5236,6 +5240,10 @@
       "since": 0
     },
     {
+      "key": "member:Scene.stubs",
+      "since": 9
+    },
+    {
       "key": "member:SceneEdge.edge",
       "since": 0
     },
@@ -5420,6 +5428,22 @@
       "since": 0
     },
     {
+      "key": "member:SceneStub.depth",
+      "since": 9
+    },
+    {
+      "key": "member:SceneStub.id",
+      "since": 9
+    },
+    {
+      "key": "member:SceneStub.plugin",
+      "since": 9
+    },
+    {
+      "key": "member:SceneStub.type",
+      "since": 9
+    },
+    {
       "key": "member:SceneWords.chips",
       "since": 4
     },
@@ -5430,6 +5454,10 @@
     {
       "key": "member:SceneWords.stateLabel",
       "since": 0
+    },
+    {
+      "key": "member:SceneWords.stub",
+      "since": 9
     },
     {
       "key": "member:Schema.additionalProperties",

@@ -34,7 +34,7 @@ const trigger = () => screen.getByRole('button', { name: 'Why linked' });
 it('says the strength, the source, the direction and the times of a line, and offers no reason when the host cannot give one', () => {
   render(draw(undefined));
   const rows = document.querySelector('[data-graph-facts="edge"]')?.textContent;
-  for (const said of ['Since', 'at 1000', 'Until', 'at 2000', 'Strength', 'Weak', 'Source', 'From keys', 'Direction', 'Reverse']) {
+  for (const said of ['Since', 'at 1000', 'Until', 'at 2000', 'Strength', 'Probable', 'Source', 'From keys', 'Direction', 'Reverse']) {
     expect(rows, said).toContain(said);
   }
 

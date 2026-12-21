@@ -301,7 +301,7 @@ export const COMPARE = {
   coverageFailed: 'What was observed in this window couldn’t be read, so no gap in it is listed. That is unknown, not absent.',
   failed: 'The comparison couldn’t be read',
   /** The title of the list of changes when there are none: whether everything was seen is its glyph, and what that means is the Legend's. */
-  empty: { observed: 'Nothing changed', unknown: 'No change found' },
+  empty: { observed: 'Nothing changed', unknown: 'No change found', links: 'Only links changed' },
   pane: {
     empty: { icon: 'target', title: 'Nothing selected' },
     added: 'Added: it was not there at the earlier time.',
@@ -350,6 +350,9 @@ export const TOOLBAR = {
   automatic: 'Automatic',
   group: { auto: 'Default', none: 'None', scope: 'Scope', kind: 'Kind', connection: 'Connection', plugin: 'Plugin' },
   stepOption: (count: number): string => plural(count, 'step', 'steps'),
+  /** The choice of which links that keys make the graph follows. `strong` is what the host follows when nothing is chosen. */
+  linksLabel: 'Links',
+  links: { off: 'None', strong: 'Sure', all: 'Sure and probable' },
 } as const;
 
 /** The choices come from the resources in view. An empty list does not establish that a measure is unavailable. */
@@ -465,6 +468,7 @@ export const CANVAS = {
   keyLastKnown: 'Last known state',
   keyGap: 'Time not observed',
   keyUnresolved: 'Only referenced',
+  keyStub: 'Not readable',
   keyHidden: 'More connections',
   steps: (count: number): string => plural(count, 'step', 'steps'),
   label: (parts: { readonly resources: number; readonly relationships: number; readonly centre: string; readonly steps: number; readonly when: string }): string =>
@@ -568,6 +572,8 @@ export const STATUS_LINE = {
     moreBeyond: (steps: number): Mark => ({ label: 'More beyond', description: `Everything within ${plural(steps, 'step', 'steps')} is shown. Some resources are connected further out.` }),
     partial: (kinds: readonly string[], others: boolean): string => (kinds.length === 0 ? 'Partly observed' : BANNER.notObserved(kinds, others)),
     beforeStart: (start: string): Mark => ({ label: `History starts ${start}`, description: 'Nothing is known about earlier times.' }),
+    probableRead: { label: 'Probable as read', description: 'Probable links are as of the last read: a change that only they make is not told. Switch Links to another choice and back to read them again.' },
+    linksIndexing: { label: 'Links incomplete', description: 'The links that some connections make are not all known now.' },
     unresolved: 'Only referenced',
     replaced: 'Replaced',
     gone: (when: string | undefined): string => (when === undefined ? 'Removed' : `Removed ${when}`),
@@ -613,6 +619,8 @@ export const INSPECTOR = {
     moreDetails: (count: number): Mark => ({ label: 'More details', description: `${plural(count, 'more detail is', 'more details are')} recorded and not listed here.` }),
     unrecordedRelationships: (types: readonly string[]): Mark => ({ label: `Not recorded: ${types.join(', ')}`, description: `Relationships of these kinds are not recorded: ${types.join(', ')}.` }),
     timesScan: { label: 'Times approximate', description: 'The history did not read every gap in what it observed for this answer, so a time here may be when a change was found after a gap, not when it happened.' },
+    detailsWithheld: { label: 'Details not shown', description: 'This resource is of another connection, and this page does not know what that connection keeps of its details, so none are shown.' },
+    stub: { label: 'Not readable', description: 'A link reaches a resource that this window may not read: only the kind of it is known. It has no name, details or page here.' },
     unresolved: { label: 'Only referenced', description: 'A relationship names this resource at this time, but the history holds no state of it: it was not listed yet, or never. Its labels and details are not known.' },
     lastSeen: { label: 'Last known', description: 'This resource’s kind was not observed at this time. What is shown is the last state that was recorded.' },
     /** `when` is the time as a row writes it (`Dec 4, 14:24`, or `~ Dec 4, 14:00 – Dec 4, 14:30` when it is a bound): the name. `sentence` is the same as a sentence reads it. */
@@ -625,6 +633,8 @@ export const INSPECTOR = {
   to: 'To',
   since: 'Since',
   until: 'Until',
+  /** What a person is told of an end of a relationship that the window may not read: its kind, and that it is not readable. */
+  stubNamed: (kind: string): string => `${kind}, not readable`,
   stateExists: 'Exists',
   stateEnded: 'Ended',
   removedTitle: 'Removed',
@@ -651,8 +661,8 @@ export const DISCLOSURE = {
   relationships: 'Relationships',
   relationCount: (sense: string, count: number): string => `${sense} ${String(count)}`,
   strength: 'Strength',
-  strong: 'Strong',
-  weak: 'Weak',
+  strong: 'Sure',
+  weak: 'Probable',
   origin: 'Source',
   origins: { stored: 'Recorded', keys: 'From keys', live: 'Live' },
   sense: 'Direction',
@@ -747,6 +757,9 @@ export const LEGEND = {
     gapFrame: { name: 'Time not observed' },
     lastSeen: { name: 'Last seen', line: 'Seen before a gap.' },
     referenced: { name: 'Only referenced', line: 'Nothing of it is recorded.' },
+    probableLink: { name: 'Probable link' },
+    notReadable: { name: 'Not readable' },
+    linksIncomplete: { name: 'Links incomplete' },
     partial: { name: 'Partly observed', line: 'What is missing is unknown.' },
     compared: { name: 'Added, removed, changed' },
     replaced: { name: 'Replaced', line: 'Its name is another object.' },
@@ -836,12 +849,15 @@ export const stateWords = {
   },
   /** What a resource that only a relationship names says in the same two places: the history holds no state of it at the time shown. */
   unresolved: 'Only referenced',
+  /** What a resource that a link reaches and this window may not read says in the same two places: it is a kind and nothing more. */
+  stub: 'Not readable',
 } as const;
 
 /** What a scene of the page says in words. The runtime draws the scene and says none. */
 export const SCENE_WORDS: SceneWords = {
   relationship: relationshipWord,
   stateLabel: (state, unobserved, unresolved) => (unresolved ? stateWords.unresolved : stateWords.label(state, unobserved)),
+  stub: stateWords.stub,
   chips: {
     restarts: (count) => plural(count, 'restart', 'restarts'),
     ready: (count, desired) => (desired === undefined ? `${String(count)} ready` : `${String(count)}/${String(desired)} ready`),
