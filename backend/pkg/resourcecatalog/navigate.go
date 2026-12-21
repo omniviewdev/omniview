@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -131,6 +132,7 @@ func Navigate(ctx context.Context, schema *Schema, path []PathSegment, policy Po
 	}
 	nav := navigator{ctx: ctx, doc: schema.Document, policy: policy}
 	positions := []position{{node: schema.Root, dynamic: celChecking(schema.Document, schema.Root) == CELCheckingDynamic}}
+	at := nav.rootScope(schema.Root)
 	for index, segment := range path {
 		if ctx.Err() != nil {
 			return Navigation{}, contextError(ctx)
@@ -146,11 +148,12 @@ func Navigate(ctx context.Context, schema *Schema, path []PathSegment, policy Po
 			return Navigation{}, invalidf("schema path does not resolve at segment %d (%s %q)", index, segment.Kind, segment.Name)
 		}
 		positions = next
+		at = nav.childScope(at, keyOf(segment))
 	}
 	if ctx.Err() != nil {
 		return Navigation{}, contextError(ctx)
 	}
-	return budgetAnnotations(nav.list(positions)), nil
+	return budgetAnnotations(nav.list(positions, at)), nil
 }
 
 // budgetAnnotations keeps the defaults and examples of a Navigate answer within
@@ -184,9 +187,6 @@ type position struct {
 	node       NodeID
 	conditions []BranchCondition
 	dynamic    bool
-	// sensitive: the node, or an ancestor on the way here, is sensitive, so
-	// nothing at or beneath this position carries a default or examples.
-	sensitive bool
 }
 
 type navigator struct {
@@ -195,6 +195,187 @@ type navigator struct {
 	policy    Policy
 	visits    int
 	exhausted bool
+	// scopeVisits counts the nodes that scopes take in. Scopes have their own
+	// budget, so that computing privacy never truncates a listing; a scope
+	// over it withholds every hint (see childScope).
+	scopeVisits int
+	scopeSeen   map[NodeID]struct{}
+}
+
+// scope is the set of schemas that apply to one record pointer: every schema
+// a value there is checked against. From the schemas of the parent pointer it
+// takes the declared property, every matching patternProperties schema,
+// additionalProperties where the schema neither declares nor patterns the
+// name, and, for a token that is an index, items and tuple items; then it
+// closes over $ref and every allOf, anyOf and oneOf branch. It holds schemas
+// that describe nothing navigation lists, for their privacy alone. It is the
+// one source of hint privacy: Navigate, its listings and PathOfPointer compute
+// it the same way.
+type scope struct {
+	nodes []NodeID
+	// sensitive: a schema of this scope, or of the scope of an ancestor
+	// pointer, is sensitive. No hint is served here or beneath.
+	sensitive bool
+	// within: a schema of this scope reaches a sensitive schema through any
+	// edge, so an object or array value here may hold a sensitive value.
+	within bool
+}
+
+// scopeKey is one step of a record pointer: a token, which is tried both as a
+// member name and as an array index, or any key (SegmentMapValue: a member
+// that no schema declares) or any index (SegmentItem).
+type scopeKey struct {
+	token string
+	any   string
+}
+
+// keyOf is the step that a navigation segment stands for.
+func keyOf(segment PathSegment) scopeKey {
+	if segment.Kind == SegmentField || segment.Name != "" {
+		return scopeKey{token: segment.Name, any: ""}
+	}
+	return scopeKey{token: "", any: segment.Kind}
+}
+
+func (n *navigator) rootScope(root NodeID) scope {
+	return n.closeScope(false, []NodeID{root})
+}
+
+// childScope is the scope of the pointer one step below parent. A scope that
+// runs over its budget is sensitive: its privacy is not known.
+func (n *navigator) childScope(parent scope, key scopeKey) scope {
+	var next []NodeID
+	for _, id := range parent.nodes {
+		var ok bool
+		if next, ok = n.appendScopeChildren(next, &n.doc.Nodes[id], key); !ok {
+			return scope{nodes: nil, sensitive: true, within: true}
+		}
+	}
+	return n.closeScope(parent.sensitive, next)
+}
+
+// appendScopeChildren appends the schemas that node applies to the member or
+// item that key names. It says false when the scope budget is spent.
+func (n *navigator) appendScopeChildren(out []NodeID, node *Node, key scopeKey) ([]NodeID, bool) {
+	out, ok := n.appendScopeMembers(out, node, key)
+	if !ok || key.any == "" && !isIndex(key.token) {
+		return out, ok
+	}
+	return appendScopeItems(out, node, key), true
+}
+
+// appendScopeMembers appends the schemas that node applies to a member: the
+// declared property, the matching patterns, and additionalProperties when
+// neither matched. Any key matches every pattern and the additional schema;
+// any index matches every property named like an index as well.
+func (n *navigator) appendScopeMembers(out []NodeID, node *Node, key scopeKey) ([]NodeID, bool) {
+	out, member := appendScopeProperties(out, node, key)
+	if edges := node.pointerEdges; edges != nil {
+		for _, edge := range edges.patterns {
+			if !n.scopeVisit() {
+				return out, false
+			}
+			if key.any != "" || edge.pattern.MatchString(key.token) {
+				out, member = append(out, edge.node), true
+			}
+		}
+	}
+	if node.Additional == AdditionalSchema && (key.any != "" || !member) {
+		out = append(out, node.AdditionalOf)
+	}
+	return out, true
+}
+
+// appendScopeProperties appends the properties of node that key names, and
+// says whether a token is declared.
+func appendScopeProperties(out []NodeID, node *Node, key scopeKey) ([]NodeID, bool) {
+	switch key.any {
+	case "":
+		if child, ok := propertyNode(node, key.token); ok {
+			return append(out, child), true
+		}
+	case SegmentItem:
+		for _, property := range node.Properties {
+			if isIndex(property.Name) {
+				out = append(out, property.Node)
+			}
+		}
+	}
+	return out, false
+}
+
+// appendScopeItems appends the schemas that node applies to an index: items,
+// or the tuple position and the schema after the tuple. Any key or index
+// takes every one of them.
+func appendScopeItems(out []NodeID, node *Node, key scopeKey) []NodeID {
+	out = append(out, node.Items)
+	edges := node.pointerEdges
+	switch {
+	case edges == nil || edges.prefix == nil:
+		return out
+	case key.any != "":
+		return append(append(out, edges.prefix...), edges.tail)
+	}
+	if i, err := strconv.Atoi(key.token); err == nil && i < len(edges.prefix) {
+		return append(out, edges.prefix[i])
+	}
+	return append(out, edges.tail)
+}
+
+// closeScope makes the scope of ids, closed over $ref, allOf, anyOf and oneOf.
+func (n *navigator) closeScope(ancestor bool, ids []NodeID) scope {
+	s := scope{nodes: nil, sensitive: ancestor, within: false}
+	if n.scopeSeen == nil {
+		n.scopeSeen = map[NodeID]struct{}{}
+	}
+	clear(n.scopeSeen)
+	for len(ids) > 0 {
+		id := ids[len(ids)-1]
+		ids = ids[:len(ids)-1]
+		if _, seen := n.scopeSeen[id]; id == 0 || seen {
+			continue
+		}
+		if !n.scopeVisit() {
+			return scope{nodes: nil, sensitive: true, within: true}
+		}
+		n.scopeSeen[id] = struct{}{}
+		node := &n.doc.Nodes[id]
+		s.nodes = append(s.nodes, id)
+		s.sensitive = s.sensitive || node.sensitive()
+		s.within = s.within || node.sensitiveWithin
+		for edge := 0; ; edge++ {
+			next, ok := valuePreservingEdge(node, edge)
+			if !ok {
+				break
+			}
+			ids = append(ids, next)
+		}
+	}
+	return s
+}
+
+func (n *navigator) scopeVisit() bool {
+	if n.scopeVisits >= n.policy.MaxNavigationVisits {
+		return false
+	}
+	n.scopeVisits++
+	return true
+}
+
+// withholdHints applies the scope of a field's pointer to its hints: none at a
+// sensitive pointer, and no object or array hint above a sensitive schema,
+// which the hint could carry a value for.
+func withholdHints(info *FieldInfo, s scope) {
+	if s.sensitive {
+		info.Default, info.Examples = nil, nil
+		return
+	}
+	if s.within && structured(info.Default) {
+		info.Default = nil
+	}
+	if s.within && slices.ContainsFunc(info.Examples, structured) {
+		info.Examples = nil
+	}
 }
 
 // visit charges one node expansion or branch-view property declaration.
@@ -213,10 +394,6 @@ func (n *navigator) visit() bool {
 type expansion struct {
 	plain []NodeID
 	views []viewUse
-	// sensitive: the position is sensitive, or a node it expands to is, or
-	// reaches one through $ref, allOf, anyOf or oneOf. Every declaration made
-	// from this expansion is then sensitive, in every branch.
-	sensitive bool
 }
 
 type viewUse struct {
@@ -248,10 +425,6 @@ func (n *navigator) expand(p position) expansion {
 		}
 	}
 	walk(p.node)
-	out.sensitive = p.sensitive
-	for _, id := range out.plain {
-		out.sensitive = out.sensitive || n.doc.Nodes[id].sensitiveVia
-	}
 	return out
 }
 
@@ -262,7 +435,6 @@ type declaration struct {
 	plain      bool // declared without crossing a union at this tier
 	required   bool
 	dynamic    bool // CEL checking of the parent path is dynamic
-	sensitive  bool // see expansion.sensitive
 }
 
 func joinConditions(prefix, local []BranchCondition) []BranchCondition {
@@ -284,7 +456,7 @@ func (n *navigator) fieldDeclarations(p position, exp expansion, name string) []
 	var out []declaration
 	for _, id := range exp.plain {
 		if child, ok := propertyNode(&n.doc.Nodes[id], name); ok {
-			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, required: required, dynamic: p.dynamic, sensitive: exp.sensitive})
+			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, required: required, dynamic: p.dynamic})
 		}
 	}
 	for _, use := range exp.views {
@@ -294,7 +466,6 @@ func (n *navigator) fieldDeclarations(p position, exp expansion, name string) []
 				conditions: joinConditions(use.prefix, field.conditions),
 				required:   required || field.required,
 				dynamic:    true,
-				sensitive:  exp.sensitive,
 			})
 		}
 	}
@@ -324,13 +495,13 @@ func (n *navigator) edgeDeclarations(p position, exp expansion, kind string, map
 	var out []declaration
 	for _, id := range exp.plain {
 		if child := edge(&n.doc.Nodes[id]); child != 0 {
-			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, required: false, dynamic: p.dynamic, sensitive: exp.sensitive})
+			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, required: false, dynamic: p.dynamic})
 		}
 	}
 	for _, use := range exp.views {
 		for _, m := range use.view.members {
 			if child := edge(&n.doc.Nodes[m.node]); child != 0 {
-				out = append(out, declaration{node: child, conditions: joinConditions(use.prefix, m.conditions), plain: false, required: false, dynamic: true, sensitive: exp.sensitive})
+				out = append(out, declaration{node: child, conditions: joinConditions(use.prefix, m.conditions), plain: false, required: false, dynamic: true})
 			}
 		}
 	}
@@ -340,9 +511,9 @@ func (n *navigator) edgeDeclarations(p position, exp expansion, kind string, map
 func (n *navigator) step(positions []position, segment PathSegment) ([]position, error) {
 	if segment.Kind == SegmentField || segment.Kind == SegmentItem && segment.Name != "" {
 		group := n.pointerGroup(positions, segment.Name, segment.Kind)
-		return n.positionsOf(&group), nil
+		return n.positionsOf(group.decls), nil
 	}
-	var group fieldGroup
+	var decls []declaration
 	for _, p := range positions {
 		exp := n.expand(p)
 		if n.exhausted {
@@ -350,29 +521,23 @@ func (n *navigator) step(positions []position, segment PathSegment) ([]position,
 		}
 		switch segment.Kind {
 		case SegmentMapValue:
-			group.decls = append(group.decls, n.edgeDeclarations(p, exp, SegmentMapValue, false)...)
+			decls = append(decls, n.edgeDeclarations(p, exp, SegmentMapValue, false)...)
 		case SegmentItem:
-			group.decls = append(group.decls, n.edgeDeclarations(p, exp, SegmentItem, false)...)
+			decls = append(decls, n.edgeDeclarations(p, exp, SegmentItem, false)...)
 		default:
 			return nil, invalidf("schema path segment kind %q is not field, mapValue or item", segment.Kind)
 		}
 	}
-	return n.positionsOf(&group), nil
+	return n.positionsOf(decls), nil
 }
 
-// positionsOf makes the positions that the declarations of an entry reach.
-// Privacy is the entry's, not the declaration's: when any schema the entry is
-// checked against is sensitive, every position is, in every branch.
-func (n *navigator) positionsOf(group *fieldGroup) []position {
-	decls := group.decls
-	sensitive, _ := n.privacy(group)
+func (n *navigator) positionsOf(decls []declaration) []position {
 	next := make([]position, 0, len(decls))
 	for _, decl := range decls {
 		p := position{
 			node:       decl.node,
 			conditions: decl.conditions,
 			dynamic:    decl.dynamic || len(decls) > 1 || celChecking(n.doc, decl.node) == CELCheckingDynamic,
-			sensitive:  sensitive,
 		}
 		if !slices.ContainsFunc(next, func(q position) bool {
 			return q.node == p.node && slices.Equal(q.conditions, p.conditions)
@@ -387,75 +552,6 @@ func (n *navigator) positionsOf(group *fieldGroup) []position {
 type fieldGroup struct {
 	segment PathSegment
 	decls   []declaration
-	// sensitive and sensitiveWithin merge the privacy of the schemas that
-	// the entry's value is checked against beyond its declarations: matching
-	// patternProperties, additionalProperties, and the other entries a
-	// pointer token could select. See privacy.
-	sensitive, sensitiveWithin bool
-}
-
-// merge adds the privacy of one schema the entry's value is checked against.
-func (g *fieldGroup) merge(d *Document, id NodeID) {
-	g.sensitive = g.sensitive || d.Nodes[id].sensitiveVia
-	g.sensitiveWithin = g.sensitiveWithin || d.Nodes[id].sensitiveWithin
-}
-
-// privacy says whether an entry is sensitive, so that nothing at or beneath it
-// carries a hint, and then whether a structured value of it may hold a
-// sensitive value. Both are the union over every declaration, in every
-// branch, and over every other schema the value is checked against.
-func (n *navigator) privacy(group *fieldGroup) (bool, bool) {
-	sensitive, within := group.sensitive, group.sensitiveWithin
-	for _, d := range group.decls {
-		node := &n.doc.Nodes[d.node]
-		sensitive = sensitive || d.sensitive || node.sensitiveVia
-		within = within || node.sensitiveWithin
-	}
-	return sensitive, within
-}
-
-// matchPrivacy merges into group the privacy of the schemas beyond literal
-// properties that a member called name of a value at node is checked
-// against: each patternProperties schema whose pattern matches the name, and
-// additionalProperties when node neither declares nor patterns the name. It
-// charges one visit per pattern.
-func (n *navigator) matchPrivacy(group *fieldGroup, node *Node, name string) {
-	_, matched := propertyNode(node, name)
-	if edges := node.pointerEdges; edges != nil {
-		for _, edge := range edges.patterns {
-			if !n.visit() {
-				return
-			}
-			if edge.pattern.MatchString(name) {
-				matched = true
-				group.merge(n.doc, edge.node)
-			}
-		}
-	}
-	if node.Additional == AdditionalSchema && !matched {
-		group.merge(n.doc, node.AdditionalOf)
-	}
-}
-
-// openNodes are the nodes of an expansion, union members included, that
-// check names beyond their literal properties.
-func (n *navigator) openNodes(exp expansion) []*Node {
-	var out []*Node
-	add := func(id NodeID) {
-		node := &n.doc.Nodes[id]
-		if node.Additional == AdditionalSchema || node.pointerEdges != nil && len(node.pointerEdges.patterns) > 0 {
-			out = append(out, node)
-		}
-	}
-	for _, id := range exp.plain {
-		add(id)
-	}
-	for _, use := range exp.views {
-		for _, member := range use.view.members {
-			add(member.node)
-		}
-	}
-	return out
 }
 
 // structured says that a compact JSON value is an object or an array.
@@ -463,35 +559,39 @@ func structured(value json.RawMessage) bool {
 	return len(value) > 0 && (value[0] == '{' || value[0] == '[')
 }
 
-func (n *navigator) list(positions []position) Navigation {
+// listedNames are the property names that an expansion declares, in its own
+// schemas and in its union branches.
+func (n *navigator) listedNames(exp expansion) map[string]bool {
+	names := map[string]bool{}
+	for _, id := range exp.plain {
+		for _, prop := range n.doc.Nodes[id].Properties {
+			names[prop.Name] = true
+		}
+	}
+	for _, use := range exp.views {
+		for _, name := range use.view.names {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+// list lists the entries below positions. at is the scope of their pointer:
+// each entry's hints follow the scope of its own pointer, one step below.
+func (n *navigator) list(positions []position, at scope) Navigation {
 	byName := map[string]*fieldGroup{}
 	var mapValues, items fieldGroup
 	mapValues.segment = PathSegment{Kind: SegmentMapValue}
 	items.segment = PathSegment{Kind: SegmentItem}
 	for _, p := range positions {
 		exp := n.expand(p)
-		names := map[string]bool{}
-		for _, id := range exp.plain {
-			for _, prop := range n.doc.Nodes[id].Properties {
-				names[prop.Name] = true
-			}
-		}
-		for _, use := range exp.views {
-			for _, name := range use.view.names {
-				names[name] = true
-			}
-		}
-		open := n.openNodes(exp)
-		for name := range names {
+		for name := range n.listedNames(exp) {
 			group, ok := byName[name]
 			if !ok {
 				group = &fieldGroup{segment: PathSegment{Kind: SegmentField, Name: name}}
 				byName[name] = group
 			}
 			group.decls = append(group.decls, n.fieldDeclarations(p, exp, name)...)
-			for _, node := range open {
-				n.matchPrivacy(group, node, name)
-			}
 		}
 		mapValues.decls = append(mapValues.decls, n.edgeDeclarations(p, exp, SegmentMapValue, true)...)
 		items.decls = append(items.decls, n.edgeDeclarations(p, exp, SegmentItem, false)...)
@@ -520,7 +620,9 @@ func (n *navigator) list(positions []position) Navigation {
 			nav.Truncated, nav.TruncationReason = true, TruncatedFields
 			return
 		}
-		nav.Fields = append(nav.Fields, n.fieldInfo(group))
+		info := n.fieldInfo(group)
+		withholdHints(&info, n.childScope(at, keyOf(group.segment)))
+		nav.Fields = append(nav.Fields, info)
 	}
 	for _, name := range own {
 		add(byName[name])
@@ -531,12 +633,7 @@ func (n *navigator) list(positions []position) Navigation {
 	add(&mapValues)
 	add(&items)
 	if n.exhausted {
-		// The walk stopped before every schema was seen, so the privacy of a
-		// listed field may be incomplete: no field carries a hint.
 		nav.Truncated, nav.TruncationReason = true, TruncatedVisits
-		for i := range nav.Fields {
-			nav.Fields[i].Default, nav.Fields[i].Examples = nil, nil
-		}
 	}
 	return nav
 }
@@ -611,19 +708,9 @@ func (n *navigator) fieldInfo(group *fieldGroup) FieldInfo {
 	}
 	info.Format, info.Title, info.Description, info.Enum = shared.format, shared.title, shared.description, shared.enum
 	info.ListKeys, info.MapKind = fitHints(info.Types, shared)
-	// Defaults and examples are withheld from a field that is sensitive in any
-	// schema it is checked against, or that sits beneath a sensitive node. An
-	// object or array hint is withheld too when a schema it is checked against
-	// holds a sensitive one: the hint could carry that member's value.
-	if sensitive, within := n.privacy(group); !sensitive {
-		info.Default, info.Examples = shared.def, shared.examples
-		if within && structured(info.Default) {
-			info.Default = nil
-		}
-		if within && slices.ContainsFunc(info.Examples, structured) {
-			info.Examples = nil
-		}
-	}
+	// The caller withholds what the scope of the field's pointer forbids
+	// (withholdHints).
+	info.Default, info.Examples = shared.def, shared.examples
 	info.ReadOnly, info.WriteOnly, info.Deprecated = shared.readOnly, shared.writeOnly, shared.deprecated
 
 	switch {

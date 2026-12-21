@@ -21,9 +21,10 @@ func PathOfPointer(ctx context.Context, schema *Schema, pointer string, policy P
 	if len(tokens) == 0 {
 		return nil, nil, nil
 	}
-	n := navigator{ctx: ctx, doc: schema.Document, policy: policy, visits: 0, exhausted: false}
+	n := navigator{ctx: ctx, doc: schema.Document, policy: policy, visits: 0, exhausted: false, scopeVisits: 0, scopeSeen: nil}
 	positions := []position{{node: schema.Root, conditions: nil, dynamic: celChecking(schema.Document, schema.Root) == CELCheckingDynamic}}
 	path := make([]PathSegment, 0, len(tokens))
+	at := n.rootScope(schema.Root)
 	var group fieldGroup
 	for i, token := range tokens {
 		if ctx.Err() != nil {
@@ -37,11 +38,13 @@ func PathOfPointer(ctx context.Context, schema *Schema, pointer string, policy P
 			return nil, nil, invalidf("schema pointer does not resolve at step %d", i)
 		}
 		path = append(path, group.segment)
+		at = n.childScope(at, scopeKey{token: token, any: ""})
 		if i+1 < len(tokens) {
-			positions = n.positionsOf(&group)
+			positions = n.positionsOf(group.decls)
 		}
 	}
 	described := n.fieldInfo(&group)
+	withholdHints(&described, at)
 	return path, &described, nil
 }
 
@@ -71,7 +74,6 @@ func pointerTokens(pointer string) ([]string, bool) {
 
 // pointerGroup selects literal and matching pattern declarations before a generic map value. An array consumes only canonical indices.
 // Named segments retain the token where a pattern or a tuple position must be selected again by Navigate.
-// The selected group carries the privacy of every match, selected or not (see fieldGroup.sensitive).
 func (n *navigator) pointerGroup(positions []position, token, kind string) fieldGroup {
 	var matches pointerMatches
 	matches.field.segment = PathSegment{Kind: SegmentField, Name: token}
@@ -85,34 +87,26 @@ func (n *navigator) pointerGroup(positions []position, token, kind string) field
 			matches.field.decls = append(matches.field.decls, n.fieldDeclarations(p, exp, token)...)
 		}
 		for _, id := range exp.plain {
-			d := declaration{node: id, conditions: p.conditions, plain: true, dynamic: p.dynamic, required: false, sensitive: exp.sensitive}
+			d := declaration{node: id, conditions: p.conditions, plain: true, dynamic: p.dynamic, required: false}
 			n.matchEdges(&matches, d, kind)
 		}
 		for _, use := range exp.views {
 			for _, member := range use.view.members {
-				d := declaration{node: member.node, conditions: joinConditions(use.prefix, member.conditions), plain: false, dynamic: true, required: false, sensitive: exp.sensitive}
+				d := declaration{node: member.node, conditions: joinConditions(use.prefix, member.conditions), plain: false, dynamic: true, required: false}
 				n.matchEdges(&matches, d, kind)
 			}
 		}
 	}
-	selected := &matches.extra
-	switch {
-	case len(matches.field.decls) != 0:
-		selected = &matches.field
-	case len(matches.item.decls) != 0:
-		selected = &matches.item
+	if len(matches.field.decls) != 0 {
+		return matches.field
 	}
-	for _, group := range []*fieldGroup{&matches.field, &matches.item, &matches.extra} {
-		sensitive, within := n.privacy(group)
-		selected.sensitive = selected.sensitive || sensitive || matches.privacy.sensitive
-		selected.sensitiveWithin = selected.sensitiveWithin || within || matches.privacy.sensitiveWithin
+	if len(matches.item.decls) != 0 {
+		return matches.item
 	}
-	return *selected
+	return matches.extra
 }
 
-// pointerMatches are the entries a token can select. privacy holds the privacy of the additional-properties schemas that check the token
-// at a node which neither declares nor patterns it, whichever entry is selected.
-type pointerMatches struct{ field, item, extra, privacy fieldGroup }
+type pointerMatches struct{ field, item, extra fieldGroup }
 
 func (n *navigator) matchEdges(matches *pointerMatches, d declaration, kind string) {
 	node := &n.doc.Nodes[d.node]
@@ -123,21 +117,16 @@ func (n *navigator) matchEdges(matches *pointerMatches, d declaration, kind stri
 	if kind == SegmentItem {
 		return
 	}
-	_, matched := propertyNode(node, token)
 	if edges != nil {
 		for _, edge := range edges.patterns {
 			if !n.visit() {
 				return
 			}
 			if edge.pattern.MatchString(token) {
-				matched = true
 				d.node, d.dynamic = edge.node, true
 				matches.field.decls = append(matches.field.decls, d)
 			}
 		}
-	}
-	if node.Additional == AdditionalSchema && !matched {
-		matches.privacy.merge(n.doc, node.AdditionalOf)
 	}
 	if node.Additional == AdditionalSchema && len(matches.field.decls) == 0 {
 		d.node = node.AdditionalOf

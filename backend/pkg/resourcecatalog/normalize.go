@@ -115,7 +115,7 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 	if err := n.checkLinks(); err != nil {
 		return nil, err
 	}
-	n.markSensitiveReach()
+	n.markSensitiveWithin()
 	n.doc.retainedBytes = retainedSize(n.doc, len(raw))
 	return n.doc, nil
 }
@@ -581,7 +581,8 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 // document. Nothing here is ever enforced or applied.
 //
 // A sensitive node keeps no default and no examples. Navigation withholds the
-// same from everything beneath a sensitive node (see sensitiveVia).
+// same wherever a sensitive schema applies to a pointer or an ancestor of it
+// (see scope in navigate.go).
 func (b *nodeBuilder) annotations(m map[string]any) {
 	b.node.ReadOnly = m["readOnly"] == true
 	b.node.Deprecated = m["deprecated"] == true
@@ -656,46 +657,10 @@ func objectKind(word kindWord) string {
 	return ""
 }
 
-// markSensitiveReach sets sensitiveVia on every node that is sensitive, or
-// reaches a sensitive node through $ref, allOf, anyOf or oneOf, and
-// sensitiveWithin on every node that reaches one through any edge.
-// checkLinks has already shown the value-preserving edges acyclic, and
-// nesting is bounded by MaxDepth.
-func (n *normalizer) markSensitiveReach() {
-	n.markSensitiveVia()
-	n.markSensitiveWithin()
-}
-
-func (n *normalizer) markSensitiveVia() {
-	nodes := n.doc.Nodes
-	done := make([]bool, len(nodes))
-	var reach func(NodeID) bool
-	reach = func(id NodeID) bool {
-		node := &nodes[id]
-		if done[id] {
-			return node.sensitiveVia
-		}
-		done[id] = true
-		sensitive := node.sensitive()
-		for edge := 0; ; edge++ {
-			next, ok := valuePreservingEdge(node, edge)
-			if !ok {
-				break
-			}
-			if reach(next) {
-				sensitive = true
-			}
-		}
-		node.sensitiveVia = sensitive
-		return sensitive
-	}
-	for id := 1; id < len(nodes); id++ {
-		reach(NodeID(id))
-	}
-}
-
-// markSensitiveWithin walks the edges backwards from every sensitive node, so
-// a schema that recurses through its own properties is visited once.
+// markSensitiveWithin sets sensitiveWithin on every node that is sensitive or
+// reaches a sensitive node through any edge. It walks the edges backwards from
+// every sensitive node, so a schema that recurses through its own properties
+// is visited once.
 func (n *normalizer) markSensitiveWithin() {
 	nodes := n.doc.Nodes
 	// parents of node i are parents[start[i]:start[i+1]].

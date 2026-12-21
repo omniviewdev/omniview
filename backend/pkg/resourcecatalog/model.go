@@ -113,13 +113,10 @@ type Node struct {
 	ListKind   string
 	ObjectKind string
 
-	// sensitiveVia is set when this node, or a node it reaches through $ref,
-	// allOf, anyOf or oneOf, is sensitive. sensitiveWithin is set when this
-	// node, or a node it reaches through any edge (properties, items, map
-	// values and patterns too), is sensitive: a structured value checked
-	// against the node may hold a sensitive one. Both are computed after
-	// normalization.
-	sensitiveVia    bool
+	// sensitiveWithin is set when this node, or a node it reaches through any
+	// edge ($ref, allOf, anyOf, oneOf, properties, patterns, map values and
+	// items), is sensitive: a structured value checked against the node may
+	// hold a sensitive one. It is computed after normalization.
 	sensitiveWithin bool
 
 	// Unvalidated lists constraints present on this node that admission does
