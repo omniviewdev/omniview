@@ -285,9 +285,10 @@ func kindForbidden() error {
 // A plugin UI can read only its host-approved foreign page anchor, never a list or its own target.
 // Browser and remote windows retain the window rules of the access policy.
 // An agent reads the resources that its roots are linked to through the tool of the relay that declares the operation, and counts no dependents: the hub holds the call to that operation at its
-// door ([owned]), so no other tool can ask it, and the reach of the session is the one every other read of an agent has.
+// door ([owned]), so no other tool can ask it, and the reach of the session is the one every other read of an agent has. The same holds for a statement: an agent runs one through the tool that declares
+// the operation, under the guest budget, and a plugin, the UI of a plugin and an automation run none.
 func (c *call) admitsOperation() bool {
-	if c.operation != OperationLinked && c.operation != OperationDependents {
+	if c.operation != OperationLinked && c.operation != OperationDependents && c.operation != OperationStatement {
 		return true
 	}
 	switch c.principal.Kind() {
@@ -296,7 +297,7 @@ func (c *call) admitsOperation() bool {
 	case invocation.KindPluginUI:
 		return c.operation == OperationLinked && c.anchor != nil && c.target.Reference != nil && c.hub.approved(c.principal, &c.target)
 	case invocation.KindAgent:
-		return c.operation == OperationLinked
+		return c.operation == OperationLinked || c.operation == OperationStatement
 	case invocation.KindPlugin, invocation.KindAutomation:
 		return false
 	}

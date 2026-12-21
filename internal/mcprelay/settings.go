@@ -227,7 +227,7 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		// One disclosure for every grant, including future tools, saved presets
 		// and connections that inherit the default and are not yet discovered.
 		if next.GraphReads {
-			request.Message += " Graph reads include resources, relationships, the facts recorded of them and counts of them, changes and trimmed action runs of connections the agent may read."
+			request.Message += " Graph reads include resources, relationships, the facts recorded of them and counts of them, changes, trimmed action runs and the rows of read-only statements of connections the agent may read."
 		}
 		if err = s.approveSettingsLocked(ctx, request); err != nil {
 			return false, err

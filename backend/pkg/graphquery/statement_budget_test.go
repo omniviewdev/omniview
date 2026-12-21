@@ -2,6 +2,8 @@ package graphquery
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -370,6 +373,103 @@ func TestAStatementOfAKindOfCallerThatRunsNoneIsRefusedBeforeTheReachIsComputed(
 			})
 		}
 	}
+}
+
+// An agent runs a statement only in a call that was admitted for the statement: the relay's authority admits the operation to the one tool that declares it, and the hub holds the call of an agent
+// to the operation it was admitted for, as it does for every read. A call admitted for another read is refused before the reach is computed and before the history is asked anything, and the one
+// that was admitted for the statement runs under the guest budget, which is a limit in every number.
+func TestAnAgentRunsAStatementOnlyInACallAdmittedForTheStatement(t *testing.T) {
+	f := newAgentFixture(t, false)
+	for _, operation := range []string{OperationActionRuns, OperationFind, OperationLinked, OperationCatalog, OperationNeighbourhood} {
+		_, err := f.hub.Statement(agentRead(f.ctx, t, operation), f.principal, StatementRequest{Target: f.connection(), Text: podStatement(), MaxRows: guestRows})
+		require.EqualError(t, err, historyForbidden().Error(), operation)
+	}
+	assert.Zero(t, f.reaches, "the host is asked nothing of the connection")
+	assert.Zero(t, f.reader.callCount(), "and the history is asked nothing")
+
+	ran, err := f.hub.Statement(f.statementCtx(), f.principal, StatementRequest{Target: f.connection(), Text: podStatement(), MaxRows: guestRows})
+	require.NoError(t, err)
+	assert.Equal(t, GuestStatementBudget(), ran.Budget)
+	assert.False(t, ran.Budget.Unbounded)
+}
+
+// The statement of an agent follows no link that keys make, whatever mode its request names: only the host and the person's own window follow links, so the hub plans and runs it with none, asks the
+// history for none, and answers what the mode off answers, for the plan as for the run. The host that names the same mode is answered the link, which is what makes the comparison prove something.
+func TestAnAgentsStatementFollowsNoLinkWhateverItsRequestSays(t *testing.T) {
+	// It names the gadget it starts from, so that its plan has one anchor and fits the budget of an agent.
+	const text = "MATCH (g:gadgets {scope:'',name:'gadget-1'})-[x:uses]->(w:widgets) RETURN g.name, x, w.name"
+	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, false, false)}, 1, bothAgents())
+	w.wholly()
+	asked := &statementCalls{Reader: w.hub.reader}
+	w.hub.reader = asked
+	first := w.byID("gadget")
+	read := func(scope *invocation.Scope, request StatementRequest) StatementResult {
+		t.Helper()
+		principal, ctx := w.callerFor(OperationStatement, scope, first)
+		request.Text, request.MaxRows = text, guestRows
+		result, err := w.hub.Statement(ctx, principal, request)
+		require.NoError(t, err)
+		return result
+	}
+
+	hosted, err := ReadEnvelope(read(invocation.NewScope(invocation.KindHost), StatementRequest{Links: LinksStrong}).Envelope)
+	require.NoError(t, err)
+	require.Len(t, hosted.Graph.Edges, 1, "the host follows the link, or what follows proves nothing")
+	asked.mu.Lock()
+	asked.queries = nil
+	asked.mu.Unlock()
+
+	agent := invocation.ForAgent("session-1")
+	for _, explain := range []bool{false, true} {
+		plain := read(agent, StatementRequest{Links: LinksOff, Explain: explain})
+		for _, mode := range []LinkMode{"", LinksStrong, LinksAll} {
+			assert.Equal(t, plain, read(agent, StatementRequest{Links: mode, Explain: explain}), "an agent is answered what the mode off answers, whatever mode it names: %q, explaining %v", mode, explain)
+		}
+		assert.Equal(t, GuestStatementBudget(), plain.Budget, "and it keeps the budget of a guest")
+		if !explain {
+			envelope, readErr := ReadEnvelope(plain.Envelope)
+			require.NoError(t, readErr)
+			assert.Empty(t, envelope.Graph.Edges, "an agent's statement crosses no link that keys make")
+		}
+	}
+	asked.mu.Lock()
+	defer asked.mu.Unlock()
+	require.NotEmpty(t, asked.queries)
+	for _, query := range asked.queries {
+		assert.False(t, query.Links || query.Weak, "the history is asked for no link, for the plan or for the run")
+	}
+}
+
+// The gate that states which kinds of caller run the operations that not every kind runs says it of a statement too: the host, a window and an agent run one, and a plugin, the UI of a plugin and an
+// automation run none. Every other operation is unchanged by it.
+func TestTheGateAdmitsAStatementToTheKindsThatRunOneAndToNoOther(t *testing.T) {
+	window := invocation.ForWindow(nil, "", nil)
+	for name, tc := range map[string]struct {
+		principal invocation.Principal
+		runs      bool
+	}{
+		"host":       {invocation.NewScope(invocation.KindHost).Principal(), true},
+		"window":     {window.Principal(), true},
+		"agent":      {invocation.ForAgent("session-1").Principal(), true},
+		"plugin UI":  {invocation.ForPluginUI("kubernetes", window.Principal()).Principal(), false},
+		"plugin":     {invocation.ForPlugin("kubernetes").Principal(), false},
+		"automation": {invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "kubernetes", "c1")).Principal(), false},
+	} {
+		statement := &call{operation: OperationStatement, principal: tc.principal}
+		assert.Equal(t, tc.runs, statement.admitsOperation(), name)
+		find := &call{operation: OperationFind, principal: tc.principal}
+		assert.True(t, find.admitsOperation(), "an operation that the gate does not name is admitted for every kind: %s", name)
+	}
+}
+
+// The refusal over budget is told apart from every other limit by the words of the hub, which carry no number.
+func TestTheRefusalOverBudgetIsToldApartFromEveryOtherLimit(t *testing.T) {
+	assert.True(t, OverBudget(overBudget()))
+	assert.True(t, OverBudget(fmt.Errorf("wrapped: %w", overBudget())))
+	assert.False(t, OverBudget(resourcev2.NewError("RESOURCE_LIMIT", "The graph history request is over a limit.")))
+	assert.False(t, OverBudget(resourcev2.NewError("FORBIDDEN", overBudgetSentence)))
+	assert.False(t, OverBudget(errors.New(overBudgetSentence)))
+	assert.False(t, OverBudget(nil))
 }
 
 // A call made for another caller is refused before the kind of the caller it names is looked at.

@@ -110,10 +110,17 @@ The `health` operation can return `null` when the provider has no assessment.
 Omniview's own tools are listed as `omniview_<area>_<verb>`. Plugin IDs cannot be `omniview`
 or start with `omniview_`. These names stay reserved even when no host tools are available.
 
-The recorded graph of your resources is read with eleven tools: `omniview_graph_neighbourhood`,
+The recorded graph of your resources is read with twelve tools: `omniview_graph_neighbourhood`,
 `omniview_graph_linked`, `omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`,
 `omniview_graph_changes`, `omniview_graph_history`, `omniview_graph_find`, `omniview_graph_catalog`,
-`omniview_graph_coverage` and `omniview_graph_action_runs`. `omniview_graph_linked` lists, for up
+`omniview_graph_coverage`, `omniview_graph_statement` and `omniview_graph_action_runs`.
+`omniview_graph_statement` runs one read-only statement over the connections the session may read.
+The host refuses comments, procedures, writes, `PROFILE` and inline `EXPLAIN`. For refused keywords,
+put property and variable names in backticks and rename matching parameters.
+The hub refuses a plan over the agent's budget (2 rounds, 6 reads of the history,
+50 starting resources and 500 rows) before running it. Set `explain` to read the plan and its cost
+beside the budget. Credential-like values are withheld. Withholding by column name is best-effort:
+an alias can rename a sensitive attribute and hide its original name. `omniview_graph_linked` lists, for up
 to 50 resources of one connection, the resources of the kinds you name that they are related to,
 and how many there are in all. The neighbourhood, history, find and linked tools can return the
 recorded facts you name, and the neighbourhood, history and find tools can count instead of list.
