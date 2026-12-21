@@ -127,8 +127,7 @@ function crowded(grid: Grid, x0: number, y0: number, x1: number, y1: number, exc
         continue;
       }
 
-      for (let i = 0; i < cell.length; i += 1) {
-        const at = cell[i]!;
+      for (const at of cell) {
         const other = grid.boxes[at]!;
         if (other.x0 < x1 && x0 < other.x1 && other.y0 < y1 && y0 < other.y1 && grid.ids[at] !== except) {
           return true;

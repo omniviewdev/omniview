@@ -8,6 +8,10 @@ import type { GraphEdgeRole } from './types';
 const DEFAULT_SPINE: readonly GraphEdgeRole[] = ['hierarchy', 'flow'];
 const CORNER = 8;
 
+// The loops of this file read their pins and fans by index, not with for...of (each has an oxlint-disable-next-line). A for...of step takes an iterator and a result
+// object, and the first call of a layout runs this code before V8 has compiled it: written as for...of, the nine loops make the first update at 1,000 nodes slower by
+// 0.39 to 0.51 ms (right and down, three runs of 100 paired Workers, thread CPU) over 16,698 steps. docs/graph/budgets.md has the figures.
+
 type Ends = { from: GraphPoint; to: GraphPoint; trunk?: string; readonly spine: boolean };
 
 /** In the original edge direction, even for a back edge reversed by the ranker. */
@@ -45,6 +49,7 @@ function fan(fans: Fans, node: PlacedNode, rank: number, side: number, pin: Pin)
     return;
   }
 
+  // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
   for (let i = 0; i < list.length; i += 1) {
     const other = list[i]!;
     if (other.rank === rank && other.side === side) {
@@ -62,6 +67,7 @@ function joinFans(starts: Fans, finishes: Fans): void {
   const candidates: Array<readonly [string, Pin[]]> = [];
   for (const [end, fans] of [['from', starts], ['to', finishes]] as const) {
     fans.forEach((list, node) => {
+      // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
       for (let i = 0; i < list.length; i += 1) {
         const { rank, side, pins } = list[i]!;
         if (pins.length > 1) {
@@ -72,12 +78,14 @@ function joinFans(starts: Fans, finishes: Fans): void {
   }
 
   candidates.sort(([a, left], [b, right]) => right.length - left.length || compare(a, b));
+  // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
   for (let i = 0; i < candidates.length; i += 1) {
     const [id, pins] = candidates[i]!;
     let leader: Pin | undefined;
     let distinct = false;
     let low = Infinity;
     let high = -Infinity;
+    // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
     for (let j = 0; j < pins.length; j += 1) {
       const pin = pins[j]!;
       if (pin.ends.trunk !== undefined) {
@@ -104,6 +112,7 @@ function joinFans(starts: Fans, finishes: Fans): void {
     }
 
     leader.cross = (low + high) / 2;
+    // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
     for (let j = 0; j < pins.length; j += 1) {
       const pin = pins[j]!;
       if (pin.ends.trunk === undefined) {
@@ -132,6 +141,7 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
   faces.forEach((pins, node) => {
     const box = attachment(node);
     let count = 0;
+    // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
     for (let i = 0; i < pins.length; i += 1) {
       if (pins[i]!.joined === undefined) {
         count += 1;
@@ -148,6 +158,7 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
     const length = high - low;
     const step = count === 1 ? 0 : Math.min(length / (count + 1), (length - 2 * CORNER) / (count - 1));
     let cross = (low + high - (count - 1) * step) / 2;
+    // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
     for (let i = 0; i < pins.length; i += 1) {
       const pin = pins[i]!;
       if (pin.joined === undefined) {
@@ -157,6 +168,7 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
     }
 
     if (count < pins.length) {
+      // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
       for (let i = 0; i < pins.length; i += 1) {
         const pin = pins[i]!;
         if (pin.joined !== undefined) {
@@ -177,6 +189,7 @@ export function ports({ edges, byId, flow, options }: RoutingInput): ReadonlyMap
   const starts: Fans = new Map();
   const finishes: Fans = new Map();
   const result = new Map<string, Ports>();
+  // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
   for (let i = 0; i < edges.length; i += 1) {
     const edge = edges[i]!;
     if (edge.from === edge.to) {

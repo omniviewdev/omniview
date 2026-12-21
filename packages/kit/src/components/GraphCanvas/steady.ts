@@ -189,8 +189,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
 
   const ranks = rankFlow(model, options, { rank: held ?? forest.rank, parent: preferred ?? forest.parent });
   const { rank, parent, reversed, conflicts } = ranks;
-  for (let i = 0; i < previous.nodes.length; i += 1) {
-    const old = previous.nodes[i]!;
+  for (const old of previous.nodes) {
     const { id, x, y, box } = old;
     const node = model.byId.get(id);
     if (node === undefined) {
@@ -247,8 +246,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     }
   }
 
-  for (let i = 0; i < model.nodes.length; i += 1) {
-    const node = model.nodes[i]!;
+  for (const node of model.nodes) {
     const { id } = node;
     const frame = frameOf(node.groupId);
     if (frame !== root) {

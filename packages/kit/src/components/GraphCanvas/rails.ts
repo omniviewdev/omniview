@@ -86,8 +86,7 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
 
   const links = new Map<string, Link>();
   const dirty = new Set<string>();
-  for (let i = 0; i < input.edges.length; i += 1) {
-    const { id, from, to } = input.edges[i]!;
+  for (const { id, from, to } of input.edges) {
     const ends = ports.get(id);
     if (ends === undefined) {
       continue;
@@ -211,8 +210,7 @@ function packRails(spans: readonly Rail[]): number {
   const held: boolean[] = [];
   let tracks = 0;
   let end = 0;
-  for (let i = 0; i < starts.length; i += 1) {
-    const span = starts[i]!;
+  for (const span of starts) {
     while (ends[end]!.last < span.first) {
       held[ends[end]!.offset] = false;
       end += 1;
@@ -230,8 +228,8 @@ function packRails(spans: readonly Rail[]): number {
     }
   }
 
-  for (let i = 0; i < starts.length; i += 1) {
-    starts[i]!.offset *= TRACK;
+  for (const span of starts) {
+    span.offset *= TRACK;
   }
 
   return (tracks - 1) * TRACK;

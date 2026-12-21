@@ -859,6 +859,7 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
   }
 
   function points(path: readonly GraphPoint[]) {
+    // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: the most steps of any loop (17,046 in 4,000 calls in the first update at 1,000 nodes), +0.09 to +0.31 ms when converted (docs/graph/budgets.md)
     for (let i = 0; i < path.length; i += 1) {
       const { x, y } = path[i]!;
       if (x < x0) {
@@ -879,16 +880,15 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
     }
   }
 
-  for (let i = 0; i < nodes.length; i += 1) {
-    include(nodes[i]!.box);
+  for (const { box } of nodes) {
+    include(box);
   }
 
-  for (let i = 0; i < groups.length; i += 1) {
-    include(groups[i]!.box);
+  for (const { box } of groups) {
+    include(box);
   }
 
-  for (let i = 0; i < edges.length; i += 1) {
-    const { route } = edges[i]!;
+  for (const { route } of edges) {
     points(route.path.points);
     points(route.arrow);
   }
@@ -904,8 +904,7 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
   const byId = new Map<string, PlacedNode>();
   const centreId = model.centre?.id;
   const changed = arranged.steady?.changed;
-  for (let i = 0; i < arranged.order.length; i += 1) {
-    const id = arranged.order[i]!;
+  for (const id of arranged.order) {
     const at = arranged.positions.get(id);
     if (at === undefined) {
       continue;
@@ -940,8 +939,7 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
   const old = previous?.edges;
   let cursor = 0;
   const edges: PlacedEdge[] = [];
-  for (let i = 0; i < routed.edges.length; i += 1) {
-    const edge = routed.edges[i]!;
+  for (const edge of routed.edges) {
     while (old !== undefined && cursor < old.length && old[cursor]!.id < edge.id) {
       cursor += 1;
     }
