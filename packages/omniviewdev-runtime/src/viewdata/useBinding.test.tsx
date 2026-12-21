@@ -12,6 +12,8 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource
 }));
 vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn() }));
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
+const graphView = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string }, read: string) => Promise<unknown>>() }));
+vi.mock('./graph', () => ({ openGraphView: graphView.open }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn(), release: vi.fn() } }));
 
 import { resetConnectionReadinessForTests } from '../connection/connectionReadiness';
@@ -19,7 +21,8 @@ import { PluginContext } from '../context/plugins/PluginContext';
 import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
 import { useResources } from '../hooks/resource/useResources';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
-import type { ObjectBinding, ResourcesBinding } from './binding';
+import type { GraphMatches } from '../resource/v2/graph-history';
+import type { ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
 import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
 import type { DataState } from './state';
@@ -494,27 +497,54 @@ describe('the views it holds', () => {
   });
 });
 
-describe('a binding of a source that no session answers', () => {
-  // The host's own sections read the graph hub through a hook that is not public (`useGraphBinding`). What a plugin's code passes here, typed or not, is refused: its window's answer would be far more than the plugin may read of the graph.
-  const graphBinding = { source: 'graph', read: 'neighbourhood', request: { target: { pluginID: 'plugin', reference: object.subject.reference } } };
+describe('a graph binding', () => {
+  const pageBinding: PluginGraphBinding = { source: 'graph', read: 'find', request: { target: { pluginID: 'owner', route }, type: 'items' } as never };
+  const answer = { matches: [] };
 
-  it.each([['outside any plugin', undefined], ['inside a plugin\'s page', 'owner']] as const)('is refused whoever reads it, %s: UNSUPPORTED, no data, and the host is asked nothing', async (_name, pluginId) => {
-    owner = pluginId;
-    const view = renderHook(() => useBinding(graphBinding as unknown as ObjectBinding), { wrapper });
+  beforeEach(() => {
+    graphView.open.mockReset().mockResolvedValue({
+      subscribe: () => () => {}, getSnapshot: () => ({ data: answer, state: live }), visible: vi.fn().mockResolvedValue(undefined), refresh: async () => undefined, close: async () => undefined,
+    });
+  });
+
+  it('is served under a plugin\'s page, with the plugin of the page written into the binding whatever the page says', async () => {
+    owner = 'owner';
+    const forged = { ...pageBinding, plugin: 'other' } as unknown as PluginGraphBinding;
+    const view = renderHook(() => useBinding(forged), { wrapper });
+    await waitFor(() => { expect(view.result.current.data).toBe(answer); });
+
+    expect(view.result.current.state).toBe(live);
+    expect(JSON.parse(graphView.open.mock.calls[0][0].binding)).toMatchObject({ source: 'graph', read: 'find', plugin: 'owner' });
+    expect(mocks.open).not.toHaveBeenCalled();
+  });
+
+  it('names the plugin of the page whatever the caller owns: a toJSON or a getter cannot omit or replace it', async () => {
+    owner = 'owner';
+    const tricky = {
+      source: 'graph', read: 'find', request: pageBinding.request, toJSON: () => ({ source: 'graph', read: 'info', request: {} }),
+      get plugin() { return 'other'; },
+    } as unknown as PluginGraphBinding;
+    const view = renderHook(() => useBinding(tricky), { wrapper });
+    await waitFor(() => { expect(graphView.open).toHaveBeenCalled(); });
+    expect(view.result.current.state).toBeDefined();
+
+    const sent = graphView.open.mock.calls[0][0].binding;
+    expect(JSON.parse(sent)).toMatchObject({ source: 'graph', read: 'find', plugin: 'owner' });
+    expect(graphView.open.mock.calls[0][1]).toBe('find');
+  });
+
+  it('is refused outside a plugin\'s page: UNSUPPORTED, no data, and the host is asked nothing', async () => {
+    const view = renderHook(() => useBinding(pageBinding), { wrapper });
     await advance(50);
 
     expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'UNSUPPORTED' } });
     expect(view.result.current.data).toBeUndefined();
     await expect(view.result.current.refresh()).resolves.toBeUndefined();
+    expect(graphView.open).not.toHaveBeenCalled();
     expect(mocks.open).not.toHaveBeenCalled();
-    expect(mocks.check).not.toHaveBeenCalled();
   });
 
-  it('is one state for every reader, so that a render that has nothing new changes nothing', async () => {
-    const view = renderHook(() => useBinding(graphBinding as unknown as ObjectBinding), { wrapper });
-    const first = view.result.current.state;
-    view.rerender();
-
-    expect(view.result.current.state).toBe(first);
+  it('types its data as the answer of its read', () => {
+    expectTypeOf(useBinding<Extract<PluginGraphBinding, { read: 'find' }>>).returns.toEqualTypeOf<BindingResult<GraphMatches | undefined>>();
   });
 });

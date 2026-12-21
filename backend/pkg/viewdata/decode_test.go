@@ -282,7 +282,7 @@ func refusals() []refusalCase {
 		{"a projection", resources + `,"projection":{"fields":["/SENTINEL"]}}`, invalid, `Binding field "projection" is not defined for source "resources".`},
 		{"a visibility", schema + `,"visible":false}`, invalid, `Binding field "visible" is not defined for source "schema".`},
 		{"a first member outside the resources arm", schema + `,"first":"page"}`, invalid, `Binding field "first" is not defined for source "schema".`},
-		{"a member of another arm, on the graph", graph + `,"request":{},"plugin":"SENTINEL"}`, invalid, `Binding field "plugin" is not defined for source "graph".`},
+		{"a member of another arm, on the graph", graph + `,"request":{},"action":"SENTINEL"}`, invalid, `Binding field "action" is not defined for source "graph".`},
 		{"first member left over, in order", schema + `,"zeta":1,"alpha":2}`, invalid, `Binding field "alpha" is not defined for source "schema".`},
 		{"an unknown member with a name that is unsafe to repeat", schema + `,"a b":"SENTINEL"}`, invalid, `Binding field (unnamed) is not defined for source "schema".`},
 		{"an unknown member with a long name", schema + `,"` + strings.Repeat("a", 65) + `":1}`, invalid, `Binding field (unnamed) is not defined for source "schema".`},

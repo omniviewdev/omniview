@@ -9,7 +9,7 @@ import { useConnectionGeneration } from '../hooks/resource/useConnectionGenerati
 import type { Value } from '../resource/v2/domain';
 import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { Binding, BindingProjection, ObjectBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
+import type { Binding, BindingProjection, GraphAnswers, ObjectBinding, PluginGraphBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
 import { bindingOpenOf } from './open';
@@ -17,12 +17,13 @@ import { acquireView, refreshView, registryFor, releaseView, useViewObserver, ty
 import { openSchemaView } from './schemaView';
 import { failedState, idleState, loadingState, ownState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
+import { useGraphBinding } from './useGraphBinding';
 
 /**
  * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` binding, the output (or none yet) of the action of a `read`
- * binding, and nothing of no binding.
+ * binding, the answer (or none yet) of a plugin page's `graph` binding, and nothing of no binding.
  */
-export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[]
+export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? GraphAnswers[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[]
   : B extends ObjectBinding ? HostRecord | undefined
     : B extends SchemaBinding ? SchemaAnswer | undefined
       : B extends ReadBinding ? Value | undefined : undefined;
@@ -50,12 +51,28 @@ const specOf = (open: ViewOpen, source: Binding['source']): ViewSpec => ({
 });
 
 /**
- * What a binding of a source that this hook does not read says: it is refused. The graph hub is read by the host's own sections through a hook that is not public, and never by a plugin's code, which the host's window would answer
- * with far more than the plugin may read of the graph (`ctx.history` is one plugin, one recorded connection, the fields it picks and no runs).
+ * What a binding of a source that this hook does not read says: it is refused. A graph binding is served only under a plugin's page (`PluginGraphBinding`): the host's own sections read the whole graph through a hook that is not public.
  */
 const unsupported: DataState = Object.freeze(failedState('UNSUPPORTED', undefined, 'This binding is not read through useBinding.'));
 
-/** The sources that `useBinding` reads. A source of a binding that is none of them is refused. */
+/** A plain copy of the data a caller wrote: own enumerable fields only (a getter is read once), and no function, so that no `toJSON` of the caller's can change what is sent. */
+function plainCopy(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(plainCopy);
+  if (typeof value !== 'object' || value === null) return typeof value === 'function' ? undefined : value;
+  const copy: Record<string, unknown> = {};
+  for (const [name, field] of Object.entries(value)) {
+    if (typeof field !== 'function') copy[name] = plainCopy(field);
+  }
+  return copy;
+}
+
+/** The graph binding of a plugin's page, built from the data fields of the caller's value alone and with the plugin of the page, so that nothing the caller owns can omit or replace the plugin. */
+function pageGraphBinding(binding: PluginGraphBinding, plugin: string): PluginGraphBinding & { readonly plugin: string } {
+  const { read, request } = binding;
+  return { source: 'graph', read, request: plainCopy(request), plugin } as PluginGraphBinding & { readonly plugin: string };
+}
+
+/** The sources that `useBinding` reads through a session, the catalog or the action hub. The graph is read apart (`useGraphBinding`), and only for a plugin's page. A source of a binding that is none of them is refused. */
 const served: readonly string[] = ['resources', 'object', 'schema', 'read'];
 
 const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown => ({
@@ -74,15 +91,19 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  * with its last view (30 s later, for a source of resources), so a forgotten tab holds no watch of a plugin. A panel that is shown after that keeps the rows it held, as stale, until the host's current snapshot arrives.
  * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders.
  */
-export function useBinding<B extends Binding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
+export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
   // The compiler's cache would only hold what the state below already holds, in the bytes of every window's entry.
   'use no memo';
   const queryClient = useQueryClient();
   const speculative = useInResourcePrefetchScope();
   const context = React.useContext(PluginContext);
-  // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names: the graph's among them. The hooks below read nothing for it.
-  const refused = binding !== undefined && !served.includes(binding.source);
-  const sessionBinding = refused ? undefined : binding;
+  // A graph binding is read through the graph's own view, under a plugin's page only, with the plugin of the page written into it. Outside a plugin's page it is refused, and reads nothing.
+  const isGraph = binding?.source === 'graph';
+  const graphBinding = isGraph && context ? pageGraphBinding(binding as PluginGraphBinding, context.pluginId) : undefined;
+  const graph = useGraphBinding(graphBinding);
+  // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names. The hooks below read nothing for it.
+  const refused = binding !== undefined && !isGraph && !served.includes(binding.source);
+  const sessionBinding = refused || isGraph ? undefined : (binding as Binding | undefined);
   const named = sessionBinding && { ...sessionBinding, plugin: context?.pluginId ?? sessionBinding.plugin };
   const key = named ? hashKey([named, projection ?? null]) : '';
   /** What the first render of a key held: the open that its binding says. */
@@ -149,7 +170,8 @@ export function useBinding<B extends Binding | undefined>(binding: B, projection
       if (!(error instanceof CancelledError)) throw error;
     });
   }, [registry, open, source, viewKey, generation]);
-  if (refused) return { data: undefined, state: unsupported, refresh: async () => undefined } as BindingResult<BindingData<B>>;
+  if (refused || isGraph && !context) return { data: undefined, state: unsupported, refresh: async () => undefined } as BindingResult<BindingData<B>>;
+  if (isGraph) return graph as BindingResult<BindingData<B>>;
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),
     state: shown?.state.phase === 'ready' && hiddenPausePassed(entry?.hiddenAt) ? ownState('loading', shown.state) : shown?.state ?? (registry ? loadingState : idleState),
