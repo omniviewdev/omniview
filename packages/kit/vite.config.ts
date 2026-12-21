@@ -25,7 +25,7 @@ const domTests = [
 ];
 
 // structuredClone crosses VM realms. Stylelint's config loader needs Node's native module loader.
-const forksOnly = ['src/components/GraphCanvas/laneBands.test.ts', 'scripts/stylelint.test.ts'];
+const forksOnly = ['src/components/GraphCanvas/laneBands.test.ts', 'src/components/GraphCanvas/layoutClient.test.ts', 'scripts/stylelint.test.ts'];
 
 // LIB-28: no Markdown parser on the first screen; follow every static import of the entry.
 const lazyMarkdown: Plugin = {
@@ -48,6 +48,8 @@ const lazyMarkdown: Plugin = {
 // has no Babel option), the compiler pinned in package.json, and CSS Modules through Lightning CSS. The host's Vite 7 only
 // bundles the finished package, so the two do not have to agree.
 export default defineConfig({
+  // Relative asset URLs, as in the editor build: a consumer's bundler copies the Smart Graph layout worker (`new URL('assets/…', import.meta.url)`) into its own assets.
+  base: './',
   ...(cacheDir === undefined ? {} : { cacheDir }),
   plugins: [
     react(),
@@ -63,6 +65,8 @@ export default defineConfig({
   // TanStack Table's store reaches React's CommonJS with-selector shim, which a bundle cannot call in a browser (`require("react")`); React 19
   // has the hook, so the specifier points at an ES module of the kit's own (src/table/useSyncExternalStoreWithSelector.ts).
   resolve: { alias: { 'use-sync-external-store/shim/with-selector': path.join(root, 'src/table/useSyncExternalStoreWithSelector.ts') } },
+  // The layout worker is fetched by URL, so a consumer's bundler copies it as it is and never minifies it: the kit does (`base` above).
+  worker: { rolldownOptions: { output: { minify: true } } },
   css: {
     transformer: 'lightningcss',
     lightningcss: { cssModules: { pattern: '[name]_[local]_[hash]' } },
