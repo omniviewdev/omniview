@@ -52,6 +52,7 @@ runs:
     # Let PRs reuse unchanged objects across dependency updates and week
     # boundaries. The trusted primer builds each new graph from scratch.
     - id: restore
+      if: ${{ github.event_name != 'pull_request' }}
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.paths.outputs.paths }}
