@@ -1,0 +1,231 @@
+@layer ov.components {
+  /* The part is a search lane above a scroll region. In a pane it draws no fill and no edge: the pane owns them. */
+  .root {
+    /* The row height at the density in force: the part reads it back from here, so that what it windows by is what the rows are drawn at. */
+    --_row-height: var(--ov-row-height);
+
+    /* Where the values start, from the edge of the tree: a row's name is as wide as this less its own indent, so that the values of every depth line up. */
+    --_key-col: 28ch;
+
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    min-block-size: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-height='fill'] {
+    block-size: 100%;
+  }
+
+  .root[data-ov-height='content'] {
+    block-size: auto;
+  }
+
+  /* A box of its own: an edge and the control radius, with the rows inside it. */
+  .root[data-ov-surface='bordered'] {
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-island);
+  }
+
+  .search {
+    flex: none;
+    padding: var(--ov-row-inset);
+  }
+
+  .viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  .root[data-ov-height='fill'] .viewport {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .root[data-ov-height='content'] .viewport {
+    overflow: hidden;
+  }
+
+  /* As tall as every row. The rows that are drawn stand together after the rows that are scrolled away, in the flow: a row has no place of its own, so opening a group moves the rows after it and draws none of them again. */
+  .canvas {
+    --_total: 0;
+    --_start: 0;
+
+    position: relative;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    block-size: calc(var(--_total) * var(--_row-height));
+  }
+
+  .window {
+    position: absolute;
+    inset-block-start: calc(var(--_start) * var(--_row-height));
+    inset-inline: 0;
+  }
+
+  /* A row starts at the row inset plus its depth times the indent step, then holds the chevron slot, the name (as wide as the value column allows, so that values line up), the value, and what the field model knows. */
+  .row {
+    --_depth: 0;
+
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-indent-gap);
+    block-size: var(--_row-height);
+    padding-inline-start: calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step));
+    padding-inline-end: var(--ov-row-inset);
+    color: var(--ov-fg);
+    cursor: default;
+  }
+
+  /* The row that holds the Tab stop, scrolled out of the window: kept in the document at its own place, out of the flow of the drawn rows. */
+  .row[data-ov-outside] {
+    --_outside: 0;
+
+    position: absolute;
+    inset-block-start: calc(var(--_outside) * var(--_row-height));
+    inset-inline: 0;
+  }
+
+  .row:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .row:focus {
+    outline: 0;
+  }
+
+  .row:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .disclosure {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--ov-disclosure-size);
+    block-size: var(--ov-disclosure-size);
+    color: var(--ov-icon);
+    cursor: pointer;
+  }
+
+  .row[aria-expanded='true'] .disclosure > svg {
+    transform: rotate(90deg);
+  }
+
+  .key {
+    flex: none;
+    min-inline-size: 0;
+    inline-size: max(8ch, calc(var(--_key-col) - var(--_depth) * var(--ov-indent-step)));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .required {
+    flex: none;
+    margin-inline-start: calc(-1 * var(--ov-indent-gap));
+    color: var(--ov-data-red);
+  }
+
+  /* The value is one line in the code face, cut at the edge of its lane (the tree has cut it at 160 characters first). */
+  .value {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .value[data-ov-part='summary'] {
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+  }
+
+  .value[data-ov-kind='null'],
+  .value[data-ov-kind='undefined'],
+  .cell[data-ov-kind='null'],
+  .cell[data-ov-kind='undefined'] {
+    color: var(--ov-fg-muted);
+  }
+
+  /* What the tree did not read (a circular member, a getter, a member whose read threw, members over a budget): said, in the muted face, never left out. */
+  .value:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable'], [data-ov-kind='more'], [data-ov-kind='omitted']),
+  .cell:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable'], [data-ov-kind='omitted']) {
+    color: var(--ov-fg-muted);
+    font-style: italic;
+  }
+
+  /* The columns of a table: the same grid on the array's row (their names) and on every row under it (their cells). */
+  .cells {
+    --_columns: 1;
+
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: repeat(var(--_columns), minmax(0, 1fr));
+    gap: var(--ov-indent-gap);
+    min-inline-size: 0;
+  }
+
+  .cell {
+    min-inline-size: 0;
+    overflow: hidden;
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .column {
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .type {
+    flex: none;
+    max-inline-size: 16ch;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    color: var(--ov-icon);
+  }
+
+  /* A field the model does not describe: a mark that is there to be found, not to be read. */
+  .mark[data-ov-quiet] {
+    opacity: 0.5;
+  }
+
+  .empty {
+    padding: var(--ov-row-inset);
+    color: var(--ov-fg-muted);
+  }
+}
