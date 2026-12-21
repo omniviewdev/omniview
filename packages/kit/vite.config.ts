@@ -168,6 +168,9 @@ export default defineConfig({
         test: {
           name: 'dom',
           environment: 'jsdom',
+          // The scale and a11y-matrix tests (400-row lists, large trees, 50k-line logs) are CPU-bound and run long on loaded 2-CPU CI runners.
+          // The timeout is a hang guard, not a performance budget: no assertion depends on time.
+          testTimeout: 20_000,
           setupFiles: ['./vitest.setup.ts'],
           include: domTests,
         },
