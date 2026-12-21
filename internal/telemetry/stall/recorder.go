@@ -1,8 +1,10 @@
 package stall
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"runtime/trace"
 	"sync"
 	"time"
 
@@ -27,6 +29,9 @@ type recorder struct {
 	closed  bool      // closed for good
 	taken   int       // snapshots written or being written
 	last    time.Time // when the last snapshot was taken; zero before the first
+	// One extra automatic slot for sustained failures, independent of stall spacing.
+	rpcTaken bool
+	epoch    uint64
 	// demandTaken and demandLast count the snapshots a person asked for, apart from the stalls'.
 	demandTaken int
 	demandLast  time.Time
@@ -48,6 +53,9 @@ func (r *recorder) block(blocked bool) {
 	r.mu.Lock()
 	changed := r.blocked != blocked
 	r.blocked = blocked
+	if changed {
+		r.epoch++
+	}
 	r.mu.Unlock()
 	if changed {
 		go func() {
@@ -149,6 +157,65 @@ func (r *recorder) release(at, prev time.Time) {
 	r.taken--
 	if r.last.Equal(at) {
 		r.last = prev
+	}
+}
+
+// RPCWindow identifies an uninterrupted period of local recording. A zero window
+// cannot capture anything. Never carry a failure streak across a consent change.
+type RPCWindow struct {
+	r     *recorder
+	epoch uint64
+}
+
+// RPCWindow returns the active recording window if the RPC slot is available.
+func (m *Monitor) RPCWindow() RPCWindow {
+	if m == nil || m.flight == nil {
+		return RPCWindow{}
+	}
+	r := m.flight
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rec == nil || r.blocked || r.closed || r.rpcTaken {
+		return RPCWindow{}
+	}
+	return RPCWindow{r: r, epoch: r.epoch}
+}
+
+// Snapshot saves the host execution trace, including runtime stack samples.
+// Only closed classifications and local numbers enter the trace marker. The
+// backend ordinal identifies a host-observed lifetime, not a socket or peer.
+func (w RPCWindow) Snapshot(backend uint64, deadline bool, fetch, health, streak time.Duration) {
+	r := w.r
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	rec := r.rec
+	if rec == nil || r.epoch != w.epoch || r.blocked || r.closed || r.rpcTaken {
+		r.mu.Unlock()
+		return
+	}
+	r.rpcTaken = true
+
+	class := "unavailable"
+	if deadline {
+		class = "deadline"
+	}
+	trace.Logf(context.Background(), "plugin.rpc.failure",
+		"backend=%d health=%s fetch_us=%d health_us=%d streak_us=%d",
+		backend, class, fetch.Microseconds(), health.Microseconds(), streak.Microseconds())
+	r.mu.Unlock()
+	path, err := rec.Snapshot("rpc_" + class)
+	r.mu.Lock()
+	revoked := r.epoch != w.epoch
+	// A concurrent stall or manual snapshot must not consume this slot.
+	// Don't repeatedly attempt disk writes on persistent storage errors.
+	if revoked || err == flight.ErrBusy || err == flight.ErrRateLimited {
+		r.rpcTaken = false
+	}
+	r.mu.Unlock()
+	if revoked && path != "" {
+		_ = os.Remove(path)
 	}
 }
 
