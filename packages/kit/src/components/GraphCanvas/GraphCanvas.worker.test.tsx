@@ -84,17 +84,30 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     expect(boxOf(container, 'a')).toBe(a);
   });
 
-  it('never draws an answer for inputs it no longer has, even one that arrives late', () => {
-    const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a'])} />);
+  it('draws through a feed that changes faster than a round trip, then draws the latest', () => {
+    const ids = (n: number) => ['hub', ...Array.from({ length: n }, (_, i) => `n${i}`)];
+    const { container, rerender } = render(<GraphCanvas {...props(ids(1))} />);
+    // Each answer arrives only after the next change: by then every answer is for inputs the canvas no longer has.
+    for (let n = 2; n <= 8; n += 1) {
+      rerender(<GraphCanvas {...props(ids(n))} />);
+      const oldest = requests.find((item) => !item.answered);
+      if (oldest !== undefined) {
+        answer(oldest);
+      }
+    }
+
+    expect(drawn(container).length).toBeGreaterThan(0);
+    expect(requests.some(({ cancelled }) => cancelled)).toBe(false);
     settle();
-    rerender(<GraphCanvas {...props(['hub', 'a', 'b'])} />);
-    const stale = last();
-    rerender(<GraphCanvas {...props(['hub', 'a', 'c'])} />);
-    expect(stale.cancelled).toBe(true);
-    answer(stale);
-    expect(drawn(container)).toEqual(['a', 'hub']);
-    settle();
-    expect(drawn(container)).toEqual(['a', 'c', 'hub']);
+    expect(drawn(container)).toEqual(ids(8).sort());
+  });
+
+  it('cancels a sent request when the canvas no longer needs one', () => {
+    const input = props(['hub', 'a']);
+    const { rerender } = render(<GraphCanvas {...input} />);
+    const sent = last();
+    rerender(<GraphCanvas {...input} layout="rings" />);
+    expect(sent.cancelled).toBe(true);
   });
 
   it('repaints a status without a request', () => {

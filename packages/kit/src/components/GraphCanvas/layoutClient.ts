@@ -103,7 +103,14 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
 
           sent.delete(data.id);
           if (data.type === 'failed') {
-            settle(entry, { error: new Error(data.message) });
+            // The engine's error as the worker threw it: its name, message and stack.
+            const error = new Error(data.message);
+            error.name = data.name;
+            if (data.stack !== undefined) {
+              error.stack = data.stack;
+            }
+
+            settle(entry, { error });
           } else if (data.type === 'shaped') {
             const { job } = entry;
             settle(entry, { result: entry.cancelled || job.op !== 'shape' ? data.shaped : rebind(data.shaped, data.origins, job.input) });

@@ -64,7 +64,7 @@ export type ShapeOrigins = { readonly nodes: Int32Array; readonly edges: Int32Ar
 export type FromWorker =
   | { readonly type: 'done'; readonly id: number; readonly layout: GraphLayout }
   | { readonly type: 'shaped'; readonly id: number; readonly shaped: ShapedGraph; readonly origins: ShapeOrigins }
-  | { readonly type: 'failed'; readonly id: number; readonly message: string };
+  | { readonly type: 'failed'; readonly id: number; readonly name: string; readonly message: string; readonly stack: string | undefined };
 
 function origins<T>(drawn: readonly T[], input: readonly T[]): Int32Array {
   const index = new Map<T, number>();
@@ -145,7 +145,8 @@ export function serveLayouts(post: (message: FromWorker, transfer: Transferable[
       held.set(id, layout);
       post({ type: 'done', id, layout }, []);
     } catch (error) {
-      post({ type: 'failed', id, message: error instanceof Error ? error.message : String(error) }, []);
+      const failure = error instanceof Error ? error : new Error(String(error));
+      post({ type: 'failed', id, name: failure.name, message: failure.message, stack: failure.stack }, []);
     }
   };
 }

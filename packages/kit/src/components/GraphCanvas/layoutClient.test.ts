@@ -140,6 +140,8 @@ describe('the layout client', () => {
     channel.request(layoutOf(first, broken), got.answer);
     fake.step();
     expect(got.failed).toHaveLength(1);
+    expect(got.failed[0]!.name).toBe('TypeError');
+    expect(got.failed[0]!.stack).toContain('TypeError');
   });
 
   it('makes the layouts on the page when the worker fails to load, the one in flight and every one after', () => {
