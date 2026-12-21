@@ -14,7 +14,15 @@
 //  3. [Quote] the text. Text that came from a plugin, a cluster or a person is data, and
 //     the envelope says so; no text can end its own envelope.
 //
-// The package holds no policy about who may read what, and no limit of any one tool: a
-// caller passes its limits in a [Budget]. It imports neither Wails, nor the MCP relay,
-// nor the plugin log package, so that a headless runner can use it.
+// The relay and every family of host tools size their replies through this one budget.
+// Its size is the person's setting: the relay puts it in the context of a call with
+// [WithResponseBytes], and a family that sizes its own reply reads it with
+// [ResponseBytesFrom]. It is [DefaultResponseBytes] until the person sets another, and
+// never more than [MaxResponseBytes]. An agent can ask for less and never for more.
+//
+// The limits of what one call may ask for (records, events, log lines, points) are
+// defined once, in limits.go. The package holds no policy about who may read what. It
+// imports neither Wails, nor the MCP relay, nor the plugin log package, so that a headless
+// runner can use it. The package agentouttest holds hostile text for the tests of every
+// caller.
 package agentout
