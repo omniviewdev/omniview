@@ -146,18 +146,24 @@ func TestProviderCannotAdvertiseTheRetiredHostPrefix(t *testing.T) {
 	}
 }
 
-// A bulk member of either kind of reserved id is refused before the descriptor is looked at.
+// A bulk member of either kind of reserved id is refused. The member is an exact instance request that the same check passes under an id of the provider's own, so the
+// refusal is the id's.
 func TestBulkMemberRefusesEveryReservedID(t *testing.T) {
+	control := newBulkTestFixture(t, 1, false, nil)
+	_, _, err := validateBulkMember(control.ctx, control.input.Requests[0])
+	require.NoError(t, err, "the member passes under the provider's own id")
+
 	for _, id := range []string{DeleteActionID, "omniview/dev.plugins.v0", "omniview/anything", "@" + "host/delete"} {
 		t.Run(id, func(t *testing.T) {
-			fixture := newRegistryFixture(t, 1, 1)
-			request := fixture.request()
+			f := newBulkTestFixture(t, 1, false, nil)
+			request := f.input.Requests[0]
 			request.Action = id
-			descriptor := fixture.list[0].Clone()
+			descriptor := request.ExpectedDescriptor.Clone()
 			descriptor.ID = id
 			request.ExpectedDescriptor = &descriptor
-			_, _, err := validateBulkMember(t.Context(), request)
-			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+			_, _, refused := validateBulkMember(f.ctx, request)
+			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(refused))
+			require.Contains(t, refused.Error(), "Bulk actions require an exact advertised instance action for every resource.")
 		})
 	}
 }

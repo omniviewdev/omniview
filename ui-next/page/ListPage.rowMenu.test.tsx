@@ -77,7 +77,7 @@ describe('ListPage: the menu of a row', () => {
     const extendRowMenu = vi.fn((row: Item, items: readonly MenuItem[]): readonly MenuItem[] => [...items, { kind: 'action', id: 'more', label: `More for ${row.key}`, onSelect: () => undefined }]);
     const { rerender } = render(page({ ...base, rowMenu: own }, undefined, { extendRowMenu }));
     fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
-    expect(extendRowMenu).toHaveBeenCalledExactlyOnceWith(ITEMS[0], [expect.objectContaining({ id: 'open' })]);
+    expect(extendRowMenu).toHaveBeenCalledExactlyOnceWith(ITEMS[0], [expect.objectContaining({ id: 'page:0:open' })]);
     expect(drawn()).toEqual(['Open alpha', 'More for a']);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     rerender(page(base, undefined, { extendRowMenu }));
@@ -100,6 +100,52 @@ describe('ListPage: the menu of a row', () => {
     fireEvent.contextMenu(rowOf('beta'), { button: 2 });
     expect(drawn()).toEqual(['More for b']);
     expect(say).toHaveBeenCalledOnce();
+  });
+
+  // The host draws its own items by keys of its own (`omniview.menu:…`, the id of an action, `extension:…`). A page chooses the ids of its items, and one that chose such a key,
+  // or the key of another of its items, must not stand for the host's item: the items of a menu are all keyed apart, and a choice reaches the item that was chosen.
+  it('keys every item of the page apart from every item of the host and from each other, whatever ids the page chose', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const chosen = { page: vi.fn(), pageDelete: vi.fn(), first: vi.fn(), second: vi.fn(), native: vi.fn() };
+    const NATIVE = 'omniview/resource.delete.v1';
+    const items = (): readonly MenuItem[] => [
+      { kind: 'action', id: 'omniview.menu:row', label: 'Page menu row', onSelect: chosen.page },
+      { kind: 'action', id: 'page:omniview.menu:row', label: 'Page prefixed row', onSelect: () => undefined },
+      { kind: 'action', id: NATIVE, label: 'Page delete', onSelect: chosen.pageDelete },
+      { kind: 'action', id: 'open', label: 'Open first', onSelect: chosen.first },
+      { kind: 'action', id: 'open', label: 'Open second', onSelect: chosen.second },
+    ];
+    const rowItems: NonNullable<NonNullable<ListPageProps<Item>['selection']>['rowItems']> = () => [
+      { kind: 'action', id: NATIVE, label: 'Delete', destructive: true, onSelect: chosen.native },
+    ];
+    const seen: string[][] = [];
+    const extendRowMenu = (_row: Item, all: readonly MenuItem[]): readonly MenuItem[] => {
+      seen.push(all.map(entry => entry.id));
+      return all;
+    };
+
+    render(page({ ...base, rowMenu: items }, undefined, { selection: { actions: [], rowItems }, extendRowMenu }));
+    fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
+    expect(drawn()).toEqual(['Page menu row', 'Page prefixed row', 'Page delete', 'Open first', 'Open second', 'Delete']);
+    const ids = seen.at(-1) ?? [];
+    expect(ids).toHaveLength(6);
+    expect(new Set(ids).size).toBe(6);
+    expect(ids.filter(id => id === NATIVE)).toEqual([NATIVE]);
+    expect(ids.filter(id => id.startsWith('omniview.menu:'))).toEqual([]);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(chosen.native).toHaveBeenCalledOnce();
+    expect(chosen.pageDelete).not.toHaveBeenCalled();
+    fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
+    await user.click(screen.getByRole('menuitem', { name: 'Page delete' }));
+    expect(chosen.pageDelete).toHaveBeenCalledOnce();
+    expect(chosen.native).toHaveBeenCalledOnce();
+    fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
+    await user.click(screen.getByRole('menuitem', { name: 'Open second' }));
+    expect(chosen.second).toHaveBeenCalledOnce();
+    expect(chosen.first).not.toHaveBeenCalled();
+    expect(error.mock.calls.filter(call => String(call[0]).includes('same key'))).toEqual([]);
   });
 
   it('marks no row as a trigger and leaves the contextual menu alone on a page that has no menu for its rows', () => {
