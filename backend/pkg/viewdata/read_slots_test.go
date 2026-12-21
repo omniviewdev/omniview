@@ -151,8 +151,7 @@ func TestReadTwoOpensThatRaceForTheUpstreamOfOneKeyTakeOneSlotEach(t *testing.T)
 func TestReadADeniedReaderGivesBackItsOwnSlotsAndTheOthersKeepTheirs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadRig(t)
-		r.host.catalog = widgetCatalog()
-		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Types: []string{"widgets"}, Where: sdkaction.FollowEverywhere}, 250))
+		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true}, 250))
 		kept, lapsed := r.window(), r.window()
 		binding := bindingOf(0)
 		r.open(kept, binding)

@@ -25,7 +25,7 @@ import (
 // WHO RUNS IT. Every binding has one upstream for each key (the audience of the reader and the digest of the binding), whatever the number of readers: it runs the action once for all of them,
 // under a principal of its own that the host issues for the audience and that no window ends, so that the first reader to leave does not end what the others read. A reader is admitted with its
 // own principal at attach, on every publication of an answer and again, by the delivery, when an event of its view leaves: a reader that the host refuses is retired alone, told that it was
-// denied, and the upstream stays for the others.
+// denied, and the upstream stays for the others. The one exception is an action that follows types: see WHAT IT FOLLOWS.
 //
 // WHAT IT RUNS. Only a read action: its effect is read, it is finite, and it asks no confirmation. A binding never prompts, so an action that asks something is refused as unsupported, with
 // the field named, as are a write, a destructive action and a stream. The action's descriptor is pinned to the run: a plugin that changes its description between the check and the run
@@ -35,6 +35,13 @@ import (
 // the connection's catalog, and a type that is followed in the scope that a target names declares the dimension it is named by. What the action follows is then watched: the target's own
 // record through one read interest of the host (Follows.Self), and the followed types through one watch of the graph hub narrowed to the scope that the declaration names
 // (Follows.Types, graphquery.WatchConnection.Scope). Each follow tells the upstream that a run is owed, and nothing else.
+//
+// WHO FOLLOWS. The hub lets only the host and a person's own native window follow the source of a population that the history does not record: it asks the caller of the watch, and no
+// reader can answer for another. The watch of a followed type is therefore the opening window's own, with the principal and the transport's stamp of the call that opened the upstream (kept
+// past that call, as the graph arm keeps them), and the hub says whether that window may follow. A window that may not (the page of a browser, a session of the audit gateway) is told
+// that the type is not followed, as it is for a type that nothing records. Since the answer is about one window and not about the audience, an upstream that follows types is one window's:
+// two windows that open one binding each have an upstream, and so each run the action, and the readers of one window share theirs. An upstream that follows no types, or the record of
+// its own target, is shared by the audience as said above. The window's slots, the share of its distinct bindings and its retirement are the same either way.
 //
 // WHAT IT COSTS A WINDOW. Every view takes one of the window's slots at the moment it is made, joiners included, and gives it back when the view is removed from the arm, whatever removes it: the
 // page's close, a denial, the window's retirement, a view whose open was left behind. The slots are the delivery's, shared by every arm (Delivery.TakeView): a window holds [MaxWindowViews] views
@@ -86,7 +93,8 @@ type ReadHost interface {
 	// FollowRecord follows the record that a reference names, for the principal of ctx. changed(nil) is called, with no lock held, when the record has a new revision, appears or is gone, and
 	// changed(err) when the follow ended for another reason than its stop, after which it calls nothing. It is held until stop is called, which waits for the call that runs.
 	FollowRecord(ctx context.Context, follow FollowRecord, changed func(error)) (stop func(), err error)
-	// FollowChanges follows what the changes name, for the principal of ctx, through one watch of the graph hub: see [FollowChanges] for how changed is called.
+	// FollowChanges follows what the changes name, for the principal of ctx, through one watch of the graph hub: see [FollowChanges] for how changed is called. The hub asks that principal, and the
+	// transport's stamp of ctx, whether it may follow the source of a population that the history does not record, and the host adds nothing to the answer.
 	FollowChanges(ctx context.Context, changes graphquery.WatchChanges, changed func(error)) (stop func(), err error)
 }
 
@@ -123,7 +131,7 @@ type ReadArm struct {
 	// mu guards the upstreams, the views and the windows' shares of them. The lock order is the arm's, then an upstream's, which guards its views' state, then the delivery's slots, which guard
 	// nothing else. None is held across a call of the host, of a queue of the delivery or of a follower.
 	mu        sync.Mutex
-	upstreams map[Key]*readUpstream
+	upstreams map[upstreamKey]*readUpstream
 	views     map[string]*readView
 	shares    map[readShare]map[Key]int
 }
@@ -142,7 +150,7 @@ func WithReadClock(now func() time.Time, afterFunc func(time.Duration, func()) f
 func NewReadArm(host ReadHost, delivery *Delivery, options ...ReadOption) *ReadArm {
 	a := &ReadArm{
 		host: host, delivery: delivery, now: time.Now, after: AfterFunc,
-		mu: sync.Mutex{}, upstreams: make(map[Key]*readUpstream), views: make(map[string]*readView),
+		mu: sync.Mutex{}, upstreams: make(map[upstreamKey]*readUpstream), views: make(map[string]*readView),
 		shares: make(map[readShare]map[Key]int),
 	}
 	for _, option := range options {
@@ -164,11 +172,18 @@ func requestOf(b ReadBinding) resourcev2.ActionRequest {
 	return request
 }
 
-// readOpen is what an open has settled before it asks for a view: who asked, the key of the binding for that audience, and the request that runs the action, pinned to the description that the caller
-// found and what the action follows.
+// upstreamKey names an upstream of the arm: the key of the binding, and the window that reads it when the upstream follows types (see WHO FOLLOWS). Every other upstream names no window.
+type upstreamKey struct {
+	key    Key
+	window string
+}
+
+// readOpen is what an open has settled before it asks for a view: who asked, the key of the binding for that audience, the upstream that it names, and the request that runs the action, pinned to
+// the description that the caller found and what the action follows.
 type readOpen struct {
 	binding  ReadBinding
 	key      Key
+	upstream upstreamKey
 	audience access.Audience
 	opener   invocation.Request
 	request  resourcev2.ActionRequest
@@ -227,13 +242,17 @@ func (a *ReadArm) admitOpen(ctx context.Context, binding Binding, reader Reader)
 		return ctx, open, err
 	}
 	open.binding, open.key, open.audience, open.opener, open.request, open.plan = b, key, audience, opener, request, plan
+	open.upstream = upstreamKey{key: key, window: ""}
+	if plan.types != nil {
+		open.upstream.window = opener.Principal().Owner()
+	}
 	return admitted, open, nil
 }
 
 // attach gives the opener a view of the upstream of its key: it joins the upstream when there is one, and otherwise makes it and joins that.
 func (a *ReadArm) attach(ctx context.Context, open readOpen) (Opened, error) {
 	for {
-		joined, joinErr := a.join(ctx, open.binding, open.key, open.opener, open.request, open.plan)
+		joined, joinErr := a.join(ctx, open.binding, open.upstream, open.opener, open.request, open.plan)
 		switch {
 		case errors.Is(joinErr, errUpstreamClosing):
 			continue
@@ -250,7 +269,7 @@ func (a *ReadArm) attach(ctx context.Context, open readOpen) (Opened, error) {
 		if issueErr != nil {
 			return Opened{}, issueErr
 		}
-		candidate := a.newUpstream(issued, open.key, open.binding, open.request, open.plan)
+		candidate := a.newUpstream(issued, ctx, open.upstream, open.binding, open.request, open.plan)
 		first, registerErr := a.register(ctx, candidate, open.opener)
 		switch {
 		case registerErr == nil:
@@ -388,11 +407,22 @@ func scopeOfTarget(target ActionTarget) resourcev2.QueryScope {
 	return nil
 }
 
-// newUpstream makes the upstream of a key, with the context it runs under and nothing yet attached. It runs nothing until a view is attached and begin is called.
-func (a *ReadArm) newUpstream(issued context.Context, key Key, b ReadBinding, request resourcev2.ActionRequest, plan followPlan) *readUpstream {
+// newUpstream makes the upstream that id names, with the context it runs under and nothing yet attached. It runs nothing until a view is attached and begin is called. The upstream of a window
+// follows types as that window: opener is the context of the call that opens it, from which the upstream keeps what the hub asks of a window that follows a source (its principal and the
+// transport's stamp), and nothing of the call's end.
+func (a *ReadArm) newUpstream(issued, opener context.Context, id upstreamKey, b ReadBinding, request resourcev2.ActionRequest, plan followPlan) *readUpstream {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(issued))
 	u := new(readUpstream)
-	u.arm, u.key, u.plugin, u.binding, u.ctx, u.cancel = a, key, b.Plugin, b, ctx, cancel
+	u.arm, u.id, u.key, u.plugin, u.binding, u.ctx, u.cancel = a, id, id.key, b.Plugin, b, ctx, cancel
+	u.followCtx = ctx
+	if id.window != "" {
+		var endFollow context.CancelFunc
+		u.followCtx, endFollow = context.WithCancel(context.WithoutCancel(opener))
+		u.cancel = func() {
+			cancel()
+			endFollow()
+		}
+	}
 	u.request, u.interval, u.plan, u.views = request, request.ExpectedDescriptor.MinInterval(), plan, make(map[string]*readView)
 	return u
 }
@@ -416,15 +446,15 @@ func (a *ReadArm) admitLocked(owner, plugin string, key Key) error {
 	return nil
 }
 
-// join gives the caller a view of the upstream of the key. It says errNoUpstream when there is none, and errUpstreamClosing when the one that was found is closing: the caller looks again. The
+// join gives the caller a view of the upstream that id names. It says errNoUpstream when there is none, and errUpstreamClosing when the one that was found is closing: the caller looks again. The
 // caller's own admission is the caller's: it was admitted for the action's target, and the host asks it again for every answer.
-func (a *ReadArm) join(ctx context.Context, binding ReadBinding, key Key, opener invocation.Request, request resourcev2.ActionRequest, plan followPlan) (*readView, error) {
+func (a *ReadArm) join(ctx context.Context, binding ReadBinding, id upstreamKey, opener invocation.Request, request resourcev2.ActionRequest, plan followPlan) (*readView, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if err := a.admitLocked(opener.Principal().Owner(), binding.Plugin, key); err != nil {
+	if err := a.admitLocked(opener.Principal().Owner(), binding.Plugin, id.key); err != nil {
 		return nil, err
 	}
-	u := a.upstreams[key]
+	u := a.upstreams[id]
 	if u == nil {
 		return nil, errNoUpstream
 	}
@@ -463,14 +493,14 @@ func (a *ReadArm) register(ctx context.Context, u *readUpstream, opener invocati
 	if err := a.admitLocked(opener.Principal().Owner(), u.plugin, u.key); err != nil {
 		return nil, err
 	}
-	if a.upstreams[u.key] != nil {
+	if a.upstreams[u.id] != nil {
 		return nil, errUpstreamTaken
 	}
 	if err := a.delivery.TakeView(opener.Principal().Owner()); err != nil {
 		return nil, err
 	}
 	u.openingWindow = opener.Principal().Owner()
-	a.upstreams[u.key] = u
+	a.upstreams[u.id] = u
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return a.addLocked(ctx, u, opener, u.binding), nil
@@ -650,7 +680,7 @@ func (a *ReadArm) detachForPin(v *readView, kind detachKind, pin *sdkaction.Desc
 	last := len(u.views) == 0 && !u.closing
 	if last {
 		u.closing = true
-		delete(a.upstreams, u.key)
+		delete(a.upstreams, u.id)
 	}
 	u.mu.Unlock()
 	a.mu.Unlock()

@@ -30,6 +30,18 @@ func withDefaultRepresentation(provider *scriptedSourceProvider) {
 	}
 }
 
+// withJobType adds a second type to the catalog of the test provider, a copy of its first.
+func withJobType(provider *scriptedSourceProvider) {
+	catalog := provider.CatalogFunc
+	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		out, err := catalog(ctx, request)
+		job := out.Types[0]
+		job.Type, job.DisplayName = "native::Job", "Job"
+		out.Types = append(out.Types, job)
+		return out, err
+	}
+}
+
 type tickResult struct {
 	release func()
 	err     error
@@ -52,6 +64,8 @@ func tickPopulation(target ResolvedTarget) graphquery.LivePopulation {
 // The service, native window transport, population admission and session are real.
 type tickService struct {
 	ctx      context.Context
+	realm    hostWindowRealm
+	events   *recordingEmitter
 	service  *GraphQueryService
 	reader   readWatcher
 	upkeep   *graphquery.Upkeep
@@ -84,24 +98,22 @@ func (r *tickService) Observe(ctx context.Context, _, _ string) (access.Observat
 	return plan, nil
 }
 
-func newTickService(t *testing.T) *tickService {
+// newTickService is the hub over the controller's sources, for a native window of the host. A test that needs more of the provider than its catalog says so in configure.
+func newTickService(t *testing.T, configure ...func(*scriptedSourceProvider)) *tickService {
 	t.Helper()
-	ctrl, _, provider, target := sourceTestFixture(t, withDefaultRepresentation, func(provider *scriptedSourceProvider) {
-		catalog := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			out, err := catalog(ctx, request)
-			job := out.Types[0]
-			job.Type, job.DisplayName = "native::Job", "Job"
-			out.Types = append(out.Types, job)
-			return out, err
-		}
-	})
-	ctrl.boundary = invocation.NewBoundary(nil)
-	realm := newHostWindowRealm()
+	return newTickServiceOver(t, newHostWindowRealm(), nil, configure...)
+}
+
+// newTickServiceOver is newTickService for the windows of a realm that the test made, over the policy of the host that it made: the caller of the service is the realm's window. A nil policy
+// admits every window and certifies what the hub asks of it, as the host's does for a window.
+func newTickServiceOver(t *testing.T, realm hostWindowRealm, authorizer invocation.Authorizer, configure ...func(*scriptedSourceProvider)) *tickService {
+	t.Helper()
+	ctrl, events, provider, target := sourceTestFixture(t, append([]func(*scriptedSourceProvider){withDefaultRepresentation, withJobType}, configure...)...)
+	ctrl.boundary = invocation.NewBoundary(authorizer)
 	settings := &historySettings{enabled: true, depth: 2}
 	admission := NewGraphHistoryAdmission(nil, realm, ctrl.boundary, settings, nil, logging.NewNop())
 	r := &tickService{
-		ctx: realm.Context(t.Context()), opens: provider.opens, nudges: make(chan graphquery.Nudge, 64),
+		ctx: realm.Context(t.Context()), realm: realm, events: events, opens: provider.opens, nudges: make(chan graphquery.Nudge, 64),
 		request: watchOf(target.Target.Route.Connection, "page"), plan: access.Observation{Provider: "p1"},
 		clock: &watchClock{now: time.Now()},
 	}

@@ -30,6 +30,10 @@ type fakeFollow struct {
 	stopped bool
 	record  *FollowRecord
 	changes *graphquery.WatchChanges
+	// owner is the owner of the principal that the follow was asked for, as the host would admit it: the one that its context carries.
+	owner string
+	// ctx is the context that the follow was asked under: a test reads whether it has ended.
+	ctx context.Context
 }
 
 // readHostFake is the host of a read arm: it has the descriptors and the catalog a test gives it, admits through a boundary that refuses the owners a test names, runs the action as a test
@@ -44,6 +48,7 @@ type readHostFake struct {
 	refused     map[string]bool
 	admitted    []string
 	upstreams   []access.Audience
+	issued      []string // the owners of the principals that the upstreams run under, in the order that they were issued
 	audit       []ReadAudit
 	runs        []resourcev2.ActionRequest
 	answer      func(n int) (resourcev2.Value, error)
@@ -131,6 +136,9 @@ func (h *readHostFake) Upstream(ctx context.Context, audience access.Audience, p
 	h.mu.Unlock()
 	scope := invocation.NewScope(invocation.KindWindow)
 	issued, err := h.boundary.Admit(scope.Context(ctx), readRunOperation, targetOf(plugin, request))
+	h.mu.Lock()
+	h.issued = append(h.issued, scope.Principal().Owner())
+	h.mu.Unlock()
 	if gate != nil {
 		<-gate
 	}
@@ -158,13 +166,14 @@ func (h *readHostFake) Run(ctx context.Context, _ string, request resourcev2.Act
 	return answer(n)
 }
 
-func (h *readHostFake) follow(record *FollowRecord, changes *graphquery.WatchChanges, changed func(error)) (func(), error) {
+func (h *readHostFake) follow(ctx context.Context, record *FollowRecord, changes *graphquery.WatchChanges, changed func(error)) (func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.followErr != nil {
 		return nil, h.followErr
 	}
-	f := &fakeFollow{changed: changed, stopped: false, record: record, changes: changes}
+	asked, _ := invocation.FromContext(ctx)
+	f := &fakeFollow{changed: changed, stopped: false, record: record, changes: changes, owner: asked.Principal().Owner(), ctx: ctx}
 	h.follows = append(h.follows, f)
 	return func() {
 		h.mu.Lock()
@@ -173,12 +182,12 @@ func (h *readHostFake) follow(record *FollowRecord, changes *graphquery.WatchCha
 	}, nil
 }
 
-func (h *readHostFake) FollowRecord(_ context.Context, follow FollowRecord, changed func(error)) (func(), error) {
-	return h.follow(&follow, nil, changed)
+func (h *readHostFake) FollowRecord(ctx context.Context, follow FollowRecord, changed func(error)) (func(), error) {
+	return h.follow(ctx, &follow, nil, changed)
 }
 
-func (h *readHostFake) FollowChanges(_ context.Context, changes graphquery.WatchChanges, changed func(error)) (func(), error) {
-	return h.follow(nil, &changes, changed)
+func (h *readHostFake) FollowChanges(ctx context.Context, changes graphquery.WatchChanges, changed func(error)) (func(), error) {
+	return h.follow(ctx, nil, &changes, changed)
 }
 
 func (h *readHostFake) runCount() int {
@@ -359,12 +368,16 @@ func kindsOf(events []Event) []string {
 	return kinds
 }
 
+// upstream is the upstream that the caller reads the binding through: its window's own when the action follows types, and the audience's otherwise.
 func (r *readRig) upstream(binding ReadBinding, c caller) *readUpstream {
 	r.t.Helper()
 	key := keyOf(r.t, access.AudienceOf(c.scope.Principal()), binding)
 	r.arm.mu.Lock()
 	defer r.arm.mu.Unlock()
-	return r.arm.upstreams[key]
+	if own := r.arm.upstreams[upstreamKey{key: key, window: c.owner}]; own != nil {
+		return own
+	}
+	return r.arm.upstreams[upstreamKey{key: key, window: ""}]
 }
 
 func valueText(t *testing.T, event Event) string {
@@ -801,8 +814,7 @@ func TestReadFollowedTypesMustBeInTheConnectionsCatalogAndScopeIsWhatTheDeclarat
 func TestReadTheOpenerClosingFirstKeepsTheBindingForTheOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadRig(t)
-		r.host.catalog = widgetCatalog()
-		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true, Types: []string{"widgets"}, Where: sdkaction.FollowEverywhere}, 250))
+		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true}, 250))
 		r.host.answer = func(n int) (resourcev2.Value, error) { return textValue([]string{"a", "b"}[min(n, 2)-1]), nil }
 		opener, other := r.window(), r.window()
 		binding := inspectBinding(instanceTarget())
@@ -814,11 +826,10 @@ func TestReadTheOpenerClosingFirstKeepsTheBindingForTheOthers(t *testing.T) {
 		_, err := r.arm.Open(opener.ctx, binding, Reader{})
 		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err), "a window that was retired opens nothing")
 		synctest.Wait()
-		assert.False(t, r.host.isStopped(0), "the follows are the upstream's, and the upstream stays for the reader that is left")
-		assert.False(t, r.host.isStopped(1))
+		assert.False(t, r.host.isStopped(0), "the follow is the upstream's, and the upstream stays for the reader that is left")
 
 		time.Sleep(time.Second)
-		r.host.followOf(1).changed(nil)
+		r.host.followOf(0).changed(nil)
 		synctest.Wait()
 		events := r.events(other, second.ViewID)
 		require.Equal(t, []string{kindSnapshot, kindSnapshotEnd, KindChanges}, kindsOf(events), "the reader that is left hears the next answer")
@@ -827,8 +838,7 @@ func TestReadTheOpenerClosingFirstKeepsTheBindingForTheOthers(t *testing.T) {
 
 		require.NoError(t, r.arm.Close(other.ctx, second.ViewID))
 		synctest.Wait()
-		assert.True(t, r.host.isStopped(0), "the last reader to leave ends the follows")
-		assert.True(t, r.host.isStopped(1))
+		assert.True(t, r.host.isStopped(0), "the last reader to leave ends the follow")
 		assert.Nil(t, r.upstream(binding, other), "and the upstream")
 		assert.Zero(t, r.delivery.Timers())
 	})
@@ -875,8 +885,7 @@ func TestReadAuditPairsOneStartAndEndAcrossWindowsAndReruns(t *testing.T) {
 func TestReadAReaderWhoseAccessLapsedIsRetiredAloneToldItWasDeniedAndNeverGivenTheNextAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadRig(t)
-		r.host.catalog = widgetCatalog()
-		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Types: []string{"widgets"}, Where: sdkaction.FollowEverywhere}, 250))
+		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true}, 250))
 		r.host.answer = func(n int) (resourcev2.Value, error) { return textValue([]string{"a", "b"}[min(n, 2)-1]), nil }
 		kept, lapsed := r.window(), r.window()
 		binding := inspectBinding(instanceTarget())

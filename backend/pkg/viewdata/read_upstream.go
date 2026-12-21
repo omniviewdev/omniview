@@ -21,10 +21,14 @@ import (
 type readUpstream struct {
 	arm     *ReadArm
 	key     Key
+	id      upstreamKey // the name of the upstream in the arm: key, and the window that reads it when it follows types
 	plugin  string
 	binding ReadBinding
-	// ctx is the upstream's: it carries the principal that it runs under, and it ends with the upstream.
+	// ctx is the upstream's: it carries the principal that it runs under, and it ends with the upstream. followCtx is what the watch of the followed types is made under: ctx, for an upstream that
+	// the audience shares, and for one that is a window's the principal and the transport's stamp of the call that opened it, which the hub asks of a window that follows a source. It ends with
+	// the upstream as well.
 	ctx           context.Context
+	followCtx     context.Context
 	cancel        context.CancelFunc
 	openingWindow string
 	auditStart    sync.Once
@@ -127,9 +131,15 @@ func (u *readUpstream) follow(pin *sdkaction.Descriptor) bool {
 		u.cancelFollow()
 		u.cancelFollow = nil
 	}
-	ctx := u.ctx
+	ctx, typesCtx := u.ctx, u.followCtx
 	if plan.any() {
-		ctx, u.cancelFollow = context.WithCancel(ctx)
+		var cancel, cancelTypes context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		typesCtx, cancelTypes = context.WithCancel(typesCtx)
+		u.cancelFollow = func() {
+			cancel()
+			cancelTypes()
+		}
 	}
 	u.followGen++
 	generation := u.followGen
@@ -149,7 +159,7 @@ func (u *readUpstream) follow(pin *sdkaction.Descriptor) bool {
 		}
 	}
 	if plan.types != nil {
-		stop, err := u.arm.host.FollowChanges(ctx, *plan.types, tell)
+		stop, err := u.arm.host.FollowChanges(typesCtx, *plan.types, tell)
 		if err != nil {
 			issue = followIssue(err)
 		} else {
