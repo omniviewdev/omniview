@@ -24,6 +24,8 @@ export type VirtualRowsOptions = {
   readonly overscan: number;
   /** The window moves in steps of this many rows. Default: 4, or half the overscan when that is less. 1 moves it for every row. */
   readonly rangeStep?: number | undefined;
+  /** Cover one more fast scroll stride on the leading edge, capped at one viewport. */
+  readonly anticipate?: boolean;
 };
 
 export type VirtualRows = {
@@ -43,13 +45,29 @@ export const DEFAULT_RANGE_STEP = 4;
  * An extractor that rounds the window outwards to whole steps and returns the same array while the rounded window is the same.
  * Exported for the table's tests; the hook builds it.
  */
-export function createStepRangeExtractor(step: number): (range: Range) => number[] {
+export function createStepRangeExtractor(step: number, anticipate = false): (range: Range) => number[] {
+  let previous: Range | undefined;
   let start = -1;
   let end = -1;
   let indices: number[] = [];
   return (range) => {
-    const nextStart = Math.max(0, Math.floor((range.startIndex - range.overscan) / step) * step);
-    const nextEnd = Math.min(range.count - 1, Math.ceil((range.endIndex + range.overscan + 1) / step) * step - 1);
+    // WebKit can move the composited scroller before the next JS scroll event. For a fast
+    // gesture, cover the next stride without growing both sides or following a scrollbar jump.
+    let before = range.overscan;
+    let after = range.overscan;
+    if (anticipate) {
+      if (previous?.count === range.count) {
+        const stride = range.startIndex - previous.startIndex;
+        const viewport = range.endIndex - range.startIndex + 1;
+        if (Math.abs(stride) <= viewport) {
+          before = Math.max(before, -stride);
+          after = Math.max(after, stride);
+        }
+      }
+      previous = range;
+    }
+    const nextStart = Math.max(0, Math.floor((range.startIndex - before) / step) * step);
+    const nextEnd = Math.min(range.count - 1, Math.ceil((range.endIndex + after + 1) / step) * step - 1);
     if (start !== nextStart || end !== nextEnd) {
       start = nextStart;
       end = nextEnd;
@@ -60,9 +78,9 @@ export function createStepRangeExtractor(step: number): (range: Range) => number
   };
 }
 
-export function useVirtualRows({ count, getScrollElement, rowHeight, overscan, rangeStep }: VirtualRowsOptions): VirtualRows {
+export function useVirtualRows({ count, getScrollElement, rowHeight, overscan, rangeStep, anticipate }: VirtualRowsOptions): VirtualRows {
   const step = rangeStep ?? Math.min(DEFAULT_RANGE_STEP, Math.floor(overscan / 2));
-  const rangeExtractor = useMemo(() => (step > 1 ? createStepRangeExtractor(step) : undefined), [step]);
+  const rangeExtractor = useMemo(() => (step > 1 ? createStepRangeExtractor(step, anticipate) : undefined), [step, anticipate]);
   const estimateSize = useCallback(() => rowHeight, [rowHeight]);
   const virtualizer = useVirtualizerSnapshot<Element, Element>({ count, getScrollElement, estimateSize, overscan, ...(rangeExtractor === undefined ? {} : { rangeExtractor }) });
   const { measure } = virtualizer;
