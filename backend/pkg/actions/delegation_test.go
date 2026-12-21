@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -31,6 +32,7 @@ type borrowProvider struct {
 	mu       sync.Mutex
 	requests []resourcev2.ActionRequest
 	block    chan struct{} // when set, an action waits for the call's context to end
+	hold     chan struct{} // when set with block, an action waits for it to close instead, whatever its context says
 	panics   bool          // when set, an action panics after it ran
 	returned atomic.Bool   // set as the provider's call returns
 }
@@ -66,7 +68,11 @@ func (p *borrowProvider) Action(ctx context.Context, in resourcev2.ActionRequest
 	p.mu.Unlock()
 	if p.block != nil {
 		p.block <- struct{}{}
-		<-ctx.Done()
+		if p.hold != nil {
+			<-p.hold
+		} else {
+			<-ctx.Done()
+		}
 		p.dispatches.Add(1)
 		return resourcev2.Value{}, ctx.Err()
 	}
@@ -116,6 +122,7 @@ type countingDelegator struct {
 	begins, releases atomic.Int32
 	err              error
 	onBegin          func(consumer string, d sdkaction.Descriptor, connection string)
+	onRelease        func()
 }
 
 func (c *countingDelegator) begin(_ context.Context, consumer string, d sdkaction.Descriptor, connection string) ([]byte, func(), error) {
@@ -126,7 +133,77 @@ func (c *countingDelegator) begin(_ context.Context, consumer string, d sdkactio
 	if c.err != nil {
 		return nil, nil, c.err
 	}
-	return []byte(borrowTokenText), func() { c.releases.Add(1) }, nil
+	return []byte(borrowTokenText), func() {
+		c.releases.Add(1)
+		if c.onRelease != nil {
+			c.onRelease()
+		}
+	}, nil
+}
+
+// grantProbe is a span processor that looks, as each dispatch span ends, whether a grant is still live.
+type grantProbe struct {
+	live           func() bool
+	ended, sawLive atomic.Bool
+}
+
+func (*grantProbe) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
+func (p *grantProbe) OnEnd(span sdktrace.ReadOnlySpan) {
+	if span.Name() == actionDispatchSpan {
+		p.ended.Store(true)
+		if p.live() {
+			p.sawLive.Store(true)
+		}
+	}
+}
+func (*grantProbe) Shutdown(context.Context) error   { return nil }
+func (*grantProbe) ForceFlush(context.Context) error { return nil }
+
+// The grant is retired directly around the plugin's call: the dispatch span ends after it, so nothing that a span processor runs
+// synchronously can see a live grant once the plugin returned.
+func TestTheDispatchSpanEndsAfterTheGrantIsRetired(t *testing.T) {
+	r := newBorrowRig(t)
+	probe := &grantProbe{live: func() bool { return r.delegator.begins.Load() > r.delegator.releases.Load() }}
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(probe))
+	r.hub.tracer = provider.Tracer("test")
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	require.NoError(t, r.dispatch(agentCaller(t), t, "borrow", borrowedRoute1))
+	require.True(t, probe.ended.Load())
+	require.False(t, probe.sawLive.Load(), "a span processor ran with the grant live after the plugin returned")
+}
+
+// Shutdown fences the last step of a grant. A grant that the delegator answers after shutdown began is retired and never sent; one
+// that was sent is retired by shutdown itself, while the plugin still holds the call.
+func TestShutdownFencesThePublicationOfAGrant(t *testing.T) {
+	t.Run("answered after shutdown began", func(t *testing.T) {
+		r := newBorrowRig(t)
+		r.delegator.onBegin = func(string, sdkaction.Descriptor, string) { r.hub.revokeConsent() }
+		require.Error(t, r.dispatch(agentCaller(t), t, "borrow", borrowedRoute1))
+		require.Empty(t, r.provider.received(), "a grant answered after shutdown began was sent")
+		require.EqualValues(t, 1, r.delegator.releases.Load())
+	})
+	t.Run("sent before shutdown", func(t *testing.T) {
+		r := newBorrowRig(t)
+		r.provider.block, r.provider.hold = make(chan struct{}), make(chan struct{})
+		released := make(chan struct{})
+		var once sync.Once
+		r.delegator.onRelease = func() { once.Do(func() { close(released) }) }
+		descriptor := r.descriptor(t, "borrow")
+		done := make(chan error, 1)
+		go func() {
+			request := r.request("borrow", borrowedRoute1)
+			request.ExpectedDescriptor = descriptor
+			_, err := DispatchMCPConnectionAction(agentCaller(t), r.hub, borrowConsumer, request)
+			done <- err
+		}()
+		<-r.provider.block
+		go func() { _ = r.hub.ShutdownActions(t.Context()) }()
+		<-released // shutdown retired the grant; the plugin has not returned
+		require.False(t, r.provider.returned.Load())
+		close(r.provider.hold)
+		require.Error(t, <-done)
+		require.EqualValues(t, 1, r.delegator.releases.Load(), "the grant is retired once")
+	})
 }
 
 type borrowRig struct {
@@ -384,10 +461,49 @@ func TestTheGrantEndsWhenTheProviderReturns(t *testing.T) {
 // Action, which the SDK refuses.
 func TestNoGrantIsMintedWithoutPreparedDispatch(t *testing.T) {
 	r := newBorrowRigWith(t, false)
-	err := r.dispatch(agentCaller(t), t, "borrow", borrowedRoute1)
+	// No list offers the action (see TestAnOwnerActionOfAPluginWithoutPreparedDispatchIsNotOffered); a caller that names it as
+	// declared is still refused before anything is minted.
+	request := r.request("borrow", borrowedRoute1)
+	declared := borrowDescriptor("borrow", sdkaction.ScopeConnection, new(true), borrowOwner)
+	request.ExpectedDescriptor = &declared
+	_, err := DispatchMCPConnectionAction(agentCaller(t), r.hub, borrowConsumer, request)
 	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
 	require.Zero(t, r.delegator.begins.Load(), "a grant was minted for a call that could not carry it")
 	require.Zero(t, r.provider.dispatches.Load())
+}
+
+// A grant stays in the set that shutdown retires until its release has run: a shutdown that begins while a release runs cannot
+// miss a grant that is still live.
+func TestAGrantIsLiveForShutdownUntilItsReleaseRan(t *testing.T) {
+	var grants liveGrants
+	lifetime, stop := context.WithCancel(t.Context())
+	defer stop()
+	var liveDuringRelease int
+	retire, published := grants.publish(lifetime, func() {
+		grants.mu.Lock()
+		liveDuringRelease = len(grants.live)
+		grants.mu.Unlock()
+	})
+	require.True(t, published)
+	retire()
+	require.Equal(t, 1, liveDuringRelease, "the grant left the set before its release ran")
+	grants.mu.Lock()
+	defer grants.mu.Unlock()
+	require.Empty(t, grants.live)
+}
+
+// A plugin that did not negotiate prepared dispatch cannot run an action that borrows a connection, so an agent is not offered one
+// and nothing is asked for it. Its other actions are offered as before.
+func TestAnOwnerActionOfAPluginWithoutPreparedDispatchIsNotOffered(t *testing.T) {
+	r := newBorrowRigWith(t, false)
+	list, _, err := r.hub.ObserveAgentActions(invocation.HostContext(t.Context()), borrowConsumer, resourcev2.AccessRoute{Connection: borrowedRoute1})
+	require.NoError(t, err)
+	ids := make([]string, 0, len(list))
+	for _, d := range list {
+		ids = append(ids, d.ID)
+	}
+	require.Contains(t, ids, "inspect")
+	require.NotContains(t, ids, "borrow")
 }
 
 // ShutdownActions ends a delegated call that is in flight and no grant is minted once it has begun.
@@ -436,22 +552,6 @@ func TestAReplacedPluginRefusesTheCallItWasPinnedFor(t *testing.T) {
 	request.ExpectedDescriptor = pinned
 	ctx := WithActionObservation(agentCaller(t), observation)
 	_, err = DispatchMCPConnectionAction(ctx, r.hub, borrowConsumer, request)
-	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
-	require.Zero(t, r.delegator.begins.Load())
-	require.Zero(t, r.provider.dispatches.Load())
-}
-
-// The fence runs at the last moment before a grant is minted: a fence that refuses ends the call with no grant.
-func TestTheFenceOfTheOwnerRunsBeforeTheGrant(t *testing.T) {
-	r := newBorrowRig(t)
-	ctx := WithDelegationFence(agentCaller(t), func(context.Context) error {
-		require.Zero(t, r.delegator.begins.Load(), "the fence ran after the grant")
-		return resourcev2.NewError("RESET_REQUIRED", "The owner's connection changed.")
-	})
-	descriptor := r.descriptor(t, "borrow")
-	request := r.request("borrow", borrowedRoute1)
-	request.ExpectedDescriptor = descriptor
-	_, err := DispatchMCPConnectionAction(ctx, r.hub, borrowConsumer, request)
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	require.Zero(t, r.delegator.begins.Load())
 	require.Zero(t, r.provider.dispatches.Load())

@@ -132,8 +132,36 @@ func newHubHarness(t *testing.T, declared map[string][]sdkaction.Descriptor) (*h
 }
 
 // newHubHarnessLending is a harness in which a plugin may borrow what lent says, by consumer/owner: the manifest grant and the
-// person's sharing grant, which the host's BorrowedConnections answers. Every other pair is refused.
+// person's sharing grant, which the host's BorrowedConnections answers. Every other pair is refused. The person has allowed every
+// loan for agents under its owner.
 func newHubHarnessLending(t *testing.T, declared map[string][]sdkaction.Descriptor, lent map[string][]sdktypes.Connection) (*harness, *hubFake) {
+	t.Helper()
+	h, hub := newHubHarnessWith(t, declared, lent, nil)
+	allowLoans(t, h, lent)
+	return h, hub
+}
+
+// allowLoans is the person's explicit allowance of every loan for agents, each under its owner.
+func allowLoans(t *testing.T, h *harness, lent map[string][]sdktypes.Connection) {
+	t.Helper()
+	for pair, connections := range lent {
+		consumer, owner, _ := strings.Cut(pair, "/")
+		for _, connection := range connections {
+			require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, consumer, owner, connection.ID, actions.AccessAllowed))
+		}
+	}
+	rediscover(h.relay)
+}
+
+// rediscover is a discovery that the test waits for: resync asks for one, and returns at once while another runs (an access change
+// asks for one and does not wait), so the test waits until the last pass has published.
+func rediscover(relay *Relay) {
+	relay.resync()
+	settle(relay)
+}
+
+// newHubHarnessWith is newHubHarnessLending with no decision of the person's for any loan, and configure run on the options.
+func newHubHarnessWith(t *testing.T, declared map[string][]sdkaction.Descriptor, lent map[string][]sdktypes.Connection, configure func(*Options)) (*harness, *hubFake) {
 	t.Helper()
 	hub := &hubFake{declared: declared, fakeConnections: &fakeConnections{connections: map[string][]sdktypes.Connection{
 		"kubernetes": {{ID: "prod", Name: "Production"}},
@@ -142,11 +170,15 @@ func newHubHarnessLending(t *testing.T, declared map[string][]sdkaction.Descript
 	}}}
 	h := newHarnessWith(t, func(o *Options) {
 		o.Connections = hub
+		o.WatchBorrowedRoute = func(ctx context.Context, _, _, _ string) context.Context { return ctx }
 		o.BorrowedConnections = func(_ context.Context, consumer, owner string, _ bool) ([]sdktypes.Connection, error) {
 			if connections, ok := lent[consumer+"/"+owner]; ok {
 				return connections, nil
 			}
 			return nil, resourcev2.NewError("GRANT_DENIED", "Cross-plugin connection access is not permitted.")
+		}
+		if configure != nil {
+			configure(o)
 		}
 	})
 	return h, hub
@@ -157,7 +189,7 @@ func enableTools(t *testing.T, h *harness, names ...string) {
 	for _, name := range names {
 		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
 	}
-	h.relay.resync()
+	rediscover(h.relay)
 }
 
 func hubDeclared() map[string][]sdkaction.Descriptor {
@@ -359,7 +391,7 @@ func TestAnAgentWithoutTheSwitchesDoesNotReachTheHub(t *testing.T) {
 	enableTools(t, h, "widgets_inspect", "gadgets_borrow")
 	session := h.connect(t, nil)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "widgets_inspect", ToolOverride{Enabled: new(false)}))
-	h.relay.resync()
+	rediscover(h.relay)
 	text, failed := callText(t, session, "widgets_inspect", map[string]any{"connection_id": "c1", "name": "a"})
 	require.True(t, failed)
 	require.Equal(t, "tool widgets_inspect is disabled in Omniview AI Tools settings", text)
@@ -398,7 +430,8 @@ func TestTheGrantOfABorrowedActionIsBoundToTheAdmittedCall(t *testing.T) {
 	}
 
 	t.Run("bound to operation and target", func(t *testing.T) {
-		a, _, _, parent := authorityFixture(t)
+		a, cfg, _, parent := authorityFixture(t)
+		allowBorrowedInAuthority(t, a, cfg, Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"})
 		a.UpdateCatalog([]ToolInfo{write})
 		bound, err := a.Bind(parent, write, "c1", []byte(`{}`))
 		require.NoError(t, err)
@@ -441,7 +474,8 @@ func TestTheGrantOfABorrowedActionIsBoundToTheAdmittedCall(t *testing.T) {
 	})
 
 	t.Run("a grant does not outlive its call", func(t *testing.T) {
-		a, _, _, parent := authorityFixture(t)
+		a, cfg, _, parent := authorityFixture(t)
+		allowBorrowedInAuthority(t, a, cfg, Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"})
 		a.UpdateCatalog([]ToolInfo{write})
 		bound, err := a.Bind(parent, write, "c1", []byte(`{}`))
 		require.NoError(t, err)
@@ -461,7 +495,8 @@ func TestTheGrantOfABorrowedActionIsBoundToTheAdmittedCall(t *testing.T) {
 	})
 
 	t.Run("no consent, no grant", func(t *testing.T) {
-		a, _, _, parent := authorityFixture(t)
+		a, cfg, _, parent := authorityFixture(t)
+		allowBorrowedInAuthority(t, a, cfg, Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"})
 		a.UpdateCatalog([]ToolInfo{write})
 		bound, err := a.Bind(parent, write, "c1", []byte(`{}`))
 		require.NoError(t, err)
@@ -472,7 +507,8 @@ func TestTheGrantOfABorrowedActionIsBoundToTheAdmittedCall(t *testing.T) {
 	})
 
 	t.Run("a read tool holds no write grant", func(t *testing.T) {
-		a, _, _, parent := authorityFixture(t)
+		a, cfg, _, parent := authorityFixture(t)
+		allowBorrowedInAuthority(t, a, cfg, Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"})
 		a.UpdateCatalog([]ToolInfo{read})
 		bound, err := a.Bind(parent, read, "c1", []byte(`{}`))
 		require.NoError(t, err)
@@ -533,47 +569,162 @@ func TestABorrowedConnectionTheOwnerBlockedIsRefusedAsOneThatDoesNotExist(t *tes
 	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}, {ID: "c2", Name: "Widgets two"}}}
 	h, hub := newHubHarnessLending(t, hubDeclared(), lent)
 	enableTools(t, h, "gadgets_borrow")
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "c1", actions.AccessBlocked))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "c1", actions.AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", actions.AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", actions.AccessAllowed))
 	hub.forgetRoutes()
-	h.relay.resync()
+	rediscover(h.relay)
 	session := h.connect(t, nil)
 	require.Contains(t, toolNames(t, session), "gadgets_borrow", "c2 is still borrowable, so the tool is listed")
 
-	blocked, blockedFailed := callText(t, session, "gadgets_borrow", map[string]any{"connection_id": "c1", "name": "a"})
-	ghost, ghostFailed := callText(t, session, "gadgets_borrow", map[string]any{"connection_id": "no-such", "name": "a"})
-	notShared, notSharedFailed := callText(t, session, "gadgets_borrow", map[string]any{"connection_id": "prod", "name": "a"})
-	require.True(t, blockedFailed && ghostFailed && notSharedFailed)
+	blocked := callWhole(t, session, "gadgets_borrow", map[string]any{"connection_id": "c1", "name": "a"})
+	ghost := callWhole(t, session, "gadgets_borrow", map[string]any{"connection_id": "no-such", "name": "a"})
+	notShared := callWhole(t, session, "gadgets_borrow", map[string]any{"connection_id": "prod", "name": "a"})
+	require.Contains(t, ghost, `"isError":true`)
 	require.Equal(t, ghost, blocked, "a blocked connection answers as one that does not exist")
 	require.Equal(t, ghost, notShared, "a connection that is not shared answers as one that does not exist")
 	require.Empty(t, hub.received())
 	require.NotContains(t, hub.observedRoutes(), "gadgets/c1", "the consumer is never sent the id of a connection that is blocked")
 }
 
-// Two owners may each have a connection of one id. The person's decision for the borrower is keyed by that id alone, so an id that
-// two owners lend to one plugin is lent for neither: one owner's exposure never stands for another's.
-func TestAConnectionIdTwoOwnersLendIsBorrowedFromNeither(t *testing.T) {
+// callWhole is the whole answer of a call that no person is asked about, as the agent receives it: the protocol's error, or the result.
+func callWhole(t *testing.T, session *mcp.ClientSession, name string, args map[string]any) string {
+	t.Helper()
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	return string(encoded)
+}
+
+// listedConnection is one row of a list_connections answer.
+type listedConnection struct {
+	ID           string   `json:"id"`
+	Owner        string   `json:"owner"`
+	EnabledTools []string `json:"enabled_tools"`
+}
+
+func listedConnections(t *testing.T, session *mcp.ClientSession, plugin string) []listedConnection {
+	t.Helper()
+	text, failed := callText(t, session, plugin+"_list_connections", nil)
+	require.False(t, failed, text)
+	var listing struct {
+		Connections []listedConnection `json:"connections"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
+	return listing.Connections
+}
+
+// A plugin's own connection and a connection it borrows are two connections, whatever their ids: the person decides each apart. A
+// saved decision that names no owner is the decision of the plugin's own connection only.
+func TestTheBorrowersOwnConnectionAndABorrowedOneOfTheSameIdAreDecidedApart(t *testing.T) {
+	declared := hubDeclared()
+	declared["gadgets"] = append(declared["gadgets"], actionDescriptor("local", sdkaction.ScopeConnection, sdkaction.EffectWrite, new(true), ""))
+	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}
+	harness := func(t *testing.T, allowed bool) (*harness, *hubFake) {
+		h, hub := newHubHarnessWith(t, declared, lent, nil)
+		if allowed {
+			allowLoans(t, h, lent)
+		}
+		hub.connections["gadgets"] = []sdktypes.Connection{{ID: "c1", Name: "Gadgets one"}}
+		enableTools(t, h, "gadgets_borrow", "gadgets_local")
+		return h, hub
+	}
+	t.Run("a block of the borrower's own connection leaves the borrowed one", func(t *testing.T) {
+		h, hub := harness(t, true)
+		require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", actions.AccessBlocked))
+		rediscover(h.relay)
+		session := h.connect(t, nil)
+		result, err := h.presenter.call(t.Context(), t, session, borrowCall("c1"), true)
+		text, failed := toolText(t, result, err)
+		require.False(t, failed, text)
+		require.Len(t, hub.received(), 1)
+		require.Equal(t, "c1", hub.received()[0].request.Route.Connection)
+		local := callWhole(t, session, "gadgets_local", map[string]any{"connection_id": "c1", "name": "a"})
+		require.NotContains(t, local, `"isError":false`, "the plugin's own blocked c1 runs nothing")
+		require.Len(t, hub.received(), 1)
+	})
+	t.Run("an allowance of the borrower's own connection does not open the borrowed one", func(t *testing.T) {
+		h, hub := harness(t, false)
+		require.NoError(t, h.service.SetBlockConnectionsByDefault(h.settingsCtx, true))
+		require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", actions.AccessAllowed))
+		require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", actions.AccessAllowed))
+		rediscover(h.relay)
+		session := h.connect(t, nil)
+		borrowed := callWhole(t, session, "gadgets_borrow", map[string]any{"connection_id": "c1", "name": "a"})
+		ghost := callWhole(t, session, "gadgets_borrow", map[string]any{"connection_id": "no-such", "name": "a"})
+		require.Equal(t, ghost, borrowed, "the borrowed connection was never allowed for the borrower")
+		require.Empty(t, hub.received())
+		rows := listedConnections(t, session, "gadgets")
+		require.Len(t, rows, 1, "the borrowed c1 is no row")
+		require.Empty(t, rows[0].Owner)
+		require.Contains(t, rows[0].EnabledTools, "gadgets_local")
+		require.NotContains(t, rows[0].EnabledTools, "gadgets_borrow", "a tool that borrows is not a tool of the plugin's own connection")
+	})
+}
+
+// Two owners may each lend a connection of one id. Each is decided for its own owner: a block of one never hides, suppresses or opens
+// the other, and the tool of each owner runs on that owner's connection alone.
+func TestTwoOwnersLendingOneIdAreDecidedApart(t *testing.T) {
 	declared := hubDeclared()
 	declared["gadgets"] = append(declared["gadgets"], actionDescriptor("borrow2", sdkaction.ScopeConnection, sdkaction.EffectWrite, new(true), "sprockets"))
 	declared["sprockets"] = nil
 	lent := map[string][]sdktypes.Connection{
-		"gadgets/widgets":   {{ID: "c1", Name: "Widgets one"}, {ID: "c2", Name: "Widgets two"}},
+		"gadgets/widgets":   {{ID: "c1", Name: "Widgets one"}},
 		"gadgets/sprockets": {{ID: "c1", Name: "Sprockets one"}},
 	}
 	h, hub := newHubHarnessLending(t, declared, lent)
 	enableTools(t, h, "gadgets_borrow", "gadgets_borrow2")
-	hub.forgetRoutes()
-	h.relay.resync()
 	session := h.connect(t, nil)
 	names := toolNames(t, session)
-	require.Contains(t, names, "gadgets_borrow", "c2 is lent by one owner alone")
-	require.NotContains(t, names, "gadgets_borrow2", "the only connection of the other owner has an id that two owners lend")
-	shared, sharedFailed := callText(t, session, "gadgets_borrow", map[string]any{"connection_id": "c1", "name": "a"})
-	ghost, _ := callText(t, session, "gadgets_borrow", map[string]any{"connection_id": "no-such", "name": "a"})
-	require.True(t, sharedFailed)
-	require.Equal(t, ghost, shared)
-	require.Empty(t, hub.received())
-	require.NotContains(t, hub.observedRoutes(), "gadgets/c1")
+	require.Contains(t, names, "gadgets_borrow")
+	require.Contains(t, names, "gadgets_borrow2")
+	rows := listedConnections(t, session, "gadgets")
+	require.ElementsMatch(t, []listedConnection{
+		{ID: "c1", Owner: "sprockets", EnabledTools: []string{"gadgets_borrow2"}},
+		{ID: "c1", Owner: "widgets", EnabledTools: []string{"gadgets_borrow"}},
+	}, rows, "each row says its owner and only the tools that borrow from it")
+
+	// The owner of one c1 blocks it for agents: the other owner's c1 is untouched.
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "sprockets", "", "c1", actions.AccessBlocked))
+	rediscover(h.relay)
+	require.Equal(t, []listedConnection{{ID: "c1", Owner: "widgets", EnabledTools: []string{"gadgets_borrow"}}}, listedConnections(t, session, "gadgets"))
+	result, err := h.presenter.call(t.Context(), t, session, borrowCall("c1"), true)
+	text, failed := toolText(t, result, err)
+	require.False(t, failed, text)
+	require.Len(t, hub.received(), 1)
+	require.NotContains(t, toolNames(t, session), "gadgets_borrow2")
+}
+
+// The connections that a plugin may be granted are what the host lends it, whether or not any of its tools can run yet: a person can
+// make a first grant when every connection is blocked by default, and the grant offers the tools at once.
+func TestTheSettingsListEveryConnectionAPluginMayBeGranted(t *testing.T) {
+	h, _ := newHubHarnessWith(t, hubDeclared(), map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}, nil)
+	require.NoError(t, h.service.SetBlockConnectionsByDefault(h.settingsCtx, true))
+	enableTools(t, h, "gadgets_borrow")
+	session := h.connect(t, nil)
+	require.NotContains(t, toolNames(t, session), "gadgets_borrow")
+	rows, err := h.service.ListConnectionPolicies()
+	require.NoError(t, err)
+	var borrowed []ConnectionPolicyView
+	for _, row := range rows {
+		if row.PluginID == "gadgets" {
+			borrowed = append(borrowed, row)
+		}
+	}
+	require.Len(t, borrowed, 1, "the loan is listed although no tool of the plugin can run on it yet")
+	require.Equal(t, "c1", borrowed[0].ConnectionID)
+	require.Equal(t, "widgets", borrowed[0].OwnerID, "the row of a borrowed connection names its owner")
+	require.False(t, borrowed[0].EffectiveAccess)
+
+	changed := make(chan struct{}, 8)
+	watcher := h.connect(t, &mcp.ClientOptions{ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { changed <- struct{}{} }})
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", actions.AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", actions.AccessAllowed))
+	for !slices.Contains(toolNames(t, watcher), "gadgets_borrow") {
+		<-changed // the grant discovers the plugin's actions again, and the agent is told the list changed
+	}
 }
 
 // The relay reads the owner's connection and the plugin's actions again for the call, before the person is asked: what the person
@@ -665,16 +816,17 @@ func TestABorrowedRunIsRecordedWithItsOwner(t *testing.T) {
 	require.Len(t, records, 1)
 	require.Equal(t, "gadgets", records[0].Source.PluginID)
 	require.Empty(t, records[0].Source.ConnectionID, "a connection id of the owner is no connection of the borrower")
-	require.Contains(t, records[0].Presentation.Title, "widgets", "the row names the owner")
+	require.Equal(t, "gadgets_borrow via widgets/Widgets one", records[0].Presentation.Title,
+		"the row names the owner and the person's name for the owner's connection")
 	mu.Lock()
 	defer mu.Unlock()
-	owners := map[string]bool{}
+	routes := map[string]bool{}
 	for _, event := range events {
 		if event.Tool == "gadgets_borrow" {
-			owners[event.Owner] = true
+			routes[event.Owner+"/"+event.ConnectionID] = true
 		}
 	}
-	require.Equal(t, map[string]bool{"widgets": true}, owners, "every audit line of the call names the owner")
+	require.Equal(t, map[string]bool{"widgets/c1": true}, routes, "every audit line of the call names the owner and its connection")
 }
 
 // A grant of a call is registered once. Retiring it does not make the call able to hold another.
@@ -684,7 +836,8 @@ func TestACallRegistersItsDelegationOnceEver(t *testing.T) {
 	grant, err := config.GrantConnections(consumer, owner)
 	require.NoError(t, err)
 	tool := agentActionTools("gadgets", "Gadgets", []sdkaction.Descriptor{actionDescriptor("peek", sdkaction.ScopeConnection, sdkaction.EffectRead, new(true), "widgets")})[0]
-	a, _, _, parent := authorityFixture(t)
+	a, cfg, _, parent := authorityFixture(t)
+	allowBorrowedInAuthority(t, a, cfg, Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"})
 	a.UpdateCatalog([]ToolInfo{tool})
 	bound, bindErr := a.Bind(parent, tool, "c1", []byte(`{}`))
 	require.NoError(t, bindErr)

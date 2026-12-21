@@ -22,7 +22,7 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 	require.NoError(t, s.SetEnabled(ctx, false))
 	require.NoError(t, s.SetBlockConnectionsByDefault(ctx, true))
 	require.NoError(t, s.SetPluginEnabled(ctx, scope.PluginID, false))
-	require.NoError(t, s.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessBlocked))
+	require.NoError(t, s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessBlocked))
 	require.NoError(t, s.SetToolOverride(ctx, scope, "kubernetes_resource_write", ToolOverride{Enabled: new(false), Confirm: new(true)}))
 	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetNone))
 	require.NoError(t, s.SetContextSharing(ctx, SharingOff))
@@ -39,9 +39,9 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 		{"enable graph reads", func() error { return s.SetGraphReads(ctx, true) }},
 		{"open connection default", func() error { return s.SetBlockConnectionsByDefault(ctx, false) }},
 		{"enable plugin", func() error { return s.SetPluginEnabled(ctx, scope.PluginID, true) }},
-		{"allow connection", func() error { return s.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessAllowed) }},
+		{"allow connection", func() error { return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessAllowed) }},
 		{"remove explicit block under blocking default", func() error {
-			return s.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessInherit)
+			return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessInherit)
 		}},
 		{"enable absent tool", func() error {
 			return s.SetToolOverride(ctx, scope, "kubernetes_future_tool", ToolOverride{Enabled: new(true), Confirm: nil})
@@ -80,8 +80,8 @@ func TestGraphReadConsentAndPersistence(t *testing.T) {
 	require.NoError(t, json.Unmarshal(store.data, &stored))
 	require.True(t, stored.GraphReads)
 	scope := Scope{PluginID: "kubernetes", ConnectionID: "prod"}
-	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessBlocked))
-	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessAllowed))
+	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessBlocked))
+	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessAllowed))
 	require.NoError(t, service.SetBlockConnectionsByDefault(ctx, true))
 	require.NoError(t, service.SetBlockConnectionsByDefault(ctx, false))
 	require.NoError(t, service.SetPluginEnabled(ctx, scope.PluginID, false))
@@ -129,7 +129,7 @@ func TestRelaySettingsCannotInheritOverDormantConnectionRestrictions(t *testing.
 	require.ErrorContains(t, s.ApplyPreset(ctx, byPreset, ""), "approval unavailable")
 	require.ErrorContains(t, s.ApplyPreset(ctx, byOverride, ""), "approval unavailable")
 	cfg := relaySettingsConfig(h.relay)
-	require.Equal(t, PresetNone, cfg.connectionPolicy(byPreset.PluginID, byPreset.ConnectionID).Preset)
+	require.Equal(t, PresetNone, cfg.scopedPolicy(byPreset).Preset)
 	require.Equal(t, new(false), scopedToolOverride(&cfg, byOverride, "kubernetes_future_tool").Enabled)
 }
 
@@ -149,20 +149,20 @@ func TestRelaySettingsSavedPresetCannotWidenExistingConnectionWithoutApproval(t 
 	require.ErrorContains(t, s.SaveUserPreset(ctx, name), "approval unavailable")
 	cfg := relaySettingsConfig(h.relay)
 	require.Empty(t, cfg.UserPresets[name].Tools)
-	require.Equal(t, name, cfg.connectionPolicy(scope.PluginID, scope.ConnectionID).Preset)
+	require.Equal(t, name, cfg.scopedPolicy(scope).Preset)
 }
 
 func TestRelaySettingsDeniedGrantNamesOperationWithoutCredential(t *testing.T) {
 	h := newHarness(t)
 	s, ctx := h.service, h.settingsCtx
-	require.NoError(t, s.SetConnectionAccess(ctx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, s.SetConnectionAccess(ctx, "kubernetes", "", "prod", AccessBlocked))
 	shown := make(chan access.Confirmation, 1)
 	h.relay.broker = actions.NewBroker(settingsApproverFunc(func(_ context.Context, req access.Confirmation) (bool, error) {
 		shown <- req
 		return false, nil
 	}))
 
-	require.ErrorContains(t, s.SetConnectionAccess(ctx, "kubernetes", "prod", AccessAllowed), "approval denied")
+	require.ErrorContains(t, s.SetConnectionAccess(ctx, "kubernetes", "", "prod", AccessAllowed), "approval denied")
 	req := awaitSettingsEvent(t, shown)
 	_, caller, err := s.Windows.AdmitCaller(ctx)
 	require.NoError(t, err)

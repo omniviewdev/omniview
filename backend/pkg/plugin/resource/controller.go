@@ -225,6 +225,8 @@ type controller struct {
 	profileNative        map[string][]types.Connection
 	connectionChangeHook func(pluginID, connectionID string) func()
 	connectionRetireHook func(pluginID, connectionID string)
+	// retirements carries every source retirement to connectionRetireHook outside the resource locks (connection_change.go).
+	retirements routeRetirements
 	// credentialSources is the manager's credential hook (credential_hook.go). It is nil unless a manager installs one, is
 	// guarded by profilesMu like connectionChangeHook, and is read only under it.
 	credentialSources CredentialSources

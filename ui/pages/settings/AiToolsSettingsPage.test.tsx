@@ -94,10 +94,24 @@ const connections = [
   {
     pluginID: 'kubernetes',
     pluginName: 'Kubernetes',
+    ownerID: '',
+    ownerName: '',
     connectionID: 'prod',
     connectionName: 'Production',
     access: '',
     effectiveAccess: true,
+    preset: '',
+    effectivePreset: 'read-only',
+  },
+  {
+    pluginID: 'gadgets',
+    pluginName: 'Gadgets',
+    ownerID: 'kubernetes',
+    ownerName: 'Kubernetes',
+    connectionID: 'prod',
+    connectionName: 'Production',
+    access: '',
+    effectiveAccess: false,
     preset: '',
     effectivePreset: 'read-only',
   },
@@ -308,7 +322,7 @@ describe('AiToolsSettingsPage', () => {
     });
 
     expect(mocks.setToolOverride).toHaveBeenCalledWith(
-      { pluginID: '', connectionID: '' },
+      { pluginID: '', ownerID: '', connectionID: '' },
       'kubernetes_list_namespaces',
       { enabled: false, confirm: null },
     );
@@ -341,7 +355,7 @@ describe('AiToolsSettingsPage', () => {
       fireEvent.click(screen.getByRole('button', { name: `Reset confirmation override for ${name}` }));
     });
     expect(mocks.setToolOverride).toHaveBeenCalledExactlyOnceWith(
-      { pluginID: '', connectionID: '' },
+      { pluginID: '', ownerID: '', connectionID: '' },
       name,
       { enabled: false, confirm: null },
     );
@@ -380,7 +394,7 @@ describe('AiToolsSettingsPage', () => {
     expect(await screen.findByRole('combobox', { name: 'Connection access' })).toBeInTheDocument();
     expect(screen.getByText(/Graph reads: follows access/)).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Graph reads' })).not.toBeInTheDocument();
-    expect(mocks.listTools).toHaveBeenCalledWith({ pluginID: 'kubernetes', connectionID: 'prod' });
+    expect(mocks.listTools).toHaveBeenCalledWith({ pluginID: 'kubernetes', ownerID: '', connectionID: 'prod' });
     expect(await screen.findByText('production_only')).toBeInTheDocument();
     expect(screen.queryByText('global_only')).not.toBeInTheDocument();
     expect(screen.queryByText('kubernetes_list_namespaces')).not.toBeInTheDocument();
@@ -392,7 +406,70 @@ describe('AiToolsSettingsPage', () => {
     await act(async () => {
       fireEvent.click(blocked);
     });
-    expect(mocks.setConnectionAccess).toHaveBeenCalledWith('kubernetes', 'prod', 'blocked');
+    expect(mocks.setConnectionAccess).toHaveBeenCalledWith('kubernetes', '', 'prod', 'blocked');
+  });
+
+  it('keeps the tools of two owners that lend one connection id apart', async () => {
+    mocks.listConnectionPolicies.mockResolvedValue([
+      ...connections,
+      { ...connections[1], ownerID: 'sprockets', ownerName: 'Sprockets' },
+    ]);
+    mocks.listTools.mockImplementation(async (scope: { ownerID: string; connectionID: string }) => scope.connectionID
+      ? [tool({ mcpName: `${scope.ownerID}_only`, pluginID: 'gadgets', pluginName: 'Gadgets', connectionID: 'prod' })]
+      : [tool({})]);
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+    const pick = async (name: string) => {
+      fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
+      const option = within(screen.getByRole('listbox')).getByRole('option', { name });
+      fireEvent.mouseMove(option);
+      await act(async () => {
+        fireEvent.click(option);
+      });
+    };
+
+    await pick('Gadgets · Production (lent by Kubernetes) · not allowed yet');
+    expect(await screen.findByText('kubernetes_only')).toBeInTheDocument();
+    await pick('Gadgets · Production (lent by Sprockets) · not allowed yet');
+    expect(await screen.findByText('sprockets_only')).toBeInTheDocument();
+    expect(screen.queryByText('kubernetes_only')).not.toBeInTheDocument();
+  });
+
+  it('says that a lent connection is not allowed yet, and for which owner', async () => {
+    mocks.listTools.mockImplementation(async (scope: { connectionID: string }) => scope.connectionID
+      ? [tool({ mcpName: 'gadgets_borrow', pluginID: 'gadgets', pluginName: 'Gadgets', connectionID: 'prod', enabled: false, enabledSource: 'connection-not-allowed' })]
+      : [tool({})]);
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
+    const option = within(screen.getByRole('listbox')).getByRole('option', { name: 'Gadgets · Production (lent by Kubernetes) · not allowed yet' });
+    fireEvent.mouseMove(option);
+    await act(async () => {
+      fireEvent.click(option);
+    });
+
+    expect(await screen.findByText('not allowed yet: allow this connection for Kubernetes')).toBeInTheDocument();
+    expect(screen.queryByText('connection blocked')).not.toBeInTheDocument();
+  });
+
+  it('decides a borrowed connection for its owner', async () => {
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
+    const option = within(screen.getByRole('listbox')).getByRole('option', { name: 'Gadgets · Production (lent by Kubernetes) · not allowed yet' });
+    fireEvent.mouseMove(option);
+    await act(async () => {
+      fireEvent.click(option);
+    });
+    expect(mocks.listTools).toHaveBeenCalledWith({ pluginID: 'gadgets', ownerID: 'kubernetes', connectionID: 'prod' });
+
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Connection access' }));
+    const allowed = within(screen.getByRole('listbox')).getByRole('option', { name: 'Allowed' });
+    fireEvent.mouseMove(allowed);
+    await act(async () => {
+      fireEvent.click(allowed);
+    });
+    expect(mocks.setConnectionAccess).toHaveBeenCalledWith('gadgets', 'kubernetes', 'prod', 'allowed');
   });
 
   it.each([
@@ -440,7 +517,7 @@ describe('AiToolsSettingsPage', () => {
     await act(async () => {
       await mocks.confirmShow.mock.calls[0][0].onConfirm();
     });
-    expect(mocks.applyPreset).toHaveBeenCalledWith({ pluginID: '', connectionID: '' }, 'all');
+    expect(mocks.applyPreset).toHaveBeenCalledWith({ pluginID: '', ownerID: '', connectionID: '' }, 'all');
   });
 
   it('preserves a status event when the initial status read finishes late', async () => {

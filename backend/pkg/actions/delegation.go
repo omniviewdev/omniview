@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"slices"
+	"sync"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -18,8 +19,10 @@ import (
 // holds the token only in resourcev2.DelegationToken, which prints a fixed text.
 
 // Delegator mints the grant that lets consumer run descriptor on connection, a connection of descriptor.ConnectionOwner. It
-// answers an opaque token and the function that retires it. The hub calls the function when the call ends, on success, on
-// error and on cancellation. An error is the delegator's own words and is returned as it is.
+// answers an opaque token and the function that retires it. The hub calls the function as the plugin's call returns, on
+// success, on error, on cancellation and on panic, or at shutdown, whichever is first. An error is the delegator's own words
+// and is returned as it is. The context is the call's: what the caller pinned of the owner's connection travels in it to the
+// delegator, which refuses a grant on any other instance of that connection.
 type Delegator func(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string) (token []byte, release func(), err error)
 
 // SetDelegator installs the delegator during native composition, before the hub serves a request.
@@ -63,13 +66,49 @@ func (h *Hub) ObserveAgentActions(ctx context.Context, pluginID string, route re
 	return eligible, observation, nil
 }
 
-type delegationFenceKey struct{}
+// liveGrants are the grants that the hub sent with a plugin's call and that are not retired yet. Shutdown closes the set: a grant
+// that would be sent after it began is retired instead, and every grant in the set is retired by shutdown itself. The lock is held
+// only to add, remove or close, never across a plugin's call or the delegator.
+type liveGrants struct {
+	mu     sync.Mutex
+	closed bool
+	live   map[*func()]struct{}
+}
 
-// WithDelegationFence sets a check that the hub runs at the last moment before it mints the grant of a borrowed connection, and
-// again fences nothing after: the relay uses it to refuse a call whose owner connection was replaced, under the same ids, between
-// the question and the dispatch. An error ends the call with no grant.
-func WithDelegationFence(ctx context.Context, fence func(context.Context) error) context.Context {
-	return context.WithValue(ctx, delegationFenceKey{}, fence)
+// publish adds the retirement of a grant to the set, unless shutdown began (closed is checked with the hub's lifetime under the
+// lock, so a grant either is in the set before shutdown takes it, or is refused). It answers the retirement, which runs once.
+func (g *liveGrants) publish(lifetime context.Context, release func()) (func(), bool) {
+	retire := sync.OnceFunc(release)
+	g.mu.Lock()
+	if g.closed || lifetime.Err() != nil {
+		g.mu.Unlock()
+		return retire, false
+	}
+	if g.live == nil {
+		g.live = map[*func()]struct{}{}
+	}
+	key := &retire
+	g.live[key] = struct{}{}
+	g.mu.Unlock()
+	// The grant leaves the set only once its release ran: a shutdown that begins meanwhile finds it and waits on the same release.
+	return func() {
+		retire()
+		g.mu.Lock()
+		delete(g.live, key)
+		g.mu.Unlock()
+	}, true
+}
+
+// close refuses every later grant and retires every live one.
+func (g *liveGrants) close() {
+	g.mu.Lock()
+	g.closed = true
+	live := g.live
+	g.live = nil
+	g.mu.Unlock()
+	for retire := range live {
+		(*retire)()
+	}
 }
 
 // borrows says that the descriptor names another plugin's connection.
@@ -83,6 +122,15 @@ func admitBorrowingDescriptor(d *sdkaction.Descriptor) error {
 		return resourcev2.NewError("INVALID_REQUEST", "A provider advertised an action that borrows another plugin's connection and asks the provider for access.")
 	}
 	return nil
+}
+
+// withoutUnrunnableBorrowing drops the actions that borrow a connection when the plugin did not negotiate prepared dispatch: the
+// grant travels only by it, so such an action cannot run, and an agent is offered nothing it would be asked about in vain.
+func withoutUnrunnableBorrowing(list []sdkaction.Descriptor, source Source, features actionFeatures) []sdkaction.Descriptor {
+	if _, prepares := source.Provider.(preparedActioner); prepares && features.prepared {
+		return list
+	}
+	return withoutBorrowing(list)
 }
 
 // withoutBorrowing drops the actions that borrow a connection. Only the lane that delegates lists them: a window, the host
@@ -100,13 +148,10 @@ func withoutBorrowing(list []sdkaction.Descriptor) []sdkaction.Descriptor {
 	return kept
 }
 
-// callDelegated is the whole life of a grant. It runs after the person's question for this call was answered and the call was
-// committed, mints the grant immediately before the plugin is called, and retires it as the plugin's call returns, panic included:
-// it is never held through the validation of the reply, the registry's verification of the source or the terminal record.
-// The call ends with the hub (ShutdownActions), and no grant is minted once the hub has begun to shut down. It answers whether the
-// plugin was called.
+// callDelegated runs an action that borrows a connection. It runs after the person's question for this call was answered and the
+// call was committed. The dispatch span starts before the grant is made and ends after it is retired, so that nothing a span
+// processor runs can see a live grant. The call ends with the hub (ShutdownActions). It answers whether the plugin was called.
 func (h *Hub) callDelegated(ctx context.Context, plugin string, a preparedAction, prepared preparedActioner, onDispatch func()) (resourcev2.Value, bool, error) {
-	descriptor := a.Request.ExpectedDescriptor
 	if h.delegator == nil {
 		return resourcev2.Value{}, false, resourcev2.DelegationNotActive()
 	}
@@ -117,23 +162,35 @@ func (h *Hub) callDelegated(ctx context.Context, plugin string, a preparedAction
 	if err := h.consentLifetime.Err(); err != nil {
 		return resourcev2.Value{}, false, unavailableAction()
 	}
-	if fence, _ := ctx.Value(delegationFenceKey{}).(func(context.Context) error); fence != nil {
-		if err := fence(callCtx); err != nil {
-			return resourcev2.Value{}, false, err
-		}
-	}
-	token, release, err := h.delegator(callCtx, plugin, *descriptor, a.Request.Route.Connection)
+	callCtx, span := startActionStage(callCtx, actionDispatchSpan)
+	var err error
+	defer func() { endActionStage(span, err) }()
+	var value resourcev2.Value
+	var called bool
+	value, called, err = h.callGranted(callCtx, plugin, a, prepared, onDispatch)
+	return value, called, err
+}
+
+// callGranted is the whole life of a grant: made immediately before the plugin's one call, sent with it, and retired as that call
+// returns, panic included, before anything else runs. It is never held through the end of the dispatch span, the validation of the
+// reply, the registry's verification of the source or the terminal record. A grant made once shutdown began is retired unsent, and
+// shutdown retires one that was sent.
+func (h *Hub) callGranted(ctx context.Context, plugin string, a preparedAction, prepared preparedActioner, onDispatch func()) (resourcev2.Value, bool, error) {
+	token, release, err := h.delegator(ctx, plugin, *a.Request.ExpectedDescriptor, a.Request.Route.Connection)
 	if err != nil {
 		return resourcev2.Value{}, false, err
 	}
-	defer release()
+	retire, published := h.grants.publish(h.consentLifetime, release)
+	defer retire()
 	defer clear(token)
-	if err = callCtx.Err(); err != nil {
+	if !published {
+		return resourcev2.Value{}, false, unavailableAction()
+	}
+	if err = ctx.Err(); err != nil {
 		return resourcev2.Value{}, false, err
 	}
 	a.Request.DelegationToken = token
 	onDispatch()
-	value, err := a.callUnary(callCtx, prepared, true)
-	a.Request.DelegationToken = nil
+	value, err := prepared.ActionPrepared(ctx, a.Request, a.Type)
 	return value, true, err
 }

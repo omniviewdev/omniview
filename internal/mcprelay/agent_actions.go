@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -73,7 +74,7 @@ func agentActionTools(pluginID, pluginName string, list []sdkaction.Descriptor) 
 }
 
 // agentActionCatalog is the tools of the connection and plugin actions that every running plugin opted in to agents.
-func (r *Relay) agentActionCatalog(ctx context.Context, declared map[string]tools.PluginTools, connected, configured map[string][]string) []ToolInfo {
+func (r *Relay) agentActionCatalog(ctx context.Context, declared map[string]tools.PluginTools, connected, configured map[string][]string, lent []lentConnection) []ToolInfo {
 	if r.connections == nil {
 		return nil
 	}
@@ -95,7 +96,7 @@ func (r *Relay) agentActionCatalog(ctx context.Context, declared map[string]tool
 		if list, _, listErr := source.ObserveAgentActions(ctx, id, resourcev2.AccessRoute{Connection: ""}); listErr == nil {
 			out = append(out, agentActionTools(id, name, list)...)
 		}
-		route, found := r.listingConnection(ctx, &cfg, id, plugins, connected, configured)
+		route, found := listingConnection(&cfg, id, connected, configured, lent)
 		if !found {
 			continue
 		}
@@ -108,48 +109,20 @@ func (r *Relay) agentActionCatalog(ctx context.Context, declared map[string]tool
 
 // listingConnection names a connection to read the connection actions of plugin id under. The descriptors do not depend on the
 // connection (the hub reads them with no catalog of the plugin), so any connection that the plugin may run on serves: its own, else
-// one that it may borrow. A borrowed one is sent to the plugin on that route, so it is one that the plugin may use: started, granted
-// and shared, exposed by the person for this plugin and not blocked under its owner, and lent by no other owner too. A plugin with no
-// such connection has no connection to run a connection action on, and offers none: no id of a connection that fails any of it is sent.
-func (r *Relay) listingConnection(ctx context.Context, cfg *Config, id string, plugins []string, connected, configured map[string][]string) (string, bool) {
+// one that it may borrow. A borrowed one is sent to the plugin on that route, so it is one that the plugin may use: lent to it and
+// started, exposed by the person for this plugin under that owner, and not blocked by the owner. Each loan is judged for its own
+// owner alone. A plugin with no such connection has no connection to run a connection action on, and offers none: no id of a
+// connection that fails any of it is sent.
+func listingConnection(cfg *Config, id string, connected, configured map[string][]string, lent []lentConnection) (string, bool) {
 	for _, ids := range [][]string{connected[id], configured[id]} {
 		if len(ids) > 0 {
 			return slices.Min(ids), true
 		}
 	}
-	if r.borrowedConnections == nil {
-		return "", false
-	}
-	return r.lentListingConnection(ctx, cfg, id, plugins)
-}
-
-// lentListingConnection is the borrowed half of listingConnection.
-func (r *Relay) lentListingConnection(ctx context.Context, cfg *Config, id string, plugins []string) (string, bool) {
-	owners := map[string]int{}
-	candidates := map[string][]string{}
-	for _, owner := range plugins {
-		if owner == id {
-			continue
-		}
-		if all, err := r.borrowedConnections(ctx, id, owner, false); err == nil {
-			for _, connection := range all {
-				owners[connection.ID]++
-			}
-		}
-		started, err := r.borrowedConnections(ctx, id, owner, true)
-		if err != nil {
-			continue
-		}
-		for _, connection := range started {
-			candidates[owner] = append(candidates[owner], connection.ID)
-		}
-	}
 	var usable []string
-	for owner, ids := range candidates {
-		for _, connection := range ids {
-			if owners[connection] == 1 && cfg.BorrowAllowed(id, owner, connection) {
-				usable = append(usable, connection)
-			}
+	for _, loan := range lent {
+		if loan.consumer == id && loan.started && cfg.BorrowAllowed(id, loan.owner, loan.connection.ID) {
+			usable = append(usable, loan.connection.ID)
 		}
 	}
 	if len(usable) == 0 {
@@ -160,27 +133,13 @@ func (r *Relay) lentListingConnection(ctx context.Context, cfg *Config, id strin
 
 // hubPin is what the person is asked about, taken before the question. The plugin instance that runs the action and, for an action
 // that borrows a connection, the owner's connection as one instance: a replacement of either under the same ids between the question
-// and the dispatch is not what the person agreed to, so it ends the call and is refused at the dispatch.
+// and the dispatch is not what the person agreed to. The call waits for the person bound to the plugin's lifetime and to the borrowed
+// route's (the connection changes or stops, the sharing ends, the owner stops), and the observation of the owner's connection is the
+// one the grant is made on (connshare.WithOwnerPin), or none is made.
 type hubPin struct {
 	observation actions.ActionObservation
 	lifetimes   []context.Context
-	owner       *ownerPin
-}
-
-type ownerPin struct {
-	observer ownerObserver
-	plugin   string
-	route    resourcev2.AccessRoute
-	observed resource.Observation
-}
-
-// fence runs at the last moment before the grant of the connection is made.
-func (p *ownerPin) fence(ctx context.Context) error {
-	_, now, err := p.observer.ObserveCatalog(invocation.HostContext(ctx), p.plugin, p.route)
-	if err != nil || !now.Same(p.observed) {
-		return resourcev2.NewError("RESET_REQUIRED", "The owner's connection changed.")
-	}
-	return nil
+	owner       *resource.Observation
 }
 
 type hubPinKey struct{}
@@ -220,17 +179,19 @@ func (r *Relay) pinHubAction(ctx context.Context, tool ToolInfo, connection *sdk
 		return pin, ""
 	}
 	observer, ok := r.connections.(ownerObserver)
-	if !ok || connection == nil {
+	if !ok || connection == nil || r.watchBorrowedRoute == nil {
 		return nil, toolFailed
 	}
-	ownerRoute := resourcev2.AccessRoute{Connection: connection.ID}
-	_, observed, err := observer.ObserveCatalog(host, tool.ConnectionOwner, ownerRoute)
+	// The route is watched before the owner's connection is read: a retirement after the watch began ends the call, and one before it
+	// leaves an observation that the grant refuses.
+	lent := r.watchBorrowedRoute(ctx, tool.PluginID, tool.ConnectionOwner, connection.ID)
+	_, observed, err := observer.ObserveCatalog(host, tool.ConnectionOwner, resourcev2.AccessRoute{Connection: connection.ID})
 	if err != nil {
 		return nil, safeToolFailure(resourcev2.ErrorCode(err))
 	}
 	_, lifetime := observed.Generation()
-	pin.lifetimes = append(pin.lifetimes, lifetime)
-	pin.owner = &ownerPin{observer: observer, plugin: tool.ConnectionOwner, route: ownerRoute, observed: observed}
+	pin.lifetimes = append(pin.lifetimes, lifetime, lent)
+	pin.owner = &observed
 	return pin, ""
 }
 
@@ -256,7 +217,7 @@ func (r *Relay) dispatchHubAction(ctx context.Context, tool ToolInfo, attempt *a
 	}
 	ctx = actions.WithActionObservation(ctx, pin.observation)
 	if pin.owner != nil {
-		ctx = actions.WithDelegationFence(ctx, pin.owner.fence)
+		ctx = connshare.WithOwnerPin(ctx, *pin.owner)
 	}
 	value, err := actions.DispatchMCPConnectionAction(ctx, r.connections, tool.PluginID, request)
 	// Keep native admission evidence even if retirement fences the reply.

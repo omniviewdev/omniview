@@ -101,10 +101,13 @@ type Config struct {
 	Global                    Policy                                 `json:"global"`
 	PluginEnabled             map[string]bool                        `json:"pluginEnabled"` // absent = true
 	UserPresets               map[string]UserPreset                  `json:"userPresets"`
-	Connections               map[string]map[string]ConnectionPolicy `json:"connections"` // pluginID -> connectionID
-	Context                   ContextPolicy                          `json:"context"`
-	Response                  ResponsePolicy                         `json:"response"`
-	AgentContent              map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
+	Connections               map[string]map[string]ConnectionPolicy `json:"connections"` // pluginID -> connectionID, the plugin's own connections
+	// BorrowedConnections are the policies of the connections that a plugin borrows: consumer -> owner -> connection ID. A connection
+	// of another plugin is decided for its owner, apart from the borrower's own connections and from another owner's of the same id.
+	BorrowedConnections map[string]map[string]map[string]ConnectionPolicy `json:"borrowedConnections"`
+	Context             ContextPolicy                                     `json:"context"`
+	Response            ResponsePolicy                                    `json:"response"`
+	AgentContent        map[string]bool                                   `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
 	// refused are the ids of the installed plugins that the host refuses for their id, as the relay last heard them. Never saved. A grant with no owner that one of them could have owned applies to nothing.
@@ -125,8 +128,10 @@ func DefaultConfig(token string) Config {
 		UserPresets:   map[string]UserPreset{},
 		Connections:   map[string]map[string]ConnectionPolicy{},
 		Context:       defaultContext(),
-		Response:      defaultResponse(),
-		AgentContent:  map[string]bool{},
+		// A connection that a plugin borrows has no policy until the person decides it for its owner.
+		BorrowedConnections: map[string]map[string]map[string]ConnectionPolicy{},
+		Response:            defaultResponse(),
+		AgentContent:        map[string]bool{},
 	}
 }
 
@@ -206,6 +211,9 @@ func (c *Config) normalize() {
 	if c.Connections == nil {
 		c.Connections = map[string]map[string]ConnectionPolicy{}
 	}
+	if c.BorrowedConnections == nil {
+		c.BorrowedConnections = map[string]map[string]map[string]ConnectionPolicy{}
+	}
 	if c.AgentContent == nil {
 		c.AgentContent = map[string]bool{}
 	}
@@ -223,6 +231,46 @@ func (c *Config) normalize() {
 		}
 		c.Connections[pluginID] = policies
 	}
+	for _, owners := range c.BorrowedConnections {
+		for _, policies := range owners {
+			for connectionID, policy := range policies {
+				if policy.ToolOverrides == nil {
+					policy.ToolOverrides = map[string]ToolOverride{}
+					policies[connectionID] = policy
+				}
+			}
+		}
+	}
+}
+
+// eachConnectionPolicy calls visit with every connection policy of the document and the scope it is kept under.
+func (c *Config) eachConnectionPolicy(visit func(Scope, ConnectionPolicy) error) error {
+	for pluginID, policies := range c.Connections {
+		for connectionID, policy := range policies {
+			if err := visit(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connectionID}, policy); err != nil {
+				return err
+			}
+		}
+	}
+	for pluginID, owners := range c.BorrowedConnections {
+		for ownerID, policies := range owners {
+			for connectionID, policy := range policies {
+				if err := visit(Scope{PluginID: pluginID, OwnerID: ownerID, ConnectionID: connectionID}, policy); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func cloneConnectionPolicies(source map[string]ConnectionPolicy) map[string]ConnectionPolicy {
+	copied := make(map[string]ConnectionPolicy, len(source))
+	for connectionID, policy := range source {
+		policy.ToolOverrides = cloneOverrides(policy.ToolOverrides)
+		copied[connectionID] = policy
+	}
+	return copied
 }
 
 // clone deep-copies the document so that a failed mutation leaves the
@@ -246,12 +294,15 @@ func (c Config) clone() Config {
 	}
 	out.Connections = make(map[string]map[string]ConnectionPolicy, len(c.Connections))
 	for pluginID, policies := range c.Connections {
-		copied := make(map[string]ConnectionPolicy, len(policies))
-		for connectionID, policy := range policies {
-			policy.ToolOverrides = cloneOverrides(policy.ToolOverrides)
-			copied[connectionID] = policy
+		out.Connections[pluginID] = cloneConnectionPolicies(policies)
+	}
+	out.BorrowedConnections = make(map[string]map[string]map[string]ConnectionPolicy, len(c.BorrowedConnections))
+	for pluginID, owners := range c.BorrowedConnections {
+		copied := make(map[string]map[string]ConnectionPolicy, len(owners))
+		for ownerID, policies := range owners {
+			copied[ownerID] = cloneConnectionPolicies(policies)
 		}
-		out.Connections[pluginID] = copied
+		out.BorrowedConnections[pluginID] = copied
 	}
 	out.normalize()
 	return out
@@ -458,19 +509,20 @@ func (c *Config) Validate() error {
 	if err := c.Response.validate(); err != nil {
 		return err
 	}
-	for pluginID, policies := range c.Connections {
-		for connectionID, policy := range policies {
-			switch policy.Access {
-			case AccessInherit, AccessAllowed, AccessBlocked:
-			default:
-				return fmt.Errorf("connection %s/%s: access %q is not one of allowed, blocked", pluginID, connectionID, policy.Access)
-			}
-			if policy.Preset != "" && !c.presetExists(policy.Preset) {
-				return fmt.Errorf("connection %s/%s: unknown preset %q", pluginID, connectionID, policy.Preset)
-			}
+	return c.eachConnectionPolicy(func(scope Scope, policy ConnectionPolicy) error {
+		if err := scope.validate(); err != nil {
+			return fmt.Errorf("connection %s: %w", scope, err)
 		}
-	}
-	return nil
+		switch policy.Access {
+		case AccessInherit, AccessAllowed, AccessBlocked:
+		default:
+			return fmt.Errorf("connection %s: access %q is not one of allowed, blocked", scope, policy.Access)
+		}
+		if policy.Preset != "" && !c.presetExists(policy.Preset) {
+			return fmt.Errorf("connection %s: unknown preset %q", scope, policy.Preset)
+		}
+		return nil
+	})
 }
 
 // ---- evaluation ----
@@ -533,41 +585,135 @@ func (c *Config) GlobalEnabled(t ToolInfo) bool {
 
 func (c *Config) effectivePreset(scope Scope) string {
 	if !scope.global() {
-		if preset := c.connectionPolicy(scope.PluginID, scope.ConnectionID).Preset; preset != "" {
+		if preset := c.scopedPolicy(scope).Preset; preset != "" {
 			return preset
 		}
 	}
 	return c.Global.Preset
 }
 
-func (c *Config) connectionPolicy(pluginID, connectionID string) ConnectionPolicy {
-	return c.Connections[pluginID][connectionID]
+// scopedPolicy is the policy of one connection: the plugin's own when the scope names no owner, else the one the plugin borrows
+// from that owner. A policy saved for a plugin's own connection never stands for a connection that it borrows.
+// A borrowed connection with no row of its own has the restrictions carried from the old row (carriedPolicy) until the person decides it.
+func (c *Config) scopedPolicy(scope Scope) ConnectionPolicy {
+	if scope.OwnerID != "" {
+		if policy, ok := c.BorrowedConnections[scope.PluginID][scope.OwnerID][scope.ConnectionID]; ok {
+			return policy
+		}
+		carried, _ := c.carriedPolicy(scope)
+		return carried
+	}
+	return c.Connections[scope.PluginID][scope.ConnectionID]
 }
 
-// ConnectionAccess reports whether the relay may target the connection at all.
+// ConnectionAccess reports whether the relay may target a plugin's own connection at all.
 func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
-	policy := c.connectionPolicy(pluginID, connectionID)
+	return c.scopeAccess(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connectionID})
+}
+
+// scopeAccess is the person's access decision of one connection. A connection that a plugin borrows is reached only on the person's
+// explicit allowance under its owner: no default, and no row saved before borrowed connections were decided for their owner, stands
+// for it.
+func (c *Config) scopeAccess(scope Scope) bool {
+	policy := c.scopedPolicy(scope)
+	if scope.OwnerID != "" {
+		return policy.Access == AccessAllowed
+	}
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
 
-// BorrowAllowed reports whether an agent may use connection id of owner through consumer, a plugin that borrows it. The person
-// must expose the connection for the consumer, and must not have blocked it under its owner: the owner's block wins over anything
-// set for the borrower. The manifest grant and the person's sharing grant, which BorrowedConnections answers, come before this.
-func (c *Config) BorrowAllowed(consumer, owner, id string) bool {
-	return c.ConnectionAccess(consumer, id) && c.ConnectionAccess(owner, id)
+// carriedPolicy is the first owner-scoped row of a borrowed connection: the restrictions of the row that a document saved before
+// borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, a preset that narrows,
+// a disabled tool and a required confirmation are carried; an allowance, a preset that widens, an enabled tool and a waived
+// confirmation are not. It answers false when there is nothing to carry.
+func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
+	var nothing ConnectionPolicy
+	legacy, saved := c.Connections[scope.PluginID][scope.ConnectionID]
+	if scope.OwnerID == "" || !saved {
+		return nothing, false
+	}
+	carried := ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
+	if legacy.Access == AccessBlocked {
+		carried.Access = AccessBlocked
+	}
+	if legacy.Preset != "" && c.presetNarrows(scope, legacy.Preset) {
+		carried.Preset = legacy.Preset
+	}
+	for name, override := range legacy.ToolOverrides {
+		var kept ToolOverride
+		if override.Enabled != nil && !*override.Enabled {
+			kept.Enabled = new(false)
+		}
+		if override.Confirm != nil && *override.Confirm {
+			kept.Confirm = new(true)
+		}
+		if !kept.empty() {
+			carried.ToolOverrides[name] = kept
+		}
+	}
+	if carried.Access == AccessInherit && carried.Preset == "" && len(carried.ToolOverrides) == 0 {
+		return nothing, false
+	}
+	return carried, true
 }
 
-// ConnectionEnabled is the effective state of a tool on one connection.
+// presetNarrows says that applying preset to a borrowed scope enables nothing more there than the global policy does. Neither side
+// holds the old row, so neither carries anything.
+func (c *Config) presetNarrows(scope Scope, preset string) bool {
+	without, with := c.clone(), c.clone()
+	delete(without.Connections[scope.PluginID], scope.ConnectionID)
+	delete(with.Connections[scope.PluginID], scope.ConnectionID)
+	delete(without.connectionPolicies(scope), scope.ConnectionID)
+	with.connectionPolicies(scope)[scope.ConnectionID] = ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: preset, ToolOverrides: map[string]ToolOverride{}}}
+	return !presetWidens(&without, &with, scope)
+}
+
+// connectionRow is the row that an edit of a scope starts from: the scope's own, else, for a borrowed connection, what is carried
+// to it, else an empty row.
+func (c *Config) connectionRow(scope Scope) ConnectionPolicy {
+	if policy, ok := c.connectionPolicies(scope)[scope.ConnectionID]; ok {
+		return policy
+	}
+	if carried, ok := c.carriedPolicy(scope); ok {
+		return carried
+	}
+	return ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
+}
+
+// hasRow says that the scope has a row of its own.
+func (c *Config) hasRow(scope Scope) bool {
+	if scope.OwnerID != "" {
+		_, ok := c.BorrowedConnections[scope.PluginID][scope.OwnerID][scope.ConnectionID]
+		return ok
+	}
+	_, ok := c.Connections[scope.PluginID][scope.ConnectionID]
+	return ok
+}
+
+// BorrowAllowed reports whether an agent may use connection id of owner through consumer, a plugin that borrows it. The person
+// must expose the connection for the consumer under that owner, and must not have blocked it as the owner's own connection: the
+// owner's block wins over anything set for the borrower. The manifest grant and the person's sharing grant, which
+// BorrowedConnections answers, come before this.
+func (c *Config) BorrowAllowed(consumer, owner, id string) bool {
+	return c.scopeAccess(Scope{PluginID: consumer, OwnerID: owner, ConnectionID: id}) && c.ConnectionAccess(owner, id)
+}
+
+// connectionAllowed is the access of a connection in a scope, with the owner's own block for a borrowed one.
+func (c *Config) connectionAllowed(scope Scope) bool {
+	if scope.OwnerID != "" {
+		return c.BorrowAllowed(scope.PluginID, scope.OwnerID, scope.ConnectionID)
+	}
+	return c.scopeAccess(scope)
+}
+
+// ConnectionEnabled is the effective state of a tool on one connection of its plugin, or one that it borrows when the tool names
+// an owner.
 func (c *Config) ConnectionEnabled(pluginID, connectionID string, t ToolInfo) bool {
-	if !c.toolAllowed(t) {
+	scope := Scope{PluginID: pluginID, OwnerID: t.ConnectionOwner, ConnectionID: connectionID}
+	if !c.toolAllowed(t) || !c.connectionAllowed(scope) {
 		return false
 	}
-	if t.ConnectionOwner != "" && !c.BorrowAllowed(pluginID, t.ConnectionOwner, connectionID) {
-		return false
-	}
-	connection := c.connectionPolicy(pluginID, connectionID)
-	return actions.AgentConnectionAllowed(connection.Access, c.BlockConnectionsByDefault) &&
-		t.agentPolicy().Enabled(c.globalScope(t), connection.toolScope(t.MCPName), c.presetToolsOf(t))
+	return t.agentPolicy().Enabled(c.globalScope(t), c.scopedPolicy(scope).toolScope(t.MCPName), c.presetToolsOf(t))
 }
 
 // Confirm reports whether a call must be confirmed by the user. connectionID
@@ -579,7 +725,8 @@ func (c *Config) Confirm(pluginID, connectionID string, t ToolInfo) bool {
 func (c *Config) confirmOperation(pluginID, connectionID string, policyTool, operation ToolInfo) bool {
 	var connectionOverride *bool
 	if connectionID != "" {
-		connectionOverride = c.connectionPolicy(pluginID, connectionID).ToolOverrides[policyTool.MCPName].Confirm
+		scope := Scope{PluginID: pluginID, OwnerID: policyTool.ConnectionOwner, ConnectionID: connectionID}
+		connectionOverride = c.scopedPolicy(scope).ToolOverrides[policyTool.MCPName].Confirm
 	}
 	var globalOverride *bool
 	if override := c.Global.ToolOverrides[policyTool.MCPName]; override.Confirm != nil && (*override.Confirm || c.grantApplies(policyTool.MCPName, override.Owner, policyTool.PluginID)) {
@@ -608,9 +755,11 @@ func (c *Config) Listed(t ToolInfo, allowedConnections []string) bool {
 
 // ---- mutators ----
 
-// Scope selects the global policy (zero value) or one connection policy.
+// Scope selects the global policy (zero value) or one connection policy. OwnerID names the plugin that owns a connection that
+// PluginID borrows; it is empty for a connection of PluginID's own.
 type Scope struct {
 	PluginID     string `json:"pluginID"`
+	OwnerID      string `json:"ownerID"`
 	ConnectionID string `json:"connectionID"`
 }
 
@@ -619,11 +768,14 @@ func globalPolicyScope() Scope {
 	return scope
 }
 
-func (s Scope) global() bool { return s.PluginID == "" && s.ConnectionID == "" }
+func (s Scope) global() bool { return s.PluginID == "" && s.OwnerID == "" && s.ConnectionID == "" }
 
 func (s Scope) String() string {
 	if s.global() {
 		return "global"
+	}
+	if s.OwnerID != "" {
+		return s.PluginID + " via " + s.OwnerID + "/" + s.ConnectionID
 	}
 	return s.PluginID + "/" + s.ConnectionID
 }
@@ -635,7 +787,33 @@ func (s Scope) validate() error {
 	if s.PluginID == "" || s.ConnectionID == "" {
 		return errors.New("scope needs both pluginID and connectionID")
 	}
+	if s.OwnerID == s.PluginID {
+		return errors.New("a plugin does not borrow its own connection")
+	}
 	return nil
+}
+
+// connectionPolicies is the map that keeps the policies of the scope's plugin and owner, made when it is not there.
+func (c *Config) connectionPolicies(scope Scope) map[string]ConnectionPolicy {
+	if scope.OwnerID == "" {
+		policies, ok := c.Connections[scope.PluginID]
+		if !ok {
+			policies = map[string]ConnectionPolicy{}
+			c.Connections[scope.PluginID] = policies
+		}
+		return policies
+	}
+	owners, ok := c.BorrowedConnections[scope.PluginID]
+	if !ok {
+		owners = map[string]map[string]ConnectionPolicy{}
+		c.BorrowedConnections[scope.PluginID] = owners
+	}
+	policies, ok := owners[scope.OwnerID]
+	if !ok {
+		policies = map[string]ConnectionPolicy{}
+		owners[scope.OwnerID] = policies
+	}
+	return policies
 }
 
 func (c *Config) withPolicy(scope Scope, mutate func(*Policy)) error {
@@ -646,17 +824,9 @@ func (c *Config) withPolicy(scope Scope, mutate func(*Policy)) error {
 		mutate(&c.Global)
 		return nil
 	}
-	policies, ok := c.Connections[scope.PluginID]
-	if !ok {
-		policies = map[string]ConnectionPolicy{}
-		c.Connections[scope.PluginID] = policies
-	}
-	policy, ok := policies[scope.ConnectionID]
-	if !ok {
-		policy = ConnectionPolicy{Policy: Policy{ToolOverrides: map[string]ToolOverride{}}}
-	}
+	policy := c.connectionRow(scope)
 	mutate(&policy.Policy)
-	policies[scope.ConnectionID] = policy
+	c.connectionPolicies(scope)[scope.ConnectionID] = policy
 	return nil
 }
 
@@ -722,38 +892,34 @@ func (c *Config) DeleteUserPreset(name string) error {
 	if c.Global.Preset == name {
 		return fmt.Errorf("preset %q is in use by global", name)
 	}
-	for pluginID, policies := range c.Connections {
-		for connectionID, policy := range policies {
-			if policy.Preset == name {
-				return fmt.Errorf("preset %q is in use by %s/%s", name, pluginID, connectionID)
-			}
+	if err := c.eachConnectionPolicy(func(scope Scope, policy ConnectionPolicy) error {
+		if policy.Preset == name {
+			return fmt.Errorf("preset %q is in use by %s", name, scope)
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	delete(c.UserPresets, name)
 	return nil
 }
 
-// SetConnectionAccess sets the access of one connection.
-func (c *Config) SetConnectionAccess(pluginID, connectionID, access string) error {
+// SetConnectionAccess sets the access of one connection: a plugin's own when the scope names no owner, else one it borrows from
+// the owner.
+func (c *Config) SetConnectionAccess(scope Scope, access string) error {
 	switch access {
 	case AccessInherit, AccessAllowed, AccessBlocked:
 	default:
 		return fmt.Errorf("access %q is not one of allowed, blocked", access)
 	}
-	scope := Scope{PluginID: pluginID, ConnectionID: connectionID}
 	if err := scope.validate(); err != nil {
 		return err
 	}
-	policies, ok := c.Connections[pluginID]
-	if !ok {
-		policies = map[string]ConnectionPolicy{}
-		c.Connections[pluginID] = policies
+	if scope.global() {
+		return errors.New("scope needs both pluginID and connectionID")
 	}
-	policy, ok := policies[connectionID]
-	if !ok {
-		policy = ConnectionPolicy{Policy: Policy{ToolOverrides: map[string]ToolOverride{}}}
-	}
+	policy := c.connectionRow(scope)
 	policy.Access = access
-	policies[connectionID] = policy
+	c.connectionPolicies(scope)[scope.ConnectionID] = policy
 	return nil
 }

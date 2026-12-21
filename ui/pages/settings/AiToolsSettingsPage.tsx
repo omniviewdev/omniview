@@ -64,16 +64,17 @@ const PolicySelect: React.FC<PolicySelectProps> = ({ ariaLabel, value, options, 
   </Select.Root>
 );
 
+// A connection that a plugin borrows is its own scope, apart from the plugin's own connection of the same id: the owner is part of the key.
 const scopeKey = (scope: McpScope) =>
-  scope.pluginID === '' ? GLOBAL_SCOPE_KEY : `${scope.pluginID}\u0000${scope.connectionID}`;
+  scope.pluginID === '' ? GLOBAL_SCOPE_KEY : `${scope.pluginID}\u0000${scope.ownerID}\u0000${scope.connectionID}`;
 
 const scopeFromKey = (key: string): McpScope => {
   if (key === GLOBAL_SCOPE_KEY) {
     return GLOBAL_SCOPE;
   }
 
-  const [pluginID, connectionID] = key.split('\u0000');
-  return { pluginID, connectionID };
+  const [pluginID, ownerID, connectionID] = key.split('\u0000');
+  return { pluginID, ownerID, connectionID };
 };
 
 // The page never holds the bearer token: previews show a placeholder and Copy
@@ -153,7 +154,7 @@ const AiToolsSettingsPage: React.FC = () => {
   const tools = relay.tools.data;
   const isGlobal = scope.pluginID === '';
   const selectedConnection = connections.find(
-    (c) => c.pluginID === scope.pluginID && c.connectionID === scope.connectionID,
+    (c) => c.pluginID === scope.pluginID && c.ownerID === scope.ownerID && c.connectionID === scope.connectionID,
   );
 
   const copy = (label: string, kind: McpClientSetup) => {
@@ -187,8 +188,12 @@ const AiToolsSettingsPage: React.FC = () => {
   const scopeOptions: SelectOption[] = [
     { value: GLOBAL_SCOPE_KEY, label: 'Global default' },
     ...connections.map((c) => ({
-      value: scopeKey({ pluginID: c.pluginID, connectionID: c.connectionID }),
-      label: `${c.pluginName} · ${c.connectionName}`,
+      value: scopeKey({ pluginID: c.pluginID, ownerID: c.ownerID, connectionID: c.connectionID }),
+      // A lent connection that the person has not allowed says so: no default opens it, so an allowance given before the
+      // update must be given again.
+      label: c.ownerID === ''
+        ? `${c.pluginName} · ${c.connectionName}`
+        : `${c.pluginName} · ${c.connectionName} (lent by ${c.ownerName})${c.access === '' ? ' · not allowed yet' : ''}`,
     })),
   ];
 
@@ -366,6 +371,7 @@ const AiToolsSettingsPage: React.FC = () => {
                   onAccessChange={(access) => {
                     relay.setConnectionAccess.mutate({
                       pluginID: selectedConnection.pluginID,
+                      ownerID: selectedConnection.ownerID,
                       connectionID: selectedConnection.connectionID,
                       access,
                     }); 
@@ -518,6 +524,7 @@ const AiToolsSettingsPage: React.FC = () => {
                 pluginName={group.pluginName}
                 tools={group.tools}
                 scope={scope}
+                lender={selectedConnection?.ownerName ?? ''}
                 onPluginEnabled={(enabled) => {
                   relay.setPluginEnabled.mutate({ pluginID, enabled }); 
                 }}
@@ -564,7 +571,10 @@ const ConnectionControls: React.FC<ConnectionControlsProps> = ({
       ariaLabel='Connection access'
       value={connection.access}
       options={[
-        { value: '', label: `Inherit default (${blockByDefault ? 'blocked' : 'allowed'})` },
+        // A borrowed connection is reached only on an explicit allowance under its owner: it has no default to inherit.
+        connection.ownerID === ''
+          ? { value: '', label: `Inherit default (${blockByDefault ? 'blocked' : 'allowed'})` }
+          : { value: '', label: 'Not allowed yet' },
         { value: 'allowed', label: 'Allowed' },
         { value: 'blocked', label: 'Blocked' },
       ]}
@@ -584,6 +594,8 @@ type PluginToolGroupProps = {
   pluginName: string;
   tools: McpToolView[];
   scope: McpScope;
+  /** The name of the plugin that lends the scope's connection; empty for a connection of the plugin's own. */
+  lender: string;
   onPluginEnabled: (enabled: boolean) => void;
   onOverride: (scope: McpScope, mcpName: string, override: { enabled: boolean | null; confirm: boolean | null }) => void;
 };
@@ -593,6 +605,7 @@ const PluginToolGroup: React.FC<PluginToolGroupProps> = ({
   pluginName,
   tools,
   scope,
+  lender,
   onPluginEnabled,
   onOverride,
 }) => {
@@ -618,6 +631,7 @@ const PluginToolGroup: React.FC<PluginToolGroupProps> = ({
           key={`${tool.pluginID}\u0000${tool.connectionID}\u0000${tool.mcpName}`}
           tool={tool}
           pluginID={pluginID}
+          lender={lender}
           onOverride={(mcpName, override) => {
             onOverride(scope, mcpName, override);
           }}
@@ -630,10 +644,11 @@ const PluginToolGroup: React.FC<PluginToolGroupProps> = ({
 type ToolRowProps = {
   tool: McpToolView;
   pluginID: string;
+  lender: string;
   onOverride: (mcpName: string, override: { enabled: boolean | null; confirm: boolean | null }) => void;
 };
 
-const ToolRow: React.FC<ToolRowProps> = ({ tool, onOverride }) => {
+const ToolRow: React.FC<ToolRowProps> = ({ tool, lender, onOverride }) => {
   const controlsDisabled = tool.status !== 'ok';
   const mandatoryConsent = tool.confirmSource === 'required';
   const showResourceTitle = /^resource_[a-f0-9]{64}$/.test(tool.mcpName) && tool.title;
@@ -666,7 +681,7 @@ const ToolRow: React.FC<ToolRowProps> = ({ tool, onOverride }) => {
           <Switch
             size='sm'
             checked={tool.enabled}
-            disabled={controlsDisabled || tool.enabledSource === 'plugin-disabled' || tool.enabledSource === 'connection-blocked' || tool.enabledSource === 'graph-reads-off'}
+            disabled={controlsDisabled || tool.enabledSource === 'plugin-disabled' || tool.enabledSource === 'connection-blocked' || tool.enabledSource === 'connection-not-allowed' || tool.enabledSource === 'graph-reads-off'}
             aria-label={`Enable ${tool.mcpName}`}
             onCheckedChange={(checked) => {
               onOverride(tool.mcpName, { enabled: checked, confirm: tool.overrideConfirm ?? null });
@@ -686,6 +701,9 @@ const ToolRow: React.FC<ToolRowProps> = ({ tool, onOverride }) => {
         )}
         {tool.enabledSource === 'connection-blocked' && (
           <Text size='xs' className={styles.Muted}>connection blocked</Text>
+        )}
+        {tool.enabledSource === 'connection-not-allowed' && (
+          <Text size='xs' className={styles.Muted}>{`not allowed yet: allow this connection for ${lender}`}</Text>
         )}
         {tool.enabledSource === 'plugin-disabled' && (
           <Text size='xs' className={styles.Muted}>plugin disabled</Text>

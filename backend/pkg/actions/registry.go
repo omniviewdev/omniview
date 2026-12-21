@@ -273,7 +273,7 @@ func (r *Registry) list(ctx context.Context, source Source, plugin string, route
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	return cloneDescriptors(entry.list), entry.observation, nil
+	return withoutUnrunnableBorrowing(cloneDescriptors(entry.list), source, entry.features), entry.observation, nil
 }
 
 // listEntry reads the cached descriptor snapshot of one route and type for a source that is
@@ -740,7 +740,8 @@ func (r *Registry) listRetainedActions(ctx context.Context, source Source, provi
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	return cloneDescriptors(list), observed, nil
+	// A retained discovery negotiates no features, so nothing proves that an action that borrows a connection could run.
+	return withoutBorrowing(cloneDescriptors(list)), observed, nil
 }
 
 func actionCatalogStamp(ctx context.Context, source Source, route resourcev2.AccessRoute) (Stamp, error) {

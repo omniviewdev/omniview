@@ -103,22 +103,24 @@ type ConfigView struct {
 
 // ToolView is one catalog row with its effective state in a scope.
 type ToolView struct {
-	MCPName         string `json:"mcpName"`
-	PluginID        string `json:"pluginID"`
-	ConnectionID    string `json:"connectionID"`
-	PluginName      string `json:"pluginName"`
-	Name            string `json:"name"`
-	Title           string `json:"title"`
-	Description     string `json:"description"`
-	Scope           string `json:"scope"`
-	Status          string `json:"status"`
-	BuiltIn         bool   `json:"builtIn"`
-	ReadOnly        bool   `json:"readOnly"`
-	Listed          bool   `json:"listed"`
-	Ready           bool   `json:"ready"`
-	Destructive     bool   `json:"destructive"`
-	Enabled         bool   `json:"enabled"`
-	EnabledSource   string `json:"enabledSource"` // override | preset | inherited | plugin-disabled | connection-blocked
+	MCPName      string `json:"mcpName"`
+	PluginID     string `json:"pluginID"`
+	ConnectionID string `json:"connectionID"`
+	PluginName   string `json:"pluginName"`
+	Name         string `json:"name"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	Scope        string `json:"scope"`
+	Status       string `json:"status"`
+	BuiltIn      bool   `json:"builtIn"`
+	ReadOnly     bool   `json:"readOnly"`
+	Listed       bool   `json:"listed"`
+	Ready        bool   `json:"ready"`
+	Destructive  bool   `json:"destructive"`
+	Enabled      bool   `json:"enabled"`
+	// EnabledSource is override | preset | inherited | plugin-disabled | graph-reads-off | connection-blocked | connection-not-allowed:
+	// the last is a lent connection that the person has not allowed for agents under its owner, which no default opens.
+	EnabledSource   string `json:"enabledSource"`
 	Confirm         bool   `json:"confirm"`
 	ConfirmSource   string `json:"confirmSource"` // required | override | global-override | default
 	OverrideEnabled *bool  `json:"overrideEnabled"`
@@ -132,10 +134,13 @@ type PresetView struct {
 	ToolCount int    `json:"toolCount"`
 }
 
-// ConnectionPolicyView is one connection row with its policy.
+// ConnectionPolicyView is one connection row with its policy. A connection that the plugin borrows names its owner: the policy of
+// that row is kept for the plugin and that owner, apart from the plugin's own connection of the same id.
 type ConnectionPolicyView struct {
 	PluginID        string `json:"pluginID"`
 	PluginName      string `json:"pluginName"`
+	OwnerID         string `json:"ownerID"`
+	OwnerName       string `json:"ownerName"`
 	ConnectionID    string `json:"connectionID"`
 	ConnectionName  string `json:"connectionName"`
 	Access          string `json:"access"`
@@ -344,7 +349,7 @@ func (s *ServiceWrapper) SetGraphReads(ctx context.Context, enabled bool) error 
 }
 
 func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block bool) error {
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		next.BlockConnectionsByDefault = block
 		if block || !before.BlockConnectionsByDefault {
 			return settingsWithoutConfirmation(nil)
@@ -355,6 +360,10 @@ func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block
 				settingsScopeKey: "All connections that inherit access", settingsBeforeKey: AccessBlocked, settingsAfterKey: AccessAllowed,
 			}), nil
 	})
+	if err == nil {
+		s.Relay.requestDiscovery() // what a plugin that borrows a connection lists depends on the access of the connections
+	}
+	return err
 }
 
 func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, enabled bool) error {
@@ -483,6 +492,10 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 	if override.Confirm != nil {
 		override.Confirm = new(*override.Confirm)
 	}
+	ctx, label, err := s.admitConnectionEdit(ctx, "tool-override", scope)
+	if err != nil {
+		return err
+	}
 	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		// A global override is keyed by the tool's name alone: it records which plugin owns that name now, so that no other plugin can inherit it.
 		if scope.global() {
@@ -496,7 +509,7 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 			return settingsWithoutConfirmation(nil)
 		}
 		details := map[string]string{
-			settingsScopeKey: scope.String(), "tool": mcpName,
+			settingsScopeKey: label, "tool": mcpName,
 			"enabled before":      overrideSetting(old.Enabled, "enabled", "disabled"),
 			"enabled after":       overrideSetting(override.Enabled, "enabled", "disabled"),
 			"confirmation before": overrideSetting(old.Confirm, "ask", "do not ask"),
@@ -521,6 +534,10 @@ func (s *ServiceWrapper) ClearQuarantine(ctx context.Context) error {
 }
 
 func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name string) error {
+	ctx, label, err := s.admitConnectionEdit(ctx, "apply-preset", scope)
+	if err != nil {
+		return err
+	}
 	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		if err := next.ApplyPreset(scope, name); err != nil {
 			return settingsWithoutConfirmation(err)
@@ -529,7 +546,7 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 			return settingsWithoutConfirmation(nil)
 		}
 		details := map[string]string{
-			settingsScopeKey: scope.String(), settingsBeforeKey: currentPreset(before, scope), settingsAfterKey: currentPreset(next, scope),
+			settingsScopeKey: label, settingsBeforeKey: currentPreset(before, scope), settingsAfterKey: currentPreset(next, scope),
 		}
 		if preset, ok := next.UserPresets[name]; ok {
 			details["enabled tools"] = strings.Join(preset.Tools, ", ")
@@ -577,23 +594,86 @@ func (s *ServiceWrapper) DeleteUserPreset(ctx context.Context, name string) erro
 	})
 }
 
-func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, connectionID, level string) error {
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
-		if err := next.SetConnectionAccess(pluginID, connectionID, level); err != nil {
-			return settingsWithoutConfirmation(err)
+// errNotLent refuses an edit of a borrowed connection that its owner does not lend the plugin.
+var errNotLent = errors.New("the connection is not lent to the plugin")
+
+// admitConnectionEdit admits an edit of one scope's policy: from the person's own native window, whatever the edit does, and, for a
+// borrowed connection, of a connection that its owner lends the plugin now, and again once the person approved it, before it is
+// saved (the context it answers carries that check). It answers the scope as the person's question names it: "<plugin> ·
+// <connection> (lent by <owner>)" for a borrowed one, from the names the host holds.
+func (s *ServiceWrapper) admitConnectionEdit(ctx context.Context, operation string, scope Scope) (context.Context, string, error) {
+	var target invocation.Target
+	target.Provider, target.Connection, target.Action = scope.PluginID, scope.ConnectionID, settingsConfirmationPrefix+operation
+	if _, err := s.admitSettings(ctx, settingsConfirmationPrefix+operation, target); err != nil {
+		return ctx, "", err
+	}
+	label, err := s.borrowedScopeLabel(ctx, scope)
+	if err != nil || scope.OwnerID == "" {
+		return ctx, label, err
+	}
+	recheck := func() error {
+		_, lent := s.borrowedScopeLabel(ctx, scope)
+		return lent
+	}
+	return context.WithValue(ctx, settingsRecheckKey{}, recheck), label, nil
+}
+
+// borrowedScopeLabel answers the label of a scope, and refuses a borrowed scope that the host does not lend.
+func (s *ServiceWrapper) borrowedScopeLabel(ctx context.Context, scope Scope) (string, error) {
+	if scope.OwnerID == "" {
+		return scope.String(), nil
+	}
+	r := s.Relay
+	if r.borrowedConnections == nil {
+		return "", errNotLent
+	}
+	host := invocation.HostContext(ctx)
+	loans := r.lentBy(host, scope.PluginID, scope.OwnerID)
+	index := slices.IndexFunc(loans, func(loan lentConnection) bool { return loan.connection.ID == scope.ConnectionID })
+	if index < 0 {
+		return "", errNotLent
+	}
+	connection := loans[index].connection.Name
+	if name, named := r.shownNames(host, scope.OwnerID)[scope.ConnectionID]; named {
+		connection = name
+	}
+	if connection == "" {
+		connection = scope.ConnectionID
+	}
+	return fmt.Sprintf("%s · %s (lent by %s)", r.shownPluginName(scope.PluginID), connection, r.shownPluginName(scope.OwnerID)), nil
+}
+
+// SetConnectionAccess sets the access of one connection of pluginID: its own when ownerID is empty, else the connection that it
+// borrows from ownerID. Every edit comes from the person's own native window, and a borrowed connection must be lent. The change
+// discovers the plugins' tools again: what a borrowing plugin lists follows the access.
+func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, ownerID, connectionID, level string) error {
+	scope := Scope{PluginID: pluginID, OwnerID: ownerID, ConnectionID: connectionID}
+	ctx, label, err := s.admitConnectionEdit(ctx, "connection-access", scope)
+	if err != nil {
+		return err
+	}
+	err = s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		if setErr := next.SetConnectionAccess(scope, level); setErr != nil {
+			return settingsWithoutConfirmation(setErr)
 		}
-		old := before.connectionPolicy(pluginID, connectionID).Access
+		old := before.scopedPolicy(scope).Access
 		grant := level == AccessAllowed && old != AccessAllowed
 		unblock := old == AccessBlocked && level == AccessInherit
 		if !grant && !unblock {
 			return settingsWithoutConfirmation(nil)
 		}
-		scope := Scope{PluginID: pluginID, ConnectionID: connectionID}
 		details := map[string]string{settingsBeforeKey: accessLabel(old), settingsAfterKey: accessLabel(level)}
+		if scope.OwnerID != "" {
+			details[settingsScopeKey] = label
+		}
 		return settingsConfirmation("connection-access", "Allow MCP connection access",
 			"Clients may use tools permitted by your relay policy on this connection.",
 			"Allow access", scope, details), nil
 	})
+	if err == nil {
+		s.Relay.requestDiscovery()
+	}
+	return err
 }
 
 func (s *ServiceWrapper) ListPresets() []PresetView {
@@ -725,7 +805,7 @@ func (s *ServiceWrapper) ListTools(scope Scope) ([]ToolView, error) {
 		if t.ConnectionOwner != "" {
 			toolReady = borrowedReady[t.PluginID+"\x00"+t.ConnectionOwner]
 		}
-		if !scope.global() && (t.PluginID != scope.PluginID || t.Scope != ScopeConnection) {
+		if !scope.global() && (t.PluginID != scope.PluginID || t.Scope != ScopeConnection || t.ConnectionOwner != scope.OwnerID) {
 			continue
 		}
 		if !scope.global() && t.Resource != nil && t.Resource.Route.Connection != scope.ConnectionID {
@@ -792,8 +872,7 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 	if scope.global() {
 		policy = cfg.Global
 	} else {
-		connectionPolicy := cfg.connectionPolicy(scope.PluginID, scope.ConnectionID)
-		policy = connectionPolicy.Policy
+		policy = cfg.scopedPolicy(scope).Policy
 	}
 	if override, ok := policy.ToolOverrides[t.MCPName]; ok {
 		view.OverrideEnabled = override.Enabled
@@ -805,8 +884,11 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 		view.EnabledSource = "plugin-disabled"
 	case t.graphTool() && !cfg.GraphReads:
 		view.EnabledSource = "graph-reads-off"
-	case !scope.global() && !cfg.ConnectionAccess(scope.PluginID, scope.ConnectionID):
+	case !scope.global() && !cfg.connectionAllowed(scope):
 		view.EnabledSource = "connection-blocked"
+		if scope.OwnerID != "" && cfg.scopedPolicy(scope).Access == AccessInherit && cfg.ConnectionAccess(scope.OwnerID, scope.ConnectionID) {
+			view.EnabledSource = "connection-not-allowed"
+		}
 	case view.OverrideEnabled != nil:
 		view.EnabledSource = "override"
 	case scope.global() || policy.Preset != "":
@@ -835,84 +917,65 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 	return view
 }
 
-// ListConnectionPolicies joins every known connection with its policy.
+// ListConnectionPolicies joins every known connection with its policy: the plugins' own connections, and every connection that a
+// plugin may be granted of another plugin's (the host's one inventory of loans), whether or not a tool of the plugin can run on it
+// yet, so that a person can make the first grant. A borrowed row names its owner and is decided for it.
 func (s *ServiceWrapper) ListConnectionPolicies() ([]ConnectionPolicyView, error) {
 	r := s.Relay
-	all, err := r.connections.ListAllConnections(invocation.HostContext(context.Background()))
+	host := invocation.HostContext(context.Background())
+	all, err := r.connections.ListAllConnections(host)
 	if err != nil {
 		return nil, err
 	}
 	r.mu.Lock()
 	cfg := r.cfg.clone()
-	catalog := append([]ToolInfo(nil), r.catalog...)
 	r.mu.Unlock()
-	if r.borrowedConnections != nil {
-		seen := map[string]bool{}
-		for _, tool := range catalog {
-			if tool.ConnectionOwner == "" {
-				continue
-			}
-			key := tool.PluginID + "\x00" + tool.ConnectionOwner
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			connections, err := r.borrowedConnections(context.Background(), tool.PluginID, tool.ConnectionOwner, false)
-			if err != nil {
-				continue
-			}
-			// The rows of another plugin's connections say the names a person gave them, as the owner's own rows do.
-			names := make(map[string]string, len(all[tool.ConnectionOwner]))
-			for _, owned := range all[tool.ConnectionOwner] {
-				names[owned.ID] = owned.Name
-			}
-			for _, connection := range connections {
-				if name, named := names[connection.ID]; named {
-					connection.Name = name
-				}
-				all[tool.PluginID] = append(all[tool.PluginID], connection)
-			}
-		}
-	}
-	pluginNames := map[string]string{}
-	for _, t := range catalog {
-		pluginNames[t.PluginID] = t.PluginName
-	}
+	name := r.shownPluginName
 	out := []ConnectionPolicyView{}
-	seenConnections := map[string]bool{}
+	seen := map[Scope]bool{}
+	add := func(scope Scope, connectionName string) {
+		if seen[scope] {
+			return
+		}
+		seen[scope] = true
+		policy := cfg.scopedPolicy(scope)
+		effectivePreset := policy.Preset
+		if effectivePreset == "" {
+			effectivePreset = cfg.Global.Preset
+		}
+		view := ConnectionPolicyView{
+			PluginID: scope.PluginID, PluginName: name(scope.PluginID), OwnerID: scope.OwnerID, OwnerName: "",
+			ConnectionID: scope.ConnectionID, ConnectionName: connectionName, Access: policy.Access,
+			EffectiveAccess: cfg.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: effectivePreset,
+		}
+		if scope.OwnerID != "" {
+			view.OwnerName = name(scope.OwnerID)
+		}
+		out = append(out, view)
+	}
 	for pluginID, connections := range all {
-		name := pluginNames[pluginID]
-		if name == "" {
-			name = pluginID
-		}
 		for _, connection := range connections {
-			key := pluginID + "\x00" + connection.ID
-			if seenConnections[key] {
-				continue
-			}
-			seenConnections[key] = true
-			policy := cfg.connectionPolicy(pluginID, connection.ID)
-			effectivePreset := policy.Preset
-			if effectivePreset == "" {
-				effectivePreset = cfg.Global.Preset
-			}
-			out = append(out, ConnectionPolicyView{
-				PluginID:        pluginID,
-				PluginName:      name,
-				ConnectionID:    connection.ID,
-				ConnectionName:  connection.Name,
-				Access:          policy.Access,
-				EffectiveAccess: cfg.ConnectionAccess(pluginID, connection.ID),
-				Preset:          policy.Preset,
-				EffectivePreset: effectivePreset,
-			})
+			add(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connection.ID}, connection.Name)
 		}
+	}
+	for _, loan := range r.grantInventory(host) {
+		// The row of another plugin's connection says the name a person gave it, as the owner's own row does.
+		shown := loan.connection.Name
+		for _, owned := range all[loan.owner] {
+			if owned.ID == loan.connection.ID {
+				shown = owned.Name
+			}
+		}
+		add(Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}, shown)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PluginID != out[j].PluginID {
 			return out[i].PluginID < out[j].PluginID
 		}
-		return out[i].ConnectionName < out[j].ConnectionName
+		if out[i].ConnectionName != out[j].ConnectionName {
+			return out[i].ConnectionName < out[j].ConnectionName
+		}
+		return out[i].OwnerID < out[j].OwnerID
 	})
 	return out, nil
 }

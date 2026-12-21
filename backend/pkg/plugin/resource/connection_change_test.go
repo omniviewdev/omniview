@@ -39,6 +39,27 @@ func TestNoopConnectionRefreshDoesNotRetireBorrowedCalls(t *testing.T) {
 	require.Zero(t, retired.Load())
 }
 
+// Every retirement of a source tells the change hook, outside the resource locks: a native rediscovery and the removal of a watched
+// connection advance the source epoch as a stop does, and a question that waits on the borrowed route ends with them.
+func TestEverySourceRetirementTellsTheChangeHook(t *testing.T) {
+	ctrl, _, _ := profileFenceFixture(t)
+	told := make(chan [2]string, 4)
+	ctrl.AddConnectionChangeHook(func(plugin, connection string) {
+		// The hook reads the controller as the host's own hook may; it runs outside the resource locks, so this cannot deadlock.
+		ctrl.pluginsMu.RLock()
+		_, running := ctrl.plugins[plugin]
+		ctrl.pluginsMu.RUnlock()
+		if running {
+			told <- [2]string{plugin, connection}
+		}
+	})
+	ctrl.pluginsMu.Lock()
+	err := ctrl.invalidateSourceRoutesLocked("plugin", []string{"route"}, false)
+	ctrl.pluginsMu.Unlock()
+	require.NoError(t, err)
+	require.Equal(t, [2]string{"plugin", "route"}, <-told)
+}
+
 func fenceGet(ref ResolvedReference) HostGetRequest {
 	return HostGetRequest{TargetID: ref.TargetID, Request: resourcev2.GetRequest{Route: ref.Route, Reference: ref.Reference, Representation: ref.Representation}}
 }

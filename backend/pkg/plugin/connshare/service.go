@@ -42,6 +42,12 @@ type call struct {
 	targets     map[string]v2.ReadTarget
 }
 
+// routeWatch is a watcher of one owner route: its cancel runs when the route retires.
+type routeWatch struct {
+	owner, connection string
+	cancel            context.CancelFunc
+}
+
 // Service is bound to exactly one consumer process. Close retires all its calls.
 type Service struct {
 	mu        sync.Mutex
@@ -50,10 +56,53 @@ type Service struct {
 	boundary  *invocation.Boundary
 	closed    bool
 	calls     map[string]*call
+	watches   map[*routeWatch]struct{}
 }
 
 func New(consumer string, resources Resources, boundary *invocation.Boundary) *Service {
-	return &Service{consumer: consumer, resources: resources, boundary: boundary, calls: make(map[string]*call)}
+	return &Service{
+		mu: sync.Mutex{}, consumer: consumer, resources: resources, boundary: boundary, closed: false,
+		calls: make(map[string]*call), watches: make(map[*routeWatch]struct{}),
+	}
+}
+
+type ownerPinKey struct{}
+
+// WithOwnerPin carries into a call the observation of the owner's connection that the person approved the call on. A grant that
+// [Service.Begin] is asked for with this pin is made on that instance of the connection or not at all.
+func WithOwnerPin(ctx context.Context, observation resource.Observation) context.Context {
+	return context.WithValue(ctx, ownerPinKey{}, observation)
+}
+
+// OwnerPin answers the observation that [WithOwnerPin] carried.
+func OwnerPin(ctx context.Context) (resource.Observation, bool) {
+	observation, ok := ctx.Value(ownerPinKey{}).(resource.Observation)
+	return observation, ok
+}
+
+func ownerChanged() error {
+	return v2.NewError("RESET_REQUIRED", "The owner connection changed.")
+}
+
+// WatchRoute answers a context that ends with ctx, or when the owner's route retires for this consumer: the connection changes or
+// stops, the owner stops, or this service closes. It is how a call that waits for the person's answer ends with what it was about.
+func (s *Service) WatchRoute(ctx context.Context, owner string, route v2.AccessRoute) context.Context {
+	watched, cancel := context.WithCancel(ctx)
+	watch := &routeWatch{owner: owner, connection: route.Connection, cancel: cancel}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		cancel()
+		return watched
+	}
+	s.watches[watch] = struct{}{}
+	s.mu.Unlock()
+	context.AfterFunc(watched, func() {
+		s.mu.Lock()
+		delete(s.watches, watch)
+		s.mu.Unlock()
+	})
+	return watched
 }
 
 func inactive() error {
@@ -65,7 +114,9 @@ func denied() error {
 
 // Begin pins one owner catalog and installs its authority on the admitted call.
 // validate must check current manifests, owner process, connection state and grants.
-func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute, grant config.ConnectionGrant, readonly bool, validate func() error) ([]byte, func(), error) {
+// A non-nil pinned is the instance of the owner's connection that the call was approved on: the catalog that Begin pins must be that
+// instance, so a connection replaced under the same id since then is refused, and nothing of the approval passes to it.
+func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute, grant config.ConnectionGrant, readonly bool, pinned *resource.Observation, validate func() error) ([]byte, func(), error) {
 	if ctx == nil || owner == "" || route.Connection == "" || validate == nil || s.resources == nil {
 		return nil, nil, inactive()
 	}
@@ -78,6 +129,9 @@ func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute,
 	}
 	callCtx, cancel := context.WithCancel(ctx)
 	catalog, observation, err := s.resources.ObserveCatalog(callCtx, owner, route)
+	if err == nil && pinned != nil && !observation.Same(*pinned) {
+		err = ownerChanged()
+	}
 	if err != nil {
 		cancel()
 		unregister()
@@ -129,10 +183,15 @@ func (s *Service) Close() {
 	s.closed = true
 	entries := s.calls
 	s.calls = make(map[string]*call)
+	watches := s.watches
+	s.watches = make(map[*routeWatch]struct{})
 	s.mu.Unlock()
 	for _, entry := range entries {
 		entry.cancel()
 		entry.unregister()
+	}
+	for watch := range watches {
+		watch.cancel()
 	}
 }
 
@@ -155,7 +214,17 @@ func (s *Service) retireRoute(owner, connection string) {
 			retired = append(retired, entry)
 		}
 	}
+	var watches []*routeWatch
+	for watch := range s.watches {
+		if watch.owner == owner && (connection == "" || watch.connection == connection) {
+			delete(s.watches, watch)
+			watches = append(watches, watch)
+		}
+	}
 	s.mu.Unlock()
+	for _, watch := range watches {
+		watch.cancel()
+	}
 	for _, entry := range retired {
 		entry.cancel()
 		entry.unregister()

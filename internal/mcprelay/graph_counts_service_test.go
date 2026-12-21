@@ -185,7 +185,7 @@ func TestRelayGraphStatementAdmitsOnlyReadableConnectionsBeforeInfo(t *testing.T
 	family := graphtools.New(graphtools.Config{Hub: estate.hub, Reads: idleReads{}, Boundary: estate.boundary})
 	h := hostHarness(t, family, nil, func(options *Options) { options.Authority = a })
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "c1", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", AccessBlocked))
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
 	const tool = "omniview_graph_statement"
@@ -237,7 +237,7 @@ func TestRelayGraphStatementAdmitsOnlyReadableConnectionsBeforeInfo(t *testing.T
 	require.Zero(t, estate.reads.infos.Load())
 	require.Zero(t, estate.reads.statements.Load())
 
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "c1", AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", AccessAllowed))
 	require.Contains(t, ask("c1", statement, sdkaction.OutcomeSucceeded, "c1"), `"rows":[[{"string":"web-0"}]]`)
 	require.Equal(t, int32(1), estate.reads.infos.Load())
 	require.Equal(t, int32(2), estate.reads.statements.Load(), "plan and run")

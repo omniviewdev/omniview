@@ -11,7 +11,8 @@ import (
 )
 
 func TestDelegatedAuthorityKeepsConcurrentReadAndWriteSeparate(t *testing.T) {
-	a, _, _, parent := authorityFixture(t)
+	a, cfg, _, parent := authorityFixture(t)
+	allowBorrowedInAuthority(t, a, cfg, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "cluster"})
 	read := ToolInfo{MCPName: "flux_status", PluginID: "flux", Name: "status", Scope: ScopeConnection, ConnectionOwner: "kubernetes", ReadOnly: true, Status: StatusOK}
 	write := ToolInfo{MCPName: "flux_suspend", PluginID: "flux", Name: "suspend", Scope: ScopeConnection, ConnectionOwner: "kubernetes", Status: StatusOK}
 	a.UpdateCatalog([]ToolInfo{read, write})

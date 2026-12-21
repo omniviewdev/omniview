@@ -1241,12 +1241,15 @@ func main() {
 	// What a plugin may borrow follows which plugins run, so the relay lists its tools by the connections the manager answers and is told when a plugin's phase changes: its tool list follows changes and no clock.
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	var borrowedChanged func(changed func()) (stop func())
+	var watchBorrowedRoute func(context.Context, string, string, string) context.Context
 	if borrower, ok := pluginManager.(interface {
 		BorrowedConnections(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 		OnPluginPhaseChange(changed func()) (stop func())
+		WatchBorrowedRoute(context.Context, string, string, string) context.Context
 	}); ok {
 		borrowedConnections = borrower.BorrowedConnections
 		borrowedChanged = borrower.OnPluginPhaseChange
+		watchBorrowedRoute = borrower.WatchBorrowedRoute
 	}
 	agentRecorder := actions.NewAgentRecorder(activityService, actionHistory)
 	agentRecorder.SetTraceStageFilter(actionTraceFilter)
@@ -1272,6 +1275,7 @@ func main() {
 		Connections:         resourceController,
 		BorrowedConnections: borrowedConnections,
 		BorrowedChanged:     borrowedChanged,
+		WatchBorrowedRoute:  watchBorrowedRoute,
 		Version:             version.Version,
 		Authority:           mcpAuthority,
 		Logs:                logsController,
