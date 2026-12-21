@@ -92,6 +92,7 @@ import type { KeymapBindings } from '../../shell/chords/bindings';
 import { useInstalledKeymap } from '../../shell/chords/windowBindings';
 import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
+import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { HOST_DELETE_ENTRY } from './actions/types';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
@@ -1153,6 +1154,11 @@ function Settled(): null {
   return null;
 }
 
+/** The host's own delete, as its catalog lists it now: what Delete is called and looks like, and whether any page offers one. */
+function useHostDeleteEntry(actions: Pick<WindowActionHost, 'subscribe' | 'store'>) {
+  return useSyncExternalStore(actions.subscribe, () => actions.store.hostEntry(HOST_DELETE_ENTRY));
+}
+
 /** Check saved filters before dispatching either list hook, including a legacy list after a bundle rollback. */
 function ListContribution(props: ListProps) {
   const { entry, page: pageId, memory } = props;
@@ -1203,7 +1209,9 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   // A list page's route has no parameters of its own (`RouteV1.params`): what an address adds to one is not an identity the page reads, so its hook is told none.
   const host = { entry, route, tabs, tabId, connections: connections?.store };
-  const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn);
+  // The host's own list says what Delete is called and looks like; with no entry in it the page offers none.
+  const deleteEntry = useHostDeleteEntry(actions);
+  const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn, deleteEntry !== undefined);
   const history = useHistory(historyHosts, entry.id, readIn);
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, panelHost, history, chosen, ask]);
   const view = page.usePage(context);
@@ -1244,8 +1252,6 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   }, [bind]);
   const commands = useListSelectionCommands(view.selectionActions, host, plugins, readIn, chosen);
   const bulk = useBulkActions({ host, plugins, readIn, scope: chosen, typeTarget, recordOf, activity });
-  // The host's own list says what Delete is called and looks like; with no entry in it the page offers none.
-  const deleteEntry = useSyncExternalStore(actions.subscribe, () => actions.store.hostEntry(HOST_DELETE_ENTRY));
   const deletion = useMemo(() => deleteEntry === undefined || rowDeleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
     entry: deleteEntry, deletes, owner: entry, connection: readIn, ask, targetOf: rowDeleteTarget, ready,
   }), [deleteEntry, deletes, entry, readIn, ask, rowDeleteTarget, ready]);
@@ -1281,6 +1287,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       },
       capture: deletion?.capture,
       rowItems: deletion?.rowItems,
+      rowItemsRevision: deletion?.rowItemsRevision,
       subscribe: deletion?.subscribe,
     };
   }, [commands, bulk, deletion, recordOf, selectionScope, proven]);
@@ -1445,7 +1452,8 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const params = useMemo(() => textParamsOf(route), [route]);
   const host = { entry, route, tabs, tabId, connections: connections?.store };
-  const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn);
+  const deleteEntry = useHostDeleteEntry(actions);
+  const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn, deleteEntry !== undefined);
   const history = useHistory(historyHosts, entry.id, readIn);
   // The page's Refresh, told to the Relationships section (the host's own, below) so that it reads again with the object.
   const [refreshes] = useState(createRefreshes);
@@ -2446,6 +2454,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   // What an earlier launch left behind: the host's crash notice, once and for the window it is for.
   useEffect(() => (crashNotices === undefined ? undefined : watchCrashNotices(crashNotices, host.notices.store)), [crashNotices, host]);
+
+  // A host list that cannot be read takes Delete away; the window says so, with a Retry.
+  useEffect(() => watchHostCatalogFailure(host.actions, host.notices.store), [host]);
 
   const location = useSyncExternalStore(tabs.subscribe, () => {
     const state = tabs.getSnapshot();

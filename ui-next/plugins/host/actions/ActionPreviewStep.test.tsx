@@ -39,7 +39,7 @@ function setup(descriptor: ActionDescriptor = scale) {
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
     invalidate: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: () => undefined,
     catalogToken: () => undefined, dispose: () => undefined,
-    instanceDescriptors: () => [], registerBuiltinDelete: () => undefined, readHost: () => undefined, hostItems: () => [], hostEntry: () => undefined,
+    instanceDescriptors: () => [], registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
   };
   const runner = createActionRunner(store);
   onTestFinished(runner.dispose);

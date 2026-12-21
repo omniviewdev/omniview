@@ -652,6 +652,8 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
       };
 
       const placeChanged = () => {
+        // A read of the host's list that failed is owed again, and a person who goes to another page is a signal that needs no timer.
+        lifecycle.store.retryHost();
         update(syncForeground); 
       };
 
@@ -716,6 +718,8 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
         const epoch = ++eventsEpoch;
         waitingForConnections = connections !== undefined;
         if (!eventsDown) {
+          // An event told while the connection was down is not replayed: the list is read again, as the connections' states are.
+          lifecycle.store.readHost();
           blocked.clear();
           void connections?.changed().then(() => {
             if (attached && runtime === lifecycle && eventsEpoch === epoch) {

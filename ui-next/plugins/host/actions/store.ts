@@ -22,6 +22,10 @@ export type ActionStore = {
   registerBuiltinDelete(target: ActionTargetV1): BuiltinDeleteRegistration | undefined;
   /** Read the host's catalog now. A read that is in flight takes a second one after it, never one at once. */
   readHost(): void;
+  /** The retry a failed read is owed: read again if the last read failed, and do nothing otherwise. A window makes it on a signal it already has (a page opened, the page focused, the connection back), never on a timer. */
+  retryHost(): void;
+  /** Whether the host's list was read, and whether the last read failed. A list that failed keeps what the read before it gave. */
+  hostState(): HostCatalogState;
   /** The host's entries as items, for a window to project beside the plugins'. They are a host constant: this array changes only when the host's list does. */
   hostItems(): readonly ActionItemV1[];
   /** One host entry's descriptor, as the host declared it. */
@@ -36,6 +40,9 @@ export type BuiltinDeleteRegistration = {
 };
 
 type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[]>;
+/** `unread`: no read has ended. `ready`: the last read answered. `failed`: the last read did not, and one is owed. */
+export type HostCatalogState = 'unread' | 'ready' | 'failed';
+
 /** What one read of the host's list answers: the descriptors, and the revision of the list they were read at. */
 type HostCatalogAnswer = { readonly revision: number; readonly actions: readonly ActionDescriptor[] };
 type LoadHostCatalog = () => Promise<HostCatalogAnswer>;
@@ -130,7 +137,7 @@ export function createActionStore(
   let hostRevision: number | undefined;
   let hostReading = false;
   let hostAgain = false;
-  let hostFailed = false;
+  let hostState: HostCatalogState = 'unread';
   let version = 0;
   let disposed = false;
 
@@ -149,8 +156,13 @@ export function createActionStore(
   }
 
   /** Keep the descriptor object of an entry the host declared again unchanged, so that what holds it keeps holding. */
-  function applyHost(revision: number, descriptors: readonly ActionDescriptor[]): void {
+  function applyHost(revision: number, descriptors: readonly ActionDescriptor[], recovered: boolean): void {
     if (revision === hostRevision) {
+      // The list did not move, but a window that said it could not be read is told that it can be.
+      if (recovered) {
+        publish();
+      }
+
       return;
     }
 
@@ -186,6 +198,12 @@ export function createActionStore(
     publish();
   }
 
+  function retryHostCatalog(): void {
+    if (hostState === 'failed') {
+      void readHostCatalog();
+    }
+  }
+
   async function readHostCatalog(): Promise<void> {
     if (loadHost === undefined || disposed) {
       return;
@@ -204,7 +222,12 @@ export function createActionStore(
         try {
           answer = await loadHost();
         } catch {
-          hostFailed = true;
+          // The list the last read gave stays. What changed is that a read is owed, and a window is told so once.
+          if (hostState !== 'failed') {
+            hostState = 'failed';
+            publish();
+          }
+
           continue;
         }
 
@@ -212,8 +235,9 @@ export function createActionStore(
           return;
         }
 
-        hostFailed = false;
-        applyHost(answer.revision, answer.actions);
+        const recovered = hostState === 'failed';
+        hostState = 'ready';
+        applyHost(answer.revision, answer.actions, recovered);
       } while (hostAgain && !disposed);
     } finally {
       hostReading = false;
@@ -386,10 +410,7 @@ export function createActionStore(
       void refresh(entry, next);
     },
     retryFailedDiscovery() {
-      if (hostFailed) {
-        void readHostCatalog();
-      }
-
+      retryHostCatalog();
       if (failedDiscovery.size === 0) {
         return;
       }
@@ -469,6 +490,8 @@ export function createActionStore(
     readHost() {
       void readHostCatalog();
     },
+    retryHost: retryHostCatalog,
+    hostState: () => hostState,
     hostItems: () => hostItems,
     hostEntry: (id) => hostEntries.get(id),
     registerBuiltinDelete(target) {

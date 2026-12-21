@@ -31,6 +31,14 @@ vi.mock('@omniviewdev/runtime/runtime', async original => {
     };
   } } };
 });
+const linkListeners = vi.hoisted(() => new Set<(link: 'up' | 'down' | 'unknown') => void>());
+vi.mock('../../../../packages/omniviewdev-runtime/src/eventsReconnect', async original => ({
+  ...await original<Record<string, unknown>>(),
+  observeEventsLink: (listen: (link: 'up' | 'down' | 'unknown') => void) => {
+    linkListeners.add(listen);
+    return () => linkListeners.delete(listen);
+  },
+}));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({
   ...await original<Record<string, unknown>>(),
   GetActions: nativeList,
@@ -90,14 +98,27 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
   return { actions, requests, tabs, plugins, connections, ids, open, stop };
 }
 
-function hostHarness(answers: Array<{ revision: number; actions: ActionDescriptor[] }>) {
-  const loadHost = vi.fn(async () => answers.shift() ?? { revision: 0, actions: [] });
+function hostHarness(answers: Array<{ revision: number; actions: ActionDescriptor[] } | Error>) {
+  const loadHost = vi.fn(async () => {
+    const next = answers.shift() ?? { revision: 0, actions: [] };
+    if (next instanceof Error) {
+      throw next;
+    }
+
+    return next;
+  });
   const plugins = pluginSource([owner]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
   const actions = createActionHost({ plugins, connections: connectionStore([north]), tabs, load: async () => [], loadHost });
   stops.push(actions.attach());
-  return { actions, loadHost };
+  return { actions, loadHost, tabs };
 }
+
+const setLink = (link: 'up' | 'down' | 'unknown') => {
+  for (const listen of [...linkListeners]) {
+    listen(link);
+  }
+};
 
 const hubEntry = (id: string, patch: Partial<ActionDescriptor> = {}): ActionDescriptor => ({ ...descriptor(id, 'plugin'), label: id, ...patch });
 
@@ -134,6 +155,39 @@ it('reads the host catalog once on attach and once more for each change event, a
   expect(notified).toHaveBeenCalled();
   expect(projectPalette(actions.active(), { ...everywhere }, receipts).map(row => row.title)).toEqual(['Scan']);
   expect(actions.current(actions.active()[0])).toBe(true);
+});
+
+it('reads the host catalog again when the events connection comes back, since an event told while it was down is not replayed', async () => {
+  const { actions, loadHost } = hostHarness([
+    { revision: 1, actions: [] },
+    { revision: 2, actions: [hubEntry('omniview/fixture.scan.v1', { presentation: { palette: true } })] },
+  ]);
+  await vi.waitFor(() => {
+    expect(loadHost).toHaveBeenCalledTimes(1);
+  });
+  setLink('down');
+  expect(loadHost).toHaveBeenCalledTimes(1);
+  setLink('up');
+  await vi.waitFor(() => {
+    expect(actions.active()).toHaveLength(1);
+  });
+  expect(loadHost).toHaveBeenCalledTimes(2);
+});
+
+it('owes one read after a failed one and makes it when the person goes to another page, with no timer', async () => {
+  const { actions, loadHost, tabs } = hostHarness([new Error('offline'), { revision: 1, actions: [hubEntry('omniview/fixture.scan.v1', { presentation: { palette: true } })] }]);
+  await vi.waitFor(() => {
+    expect(actions.store.hostState()).toBe('failed');
+  });
+  expect(actions.active()).toHaveLength(0);
+  tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
+  await vi.waitFor(() => {
+    expect(actions.active()).toHaveLength(1);
+  });
+  expect(loadHost).toHaveBeenCalledTimes(2);
+  // Nothing is owed once the list is read.
+  tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
+  expect(loadHost).toHaveBeenCalledTimes(2);
 });
 
 it('does not read the host catalog for an event another window sent', async () => {

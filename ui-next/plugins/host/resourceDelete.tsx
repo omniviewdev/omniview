@@ -425,9 +425,14 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 }
 
 /** Bind a native request to the tab, visit, load, and connection that supplied committed delete evidence. */
-export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined) {
+export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined, offered: boolean) {
   const { entry, route, tabs, tabId, connections } = host;
   const held = useRef<PageEvidence | null>(null);
+  // Whether the host lists a delete now. A plugin that kept `ask` from when it did is answered, not ignored.
+  const offeredNow = useRef(offered);
+  useLayoutEffect(() => {
+    offeredNow.current = offered;
+  }, [offered]);
   const onEvidence = useRef<(() => void) | undefined>(undefined);
   const bind = useCallback((evidence: PageEvidence | null) => {
     const previous = held.current;
@@ -453,6 +458,11 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     bind(null);
   }, [bind]);
   const ask = useCallback<AskPageResourceDelete>((targets, selection) => {
+    if (!offeredNow.current) {
+      deletes.unavailable();
+      return;
+    }
+
     const evidence = held.current;
     const place = placeNow({ entry, route, tabs, tabId, connections }, false);
     if (connection === undefined || place?.connection !== connection || evidence === null) {
@@ -528,10 +538,10 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
       },
     }, targets);
   }, [entry, route, tabs, tabId, connections, connection, plugins, deletes]);
-  return { bind, ask: connection === undefined || connections === undefined ? undefined : ask };
+  return { bind, ask: connection === undefined || connections === undefined || !offered ? undefined : ask };
 }
 
-type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'subscribe' | 'capture'> & {
+type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'rowItemsRevision' | 'subscribe' | 'capture'> & {
   readonly action: ListSelectionAction<TRow>;
 };
 
@@ -604,6 +614,8 @@ export function listDeleteActions<TRow>(
       },
     },
     subscribe: deletes.subscribeReceipts,
+    // What the row item says of Delete is the entry's: an open menu is dismissed when the host declares it differently.
+    rowItemsRevision: JSON.stringify([entry.id, entry.label, entry.icon, entry.effect]),
     rowItems(row, { rowKeys, clear, current, watch, witnessFor }) {
       const pinned = witnessFor(rowKeys[0]);
       let target: SnapshotTarget | undefined;

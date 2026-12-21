@@ -245,6 +245,44 @@ describe('window action store', () => {
       expect(published).toHaveBeenCalled();
     });
 
+    it('says when the list could not be read, once, and when it can be read again; the retry owed reads only after a failure', async () => {
+      const { store, loadHost, published } = hostStore([new Error('offline'), { revision: 1, actions: [deletion()] }]);
+      expect(store.hostState()).toBe('unread');
+      store.retryHost();
+      expect(loadHost).not.toHaveBeenCalled();
+      store.readHost();
+      await vi.waitFor(() => {
+        expect(store.hostState()).toBe('failed');
+      });
+      expect(published).toHaveBeenCalledTimes(1);
+      store.retryHost();
+      await settle(store, 1);
+      expect(store.hostState()).toBe('ready');
+      store.retryHost();
+      expect(loadHost).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the last list while a later read fails, and publishes the recovery even when the revision did not move', async () => {
+      const { store, published } = hostStore([
+        { revision: 1, actions: [deletion()] }, new Error('offline'), { revision: 1, actions: [deletion()] },
+      ]);
+      store.readHost();
+      await settle(store, 1);
+      const held = store.hostEntry(HOST_DELETE_ENTRY);
+      published.mockClear();
+      store.readHost();
+      await vi.waitFor(() => {
+        expect(store.hostState()).toBe('failed');
+      });
+      expect(store.hostEntry(HOST_DELETE_ENTRY)).toBe(held);
+      expect(published).toHaveBeenCalledTimes(1);
+      store.retryHost();
+      await vi.waitFor(() => {
+        expect(store.hostState()).toBe('ready');
+      });
+      expect(published).toHaveBeenCalledTimes(2);
+    });
+
     it('asks again after a failed read only when discovery is retried', async () => {
       const { store, loadHost } = hostStore([new Error('offline'), { revision: 1, actions: [deletion()] }]);
       store.readHost();

@@ -56,7 +56,7 @@ function setup() {
   const store: ActionStore = {
     current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
     items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
-    instanceDescriptors: () => [], registerBuiltinDelete: () => undefined, readHost: () => undefined, hostItems: () => [], hostEntry: () => undefined,
+    instanceDescriptors: () => [], registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     subscribe: listener => {
       listeners.add(listener); return () => listeners.delete(listener); 
     },

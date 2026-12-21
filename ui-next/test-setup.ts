@@ -11,6 +11,13 @@ vi.mock('./shell/credentials-page/service', () => {
   return { credentialsClient: { status: never, allCredentials: never, allBindings: never, revocations: never, onEvent: stop, onInventoryChanged: stop } };
 });
 
+// The window reads the host's own action list (`Service.ListHost`) when it attaches, and says in a notice when it cannot. A test of a window has no host to ask, so the read would fail and the notice would be in every
+// test's toasts: the list is one that is empty. A test of the list gives its own (`hostCatalogTesting.ts`), and `actions/store.test.ts` and `hostFailureNotice.test.ts` are about the real reading and the notice.
+vi.mock('../packages/omniviewdev-runtime/src/action/pinnedCatalog', async original => ({
+  ...await original<Record<string, unknown>>(),
+  GetHostActions: async () => ({ revision: 0, actions: [] }),
+}));
+
 if (typeof HTMLElement.prototype.showPopover !== 'function') {
   HTMLElement.prototype.showPopover = function showPopover(this: HTMLElement) {
     this.setAttribute('data-test-popover-open', '');
