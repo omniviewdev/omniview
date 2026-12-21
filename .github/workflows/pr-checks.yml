@@ -370,6 +370,8 @@ jobs:
   ui-packages:
     name: UI workspace packages
     needs: changes
+    outputs:
+      component-key: ${{ steps.component-key.outputs.key }}
     if: ${{ needs.changes.outputs.skip_ui != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -417,6 +419,29 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
+
+      # Collect, but do not run, representative suites. Their shared host, Kit and
+      # runtime imports would otherwise go through Babel on every cold runner.
+      - name: Identify shared component transforms
+        id: component-key
+        env:
+          PREFIX: ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-common-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/omniviewdev-vite-plugin/src/**') }}-
+        run: |
+          echo "key=$PREFIX$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+      - name: Cache shared component transforms
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/omniview-vitest/*/modules
+            ${{ runner.temp }}/node-compile
+          key: ${{ steps.component-key.outputs.key }}
+          restore-keys: ${{ steps.component-key.outputs.prefix }}
+      - name: Compile shared component imports
+        run: pnpm exec vitest list --staticParse=false ui-next/plugins/host/PluginHost.test.tsx ui-next/graph/view/GraphPage.test.tsx ui-next/shell/credentials-page/CredentialsPage.test.tsx > /dev/null
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
+          OMNIVIEW_ACTION_BASELINE: "0"
 
   ui-build:
     name: UI build, lint and contracts
@@ -528,7 +553,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -559,14 +584,12 @@ jobs:
       # Cache compiled code, never test results. Vitest tracks source contents;
       # invalidate plugin options and tool versions outside its module hashes.
       - name: Restore component transforms
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             /tmp/omniview-vitest/*/modules
             ${{ runner.temp }}/node-compile
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/omniviewdev-vite-plugin/src/**') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/omniviewdev-vite-plugin/src/**') }}-
+          key: ${{ needs.ui-packages.outputs.component-key }}
       # The JSON reports go to the runner's temp directory (outside tracked paths) beside the default reporter; the exit code stays vitest's.
       # The last step of the job names what failed in the job summary. The one-file run is the cheap one, so it goes first.
       - name: Age clock DST regressions
