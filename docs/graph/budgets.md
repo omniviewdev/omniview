@@ -126,7 +126,7 @@ The twelve rows of the performance table of the Smart Graph layout and live stat
 
 Rows 702 to 705 were measured again after the cold-start work of `wip/smart-graph-perf4`; the figures are in [First calls after the cold-start work](#first-calls-after-the-cold-start-work-perf4). The table above keeps the figures of 2026-12-20.
 
-**Rows 702 to 705 are budgets of the page's thread from `wip/smart-graph-perf5` on** ([decision](DECISIONS.md#a-flow-is-laid-out-in-a-worker-decided-perf5)): the budget is the longest task on the page's thread while the drawing is made, and the compute time of the layout, which now runs in a worker, is recorded beside it from the same benches as before and is still not to regress. The figures are in [The page's thread with the layout worker](#the-pages-thread-with-the-layout-worker-perf5).
+**Rows 702 to 705 are budgets of the page's thread from `wip/smart-graph-perf5` on** ([decision](DECISIONS.md#a-flow-is-laid-out-in-a-worker-decided-perf5)): the budget is the longest task on the page's thread while the drawing is made, and the compute time of the layout, which now runs in a worker, is recorded beside it from the same benches as before and is still not to regress. The figures are in [The page's thread with the layout worker](#the-pages-thread-with-the-layout-worker-perf5), and after the cards were mounted in slices in [The page's thread with cards mounted in slices](#the-pages-thread-with-cards-mounted-in-slices-perf6).
 
 ### The page's thread with the layout worker (perf5)
 
@@ -150,6 +150,36 @@ Measured on 2026-12-20 at the commit that adds the worker, on the M5 Max at one-
 - An update reaches the screen later (11 to 31 ms in Chromium) because its layout is a round trip to the worker, but the page answers input during it. A first drawing reaches the screen sooner in both engines, because the page is not blocked while the worker lays out.
 - Row 704 (1,000 drawn) was not measured in a browser.
 - **The worker loads in WKWebView.** On 2026-12-21 a native macOS host built from `ca0934666` (`task build:wkperf UI=next`, Wails 3.1.0, macOS 27.0.1, a throwaway `HOME` and channel) mounted a hidden 40-card flow through a temporary probe, since removed. The host's asset server logged `GET /assets/layout.worker-DQfpyXRR-nsbn3jaF.js`, the page received the worker's `shaped` and `done` answers, the 40 cards were drawn, and the fallback did not run. The host window sets no content security policy.
+
+### The page's thread with cards mounted in slices (perf6)
+
+Measured on 2026-12-21 on `wip/smart-graph-perf6` against its base `e565ce0df` (main with the worker), on the M5 Max at one-minute loads of **25 to 35** for the table (23 to 120 during the session; none is quiet, so **no cell is a budget verdict**). The page is the one of perf5 (a Vite build from the kit's `dist`, `GraphCanvas` in a 1200 by 800 box, production React, Playwright's Chromium and WebKit), with two changes: before the graph mounts, the page renders the kit's `ThemeProvider` once, as an app has, because the first style pass of an empty page builds the whole stylesheet (15 ms of a 38-element pass in Chromium); and the window runs until every card is mounted, plus two frames and 50 ms. *Longest task* is the longest gap between `MessageChannel` callbacks over that window, and includes the canvas's own mount; *after the answer* is the longest gap that ends after the worker's first answer reaches the page, which leaves the mount out. Each cell is the median of 7 fresh pages, the two builds alternating, and the highest in brackets; ms.
+
+| Case | Browser | Longest task, base | Longest task, perf6 | After the answer, base | After the answer, perf6 | Last card, base | Last card, perf6 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 702: first drawing, cluster of 250 cards | Chromium | 16.0 (25) | 14.8 (22) | 16.0 (25) | 9.0 (19) | 58 | 128 |
+| | WebKit | 38 (52) | 20 (26) | 36 (52) | 14 (16) | 73 | 239 |
+| 703: update of 20 changes on 250 | Chromium | 10.1 (19) | 5.8 (7) | 10.1 (19) | 5.8 (7) | 29 | 29 |
+| | WebKit | 11 (14) | 10 (12) | 11 (14) | 10 (12) | 26 | 28 |
+| 705: first drawing, 4,096 inputs to 235 drawn | Chromium | 23.7 (40) | 21.4 (32) | 23.7 (40) | 13.0 (17) | 93 | 180 |
+| | WebKit | 56 (74) | 39 (47) | 56 (74) | 19 (26) | 127 | 398 |
+
+What each change did, each measured alternating with the commit before it (medians of 5, the longest task after the answer, Chromium / WebKit, loads in brackets):
+
+- **Cards in slices** (`mountQueue.ts`). A first drawing mounts at most 32 new cards with its commit, and the selected, focused and hovered card; the rest nearest the middle of the screen first, in slices sized from what the last one cost against 5 ms. 250 cards 20.5 → 18.4 / 57 → 30, 4,096 inputs 30.5 → 25.4 / 86 → 47 (59 to 91).
+- **The hit grid when the pointer first asks** (`hit.ts`), not in the render that draws a layout. 250 cards 18.4 → 14.5, 4,096 inputs 25.4 → 21.4, the update 10.8 → 8.2 in Chromium; WebKit within the spread (61 to 91).
+- **The scene in the answer's task** (`drawing.ts`). `buildScene` was about 40 % of the render that draws an answer in Chromium. It now runs when the answer arrives, from the drawing function of the render that asked; the render that draws the layout with the same inputs takes it. 250 cards 14.4 → 9.6, 4,096 inputs 22.7 → 18.4, the update 8.2 → 5.6 in Chromium (46 to 73).
+- **Slices in tasks, each styled and laid out in its own time.** One slice a frame waited for frames, which a busy page gets few of. A slice has the browser style and lay out what it added before it is timed, so its size counts that work. The last card at 250: 114 → 60 ms in Chromium, 249 → 140 in WebKit, the longest task within the spread (35 to 51).
+- **Lines with their cards.** A line to a card not mounted yet waits for it. 4,096 inputs 42 → 25 in WebKit, the rest within the spread (33 to 66).
+- **One slice a frame, painted in it.** WebKit paints on the page's thread, so slices between two frames were all painted in the second. A slice now runs in the task after a frame: 250 cards 18 → 12 and 4,096 inputs 23 → 17 in WebKit, Chromium unchanged; the last card comes later (141 → 236 ms in WebKit, 93 → 130 in Chromium) (34 to 55).
+
+Findings:
+
+- **The canvas's own mount is now the longest task in both engines** (Chromium 11 to 15 ms at 250 cards, WebKit 17 to 36, loads 30 to 40). It holds the first render of the canvas and its toolbar, the empty flow it draws while it waits, the measurement of its box, the start of the worker, and at 4,096 inputs the copy of the input to the worker (3.2 ms of structured clone in Chromium). The answer's tasks at 250 cards are 6 to 9 ms in Chromium.
+- **The answer's structured clone is not the cost to cut.** Chromium's trace gives 1.7 ms to read the layout answer at 250 cards and 3.0 ms at 4,096 inputs (the shaped graph 0.4 and 0.9). The canvas reads objects, so an answer in typed arrays would need a decode on the page that makes the same objects; it was not done.
+- **Every card is mounted later.** The slices trade the time to the last card for the length of the tasks; the first 32 cards and the lines between them are drawn with the answer.
+- **Not shown met:** at the loads above, with the mount counted, 702 (8 ms) and 705 (16 ms) are over in both engines. Without it, 702 is near in Chromium (9.0) and over in WebKit (14), and 705 is under in Chromium (13.0) and over in WebKit (19). 703 (8 ms for the page's thread) is under in Chromium (5.8) and over in WebKit (10). A run at a load under 4 is still needed. Row 704 (1,000 drawn) was not measured in a browser.
+- The page, the alternating runner and the raw results are kept outside the repository in `~/Repos/omniviewdev/worktrees/smart-graph/artifacts/perf6` (`*.json`, `*.txt`, `*.uptime`, traces and CPU profiles).
 
 #### Cards 44 high against 64 high (F11)
 
