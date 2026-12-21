@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
@@ -23,12 +24,13 @@ const rpcTimeout = 5 * time.Second
 // ExternalBackend wraps a go-plugin Client and ClientProtocol pair.
 // All go-plugin concrete types are confined to this file.
 type ExternalBackend struct {
-	pluginClient   *goplugin.Client
-	rpcClient      goplugin.ClientProtocol
-	processCleanup func()
-	cleanupOnce    sync.Once
-	observation    devsession.ProcessObservation
-	observationErr error
+	pluginClient    *goplugin.Client
+	rpcClient       goplugin.ClientProtocol
+	processCleanup  func()
+	cleanupOnce     sync.Once
+	observation     devsession.ProcessObservation
+	observationErr  error
+	healthSupported atomic.Bool
 }
 
 // NewExternalBackend creates a new ExternalBackend wrapping go-plugin types.
@@ -76,24 +78,41 @@ func (b *ExternalBackend) Dispense(name string) (interface{}, error) {
 	return b.rpcClient.Dispense(name)
 }
 
-// Healthy checks plugin health via lifecycle RPC, falling back to process
-// exit status.
+// Healthy reports the current probe result without advancing recovery policy.
 func (b *ExternalBackend) Healthy() bool {
-	// Try lifecycle HealthCheck RPC first.
+	healthy, _ := b.ProbeHealth()
+	return healthy
+}
+
+// ProbeHealth distinguishes a failed RPC from an explicit non-serving response
+// or process exit. Only legacy plugins without HealthCheck use process liveness.
+func (b *ExternalBackend) ProbeHealth() (bool, error) {
+	if b.ProcessExited() {
+		return false, nil
+	}
 	raw, err := b.rpcClient.Dispense("lifecycle")
-	if err == nil {
-		if lcClient, ok := raw.(*lc.Client); ok {
-			ctx, cancel := context.WithTimeout(context.Background(), rpcTimeout)
-			defer cancel()
-			resp, rpcErr := lcClient.HealthCheck(ctx)
-			if rpcErr == nil {
-				return resp.GetStatus() == lifecyclepb.ServingStatus_SERVING_STATUS_SERVING
-			}
+	client, ok := raw.(*lc.Client)
+	if err != nil || !ok {
+		if !b.healthSupported.Load() {
+			return !b.ProcessExited(), nil
 		}
+		if err == nil {
+			err = fmt.Errorf("unexpected lifecycle client %T", raw)
+		}
+		return false, err
 	}
 
-	// Fall back to checking if the process has exited.
-	return !b.pluginClient.Exited()
+	ctx, cancel := context.WithTimeout(context.Background(), rpcTimeout)
+	defer cancel()
+	resp, err := client.HealthCheck(ctx)
+	if err != nil {
+		if grpcstatus.Code(err) == grpccodes.Unimplemented && !b.healthSupported.Load() {
+			return !b.ProcessExited(), nil
+		}
+		return false, err
+	}
+	b.healthSupported.Store(true)
+	return resp.GetStatus() == lifecyclepb.ServingStatus_SERVING_STATUS_SERVING, nil
 }
 
 // Stop gracefully closes the RPC connection.
