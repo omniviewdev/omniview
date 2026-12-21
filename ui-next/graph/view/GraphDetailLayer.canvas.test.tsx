@@ -173,7 +173,12 @@ it('keeps the card open through a change of the picture, and says what the pictu
   await act(async () => {
     made.advance(1_500);
     made.signal({ data: true });
-    made.host.calls.neighbourhood[1]?.resolve({ ...neighbourhood([centre, node('sprockets', 's1', 1)], [STORED]), settled: instant(START + 2_000) });
+    const changed = { ...neighbourhood([centre, node('sprockets', 's1', 1)], [STORED]), settled: instant(START + 2_000) };
+    // The graph is read at the end of the gap, for the first page of its feed, and again for the change: both say what the picture says after it.
+    made.host.calls.neighbourhood.at(-1)?.resolve(changed);
+    await vi.advanceTimersByTimeAsync(0);
+    await settle();
+    made.host.calls.neighbourhood.at(-1)?.resolve(changed);
     await vi.advanceTimersByTimeAsync(0);
     await settle();
   });

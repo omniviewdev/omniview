@@ -14,7 +14,7 @@ import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble, deltaOf, type GraphDouble } from '../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { actionRun, address, catalogOf, changePage, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
+import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
 import { pictureOf, ringNodeAt } from '../testing/camera';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
@@ -143,6 +143,11 @@ async function explored(params: Record<string, string> = paramsOf(REQUEST), read
   });
   await act(async () => {
     made.history.calls.neighbourhood[0]?.resolve({ ...read, settled: instant(1_000) });
+    await settle();
+  });
+  // The feed is bound once the graph is read, and no read that began before it covers its first page: the graph is read once more, with it bound.
+  await act(async () => {
+    made.history.calls.neighbourhood[1]?.resolve({ ...read, settled: instant(1_000) });
     await settle();
   });
   await act(async () => {
@@ -512,18 +517,18 @@ describe('the Graph page, told that the history changed', () => {
     const made = await explored();
     await tells(made);
     const slow = made.history.calls.neighbourhood.at(-1);
-    expect(made.history.calls.neighbourhood).toHaveLength(2);
+    expect(made.history.calls.neighbourhood).toHaveLength(3);
 
     for (let signal = 0; signal < 30; signal += 1) {
       await tells(made);
     }
 
-    expect(made.history.calls.neighbourhood, 'one at a time').toHaveLength(2);
+    expect(made.history.calls.neighbourhood, 'one at a time').toHaveLength(3);
     await act(async () => {
       slow?.resolve({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]), settled: instant(5_000) });
       await settle();
     });
-    expect(made.history.calls.neighbourhood, 'and one more for all of them').toHaveLength(3);
+    expect(made.history.calls.neighbourhood, 'and one more for all of them').toHaveLength(4);
     expect(screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships/u })).toBeDefined();
   });
 
@@ -544,7 +549,12 @@ describe('the Graph page, told that the history changed', () => {
       made.show('visible');
       await settle();
     });
-    expect(counts(made), 'shown: one read of each part, and of what came after the graph was read, which the host tells with the first page of the feed and the page applies').toEqual({ ...before, info: before.info + 1, changes: before.changes + 1, coverage: before.coverage + 1 });
+    expect(counts(made), 'shown: one read of each part, and the graph once for the first page of the feed that it binds again, which no read that began before it covers').toEqual({ ...before, info: before.info + 1, neighbourhood: before.neighbourhood + 1, coverage: before.coverage + 1 });
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...READ, settled: instant(1_000) });
+      await settle();
+    });
+    expect(counts(made).changes, 'and what came after the graph once it has answered').toBe(before.changes + 1);
   });
 
   it('reads nothing for the time axis while it is collapsed to its readout, whatever the host says, and its changes and its coverage once when it is shown again', async () => {
@@ -760,35 +770,25 @@ describe('the Graph page, while it updates', () => {
     }
   });
 
-  it('applies a delta of twenty changes with no read of the graph, moves no node that stays, fits the view again never, and draws what came', async () => {
-    const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
+  it('reads the graph once for a delta of twenty modifications, moves no node when the answer is the same, and fits the view again never', async () => {
+    const made = await explored(paramsOf(REQUEST), around(range(0, 22)));
     const first = pictureOf(made.container);
     const reads = counts(made).neighbourhood;
-    // Ten resources come, each joined to the centre: twenty changes in one delta.
-    const arriving = range(12, 22);
     await act(async () => {
-      made.history.bindings.more(
-        deltaOf({
-          nodes: arriving.map((number) => nodeChange('added', instant(2_000), 'sprockets', `s${String(number)}`)),
-          edges: arriving.map((number) => edgeChange('added', instant(2_000), ['widgets', 'w1', CHECKOUT], ['sprockets', `s${String(number)}`])),
-        }),
-      );
+      made.history.bindings.more(deltaOf({ settled: instant(2_000), nodes: range(0, 20).map((number) => nodeChange('modified', instant(2_000), 'sprockets', `s${String(number)}`)) }));
       await settle();
     });
 
-    expect(counts(made).neighbourhood, 'what the host tells is applied, and the graph is not read for it').toBe(reads);
+    expect(counts(made).neighbourhood, 'the page applies nothing: the graph is read once').toBe(reads + 1);
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 22)), settled: instant(3_000) });
+      await settle();
+    });
+    expect(counts(made).neighbourhood).toBe(reads + 1);
     const after = pictureOf(made.container);
     expect(after.view).toEqual(first.view);
-    expect(first.places.size).toBe(13);
-    expect(after.places.size).toBe(first.places.size + arriving.length);
-    for (const [id, place] of first.places) {
-      expect(after.places.get(id), `${id} stayed put`).toEqual(place);
-    }
-
-    for (const number of arriving) {
-      const id = resourceId('sprockets', `s${String(number)}`);
-      expect(after.places.get(id), `drew ${id}`).toBeDefined();
-    }
+    expect(first.places.size).toBe(23);
+    expect(after.places, 'every node stayed put').toEqual(first.places);
   });
 
   it('reads the graph once more, and only once, when the host tells the feed from its start, and draws it as it is', async () => {

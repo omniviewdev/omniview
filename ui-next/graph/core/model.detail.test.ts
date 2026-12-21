@@ -98,12 +98,16 @@ describe('the chips of the host on a flow', () => {
     const old = { attributes: { restarts: 1, createdAt: START - 7_200_000 } };
     made.host.calls.neighbourhood[0]?.resolve(answer(old));
     await settle();
+    // The first page of the feed is covered by no read that began before the feed was bound: the graph is read once more, with it bound.
+    made.advance(FACTS_GAP_MS);
+    made.host.calls.neighbourhood[1]?.resolve(answer(old));
+    await settle();
     const before = made.model.getSnapshot().scene;
     expect(nodeOf(made)?.chips).toEqual([{ id: 'restarts', text: '1 restart' }]);
 
-    await readAgain(made, 1, old, START + 2_000);
-    await readAgain(made, 2, old, START + 4_000);
-    expect(made.host.calls.neighbourhood, 'the host was asked each time').toHaveLength(3);
+    await readAgain(made, 2, old, START + 2_000);
+    await readAgain(made, 3, old, START + 4_000);
+    expect(made.host.calls.neighbourhood, 'the host was asked each time').toHaveLength(4);
     expect(made.model.getSnapshot().scene, 'two hours old is two hours old two seconds later: nothing drawn is made again').toBe(before);
     made.detach();
   });

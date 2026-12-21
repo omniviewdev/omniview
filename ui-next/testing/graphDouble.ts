@@ -140,7 +140,8 @@ const QUIET_COVERAGE = { partial: false, unobserved: [], unobservedTotal: 0, his
 
 /** A page of changes that holds none: what a feed says first until a test says another. It is one object, so that a feed that is read again and says the same keeps it. */
 export const NO_CHANGES: GraphChanges = { nodes: [], edges: [], next: '', coverage: QUIET_COVERAGE, truncation: { truncated: false, causes: [] } };
-const EMPTY_FEED: GraphFeed<'changes'> = { first: NO_CHANGES, deltas: [] };
+/** A feed that has told nothing: its first page is a page of changes that was read, complete up to the first instant there is, which is before every read a test makes. */
+const EMPTY_FEED: GraphFeed<'changes'> = { first: { ...NO_CHANGES, settled: '1' }, deltas: [] };
 
 /** A delta of the host's watch that says what a test says and nothing else: no change, no reset, the state flags set to none. */
 export const deltaOf = (over: Partial<GraphWatchDelta> = {}): GraphWatchDelta =>
@@ -159,6 +160,8 @@ export type BindingsDouble = {
   readonly held: (read?: GraphRead) => readonly GraphBinding[];
   /** Says what the host answers to every binding of `read`, the ones that are bound and the ones that will be; `matches` narrows it to the bound ones that it names. `state` is the host's word: current, unless a test says otherwise. */
   readonly say: (...reply: GraphReply) => void;
+  /** Takes back what the double said of a read, and what it says without being told: the bindings of that read are in `state` (loading unless it says another), with no data, until a test says more. */
+  readonly unsay: (read: GraphRead, state?: DataState) => void;
   /** Says the feed of changes a page follows: its first page, and the deltas of the host's watch since, in order. */
   readonly feed: (first: GraphChanges, deltas?: readonly GraphWatchDelta[], state?: DataState) => void;
   /** Tells the feed a delta more, as the host's watch tells it. A delta that holds no change is the host's word that something changed: `more()`. */
@@ -313,6 +316,10 @@ function bindingsDouble(): BindingsDouble {
   byRead.set('info', ['info', UNSAID_INFO]);
   byRead.set('changes', ['changes', EMPTY_FEED]);
   const byBinding = new Map<string, GraphReply>();
+  /** What a test said of the bindings that a predicate names: it holds for the ones that are bound later as for the ones that are bound now, until a test says something of the whole read. */
+  const matched: GraphReply[] = [];
+  /** The reads that are in a state and tell no data. */
+  const bare = new Map<GraphRead, DataState>();
   const first = new Map<string, GraphBinding>();
   const holds = new Map<string, { readonly binding: GraphBinding; count: number }>();
   const listeners = new Set<() => void>();
@@ -357,7 +364,12 @@ function bindingsDouble(): BindingsDouble {
   };
 
   const sayOf = <B extends GraphBinding>(binding: B): BindingSaid<GraphData<B> | undefined> => {
-    const reply = byBinding.get(keyOf(binding)) ?? byRead.get(binding.read);
+    const bareState = bare.get(binding.read);
+    if (bareState !== undefined) {
+      return { data: undefined, state: stateOf(bareState) };
+    }
+
+    const reply = byBinding.get(keyOf(binding)) ?? matched.findLast((held) => held[0] === binding.read && held[3]?.(binding) === true) ?? byRead.get(binding.read);
     if (!answersBinding(reply, binding)) {
       return { data: undefined, state: LOADING_STATE };
     }
@@ -388,14 +400,17 @@ function bindingsDouble(): BindingsDouble {
 
   const say: BindingsDouble['say'] = (...reply) => {
     const [read, , , matches] = reply;
+    bare.delete(read);
     if (matches === undefined) {
       byRead.set(read, reply);
+      matched.splice(0, matched.length, ...matched.filter((held) => held[0] !== read));
       for (const [key, binding] of first) {
         if (binding.read === read) {
           byBinding.delete(key);
         }
       }
     } else {
+      matched.push(reply);
       for (const [key, binding] of first) {
         if (binding.read === read && matches(binding)) {
           byBinding.set(key, reply);
@@ -434,6 +449,21 @@ function bindingsDouble(): BindingsDouble {
     bound: (read) => [...first.values()].filter((binding) => read === undefined || binding.read === read),
     held: (read) => [...holds.values()].flatMap(({ binding, count }) => (read === undefined || binding.read === read ? Array.from({ length: count }, () => binding) : [])),
     say,
+    unsay: (read, state) => {
+      bare.delete(read);
+      if (state !== undefined) {
+        bare.set(read, state);
+      }
+
+      byRead.delete(read);
+      for (const [key, reply] of [...byBinding]) {
+        if (reply[0] === read) {
+          byBinding.delete(key);
+        }
+      }
+
+      tell();
+    },
     feed: (page, deltas = [], state = LIVE_STATE) => {
       say('changes', { first: page, deltas }, state);
     },
@@ -463,8 +493,20 @@ function bindingsDouble(): BindingsDouble {
     refreshed: () => refreshes,
     drive: (model) => {
       const releases = new Map<string, () => void>();
+      // `useGraphBinding` says that a binding that is bound is loading before it says anything else: once for each key that is newly bound.
+      const loading = new Set<string>();
       let busy = false;
       let again = false;
+      const heardOf = <B extends GraphBinding>(binding: B): BindingSaid<GraphData<B> | undefined> => {
+        const key = keyOf(binding);
+        if (loading.delete(key)) {
+          again = true;
+          return { data: undefined, state: LOADING_STATE };
+        }
+
+        return sayOf(binding);
+      };
+
       const reconcile = (): void => {
         if (busy) {
           again = true;
@@ -487,15 +529,16 @@ function bindingsDouble(): BindingsDouble {
             if (!releases.has(key)) {
               remember(binding);
               releases.set(key, hold(binding));
+              loading.add(key);
             }
           }
 
           if (info !== undefined) {
-            model.hearInfo(info, sayOf(info));
+            model.hearInfo(info, heardOf(info));
           }
 
           if (feed !== undefined) {
-            model.hearFeed(feed, sayOf(feed));
+            model.hearFeed(feed, heardOf(feed));
           }
         } while (again);
 
