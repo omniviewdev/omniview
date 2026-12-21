@@ -88,6 +88,36 @@ func TestWailsPreviewAnswersAnEmptyPreviewWithEmptyLists(t *testing.T) {
 	require.JSONEq(t, `{"changes":[],"warnings":[],"blockers":[]}`, encoded)
 }
 
+func TestWailsRunRefusesAChangedDescriptorAfterPreview(t *testing.T) {
+	r := newPreviewRig(t, nil)
+	person := &countedApprover{}
+	r.hub.SetBroker(NewBroker(person))
+	records := usePipelineGuardRecorder(t, r.hub)
+	windows := newTestWindows(t)
+	ctx := windows.caller(1)
+	service := NewService(&wailsLaneController{Hub: r.hub}, windows.windows, nil)
+	r.discover(ctx, t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{}, nil
+	}
+	request, err := json.Marshal(r.request)
+	require.NoError(t, err)
+	_, err = service.Preview(ctx, pipelineGuardPlugin, string(request))
+	require.NoError(t, err)
+
+	r.list[0].Label = "New declaration"
+	r.hub.Registry().Invalidate(pipelineGuardPlugin, r.request.Route.Connection)
+	envelope, err := json.Marshal(map[string]any{
+		"pluginID": pipelineGuardPlugin, "request": json.RawMessage(request),
+		"presentation": map[string]string{"title": "Inspect"},
+	})
+	require.NoError(t, err)
+	_, err = service.Run(ctx, pipelineGuardPlugin, laneTracked, string(envelope))
+	require.Equal(t, "RESET_REQUIRED", requireActionBindingFailure(t, err).Code)
+	require.Zero(t, person.asked.Load())
+	require.Empty(t, records.Snapshot().Records)
+}
+
 func TestWailsPreviewRefusesEveryCallerButAnAuthenticatedWindow(t *testing.T) {
 	controller := &previewController{}
 	service, window, _ := newWailsLaneFixture(t, controller)

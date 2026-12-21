@@ -6,9 +6,12 @@ import { createTabsStore, type Route } from '../../../shell';
 import { acme } from '../../testing';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createActionHost, type ActionPagePlace } from './host';
+import { projectPalette } from './project/palette';
+import { projectRowMenu } from './project/rowMenu';
 import type { ActionItemV1, ActionTargetV1 } from './types';
 
 const nativeList = vi.hoisted(() => vi.fn());
+const features = vi.hoisted(() => vi.fn());
 const nativeRetry = vi.hoisted(() => vi.fn());
 const nativeRead = vi.hoisted(() => vi.fn());
 const nativeStart = vi.hoisted(() => vi.fn());
@@ -29,6 +32,7 @@ vi.mock('@omniviewdev/runtime/runtime', async original => {
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({
   ...await original<Record<string, unknown>>(),
   GetActions: nativeList,
+  Features: features,
   retryAction: nativeRetry,
   callHostAction: nativeRead,
   startResourceAction: nativeStart,
@@ -120,6 +124,25 @@ it('suppresses native discovery for explicit UI-only owners, not legacy or route
   expect(nativeList).toHaveBeenCalledWith(owner.id, { connection: '' }, '');
   expect(nativeList).toHaveBeenCalledWith(owner.id, { connection: 'north' }, '');
   expect(nativeList).toHaveBeenCalledWith(owner.id, { connection: 'north' }, widget.type);
+});
+
+it.each([true, false])('offers Preview only with the negotiated trait (%s) without changing the descriptor pin', async supported => {
+  const pinned = { ...descriptor('restart', 'instance'), preview: 'dryRun' as const, presentation: { palette: true } };
+  nativeList.mockResolvedValue([pinned]);
+  features.mockResolvedValue({ traits: supported ? ['actionCatalog', 'actionPreview'] : ['actionCatalog'] });
+  const tabs = createTabsStore({ contributions: { describe: () => undefined } });
+  const actions = createActionHost({ plugins: pluginSource([owner]), tabs });
+  stops.push(actions.attach());
+  const target = { pluginID: owner.id, route: { connection: 'north' }, reference: { address: { ...widget, scope: [], id: 'sample' } } };
+  stops.push(actions.store.retain(target));
+  await nextTurn();
+  const items = actions.store.items(target);
+  expect(items[0].descriptor).toBe(pinned);
+  const menu = projectRowMenu(items, vi.fn(), vi.fn());
+  const palette = projectPalette(items, { kind: 'all', plugin: null, chips: [], scope: null }, { get: () => 1 });
+  const labels = supported ? ['restart', 'Preview restart'] : ['restart'];
+  expect(menu?.regular.map(entry => entry.kind === 'action' && entry.label)).toEqual(labels);
+  expect(palette.map(entry => entry.title)).toEqual(labels);
 });
 
 it('warms the ready plugin and both live connections, but projects only the active tab', async () => {
