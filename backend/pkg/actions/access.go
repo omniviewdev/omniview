@@ -384,8 +384,8 @@ func (h *Hub) checkProviderAccess(ctx context.Context, pluginID string, action *
 	holds := func(context.Context) bool { return false }
 	if stamp, err := actionCatalogStamp(ctx, action.source, request.Route); err == nil {
 		holds = stillHolds(action.source, request.Route, stamp, func(ctx context.Context) error {
-			if err := action.Check(ctx); err != nil {
-				return err
+			if checkErr := action.Check(ctx); checkErr != nil {
+				return checkErr
 			}
 			if !action.observation.current(d.ID) {
 				return errRegistryChanged // another window replaced this action's descriptor evidence

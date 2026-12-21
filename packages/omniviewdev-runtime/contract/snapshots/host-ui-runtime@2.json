@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 10,
+  "revision": 11,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -57,7 +57,7 @@
     },
     {
       "key": "export:ActionProviderAccess",
-      "since": 10
+      "since": 11
     },
     {
       "key": "export:ActionRequest",
@@ -81,7 +81,7 @@
     },
     {
       "key": "export:AppErrorProviderAccess",
-      "since": 10
+      "since": 11
     },
     {
       "key": "export:AppErrorShellAttempt",
@@ -1421,7 +1421,7 @@
     },
     {
       "key": "member:ActionAvailability.provider",
-      "since": 10
+      "since": 11
     },
     {
       "key": "member:ActionAvailability.reason",
@@ -1609,7 +1609,7 @@
     },
     {
       "key": "member:ActionProviderAccess.operations",
-      "since": 10
+      "since": 11
     },
     {
       "key": "member:ActionRequest.action",
@@ -1669,7 +1669,7 @@
     },
     {
       "key": "member:AppError.providerAccess",
-      "since": 10
+      "since": 11
     },
     {
       "key": "member:AppError.recovery",
@@ -1713,15 +1713,15 @@
     },
     {
       "key": "member:AppErrorProviderAccess.denied",
-      "since": 10
+      "since": 11
     },
     {
       "key": "member:AppErrorProviderAccess.reason",
-      "since": 10
+      "since": 11
     },
     {
       "key": "member:AppErrorProviderAccess.targets",
-      "since": 10
+      "since": 11
     },
     {
       "key": "member:AppErrorShellAttempt.detail",
