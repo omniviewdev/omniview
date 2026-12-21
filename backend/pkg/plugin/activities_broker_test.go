@@ -447,7 +447,7 @@ func TestActivityBrokerDelegatedHostConnectionIsolation(t *testing.T) {
 		hostService := connshare.New(id, activityBrokerResources{}, boundary)
 		services[id] = hostService
 		t.Cleanup(hostService.Close)
-		token, stop, err := hostService.Begin(ctx, "owner", v2.AccessRoute{Connection: "cluster"}, grant, true, func() error { return nil })
+		token, stop, err := hostService.Begin(ctx, "owner", v2.AccessRoute{Connection: "cluster"}, grant, true, nil, func() error { return nil })
 		require.NoError(t, err)
 		tokens[id], stops[id] = token, stop
 		t.Cleanup(stop)

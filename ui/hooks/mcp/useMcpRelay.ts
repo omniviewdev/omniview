@@ -14,7 +14,7 @@ export type McpPresetView = mcprelay.PresetView;
 /** What the host copies for the user. Go builds and copies the text, so it never reaches this window. */
 export type McpClientSetup = 'token' | 'claude' | 'json';
 
-export const GLOBAL_SCOPE: McpScope = { pluginID: '', connectionID: '' };
+export const GLOBAL_SCOPE: McpScope = { pluginID: '', ownerID: '', connectionID: '' };
 
 const ROOT_KEY = ['mcp'];
 
@@ -60,7 +60,7 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
   });
 
   const tools = useQuery({
-    queryKey: [...ROOT_KEY, 'tools', scope.pluginID, scope.connectionID],
+    queryKey: [...ROOT_KEY, 'tools', scope.pluginID, scope.ownerID, scope.connectionID],
     queryFn: async () => McpRelayClient.ListTools(scope),
   });
 
@@ -145,8 +145,8 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
   });
 
   const setConnectionAccess = useMutation({
-    mutationFn: async (input: { pluginID: string; connectionID: string; access: string }) =>
-      McpRelayClient.SetConnectionAccess(input.pluginID, input.connectionID, input.access),
+    mutationFn: async (input: { pluginID: string; ownerID: string; connectionID: string; access: string }) =>
+      McpRelayClient.SetConnectionAccess(input.pluginID, input.ownerID, input.connectionID, input.access),
     ...mutationOptions('Failed to change the connection access'),
   });
 

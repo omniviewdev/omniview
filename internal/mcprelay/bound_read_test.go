@@ -37,7 +37,7 @@ func TestBoundReadAnswersAsTheDocumentItWasAdmittedUnder(t *testing.T) {
 	require.True(t, call.PluginContent(""), "the host's own content has no plugin to switch off")
 	require.Equal(t, agentout.Budget{ResponseBytes: agentout.DefaultResponseBytes, ItemLimit: 0}, call.Budget())
 
-	require.NoError(t, cfg.SetConnectionAccess("plugin", "c1", AccessBlocked))
+	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "plugin", ConnectionID: "c1"}, AccessBlocked))
 	cfg.PluginEnabled["plugin"] = false
 	a.UpdatePolicy(cfg)
 	require.True(t, call.Sees("plugin", "c1"), "a read answers as it was admitted; the update cancels it instead")

@@ -37,6 +37,10 @@ func settingsConfirmation(operation, title, message, label string, scope Scope, 
 	if scope.PluginID != "" {
 		details["plugin"] = scope.PluginID
 	}
+	if scope.OwnerID != "" {
+		// The owner is part of what is approved: two owners' connections of one id are two questions.
+		details["owner"] = scope.OwnerID
+	}
 	if scope.ConnectionID != "" {
 		details["connection"] = scope.ConnectionID
 	}
@@ -102,6 +106,12 @@ func (s *ServiceWrapper) approveSettingsLocked(ctx context.Context, request acce
 	broker := r.broker
 	r.mu.Unlock()
 	allowed, reason := broker.Ask(approvalCtx, request)
+	// What the person approved may have stopped existing while they decided (a loan that ended): it is checked again, outside the
+	// lock, before anything is saved.
+	var recheckErr error
+	if recheck, _ := ctx.Value(settingsRecheckKey{}).(func() error); allowed && recheck != nil {
+		recheckErr = recheck()
+	}
 	r.mu.Lock()
 
 	if r.configRevision != request.PolicyRevision {
@@ -116,8 +126,11 @@ func (s *ServiceWrapper) approveSettingsLocked(ctx context.Context, request acce
 	if !allowed {
 		return fmt.Errorf("mcp relay settings approval %s", reason)
 	}
-	return nil
+	return recheckErr
 }
+
+// settingsRecheckKey carries a check that an approved settings change runs after the person's answer and before it is saved.
+type settingsRecheckKey struct{}
 
 type settingsChange func(before, next *Config) (access.Confirmation, error)
 

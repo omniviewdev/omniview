@@ -19,17 +19,19 @@ const (
 // errors, credential material and client-supplied metadata. Opaque host-issued
 // identifiers correlate consent, admission and the final result locally.
 type AuditEvent struct {
-	At              time.Time `json:"At"`
-	InvocationID    string    `json:"InvocationID"`
-	CredentialID    string    `json:"CredentialID"`
-	SessionID       string    `json:"SessionID"`
-	PluginID        string    `json:"PluginID"`
-	ConnectionID    string    `json:"ConnectionID,omitempty"`
-	Tool            string    `json:"Tool"`
-	Operation       string    `json:"Operation"`
-	PolicyRevision  uint64    `json:"PolicyRevision"`
-	CatalogRevision uint64    `json:"CatalogRevision"`
-	Outcome         string    `json:"Outcome"`
+	At           time.Time `json:"At"`
+	InvocationID string    `json:"InvocationID"`
+	CredentialID string    `json:"CredentialID"`
+	SessionID    string    `json:"SessionID"`
+	PluginID     string    `json:"PluginID"`
+	ConnectionID string    `json:"ConnectionID,omitempty"`
+	// Owner is the plugin whose connection a borrowing tool ran on. PluginID is the plugin that ran it.
+	Owner           string `json:"Owner,omitempty"`
+	Tool            string `json:"Tool"`
+	Operation       string `json:"Operation"`
+	PolicyRevision  uint64 `json:"PolicyRevision"`
+	CatalogRevision uint64 `json:"CatalogRevision"`
+	Outcome         string `json:"Outcome"`
 }
 
 // SetAudit installs a local audit sink. The callback runs without authority or
@@ -55,7 +57,7 @@ func (a *Authority) refuseTool(ctx context.Context, tool ToolInfo) {
 	a.mu.Lock()
 	sink := a.audit
 	event := AuditEvent{At: time.Now(), InvocationID: call.id, CredentialID: call.credential,
-		SessionID: call.session, PluginID: tool.PluginID, ConnectionID: "", Tool: tool.MCPName,
+		SessionID: call.session, PluginID: tool.PluginID, ConnectionID: "", Owner: tool.ConnectionOwner, Tool: tool.MCPName,
 		Operation: toolCallOperation, PolicyRevision: a.policy, CatalogRevision: a.catalog, Outcome: auditRefused}
 	a.mu.Unlock()
 	if sink != nil {
@@ -69,7 +71,7 @@ func (a *Authority) record(c *authorityCall, outcome string) {
 	a.mu.Lock()
 	sink := a.audit
 	event := AuditEvent{At: time.Now(), InvocationID: c.id, CredentialID: c.credential,
-		SessionID: c.session, PluginID: c.tool.PluginID, ConnectionID: c.connection, Tool: c.tool.MCPName,
+		SessionID: c.session, PluginID: c.tool.PluginID, ConnectionID: c.connection, Owner: c.tool.ConnectionOwner, Tool: c.tool.MCPName,
 		Operation: c.operation, PolicyRevision: c.policy, CatalogRevision: c.catalog, Outcome: outcome}
 	if c.read != nil {
 		event.PluginID, event.Tool = c.read.plugin, c.read.subject

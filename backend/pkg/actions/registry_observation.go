@@ -20,6 +20,23 @@ type ActionObservation struct {
 	requestHash string
 }
 
+// Lifetime is the lifetime of the plugin instance that the advertisement came from, as a context that only says when it ends (no
+// values, no access to the provider). It is nil for an observation that has none. A holder that waits on the person's answer ends
+// with it: a plugin replaced under the same ids is not the one that was asked about.
+func (o ActionObservation) Lifetime() context.Context {
+	if o.key.stamp.Generation == nil {
+		return nil
+	}
+	return lifetimeOnly{o.key.stamp.Generation}
+}
+
+type lifetimeOnly struct{ source context.Context }
+
+func (l lifetimeOnly) Deadline() (time.Time, bool) { return l.source.Deadline() }
+func (l lifetimeOnly) Done() <-chan struct{}       { return l.source.Done() }
+func (l lifetimeOnly) Err() error                  { return l.source.Err() }
+func (lifetimeOnly) Value(any) any                 { return nil }
+
 type actionObservationContextKey struct{}
 
 // WithActionObservation binds an advertisement to native action admission.

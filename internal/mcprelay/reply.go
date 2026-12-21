@@ -738,8 +738,9 @@ type connectionsDoc struct {
 
 // shortListing is a connection without its description, labels and enabled tools.
 type shortListing struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID    string `json:"id"`
+	Owner string `json:"owner,omitempty"`
+	Name  string `json:"name"`
 }
 
 // connectionsResult makes the reply of list_connections of a plugin. The names, descriptions and labels are what people and
@@ -764,7 +765,7 @@ func connectionsResult(ctx context.Context, pluginID string, listings []connecti
 			listing.Labels = labels
 		}
 		var err error
-		if short[i], err = encodeEntry(shortListing{ID: listing.ID, Name: listing.Name}); err != nil {
+		if short[i], err = encodeEntry(shortListing{ID: listing.ID, Owner: listing.Owner, Name: listing.Name}); err != nil {
 			return nil, err
 		}
 	}

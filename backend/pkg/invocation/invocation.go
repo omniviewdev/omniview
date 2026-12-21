@@ -250,10 +250,11 @@ type delegationRegistrar interface {
 	RegisterDelegation(context.Context, Delegation) (func(), error)
 }
 
-// RegisterDelegation attaches a narrow owner grant to the already admitted call.
+// RegisterDelegation attaches a narrow owner grant to the already admitted call: a tool call, or the run of a connection
+// action that the hub admits. The authorizer still binds the grant to that call's own operation and exact target.
 func (b *Boundary) RegisterDelegation(ctx context.Context, grant Delegation) (func(), error) {
 	request, ok := FromContext(ctx)
-	if !ok || !request.OwnedBy(ctx) || request.Operation() != "tools.call" ||
+	if !ok || !request.OwnedBy(ctx) || (request.Operation() != "tools.call" && request.Operation() != "resource.Action") ||
 		request.Target().Provider != grant.Consumer || request.Target().Connection != grant.Connection {
 		return nil, apperror.Forbidden("Access denied", "A matching admitted tool call is required.")
 	}

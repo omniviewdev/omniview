@@ -27,6 +27,15 @@ func MCPResourceActionEligible(d *sdkaction.Descriptor) bool {
 	return MCPEligible(d) && (d.Scope == sdkaction.ScopeInstance || d.Scope == sdkaction.ScopeType)
 }
 
+// MCPConnectionActionEligible reports whether a connection or plugin action is offered to a finite MCP caller. Its plugin
+// must have opted in: Presentation.Agent is a pointer to true. Nil is not enough for these two scopes, as it is for a
+// resource action: such actions were written for a window, and an agent must not get one because a field was absent. A
+// stream and an open-ui action are never offered. Like MCPEligible it authorizes nothing.
+func MCPConnectionActionEligible(d *sdkaction.Descriptor) bool {
+	return MCPEligible(d) && (d.Scope == sdkaction.ScopeConnection || d.Scope == sdkaction.ScopePlugin) &&
+		d.Effect != sdkaction.EffectOpenUI && d.Presentation != nil && d.Presentation.Agent != nil && *d.Presentation.Agent
+}
+
 func mcpResourceActionRequiresIncarnation(d *sdkaction.Descriptor) bool {
 	return d.Scope == sdkaction.ScopeInstance && (d.Effect == sdkaction.EffectWrite || d.Effect == sdkaction.EffectDestructive)
 }
@@ -120,6 +129,28 @@ func MCPPreflightError(err error) *apperror.AppError {
 	problem := apperror.ForResource(err, "")
 	problem.NotDispatched = true
 	return problem
+}
+
+// DispatchMCPConnectionAction sends an exact, host-observed unary connection or plugin action through the native pipeline,
+// for an agent's call. An action that borrows a connection runs on the route of the borrowed connection: the mark that says
+// so is set here from the pinned descriptor, and the hub refuses a call whose resolved descriptor says otherwise, so the
+// request cannot choose. The token is not made here: the hub mints it after the question for this call, and the plugin's
+// handler never sees it.
+func DispatchMCPConnectionAction(ctx context.Context, dispatcher mcpActionDispatcher, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	descriptor := request.ExpectedDescriptor
+	if !MCPConnectionActionEligible(descriptor) {
+		err := resourcev2.NewError("UNSUPPORTED", "Action is not available to agents.")
+		return resourcev2.Value{}, MCPPreflightError(err)
+	}
+	request.ExpectedDescriptor = nil
+	if err := resourcev2.ValidateActionDescriptorRequest(request, *descriptor, false); err != nil {
+		return resourcev2.Value{}, MCPPreflightError(err)
+	}
+	request.ExpectedDescriptor = descriptor
+	if borrows(descriptor) {
+		ctx = WithBorrowedRoute(ctx)
+	}
+	return dispatcher.Action(ctx, pluginID, request)
 }
 
 // DispatchMCPResourceAction sends an exact, host-observed unary action through

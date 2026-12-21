@@ -526,7 +526,7 @@ func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
 	shown := h.presenter.next(t)
 	shown.decide <- true
 	receiveRelay(t, entered)
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
 	unblock()
 	reply := receiveRelay(t, done)
 	text, failed := toolText(t, reply.result, reply.err)

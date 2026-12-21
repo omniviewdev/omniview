@@ -61,6 +61,13 @@ func (w *watchedConnections) ListAllConnections(context.Context) (map[string][]s
 	return all, nil
 }
 
+// ListPlugins is the plugins that have connections.
+func (w *watchedConnections) ListPlugins(context.Context) ([]string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Sorted(maps.Keys(w.listed)), nil
+}
+
 func (w *watchedConnections) ListConnections(_ context.Context, pluginID string) ([]sdktypes.Connection, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -290,6 +297,8 @@ func newDiscoveryFixture(t *testing.T) *discoveryFixture {
 	for _, name := range []string{"beta_ping", "gamma_list", "delta_list", "flux_peek"} {
 		require.NoError(t, f.service.SetToolOverride(f.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
 	}
+	// The person allowed flux's loan of kubernetes' prod under its owner, before the grant that lends it is held.
+	allowBorrowedDirectly(t, f.relay, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "prod"})
 	settle(f.relay)
 	return f
 }
@@ -499,7 +508,7 @@ func TestABurstOfEveryKindOfSignalCostsOneMoreDiscovery(t *testing.T) {
 
 func TestAHiddenConnectionsChangeTellsNoSession(t *testing.T) {
 	f := newDiscoveryFixture(t)
-	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
 	told := make(chan string, 16)
 	session := f.connect(t, &mcp.ClientOptions{ToolListChangedHandler: func(_ context.Context, req *mcp.ToolListChangedRequest) {
 		wire, err := json.Marshal(req.Params)
@@ -656,7 +665,7 @@ func TestDiscoveryRetainsOnlyStillConfiguredIDs(t *testing.T) {
 	})
 	settle(f.relay)
 	require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces", "test is still configured")
-	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "test", AccessBlocked))
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "test", AccessBlocked))
 	require.NotContains(t, toolNames(t, session), "kubernetes_list_namespaces", "the deleted prod profile cannot keep the tool listed")
 }
 
@@ -681,7 +690,7 @@ func TestDiscoveryRechecksConnectionAfterConsent(t *testing.T) {
 	for _, change := range []string{"stopped", "removed"} {
 		t.Run(change, func(t *testing.T) {
 			f := newDiscoveryFixture(t)
-			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{"kubernetes", "prod"}, PresetAll))
+			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, PresetAll))
 			session := f.connect(t, nil)
 			done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{
 				Name: "kubernetes_delete_resource", Arguments: map[string]any{"connection_id": "prod", "name": "cm"},

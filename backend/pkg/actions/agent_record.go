@@ -5,6 +5,8 @@ import (
 	"maps"
 	"reflect"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -71,7 +73,15 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 		owner = nativeActionOwnerPrefix + "agent"
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
-	started, err := r.service.BeginAgentTask(owner, source, agentOperationTitle(req.MCPName), req.SessionID, origin)
+	title := agentOperationTitle(req.MCPName)
+	if lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner); lent.owner != "" {
+		// The connection of a borrowing run is the owner's, and a source has a plugin and a connection id and no owner: the id would
+		// name a connection of the plugin that borrowed it, which may not exist or may be another. The row names the owner and the
+		// person's name for the owner's connection in its title, and the audit of the call has the owner and the connection id.
+		source.ConnectionID = ""
+		title = agentOperationTitleVia(title, lent)
+	}
+	started, err := r.service.BeginAgentTask(owner, source, title, req.SessionID, origin)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -106,6 +116,36 @@ func agentOperationTitle(mcpName string) string {
 		return "Agent operation"
 	}
 	return mcpName
+}
+
+type recordedOwnerKey struct{}
+
+type recordedOwner struct{ owner, connection string }
+
+// WithRecordedOwner says that the operation that Begin records ran on a connection of owner, the plugin that lends it, which the person
+// calls connection. The relay sets both from what the host holds: the owner from its own catalog, the name from the host's list of the
+// owner's connections. Neither is part of the question put to the person.
+func WithRecordedOwner(ctx context.Context, owner, connection string) context.Context {
+	return context.WithValue(ctx, recordedOwnerKey{}, recordedOwner{owner: owner, connection: connection})
+}
+
+// maxRecordedName is the most of a person's connection name that a title says.
+const maxRecordedName = 128
+
+// agentOperationTitleVia says in a title which connection of which plugin the operation ran on: "<title> via <owner>/<connection>".
+// The owner is a plugin id of the host's own manifests; one that is not plain is left out rather than shown, and then so is the
+// connection. The connection is the person's name for it, held as plain text: a name with a control character or past the bound is
+// left out.
+func agentOperationTitleVia(title string, lent recordedOwner) string {
+	if lent.owner == "" || len(lent.owner) > 128 || agentOperationTitle(lent.owner) == "Agent operation" {
+		return title
+	}
+	title += " via " + lent.owner
+	if name := lent.connection; name != "" && len(name) <= maxRecordedName && utf8.ValidString(name) &&
+		strings.IndexFunc(name, unicode.IsControl) < 0 {
+		title += "/" + name
+	}
+	return title
 }
 
 // AgentRun is one native operation row, whether the hub or relay sees the

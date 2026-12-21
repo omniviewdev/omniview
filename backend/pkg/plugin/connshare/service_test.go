@@ -89,7 +89,7 @@ func TestEmptyGrantedCatalogPreservesPartialCoverage(t *testing.T) {
 	ctx, err := boundary.Admit(invocation.HostContext(context.Background()), "tools.call", invocation.Target{Provider: "flux", Connection: "cluster"})
 	require.NoError(t, err)
 	service := New("flux", provider, boundary)
-	token, stop, err := service.Begin(ctx, "kubernetes", v2.AccessRoute{Connection: "cluster"}, grant, true, func() error { return nil })
+	token, stop, err := service.Begin(ctx, "kubernetes", v2.AccessRoute{Connection: "cluster"}, grant, true, nil, func() error { return nil })
 	require.NoError(t, err)
 	defer stop()
 	catalog, err := service.Catalog(context.Background(), token, "kubernetes", v2.CatalogRequest{Route: v2.AccessRoute{Connection: "cluster"}, Refresh: true})
@@ -244,4 +244,27 @@ func TestSchemaCompletionRevalidatesTokenAndGrant(t *testing.T) {
 			require.Error(t, err, "in-flight result cannot outlive its invocation capability")
 		})
 	}
+}
+
+// A call that waits for the person is bound to the route it borrows: the watch ends when that route retires, the owner stops or
+// the service closes, and with nothing else.
+func TestAWatchedRouteEndsWithItsRouteAndNothingElse(t *testing.T) {
+	s := New("flux", nil, nil)
+	route := v2.AccessRoute{Connection: "cluster"}
+	watched := s.WatchRoute(t.Context(), "kubernetes", route)
+	other := s.WatchRoute(t.Context(), "kubernetes", v2.AccessRoute{Connection: "other"})
+	s.RetireConnection("kubernetes", "other")
+	<-other.Done()
+	require.NoError(t, watched.Err(), "another route's retirement ends nothing of this one")
+	s.RetireConnection("kubernetes", "cluster")
+	<-watched.Done()
+
+	owned := s.WatchRoute(t.Context(), "kubernetes", route)
+	s.RetireOwner("kubernetes")
+	<-owned.Done()
+
+	closing := s.WatchRoute(t.Context(), "kubernetes", route)
+	s.Close()
+	<-closing.Done()
+	require.Error(t, s.WatchRoute(t.Context(), "kubernetes", route).Err(), "a closed service watches nothing")
 }

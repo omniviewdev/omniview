@@ -9,6 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
@@ -110,7 +111,7 @@ func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T)
 			require.NoError(t, err)
 			process := manager.sharing.processes[consumer.ID]
 			require.NotNil(t, process)
-			token, stop, err := process.service.Begin(ctx, "owner", v2.AccessRoute{Connection: "cluster"}, grant, true, func() error { return nil })
+			token, stop, err := process.service.Begin(ctx, "owner", v2.AccessRoute{Connection: "cluster"}, grant, true, nil, func() error { return nil })
 			require.NoError(t, err)
 			t.Cleanup(stop)
 			request := activityBrokerHostRequest{Token: token, Owner: "owner", Connection: "cluster"}
@@ -119,4 +120,14 @@ func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T)
 			child.call(t, "host-catalog", request, true)
 		})
 	}
+}
+
+// The hub's delegation is made on the owner connection that the person approved, or not at all: a call that carries no pin of it
+// gets no grant, whatever else holds.
+func TestTheHubsDelegationNeedsThePinnedOwnerConnection(t *testing.T) {
+	pm := &pluginManager{}
+	token, release, err := pm.beginPinnedDelegation(t.Context(), "flux", sdkaction.Descriptor{ID: "peek", ConnectionOwner: "kubernetes"}, "cluster")
+	require.Equal(t, "DELEGATION_NOT_ACTIVE", v2.ErrorCode(err))
+	require.Nil(t, token)
+	require.Nil(t, release)
 }

@@ -113,11 +113,14 @@ export class ConfigView {
 }
 
 /**
- * ConnectionPolicyView is one connection row with its policy.
+ * ConnectionPolicyView is one connection row with its policy. A connection that the plugin borrows names its owner: the policy of
+ * that row is kept for the plugin and that owner, apart from the plugin's own connection of the same id.
  */
 export class ConnectionPolicyView {
     "pluginID": string;
     "pluginName": string;
+    "ownerID": string;
+    "ownerName": string;
     "connectionID": string;
     "connectionName": string;
     "access": string;
@@ -132,6 +135,12 @@ export class ConnectionPolicyView {
         }
         if (!("pluginName" in $$source)) {
             this["pluginName"] = "";
+        }
+        if (!("ownerID" in $$source)) {
+            this["ownerID"] = "";
+        }
+        if (!("ownerName" in $$source)) {
+            this["ownerName"] = "";
         }
         if (!("connectionID" in $$source)) {
             this["connectionID"] = "";
@@ -251,16 +260,21 @@ export class QuarantinedGrantView {
 }
 
 /**
- * Scope selects the global policy (zero value) or one connection policy.
+ * Scope selects the global policy (zero value) or one connection policy. OwnerID names the plugin that owns a connection that
+ * PluginID borrows; it is empty for a connection of PluginID's own.
  */
 export class Scope {
     "pluginID": string;
+    "ownerID": string;
     "connectionID": string;
 
     /** Creates a new Scope instance. */
     constructor($$source: Partial<Scope> = {}) {
         if (!("pluginID" in $$source)) {
             this["pluginID"] = "";
+        }
+        if (!("ownerID" in $$source)) {
+            this["ownerID"] = "";
         }
         if (!("connectionID" in $$source)) {
             this["connectionID"] = "";
@@ -364,7 +378,8 @@ export class ToolView {
     "enabled": boolean;
 
     /**
-     * override | preset | inherited | plugin-disabled | connection-blocked
+     * EnabledSource is override | preset | inherited | plugin-disabled | graph-reads-off | connection-blocked | connection-not-allowed:
+     * the last is a lent connection that the person has not allowed for agents under its owner, which no default opens.
      */
     "enabledSource": string;
     "confirm": boolean;

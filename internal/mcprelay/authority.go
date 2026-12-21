@@ -28,6 +28,10 @@ const toolCallOperation = "tools.call"
 // makes of it when the provider has answered. Authorize is not told which admission it is asked for, so the preflight allows no more.
 const accessAuthorizationsPerPreflight = 2
 
+// hubActionOperation is the operation the hub admits a run of a connection or plugin action under. The call of an action
+// tool the relay builds from the hub's catalog (agent_actions.go) is bound to it and to the exact target the hub admits.
+const hubActionOperation = "resource.Action"
+
 type authorityContextKey struct{}
 type authorityCall struct {
 	principal               invocation.Principal
@@ -49,8 +53,14 @@ type authorityCall struct {
 	accessAuthorizations          int
 	config                        Config
 	delegation                    *invocation.Delegation
-	sessionLifetime               context.Context
-	generationLifetime            context.Context
+	// delegated says the call has registered its delegation. It is never cleared: the retirement of a grant does not let the same
+	// admitted call hold another.
+	delegated          bool
+	sessionLifetime    context.Context
+	generationLifetime context.Context
+	// pinned are the lifetimes of what the person was asked about besides the tool's own generation: the plugin instance that runs the
+	// action and the owner's connection it borrows. The call ends when any of them does.
+	pinned []context.Context
 	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
 	read *readBinding
 	// native holds only the distinct routes the native boundary admitted.
@@ -183,6 +193,11 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if retiredLifetime(c.sessionLifetime) || retiredLifetime(c.generationLifetime) {
 		return false
 	}
+	for _, lifetime := range c.pinned {
+		if retiredLifetime(lifetime) {
+			return false
+		}
+	}
 	if c.read != nil {
 		// A read holds while its session, the epoch and the policy it was admitted under do; the tool catalog does not apply to it.
 		return c.policy == a.policy
@@ -222,6 +237,25 @@ func (c *authorityCall) watchGeneration(lifetime context.Context) {
 	context.AfterFunc(c.ctx, func() { stop() })
 }
 
+// WatchLifetimes ends a bound call when one of the lifetimes ends: a call that waits for the person's answer is bound to the
+// instance of what it was asked about, and a replacement of it is no instance that the person agreed to. A nil lifetime is none.
+func (a *Authority) WatchLifetimes(ctx context.Context, lifetimes ...context.Context) {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return
+	}
+	for _, lifetime := range lifetimes {
+		if lifetime == nil {
+			continue
+		}
+		a.mu.Lock()
+		c.pinned = append(c.pinned, lifetime)
+		a.mu.Unlock()
+		stop := context.AfterFunc(lifetime, c.cancel)
+		context.AfterFunc(c.ctx, func() { stop() })
+	}
+}
+
 // Bind captures arguments and target before consent. Callers must preserve
 // the returned context's ownership through consent and native dispatch.
 func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, args []byte) (context.Context, error) {
@@ -237,6 +271,9 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	operation := toolCallOperation
 	if len(tool.nativeOperations) > 0 {
 		operation = tool.nativeOperations[0]
+	}
+	if tool.actionPin != nil {
+		operation = hubActionOperation
 	}
 	if tool.BuiltIn {
 		operation = "resource.ListConnections"
@@ -440,12 +477,12 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 	}
 	request, ok := invocation.FromContext(ctx)
 	if !ok || !request.OwnedBy(ctx) || request.Principal() != c.principal ||
-		request.Operation() != toolCallOperation || !reflect.DeepEqual(request.Target(), c.target) {
+		request.Operation() != c.operation || !reflect.DeepEqual(request.Target(), c.target) {
 		return nil, errAuthority
 	}
 	a.mu.Lock()
 	// A read hint can restrict an existing grant, never create one.
-	if !a.allowedLocked(c) || !c.dispatched || c.delegation != nil ||
+	if !a.allowedLocked(c) || !c.dispatched || c.delegation != nil || c.delegated ||
 		c.tool.PluginID != grant.Consumer || c.tool.ConnectionOwner == "" ||
 		c.tool.ConnectionOwner != grant.Owner || c.connection != grant.Connection ||
 		(c.tool.ReadOnly && !grant.ReadOnly) {
@@ -454,6 +491,7 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 	}
 	retained := grant
 	c.delegation = &retained
+	c.delegated = true
 	a.mu.Unlock()
 	return func() {
 		a.mu.Lock()

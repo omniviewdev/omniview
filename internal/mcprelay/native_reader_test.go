@@ -75,7 +75,7 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 	h := hostHarness(t, family, nil)
 	family.boundary = invocation.NewBoundary(h.relay.authority)
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
 

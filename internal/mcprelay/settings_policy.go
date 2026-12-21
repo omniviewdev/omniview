@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -34,7 +35,7 @@ func currentPreset(cfg *Config, scope Scope) string {
 	if scope.global() {
 		return cfg.Global.Preset
 	}
-	if preset := cfg.connectionPolicy(scope.PluginID, scope.ConnectionID).Preset; preset != "" {
+	if preset := cfg.scopedPolicy(scope).Preset; preset != "" {
 		return preset
 	}
 	return "inherit global policy"
@@ -51,7 +52,7 @@ func scopedToolOverride(cfg *Config, scope Scope, name string) ToolOverride {
 	if scope.global() {
 		return cfg.Global.ToolOverrides[name]
 	}
-	return cfg.connectionPolicy(scope.PluginID, scope.ConnectionID).ToolOverrides[name]
+	return cfg.scopedPolicy(scope).ToolOverrides[name]
 }
 
 type settingsToolPolicy struct {
@@ -60,7 +61,7 @@ type settingsToolPolicy struct {
 }
 
 func toolPolicyForSettings(cfg *Config, scope Scope) settingsToolPolicy {
-	return settingsToolPolicy{cfg: cfg, connection: cfg.connectionPolicy(scope.PluginID, scope.ConnectionID).Policy}
+	return settingsToolPolicy{cfg: cfg, connection: cfg.scopedPolicy(scope).Policy}
 }
 
 func (p settingsToolPolicy) enables(name string, other, trustedRead bool) bool {
@@ -118,7 +119,7 @@ func inheritanceRemovesRestriction(before *Config, scope Scope, name string) boo
 	if scope.global() || name != "" {
 		return false
 	}
-	old := before.connectionPolicy(scope.PluginID, scope.ConnectionID)
+	old := before.scopedPolicy(scope)
 	if old.Preset != "" && old.Preset != PresetAll {
 		return true
 	}
@@ -137,13 +138,12 @@ func nameWidens(old, next settingsToolPolicy, name string, other bool) bool {
 
 func presetConnections(cfg *Config, name string) []string {
 	var scopes []string
-	for pluginID, connections := range cfg.Connections {
-		for connectionID, policy := range connections {
-			if policy.Preset == name {
-				scopes = append(scopes, Scope{PluginID: pluginID, ConnectionID: connectionID}.String())
-			}
+	_ = cfg.eachConnectionPolicy(func(scope Scope, policy ConnectionPolicy) error {
+		if policy.Preset == name {
+			scopes = append(scopes, scope.String())
 		}
-	}
+		return nil
+	})
 	slices.Sort(scopes)
 	return scopes
 }
@@ -152,14 +152,15 @@ func savedPresetWidens(before, after *Config, name string) bool {
 	if presetWidens(before, after, globalPolicyScope()) {
 		return true
 	}
-	// Saving applies the preset globally and can also replace a definition
-	// still used by a connection's explicit preset.
-	for pluginID, connections := range before.Connections {
-		for connectionID, policy := range connections {
-			if policy.Preset == name && presetWidens(before, after, Scope{PluginID: pluginID, ConnectionID: connectionID}) {
-				return true
-			}
+	// Saving applies the preset globally and can also replace a definition still used by a connection's explicit preset: a
+	// connection of a plugin's own, or one that it borrows.
+	return errors.Is(before.eachConnectionPolicy(func(scope Scope, policy ConnectionPolicy) error {
+		if policy.Preset == name && presetWidens(before, after, scope) {
+			return errPresetWidens
 		}
-	}
-	return false
+		return nil
+	}), errPresetWidens)
 }
+
+// errPresetWidens ends the walk of savedPresetWidens at the first scope that the save widens.
+var errPresetWidens = errors.New("the preset widens a connection")

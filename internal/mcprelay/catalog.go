@@ -61,6 +61,10 @@ type ToolInfo struct {
 	// nativeOperations are set only by the relay, from the admitted host tool: the operations its call may ask the boundary to admit. The first is the one the call is recorded under.
 	nativeOperations []string
 
+	// actionPin is the descriptor of a connection or plugin action that the hub runs (agent_actions.go), as the relay's own
+	// discovery read it: the call pins it, and the hub checks it against its own cache. Nil for every other tool. Only the relay sets it.
+	actionPin *sdkaction.Descriptor
+
 	// These bind consent and dispatch to an admitted custom or host descriptor.
 	descriptorDigest     string
 	explicitConfirmation bool

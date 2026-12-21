@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -82,6 +83,10 @@ type Options struct {
 	// BorrowedChanged subscribes changed to the changes of what BorrowedConnections answers that the connections' own inventory does not tell (Connections.OnInventoryChange does): a plugin that a grant joins started,
 	// stopped or was replaced. It answers the function that stops the calls. nil: none.
 	BorrowedChanged func(changed func()) (stop func())
+	// WatchBorrowedRoute answers a context that ends with its context, or when the consumer (second) can no longer borrow the connection
+	// (fourth) of the owner (third): the connection changes or stops, the owner or the consumer stops. A call of a tool that borrows a
+	// connection is bound to it while the person decides. nil: no tool borrows a connection.
+	WatchBorrowedRoute func(context.Context, string, string, string) context.Context
 	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, actions.HostFamily).
 	HostTools []actions.HostFamily
 	// RefusedPluginIDs are the ids of the installed plugins that the host refuses for their id (ident.CheckPluginID). A saved grant that one of them could have owned is quarantined (Config.quarantine). nil: none.
@@ -126,6 +131,7 @@ type Relay struct {
 	metrics              ResourceMetricsReader
 	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
+	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
 	hostTools            []actions.HostFamily
 	names                func(pluginID string) string
 	refusedPluginIDs     func() ([]string, error)
@@ -219,6 +225,7 @@ func New(o Options) *Relay {
 	r.metrics = o.Metrics
 	r.facts = o.Facts
 	r.borrowedConnections = o.BorrowedConnections
+	r.watchBorrowedRoute = o.WatchBorrowedRoute
 	r.hostTools = o.HostTools
 	r.names = o.Names
 	r.refusedPluginIDs = o.RefusedPluginIDs
@@ -624,9 +631,117 @@ func (r *Relay) listedConnections(ctx context.Context, cfg *Config, tool ToolInf
 	}
 	out := make([]string, 0, len(connections))
 	for _, connection := range connections {
-		if cfg.ConnectionAccess(tool.PluginID, connection.ID) {
+		if cfg.BorrowAllowed(tool.PluginID, tool.ConnectionOwner, connection.ID) {
 			out = append(out, connection.ID)
 		}
+	}
+	return out
+}
+
+// lentConnection is one connection of owner that consumer may be granted: the manifests grant it and the person shares it.
+type lentConnection struct {
+	consumer, owner string
+	connection      sdktypes.Connection
+	started         bool
+}
+
+// lentKey is the key of what owner lends consumer in the relay's inventory of loans.
+func lentKey(consumer, owner string) string { return consumer + "\x00" + owner }
+
+// grantInventory is every connection that a plugin may be granted of another plugin's: what BorrowedConnections answers for each
+// pair of running plugins, whatever tools the borrower has now. Discovery keeps it, the settings list it, and a call and its
+// callbacks are admitted on what BorrowedConnections answers for the tool's own owner. A pair it cannot read lends nothing.
+// The plugins are those with resources, those with tools and the owners that the tools name: a plugin that only borrows may have
+// no resources of its own.
+func (r *Relay) grantInventory(ctx context.Context) []lentConnection {
+	if r.borrowedConnections == nil {
+		return nil
+	}
+	plugins := r.inventoryPlugins(ctx)
+	var out []lentConnection
+	for _, consumer := range plugins {
+		for _, owner := range plugins {
+			if owner != consumer {
+				out = append(out, r.lentBy(ctx, consumer, owner)...)
+			}
+		}
+	}
+	return out
+}
+
+// inventoryPlugins is every plugin that may lend or borrow: those with resources, those with tools and the owners the tools name.
+func (r *Relay) inventoryPlugins(ctx context.Context) []string {
+	known := map[string]bool{}
+	if r.connections != nil {
+		if running, err := r.connections.ListPlugins(ctx); err == nil {
+			for _, id := range running {
+				known[id] = true
+			}
+		}
+	}
+	if r.tools != nil {
+		for id, declared := range r.tools.ListAll() {
+			known[id] = true
+			for i := range declared.Tools {
+				if owner := declared.Tools[i].ConnectionOwner; owner != "" {
+					known[owner] = true
+				}
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(known))
+}
+
+// carryLegacyLocked gives each lent connection that has no row of its own under its owner, and whose id has a row saved under the
+// borrower alone (a document from before borrowed connections were decided for their owner), its first owner-scoped row: the
+// restrictions of the old row, and nothing of an allowance. The row is saved once, the first time the inventory sees the loan. A
+// borrowed connection is reached only on an explicit allowance under its owner, so the row opens nothing. Caller holds mu.
+func (r *Relay) carryLegacyLocked(lent []lentConnection) {
+	var next *Config
+	for _, loan := range lent {
+		scope := Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}
+		if _, legacy := r.cfg.Connections[scope.PluginID][scope.ConnectionID]; !legacy || r.cfg.hasRow(scope) {
+			continue
+		}
+		if next == nil {
+			cloned := r.cfg.clone()
+			next = &cloned
+		}
+		if !next.hasRow(scope) {
+			next.connectionPolicies(scope)[scope.ConnectionID] = next.connectionRow(scope)
+		}
+	}
+	if next == nil || next.Validate() != nil {
+		return
+	}
+	if err := r.save(*next); err != nil {
+		r.log.Warnw(context.Background(), "mcp relay: carried connection decisions could not be saved", errorLogFields(err)...)
+		return
+	}
+	r.cfg = *next
+	r.configRevision++
+	if r.settingsCancel != nil {
+		r.settingsCancel()
+		r.settingsCtx, r.settingsCancel = nil, nil
+	}
+	r.authority.UpdatePolicy(*next)
+}
+
+// lentBy is what owner lends consumer, each connection with whether it is started. A pair it cannot read lends nothing.
+func (r *Relay) lentBy(ctx context.Context, consumer, owner string) []lentConnection {
+	configured, err := r.borrowedConnections(ctx, consumer, owner, false)
+	if err != nil || len(configured) == 0 {
+		return nil
+	}
+	started := map[string]bool{}
+	if running, startedErr := r.borrowedConnections(ctx, consumer, owner, true); startedErr == nil {
+		for _, connection := range running {
+			started[connection.ID] = true
+		}
+	}
+	out := make([]lentConnection, 0, len(configured))
+	for _, connection := range configured {
+		out = append(out, lentConnection{consumer: consumer, owner: owner, connection: connection, started: started[connection.ID]})
 	}
 	return out
 }
@@ -695,31 +810,21 @@ func (r *Relay) discover(revision uint64) {
 	connected := map[string][]string{}
 	configured := map[string][]string{}
 	complete := true
+	lent := r.grantInventory(listingCtx)
 	if r.connections != nil {
 		inventory := r.readConnections(discoveryCtx)
 		configured, connected, complete = inventory.configured, inventory.connected, inventory.complete
 		catalog = append(catalog, r.resourceGroupCatalog(configured, declared)...)
+		catalog = append(catalog, r.agentActionCatalog(discoveryCtx, declared, connected, configured, lent)...)
 	}
 	catalog = withListConnections(catalog)
 
 	finalizeCatalog(catalog)
 	refuseHostCalls(catalog, hostCalls)
 	borrowed := map[string][]string{}
-	for _, tool := range catalog {
-		if tool.Status != StatusOK || tool.ConnectionOwner == "" || r.borrowedConnections == nil {
-			continue
-		}
-		key := tool.PluginID + "\x00" + tool.ConnectionOwner
-		if _, exists := borrowed[key]; exists {
-			continue
-		}
-		borrowed[key] = nil
-		connections, err := r.borrowedConnections(listingCtx, tool.PluginID, tool.ConnectionOwner, false)
-		if err == nil {
-			for _, connection := range connections {
-				borrowed[key] = append(borrowed[key], connection.ID)
-			}
-		}
+	for _, loan := range lent {
+		key := lentKey(loan.consumer, loan.owner)
+		borrowed[key] = append(borrowed[key], loan.connection.ID)
 	}
 	r.recomposeInstructions(discoveryCtx)
 	r.mu.Lock()
@@ -728,6 +833,7 @@ func (r *Relay) discover(revision uint64) {
 		return
 	}
 	r.quarantineLocked(refused, refusedErr)
+	r.carryLegacyLocked(lent)
 	if r.configRevision != revision {
 		// Discovery is policy-independent, but publication must use a fresh fence.
 		// Keep the inventory and project only the current revision.
@@ -792,7 +898,9 @@ func withListConnections(catalog []ToolInfo) []ToolInfo {
 		}
 	}
 	for _, tool := range catalog {
-		if tool.Group != "" && !listed[tool.PluginID] {
+		// A connection action of the hub is named by the connection the agent picks, as a grouped resource tool is.
+		hubConnectionAction := tool.actionPin != nil && tool.Scope == ScopeConnection
+		if (tool.Group != "" || hubConnectionAction) && !listed[tool.PluginID] {
 			listed[tool.PluginID] = true
 			catalog = append(catalog, listConnectionsInfo(tool.PluginID, tool.PluginName))
 		}
@@ -822,7 +930,8 @@ func (r *Relay) toolsChanged() {
 	}
 	r.discoveryDirty = true
 	for _, tool := range r.catalog {
-		if tool.Group != "" {
+		// The grouped tools and the hub's actions are read by discovery, which this pass does not repeat.
+		if tool.Group != "" || tool.actionPin != nil {
 			catalog = append(catalog, tool)
 		}
 	}
@@ -967,26 +1076,32 @@ func (r *Relay) projectPolicyLocked(revision uint64, catalogChanged bool) {
 	}
 	r.projectProvidersLocked()
 	desired := map[string]ToolInfo{}
-	allowedByRoute := map[string][]string{}
+	// The connections a tool may be listed on, by the route they come from: the plugin's connected ones, its configured ones (the
+	// grouped tools), or the ones that an owner lends it. The owner is a member of its own, so no owner id stands for another route.
+	type route struct {
+		plugin, owner string
+		configured    bool
+	}
+	allowedByRoute := map[route][]string{}
 	for _, tool := range r.catalog {
 		if tool.Status != StatusOK {
 			continue
 		}
-		key := tool.PluginID
+		key := route{plugin: tool.PluginID, owner: "", configured: false}
 		ids := r.discoveredConnections[tool.PluginID]
 		if tool.Group != "" {
-			key += "\x00configured"
+			key.configured = true
 			ids = r.configuredConnections[tool.PluginID]
 		}
 		if tool.ConnectionOwner != "" {
-			key += "\x00" + tool.ConnectionOwner
-			ids = r.discoveredBorrowed[key]
+			key = route{plugin: tool.PluginID, owner: tool.ConnectionOwner, configured: false}
+			ids = r.discoveredBorrowed[lentKey(tool.PluginID, tool.ConnectionOwner)]
 		}
 		allowed, exists := allowedByRoute[key]
 		if !exists {
 			allowed = make([]string, 0, len(ids))
 			for _, id := range ids {
-				if r.cfg.ConnectionAccess(tool.PluginID, id) {
+				if r.cfg.connectionAllowed(Scope{PluginID: tool.PluginID, OwnerID: tool.ConnectionOwner, ConnectionID: id}) {
 					allowed = append(allowed, id)
 				}
 			}
@@ -1079,9 +1194,22 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 			r.authority.refuseTool(ctx, tool)
 			return nil, err
 		}
+		var pin *hubPin
+		if tool.actionPin != nil {
+			// What the person is asked about is pinned before the question: the plugin instance, the descriptor and the owner's connection.
+			var pinRefusal string
+			if pin, pinRefusal = r.pinHubAction(ctx, tool, connection); pinRefusal != "" {
+				r.authority.refuseTool(ctx, tool)
+				return r.refusalResult(pinRefusal), nil
+			}
+			ctx = context.WithValue(ctx, hubPinKey{}, pin)
+		}
 		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 		if err != nil {
 			return toolResponse(requestCtx, nil, errAuthority)
+		}
+		if pin != nil {
+			r.authority.WatchLifetimes(ctx, pin.lifetimes...)
 		}
 
 		result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
@@ -1137,6 +1265,12 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	if id == "" {
 		return "", nil, fmt.Sprintf("%s is required; call %s_%s", connectionIDArg, tool.PluginID, listConnectionsTool)
 	}
+	if tool.ConnectionOwner != "" && !cfg.BorrowAllowed(tool.PluginID, tool.ConnectionOwner, id) {
+		// Checked before the lookup and answered as the lookup answers a connection that does not exist, so that the agent learns
+		// nothing of a connection that the person blocked, or never shared.
+		_, refusal := r.lookupToolConnection(ctx, tool, "")
+		return "", nil, refusal
+	}
 	connection, refusal := r.lookupToolConnection(ctx, tool, id)
 	if refusal != "" {
 		return "", nil, refusal
@@ -1145,7 +1279,7 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 		// Do not disclose a blocked connection's display name.
 		// The name is what a person or a plugin wrote: it is data, in the envelope, and not a word of the sentence.
 		subject := echoedName(id)
-		if cfg.ConnectionAccess(tool.PluginID, id) {
+		if cfg.connectionAllowed(Scope{PluginID: tool.PluginID, OwnerID: tool.ConnectionOwner, ConnectionID: id}) {
 			subject = echoed(tool.PluginID, fmt.Sprintf("%s (%s)", r.shownName(ctx, tool, connection), id))
 		}
 		return "", nil, fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", tool.MCPName, subject)
@@ -1229,6 +1363,8 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
 		return relayToolResult(ctx, tool, "", reply.Result, err)
+	case tool.actionPin != nil:
+		return r.dispatchHubAction(ctx, tool, attempt, args)
 	default:
 		ctx = tools.WithGeneration(ctx, tool.Generation)
 		ctx = tools.WithDescriptorDigest(ctx, tool.descriptorDigest)
@@ -1294,7 +1430,9 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 }
 
 type connectionListing struct {
-	ID           string         `json:"id"`
+	ID string `json:"id"`
+	// Owner is the plugin whose connection a borrowing plugin is lent; empty for the plugin's own. Two rows of one id differ by it.
+	Owner        string         `json:"owner,omitempty"`
 	Name         string         `json:"name"`
 	Description  string         `json:"description,omitempty"`
 	Labels       map[string]any `json:"labels,omitempty"`
@@ -1319,6 +1457,24 @@ func (r *Relay) shownNames(ctx context.Context, pluginID string) map[string]stri
 	return names
 }
 
+// shownPluginName is a plugin's name as the host holds it: the catalog's, else the host's names, else its id.
+func (r *Relay) shownPluginName(pluginID string) string {
+	r.mu.Lock()
+	for _, tool := range r.catalog {
+		if tool.PluginID == pluginID && tool.PluginName != "" {
+			r.mu.Unlock()
+			return tool.PluginName
+		}
+	}
+	r.mu.Unlock()
+	if r.names != nil {
+		if name := r.names(pluginID); name != "" {
+			return name
+		}
+	}
+	return pluginID
+}
+
 // shownName is the name a person gave connection, which t works on (a borrowed one is the owner's), or the name it has when they gave
 // none.
 func (r *Relay) shownName(ctx context.Context, t ToolInfo, connection sdktypes.Connection) string {
@@ -1332,8 +1488,13 @@ func (r *Relay) shownName(ctx context.Context, t ToolInfo, connection sdktypes.C
 	return connection.Name
 }
 
+// listConnections lists the plugin's own connections and the connections it borrows, each row with its owner. A borrowed row is
+// listed only for an owner that a listed tool of the plugin borrows from: the rest of what the manifests lend is the person's
+// settings, not the agent's. A row's tools are the tools that run on it: on a borrowed row, the tools whose descriptor names that
+// owner; on an own row, the tools that borrow nothing. A connection the person blocked, or that is not lent, is no row, and changes
+// no other row.
 func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*mcp.CallToolResult, error) {
-	connections, err := r.connections.ListConnections(ctx, t.PluginID)
+	own, err := r.connections.ListConnections(ctx, t.PluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -1344,32 +1505,40 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 		listed[name] = enabled
 	}
 	r.mu.Unlock()
-
-	if r.borrowedConnections != nil {
-		owners := make(map[string]bool)
-		for _, candidate := range catalog {
-			if candidate.PluginID == t.PluginID && candidate.ConnectionOwner != "" {
-				owners[candidate.ConnectionOwner] = true
-			}
+	borrowedFrom := map[string]bool{}
+	for _, candidate := range catalog {
+		if candidate.PluginID == t.PluginID && candidate.ConnectionOwner != "" && candidate.Status == StatusOK && listed[candidate.MCPName] {
+			borrowedFrom[candidate.ConnectionOwner] = true
 		}
-		for owner := range owners {
-			borrowed, borrowErr := r.borrowedConnections(ctx, t.PluginID, owner, true)
-			if borrowErr != nil {
-				return nil, resourcev2.NewError(codeOwnerUnavailable, "")
+	}
+	owners := slices.Sorted(maps.Keys(borrowedFrom))
+
+	type row struct {
+		owner      string
+		connection sdktypes.Connection
+	}
+	rows := make([]row, 0, len(own))
+	for _, connection := range own {
+		rows = append(rows, row{owner: "", connection: connection})
+	}
+	for _, owner := range owners {
+		borrowed, borrowErr := r.borrowedConnections(ctx, t.PluginID, owner, true)
+		if borrowErr != nil {
+			continue // an owner that lends nothing now has no rows, as one that never lent
+		}
+		names := r.shownNames(ctx, owner)
+		for _, connection := range borrowed {
+			if name, named := names[connection.ID]; named {
+				connection.Name = name
 			}
-			names := r.shownNames(ctx, owner)
-			for _, connection := range borrowed {
-				if name, named := names[connection.ID]; named {
-					connection.Name = name
-				}
-				connections = append(connections, connection)
-			}
+			rows = append(rows, row{owner: owner, connection: connection})
 		}
 	}
 
-	listings := make([]connectionListing, 0, len(connections))
-	for _, connection := range connections {
-		if !cfg.ConnectionAccess(t.PluginID, connection.ID) {
+	listings := make([]connectionListing, 0, len(rows))
+	for _, entry := range rows {
+		connection := entry.connection
+		if !cfg.connectionAllowed(Scope{PluginID: t.PluginID, OwnerID: entry.owner, ConnectionID: connection.ID}) {
 			continue
 		}
 		enabled := []string{}
@@ -1377,7 +1546,7 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 			if !listed[candidate.MCPName] || (candidate.Resource != nil && candidate.Resource.Route.Connection != connection.ID) {
 				continue
 			}
-			if candidate.PluginID != t.PluginID || candidate.BuiltIn ||
+			if candidate.PluginID != t.PluginID || candidate.BuiltIn || candidate.ConnectionOwner != entry.owner ||
 				candidate.Scope != ScopeConnection || candidate.Status != StatusOK {
 				continue
 			}
@@ -1387,6 +1556,7 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 		}
 		listings = append(listings, connectionListing{
 			ID:           connection.ID,
+			Owner:        entry.owner,
 			Name:         connection.Name,
 			Description:  connection.Description,
 			Labels:       connection.Labels,

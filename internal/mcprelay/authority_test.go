@@ -133,7 +133,7 @@ func TestAccessPreflightIsOneAdmissionBoundToTheResolvedAction(t *testing.T) {
 			break
 		}
 	}
-	for _, scope := range []Scope{{}, {"alpha", "cluster"}} {
+	for _, scope := range []Scope{{}, {PluginID: "alpha", ConnectionID: "cluster"}} {
 		require.NoError(t, cfg.SetToolOverride(scope, group.MCPName, ToolOverride{Confirm: new(false)}))
 	}
 	a.UpdatePolicy(cfg)
@@ -204,7 +204,7 @@ func TestFixRunOverridesRelayWaiverAtBothGates(t *testing.T) {
 			break
 		}
 	}
-	for _, scope := range []Scope{{}, {"alpha", "cluster"}} {
+	for _, scope := range []Scope{{}, {PluginID: "alpha", ConnectionID: "cluster"}} {
 		require.NoError(t, cfg.SetToolOverride(scope, group.MCPName, ToolOverride{Confirm: new(false)}))
 	}
 	a.UpdatePolicy(cfg)
@@ -257,7 +257,7 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 				}
 			}
 			require.NoError(t, cfg.SetToolOverride(Scope{}, group.MCPName, ToolOverride{Confirm: new(false)}))
-			require.NoError(t, cfg.SetToolOverride(Scope{plugin, connection}, group.MCPName, ToolOverride{Confirm: new(false)}))
+			require.NoError(t, cfg.SetToolOverride(Scope{PluginID: plugin, ConnectionID: connection}, group.MCPName, ToolOverride{Confirm: new(false)}))
 			a.UpdatePolicy(cfg)
 			a.UpdateCatalog([]ToolInfo{group})
 

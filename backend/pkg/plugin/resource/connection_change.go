@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -30,6 +31,45 @@ func (c *controller) AddConnectionChangeHook(begin func(pluginID, connectionID s
 func (c *controller) retireConnectionCalls(pluginID, connectionID string) {
 	if c.connectionRetireHook != nil {
 		c.connectionRetireHook(pluginID, connectionID)
+	}
+}
+
+// routeRetirements are source retirements that the change hook has not been told of yet. A retirement is made under pluginsMu, and
+// the hook never runs under a resource lock, so the routes are queued and one goroutine at a time tells the hook, in order.
+type routeRetirements struct {
+	mu       sync.Mutex
+	pending  []authorityConnection
+	draining bool
+}
+
+// queueRouteRetirement tells the change hook, after the caller's locks, that the source of connection retired: a native rediscovery,
+// a watched removal, a profile change or a stop. What waits on the route (a borrowing call, a question to the person) ends with it.
+func (c *controller) queueRouteRetirement(pluginID, connection string) {
+	if c.connectionRetireHook == nil {
+		return
+	}
+	c.retirements.mu.Lock()
+	c.retirements.pending = append(c.retirements.pending, authorityConnection{pluginID, connection})
+	start := !c.retirements.draining
+	c.retirements.draining = true
+	c.retirements.mu.Unlock()
+	if start {
+		go c.drainRouteRetirements()
+	}
+}
+
+func (c *controller) drainRouteRetirements() {
+	for {
+		c.retirements.mu.Lock()
+		if len(c.retirements.pending) == 0 {
+			c.retirements.draining = false
+			c.retirements.mu.Unlock()
+			return
+		}
+		next := c.retirements.pending[0]
+		c.retirements.pending = c.retirements.pending[1:]
+		c.retirements.mu.Unlock()
+		c.retireConnectionCalls(next.plugin, next.connection)
 	}
 }
 

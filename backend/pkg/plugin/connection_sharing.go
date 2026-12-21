@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -35,6 +36,12 @@ type sharingState struct {
 	boundary  *invocation.Boundary
 }
 
+// delegating is the resource controller's hub, which runs a connection action that names a ConnectionOwner and asks for the
+// grant of the borrowed connection after the person's consent, on the instance of the owner's connection the person approved.
+type delegating interface {
+	SetDelegator(actions.Delegator)
+}
+
 type sharingTools interface {
 	SetDelegator(func(context.Context, string, sdkaction.Descriptor, string) ([]byte, func(), error))
 	InvocationBoundary() *invocation.Boundary
@@ -47,6 +54,9 @@ func (pm *pluginManager) configureConnectionSharing(resources resource.Controlle
 	}
 	pm.sharing = &sharingState{resources: resources, boundary: setter.InvocationBoundary(), processes: make(map[string]*sharingProcess)}
 	setter.SetDelegator(pm.beginDelegation)
+	if hub, delegates := resources.(delegating); delegates {
+		hub.SetDelegator(pm.beginPinnedDelegation)
+	}
 	if source, ok := resources.(interface{ AddConnectionChangeHook(func(string, string)) }); ok {
 		source.AddConnectionChangeHook(pm.retireConnectionRoute)
 	}
@@ -239,7 +249,39 @@ func (pm *pluginManager) ownerStates(ctx context.Context, owner string) ([]resou
 	return reader.BorrowableConnections(owner), nil
 }
 
+// beginDelegation is the tools controller's delegation.
 func (pm *pluginManager) beginDelegation(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string) ([]byte, func(), error) {
+	return pm.delegate(ctx, consumer, desc, connection, nil)
+}
+
+// beginPinnedDelegation is the hub's delegation. The call carries the instance of the owner's connection that the person approved
+// it on (connshare.WithOwnerPin), and the grant is made on that instance or not at all: a call that carries none is refused.
+func (pm *pluginManager) beginPinnedDelegation(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string) ([]byte, func(), error) {
+	pinned, ok := connshare.OwnerPin(ctx)
+	if !ok {
+		return nil, nil, v2.DelegationNotActive()
+	}
+	return pm.delegate(ctx, consumer, desc, connection, &pinned)
+}
+
+// WatchBorrowedRoute answers a context that ends with ctx, or when consumer can no longer borrow connection of owner: the
+// connection changes or stops, the owner or the consumer stops. A consumer that borrows nothing now answers an ended context.
+func (pm *pluginManager) WatchBorrowedRoute(ctx context.Context, consumer, owner, connection string) context.Context {
+	var process *sharingProcess
+	if pm.sharing != nil {
+		pm.sharing.mu.Lock()
+		process = pm.sharing.processes[consumer]
+		pm.sharing.mu.Unlock()
+	}
+	if process == nil {
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		return ended
+	}
+	return process.service.WatchRoute(ctx, owner, v2.AccessRoute{Connection: connection})
+}
+
+func (pm *pluginManager) delegate(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string, pinned *resource.Observation) ([]byte, func(), error) {
 	if pm.sharing == nil {
 		return nil, nil, ownerUnavailable()
 	}
@@ -293,7 +335,7 @@ func (pm *pluginManager) beginDelegation(ctx context.Context, consumer string, d
 		return nil
 	}
 	// A read declaration only narrows the manifest grant; no effect expands it.
-	return process.service.Begin(ctx, desc.ConnectionOwner, v2.AccessRoute{Connection: connection}, grant, desc.Effect == sdkaction.EffectRead, validate)
+	return process.service.Begin(ctx, desc.ConnectionOwner, v2.AccessRoute{Connection: connection}, grant, desc.Effect == sdkaction.EffectRead, pinned, validate)
 }
 
 // BorrowedConnections is a sanitized, grant-aware owner inventory for relay presentation.

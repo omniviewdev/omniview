@@ -54,7 +54,9 @@ export function GetStatus(): $CancellablePromise<$models.Status> {
 }
 
 /**
- * ListConnectionPolicies joins every known connection with its policy.
+ * ListConnectionPolicies joins every known connection with its policy: the plugins' own connections, and every connection that a
+ * plugin may be granted of another plugin's (the host's one inventory of loans), whether or not a tool of the plugin can run on it
+ * yet, so that a person can make the first grant. A borrowed row names its owner and is decided for it.
  */
 export function ListConnectionPolicies(): $CancellablePromise<$models.ConnectionPolicyView[]> {
     return $Call.ByID(1957733758).then(($result: any) => {
@@ -103,8 +105,13 @@ export function SetBlockConnectionsByDefault(block: boolean): $CancellablePromis
     return $Call.ByID(2119350976, block);
 }
 
-export function SetConnectionAccess(pluginID: string, connectionID: string, level: string): $CancellablePromise<void> {
-    return $Call.ByID(1507504662, pluginID, connectionID, level);
+/**
+ * SetConnectionAccess sets the access of one connection of pluginID: its own when ownerID is empty, else the connection that it
+ * borrows from ownerID. Every edit comes from the person's own native window, and a borrowed connection must be lent. The change
+ * discovers the plugins' tools again: what a borrowing plugin lists follows the access.
+ */
+export function SetConnectionAccess(pluginID: string, ownerID: string, connectionID: string, level: string): $CancellablePromise<void> {
+    return $Call.ByID(1507504662, pluginID, ownerID, connectionID, level);
 }
 
 /**

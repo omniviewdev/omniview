@@ -49,6 +49,8 @@ type Hub struct {
 	bulkAccessDeadline time.Duration
 	// providerCalls counts the provider access calls still running, including those the host stopped waiting for.
 	providerCalls sync.WaitGroup
+	delegator     Delegator
+	grants        liveGrants
 }
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
@@ -59,6 +61,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, until: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
+		delegator: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil},
 	}
 }
 
@@ -91,6 +94,7 @@ func (h *Hub) revokeConsent() {
 // A provider stuck in pre-dispatch validation must not hold history open.
 func (h *Hub) ShutdownActions(ctx context.Context) error {
 	h.revokeConsent()
+	h.grants.close()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -317,13 +321,20 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	}
 	prepared, hasPrepared := action.source.Provider.(preparedActioner)
 	usePrepared := hasPrepared && action.PreparedActions
-	if admissionErr := h.commitUnaryDispatch(ctx, pluginID, action, usePrepared, proof); admissionErr != nil {
+	var admissionErr error
+	if borrows(action.Request.ExpectedDescriptor) && !usePrepared {
+		// A delegated action travels only by negotiated prepared dispatch, which carries the pin and the grant. The ordinary Action is
+		// refused by the SDK, so nothing is asked, minted or committed for it.
+		admissionErr = resourcev2.NewError("UNSUPPORTED", "This action needs prepared dispatch, which the plugin did not negotiate.")
+	} else {
+		admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, usePrepared, proof)
+	}
+	if admissionErr != nil {
 		if observation != nil {
 			observation.reject(admissionErr, action.consent)
 		}
 		return resourcev2.Value{}, false, admissionErr
 	}
-	markDispatched(recording)
 	if observation != nil {
 		stop := context.AfterFunc(ctx, func() {
 			observation.publish(ctx, actionObservationLostEvent(observation.requestID), false, ctx.Err())
@@ -331,7 +342,14 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		defer stop()
 	}
 
-	value, replyErr := action.callUnary(ctx, prepared, usePrepared)
+	value, dispatched, replyErr := h.callUnary(ctx, pluginID, action, prepared, usePrepared, func() { markDispatched(recording) })
+	if !dispatched {
+		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
+		if observation != nil {
+			observation.reject(replyErr, action.consent)
+		}
+		return resourcev2.Value{}, false, replyErr
+	}
 	if resourcev2.ErrorCode(replyErr) == actionResetRequired {
 		action.Invalidate()
 	}
@@ -375,6 +393,17 @@ func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action p
 		return proof.consume(ctx, admissionCtx, action.Request)
 	}
 	return nil
+}
+
+// callUnary is the one call to the provider. onDispatch runs as the call is about to reach it. It answers whether the call was made:
+// an action that borrows a connection takes the narrow path of callDelegated, which can refuse before the provider is called.
+func (h *Hub) callUnary(ctx context.Context, pluginID string, a preparedAction, prepared preparedActioner, usePrepared bool, onDispatch func()) (resourcev2.Value, bool, error) {
+	if !borrows(a.Request.ExpectedDescriptor) {
+		onDispatch()
+		value, err := a.callUnary(ctx, prepared, usePrepared)
+		return value, true, err
+	}
+	return h.callDelegated(ctx, pluginID, a, prepared, onDispatch)
 }
 
 func (a preparedAction) callUnary(ctx context.Context, prepared preparedActioner, usePrepared bool) (_ resourcev2.Value, retErr error) {
