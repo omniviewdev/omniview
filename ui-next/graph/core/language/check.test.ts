@@ -7,16 +7,36 @@ function lane() {
   const clock = fakeTimers();
   const { reads, calls } = createGraphDouble();
   const answer = vi.fn();
+  const failed = vi.fn();
   const check = createCheck(clock.timers, reads.statement);
   const target = { pluginID: PLUGIN, route: { connection: CONNECTION } };
   const edit = (text: string) => {
-    check.schedule(() => ({ target, text, params: { pick: 2 }, maxRows: 100, at: '1000000' }), answer);
+    check.schedule(() => ({ target, text, params: { pick: 2 }, maxRows: 100, at: '1000000' }), answer, failed);
   };
 
-  return { clock, check, edit, answer, reads: calls.statement, target };
+  return { clock, check, edit, answer, failed, reads: calls.statement, target };
 }
 
 describe('the check lane', () => {
+  it('says that a check failed, with the host’s error, and never as a diagnostic, and says nothing for a check that was ended', async () => {
+    const { clock, check, edit, answer, failed, reads } = lane();
+    edit('MATCH (w) RETURN w');
+    clock.rest();
+    const error = { type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'no', code: 'FORBIDDEN' };
+    reads[0]?.reject(error);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(failed).toHaveBeenCalledWith(error);
+    expect(answer).not.toHaveBeenCalled();
+
+    edit('MATCH (w) RETURN w.name');
+    clock.rest();
+    check.stop();
+    reads[1]?.reject(error);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
   it('explains only the last draft once after 500 ms, preserving parameters, time, target and row budget', async () => {
     const { clock, edit, answer, reads, target } = lane();
     edit('MATCH');
@@ -53,7 +73,7 @@ describe('the check lane', () => {
     edit('MATCH');
     check.stop();
     clock.rest();
-    check.schedule(() => undefined, answer);
+    check.schedule(() => undefined, answer, vi.fn());
     clock.rest();
     expect(reads).toHaveLength(0);
     edit('MATCH');

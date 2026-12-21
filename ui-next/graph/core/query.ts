@@ -1,9 +1,10 @@
 import type { GraphCatalogResult, GraphCatalogEntry } from '@omniviewdev/runtime/models';
 import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, relationshipWord, STATEMENT } from '../words';
 import type { Carrier } from './carriers';
+import { rawOffset } from './diagnostic';
 import { pairsOf, type Join, type Pair } from './joins';
 import type { GraphSnapshot } from './model';
-import { kindHintsOf, quoted, withToken } from './names';
+import { kindHintsOf, quoted, tokensOf, withToken } from './names';
 import type { Problem } from './problem';
 import { STATEMENT_PAGE } from './statement';
 import type { QueryState } from './types';
@@ -143,6 +144,24 @@ export function catalogueOf(catalog: GraphCatalogResult, joins: readonly Join[],
   };
 }
 
+// ---- The title of a statement tab ----
+
+/** How much of a statement is read to find its first word, and the most characters of the title: a statement of kilobytes is a title of one line. */
+const TITLE_SCAN = 512;
+const TITLE_CHARS = 28;
+
+/** The first words of a statement, for the name of its tab: from its first word (comments and space before it do not count), on one line, cut with an ellipsis. Empty when the text holds no statement. It is the person's text: it is drawn as text and nothing else. */
+export function titleOf(text: string): string {
+  const [first] = tokensOf(text.slice(0, TITLE_SCAN));
+  if (first === undefined) {
+    return '';
+  }
+
+  const line = text.slice(first.start, TITLE_SCAN).replaceAll(/\s+/gu, ' ').trim();
+  const letters = Array.from(line);
+  return letters.length > TITLE_CHARS ? `${letters.slice(0, TITLE_CHARS - 1).join('').trimEnd()}…` : line;
+}
+
 // ---- What the page says of an answer ----
 
 /**
@@ -170,17 +189,21 @@ const MOST_OFFERS = 2;
  * would read with that token in place of the name. None while what is recorded is not read, for the page then knows no kind to name.
  */
 function kindNotesOf(state: GraphSnapshot): StatementNote[] {
-  const { view, catalog, text, changed } = state.query;
+  const { view, catalog, text, changed, sent } = state.query;
   if (view.kind !== 'ready' || view.envelope.rows.length > 0 || changed || catalog.kind !== 'ready') {
     return [];
   }
 
+  // What was run is the statement that was sent: the labels of the others in the text are not what read nothing, and are not rewritten.
+  const from = sent?.within === undefined ? 0 : rawOffset(text, sent.within.start);
+  const to = sent?.within === undefined ? text.length : rawOffset(text, sent.within.start + sent.text.length);
+  const ran = text.slice(from, to);
   const kinds = catalog.catalog.types.map((entry) => ({ token: entry.name, name: state.kindName(entry.name) }));
-  return kindHintsOf(text, kinds).map((hint): StatementNote => {
+  return kindHintsOf(ran, kinds).map((hint): StatementNote => {
     const tokens = hint.kinds.map((kind) => quoted(kind.token));
     const listed = tokens.slice(0, MOST_KINDS);
     const note = { id: `kind:${hint.label}`, tone: 'info', title: STATEMENT.note.kindTitle, message: STATEMENT.note.kind(hint.label, listed, tokens.length > listed.length) } as const;
-    return hint.kinds.length > MOST_OFFERS ? note : { ...note, offers: hint.kinds.map((kind) => ({ label: STATEMENT.note.use(quoted(kind.token)), text: withToken(text, hint, kind.token) })) };
+    return hint.kinds.length > MOST_OFFERS ? note : { ...note, offers: hint.kinds.map((kind) => ({ label: STATEMENT.note.use(quoted(kind.token)), text: `${text.slice(0, from)}${withToken(ran, hint, kind.token)}${text.slice(to)}` })) };
   });
 }
 
@@ -227,7 +250,9 @@ export function runIsPrimary(query: QueryState): boolean {
 
 /** Whether an example that is chosen would take the place of text that has not run: it holds something, and it was edited since it ran or has never run. The page asks before it does; text that ran is in the result beside it, and is not asked about. */
 export function replacesUnrun(query: QueryState): boolean {
-  return query.text.trim() !== '' && (!query.ran || query.changed);
+  // A run of one statement, or of a selection, ran that part: the rest of the text has not run.
+  const partOnly = query.sent?.within !== undefined && query.sent.within.text !== query.sent.text;
+  return query.text.trim() !== '' && (!query.ran || query.changed || partOnly);
 }
 
 /** What the person who reports a failed statement needs: what failed, why in the host's words, which connection, which request. */

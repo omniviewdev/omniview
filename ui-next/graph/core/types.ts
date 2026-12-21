@@ -350,6 +350,18 @@ export type CatalogView =
 export type QueryState = {
   /** The text in the editor. */
   readonly text: string;
+  /** The part of the text a run would send now: the selection, or the statement at the caret when the text holds more than one. None when it is all of the text; an empty range when the selection is space only, which runs nothing. */
+  readonly part: { readonly start: number; readonly end: number } | undefined;
+  /** Where the caret or the selection is in the text, as of the last time anything else changed: what an editor opened on this tab starts at. */
+  readonly caret: { readonly start: number; readonly end: number };
+  /** The statement tabs of the Graph tab, in order, each with the text it holds (the open one's is the text in the editor). The same list is answered until a tab opens, closes or its text changes. */
+  readonly tabs: ReadonlyArray<{ readonly id: string; readonly text: string }>;
+  /** The id of the tab that is open. */
+  readonly activeTab: string;
+  /** No tab can be opened: the Graph tab holds as many as it may. */
+  readonly tabsFull: boolean;
+  /** The statements that were run in the window, whichever Graph page ran them, the latest first: only what the person typed and sent, and none of what it read. */
+  readonly recent: readonly string[];
   /** Names in the editor and their drafts, kept only in this tab. */
   readonly parameters: readonly Parameter[];
   readonly params: Drafts;

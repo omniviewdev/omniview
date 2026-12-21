@@ -476,6 +476,27 @@
     font-size: var(--ov-fs-12);
   }
 
+  /* The Query view's statement tabs: the strip takes the width the commands beside it leave, and the panel under it lays its content out as the pane does. */
+  .statementTabs {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) 0;
+  }
+
+  .statementTabs > :first-child {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .centre [data-graph-panel] > [data-graph-statements] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
   /* The Query view: the editor has the height of a few lines of a statement, the notes and the result take what is left, and the line under the result is the status line. The result is the answer's table, or the state that is not one. */
   .editor {
     flex: none;

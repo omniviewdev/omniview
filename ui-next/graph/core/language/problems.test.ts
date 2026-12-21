@@ -21,6 +21,27 @@ describe('Problems', () => {
     expect(problemFor('MATCH (w:`acme:/more`) RETURN w', null, kinds)).toBeUndefined();
   });
 
+  it('reads and rewrites only the part it is given of a draft that holds several statements', () => {
+    const text = 'MATCH (a:Widget) RETURN a;\nMATCH (b:Widget) RETURN b';
+    const second = { start: text.indexOf(';') + 1, end: text.length };
+    const problem = problemFor(text, null, kinds, second);
+
+    expect(problem).toMatchObject({ code: 'Kind token', line: 2, offset: text.lastIndexOf('Widget') });
+    expect(problem?.fixes.map((fix) => fix.apply())).toEqual([
+      'MATCH (a:Widget) RETURN a;\nMATCH (b:`acme:/more`) RETURN b',
+      'MATCH (a:Widget) RETURN a;\nMATCH (b:`acme:/wid``gets`) RETURN b',
+    ]);
+    expect(problemFor(text, null, kinds, { start: 0, end: text.indexOf(';') })?.offset).toBe(text.indexOf('Widget'));
+  });
+
+  it('mends a refusal inside the part it is given, and not the draft', () => {
+    const text = 'MATCH (a) RETURN a;\nMATCH (n) RETURN n';
+    const part = { start: text.indexOf(';') + 1, end: text.length };
+    const problem = problemFor(text, { code: 'NO_ANCHOR', line: 2, column: 1, message: 'm' }, kinds, part);
+
+    expect(problem?.fixes.map((fix) => fix.apply())).toEqual(['MATCH (a) RETURN a;\nMATCH (n) RETURN n\nLIMIT 25']);
+  });
+
   it('gives a refusal priority over a kind hint', () => {
     const text = 'MATCH (w:Widget) WHERE w.name = $a OR w.name = $b RETURN w';
     const fault = { line: 1, column: text.indexOf('OR') + 1, code: 'UNSUPPORTED_OR', message: 'OR' };

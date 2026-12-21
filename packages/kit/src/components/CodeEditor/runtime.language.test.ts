@@ -15,6 +15,7 @@ const vendor = vi.hoisted(() => {
     updateOptions: vi.fn(),
     onDidCompositionStart: vi.fn(() => ({ dispose: vi.fn() })),
     onDidCompositionEnd: vi.fn(() => ({ dispose: vi.fn() })),
+    onDidChangeCursorSelection: vi.fn(() => ({ dispose: vi.fn() })),
     addAction: vi.fn((action: { id: string; keybindings: number[]; precondition: string; run: () => void }) => {
       actions.push(action);
       return { dispose: vi.fn() };
