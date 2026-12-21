@@ -155,6 +155,8 @@ type FeedHeld = {
   applied: number;
   firstApplied: boolean;
   live: boolean | undefined;
+  /** Whether the host has said anything of the feed but that it is loading: before that its watch may not be open, and a read that begins then saw none of its reach. */
+  opened: boolean;
   /** How many times the host began the feed again from its start. */
   epoch: number;
   /** A read that began with this feed bound, and has answered: it saw the reach of the binding, so it can cover the first page. A first page that no such read covers says nothing of what an older read missed: a feed that is bound can reach a population that the read before it did not, and the instants cannot tell. */
@@ -1556,6 +1558,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // What the feed held when the read began: a page that was told then is in the answer or older than it. One that comes after, a first page that was not there, or a feed that starts again meanwhile is not, and is applied to the answer (or read for).
     const feedAt = feedHeld;
     const epochAt = feedHeld?.epoch;
+    const openedAt = feedHeld?.opened === true;
     const firstAt = feedHeld?.first;
     const feedCounted = feedHeld?.latest?.deltas.length ?? 0;
     projection.started();
@@ -1584,7 +1587,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         if (at === undefined) {
           // Made good as far as it was known when the read began: what was found since is still owed.
           made = Math.max(made, invalidated);
-          if (feedAt !== undefined && feedHeld === feedAt && feedAt.epoch === epochAt) {
+          if (openedAt && feedAt !== undefined && feedHeld === feedAt && feedAt.epoch === epochAt) {
             feedAt.covered = true;
           }
 
@@ -2612,7 +2615,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const key = bindingKey(binding) ?? '';
-    feedHeld = feedHeld?.key === key ? feedHeld : { key, ready: false, first: undefined, latest: undefined, counted: 0, applied: 0, firstApplied: false, live: undefined, epoch: 0, covered: false };
+    feedHeld = feedHeld?.key === key ? feedHeld : { key, ready: false, first: undefined, latest: undefined, counted: 0, applied: 0, firstApplied: false, live: undefined, opened: false, epoch: 0, covered: false };
     const held = feedHeld;
     const was = told;
     const live = keptCurrent(heard.state);
@@ -2636,6 +2639,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
+    held.opened ||= heard.state.phase !== 'loading' && heard.state.phase !== 'idle';
     let news = false;
     const { data } = heard;
     if (data !== undefined) {

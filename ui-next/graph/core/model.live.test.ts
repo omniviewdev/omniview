@@ -2,7 +2,7 @@ import { formatUnit } from '@omniviewdev/kit';
 import type { GraphWatchDelta } from '@omniviewdev/runtime/models';
 import { graphLenses, typeVisualKey, type VisualReader, type VisualStyle } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
-import { createGraphDouble, deltaOf, LIVE_STATE, NO_CHANGES } from '../../testing/graphDouble';
+import { createGraphDouble, deltaOf, LIVE_STATE, LOADING_STATE, NO_CHANGES } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
 import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, HOST_FACTS, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, STATUS_SINCE, version, versions, world, type World } from '../testing';
 import { CHANGES_PAGE, CHANGES_PAGES, createGraphModel, FACTS_GAP_MS, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
@@ -1865,6 +1865,27 @@ describe('what the page takes for told, and when', () => {
     await settle();
 
     expect(counts(made).neighbourhood, 'and the one that began with the feed bound is read for no more').toBe(reads + 1);
+  });
+
+  it('reads the graph once more for the first page of a feed when the read that began while the feed was still loading answered: the host had not opened its watch, so the read saw none of its reach', async () => {
+    const made = world();
+    made.bindings.unsay('changes', LOADING_STATE);
+    made.attach();
+    made.host.calls.info[0]?.resolve(info());
+    await settle();
+    made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
+    await settle();
+    // The person changes what the page draws: a flow asks for facts, rings for none, and each begins a read while the feed is loading.
+    made.model.setProjection(undefined, false, 'flow');
+    made.model.setProjection(undefined, false, 'rings');
+    expect(counts(made).neighbourhood, 'a read that begins while the feed is loading').toBeGreaterThan(1);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
+    await settle();
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.feed({ ...changePage([nodeChange('modified', instant(900), 'sprockets', 's1')]), settled: instant(900) });
+
+    expect(counts(made).neighbourhood).toBe(reads + 1);
   });
 
   it('reads nothing for the first page of a feed, at or before the instant the read is complete up to, when the read began after the feed was bound: it saw the reach of the binding', async () => {
