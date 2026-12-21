@@ -649,6 +649,75 @@ describe('the links of a row', () => {
   });
 });
 
+describe('the link of a cell', () => {
+  const handler: LinkHandler = { hrefOf: () => '#', onOpen: () => undefined, resources: { hrefOf: () => '#', onOpen: () => undefined } };
+  const pair = (cell: unknown): DetailSection => ({ id: 'pair', kind: 'kv', title: 'Pair', rows: [{ label: 'Owner', cell }] }) as unknown as DetailSection;
+  const withLinks = (sections: readonly DetailSection[]) => <LinkProvider handler={handler}>{page(sections)}</LinkProvider>;
+  const resource = (id: string) => ({ resource: { plugin: 'orders', connection: 'north', reference: { address: { provider: 'orders', type: 'services', scope: [], id } } } });
+
+  it('draws the text of a ref whose target is over the limit, with no link, and logs one line that holds only the code', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: resource('i'.repeat(300)) })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(screen.queryByRole('img', { name: 'No owner' })).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: cap']]);
+  });
+
+  it('keeps the link of a ref whose target is within the limit', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: resource('i'.repeat(256)) })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(1);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('drops the link of a ref whose target is not a destination at all, and keeps its text', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: { page: 5 } })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: field']]);
+  });
+
+  it('drops the link of the one chip whose target is over the limit: its text is drawn, and the other chips keep theirs', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'tags', items: [{ text: 'wide', to: resource('i'.repeat(300)) }, { text: 'narrow', to: resource('payments') }, { text: 'plain' }] })]));
+
+    expect(section('pair')).toHaveTextContent('wide');
+    expect(section('pair')).toHaveTextContent('narrow');
+    expect(section('pair')).toHaveTextContent('plain');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(1);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: cap']]);
+  });
+
+  it('still refuses a ref of the wrong shape whole: the dash, and the code', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 5, to: { page: 'services' } })]));
+
+    expect(within(section('pair')).getByRole('img', { name: 'No owner' })).toBeInTheDocument();
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] a cell of a key-value section was refused: field']]);
+  });
+
+  it('draws the title of a list row whose ref target is over the limit as text', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([{ id: 'rows', kind: 'list', title: 'Rows', rows: [{ id: 'one', title: { kind: 'ref', text: 'orders-api', to: resource('i'.repeat(300)) } }] } as unknown as DetailSection]));
+
+    expect(section('rows')).toHaveTextContent('orders-api');
+    expect(section('rows').querySelectorAll('a')).toHaveLength(0);
+  });
+});
+
 describe('the columns of a table', () => {
   it('keeps the end of a long text whole where the column says so, and the whole text is in the tip', () => {
     plugin.broken = false;

@@ -1,13 +1,14 @@
 import { CellView, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipCell, clipText } from './sectionClip';
+import { clipCell, clipText, isRecord } from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
 
 // The rows of the sections that hold cells (key-value, list, table), turned into the kit's rows and columns. What a plugin sends is DATA from outside, so the host reads it as data and nothing else: a member is read from the object's own enumerable
 // properties (a getter is never run), a cell is copied into an object nobody else holds before it is checked (`admitCell`) and drawn from that copy, so that what is drawn is what was checked, and a text that is not plain and bounded is refused. A refusal is
-// the dash and a log line that holds its code, the kind of section and nothing the plugin sent, once for each pair of them.
+// the dash and a log line that holds its code, the kind of section and nothing the plugin sent, once for each pair of them. The one thing that is not refused whole is a link: a ref or a chip whose destination the host cannot admit (a part over its limit) is drawn
+// as its words with no link, and the line says so with the code.
 
 export type SectionKind = 'key-value' | 'list' | 'table';
 
@@ -25,6 +26,51 @@ function refuse(kind: SectionKind, code: CellRefusal): void {
     told.add(key);
     console.warn(`[detail] a cell of a ${kind} section was refused: ${code}`);
   }
+}
+
+/** What a link the host dropped is told as: one line for each kind of section and code, with no word of what the plugin sent. */
+function dropped(kind: SectionKind, code: CellRefusal): void {
+  const key = `link|${kind}|${code}`;
+  if (!told.has(key)) {
+    told.add(key);
+    console.warn(`[detail] the link of a cell of a ${kind} section was dropped: ${code}`);
+  }
+}
+
+/** A ref or a tag with no link when its `to` is not a destination the host admits (a part over its limit, or no destination at all); the same object when it has none or it is sound. */
+function withoutBadLink(holder: unknown, kind: SectionKind): unknown {
+  if (!isRecord(holder) || holder.to === undefined) {
+    return holder;
+  }
+
+  const refusal = admitLinkTarget(holder.to);
+  if (typeof refusal !== 'string') {
+    return holder;
+  }
+
+  dropped(kind, refusal);
+  return Object.freeze(Object.fromEntries(Object.entries(holder).filter(([member]) => member !== 'to')));
+}
+
+/**
+ * The cell with the link of its ref, or of each of its chips, left out when the destination cannot be admitted: the words of the cell are the plugin's and are drawn, and a link to nowhere the host can name is not. Only the destination is judged here; the
+ * shape of the cell is `admitCell`'s, and a cell of a wrong shape is refused whole.
+ */
+function withoutBadLinks(cell: unknown, kind: SectionKind): unknown {
+  if (!isRecord(cell)) {
+    return cell;
+  }
+
+  if (cell.kind === 'ref') {
+    return withoutBadLink(cell, kind);
+  }
+
+  if (cell.kind === 'tags' && Array.isArray(cell.items)) {
+    const items = (cell.items as readonly unknown[]).map((item) => withoutBadLink(item, kind));
+    return items.every((item, index) => item === (cell.items as readonly unknown[])[index]) ? cell : Object.freeze({ ...cell, items: Object.freeze(items) });
+  }
+
+  return cell;
 }
 
 /** The dash, as the label of a pair that has none the host can draw. */
@@ -97,7 +143,7 @@ const admittedCells = new WeakMap<WeakKey, Map<number, Cell | undefined>>();
 function readCell(value: unknown, kind: SectionKind, tail: number): Cell | undefined {
   try {
     // A length is clipped, never refused (`sectionClip`); what is refused is the shape, a kind, and a cell that costs more than the copy's budget.
-    const result = admitCell(clipCell(copyOf(value), tail));
+    const result = admitCell(withoutBadLinks(clipCell(copyOf(value), tail), kind));
     if (typeof result === 'string') {
       refuse(kind, result);
       return undefined;
