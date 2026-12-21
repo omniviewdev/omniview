@@ -145,7 +145,7 @@ func serve(tracer trace.Tracer, next http.Handler, w http.ResponseWriter, r *htt
 	)
 	rw := &statusWriter{ResponseWriter: w, status: http.StatusOK, wrote: false, errBody: nil, timing: nil}
 	if name == "_plugin_themeservice.ListThemeFamilies" && span.IsRecording() && span.SpanContext().IsSampled() {
-		rw.timing = &writeTiming{}
+		rw.timing = new(writeTiming)
 	}
 	finished := false
 	defer func() {

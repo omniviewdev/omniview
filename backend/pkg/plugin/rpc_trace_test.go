@@ -42,13 +42,13 @@ func TestPluginRPCTrace(t *testing.T) {
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler(otelgrpc.WithTracerProvider(parent.TracerProvider()), otelgrpc.WithFilter(utils.StreamingMethodFilter()))),
-		grpc.WithStatsHandler(pluginRPCTrace{}))
+		grpc.WithStatsHandler(newPluginRPCTrace()))
 	require.NoError(t, err)
 	defer conn.Close()
 	client := healthpb.NewHealthClient(conn)
 	response, err := client.Check(ctx, &healthpb.HealthCheckRequest{Service: service})
 	require.NoError(t, err)
-	require.Equal(t, healthpb.HealthCheckResponse_SERVING, response.Status)
+	require.Equal(t, healthpb.HealthCheckResponse_SERVING, response.GetStatus())
 
 	ended := recorder.Ended()
 	require.Len(t, ended, 3)
@@ -78,7 +78,7 @@ func (recordOnlyClient) SpanContext() trace.SpanContext { return trace.SpanConte
 
 func TestPluginRPCTraceExclusions(t *testing.T) {
 	recorder := recordLifecycleSpans(t)
-	h := pluginRPCTrace{}
+	h := newPluginRPCTrace()
 	info := &stats.RPCTagInfo{FullMethodName: "/example.Service/Call"}
 	require.Same(t, t.Context(), h.TagRPC(t.Context(), info))
 	ctx, parent := tracer.Start(t.Context(), "caller")

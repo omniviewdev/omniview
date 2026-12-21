@@ -713,7 +713,7 @@ func (pm *pluginManager) createBackend(
 		// host. This does not contain a hostile plugin. Brokered callback
 		// connections use the same certificates.
 		AutoMTLS:         true,
-		GRPCDialOptions:  append(dialOptions, grpc.WithStatsHandler(pluginRPCTrace{}), grpc.WithChainUnaryInterceptor(pm.quit.intercept)),
+		GRPCDialOptions:  append(dialOptions, grpc.WithStatsHandler(newPluginRPCTrace()), grpc.WithChainUnaryInterceptor(pm.quit.intercept)),
 		Cmd:              cmd,
 		Stderr:           pm.newStderrRing(id),
 		SkipHostEnv:      true,

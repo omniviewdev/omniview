@@ -14,10 +14,15 @@ import (
 
 // Installed after the SDK's otelgrpc handler. It owns the client span, propagation
 // and metrics; we only observe individual attempts that it chose to trace.
-type pluginRPCTrace struct{}
-type rpcAttemptKey struct{}
+type pluginRPCTrace struct {
+	include func(*stats.RPCTagInfo) bool
+}
 
-var tracePluginMethod = utils.StreamingMethodFilter()
+func newPluginRPCTrace() pluginRPCTrace {
+	return pluginRPCTrace{include: utils.StreamingMethodFilter()}
+}
+
+type rpcAttemptKey struct{}
 
 type rpcAttempt struct {
 	unary bool // set by Begin before the transport sees this attempt
@@ -36,13 +41,13 @@ func (pluginRPCTrace) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context
 
 func (pluginRPCTrace) HandleConn(context.Context, stats.ConnStats) {}
 
-func (pluginRPCTrace) TagRPC(ctx context.Context, info *stats.RPCTagInfo) context.Context {
+func (h pluginRPCTrace) TagRPC(ctx context.Context, info *stats.RPCTagInfo) context.Context {
 	// A filtered call may still carry a recording ancestor (including credentials).
 	parent := trace.SpanFromContext(ctx)
-	if !parent.IsRecording() || !parent.SpanContext().IsSampled() || !tracePluginMethod(info) {
+	if !parent.IsRecording() || !parent.SpanContext().IsSampled() || !h.include(info) {
 		return ctx
 	}
-	return context.WithValue(ctx, rpcAttemptKey{}, &rpcAttempt{})
+	return context.WithValue(ctx, rpcAttemptKey{}, new(rpcAttempt))
 }
 
 func (pluginRPCTrace) HandleRPC(ctx context.Context, event stats.RPCStats) {
