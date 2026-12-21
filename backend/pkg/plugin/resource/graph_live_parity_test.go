@@ -410,6 +410,7 @@ func liveKubernetesRows(t *testing.T, rig *ingestRig, kinds []string) (map[strin
 }
 
 func TestGraphLiveKubernetesOwners(t *testing.T) {
+	t.Parallel()
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	// Stock Kubernetes v1.34: twelve listable namespaced core resources and nineteen grouped, plus cluster-scoped and request-only kinds.
 	const namespaced = 31
@@ -636,6 +637,7 @@ func serveReviewSnapshots(t *testing.T, rig *ingestRig, scope resourcev2.QuerySc
 func TestDeleteReviewSecretProjection(t *testing.T) {
 	for _, enumeration := range []string{resourcev2.EnumerationPartial, resourcev2.EnumerationExhausted} {
 		t.Run(enumeration, func(t *testing.T) {
+			t.Parallel()
 			rig := newIngestRig(t, resourcev2.QueryScope{})
 			rig.ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(rig.logs), Level: logging.NewLevelController(logging.LevelDebug)})
 			catalog := kubernetesReviewCatalog()
@@ -709,6 +711,7 @@ func TestDeleteReviewSecretProjection(t *testing.T) {
 }
 
 func TestDeleteReviewMoreKindsThanSourceSessions(t *testing.T) {
+	t.Parallel()
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	_, refs := liveKubernetesOwners(t, rig, maxSourceSessions+1, 0, "")
 	live := NewGraphLive(rig.ctrl, rig.ctrl.boundary)

@@ -6,6 +6,7 @@
 package sdktest
 
 import (
+	stdzip "archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -313,7 +314,21 @@ func (w *World) publishPin(path, version, tree string) Release {
 		w.writeMetadata(directory, version, cached.goMod)
 		return cached.release
 	}
-	release := w.publishTree(path, version, tree)
+	// Synthetic tags of the same pinned tree differ only in their entry
+	// prefixes. Reuse the compressed entries, not the version-specific sum.
+	var release Release
+	for previous, cached := range fixtures.zips {
+		if previous.Path == path {
+			if err := retagArchive(archive, key, cached); err != nil {
+				w.t.Fatal(err)
+			}
+			release = w.publishMetadata(key, directory, cached.goMod)
+			break
+		}
+	}
+	if release.Module == "" {
+		release = w.publishTree(path, version, tree)
+	}
 	data, err := os.ReadFile(archive)
 	if err != nil {
 		w.t.Fatal(err)
@@ -324,6 +339,30 @@ func (w *World) publishPin(path, version, tree string) Release {
 	}
 	fixtures.zips[key] = proxyRelease{release: release, archive: data, goMod: goMod}
 	return release
+}
+
+func retagArchive(archive string, key module.Version, source proxyRelease) error {
+	if err := module.Check(key.Path, key.Version); err != nil {
+		return err
+	}
+	reader, err := stdzip.NewReader(bytes.NewReader(source.archive), int64(len(source.archive)))
+	if err != nil {
+		return err
+	}
+	file, err := os.Create(archive)
+	if err != nil {
+		return err
+	}
+	writer := stdzip.NewWriter(file)
+	oldPrefix := key.Path + "@" + source.release.Version + "/"
+	newPrefix := key.Path + "@" + key.Version + "/"
+	for _, entry := range reader.File {
+		entry.Name = newPrefix + strings.TrimPrefix(entry.Name, oldPrefix)
+		if err = writer.Copy(entry); err != nil {
+			break
+		}
+	}
+	return errors.Join(err, writer.Close(), file.Close())
 }
 
 func (w *World) proxyDirectory(path string) string {
@@ -351,12 +390,17 @@ func (w *World) publishTree(path, version, tree string) Release {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	moduleSum, err := dirhash.HashZip(archive, dirhash.Hash1)
+	return w.publishMetadata(module.Version{Path: path, Version: version}, directory, goMod)
+}
+
+func (w *World) publishMetadata(key module.Version, directory string, goMod []byte) Release {
+	w.t.Helper()
+	moduleSum, err := dirhash.HashZip(filepath.Join(directory, key.Version+".zip"), dirhash.Hash1)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.writeMetadata(directory, version, goMod)
-	return Release{Module: path, Version: version, ModuleSum: moduleSum, GoModSum: goModSum(w.t, goMod)}
+	w.writeMetadata(directory, key.Version, goMod)
+	return Release{Module: key.Path, Version: key.Version, ModuleSum: moduleSum, GoModSum: goModSum(w.t, goMod)}
 }
 
 func (w *World) writeMetadata(directory, version string, goMod []byte) {

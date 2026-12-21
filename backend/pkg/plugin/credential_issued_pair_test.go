@@ -120,6 +120,7 @@ func (a answeringIssuer) Issue(ctx context.Context, request credential.IssueRequ
 }
 
 func TestAConnectionBoundToARecipeIsServedWhatTheIssuerMadeAndTheIssuerIsAskedOnceAndSilently(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.recipe("ttl60s")
 	ic.bindAndStart(id, "conn-1")
@@ -142,6 +143,7 @@ func TestAConnectionBoundToARecipeIsServedWhatTheIssuerMadeAndTheIssuerIsAskedOn
 }
 
 func TestConnectionsBoundToOneRecipeAreServedOneLeaseWhenTheyAskAtOnce(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.recipe("ttl60s")
 	ic.bindAndStart(id, "conn-1", "conn-2")
@@ -197,6 +199,7 @@ func TestALeaseIsReplacedBeforeItEndsAndExpiresOnceTheIssuerIsGone(t *testing.T)
 // how a renewal knows what it extends and which nothing else of the lease carries. The issuer here reads its candidate from the state
 // and counts its generation in it, and makes nothing of a renewal that is asked without it.
 func TestTheRenewalOfALeaseGivesTheIssuerThePrivateStateItGaveWithTheLeaseAndTheCallIsTheOneThatItIsToldOf(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	backend := issuedBackend{processOf: ic.pm.credentialBinds.processOf, logger: ic.pm.logger}
 	recipe := credentialhost.Recipe{
@@ -259,6 +262,7 @@ func TestARenewableLeaseIsExtendedInPlaceBeforeItEndsAndThePluginIsToldOfTheNewR
 }
 
 func TestARejectedLeaseIsIssuedOnceMoreAndAReplacementRejectedTooMeansTheRecipeNeedsAttention(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.recipe("ttl60s")
 	ic.bindAndStart(id, "conn-1")
@@ -286,6 +290,7 @@ func TestARejectedLeaseIsIssuedOnceMoreAndAReplacementRejectedTooMeansTheRecipeN
 }
 
 func TestAnIssuerThatIsStoppedLeavesTheCachedLeaseServedAndRefusesAStartUntilItIsLoadedAgain(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.recipe("ttl60s")
 	ic.bindAndStart(id, "conn-1")
@@ -310,6 +315,7 @@ func TestAnIssuerThatIsStoppedLeavesTheCachedLeaseServedAndRefusesAStartUntilItI
 }
 
 func TestAnIssuerThatCrashesIsRecoveredAndTheLeaseThatTheHostHeldIsStillTheOneThatIsServed(t *testing.T) {
+	t.Parallel()
 	skipCrashRecovery(t)
 	ic := newIssuedChain(t)
 	id := ic.recipe("ttl60s")
@@ -333,6 +339,7 @@ func TestAnIssuerThatCrashesIsRecoveredAndTheLeaseThatTheHostHeldIsStillTheOneTh
 }
 
 func TestAStartIsRefusedAsUnavailableWhenTheIssuerIsNotLoaded(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.recipe("ttl60s")
 	ic.set("conn-1", id)
@@ -346,6 +353,7 @@ func TestAStartIsRefusedAsUnavailableWhenTheIssuerIsNotLoaded(t *testing.T) {
 }
 
 func TestAStartIsRefusedAsACredentialThatCannotBeUsedWhenTheIssuerNoLongerDeclaresWhatTheRecipeNames(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	view, err := ic.records.HostView(t.Context())
 	require.NoError(t, err)
@@ -364,6 +372,7 @@ func TestAStartIsRefusedAsACredentialThatCannotBeUsedWhenTheIssuerNoLongerDeclar
 // A lease that the host refuses, and a call that fails, serve nothing, and nothing that the issuer said or made is anywhere that a
 // person or a log could read it.
 func TestALeaseThatTheHostRefusesServesNothingAndIsToldAsACredentialThatCannotBeIssuedNow(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	ic.bindAndStart(ic.recipe("short"), "conn-1")
 	ic.bindAndStart(ic.recipe("overlong"), "conn-2")
@@ -376,6 +385,7 @@ func TestALeaseThatTheHostRefusesServesNothingAndIsToldAsACredentialThatCannotBe
 }
 
 func TestAnIssuerThatFailsWithASentenceIsToldAsUnavailableAndTheSentenceIsToldNowhere(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	ic.wrapIssuer(func(inner issuerClient) issuerClient {
 		return answeringIssuer{issuerClient: inner, answers: map[string]codes.Code{"ttl3s": codes.Unavailable}}
@@ -390,6 +400,7 @@ func TestAnIssuerThatFailsWithASentenceIsToldAsUnavailableAndTheSentenceIsToldNo
 }
 
 func TestAResultThatTheSDKRefusedParksTheRecipeAtTheFirstFailureAndDoesNotTouchAnother(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	ic.wrapIssuer(func(inner issuerClient) issuerClient {
 		return answeringIssuer{issuerClient: inner, answers: map[string]codes.Code{"ttl6s": codes.DataLoss}}
@@ -406,6 +417,7 @@ func TestAResultThatTheSDKRefusedParksTheRecipeAtTheFirstFailureAndDoesNotTouchA
 }
 
 func TestAnIssuerThatNeedsAPersonOrAccessToBeGrantedIsToldAsSuch(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	for connection, candidate := range map[string]string{"conn-1": "fail-signin", "conn-2": "fail-access"} {
 		ic.bindAndStart(ic.recipe(candidate), connection)
@@ -421,6 +433,7 @@ func TestAnIssuerThatNeedsAPersonOrAccessToBeGrantedIsToldAsSuch(t *testing.T) {
 // A caller that gives up while the issuer works does not end the issue: the lease that lands serves the next caller, and the issuer
 // was asked once.
 func TestACallerThatGivesUpWhileTheIssuerWorksDoesNotEndTheIssue(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.recipe("slow")
 	ic.bindAndStart(id, "conn-1")
@@ -451,6 +464,7 @@ func TestACallerThatGivesUpWhileTheIssuerWorksDoesNotEndTheIssue(t *testing.T) {
 }
 
 func TestTheUninstallOfTheIssuerErasesTheRecipesThatNameItAndTheConnectionIsToldThatTheCredentialIsRequired(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.recipe("ttl60s")
 	ic.bindAndStart(id, "conn-1")
@@ -469,6 +483,7 @@ func TestTheUninstallOfTheIssuerErasesTheRecipesThatNameItAndTheConnectionIsTold
 // Each plugin agrees the extensions of the role that it declares and no others: the issuer the audience and the consumer the target. A plugin
 // names the presentation of declarations whatever it declares, so both agree that.
 func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	agree := func(client *credential.PluginClient) []protocol.Feature {
 		agreed, err := client.Negotiate(t.Context(), credentialOffer())
@@ -519,6 +534,7 @@ func TestTheIssuedCredentialChainLeavesNoGoroutineBehindOnceItsPluginsAreUnloade
 // A binding that was cleared for the next start of a running connection leaves its lease while the connection runs, and the stop of the
 // connection ends it: the set that was attached holds nothing that a running connection serves. Nothing is asked of the issuer for it again.
 func TestStoppingARunningConnectionWhoseBindingWasClearedForItsNextStartEndsTheLease(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	id := ic.recipe("ttl60s")
 	ic.bindAndStart(id, "conn-1")

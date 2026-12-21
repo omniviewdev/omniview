@@ -30,6 +30,7 @@ func fillIndex(record *GraphHistoryDetailsRecord, pairs int, named bool) {
 }
 
 func TestAConnectionTheRecordHasNoRoomToNameMakesItsHistoryOneThatNoChoiceClears(t *testing.T) {
+	t.Parallel()
 	record, root := newDetails(t)
 	recordsInto(record, "acme", "solo", "env-solo", GraphHistoryDetailsRecorded, "pods")
 	fillIndex(record, graphHistoryDetailsHistories-2, true)
@@ -54,6 +55,7 @@ func TestAConnectionTheRecordHasNoRoomToNameMakesItsHistoryOneThatNoChoiceClears
 }
 
 func TestARecordAtItsLimitDropsTheHistoriesNoPlanNamesBeforeItRefusesOneThatIsInUse(t *testing.T) {
+	t.Parallel()
 	record, _ := newDetails(t)
 	fillIndex(record, graphHistoryDetailsHistories-1, false)
 	recordsInto(record, "acme", "east", "env-live", GraphHistoryDetailsRecorded, "pods")
@@ -75,6 +77,7 @@ func TestARecordAtItsLimitDropsTheHistoriesNoPlanNamesBeforeItRefusesOneThatIsIn
 }
 
 func TestARecordThatCannotKeepWhichHistoriesItLostRefusesEveryChoiceUntilItIsOpenedAgain(t *testing.T) {
+	t.Parallel()
 	record, root := newDetails(t)
 	fillIndex(record, graphHistoryDetailsHistories-1, true)
 	recordsInto(record, "acme", "east", "env-live", GraphHistoryDetailsRecorded, "pods")

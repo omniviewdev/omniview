@@ -8,12 +8,14 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -114,6 +116,10 @@ func killAt(page *testPage, threshold *atomic.Uint64) <-chan struct{} {
 // A held flow stays paused whatever credit comes and whatever the watchdog would give; a restart lets it go and
 // forgets who gave credit and what was owed; a release, which is a close, lets it go whatever it holds.
 func TestAHeldFlowStaysPausedWhateverCreditComesAndARestartOrAReleaseLetsItGo(t *testing.T) {
+	synctest.Test(t, heldFlow)
+}
+
+func heldFlow(t *testing.T) {
 	paused := func(f *flowControl) bool {
 		done := make(chan struct{})
 		stop := make(chan struct{})
@@ -444,9 +450,28 @@ func jitter(rng *rand.Rand) {
 func TestAttachAgainstAttachNeverLosesOrRepeatsAByte(t *testing.T) {
 	m, sink := newPageManager(t)
 	rng := rand.New(rand.NewPCG(5, 8))
+	// Prepare the numbered lines once, including the CRs normally added by
+	// the tty. Let the real pty transfer blocks rather than process each LF.
+	burst := make([]byte, 0, 100000*7)
+	for n := 1; n <= 100000; n++ {
+		burst = strconv.AppendInt(burst, int64(n), 10)
+		burst = append(burst, '\r', '\n')
+	}
+	path := filepath.Join(t.TempDir(), "burst")
+	require.NoError(t, os.WriteFile(path, burst, 0o600))
 	for i := range 40 {
 		id := "aa-" + strconv.Itoa(i)
-		info := m.startKeyed(t, "seq 1 100000; read x", owner(0), Options{ID: id})
+		info, err := m.Start(Options{
+			ID: id, PageKey: testKey,
+			Command: []string{sh(t), "-c", `stty -opost && cat "$1" && read x`, "burst", path},
+		}, owner(0))
+		require.NoError(t, err)
+		// Race at startup and with a nonempty replay, not just against
+		// the time it takes the shell to launch the producer.
+		if i%2 == 0 {
+			s := m.session(t, id)
+			require.Eventually(t, func() bool { return s.next() > 0 }, 30*time.Second, time.Millisecond)
+		}
 		m.ReleaseOwned(owner(0), ClosedByWindow)
 		if i%2 == 0 {
 			time.Sleep(time.Duration(rng.IntN(4)) * time.Millisecond)
@@ -480,6 +505,7 @@ func TestAttachAgainstAttachNeverLosesOrRepeatsAByte(t *testing.T) {
 		require.NoError(t, m.Write(id, 0, []byte("go\n")))
 		end := sink.waitEnd(t, info.ID)
 		truth := sink.stream(t, id)
+		require.GreaterOrEqual(t, len(truth), len(burst), "iteration %d: the shell wrote its burst", i)
 		assert.Equal(t, uint64(len(truth)), end.LastOffset)
 		for k, rep := range replies {
 			assert.Zero(t, rep.Replay.Start, "the whole output is in the ring")

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -312,7 +313,11 @@ func TestKilledBySignalsIsTypedWithNameAndNumber(t *testing.T) {
 			info := m.run(t, tc.script, Options{})
 			if strings.Contains(tc.script, "exec sleep") {
 				rec.waitFor(t, info.ID, "up-1004")
-				time.Sleep(100 * time.Millisecond) // the exec has happened once the echo before it is out and the shell is in sleep
+				if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+					require.Eventually(t, func() bool { return processName(info.PID) == "sleep" }, 10*time.Second, time.Millisecond)
+				} else {
+					time.Sleep(100 * time.Millisecond) // No process names on this platform.
+				}
 			}
 			require.NoError(t, tc.from(info.PID))
 			end := rec.waitEnd(t, info.ID)
@@ -326,11 +331,22 @@ func TestKilledBySignalsIsTypedWithNameAndNumber(t *testing.T) {
 	}
 }
 
+// The session closes done after its output pump has finished and released its resources.
+func waitSessionDone(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("session did not finish after CLOSE")
+	}
+}
+
 // What a close of the session by its caller did, and nothing else, is what it says.
 func TestClosedByCloseSessionIsTypedAndNothingFollowsTheCall(t *testing.T) {
 	m, rec := newTestManager(t)
 	info := m.run(t, "yes flood-$((1000+5))", Options{})
 	rec.waitFor(t, info.ID, "flood-1005")
+	done := m.session(t, info.ID).done
 	require.NoError(t, m.CloseSession(info.ID))
 	ends := rec.closes(info.ID)
 	require.Len(t, ends, 1, "the CLOSE has been delivered when the call returns")
@@ -339,7 +355,7 @@ func TestClosedByCloseSessionIsTypedAndNothingFollowsTheCall(t *testing.T) {
 	assert.Nil(t, ends[0].ExitCode)
 	requireGone(t, info.PID, "the shell")
 	delivered := len(rec.text(info.ID))
-	time.Sleep(300 * time.Millisecond)
+	waitSessionDone(t, done)
 	assert.Len(t, rec.text(info.ID), delivered, "no output follows the call, even from a flood")
 	assert.Zero(t, rec.afterClose(info.ID))
 	assert.Len(t, rec.closes(info.ID), 1, "one CLOSE only")
@@ -515,10 +531,13 @@ func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildre
 	rec.waitFor(t, info.ID, "ready-1006")
 	assert.Equal(t, StateIdle, busyState(m, info.ID).State, "a shell at its prompt")
 
-	// The program is a shell that holds the foreground for a moment before it becomes sleep: the window between a fork and
-	// its exec, where the foreground is busy and still named for the shell, is made long enough that a test that reads the
-	// name at the first busy reading sees it every time.
-	require.NoError(t, m.Write(info.ID, 0, []byte("sh -c 'sleep 1; exec sleep 59'\n")))
+	// Hold the foreground before exec until we have observed the child shell, whatever its executable is named.
+	require.NoError(t, m.Write(info.ID, 0, []byte("sh -c 'echo child-$((1000+7)); read gate; exec sleep 59'\n")))
+	rec.waitFor(t, info.ID, "child-1007")
+	before := busyState(m, info.ID)
+	require.Equal(t, CauseForeground, before.Cause)
+	require.NotEqual(t, "sleep", before.Name)
+	require.NoError(t, m.Write(info.ID, 0, []byte("go\n")))
 	// Busy comes first and the name follows the exec: wait for the program by its name.
 	require.True(t, busyAs(m, info.ID, "sleep", 10*time.Second), "the platform names the foreground program")
 	got := busyState(m, info.ID)
@@ -782,6 +801,7 @@ func TestFloodingASessionIsRefusedTypedWhileTheShellDoesNotRead(t *testing.T) {
 // with the others, so that when it returns no shell of the host is left.
 func TestShutdownWaitsForAShellThatIsStartingAndEndsIt(t *testing.T) {
 	m, _ := newTestManager(t)
+	clock := withFakeClock(m)
 	shellPath := sh(t)
 	entered := make(chan struct{})
 	gate := make(chan struct{})
@@ -813,11 +833,15 @@ func TestShutdownWaitsForAShellThatIsStartingAndEndsIt(t *testing.T) {
 	}
 
 	close(gate)
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		require.FailNow(t, "Shutdown never returned")
-	}
+	require.Eventually(t, func() bool {
+		clock.Advance(HangupGrace)
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}, 15*time.Second, time.Millisecond, "Shutdown never returned")
 	got := <-result
 	if got.err == nil {
 		assert.True(t, gone(got.info.PID), "the shell that was starting is gone when Shutdown returns")
