@@ -97,3 +97,46 @@ type LeftOut struct {
 	Connection string `json:"connection"`
 	Type       string `json:"type"`
 }
+
+// KeyReasonKind says what an explanation that follows links found of the keys of two resources, or why no key links them: the word a window chooses its sentence from.
+type KeyReasonKind string
+
+// The reasons of an explanation that follows links. They are declared together, in one block of one file.
+const (
+	// KeyReasonMatched means a rule joined the two by a key: Kind, Rule and Strength say which, and Value says the value that both hold, when the host may tell it.
+	KeyReasonMatched KeyReasonKind = "matched"
+	// KeyReasonNoKey means the resource at End holds no key that a rule joins.
+	KeyReasonNoKey KeyReasonKind = "noKey"
+	// KeyReasonNoMatch means that no reference of one holds a value that the other holds. Kind is the kind of a reference of End that the other does not hold, when there is one.
+	KeyReasonNoMatch KeyReasonKind = "noMatch"
+	// KeyReasonNoRule means the two hold a value of Kind and that no rule in force joins it in the mode of the read.
+	KeyReasonNoRule KeyReasonKind = "noRule"
+	// KeyReasonCold means the live key index does not know the keys of the type of the resource at End as of now: a link of them may exist, which is not that it has none.
+	KeyReasonCold KeyReasonKind = "cold"
+)
+
+// KeyEnd says which of the two resources of an explanation a reason is about.
+type KeyEnd string
+
+// The two resources of an explanation. They are declared together, in one block of one file.
+const (
+	// KeyEndFrom is the first of the two resources of the request.
+	KeyEndFrom KeyEnd = "from"
+	// KeyEndTo is the second.
+	KeyEndTo KeyEnd = "to"
+)
+
+// KeyReason is one thing that the keys say of two resources that an explanation follows links between. It names no resource and holds no value that a window may not be told: a value of a
+// kind that the host stores as a hash is never told, and no reason says anything of a resource that the caller may not read.
+type KeyReason struct {
+	Reason KeyReasonKind `json:"reason"`
+	// End is the resource that the reason is about, left out when it is about both.
+	End KeyEnd `json:"end,omitempty"`
+	// Kind is the kind of the key the reason is about, left out when it is about none.
+	Kind string `json:"kind,omitempty"`
+	// Rule and Strength are the rule that joined the two and how sure it is, for a reason that they were matched.
+	Rule     string `json:"rule,omitempty"`
+	Strength string `json:"strength,omitempty"`
+	// Value is the value that the two hold, for a match of a kind whose values a window may be told.
+	Value string `json:"value,omitempty"`
+}

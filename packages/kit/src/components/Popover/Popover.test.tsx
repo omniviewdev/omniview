@@ -6,6 +6,7 @@ import type { ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Icon } from '../Icon';
+import { SearchField } from '../SearchField';
 import { Popover, type PopoverProps } from './Popover';
 import * as examples from './Popover.examples';
 
@@ -73,6 +74,18 @@ describe('Popover', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
     expect(trigger().hasAttribute('aria-controls')).toBe(false);
+  });
+
+  it('enters search after placement and restores the trigger on a controlled close', () => {
+    const view = (open: boolean) => (
+      <Sync open={open} onOpenChange={() => undefined}>
+        <SearchField label="Find" value="" onValueChange={() => undefined} />
+      </Sync>
+    );
+    const result = render(view(true));
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+    result.rerender(view(false));
+    expect(document.activeElement).toBe(trigger());
   });
 
   it('closes on Escape from the panel and gives the focus back to the trigger, and the page does not hear the key', () => {
@@ -209,7 +222,8 @@ describe('Popover', () => {
     const button = screen.getByTestId('probe');
     expect(button).toBe(trigger());
     expect(button.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'tabindex']) {
+    expect(button.getAttribute('tabindex')).toBe('0');
+    for (const attribute of ['style', 'id', 'title']) {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
 

@@ -35,9 +35,16 @@ function build(ui, outputDirectory, ...args) {
   });
 }
 
-// What the `next` bundle holds, module by module (scripts/ui-next-bundle.mjs builds it and prints the chunks with their module ids, here with `/` separators).
-function bundleOf(...args) {
-  const run = spawnSync(process.execPath, [path.join(root, 'scripts/ui-next-bundle.mjs'), ...args], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+// Each graph gets a fresh Vite process and output. Only identical React compiler
+// inputs share work, and only within this invocation of the flavour tests.
+let compilerCache;
+after(async () => {
+  if (compilerCache) await rm(compilerCache, { recursive: true, force: true });
+});
+
+async function bundleOf(...args) {
+  compilerCache ??= await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-compiler-'));
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts/ui-next-bundle.mjs'), '--guard-cache', compilerCache, ...args], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const bundle = JSON.parse(run.stdout);
   return { ...bundle, chunks: bundle.chunks.map(chunk => ({ ...chunk, modules: chunk.modules.map(id => id.split('\\').join('/')) })) };
@@ -122,7 +129,7 @@ describe('UI Next production bundle', () => {
   before(async () => {
     output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-'));
     await writeFile(path.join(output, 'stale.js'), 'left behind by an earlier build');
-    bundle = bundleOf('--out', output, '--emptyOutDir');
+    bundle = await bundleOf('--out', output, '--emptyOutDir');
     files = await list(output);
   });
   after(async () => {
@@ -304,14 +311,14 @@ test('the guard for the Pods code can fail: it names every marker it finds', () 
   assert.deepEqual(podsMarkersIn('a host with nothing of a plugin in it'), []);
 });
 
-test('the first-screen Monaco guard finds eager core even when the editor runtime stays lazy', () => {
-  const eager = initialEditorFiles(bundleOf('--probe', 'editor-core'));
+test('the first-screen Monaco guard finds eager core even when the editor runtime stays lazy', async () => {
+  const eager = initialEditorFiles(await bundleOf('--probe', 'editor-core'));
   assert.ok(eager.some(id => /\/packages\/kit\/dist\/editor\/editor\.api-/.test(id)), 'the eager editor core trips the guard');
   assert.ok(eager.every(id => !id.endsWith('/editorRuntime.js')), 'the control does not eagerly import the editor runtime');
 });
 
-test('the guard goes red when the runtime is shared as its whole barrel', () => {
-  const { chunks } = bundleOf('--probe', 'barrel');
+test('the guard goes red when the runtime is shared as its whole barrel', async () => {
+  const { chunks } = await bundleOf('--probe', 'barrel');
   const old = chunks.map(chunk => ({ file: chunk.file, bytes: chunk.bytes, old: oldUiModules(chunk.modules) })).filter(chunk => chunk.old.length > 0);
   const modules = old.flatMap(chunk => chunk.old);
   assert.ok(modules.some(id => id.includes('/node_modules/@omniviewdev/base-ui/')), 'the barrel brings the previous UI library');

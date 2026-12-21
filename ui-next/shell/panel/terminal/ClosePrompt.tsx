@@ -1,7 +1,8 @@
 import { Button } from '@omniviewdev/kit';
-import { useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { useId, useRef, useSyncExternalStore } from 'react';
 import type { CloseResult } from '../../core/panel';
-import { rememberFocus, restoreFocus } from '../../palette/focus';
+import { restoreFocus } from '../../palette/focus';
+import { useModalFocus } from '../../useModalFocus';
 import { focusTab } from '../focus';
 import type { ClosePrompt as Prompt, CloseGuard } from './closeGuard';
 import { TERMINAL_TOOL_ID } from './tool';
@@ -36,57 +37,41 @@ type PromptDialogProps = { readonly guard: CloseGuard; readonly prompt: Prompt }
 
 /** The dialog while a question is on screen: mounting is opening, and leaving gives the focus back once the dialog is gone (a modal that is still there would keep the window inert). */
 function PromptDialog({ guard, prompt }: PromptDialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
   /** What the person said, for the focus to follow once the dialog is gone: nothing for a no. */
   const answered = useRef<CloseResult | undefined>(undefined);
   const ids = useId();
   const titleId = `${ids}-title`;
   const bodyId = `${ids}-body`;
 
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return undefined;
-    }
-
-    const remembered = rememberFocus();
-    if (!element.open) {
-      element.showModal();
-    }
-
-    element.querySelector<HTMLElement>('[data-close-prompt="cancel"]')?.focus({ preventScroll: true });
+  const dialog = useModalFocus('[data-close-prompt="cancel"]', (_, remembered) => {
     return () => {
-      queueMicrotask(() => {
-        const result = answered.current;
-        if (result?.status === 'done') {
-          // The session is gone, and so is the tab that had the focus: the neighbour takes it, or the tool's own tab when it was the last.
-          if (result.active === null) {
-            focusTab('panelTools', TERMINAL_TOOL_ID);
-          } else {
-            focusTab('sessionTabs', result.active);
-          }
-
-          return;
+      const result = answered.current;
+      if (result?.status === 'done') {
+        // The session is gone: focus its neighbour or the tool itself when this was the last session.
+        if (result.active === null) {
+          focusTab('panelTools', TERMINAL_TOOL_ID);
+        } else {
+          focusTab('sessionTabs', result.active);
         }
 
-        if (isRealControl(remembered.element)) {
-          restoreFocus(remembered);
-          return;
-        }
+        return;
+      }
 
-        // What had the focus is not a place to come back to (the close button of a tab, which a mouse press reaches and no key or screen reader does; or an element that is gone). Nothing else has taken the
-        // focus meanwhile: the session's tab takes it, or the tool's own tab when the session has none.
-        const { activeElement } = document;
-        if (activeElement === null || activeElement === document.body || activeElement === document.documentElement) {
-          if (hasSessionTab(prompt.session)) {
-            focusTab('sessionTabs', prompt.session);
-          } else {
-            focusTab('panelTools', TERMINAL_TOOL_ID);
-          }
+      if (isRealControl(remembered.element)) {
+        restoreFocus(remembered);
+        return;
+      }
+
+      // A pointer-only close button or a removed opener cannot take focus back.
+      if (document.activeElement === null || document.activeElement === document.body || document.activeElement === document.documentElement) {
+        if (hasSessionTab(prompt.session)) {
+          focusTab('sessionTabs', prompt.session);
+        } else {
+          focusTab('panelTools', TERMINAL_TOOL_ID);
         }
-      });
+      }
     };
-  }, [prompt.session]);
+  });
 
   return (
     <dialog

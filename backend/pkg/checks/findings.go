@@ -17,7 +17,7 @@ import (
 
 // Retention is how long the store keeps a resolved finding, by the injected clock. Until the graph history keeps what
 // happened to a finding, a resolved finding that fires again reopens with its id and its history only within this
-// time.
+// time. An engine made with Options.DropResolved keeps none.
 const Retention = 7 * 24 * time.Hour
 
 // MaxTransitions is how many of its latest transitions a finding keeps. A finding owns less than 2 KiB of memory without
@@ -37,7 +37,7 @@ const (
 	// stays out of the counts.
 	StateSuppressed State = "suppressed"
 	// StateResolved says the check evaluated clear, or the engine stopped running it, or its subject is gone. The store
-	// keeps it for Retention.
+	// keeps it for Retention, or not at all when the engine drops resolved findings.
 	StateResolved State = "resolved"
 )
 
@@ -84,6 +84,8 @@ type Finding struct {
 	Key string
 	// Reference is the reference of the subject at the last firing, for a later read or a fix. It is not identity.
 	Reference resourcev2.ResourceReference
+	// inputVersion is the subject's facts version at the last firing, not part of the fingerprint.
+	inputVersion uint64
 	// Part is the part of the subject that a check with Each judged, or nil.
 	Part *resourcev2.Part
 	// Stable says Key is a durable key, so the finding outlives a restart. A connection-local finding is not stable.
@@ -321,6 +323,14 @@ type partition struct {
 	applied time.Time
 	// nextPurge is the earliest time a resolved finding can be dropped. It is a lower bound.
 	nextPurge time.Time
+	// held counts the findings of each plugin, live and resolved: what the budget of a plugin counts.
+	held map[string]int
+	// refused holds the plugins that fired on the connection while the store had no room for a finding of theirs, until the
+	// engine takes them (see Refused).
+	refused map[string]struct{}
+	// discard holds the keys of the subjects that resolved a finding since the store last swept, for a store that keeps no
+	// resolved finding: the sweep drops them, and looks at no other subject.
+	discard []string
 	// view is the findings in the order of a Snapshot, shared by every snapshot until the partition changes.
 	view  []*Finding
 	dirty bool
@@ -338,27 +348,44 @@ type partition struct {
 // Transition hold findings that never change under them.
 //
 // It is safe for concurrent use. A transition is told to the sink after the lock is released (see FindingSink).
+//
+// It takes no more than a bounded number of findings of one plugin on one connection, live and resolved together
+// (MaxPluginFindings): a plugin that names as many objects as it likes, or that makes and deletes them without end, cannot
+// make the store hold as many findings. What the store has no room for is not kept, and the connection says so (see Refused).
 type Store struct {
-	mu      sync.Mutex
-	idle    *sync.Cond
-	ctx     context.Context
-	clock   Clock
-	sink    FindingSink
-	parts   map[string]*partition
-	queues  map[string]*sinkQueue
-	pending int
-	active  int
-	closed  bool
+	mu    sync.RWMutex
+	idle  *sync.Cond
+	ctx   context.Context
+	clock Clock
+	sink  FindingSink
+	// retention is how long a resolved finding is kept, and budget how many findings the checks of one plugin may hold on
+	// one connection.
+	retention time.Duration
+	budget    int
+	parts     map[string]*partition
+	queues    map[string]*sinkQueue
+	pending   int
+	active    int
+	closed    bool
 }
 
 // NewStore returns an empty store that reads time from clock and tells sink what it does. A nil sink is told nothing.
-// ctx is passed to the sink; when it ends, what is queued is dropped.
+// ctx is passed to the sink; when it ends, what is queued is dropped. It keeps a resolved finding for Retention and takes
+// MaxPluginFindings of a plugin on a connection.
 func NewStore(ctx context.Context, clock Clock, sink FindingSink) *Store {
+	return newStore(ctx, clock, sink, Retention, MaxPluginFindings)
+}
+
+// newStore is NewStore for a store that keeps resolved findings for retention, none when it is not above zero, and takes
+// budget findings of a plugin on a connection.
+func newStore(ctx context.Context, clock Clock, sink FindingSink, retention time.Duration, budget int) *Store {
 	s := new(Store)
 	s.idle = sync.NewCond(&s.mu)
 	s.ctx = ctx
 	s.clock = clock
 	s.sink = sink
+	s.retention = retention
+	s.budget = budget
 	s.parts = make(map[string]*partition)
 	s.queues = make(map[string]*sinkQueue)
 	return s
@@ -376,6 +403,8 @@ func (s *Store) partition(connection string) *partition {
 	p.rows = make(map[rowKey]*coverageRow)
 	p.quarantined = make(map[string]Quarantine)
 	p.relisting = make(map[string]struct{})
+	p.held = make(map[string]int)
+	p.refused = make(map[string]struct{})
 	p.dirty = true
 	s.parts[p.connection] = p
 	return p
@@ -462,8 +491,14 @@ func (s *Store) fire(p *partition, v *Verdict, ev *Evaluation, now time.Time) {
 }
 
 // open makes the finding of a check, subject and part that the store has none of. recs are the findings of the subject
-// and at is where the new one belongs among them.
+// and at is where the new one belongs among them. A plugin that holds as many findings on the connection as the budget
+// allows has none: the store notes it for the engine, which quarantines the plugin's checks, and keeps nothing of the
+// firing.
 func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *Evaluation, now time.Time) {
+	if p.held[v.Check.Plugin] >= s.budget {
+		p.refused[v.Check.Plugin] = struct{}{}
+		return
+	}
 	key, reference := subjectIdentity(recs, v.Subject)
 	f := &Finding{
 		ID:           check.Fingerprint(v.Check.Plugin, v.Check.ID, v.Check.Major, v.Subject.Key, ev.Part),
@@ -474,6 +509,7 @@ func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *Eval
 		Type:         v.Subject.Type,
 		Key:          key,
 		Reference:    reference,
+		inputVersion: v.Subject.Version,
 		Part:         clonePart(ev.Part),
 		Stable:       v.Subject.Durable,
 		Severity:     v.Check.Severity,
@@ -508,7 +544,7 @@ func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *Evaluation, 
 }
 
 // confirm takes a firing of a check on a live finding. It lifts a stale mark, and tells a change of sentence or
-// severity. A firing that changes neither is not told: only the time it was last seen, and the evidence, move.
+// severity. A firing that changes neither still refreshes the observation without announcing a transition.
 func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *Evaluation, now time.Time) {
 	next := *prev
 	observeFiring(&next, v, ev, now)
@@ -532,6 +568,7 @@ func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *Evaluation,
 // observeFiring copies what the latest firing says into next, which is a copy of the finding it replaces.
 func observeFiring(next *Finding, v *Verdict, ev *Evaluation, now time.Time) {
 	next.Version = v.Check.Version
+	next.inputVersion = v.Subject.Version
 	next.Severity = v.Check.Severity
 	next.Declared = v.Check.Declared
 	next.Message = ev.Result.Message
@@ -561,7 +598,9 @@ func (s *Store) resolve(p *partition, prev *Finding, kind TransitionKind, now ti
 	next.Resolved = now
 	next.Transitions = pushStep(prev.Transitions, Step{Kind: kind, At: now})
 	p.swap(prev, &next)
-	if due := now.Add(Retention); p.nextPurge.IsZero() || due.Before(p.nextPurge) {
+	if s.retention <= 0 {
+		p.discard = append(p.discard, next.Key)
+	} else if due := now.Add(s.retention); p.nextPurge.IsZero() || due.Before(p.nextPurge) {
 		p.nextPurge = due
 	}
 	s.announce(p, kind, &next, now)
@@ -751,10 +790,11 @@ func (s *Store) announce(p *partition, kind TransitionKind, f *Finding, now time
 	}
 }
 
-// sweep drops what time has made stale in every partition. The lock is held.
+// sweep drops what time has made stale in every partition, and what a store that keeps no resolved finding has resolved.
+// The lock is held.
 func (s *Store) sweep(now time.Time) {
 	for _, p := range s.parts {
-		p.purge(now)
+		p.purge(now, s.retention)
 	}
 }
 
@@ -805,6 +845,21 @@ func (s *Store) Open(connection, checkID string) int {
 		return p.live[checkID]
 	}
 	return 0
+}
+
+// Refused returns the plugins that fired on a connection while the store had no room for a finding of theirs, since it was
+// last asked, ordered by name, and forgets them. The checks of a plugin that gets here are the engine's to stop: the store
+// held as many of its findings as it may, and a half of what they found would say nothing true.
+func (s *Store) Refused(connection string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.parts[connection]
+	if p == nil || len(p.refused) == 0 {
+		return nil
+	}
+	plugins := slices.Sorted(maps.Keys(p.refused))
+	clear(p.refused)
+	return plugins
 }
 
 // Stats counts what the store holds and what it has yet to tell.
@@ -916,7 +971,15 @@ func (p *partition) row(typ, checkID string) *coverageRow {
 func (p *partition) insert(recs []*Finding, at int, f *Finding) {
 	p.bySubject[f.Key] = slices.Insert(recs, at, f)
 	p.live[f.Check]++
+	p.held[f.Plugin]++
 	p.dirty = true
+}
+
+// uncount takes a finding that the store drops out of the count of its plugin.
+func (p *partition) uncount(f *Finding) {
+	if p.held[f.Plugin]--; p.held[f.Plugin] <= 0 {
+		delete(p.held, f.Plugin)
+	}
 }
 
 // swap replaces a finding with its next value and keeps the counts of live findings.
@@ -976,8 +1039,10 @@ func (p *partition) nextEnd(now time.Time) (time.Time, bool) {
 	return next, found
 }
 
-// purge drops the resolved findings that are past Retention. It does nothing until the earliest time one could be.
-func (p *partition) purge(now time.Time) {
+// purge drops the resolved findings that are past retention, and the ones that a store which keeps none has resolved. It
+// does nothing until the earliest time one could be.
+func (p *partition) purge(now time.Time, retention time.Duration) {
+	p.dropDiscarded()
 	if p.nextPurge.IsZero() || now.Before(p.nextPurge) {
 		return
 	}
@@ -986,8 +1051,9 @@ func (p *partition) purge(now time.Time) {
 		kept := recs[:0]
 		for _, f := range recs {
 			if f.State == StateResolved {
-				due := f.Resolved.Add(Retention)
+				due := f.Resolved.Add(retention)
 				if !now.Before(due) {
+					p.uncount(f)
 					continue
 				}
 				if next.IsZero() || due.Before(next) {
@@ -1005,6 +1071,33 @@ func (p *partition) purge(now time.Time) {
 	}
 	p.nextPurge = next
 	p.dirty = true
+}
+
+// dropDiscarded drops the resolved findings of the subjects that resolved one since the last sweep, in a store that keeps no
+// resolved finding: it reads those subjects and no others, so that the cost of a clear does not grow with the findings held.
+func (p *partition) dropDiscarded() {
+	for _, key := range p.discard {
+		recs := p.bySubject[key]
+		kept := recs[:0]
+		for _, f := range recs {
+			if f.State == StateResolved {
+				p.uncount(f)
+				continue
+			}
+			kept = append(kept, f)
+		}
+		clear(recs[len(kept):])
+		if len(kept) == 0 {
+			delete(p.bySubject, key)
+		} else {
+			p.bySubject[key] = kept
+		}
+	}
+	if len(p.discard) > 0 {
+		clear(p.discard)
+		p.discard = p.discard[:0]
+		p.dirty = true
+	}
 }
 
 // frozen returns the findings of the partition in the order of a Snapshot. The slice is made again only after the

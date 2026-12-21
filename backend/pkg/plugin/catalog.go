@@ -335,6 +335,10 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	pm.records[id] = &visible
 	pm.recordsMu.Unlock()
 	stateMu.Unlock()
+	if !enabled {
+		// Withdraw before announcing disablement or waiting for provider revocations.
+		pm.retireCheckPacks(id, record.StateMachine)
+	}
 	pm.emitThemesChanged(id, themesChanged)
 	if !enabled {
 		// Fence pending frontend activation before waiting for provider teardown.

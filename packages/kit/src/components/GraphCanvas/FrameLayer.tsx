@@ -78,7 +78,7 @@ function Frame({ frame, overview, interactive }: { readonly frame: FrameLabel; r
   const note = noteWidth > 0 && labelWidth + 8 + noteWidth <= room;
   const countX = x + labelWidth + (note ? 8 + noteWidth : 0) + 8;
   return (
-    <g className={styles.region} data-ov-part="group" data-ov-kind={frame.kind} data-ov-hue={frame.hue} data-ov-nested={frame.depth > 0 ? 'true' : undefined} data-ov-activity={activity}>
+    <g className={styles.region} data-ov-part="group" data-ov-group-id={frame.id} data-ov-kind={frame.kind} data-ov-hue={frame.hue} data-ov-nested={frame.depth > 0 ? 'true' : undefined} data-ov-activity={activity}>
       <rect className={styles.outline} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={FRAME_RADIUS} />
       <text className={styles.name} x={x} y={labelAt.y}>{label}</text>
       {note ? <text className={styles.note} x={x + labelWidth + 8} y={labelAt.y}>{sublabel}</text> : null}

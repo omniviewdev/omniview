@@ -177,6 +177,8 @@ export {
   joinVersions,
   membersOf,
   notedGroups,
+  offeredGraphLenses,
+  projectGraph,
   recordedOfVersion,
   roleOf,
   sameNeighbourhood,
@@ -194,6 +196,9 @@ export type {
   GraphGroupBy,
   GraphKit,
   GraphLens,
+  GraphProjection,
+  GraphProjectionEdge,
+  GraphProjectionOptions,
   NamedResource,
   ReadChange,
   ReadChanges,
@@ -229,6 +234,12 @@ export type {
   VersionRows,
   VersionWords,
 } from '../graph';
+
+// The demand of a canvas for signals: `useGraphSignalDemand(subjects, measures, enabled)` batches the subjects of the nodes in view, at most 256 of them, 120 ms after the view goes quiet, no later than 250 ms after its first change and no more than once per 250 ms, and publishes nothing while the tab is hidden or `enabled` is off.
+// The canvas names the subjects in view (the kit's `onVisibleNodes`) and either the metric ids to collect or `'catalog'`; the hook only schedules and bounds that demand. It reads no graph, no catalog and no metric: the caller asks `useMetricCatalog` and `useMetricObservation` for what it publishes.
+// A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+export { useGraphSignalDemand } from '../hooks/metric/useGraphSignalDemand';
+export type { GraphSignalDemand, GraphSignalSubject } from '../hooks/metric/useGraphSignalDemand';
 
 // The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
 // parts, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);

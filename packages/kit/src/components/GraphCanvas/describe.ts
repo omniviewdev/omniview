@@ -5,7 +5,7 @@ import { hiddenOf } from './layout';
 import { compare, type GraphModel } from './model';
 import { edgeStatus, nodeStatus, type GraphStatus } from './status';
 import type { CanvasEdge, GraphBoundary, GraphKind, CanvasNode, GraphSlot } from './types';
-import { lowerFirst, nodeStatusLabel, statusFailuresLabel, statusRoleLabel, statusRollupLabel, WORDS, type Words } from './words';
+import { chipLabel, findingsLabel, lowerFirst, nodeStatusLabel, statusFailuresLabel, statusRoleLabel, statusRollupLabel, WORDS, type Words } from './words';
 
 // The graph as text: one row for each node, in reading order, with what it is connected to. The list view draws these rows as a table, and a screen reader hears them one at a time as the keyboard moves between nodes, so the three
 // say the same, because they are made here, once, from the same model and layout.
@@ -35,6 +35,8 @@ export type GraphRow = {
   readonly group?: string | undefined;
   /** `flow` only: the original node's parents, lane, boundaries and any failures below it in words. */
   readonly context?: string | undefined;
+  /** `flow` only: full chip text and notes, then the count and highest severity of findings. */
+  readonly details?: readonly string[];
   /** `flow` only: how the drawing represents this node, separate from the node's own state. */
   readonly reduction?: string | undefined;
   /** `flow` only: this original or the card that holds it is waiting for space in the drawing. */
@@ -69,6 +71,33 @@ function stateSuffix(node: CanvasNode, words: Words): string | undefined {
   }
 
   return node.state === 'present' || node.state === 'group' ? undefined : lowerFirst(words.state[node.state]);
+}
+
+const NO_DETAILS: readonly string[] = [];
+
+type DetailSource = {
+  readonly state: CanvasNode['state'];
+  readonly chips?: CanvasNode['chips'];
+  readonly findings?: CanvasNode['findings'];
+};
+
+/** Live detail belongs to a present original, never to a stale node or the card holding its members. */
+export function nodeDetails({ state, chips, findings }: DetailSource): readonly string[] {
+  if (state !== 'present') {
+    return NO_DETAILS;
+  }
+
+  const badge = findings !== undefined && findings.count > 0 ? findings : undefined;
+  if (chips === undefined || chips.length === 0) {
+    return badge === undefined ? NO_DETAILS : [findingsLabel(badge)];
+  }
+
+  const details = chips.map(chipLabel);
+  if (badge !== undefined) {
+    details.push(findingsLabel(badge));
+  }
+
+  return details;
 }
 
 export type RowPosition = Pick<GraphRow, 'centre' | 'reduction' | 'waiting'> & { readonly id: string };
@@ -249,6 +278,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
     const own = details === undefined ? undefined : contextOf(flow === undefined ? undefined : model, node, labels?.lane, boundaries?.get(node.id));
     const context = failureText === undefined || own === undefined ? failureText ?? own : `${own} · ${failureText}`;
     const reduction = rollup === undefined ? placed.reduction : `${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total)}`;
+    const facts = isFlow ? nodeDetails(node) : NO_DETAILS;
     rows.push({
       node,
       centre: placed.centre ?? node === model.centre,
@@ -259,6 +289,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
       slots: notes.get(node.id) ?? [],
       group: labels?.frame ?? paths?.get(node.id)?.join(' / '),
       ...(details === undefined && context === undefined && reduction === undefined ? undefined : { context, reduction, waiting: placed.waiting }),
+      ...(facts.length > 0 ? { details: facts } : undefined),
       connections,
     });
   }
@@ -307,6 +338,10 @@ export function describeRow(row: GraphRow, words: Words, selected: boolean): str
 
   if (node.state === 'removed') {
     sentences.push(words.noLive(row.kind));
+  }
+
+  if (row.details !== undefined) {
+    sentences.push(...row.details);
   }
 
   for (const connection of row.connections) {

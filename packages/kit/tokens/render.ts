@@ -164,12 +164,18 @@ export function renderTokensCss(themes: readonly ThemeDefinition[], defaultTheme
     ].join('\n'),
   );
 
+  // The two reduced-motion gates, with the truth table the parts' own CSS uses: the app's setting stops motion, and the system's preference does
+  // unless the app says `normal`.
+  const reducedDurations = Object.keys(DURATIONS).map((role): [string, string] => [name(`duration-${role}`), '0ms']);
   blocks.push(
     [
-      '  /* Reduced motion: every duration is 0 ms, so no transition written with them runs. */',
+      '  /* Reduced motion: every duration is 0 ms, so no transition written with them runs. The app\'s setting stops motion; the system\'s preference does too, unless the app says normal. */',
+      '  :root[data-ov-motion=\'reduced\'] {',
+      declarations(reducedDurations, '    '),
+      '  }',
       '  @media (prefers-reduced-motion: reduce) {',
-      '    :root {',
-      declarations(Object.keys(DURATIONS).map((role): [string, string] => [name(`duration-${role}`), '0ms']), '      '),
+      '    :root:not([data-ov-motion=\'normal\']) {',
+      declarations(reducedDurations, '      '),
       '    }',
       '  }',
     ].join('\n'),
@@ -249,6 +255,8 @@ export function renderTokenNames(themes: readonly ThemeDefinition[], defaultThem
   const allNames = tokenNames();
   const textSizes = Object.keys(TEXT_SIZES);
   const radiusRoles = Object.keys(RADII);
+  const durations = Object.entries(DURATIONS).map(([role, ms]) => `${quote(role)}: ${ms}`).join(', ');
+  const easings = Object.entries(EASINGS).map(([role, curve]) => `${quote(role)}: ${quote(curve)}`).join(', ');
 
   return [
     `// ${BANNER}`,
@@ -272,6 +280,9 @@ export function renderTokenNames(themes: readonly ThemeDefinition[], defaultThem
     '',
     unionType('RadiusRole', radiusRoles, asString),
     listConstant('RADIUS_ROLES', 'RadiusRole', radiusRoles, asString),
+    '',
+    `export const DURATIONS = { ${durations} } as const;`,
+    `export const EASINGS = { ${easings} } as const;`,
     '',
     unionType('ColorRole', COLOR_ROLES, asString),
     listConstant('COLOR_ROLES', 'ColorRole', COLOR_ROLES, asString),

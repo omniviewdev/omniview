@@ -1,20 +1,27 @@
 package telemetry
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/internal/diagnostics"
-	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 	"github.com/stretchr/testify/require"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/omniviewdev/omniview/internal/diagnostics"
+	"github.com/omniviewdev/omniview/internal/telemetry/stall"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
 func reset(t *testing.T) {
@@ -63,6 +70,69 @@ func statusOf(t *testing.T, id string) string {
 		}
 	}
 	return ""
+}
+
+func TestSustainedRPCFailureSurvivesAbruptExit(t *testing.T) {
+	const child = "TEST_RPC_CAPTURE_DIR"
+	if dir := os.Getenv(child); dir != "" {
+		mon, err := stall.New(stall.Options{FlightDir: dir, Getenv: func(string) string { return "" }})
+		require.NoError(t, err)
+		pluginDiagnostics.monitor = mon
+		require.NoError(t, mon.Arm())
+		rpcErr := status.Error(codes.Unavailable, "private-network-error")
+		target := PluginDiagnosticsTarget{
+			PluginID: "private-plugin", Generation: "private-generation",
+			Fetch: func(context.Context) (*lifecyclepb.GetDiagnosticsResponse, error) {
+				return nil, status.Error(codes.Unimplemented, "private-body")
+			},
+			Health: func(context.Context) (*lifecyclepb.HealthCheckResponse, error) {
+				return nil, rpcErr
+			},
+		}
+		poll := func(n int) {
+			for range n {
+				pollPluginDiagnostics(context.Background(), []PluginDiagnosticsTarget{target})
+				settle(t, target.PluginID)
+			}
+		}
+		poll(3) // no consent
+		mon.SetLevel(privacy.LevelLocal)
+		require.NoError(t, mon.Arm())
+		poll(2)
+		target.Generation = "private-replacement"
+		poll(2)
+		rpcErr = nil
+		poll(1)
+		rpcErr = context.DeadlineExceeded
+		poll(2)
+		files, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		require.Empty(t, files)
+		rpcErr = status.Error(codes.DeadlineExceeded, "private-network-error")
+		poll(1)
+		require.Eventually(t, func() bool {
+			files, _ := filepath.Glob(filepath.Join(dir, "*-rpc_deadline.trace"))
+			return len(files) == 1
+		}, 2*time.Second, time.Millisecond)
+		os.Exit(23) // no Close, shutdown hooks or deferred flush
+	}
+
+	dir := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSustainedRPCFailureSurvivesAbruptExit$")
+	cmd.Env = append(os.Environ(), child+"="+dir)
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	require.Equal(t, 23, exit.ExitCode(), "%s", out)
+	files, err := filepath.Glob(filepath.Join(dir, "*.trace"))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	data, err := os.ReadFile(files[0])
+	require.NoError(t, err)
+	// Avoid printing the binary trace in assertion failures.
+	require.GreaterOrEqual(t, bytes.Index(data, []byte("backend=2 health=deadline")), 0, "missing failure marker")
+	require.Negative(t, bytes.Index(data, []byte("private-")), "trace contains private RPC data")
+	require.NotContains(t, files[0], "private-plugin")
 }
 
 func TestHostStampsIdentityAndMismatchVoidsReply(t *testing.T) {

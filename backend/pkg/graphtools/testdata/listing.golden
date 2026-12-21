@@ -1443,6 +1443,63 @@
     }
   },
   {
+    "id": "omniview/graph.statement.v1",
+    "mcp_name": "omniview_graph_statement",
+    "label": "Run a read-only graph statement",
+    "description": "Run a bounded, read-only graph statement over the connections you may read; its cost is checked before it runs. Send one statement with no comments. Procedures, writes, PROFILE and inline EXPLAIN are not allowed. Put property and variable names that match refused keywords in backticks. Rename parameters that match them. Set explain to true to read the plan and its cost beside your budget without running the statement. A statement whose plan may cost more than your budget is refused before it runs. Your budget is at most 2 rounds, 6 reads of the history, 50 starting resources and 500 rows. Name the resource that a statement starts from, and add a LIMIT, to make it cheaper. An answer has columns, rows of typed cells, the resources and relationships that the rows name, what the plan costs, your budget, and how far to trust it. A cell that names a resource or a relationship is a position in nodes or in edges. It follows only declared relationships, never links made from keys. Credential-like values are withheld. Column filtering is best-effort: it checks the returned name, which an alias can change.",
+    "params": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "description": "The instant to read. Omit for now. The text of the statement is never edited to apply it. An RFC 3339 time, such as 2026-12-16T10:00:00Z."
+        },
+        "connections": {
+          "type": "array",
+          "description": "The connections to read. Omit for every connection the session may read. The first is the one the call is about: a session that may not read it is refused. A later one that the session may not read is left out, and the answer says so.",
+          "items": {
+            "type": "object",
+            "description": "A connection of a plugin.",
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "description": "The id of the connection.",
+                "minLength": 1
+              },
+              "plugin": {
+                "type": "string",
+                "description": "The id of the plugin.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "plugin",
+              "connection_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "explain": {
+          "type": "boolean",
+          "description": "Answer with the plan of the statement and its cost beside your budget, and read nothing of the history. Use it to see what a statement may cost before it runs."
+        },
+        "params": {
+          "type": "object",
+          "description": "The named parameters of the statement, written $name in its text, as a JSON object of at most 16 KiB. Omit when it takes none."
+        },
+        "text": {
+          "type": "string",
+          "description": "The statement, at most 16 KiB. It reads the recorded history and writes nothing. A name that holds other characters than letters, digits and underscores is written in backticks.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "id": "omniview/graph.action_runs.v1",
     "mcp_name": "omniview_graph_action_runs",
     "label": "List the action runs of a resource or of connections",

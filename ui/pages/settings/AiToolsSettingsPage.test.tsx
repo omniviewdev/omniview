@@ -293,7 +293,7 @@ describe('AiToolsSettingsPage', () => {
     await screen.findByRole('group', { name: 'Kubernetes' });
     const graph = screen.getByRole('switch', { name: 'Graph reads' });
     expect(graph).not.toBeChecked();
-    expect(screen.getByText(/resources, relationships, recorded facts and counts, changes and trimmed action runs/)).toBeInTheDocument();
+    expect(screen.getByText(/resources, relationships, recorded facts and counts, changes, trimmed action runs and the rows of read-only statements/)).toBeInTheDocument();
     expect(screen.getByText(/Built-in presets turn off graph reads/)).toBeInTheDocument();
     fireEvent.click(graph);
     await waitFor(() => {

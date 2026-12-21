@@ -209,9 +209,10 @@ async function keysPart(env) {
   try {
     await page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]');
     await plant(env, page);
-    // The page puts the keyboard on its navigation: the keys are read from there, as a person meets them.
     const start = await page.evaluate(WHO);
-    check(start === 'Terminal', where, 'window.keys', `the keyboard starts on ${start}, wanted the page on screen (Terminal)`);
+    check(start === 'Search settings', where, 'window.keys', `the keyboard starts on ${start}, wanted Search settings`);
+    await page.keyboard.press('ArrowDown');
+    check((await page.evaluate(WHO)) === 'Terminal', where, 'window.keys', 'ArrowDown did not enter the requested Terminal page in the tree');
     const close = await closeChordOf(page);
     const other = close.startsWith('Meta') ? 'Control+w' : 'Meta+w';
     await page.keyboard.press('Escape');

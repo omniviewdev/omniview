@@ -168,6 +168,21 @@ type watchHostRig struct {
 // it, as a policy of the host may refuse a window a connection.
 func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 	t.Helper()
+	return watchHostRigFor(t, false, options...)
+}
+
+func newWatchHostRigSetup(t testing.TB, setup func(*GraphIngest), options ...access.Option) *watchHostRig {
+	t.Helper()
+	return watchHostRigWith(t, false, setup, options...)
+}
+
+func watchHostRigFor(t testing.TB, native bool, options ...access.Option) *watchHostRig {
+	t.Helper()
+	return watchHostRigWith(t, native, nil, options...)
+}
+
+func watchHostRigWith(t testing.TB, native bool, setup func(*GraphIngest), options ...access.Option) *watchHostRig {
+	t.Helper()
 	history := graphhistorytest.NewReference()
 	t.Cleanup(func() {
 		closing, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -181,6 +196,9 @@ func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 	rig.settings.maxSize.Store(int64(1) << 30)
 	rig.details = NewGraphHistoryDetailsRecord(nil, logging.NewNop())
 	rig.ingest.details, rig.details.notify = rig.details, rig.ingest.stateChanged
+	if setup != nil {
+		setup(rig.ingest)
+	}
 	for _, connection := range []string{"busy", "quiet"} {
 		rig.ingest.connectionReady("p1", connection)
 	}
@@ -201,7 +219,20 @@ func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 		}
 	}
 
-	scopeA, scopeB := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+	windowA, windowB := newWatchWindow(1), newWatchWindow(2)
+	var scopeA, scopeB *invocation.Scope
+	if native {
+		var create func(application.Window)
+		realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(fn func(application.Window)) { create = fn }))
+		for _, window := range []*watchWindow{windowA, windowB} {
+			window.Window = &estatePerfWindow{id: window.ID()}
+			create(window)
+		}
+		scopeA, scopeB = realm.ScopeForWindow(windowA), realm.ScopeForWindow(windowB)
+		options = append(options, access.WithWindows(invocation.NewAuthenticatedWindows(realm)), access.WithHostWindows(realm))
+	} else {
+		scopeA, scopeB = invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+	}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, target invocation.Target) error {
 		if principal == scopeB.Principal() && target.Connection == "busy" {
 			return errors.New("the policy of the host refuses this window the connection")
@@ -213,8 +244,11 @@ func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 	rig.hub = newGraphHub(history, NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, rig.settings, rig.ingest, logging.NewNop()), policy, rig.clock, nil)
 	t.Cleanup(func() { rig.ingest.closeWatches() })
 	rig.boundary, rig.policy = boundary, policy
-	windowA, windowB := newWatchWindow(1), newWatchWindow(2)
 	rig.a, rig.b = rig.callerOf(scopeA, windowA, windowA), rig.callerOf(scopeB, windowB, windowB)
+	if native {
+		rig.a.ctx = invocation.WithNativeWindowID(rig.a.ctx, windowA.ID())
+		rig.b.ctx = invocation.WithNativeWindowID(rig.b.ctx, windowB.ID())
+	}
 	return rig
 }
 

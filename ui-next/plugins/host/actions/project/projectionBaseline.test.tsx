@@ -36,7 +36,7 @@ vi.mock('@wailsio/runtime', async original => {
     ...runtime,
     Call: {
       ...runtime.Call,
-      // eslint-disable-next-line @typescript-eslint/promise-function-async -- Keep the cancellable Wails return value.
+      // oxlint-disable-next-line typescript/promise-function-async -- Keep the cancellable Wails return value.
       ByName: vi.fn((method: string, ...args: unknown[]) => method === `${native.service}ListPinned`
         ? runtime.CancellablePromise.resolve(native.catalogs.get(JSON.stringify(args)) ?? '[]')
         : runtime.Call.ByName(method, ...args)),

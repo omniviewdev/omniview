@@ -2,7 +2,7 @@ import type { IconName } from '../components/Icon';
 import type { StatusRole } from '../components/Status';
 import type { TokenName } from '../generated/tokenNames';
 import { tokenVar } from '../theme/tokenVar';
-import type { Severity } from './vocabulary';
+import { SEVERITIES, type Severity } from './vocabulary';
 
 /**
  * How one step of the severity scale is drawn and said. The scale itself (`SEVERITIES`: trace, debug, info, warning, error, fatal, quietest to loudest) is the SDK's; this is
@@ -40,6 +40,9 @@ export const SEVERITY_PRESENTATION = {
   error: { glyph: 'status-error', word: 'Error', role: 'error', ink: tokenVar('--ov-status-error'), fill: tokenVar('--ov-status-error-tint'), onFill: tokenVar('--ov-status-error') },
   fatal: { glyph: 'octagon-x', word: 'Fatal', role: 'error', ink: tokenVar('--ov-error-fg'), fill: tokenVar('--ov-error-control'), onFill: tokenVar('--ov-fg-over-accent') },
 } as const satisfies Readonly<Record<Severity, SeverityPresentation>>;
+
+/** Whether a name is a step of the severity scale. A guard for what a host or a plugin sends as text. */
+export const isSeverity = (name: string): name is Severity => (SEVERITIES as readonly string[]).includes(name);
 
 /** The place of a step on the scale: 1 for trace up to 6 for fatal, the SDK's own ranks and the numbers a frame's severity column carries. A higher rank is more severe. */
 export const SEVERITY_RANK: Readonly<Record<Severity, number>> = { trace: 1, debug: 2, info: 3, warning: 4, error: 5, fatal: 6 };

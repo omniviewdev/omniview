@@ -73,8 +73,8 @@
     "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.pages-v1.json && api-extractor run --local --config api-extractor.testing.json",
     "contract:update": "node scripts/update-surface.ts",
     "check:pages-v1": "node scripts/check-pages-v1.ts",
-    "lint": "eslint --cache --ext .js,.jsx,.ts,.tsx ./src",
-    "lint:fix": "pnpm lint -- --fix"
+    "lint": "pnpm -w exec oxlint packages/omniviewdev-runtime/src && pnpm -w exec eslint packages/omniviewdev-runtime/src",
+    "lint:fix": "pnpm -w exec oxlint --fix packages/omniviewdev-runtime/src && pnpm -w exec eslint --fix packages/omniviewdev-runtime/src"
   },
   "keywords": [
     "omniview"

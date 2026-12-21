@@ -40,13 +40,25 @@
     --ov-settings-control-max: 420px;
     --ov-page-pad: 24px;
     --ov-duration-short: 150ms;
+    --ov-duration-exit: 120ms;
+    --ov-duration-move: 240ms;
+    --ov-duration-pulse: 600ms;
     --ov-easing-standard: cubic-bezier(0.2, 0, 0, 1);
   }
 
-  /* Reduced motion: every duration is 0 ms, so no transition written with them runs. */
+  /* Reduced motion: every duration is 0 ms, so no transition written with them runs. The app's setting stops motion; the system's preference does too, unless the app says normal. */
+  :root[data-ov-motion='reduced'] {
+    --ov-duration-short: 0ms;
+    --ov-duration-exit: 0ms;
+    --ov-duration-move: 0ms;
+    --ov-duration-pulse: 0ms;
+  }
   @media (prefers-reduced-motion: reduce) {
-    :root {
+    :root:not([data-ov-motion='normal']) {
       --ov-duration-short: 0ms;
+      --ov-duration-exit: 0ms;
+      --ov-duration-move: 0ms;
+      --ov-duration-pulse: 0ms;
     }
   }
 

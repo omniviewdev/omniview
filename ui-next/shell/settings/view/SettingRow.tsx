@@ -216,7 +216,7 @@ type SettingRowProps = {
 /** Use the kit Field's native label association, including the chosen member of a compound control. */
 export function focusSetting(row: HTMLElement): void {
   const labelled = row.querySelector<HTMLLabelElement>('[data-ov-part="label"]')?.control;
-  const target = labelled && !labelled.matches(':disabled') ? labelled : [...row.querySelectorAll<HTMLElement>('[tabindex="0"]:not(:disabled)')].find(candidate => candidate.closest('[data-ov-part="reset-slot"]') === null);
+  const target = labelled && !labelled.matches(':disabled') ? labelled : [...row.querySelectorAll<HTMLElement>('[tabindex="0"]:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)')].find(candidate => candidate.closest('[data-ov-part="reset-slot"]') === null);
   (target ?? row).focus({ preventScroll: true });
 }
 

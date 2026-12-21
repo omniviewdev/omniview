@@ -166,6 +166,9 @@ func validateStatement(request StatementRequest) error {
 	if err := validateInstant(request.At); err != nil {
 		return err
 	}
+	if !request.Links.Valid() {
+		return Invalid("A statement follows links in the mode off, strong or all.")
+	}
 	if request.MaxRows < 0 || request.MaxRows > MaxStatementRows {
 		return Invalid(fmt.Sprintf("A statement returns at most %d rows.", MaxStatementRows))
 	}

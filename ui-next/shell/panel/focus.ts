@@ -1,4 +1,5 @@
-import { askShownBodyFocus, clearBodyFocus, focusBody } from './bodyFocus';
+import { focusShownPage } from '../tabs/pageFocus';
+import { askBodyFocus, askShownBodyFocus, clearBodyFocus } from './bodyFocus';
 import { extentOf } from './panes/geometry';
 import { paneToward, type PaneStep, type PanelStore, type ShowOptions, type ToolId } from '../core/panel';
 
@@ -19,16 +20,22 @@ const onHandle = (node: EventTarget | null): boolean => node instanceof Element 
 
 /** Puts the focus on the panel's one stop: its tool on screen. False when the panel is not drawn. */
 export function focusPanel(): boolean {
-  const element = target(PANEL);
+  const element = target(`${PANEL}:not([hidden])`);
   element?.focus();
   return element !== null && document.activeElement === element;
 }
 
-/** Puts the focus on the page island's stop. */
+/** Return to the current page's keyboard entry, not the page that opened the panel. */
 export function focusPage(): boolean {
-  const element = target('[data-shell-region="island"]');
-  element?.focus();
-  return element !== null && document.activeElement === element;
+  return focusShownPage();
+}
+
+function returnToPage(owner: Element | null): void {
+  queueMicrotask(() => {
+    if (document.activeElement === owner || document.activeElement === document.body) {
+      focusPage();
+    }
+  });
 }
 
 /** Opens the panel and moves the keyboard into the body of the session it opens on, once React has drawn it (the region is hidden until then, and a hidden element takes no focus). */
@@ -44,14 +51,13 @@ function focusAfterOpen(store: PanelStore): void {
 
 /** Hides the panel. A focus that was inside it, or on its separator, goes to the page: the element it was on is about to stop being drawn. */
 export function hidePanel(store: PanelStore): void {
-  const inside = inPanel(document.activeElement) || onHandle(document.activeElement);
+  const owner = document.activeElement;
+  const inside = inPanel(owner) || onHandle(owner);
   store.hide();
   // The bodies go with the panel: an ask that waited for one is not a keyboard the panel may take when it opens again.
   clearBodyFocus(store);
   if (inside) {
-    queueMicrotask(() => {
-      focusPage();
-    });
+    returnToPage(owner);
   }
 }
 
@@ -61,9 +67,7 @@ export function hidePanel(store: PanelStore): void {
  */
 export function leaveHandle(): void {
   if (onHandle(document.activeElement)) {
-    queueMicrotask(() => {
-      focusPage();
-    });
+    returnToPage(document.activeElement);
   }
 }
 
@@ -105,7 +109,7 @@ export function moveToPane(store: PanelStore, step: PaneStep, tool?: ToolId): bo
   }
 
   store.focusPane(shown.tool, target);
-  focusBody(pane.session);
+  askBodyFocus(store, pane.session);
   return true;
 }
 

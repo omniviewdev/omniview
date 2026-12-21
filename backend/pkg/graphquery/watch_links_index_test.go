@@ -89,7 +89,7 @@ func TestWatchLinksRecheckOwnerAtDeliveryAndRead(t *testing.T) {
 			}
 			return nil
 		}))
-		ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+		ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationWatch, invocation.Target{})
 		require.NoError(t, err)
 		owner := scope.Principal()
 		watch := rig.watchRoot(owner, ctx, changes)
@@ -129,7 +129,7 @@ func TestWatchLinksRootRevocationBlocksFarMarks(t *testing.T) {
 			}
 			return nil
 		}))
-		ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+		ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationWatch, invocation.Target{})
 		require.NoError(t, err)
 		watched := rig.watchRoot(scope.Principal(), ctx, rig.root())
 		rig.hub.LinksChanged("aws", "a1", nil, true)
@@ -150,7 +150,7 @@ func TestWatchLinksOutboxRechecksOnlyTheConnectionsThatChanged(t *testing.T) {
 		}
 		return nil
 	}))
-	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+	ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationWatch, invocation.Target{})
 	require.NoError(t, err)
 	owner := scope.Principal()
 	watched := rig.watchRoot(owner, ctx, rig.root())
@@ -192,7 +192,7 @@ func TestWatchLinksRecordedRefusalsCannotExposeChanges(t *testing.T) {
 			}
 			return nil
 		}))
-		ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+		ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationWatch, invocation.Target{})
 		require.NoError(t, err)
 		watched := rig.watchRoot(scope.Principal(), ctx, rig.root())
 		admissions := 0
@@ -257,7 +257,7 @@ func TestWatchLinksHiddenConnectionLeavesWholeDeltaUnchanged(t *testing.T) {
 		}
 		return nil
 	}))
-	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+	ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationWatch, invocation.Target{})
 	require.NoError(t, err)
 	window := scope.Principal()
 	watched := rig.watchRoot(window, ctx, &WatchChanges{})
@@ -279,7 +279,7 @@ func TestWatchLinksHiddenConnectionLeavesWholeDeltaUnchanged(t *testing.T) {
 func TestWatchLinksGuestsDoNotFollowKeyedChanges(t *testing.T) {
 	window := invocation.ForWindow(nil, "", nil).Principal()
 	for _, scope := range []*invocation.Scope{
-		invocation.ForPluginUI("kubernetes", window), invocation.ForPlugin("kubernetes"), invocation.ForAgent("session"),
+		invocation.NewScope(invocation.KindWindow), invocation.ForPluginUI("kubernetes", window), invocation.ForPlugin("kubernetes"), invocation.ForAgent("session"),
 		invocation.ForAutomation(invocation.NewGrantHandle("grant-k1", "kubernetes", "k1")),
 	} {
 		rig := newLinkedRig(t, usesGroupRule())
@@ -322,7 +322,7 @@ func TestWatchLinksAgentRevocationDiscardsAllPendingCausesWithoutAffectingWindow
 	rig := newLinkedRig(t, usesGroupRule())
 	kube := access.Key{Plugin: "kubernetes", Connection: "k1"}
 	cloud := access.Key{Plugin: "aws", Connection: "a1"}
-	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("session", kube, cloud)))
+	rig.hub.policy = linkPolicy(rig.sources, access.WithAgents(accesstest.NewAgents("session", kube, cloud)))
 	agent, ctx := rig.principal(invocation.KindAgent, "session")
 	window, windowCtx := rig.window()
 	root := rig.watchRoot(agent, ctx, rig.root())
@@ -336,7 +336,7 @@ func TestWatchLinksAgentRevocationDiscardsAllPendingCausesWithoutAffectingWindow
 	require.Len(t, rig.log.of(follower.Token), 1)
 	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired})
 	rig.hub.LinksChanged(cloud.Plugin, cloud.Connection, nil, true)
-	rig.hub.policy = access.New(rig.sources, access.WithAgents(accesstest.NewAgents("session", kube)))
+	rig.hub.policy = linkPolicy(rig.sources, access.WithAgents(accesstest.NewAgents("session", kube)))
 	rig.hub.AgentReachChanged("")
 	rig.advance(time.Second)
 	for _, w := range []Watch{root, connection} {
@@ -626,7 +626,7 @@ func TestWatchAWatchThatNamesAConnectionTheWindowMayNotReadIsRefusedAsAWholeAndO
 		}
 		return nil
 	}))
-	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+	ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationWatch, invocation.Target{})
 	require.NoError(t, err)
 	window := scope.Principal()
 	centre, far := WatchConnection{PluginID: "kubernetes", Connection: "k1"}, WatchConnection{PluginID: "aws", Connection: "a1"}

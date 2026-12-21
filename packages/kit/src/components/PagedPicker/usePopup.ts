@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { focusSearch } from '../../shared/entry';
 import { MARGIN, placeMenu, type MenuPlacement } from '../Menu/placement';
 
 export type PopupPlacement = MenuPlacement & { readonly width: number };
@@ -8,6 +9,9 @@ type PopupOptions = {
   readonly anchor: RefObject<HTMLElement | null>;
   /** The width the popup wants, in px. It is as wide as its anchor when that is wider, and never wider than the window. */
   readonly width: number;
+  /** Enter the search once placed, or the list or panel when there is no search. Previews do not take focus. */
+  readonly focus?: boolean | undefined;
+  readonly list?: RefObject<HTMLElement | null> | undefined;
   /** Something else was used: a press or the focus outside the popup and its anchor. The focus is where the reader put it. */
   readonly onAway: () => void;
   /** The popup is placed again when this changes: what it holds changed its height. */
@@ -20,7 +24,7 @@ type PopupOptions = {
  * What a popup of the kit does round its content: it goes into the top layer (so it works inside a dialog and is not cut by an ancestor), it is placed against its anchor with the menus' placement, and it goes when something else is
  * used. A popup in an engine without the Popover API is a fixed box. The popup is drawn only once it is placed: until then `placement` is undefined, and the focus goes in when it is not.
  */
-export function usePopup({ anchor, width, onAway, layoutKey, align = 'start' }: PopupOptions) {
+export function usePopup({ anchor, width, onAway, layoutKey, align = 'start', focus = true, list }: PopupOptions) {
   const popup = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<PopupPlacement>();
   const away = useEffectEvent(onAway);
@@ -104,6 +108,14 @@ export function usePopup({ anchor, width, onAway, layoutKey, align = 'start' }: 
       doc.removeEventListener('focusin', outside);
     };
   }, [anchor]);
+
+  const placed = placement !== undefined;
+  useLayoutEffect(() => {
+    const element = popup.current;
+    if (placed && focus && element && !element.contains(element.ownerDocument.activeElement) && !focusSearch(element)) {
+      (list?.current ?? element).focus({ preventScroll: true });
+    }
+  }, [placed, focus, list]);
 
   return { popup, placement };
 }

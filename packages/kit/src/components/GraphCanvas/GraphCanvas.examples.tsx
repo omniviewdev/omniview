@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Badge,
   Button,
   GraphCanvas,
   GraphControls,
   GraphKey,
   Field,
+  HoverCardHost,
+  KeyValue,
   Notice,
   Select,
+  Stack,
   Status,
+  Text,
   Toggle,
   VisualSourceProvider,
+  formatSeverity,
   graphPathData,
   type CanvasEdge,
   type GraphCanvasReady,
@@ -24,6 +30,9 @@ import {
   type GraphTime,
   type GraphView,
   type GraphViewport,
+  type HoverCardContent,
+  type KeyValueRow,
+  type Severity,
   type StatusRole,
   type VisualSource,
 } from '@omniviewdev/kit';
@@ -432,7 +441,7 @@ function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
 }
 
 /** A flow on a stage. Start fitted and leave the camera to the canvas until someone asks for a particular scale. */
-function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups = graph.groups, hint, inspect, presets = false }: {
+function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups = graph.groups, hint, inspect, presets = false, animate = false, onExpand, renderNodeHover, renderEdgeHover }: {
   readonly graph: FlowSample;
   readonly label: string;
   readonly kinds?: Readonly<Record<string, GraphKind>>;
@@ -445,6 +454,11 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
   /** What the inspector says of the selection, when the caller reads more of it than the original's name. */
   readonly inspect?: (nodeId: string | undefined, edgeId: string | undefined) => ReactNode;
   readonly presets?: boolean;
+  /** Plays the changes of the graph as the canvas does when a host asks for motion. */
+  readonly animate?: boolean;
+  readonly onExpand?: (id: string) => void;
+  readonly renderNodeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
+  readonly renderEdgeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
 }) {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(undefined);
@@ -527,6 +541,7 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
           nouns={SAMPLE_NOUNS}
           status={status}
           layout="flow"
+          animate={animate}
           centreId={centreId}
           direction={direction}
           onDirectionChange={onDirectionChange}
@@ -544,6 +559,9 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
           onSelect={setSelectedId}
           onSelectEdge={setSelectedEdge}
           onViewChange={setView}
+          onExpand={onExpand}
+          renderNodeHover={renderNodeHover}
+          renderEdgeHover={renderEdgeHover}
         />
       </div>
       {inspector === undefined ? null : (
@@ -616,6 +634,7 @@ function liveEdges(instances: readonly Instance[]): SampleGraph['edges'] {
 function LiveSimulation() {
   const [watch, setWatch] = useState(initialWatch);
   const [fold, setFold] = useState(false);
+  const [animate, setAnimate] = useState(true);
   const [session, setSession] = useState(0);
   const { instances, starting, failed, serial, message } = watch;
   const edges = useMemo(() => liveEdges(instances), [instances]);
@@ -642,17 +661,18 @@ function LiveSimulation() {
     };
   }, [starting]);
 
-  function change(action: 'scale' | 'remove' | 'replace' | 'reschedule') {
-    const outgoing = action === 'scale' ? undefined : action === 'reschedule' ? move : target;
-    const count = action === 'scale' ? 3 : action === 'remove' ? 0 : 1;
+  function change(action: 'scale' | 'remove' | 'replace' | 'reschedule' | 'migrate') {
+    const outgoing = action === 'scale' ? undefined : action === 'reschedule' || action === 'migrate' ? move : target;
+    const count = action === 'scale' ? 3 : action === 'remove' || action === 'migrate' ? 0 : 1;
     const incoming = Array.from({ length: count }, (_, index): Instance => ({
       id: `api-7d9f-b${String(serial + index + 1).padStart(3, '0')}`,
       account: action === 'reschedule' ? destination.id : 'live',
     }));
-    // A replacement stays in the same family. A transfer joins the end of the other account's queue.
+    // A replacement stays in the same family. A transfer joins the end of the other account's queue. A migration is the same instance, which has a new place and no new name.
+    const moved: readonly Instance[] = action === 'migrate' ? [{ id: move.id, account: destination.id }] : [];
     const next = action === 'replace'
       ? instances.flatMap((item) => item === outgoing ? incoming : item)
-      : [...(outgoing === undefined ? instances : instances.filter((item) => item !== outgoing)), ...incoming];
+      : [...(outgoing === undefined ? instances : instances.filter((item) => item !== outgoing)), ...incoming, ...moved];
     let note = 'Added three instances to the live account.';
     if (action === 'remove') {
       note = `Removed ${target.id} from the live account.`;
@@ -660,6 +680,8 @@ function LiveSimulation() {
       note = `Replaced ${target.id} with ${incoming.at(0)!.id}.`;
     } else if (action === 'reschedule') {
       note = `Rescheduled ${move.id} on ${destination.host} as ${incoming.at(0)!.id}.`;
+    } else if (action === 'migrate') {
+      note = `Migrated ${move.id} to ${destination.host}.`;
     }
 
     setWatch({
@@ -685,13 +707,17 @@ function LiveSimulation() {
         error = true;
       }
 
-      cards.push({ id: item.id, label: item.id, kind: 'instance', groupId: host, step: 3, state: 'present', activity, stateLabel, form: fold ? undefined : 'card' });
+      const role = activity === 'error' ? 'error' : activity === 'progress' ? 'progress' : 'healthy';
+      cards.push({ id: item.id, label: item.id, kind: 'instance', groupId: host, step: 3, state: 'present', activity, stateLabel, status: { role, label: stateLabel }, form: fold ? undefined : 'card' });
     }
 
+    const accountActivity = error ? 'attention' : ready < members.length ? 'progress' : 'healthy';
+    const accountWord = `${String(ready)} of ${String(members.length)} ready`;
     cards.push({
       id, label, kind: 'account', groupId: host, step: 2, state: 'present',
-      activity: error ? 'attention' : ready < members.length ? 'progress' : 'healthy',
-      stateLabel: `${String(ready)} of ${String(members.length)} ready`,
+      activity: accountActivity,
+      stateLabel: accountWord,
+      status: { role: accountActivity, label: accountWord },
     });
   }
 
@@ -731,10 +757,16 @@ function LiveSimulation() {
             <Button size="compact" disabledReason={standby.length === 1 ? keepOne : undefined} description={`Replace ${move.id} on ${destination.host}.`} onClick={() => {
               change('reschedule'); 
             }}>Reschedule</Button>
+            <Button size="compact" disabledReason={standby.length === 1 ? keepOne : undefined} description={`Move ${move.id} to ${destination.host}, keeping its name.`} onClick={() => {
+              change('migrate'); 
+            }}>Migrate</Button>
             <Button size="compact" pressed={fold} onClick={() => {
               setFold(!fold);
               setWatch({ ...watch, message: fold ? 'Each instance has its own card.' : 'The canvas can stack matching siblings in families of four or more.' });
             }}>Allow stacks</Button>
+            <Button size="compact" pressed={animate} description="Play each change as one short sequence. Either reduced-motion setting, the window's or the system's, plays none." onClick={() => {
+              setAnimate(!animate);
+            }}>Animate</Button>
           </div>
           <Button size="compact" icon="rotate-ccw" variant="ghost" onClick={() => {
             setWatch(initialWatch());
@@ -756,6 +788,7 @@ function LiveSimulation() {
         direction="right"
         label={`Live API release across three accounts, ${report}`}
         status={`${message} ${report}.`}
+        animate={animate}
         hint="Select an account, instance or connection to inspect it. List includes waiting instances. Tidy makes room."
       />
     </div>
@@ -972,6 +1005,12 @@ function StatusGallery() {
 
 /**
  * Replace an instance in place, then scale up in a single batch. Inspect the waiting instances in List. Fit changes only the camera; Tidy makes room in sibling order; Re-arrange draws the current graph from scratch. Reset replays the same starting data.
+ *
+ * With Animate on, each batch plays as one sequence of at most 600 ms, and one button plays each event of it. Scale up: a new card enters in its slot and its line draws in from the release. Remove instance: a card leaves and its slot stays a hole.
+ * Replace instance: the old card leaves and the new one enters in the same slot. Reschedule: the same, on another host. Migrate: the same instance moves to another host, and a copy of its card travels from the frame of the old host to the new one.
+ * A new instance starts (a turning glyph) and becomes ready (its glyph and ink cross-fade) 1.4 seconds later. Instance turns unready: its glyph and ink cross-fade and its border pulses once, and the count of its account changes.
+ * Allow stacks, then Scale up: the cards slide into a stack and its count ticks. With the stack, Instance turns unready: the failing instance grows out of it. Close a host's frame and open it again: its cards fade as the frame folds into a card, and the reverse.
+ * Tidy and Re-arrange move the cards that stay; a change that arrives while the example runs (a watch update) never does. Nothing plays when Animate is off, when the window's motion setting says reduced, or when the system asks for less motion and the window does not say normal.
  * @layout fill
  * @height 620
  */
@@ -998,6 +1037,179 @@ export const LiveChanges = () => {
 export const LiveStatus = () => (
   <OnRequest what="the live status gallery">
     <StatusGallery />
+  </OnRequest>
+);
+
+// ---- the facts of a card: chips, the findings badge and the hover card ----------------------------------------------------------------------------
+// A card says what the caller read of a resource beside its name: the chips its line has room for, in priority order and at most three, each whole, and "+N" for the rest (every chip, whole, is in the card's name, in its tips, in the list and in the hover
+// card), and the open findings as one badge of the severity scale on the corner: how many there are, and the step of the highest. A fact that is not given is not drawn. Nothing here moves a card: every card
+// keeps its third line, and a chip or a count repaints in place. The hover card and the inspector say the same, because one function writes the rows of both.
+
+type Reading = 0 | 1;
+
+/** The six instances and their open findings: one step of the severity scale each, quietest to loudest. The count is of all the findings, and says nothing of the step. */
+const INSTANCES = [['c4pw', 'trace', 12], ['m8tz', 'debug', 1], ['h5jl', 'info', 3], ['s3qr', 'warning', 2], ['q9rd', 'error', 7], ['x2kq', 'fatal', 1]] as const satisfies ReadonlyArray<readonly [string, Severity, number]>;
+
+const fact = (id: string, kind: string, label: string, sublabel: string | undefined, rest: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind, label, sublabel, step: 1, state: 'present', live: true, ...rest });
+const flowEdge = (id: string, from: string, to: string, label: string, role: NonNullable<CanvasEdge['role']>, rest: Partial<CanvasEdge> = {}): CanvasEdge => ({ id, from, to, label, role, state: 'present', ...rest });
+
+/**
+ * One release with what a plugin read of it. The checkout application has all that a card can say: two of five chips, its open findings, two settings docked on it, connections that are not shown, the pip of a failure below it. The six instances hold
+ * one step of the severity scale each. A second reading changes only the facts: no card moves.
+ */
+function factGraph(reading: Reading, expanded: boolean): FlowSample {
+  const instances = INSTANCES.map(([suffix, severity, count], index): CanvasNode => fact(
+    `checkout-7d9f-${suffix}`, 'instance', `checkout-7d9f-${suffix}`, undefined,
+    { form: 'card', activity: 'healthy', findings: { count, severity }, chips: [{ id: 'age', text: `${String(4 + index)} d`, icon: 'clock', tip: `Created ${String(4 + index)} days ago` }] },
+  ));
+  const restarts = 3 + reading;
+  const nodes: CanvasNode[] = [
+    fact('entry', 'route', 'HTTPS', 'shop.example.com', { form: 'card' }),
+    fact('checkout', 'application', 'checkout-api', 'Production', {
+      form: 'card',
+      status: { role: 'attention', label: 'Degraded' },
+      hiddenConnections: expanded ? 0 : 4,
+      findings: reading === 0 ? { count: 3, severity: 'warning' } : { count: 4, severity: 'error' },
+      chips: [
+        { id: 'restarts', text: `${String(restarts)} restarts`, tone: 'warning', tip: `Restarted ${String(restarts)} times since the last release` },
+        { id: 'ready', text: `${String(2 + reading)}/3 ready`, tone: reading === 0 ? 'warning' : 'success', tip: `${String(2 + reading)} of 3 instances are ready` },
+        { id: 'age', text: '12 d', tip: 'Created 12 days ago' },
+        { id: 'region', text: 'eu-west-1' },
+        { id: 'owner', text: 'Team Checkout' },
+      ],
+    }),
+    fact('canary', 'instance', 'checkout-canary-7d9f-x2kq', 'Canary', {
+      form: 'card',
+      status: { role: 'error', label: 'Cannot start' },
+      chips: [{ id: 'bandwidth', text: 'Bandwidth accepted during backfill', icon: 'gauge', tip: 'Measured over the last minute' }],
+    }),
+    fact('mirror', 'application', 'checkout-api-standby', 'Standby copy', { form: 'card', chips: [{ id: 'region', text: 'us-east-1', icon: 'map-pin' }] }),
+    fact('config', 'settings', 'checkout-config', undefined),
+    fact('credential', 'credential', 'checkout-db', undefined),
+    fact('pool', 'release', 'checkout-7d9f', '5 of 6 ready', { form: 'card' }),
+    ...instances,
+  ];
+  const edges: CanvasEdge[] = [
+    flowEdge('serve', 'entry', 'checkout', 'serves', 'flow'),
+    flowEdge('runs', 'checkout', 'canary', 'runs', 'hierarchy'),
+    flowEdge('owns', 'checkout', 'pool', 'owns', 'hierarchy'),
+    flowEdge('reads', 'checkout', 'config', 'reads', 'reference'),
+    flowEdge('uses', 'checkout', 'credential', 'uses', 'reference'),
+    flowEdge('same', 'checkout', 'mirror', 'same as', 'reference', { directed: false, equivalent: true }),
+    ...instances.map((instance) => flowEdge(`owns-${instance.id}`, 'pool', instance.id, 'owns', 'hierarchy')),
+  ];
+  return { nodes, edges };
+}
+
+/** What the inspector and the hover card say of a resource: its recorded kind, its words, every chip whole, its findings and its connections by relationship. */
+function nodeRows(node: CanvasNode, graph: SampleGraph): readonly KeyValueRow[] {
+  const connections = new Map<string, number>();
+  for (const { from, to, label } of graph.edges) {
+    if (from === node.id || to === node.id) {
+      connections.set(label ?? 'connects to', (connections.get(label ?? 'connects to') ?? 0) + 1);
+    }
+  }
+
+  const { status, chips = [], findings } = node;
+  return [
+    { label: 'Kind', value: FLOW_KINDS[node.kind]?.label ?? node.kind },
+    ...(status === undefined ? [] : [{ label: 'Status', value: status.role === undefined ? status.label : <Status role={status.role} motion="still">{status.label}</Status> }]),
+    ...chips.map(({ id, text, tip }): KeyValueRow => ({ id, label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`, value: tip === undefined ? text : `${text} (${tip})` })),
+    ...(findings === undefined ? [] : [{
+      label: 'Findings',
+      value: (
+        <Stack direction="row" gap={4} align="center">
+          <Badge severity={findings.severity} label="findings" count={findings.count} focusable={false} />
+          <Text tone="muted">{`${String(findings.count)} open, highest ${formatSeverity(findings.severity).toLowerCase()}`}</Text>
+        </Stack>
+      ),
+    }]),
+    { label: 'Connections', value: [...connections].map(([word, count]) => `${String(count)} ${word}`).join(' · ') },
+  ];
+}
+
+/** What the inspector and the hover card say of a connection: its ends, its word and, for a pair that is one resource seen twice, why it is drawn double. */
+function edgeRows(edge: CanvasEdge, graph: SampleGraph): readonly KeyValueRow[] {
+  const name = (id: string) => graph.nodes.find((candidate) => candidate.id === id)?.label ?? id;
+  return [
+    { label: 'From', value: name(edge.from) },
+    { label: 'To', value: name(edge.to) },
+    { label: 'Relationship', value: `${edge.label ?? 'connects to'} · ${edge.role ?? 'reference'}` },
+    ...(edge.equivalent === true ? [{ label: 'Why linked', value: 'Both ends are one resource, seen from two places.' }] : []),
+  ];
+}
+
+function FactsInspection({ graph, nodeId, edgeId }: { readonly graph: SampleGraph; readonly nodeId: string | undefined; readonly edgeId: string | undefined }) {
+  const node = nodeId === undefined ? undefined : graph.nodes.find((candidate) => candidate.id === nodeId);
+  const edge = edgeId === undefined ? undefined : graph.edges.find((candidate) => candidate.id === edgeId);
+  if (node !== undefined) {
+    return <Stack gap={4}><Text variant="title">{node.label}</Text><KeyValue labelWidth={96} rows={nodeRows(node, graph)} /></Stack>;
+  }
+
+  if (edge !== undefined) {
+    return <Stack gap={4}><Text variant="title">{edge.label ?? 'Connection'}</Text><KeyValue labelWidth={96} rows={edgeRows(edge, graph)} /></Stack>;
+  }
+
+  return <span>Rest the pointer on a card or a line, or move the keyboard to one, to see its hover card. Select it to read the same facts here.</span>;
+}
+
+function FactsGallery() {
+  const [reading, setReading] = useState<Reading>(0);
+  const [expanded, setExpanded] = useState(false);
+  const graph = useMemo(() => factGraph(reading, expanded), [reading, expanded]);
+  const popover = typeof HTMLElement.prototype.showPopover === 'function';
+  // One function for each of the two, and a new one only when the facts are new: a card that waits or shows under an older reading gives way to the newer.
+  const renderNodeHover = useMemo(() => (id: string): HoverCardContent | undefined => {
+    const node = graph.nodes.find((candidate) => candidate.id === id);
+    return node === undefined ? undefined : { label: `${node.label} details`, content: <><Text variant="title">{node.label}</Text><KeyValue labelWidth={96} rows={nodeRows(node, graph)} /></> };
+  }, [graph]);
+  const renderEdgeHover = useMemo(() => (id: string): HoverCardContent | undefined => {
+    const edge = graph.edges.find((candidate) => candidate.id === id);
+    return edge === undefined ? undefined : { label: `${edge.label ?? 'Connection'} details`, content: <><Text variant="title">{edge.label ?? 'Connection'}</Text><KeyValue labelWidth={96} rows={edgeRows(edge, graph)} /></> };
+  }, [graph]);
+  const flow = (
+    <Flow
+      graph={graph}
+      centreId="checkout"
+      direction="right"
+      label="Checkout release with what was read of it"
+      inspect={(nodeId, edgeId) => <FactsInspection graph={graph} nodeId={nodeId} edgeId={edgeId} />}
+      onExpand={() => {
+        setExpanded(true);
+      }}
+      renderNodeHover={popover ? renderNodeHover : undefined}
+      renderEdgeHover={popover ? renderEdgeHover : undefined}
+    />
+  );
+  return (
+    <div className={styles.playground}>
+      <div className={styles.scenarios}>
+        <Button
+          size="compact"
+          onClick={() => {
+            setReading((before) => (before === 0 ? 1 : 0));
+          }}
+        >
+          Read again
+        </Button>
+        <span className={styles.summary} role="status">{`Reading ${String(reading + 1)} of 2. Only the facts change: no card moves.`}</span>
+      </div>
+      {popover ? <HoverCardHost>{flow}</HoverCardHost> : flow}
+    </div>
+  );
+}
+
+/**
+ * What a card says besides its name, and what a rest on it opens. The checkout application shows two of its five chips, the two that its line has room for, and counts the rest (the full text of each is in its tip, the hover card and the list), the badge on its right corner is
+ * its open findings at the highest step of the severity scale, and the failure below it, the connections that are not shown and the two settings docked on it keep their own places on the other corners. Each instance holds one step of the
+ * scale, from trace to fatal. The application and its standby copy are one resource seen from two places, so the line between them is double. Rest the pointer on a card or a line, or move the keyboard to one, for half a second: the hover card says what the
+ * inspector says when you select it. Read again changes the chips and the count of findings in place.
+ * @layout fill
+ * @height 620
+ */
+export const CardFacts = () => (
+  <OnRequest what="the card facts">
+    <FactsGallery />
   </OnRequest>
 );
 

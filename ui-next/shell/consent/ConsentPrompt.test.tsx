@@ -183,6 +183,7 @@ describe('the choices', () => {
     const fake = fakeHost(fresh);
     mount(fake);
     await advance(INTERACTIVE_MS);
+    expect(screen.getByRole('button', { name: 'Not now', hidden: true })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Not now', hidden: true }));
     await advance(0);
     expect(fake.dismissals.count).toBe(1);

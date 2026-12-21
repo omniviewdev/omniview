@@ -1,4 +1,4 @@
-import { Button, Text } from '@omniviewdev/kit';
+import { Button, Text, focusEntry } from '@omniviewdev/kit';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormStore } from '../../core/fields';
 import { SettingsJumpContext, type SettingsJump } from '../context';
@@ -46,8 +46,12 @@ function PageWithRevert({ page, ...rest }: { readonly page: PageView; readonly p
   const { form, session, fields } = page;
   const key = useSyncExternalStore(form.subscribe, () => session.changedSinceOpen(fields).join('\n'));
   const changes = key === '' ? 0 : key.split('\n').length;
-  return <Page page={page} {...rest} changes={changes} onRevert={() => {
-    void session.revertToOpen(fields); 
+  const [failed, setFailed] = useState(false);
+  return <Page page={page} {...rest} changes={changes} revertFailed={failed} onRevert={() => {
+    setFailed(false);
+    void session.revertToOpen(fields).then((reverted) => {
+      setFailed(!reverted);
+    });
   }} />;
 }
 
@@ -118,11 +122,13 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
 
   const [selected, setSelected] = useState<string | undefined>(() => memory.get() ?? pages[0]?.id);
   const wanted = pages.find(candidate => candidate.id === selected);
-  const selectedState = selected === undefined ? undefined : unavailable.get(selected);
+  // A page nested under a plugin's page (`plugin/<id>/<page>`) belongs to the plugin whose id is the first two parts.
+  const owner = selected?.startsWith('plugin/') === true ? selected.split('/', 2).join('/') : undefined;
+  const selectedState = selected === undefined ? undefined : unavailable.get(selected) ?? (owner === undefined ? undefined : unavailable.get(owner));
   const warning = selectedState?.warning;
-  // A discovered plugin with no exposed settings keeps its explicit target.
-  const pluginTarget = selected?.startsWith('plugin/') === true &&
-    (plugins.phase !== 'ready' || plugins.entries.some((plugin) => plugin.id === selected));
+  // A discovered plugin with no exposed settings keeps its explicit target, and so does a page of a plugin that is not available now.
+  const pluginTarget = owner !== undefined &&
+    (plugins.phase !== 'ready' || plugins.entries.some((plugin) => plugin.id === selected) || (selected !== owner && unavailable.has(owner)));
   const page = wanted ?? (pluginTarget ? undefined : pages[0]);
   const pageId = page?.id;
   if (!pluginTarget && pageId !== selected) {
@@ -136,19 +142,16 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
   }, [memory, pageId]);
 
   const layout = useRef<HTMLDivElement>(null);
-  const opening = useRef(true);
-  // Sheet opens the native dialog in its layout effect. Focus the page only after it is focusable.
+  // The same search opens both the native window and the sheet, even before plugin discovery finishes.
+  // A new native request remounts the body but keeps the window caption.
   useEffect(() => {
-    if (pageId === undefined || (!opening.current && document.activeElement !== document.body)) {
-      return;
+    const root = layout.current;
+    const active = document.activeElement;
+    const caption = root?.closest('[data-settings-part="window"]')?.querySelector('[data-settings-part="caption"] button');
+    if (root && (active === document.body || active === caption || active === root.closest('dialog')?.querySelector('[data-ov-part="close"]'))) {
+      focusEntry(root);
     }
-
-    opening.current = false;
-    // A search begun while discovery was running keeps the keyboard.
-    if (!layout.current?.contains(document.activeElement)) {
-      layout.current?.querySelector<HTMLElement>('nav [role="treeitem"][aria-selected="true"]')?.focus();
-    }
-  }, [pageId]);
+  }, []);
 
   // A fresh Body (including a new native request) cannot inherit a secret from an input that no longer exists.
   useEffect(() => {

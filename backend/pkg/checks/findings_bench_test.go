@@ -115,10 +115,12 @@ func BenchmarkStoreMemory(b *testing.B) {
 				before := heapAfterCollection()
 				store := buildStore(b, shape.subjects, shape.perSubject, shape.evidence)
 				held := heapAfterCollection() - before
-				findings := shape.subjects * shape.perSubject
+				// The store takes MaxPluginFindings of a plugin on a connection and no more, so the shapes of 100,000 findings hold that
+				// many: what it holds is what the metrics divide by.
+				findings := store.Stats().Open
 				b.ReportMetric(float64(held), "heap-bytes")
 				b.ReportMetric(float64(held)/float64(findings), "B/finding")
-				b.ReportMetric(float64(held)/float64(shape.subjects), "B/subject")
+				b.ReportMetric(float64(held)/float64(findings/shape.perSubject), "B/subject")
 				runtime.KeepAlive(store)
 			}
 		})

@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -18,6 +19,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -267,6 +270,7 @@ type fixtureOptions struct {
 	realm invocation.ContextScope
 	// windows is the transport that authenticates windows for the policy, none unless a test names one.
 	windows access.Windows
+	links   graphquery.LinkSource
 	// agents is the relay's policy for the connections an agent may read, none unless a test names one.
 	agents access.AgentPolicy
 }
@@ -322,7 +326,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	policy := access.New(historySources(), policyOptions...)
 	hub, upkeep := graphquery.New(graphquery.Config{
 		Reader: backend, Policy: policy, Admit: admission.admitLocation, WholePopulation: admission.wholePopulation, Gate: graphQueryGate{settings: settings, ingest: nil},
-		Depth: settings.NeighbourhoodDepth, Report: graphQueryReporter{log: admission.log},
+		Depth: settings.NeighbourhoodDepth, Report: graphQueryReporter{log: admission.log}, Links: options.links,
 	})
 	t.Cleanup(upkeep.Close)
 	return historyFixture{
@@ -475,6 +479,73 @@ func TestGraphHistoryRefusesAReferenceThatIsNotCurrentForItsRoute(t *testing.T) 
 
 	assert.Equal(t, "RESET_REQUIRED", codeOf(t, err))
 	assert.Zero(t, fixture.backend.readCount())
+}
+
+func TestGraphQueryRefusesTwoConnectionsBeforeAdmissionWithoutLinks(t *testing.T) {
+	from, to := historyTarget("web-0"), historyTarget("web-1")
+	to.Route.Connection = "other"
+	f := newHistoryFixture(t, fixtureOptions{deny: func(target invocation.Target) bool { return target.Connection == "other" }})
+	_, err := f.service.Path(t.Context(), graphquery.PathRequest{From: from, To: to, Direction: graphquery.PathAny})
+	assert.Equal(t, "INVALID_REQUEST", codeOf(t, err))
+	_, err = f.service.Explain(t.Context(), graphquery.ExplainRequest{From: from, To: to, Links: graphquery.LinksOff})
+	assert.Equal(t, "INVALID_REQUEST", codeOf(t, err))
+	assert.Empty(t, *f.admitted)
+	assert.Empty(t, *f.validated)
+}
+
+type historyLinkRules struct{ graphquery.LinkSource }
+
+func (historyLinkRules) Rules() []graphhistory.KeyLinkRule {
+	return []graphhistory.KeyLinkRule{{Name: "uses", Relationship: "uses", Strength: graphhistory.KeyStrong}}
+}
+
+func (historyLinkRules) States(into []links.TypeState) []links.TypeState { return into }
+
+func TestGraphQueryHiddenAndMissingEndsHaveTheSameFailureBeforeCatalog(t *testing.T) {
+	windows, open := newActionTestWindows(t.Context(), t, nil)
+	f := newHistoryFixture(t, fixtureOptions{
+		realm: windows.WindowRealm, windows: windows, links: historyLinkRules{},
+		deny: func(target invocation.Target) bool { return target.Connection == "hidden" },
+	})
+	ctx := open(1)
+	from, to := historyTarget("web-0"), historyTarget("web-1")
+	for _, connection := range []string{"hidden", "missing"} {
+		to.Route.Connection = connection
+		_, err := f.service.Path(ctx, graphquery.PathRequest{From: from, To: to, Direction: graphquery.PathAny})
+		assert.Equal(t, "NOT_FOUND", codeOf(t, err))
+		_, err = f.service.Explain(ctx, graphquery.ExplainRequest{From: from, To: to})
+		assert.Equal(t, "NOT_FOUND", codeOf(t, err))
+	}
+	assert.Empty(t, *f.validated)
+}
+
+func TestGraphQueryViewsDoNotFollowUnwatchedFarConnections(t *testing.T) {
+	target := historyTarget("web-0")
+	for verb, request := range map[string]any{
+		"path":    graphquery.PathRequest{From: target, To: target, Direction: graphquery.PathAny, Links: graphquery.LinksAll},
+		"explain": graphquery.ExplainRequest{From: target, To: target, Links: graphquery.LinksAll},
+		"diff":    graphquery.DiffRequest{Target: target, From: "1", Links: graphquery.LinksAll},
+		"find":    json.RawMessage(`{"target":` + hubConnection + `,"identifier":"sg-12345678"}`),
+	} {
+		body, err := json.Marshal(request)
+		require.NoError(t, err)
+		row, ok := graphVerbOf(verb)
+		require.True(t, ok)
+		decoded, err := row.decode(viewdata.GraphBinding{Read: verb, Request: body})
+		require.NoError(t, err)
+		switch read := decoded.(type) {
+		case pathRead:
+			assert.Equal(t, graphquery.LinksOff, read.request.Links)
+		case explainRead:
+			assert.Equal(t, graphquery.LinksOff, read.request.Links)
+		case diffRead:
+			assert.Equal(t, graphquery.LinksOff, read.request.Links)
+		case findRead:
+			assert.Equal(t, graphquery.LinksOff, read.request.Links)
+		default:
+			t.Fatalf("unexpected read %T", read)
+		}
+	}
 }
 
 func TestGraphQueryAdmitsBothEndsBeforeTakingASlot(t *testing.T) {

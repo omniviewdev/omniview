@@ -110,6 +110,27 @@ describe('the keyboard when a terminal opens', () => {
     expect(tab('one')).toHaveAttribute('aria-selected', 'true');
   });
 
+  it.each(['page', 'panel'])('does not take keys back after a move to another %s control while connecting', async (where) => {
+    const { terminals, loader } = mount({ open: true });
+    const feed = fakeTerminalFeed({ state: 'starting' });
+    act(() => {
+      terminals.sessions.open({ plugin: HOST, id: 'slow', title: 'slow', open: () => feed }, { focus: true });
+    });
+    await waitFor(() => {
+      expect(loader.engines).toHaveLength(1); 
+    });
+    const destination = where === 'page' ? inPage() : screen.getByRole('button', { name: 'Hide panel' });
+    act(() => {
+      destination.focus(); 
+    });
+    await act(async () => {
+      feed.set({ state: 'running' });
+      await Promise.resolve();
+    });
+    expect(destination).toHaveFocus();
+    expect(taken(loader)).toBe(0);
+  });
+
   it('is not taken by a terminal that arrives with no press behind it, nor by the model showing the panel', async () => {
     const { base, loader, make, user } = mount({ open: true });
     await user.click(typing());

@@ -30,6 +30,7 @@ type ingressRig struct {
 func newIngressRig(t *testing.T) *ingressRig {
 	t.Helper()
 	rig := newWatchRig(t, true)
+	rig.hub.policy = linkPolicy(rig.sources)
 	fixture := graphhistorytest.NewIngressFixture()
 	recorded, err := fixture.Record(context.Background(), rig.ref)
 	require.NoError(t, err)

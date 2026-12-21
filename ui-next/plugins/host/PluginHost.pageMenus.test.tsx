@@ -70,7 +70,7 @@ vi.mock('@wailsio/runtime', async original => {
     ...runtime,
     Call: {
       ...runtime.Call,
-      // eslint-disable-next-line @typescript-eslint/promise-function-async -- The binding must return a cancellable promise.
+      // oxlint-disable-next-line typescript/promise-function-async -- The binding must return a cancellable promise.
       ByName: vi.fn((name: string, ...args: unknown[]) => name === nativeCatalog.listPinned
         ? runtime.CancellablePromise.resolve(args[2] === nativeCatalog.type ? nativeCatalog.encoded : '[]')
         : runtime.Call.ByName(name, ...args)),

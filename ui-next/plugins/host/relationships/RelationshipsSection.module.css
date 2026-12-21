@@ -1,5 +1,20 @@
 /* The Relationships section's own rules, host composition: layer ov.shell, above the kit's parts. The groups stand one under another in the section's body; each is a heading with its count over the kit's rows. */
 @layer ov.shell {
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .graph {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    block-size: clamp(240px, 42vh, 420px);
+    border: 1px solid var(--ov-border-subtle);
+  }
+
   .body {
     display: flex;
     flex-direction: column;

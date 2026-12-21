@@ -23,7 +23,9 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	sdkcrash "github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
 
 // The plugin of S4's tests (docs/ui-next/status/S4.md): a real process that serves only the plugin protocol a test names, as a plugin built on an SDK of that protocol does, and that can misbehave in the ways a
@@ -93,7 +95,8 @@ func protocolChildInterceptors(mode string) []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 			protocolChildHeard(info.FullMethod)
-			if mode == modeHangShutdown && strings.HasSuffix(info.FullMethod, "/Shutdown") {
+			if (mode == modeHangShutdown && strings.HasSuffix(info.FullMethod, "/Shutdown")) ||
+				(mode == modeHangForward && (strings.HasSuffix(info.FullMethod, "/ListPortForwardSessions") || strings.HasSuffix(info.FullMethod, "/GetInfo"))) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}
@@ -178,11 +181,19 @@ func TestProtocolChildProcess(t *testing.T) {
 		time.Sleep(time.Minute)
 		return
 	}
+	plugins := goplugin.PluginSet{
+		"lifecycle": &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil}},
+	}
+	if mode == modeHangForward || mode == modeForward {
+		_, err = sdkcrash.Install(os.Getenv(crashDirEnv), sdkcrash.Options{
+			Meta: sdkcrash.Meta{PluginID: id, Service: "omniview.plugin." + id},
+		})
+		require.NoError(t, err)
+		plugins["networker"] = &networker.Plugin{Impl: shutdownForwards{}}
+	}
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: (&config.PluginMeta{ID: id}).GenerateHandshakeConfig(),
-		VersionedPlugins: map[int]goplugin.PluginSet{protocol: {
-			"lifecycle": &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil}},
-		}},
+		HandshakeConfig:  (&config.PluginMeta{ID: id}).GenerateHandshakeConfig(),
+		VersionedPlugins: map[int]goplugin.PluginSet{protocol: plugins},
 		GRPCServer: func(options []grpc.ServerOption) *grpc.Server {
 			return grpc.NewServer(append(options, protocolChildInterceptors(mode)...)...)
 		},

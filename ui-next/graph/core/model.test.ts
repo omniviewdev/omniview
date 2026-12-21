@@ -1,6 +1,6 @@
 import { graphLenses } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
-import { actionRun, address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
+import { actionRun, address, changePage, changes, COMPLETE, connection, coverageResult, edge, HOST_FACTS, info, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, STATUS_SINCE, version, versions, world } from '../testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FIND_ROUND_PAGES, HISTORY_PAGE, MAX_NODES } from './model';
 
@@ -93,14 +93,17 @@ describe('the access to a connection’s history', () => {
 
     made.model.setProjection(undefined, false, 'flow');
     expect(step(), 'a flow can use type defaults without choosing a preset').toBe(-1);
+    expect(calls, 'and asks once for the facts that it says itself').toHaveLength(2);
     made.model.setProjection(graphLenses.ownership, false);
     expect(step()).toBe(-1);
     expect(made.model.getSnapshot().scene?.spine).toEqual(['hierarchy']);
     made.model.setProjection(graphLenses.dependencies, false);
     expect(made.model.getSnapshot().scene?.direction).toBe('down');
+    expect(calls, 'a lens that needs no other facts is drawn from what is held').toHaveLength(2);
     made.model.setProjection(undefined, false);
     expect(step()).toBe(1);
-    expect(calls).toHaveLength(1);
+    expect(calls[2]?.request, 'rings ask for none').not.toHaveProperty('attributes');
+    expect(calls).toHaveLength(3);
   });
 
   it('replaces an in-flight read when the projected facts change, even at a fixed instant', async () => {
@@ -111,7 +114,7 @@ describe('the access to a connection’s history', () => {
     expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole']);
     made.model.setProjection({ ...graphLenses.ownership, groupBy: [{ by: 'fact', name: 'region' }] }, true);
     expect(calls[1]?.cancelled()).toBe(true);
-    expect(calls[2]?.request.attributes).toEqual(['status', 'statusRole', 'region']);
+    expect(calls[2]?.request.attributes).toEqual(['status', 'statusRole', 'region', ...HOST_FACTS, STATUS_SINCE]);
 
     const projected = neighbourhood([{ ...node('widgets', 'w1', 0, 'live', CHECKOUT), attributes: { region: 'east' } }]);
     calls[2]?.resolve(projected);

@@ -13,7 +13,7 @@ export { formatTime } from './formatTime';
 export type { TimeStyle } from './formatTime';
 export { formatUnit } from './formatUnit';
 export type { FormatUnitOptions } from './formatUnit';
-export { SEVERITY_PRESENTATION, SEVERITY_RANK, formatSeverity } from './severity';
+export { SEVERITY_PRESENTATION, SEVERITY_RANK, formatSeverity, isSeverity } from './severity';
 export type { SeverityPresentation } from './severity';
 export type {
   FieldType,

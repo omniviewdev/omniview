@@ -41,7 +41,7 @@ function levelNote(state: EffectiveLevel | undefined, form: FormStore): { readon
     : { title: 'Limited by your organization', text: `Your organization's policy allows no more than ${label}, so Omniview shares that for now.` };
 }
 
-type LevelStore = { state: EffectiveLevel | undefined; readonly listeners: Set<() => void>; stop: (() => void) | undefined; live: boolean };
+type LevelStore = { state: EffectiveLevel | undefined; readonly listeners: Set<() => void>; stop: (() => void) | undefined; /** Counts the lifetimes of the subscription: a read belongs to the one it began in, and is dropped when the last listener left or another began since. */ lifetime: number };
 
 const stores = new WeakMap<LevelReader, LevelStore>();
 
@@ -49,7 +49,7 @@ const stores = new WeakMap<LevelReader, LevelStore>();
 function storeOf(reader: LevelReader): LevelStore {
   let store = stores.get(reader);
   if (store === undefined) {
-    store = { state: undefined, listeners: new Set(), stop: undefined, live: false };
+    store = { state: undefined, listeners: new Set(), stop: undefined, lifetime: 0 };
     stores.set(reader, store);
   }
 
@@ -59,7 +59,8 @@ function storeOf(reader: LevelReader): LevelStore {
 function follow(reader: LevelReader, store: LevelStore, listener: () => void): () => void {
   store.listeners.add(listener);
   if (store.listeners.size === 1) {
-    store.live = true;
+    store.lifetime += 1;
+    const mine = store.lifetime;
     let heard = false;
     const tell = (next: EffectiveLevel | undefined) => {
       store.state = next;
@@ -74,7 +75,7 @@ function follow(reader: LevelReader, store: LevelStore, listener: () => void): (
     });
     void reader.read().then((first) => {
       // An event that came while the first read was on its way is newer than the read.
-      if (store.live && !heard && first !== undefined) {
+      if (store.lifetime === mine && !heard && first !== undefined) {
         tell(first);
       }
     });
@@ -83,7 +84,7 @@ function follow(reader: LevelReader, store: LevelStore, listener: () => void): (
   return () => {
     store.listeners.delete(listener);
     if (store.listeners.size === 0) {
-      store.live = false;
+      store.lifetime += 1;
       store.stop?.();
       store.stop = undefined;
       store.state = undefined;

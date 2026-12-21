@@ -86,8 +86,8 @@ const stopPageTelemetry = providePageTelemetry((pluginId, manifest) => windowTel
 import.meta.hot?.dispose(stopPageTelemetry);
 
 // A view of a plugin in Settings that threw is a placement error of that plugin (the host's own record of whose view it was); a view that is only missing or slow is no error and is not reported.
-const stopSlotFailures = provideSlotFailureReporter(({ pluginId, error }) => {
-  if (error !== undefined) {
+const stopSlotFailures = provideSlotFailureReporter(({ pluginId, reason, error }) => {
+  if (error !== undefined && reason !== 'timeout') {
     windowTelemetry.telemetry.boundary({ source: 'placement', pluginId })(error);
   }
 });

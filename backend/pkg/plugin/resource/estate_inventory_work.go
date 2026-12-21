@@ -16,6 +16,7 @@ import (
 const estateInventoryMaxCursorBytes = 8 << 10
 
 const estateInventoryInternalCode = "INTERNAL"
+const estateInventoryTimeoutCode = "TIMEOUT"
 
 type estateInventoryResult struct {
 	plan      estateInventoryPlan
@@ -58,6 +59,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 	input := HostEnumerateRequest{TargetID: resolved.TargetID, Request: resourcev2.EnumerateRequest{
 		Target: resolved.Target, PageSize: uint32(s.options.PageSize), Cursor: job.cursor, //nolint:gosec // Options are normalized to the SDK page-size bound.
 	}}
+	result.run.replayed = false
 	result.page, result.admission, result.err = c.enumerateInventory(ctx, pluginID, input, result.run)
 	if estateInventoryErrorCode(result.err) == scopeCodeResetRequired {
 		result.replan = errors.Is(result.err, errInventoryCatalogChanged) || !c.estateInventoryCurrent(batch, job.scope.stamp)
@@ -68,6 +70,9 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 func estateInventoryErrorCode(err error) string {
 	code := resourcev2.ErrorCode(err)
 	if code == estateInventoryInternalCode {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return estateInventoryTimeoutCode
+		}
 		return telemetryutil.ErrorClass(err)
 	}
 	return code
@@ -90,7 +95,8 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 		s.dropLaneLocked(lane)
 		return
 	}
-	if estateInventoryErrorCode(result.err) == scopeCodeConnectionNotStarted {
+	code := estateInventoryErrorCode(result.err)
+	if code == scopeCodeConnectionNotStarted {
 		if job.start == lane.start {
 			job.run = result.run
 			s.parkLaneLocked(lane)
@@ -104,6 +110,18 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 		return
 	}
 	job.run = result.run
+	// All partitions and windows share one in-flight job per route. Use the
+	// next queued read as the probe, without holding a worker while waiting.
+	// Catalog checks can succeed even when enumeration cannot.
+	if job.start == lane.start && job.run != nil && !job.run.replayed {
+		switch {
+		case result.err == nil:
+			lane.backoff = 0
+		case sourceTransientError(code) && !errors.Is(result.err, errInventoryStorage):
+			lane.backoff = min(estateInventoryMaxBackoff, max(estateInventoryBackoff, lane.backoff<<1))
+			lane.ready = now.Add(max(s.options.PagePace, lane.backoff))
+		}
+	}
 	if result.err != nil {
 		s.failScopeLocked(batch, job, result, now)
 	} else {

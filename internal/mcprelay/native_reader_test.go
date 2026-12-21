@@ -193,8 +193,8 @@ func TestGraphPopulationIsCertifiedForEachOperationAToolDeclares(t *testing.T) {
 }
 
 // Each tool of the graph family is admitted for the operations it declares and certified for a whole population in each, and for no other operation of the hub: the table is the whole of what an
-// agent may ask the hub through the relay. The linked list is the operation of one tool, and the dependents of a resource, a statement and the information of the history are the operation of none.
-// The hub requires the certificate of a whole population before it counts what a resource is linked to for an agent.
+// agent may ask the hub through the relay. The linked list and the statement are each the operation of one tool, and the dependents of a resource and the information of the history are the
+// operation of none. The hub requires the certificate of a whole population before it counts what a resource is linked to for an agent, and before it plans a statement for one.
 func TestEachGraphToolIsAdmittedForItsOwnOperationsAndNoOther(t *testing.T) {
 	declared := map[string][]string{
 		"neighbourhood": {graphquery.OperationNeighbourhood},
@@ -207,6 +207,7 @@ func TestEachGraphToolIsAdmittedForItsOwnOperationsAndNoOther(t *testing.T) {
 		"find":          {graphquery.OperationFind},
 		"catalog":       {graphquery.OperationCatalog},
 		"coverage":      {graphquery.OperationCoverage},
+		"statement":     {graphquery.OperationStatement},
 		"action_runs":   {graphquery.OperationActionRuns},
 	}
 	operations := []string{
@@ -268,7 +269,7 @@ func TestGraphToolsRequireAnExplicitSwitchOutsideEveryBuiltInPreset(t *testing.T
 	}
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	names := toolNames(t, session)
-	for _, verb := range []string{"neighbourhood", "linked", "path", "explain", "diff", "changes", "history", "find", "catalog", "coverage", "action_runs"} {
+	for _, verb := range []string{"neighbourhood", "linked", "path", "explain", "diff", "changes", "history", "find", "catalog", "coverage", "statement", "action_runs"} {
 		require.Contains(t, names, "omniview_graph_"+verb)
 	}
 	require.NotContains(t, names, "omniview_graph_related")

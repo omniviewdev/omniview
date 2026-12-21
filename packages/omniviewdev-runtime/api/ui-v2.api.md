@@ -14,6 +14,8 @@ import type { diffRecords } from '@omniviewdev/kit';
 import { FetchStatus } from '@tanstack/react-query';
 import type { formatUnit } from '@omniviewdev/kit';
 import type { GraphBoundary } from '@omniviewdev/kit';
+import type { GraphBoundaryKind } from '@omniviewdev/kit';
+import type { GraphChip } from '@omniviewdev/kit';
 import type { GraphEdgeRole } from '@omniviewdev/kit';
 import type { GraphFlowDirection } from '@omniviewdev/kit';
 import type { GraphGroup } from '@omniviewdev/kit';
@@ -21,6 +23,7 @@ import type { GraphKind } from '@omniviewdev/kit';
 import type { GraphLane } from '@omniviewdev/kit';
 import type { GraphMark } from '@omniviewdev/kit';
 import type { HistoryRow } from '@omniviewdev/kit';
+import type { isSeverity } from '@omniviewdev/kit';
 import type { isStatusRole } from '@omniviewdev/kit';
 import type { justBefore } from '@omniviewdev/kit';
 import type { LinkActivation } from '@omniviewdev/kit';
@@ -722,7 +725,7 @@ export type GraphActionRunsResult = {
 };
 
 // @public
-export function graphAttributes(lens: GraphLens | undefined, status: boolean): readonly string[];
+export function graphAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean): readonly string[];
 
 // @public
 export type GraphChipFormat = 'none' | 'cores' | 'bytes' | 'seconds' | 'count' | 'ratio' | 'percent' | 'bytes_per_second' | 'count_per_second' | 'duration';
@@ -738,12 +741,15 @@ export type GraphChipHint = {
 export type GraphGroupBy = {
     readonly by: 'scope';
     readonly dimension: string;
+    readonly kind?: GraphBoundaryKind;
 } | {
     readonly by: 'fact';
     readonly name: string;
 } | {
     readonly by: 'relation';
     readonly type: string;
+    readonly group?: 'source' | 'target';
+    readonly kind?: GraphBoundaryKind;
 } | {
     readonly by: 'connection';
 } | {
@@ -753,7 +759,7 @@ export type GraphGroupBy = {
 };
 
 // @public
-export function graphHintAttributes(lens: GraphLens | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[];
+export function graphHintAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>, hostFacts?: boolean): readonly string[];
 
 // @public
 export type GraphHints = {
@@ -897,6 +903,10 @@ export type GraphHistoryNode = {
     readonly unresolved: boolean;
     readonly stub?: GraphHistoryStub;
     readonly attributes?: GraphHistoryFacts;
+    readonly findings?: {
+        readonly count: number;
+        readonly severity: string;
+    } | null;
 };
 
 // @public (undocumented)
@@ -1047,9 +1057,11 @@ export type GraphHistoryVia = {
 // @public (undocumented)
 export type GraphKit = {
     readonly parseInstant: typeof parseInstant;
+    readonly formatUnit?: typeof formatUnit | undefined;
     readonly justBefore: typeof justBefore;
     readonly diffRecords: typeof diffRecords;
     readonly isStatusRole?: typeof isStatusRole | undefined;
+    readonly isSeverity?: typeof isSeverity | undefined;
 };
 
 // @public
@@ -1066,7 +1078,7 @@ export type GraphLens = {
         readonly dock: boolean;
         readonly stackAt: number;
     };
-    readonly relations: readonly string[] | 'all';
+    readonly relations: readonly string[] | 'all' | 'spine';
 };
 
 // @public
@@ -1074,6 +1086,26 @@ export function graphLensChoices(read?: ReadNeighbourhood, visuals?: Pick<Visual
 
 // @public
 export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' | 'dependencies', GraphLens>>;
+
+// @public
+export type GraphProjection = {
+    readonly nodes: readonly CanvasNode[];
+    readonly edges: readonly CanvasEdge[];
+    readonly kinds: Readonly<Record<string, GraphKind>>;
+    readonly groups: readonly GraphGroup[];
+    readonly boundaries: readonly GraphBoundary[];
+    readonly lanes: readonly GraphLane[];
+    readonly direction: GraphFlowDirection;
+    readonly spine: readonly GraphEdgeRole[];
+};
+
+// @public
+export type GraphProjectionEdge = Pick<SceneEdge, 'id' | 'source' | 'target'> & {
+    readonly edge: Pick<ReadEdge, 'type' | 'sense' | 'to' | 'via'>;
+};
+
+// @public
+export type GraphProjectionOptions = Pick<SceneOptions, 'kindName' | 'words' | 'layout' | 'lens' | 'groupBy' | 'fold' | 'graphVisuals' | 'formatUnit' | 'marks'>;
 
 // @public
 export type GraphRelationHint = {
@@ -1089,6 +1121,18 @@ export type GraphSelector = {
     readonly op: 'eq' | 'in' | 'present';
     readonly value?: string | number | boolean;
     readonly values?: readonly (string | number | boolean)[];
+};
+
+// @public
+export type GraphSignalDemand = {
+    readonly subjects: readonly GraphSignalSubject[];
+    readonly measures: readonly string[];
+};
+
+// @public
+export type GraphSignalSubject = {
+    readonly id: string;
+    readonly resource: NamedResource<ReadResource>;
 };
 
 // @public (undocumented)
@@ -1787,6 +1831,9 @@ export interface ObjectBinding {
 }
 
 // @public
+export function offeredGraphLenses(choices: readonly GraphLens[], roles: readonly GraphEdgeRole[] | undefined, active?: GraphLens): readonly GraphLens[];
+
+// @public
 export type OpenedResource = 'opened' | 'unavailable';
 
 // @public
@@ -1956,6 +2003,9 @@ export type PreparedMetricUnit = {
     readonly numerator: 'count' | 'bytes';
 };
 
+// @public
+export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], options: GraphProjectionOptions): GraphProjection;
+
 // @public (undocumented)
 export type QueryScope = readonly ScopeConstraint[];
 
@@ -2066,6 +2116,10 @@ export type ReadNode<Resource extends ReadResource = ReadResource> = {
         readonly type: string;
     } | null;
     readonly attributes?: Readonly<Record<string, unknown>>;
+    readonly findings?: {
+        readonly count: number;
+        readonly severity: string;
+    } | null;
 };
 
 // @public
@@ -2245,6 +2299,8 @@ export interface ResourcesBinding {
     // (undocumented)
     readonly connection: string;
     // (undocumented)
+    readonly first?: 'none' | 'page';
+    // (undocumented)
     readonly plugin: string;
     // (undocumented)
     readonly representation?: string;
@@ -2309,16 +2365,9 @@ export function roleOf(type: string): {
 export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => boolean;
 
 // @public (undocumented)
-export type Scene<Resource extends ReadResource = ReadResource> = {
-    readonly nodes: readonly CanvasNode[];
-    readonly edges: readonly CanvasEdge[];
-    readonly kinds: Readonly<Record<string, GraphKind>>;
-    readonly groups: readonly GraphGroup[];
-    readonly boundaries: readonly GraphBoundary[];
-    readonly lanes: readonly GraphLane[];
-    readonly direction: GraphFlowDirection;
-    readonly spine: readonly GraphEdgeRole[];
+export type Scene<Resource extends ReadResource = ReadResource> = GraphProjection & {
     readonly centreId: string;
+    readonly centreRoles?: readonly GraphEdgeRole[];
     readonly steps: number;
     readonly kindFacets: readonly SceneKindFacet[];
     readonly relationshipFacets: readonly SceneRelationshipFacet[];
@@ -2366,6 +2415,9 @@ export type SceneNode<Resource extends ReadResource = ReadResource> = {
     readonly id: string;
     readonly resource: NamedResource<Resource>;
     readonly attributes?: ReadNode['attributes'];
+    readonly chips?: readonly GraphChip[];
+    readonly findings?: NonNullable<CanvasNode['findings']>;
+    readonly signalAlerts?: ReadonlyMap<string, GraphChipHint>;
     readonly depth: number;
     readonly state: ReadNodeState;
     readonly unobserved: boolean;
@@ -2387,10 +2439,13 @@ export type SceneOptions = {
     readonly groupBy?: GraphLens['groupBy'] | undefined;
     readonly fold?: GraphLens['fold'] | undefined;
     readonly graphVisuals?: Pick<VisualReader, 'get'> | undefined;
-    readonly formatUnit?: typeof formatUnit | undefined;
+    readonly formatUnit?: GraphKit['formatUnit'];
     readonly liveStatus?: boolean | undefined;
     readonly recordedStatus?: boolean | undefined;
     readonly isStatusRole?: GraphKit['isStatusRole'];
+    readonly isSeverity?: GraphKit['isSeverity'];
+    readonly pictureAt?: string | undefined;
+    readonly parseInstant?: GraphKit['parseInstant'] | undefined;
     readonly marks?: {
         readonly nodes: ReadonlyMap<string, GraphMark>;
         readonly edges: ReadonlyMap<string, GraphMark>;
@@ -2410,6 +2465,11 @@ export type SceneRelationshipFacet = {
 export type SceneWords = {
     readonly relationship: (type: string) => string;
     readonly stateLabel: (state: ReadNodeState, unobserved: boolean, unresolved: boolean) => string;
+    readonly chips?: {
+        readonly restarts: (count: number) => string;
+        readonly ready: (count: number, desired?: number) => string;
+        readonly age: (seconds: number) => string;
+    };
 };
 
 // @public
@@ -2669,6 +2729,9 @@ export const useConnections: (input: UseConnectionsOptions) => {
 export type UseConnectionsOptions = {
     plugin?: string;
 };
+
+// @public
+export function useGraphSignalDemand(subjects: readonly GraphSignalSubject[], measures: readonly string[] | 'catalog', enabled?: boolean): GraphSignalDemand;
 
 // @public
 export function useMetricCatalog(options: UseMetricCatalogOptions): UseQueryResult<MetricCatalog | null>;
@@ -3099,19 +3162,19 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
 // dist/ui-v2/resource/v2/graph-history.d.ts:304:5 - (ae-forgotten-export) The symbol "GraphWatchRunLink" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:315:5 - (ae-forgotten-export) The symbol "GraphTruncation" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:317:5 - (ae-forgotten-export) The symbol "GraphSkipped" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:346:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:353:5 - (ae-forgotten-export) The symbol "GraphHistoryIndexing" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:357:5 - (ae-forgotten-export) The symbol "GraphHistoryKeysLeft" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:359:5 - (ae-forgotten-export) The symbol "GraphHistoryDangling" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:361:5 - (ae-forgotten-export) The symbol "GraphHistoryLeftOut" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:394:5 - (ae-forgotten-export) The symbol "GraphHistoryStub" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:417:5 - (ae-forgotten-export) The symbol "GraphHistoryFacts" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:424:5 - (ae-forgotten-export) The symbol "GraphHistoryLinkCut" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:426:5 - (ae-forgotten-export) The symbol "GraphHistoryCounts" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:472:5 - (ae-forgotten-export) The symbol "GraphHistoryCountRow" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:535:5 - (ae-forgotten-export) The symbol "GraphHistoryChangeRun" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:565:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:602:5 - (ae-forgotten-export) The symbol "GraphHistoryCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:351:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:358:5 - (ae-forgotten-export) The symbol "GraphHistoryIndexing" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:362:5 - (ae-forgotten-export) The symbol "GraphHistoryKeysLeft" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:364:5 - (ae-forgotten-export) The symbol "GraphHistoryDangling" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:366:5 - (ae-forgotten-export) The symbol "GraphHistoryLeftOut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:399:5 - (ae-forgotten-export) The symbol "GraphHistoryStub" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:430:5 - (ae-forgotten-export) The symbol "GraphHistoryFacts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:437:5 - (ae-forgotten-export) The symbol "GraphHistoryLinkCut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:439:5 - (ae-forgotten-export) The symbol "GraphHistoryCounts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:485:5 - (ae-forgotten-export) The symbol "GraphHistoryCountRow" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:548:5 - (ae-forgotten-export) The symbol "GraphHistoryChangeRun" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:578:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:615:5 - (ae-forgotten-export) The symbol "GraphHistoryCount" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

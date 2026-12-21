@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -220,13 +221,27 @@ func quoteLiteralPercents(s string) string {
 	return quoted.String()
 }
 
+// Format characters can split a sensitive key even when they do not affect its visible spelling.
+func visibleKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r > unicode.MaxASCII && unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // Check both the original and what removing invisible characters reassembles.
 // A fact key protects its whole value, whatever shape the value has.
 func redactSpelling(s string, factKey bool) (string, bool) {
 	reserved := func(text string) bool {
 		return graphquery.ReservedHandle(text) || factKey && devdiag.SensitiveKey(text)
 	}
-	plain := agentout.Plain(s)
+	spelling := s
+	if factKey {
+		spelling = visibleKey(s)
+	}
+	plain := agentout.Plain(spelling)
 	if reserved(plain) || plain != s && (reserved(s) || agentout.Redact(s) != s) {
 		return devdiag.Placeholder, false
 	}

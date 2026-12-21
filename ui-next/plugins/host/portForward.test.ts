@@ -117,7 +117,7 @@ const CONNECTION_GONE = 'Connection \'north\' not found for plugin \'acme\'.';
 const SESSION_GONE = 'Session \'forward-1\' was not found.';
 
 /** A call that rejects with `value`, whatever it is: what the runtime rejects with is not always an `Error` (a call that was cancelled rejects with the text `cancelled`). */
-// eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the runtime's own cancellation is the string `cancelled`
+// oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the runtime's own cancellation is the string `cancelled`
 const rejecting = (value: unknown) => async (): Promise<never> => Promise.reject(value);
 
 /** The refusal a call rejects with: it fails the test when the call did not reject, or rejected with anything but a `PortForwardError`. */

@@ -1489,7 +1489,7 @@ describe('GraphCanvas: activity', () => {
     expect(pulse(container)).not.toBeNull();
   });
 
-  it.each(['dot', 'card'] as const)('turns only the first three live progress indicators in reading order without hiding any work (%s)', (form) => {
+  it.each(['dot', 'card'] as const)('draws every live progress indicator of a flow still, and turns only the first three in the list in reading order (%s)', (form) => {
     const nodes = Array.from({ length: 6 }, (_, index): CanvasNode => ({
       ...cfg, form, id: String(index), label: `Task ${String(index)}`, activity: 'progress', state: index === 0 ? 'last-seen' : 'present',
     }));
@@ -1498,15 +1498,16 @@ describe('GraphCanvas: activity', () => {
     const indicator = form === 'dot' ? '[data-ov-form="dot"] [data-ov-part="activity-arc"]' : '[data-ov-form="card"] [data-ov-role="progress"] [data-ov-status-glyph]';
     const spin = form === 'dot' ? '[data-ov-spin="true"]' : '[data-ov-icon-motion="spin"]';
     const turning = () => [...cameraLayer(container).querySelectorAll(`${indicator}${spin}`)].map((icon) => icon.closest('[data-ov-id]')?.getAttribute('data-ov-id')).sort();
+    // A flow turns nothing by itself, and nothing at all at rest. Asked to animate, it turns what is in view for a while after its last change (`GraphCanvas.motion.test.tsx`).
     expect(cameraLayer(container).querySelectorAll(indicator)).toHaveLength(6);
-    expect(turning()).toEqual(['1', '2', '3']);
+    expect(turning()).toEqual([]);
     rerender(<GraphCanvas {...input} selectedId="5" />);
-    expect(turning()).toEqual(['1', '2', '3']);
+    expect(turning()).toEqual([]);
     expect(pulse(container)).toBeNull();
 
     const next = nodes.map((node) => node.id === '2' ? { ...node, activity: 'healthy' as const } : node);
     rerender(<GraphCanvas {...input} nodes={next} />);
-    expect(turning()).toEqual(['1', '3', '4']);
+    expect(turning()).toEqual([]);
     rerender(<GraphCanvas {...input} nodes={next} view="list" />);
     expect(screen.getAllByRole('cell', { name: /In progress/ })).toHaveLength(5);
     expect([...container.querySelectorAll('[data-ov-icon-motion="spin"]')].map((icon) => icon.closest('tr')?.getAttribute('data-ov-id'))).toEqual(['1', '3', '4']);

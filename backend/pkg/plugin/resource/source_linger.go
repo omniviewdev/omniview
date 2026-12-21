@@ -106,6 +106,23 @@ func (sc *sourceCoordinator) closeLingering(pluginID, connectionID string) {
 	sc.closeSessions(closing)
 }
 
+// A lingering session can be reclaimed by makeRoomLocked.
+func (sc *sourceCoordinator) tickRoomLocked(pluginID, connection string) bool {
+	if len(sc.sessions) < maxSourceSessions {
+		return true
+	}
+	active := 0
+	for _, s := range sc.sessions {
+		if s.pluginID == pluginID && s.target.Route.Connection == connection && s.lingering == nil {
+			active++
+			if active >= maxSourceSessions {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // makeRoomLocked sees that one more session of the connection may open. A connection holds at most maxSourceSessions, the ones that are read and the ones that linger together.
 // When it holds that many, the session that has lingered longest is taken out of the coordinator to make room, and the caller closes it once it holds no lock. When none lingers, the
 // open is refused with RESOURCE_LIMIT, as every limit is: a session that is read is not closed for a reader that is not yet one. The caller holds the coordinator's lock.

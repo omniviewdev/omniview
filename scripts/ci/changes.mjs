@@ -135,6 +135,7 @@ export const GATED = [
   { flag: 'host', workflow: 'pr-checks.yml', job: 'go-checks', check: 'Go checks' },
   { flag: 'host', workflow: 'pr-checks.yml', job: 'go-lint', check: 'Go lint' },
   { flag: 'code', workflow: 'pr-checks.yml', job: 'c02-corpus', check: 'C02 error transport corpus and runtime contract' },
+  { flag: 'ui', workflow: 'pr-checks.yml', job: 'ui-packages', check: 'UI workspace packages' },
   { flag: 'ui', workflow: 'pr-checks.yml', job: 'ui-build', check: 'UI build, lint and contracts' },
   { flag: 'ui', workflow: 'pr-checks.yml', job: 'ui-test', check: 'UI component tests' },
 ];

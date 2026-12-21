@@ -5,7 +5,7 @@ import { RovingGroup } from '../RovingGroup';
 import { SegmentedControl } from '../SegmentedControl';
 import { tip } from '../TooltipHost';
 import styles from './GraphControls.module.css';
-import { graphChoices, GraphViewToggle } from './GraphViewToggle';
+import { graphChoices, GraphViewToggle, LAYOUTS } from './GraphViewToggle';
 import type { GraphCanvasReady } from './types';
 import { WORDS } from './words';
 
@@ -29,11 +29,6 @@ export type GraphControlsProps = {
   /** A narrow canvas uses glyphs for the choices and keeps the layout commands and fit. The wheel, pinch and keys still zoom. */
   readonly compact?: boolean | undefined;
 } & Pick<GraphCanvasReady, 'layout' | 'onLayoutChange' | 'direction' | 'onDirectionChange' | 'view' | 'onViewChange' | 'openElsewhere'> & DataAttributes;
-
-const LAYOUTS = graphChoices([
-  { value: 'rings', label: WORDS.layoutRings, icon: 'target' },
-  { value: 'flow', label: WORDS.layoutFlow, icon: 'workflow' },
-]);
 
 const DIRECTIONS = graphChoices([
   { value: 'right', label: WORDS.directionRight, icon: 'arrow-right' },

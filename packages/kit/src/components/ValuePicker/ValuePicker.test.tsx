@@ -282,6 +282,7 @@ describe('ValuePicker', () => {
     expect(screen.getByRole('listbox')).toBeDefined();
     alone.rerender(own('Not now.'));
     expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
     alone.rerender(own());
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(trigger().getAttribute('aria-expanded')).toBe('false');

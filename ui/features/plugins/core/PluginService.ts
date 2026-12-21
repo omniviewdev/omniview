@@ -1732,7 +1732,7 @@ export class PluginService {
             clearTimeout(timer);
             recordPluginImport(pluginId, source, start, { ok: false, error: err }, { timedOut: false, lateSettle: false });
             // Pass the original rejection through unchanged.
-            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+            // oxlint-disable-next-line typescript/prefer-promise-reject-errors
             reject(err);
           } else if (timedOut) {
             recordPluginImport(pluginId, source, start, { ok: false, error: err }, { timedOut: true, lateSettle: true });

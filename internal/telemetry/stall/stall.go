@@ -133,7 +133,7 @@ func New(opts Options) (*Monitor, error) {
 		m.flight = &recorder{
 			dir: opts.FlightDir, off: getenv(EnvFlightRecorder) == "off", apply: sync.Mutex{},
 			mu: sync.Mutex{}, rec: nil, armed: false, blocked: true, closed: false, taken: 0, last: time.Time{},
-			demandTaken: 0, demandLast: time.Time{},
+			rpcTaken: false, epoch: 0, demandTaken: 0, demandLast: time.Time{},
 		}
 	}
 	return m, nil

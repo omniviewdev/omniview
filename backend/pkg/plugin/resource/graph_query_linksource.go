@@ -44,6 +44,13 @@ func (s graphLinkSource) Hash(ctx context.Context, kind, value string) (string, 
 
 func (s graphLinkSource) index() *links.Index { return s.ingest.linkIndex.index.Load() }
 
+func (s graphLinkSource) Holders(ctx context.Context, plugin, connection string, digest links.Digest, offset int, page []links.Resource) (int, int, error) {
+	if index := s.index(); index != nil {
+		return index.Holders(ctx, plugin, connection, digest, offset, page)
+	}
+	return 0, 0, ctx.Err()
+}
+
 // Keys is [links.Reader.Keys]: the keys a resource carries, as the index holds them.
 func (s graphLinkSource) Keys(resource links.Resource, into []links.Key) ([]links.Key, bool) {
 	if index := s.index(); index != nil {

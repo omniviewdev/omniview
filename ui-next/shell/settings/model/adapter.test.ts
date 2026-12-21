@@ -368,6 +368,16 @@ describe('declared metadata', () => {
     expect(compileSchema(model.schema).ok).toBe(true);
   });
 
+  it('judges a select that offers a falsy value by its options, not by whether it is empty', () => {
+    const model = one([
+      setting('flag', 'select', 'Flag', '', false, { options: [{ value: true, label: 'Yes', description: '' }, { value: false, label: 'No', description: '' }] }),
+      setting('when_on', 'toggle', 'On', '', true, { enabledWhen: { setting: 'flag' } }),
+      setting('when_off', 'toggle', 'Off', '', true, { enabledWhen: { setting: 'flag', truthy: false } }),
+    ], {});
+    expect(find(model, 'x.when_on')?.enabledWhen).toEqual({ field: 'x.flag', in: [true] });
+    expect(find(model, 'x.when_off')?.enabledWhen).toEqual({ field: 'x.flag', in: [false] });
+  });
+
   it('places grouped settings in their section, nests a group, and sends an undeclared group to the page', () => {
     const model = one([
       setting('a', 'toggle', 'A', '', true, { group: 'g1', order: 2 }),

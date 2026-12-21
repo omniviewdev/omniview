@@ -1,8 +1,10 @@
 import type { AuthorityClient, Cancellable, GraphBinding } from '@omniviewdev/runtime/api';
+import type { HistoryHostV1 } from '@omniviewdev/runtime/ui/v2';
 import { cancellable } from '../../../graph/core/lane';
 import { createKindsPort, type KindsClient } from '../../../graph/kinds';
 import type { KindNames } from './model';
 import type { RelationshipsRequest } from './read';
+import type { Refreshes } from './refreshes';
 
 // What the Relationships section asks of the window: the binding of the neighbourhood of an object, and the names of the kinds it is made of. The section reads the hub through `useBinding`, which the host keeps current with one watch of the hub for every
 // reader; what it follows is the binding's, and nothing here follows a history (a plugin's own handle, `ContextV1.history`, exists only where the person records the connection).
@@ -26,6 +28,16 @@ export type RelationshipsSource = {
   readonly authority: AuthorityClient;
   /** The connection's plugin, asked for the catalog of its kinds: the runtime's `ResourceClient.Catalog`. */
   readonly catalog: KindsClient['catalog'];
+};
+
+/** The window shares the read port across sections, but only the current page can grant navigation for its connection. */
+export type RelationshipsSlotProps = {
+  readonly source: RelationshipsSource;
+  readonly request: RelationshipsRequest;
+  /** The page's Refresh: the section reads again when it is asked. */
+  readonly refreshes: Refreshes;
+  /** Absent when this page cannot open a recorded resource. Never cache this grant with the window's reads. */
+  readonly history?: Pick<HistoryHostV1, 'show'> | undefined;
 };
 
 const ports = new WeakMap<RelationshipsSource, RelationshipsPort>();

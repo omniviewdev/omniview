@@ -1,7 +1,6 @@
 // Provenance: carried as an engine from omniviewdev/ui at 65bbefb, packages/base-ui/src/components/data-table/utils/createAdaptiveSortedRowModel.ts
 // (last changed by 470b8f2, "Improve shared table rendering (#125)"). The body is unchanged; only this note and the file name are new.
 // It imports nothing but @tanstack/react-table. Register: docs/ui-next/optimisations.md T-15 and MNR-T7.
-/* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- carried as it was: the kit compiles with noUncheckedIndexedAccess, the lint project (tsconfig.app.json) does not, so the assertions on indexed access are needed by tsc and look unneeded to the rule */
 import {
   createSortedRowModel,
   sortFn_alphanumeric,

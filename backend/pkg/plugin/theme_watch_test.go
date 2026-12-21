@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,9 +158,10 @@ func TestLinkedThemeSavesKeepOneRunningCatalog(t *testing.T) {
 	require.Empty(t, next().Owners)
 	atomicThemeSave(t, family, themeFamily("#EDEDED"))
 	pm.pollLinkedThemes(watch)
-	// A load completing after the shutdown snapshot cannot publish either.
+	// Quit fences new loads as well as edits that were already in flight.
+	publishLate()
 	_, err = pm.LoadPlugin(themeOwner, opts)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, context.Canceled)
 	require.Empty(t, pm.ListThemeFamilies().Owners)
 	require.Empty(t, events)
 }

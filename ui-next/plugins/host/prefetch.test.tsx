@@ -425,7 +425,7 @@ describe('PrefetchHost', () => {
     const never = new Promise<never>(() => undefined);
     const { container } = draw(prefetcher, {
       widgets: () => {
-        // eslint-disable-next-line @typescript-eslint/only-throw-error -- how a suspending hook says it waits
+        // oxlint-disable-next-line typescript/only-throw-error -- how a suspending hook says it waits
         throw never;
       },
     });

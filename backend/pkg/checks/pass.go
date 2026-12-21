@@ -105,8 +105,11 @@ func (p *pass) run(ctx context.Context, subjects []Subject) error {
 		if err != nil {
 			return err
 		}
-		for _, run := range p.capRuns {
-			p.e.capped(p.c, run)
+		if len(p.capRuns) > 0 {
+			for _, run := range p.capRuns {
+				p.e.capped(p.c, run)
+			}
+			p.e.crowded(p.c)
 		}
 		clear(p.capRuns)
 		p.capRuns = p.capRuns[:0]
@@ -115,9 +118,10 @@ func (p *pass) run(ctx context.Context, subjects []Subject) error {
 	return nil
 }
 
-// turn judges subjects until it has made a turn's evaluations, or none are left, and returns how many subjects it took. It
-// holds the lock of the type, so that nothing else judges an object of the type between the moment it reads the table and the
-// moment it records what it found.
+// turn judges subjects until it holds a turn's evaluations, or none are left, and returns how many subjects it took. A check
+// with Each gives an evaluation for each part of a subject, and each counts: what a turn holds is what the store takes in one
+// hold of its lock, whatever the lists of the subjects are. It holds the lock of the type, so that nothing else judges an
+// object of the type between the moment it reads the table and the moment it records what it found.
 func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, error) {
 	ts := p.ts
 	p.c.turns.RLock()
@@ -133,7 +137,7 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	w.programs = p.e.programs(ts, runs, w.programs[:0])
 	defer p.release(w)
 	evaluations, consumed := 0, 0
-	for consumed < len(subjects) && consumed < p.e.turn && evaluations < p.e.turn {
+	for consumed < len(subjects) && consumed < p.e.turn && evaluations < p.e.turn && len(w.evals) < p.e.turn {
 		count, err := p.subject(ctx, w, &subjects[consumed], runs, accts)
 		if err != nil {
 			return 0, err
