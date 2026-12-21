@@ -78,13 +78,13 @@ func TestWatchRecoversVanishingDirectoriesWithoutSkippingRealErrors(t *testing.T
 		t.Fatalf("missed replacement after transient Add failure: seen=%v err=%v", seen, err)
 	}
 	add := func(string) error { return nil }
-	if err := g.registerWatchTree(tmp, false, add); err != nil {
+	if err = g.registerWatchTree(tmp, false, add); err != nil {
 		t.Fatalf("vanished optional event root: %v", err)
 	}
-	if err := g.registerWatchTree(tmp, true, add); !errors.Is(err, os.ErrNotExist) {
+	if err = g.registerWatchTree(tmp, true, add); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing required root accepted: %v", err)
 	}
-	if err := g.registerWatchTree(replacement, false, func(string) error { return os.ErrPermission }); !errors.Is(err, os.ErrPermission) {
+	if err = g.registerWatchTree(replacement, false, func(string) error { return os.ErrPermission }); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("permission error lost: %v", err)
 	}
 }

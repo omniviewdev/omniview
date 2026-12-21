@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"sort"
 
@@ -126,7 +125,7 @@ func Inspect(ctx context.Context, w devcontract.ResolvedWorkspace, requests []Re
 		} else if entry != nil {
 			_, e := observeEntry(ctx, entry, true)
 			if e == nil && (entry.Pending != nil || entry.Cleanup != nil) {
-				item.Conflict = entryConflict(entry, item.Phase, nil, fmt.Errorf("producer publication or cleanup is incomplete"))
+				item.Conflict = entryConflict(entry, item.Phase, nil, errors.New("producer publication or cleanup is incomplete"))
 				if j.Restoring {
 					item.Conflict.Guidance = "Restoration preflight passed for this producer. Resume the interrupted teardown only after every producer passes and all writers stop."
 				}
@@ -148,20 +147,21 @@ func Inspect(ctx context.Context, w devcontract.ResolvedWorkspace, requests []Re
 				}
 			}
 		} else {
-			actual, e := snapshotPathContext(ctx, spec, nil)
-			if e != nil {
+			actual, snapshotErr := snapshotPathContext(ctx, spec, nil)
+			switch {
+			case snapshotErr != nil:
 				var substitution *pathConflict
-				if !errors.As(e, &substitution) {
-					return report, e
+				if !errors.As(snapshotErr, &substitution) {
+					return report, snapshotErr
 				}
-				item.Conflict = conflict(spec, "unowned", "admission", nil, nil, e)
-			} else if spec.Kind == modules {
+				item.Conflict = conflict(spec, "unowned", "admission", nil, nil, snapshotErr)
+			case spec.Kind == modules:
 				if len(actual) > 0 {
-					item.Conflict = conflict(spec, "unowned", "admission", actual, nil, fmt.Errorf("preexisting dependency root has no ownership receipt"))
+					item.Conflict = conflict(spec, "unowned", "admission", actual, nil, errors.New("preexisting dependency root has no ownership receipt"))
 				} else {
-					item.Ownership = "absent"
+					item.Ownership = absentKind
 				}
-			} else {
+			default:
 				files, e := tracked(ctx, spec)
 				if e != nil {
 					return report, e
@@ -188,7 +188,7 @@ func Inspect(ctx context.Context, w devcontract.ResolvedWorkspace, requests []Re
 		return report, err
 	}
 	if !bytes.Equal(before, after) {
-		return report, fmt.Errorf("ownership metadata changed during inspection; retry read-only inspection")
+		return report, errors.New("ownership metadata changed during inspection; retry read-only inspection")
 	}
 	return report, nil
 }

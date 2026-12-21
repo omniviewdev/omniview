@@ -1,6 +1,7 @@
 package devoutputs
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -24,7 +25,7 @@ type volumePin struct {
 	prefix string
 }
 
-var volumes struct {
+var volumes struct { //nolint:gochecknoglobals // Overlapping observations share locked descriptor pins until the last reader exits.
 	sync.RWMutex
 	readers int
 	pins    map[int32]volumePin
@@ -77,25 +78,33 @@ func darwinDirectoryIdentity(path string, fd int, stat *unix.Stat_t) (string, er
 	}
 	volumes.RUnlock()
 	if !ok {
-		if fd == -1 {
-			var err error
-			fd, err = unix.Open(path, unix.O_EVTONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
-			if err != nil {
-				return "", &os.PathError{Op: "open", Path: path, Err: err}
-			}
-			defer unix.Close(fd)
-			var held unix.Stat_t
-			if err = unix.Fstat(fd, &held); err != nil || held.Dev != stat.Dev || held.Ino != stat.Ino {
-				return "", fmt.Errorf("output directory changed during volume lookup: %q", path)
-			}
-		}
 		var err error
-		pin, err = pinVolume(fd, stat.Dev)
+		pin, err = pinDirectoryVolume(path, fd, stat)
 		if err != nil {
-			return "", fmt.Errorf("cannot verify durable output volume for %q: %w", path, err)
+			return "", err
 		}
 	}
 	return pin.prefix + strconv.FormatUint(stat.Ino, 10), nil
+}
+
+func pinDirectoryVolume(path string, fd int, stat *unix.Stat_t) (volumePin, error) {
+	if fd == -1 {
+		var err error
+		fd, err = unix.Open(path, unix.O_EVTONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+		if err != nil {
+			return volumePin{}, &os.PathError{Op: "open", Path: path, Err: err}
+		}
+		defer unix.Close(fd)
+		var held unix.Stat_t
+		if err = unix.Fstat(fd, &held); err != nil || held.Dev != stat.Dev || held.Ino != stat.Ino {
+			return volumePin{}, fmt.Errorf("output directory changed during volume lookup: %q", path)
+		}
+	}
+	pin, err := pinVolume(fd, stat.Dev)
+	if err != nil {
+		return volumePin{}, fmt.Errorf("cannot verify durable output volume for %q: %w", path, err)
+	}
+	return pin, nil
 }
 
 func pinVolume(fd int, device int32) (volumePin, error) {
@@ -110,7 +119,7 @@ func pinVolume(fd int, device int32) (volumePin, error) {
 	var mounted unix.Stat_t
 	if err = unix.Fstat(root, &mounted); err != nil || mounted.Dev != device {
 		unix.Close(root)
-		return volumePin{}, fmt.Errorf("volume mount point changed")
+		return volumePin{}, errors.New("volume mount point changed")
 	}
 	id, err := persistentVolumeUUID(root)
 	if err != nil {
@@ -144,8 +153,11 @@ type volumeAttributes struct {
 // Request volume attributes only on the verified root descriptor. x/sys has
 // the Darwin ABI constants but no fgetattrlist wrapper.
 func persistentVolumeUUID(root int) (uuid.UUID, error) {
-	attrs := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Volattr: unix.ATTR_VOL_INFO | unix.ATTR_VOL_CAPABILITIES | unix.ATTR_VOL_UUID}
+	var attrs unix.Attrlist
+	attrs.Bitmapcount = unix.ATTR_BIT_MAP_COUNT
+	attrs.Volattr = unix.ATTR_VOL_INFO | unix.ATTR_VOL_CAPABILITIES | unix.ATTR_VOL_UUID
 	var result volumeAttributes
+	//nolint:staticcheck // No libSystem wrapper exposes descriptor-based fgetattrlist in x/sys.
 	_, _, errno := syscall.Syscall6(unix.SYS_FGETATTRLIST, uintptr(root), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&result)), unsafe.Sizeof(result), 0, 0)
 	if errno != 0 {
 		return uuid.Nil, errno
@@ -156,7 +168,7 @@ func persistentVolumeUUID(root int) (uuid.UUID, error) {
 func (result volumeAttributes) persistentUUID() (uuid.UUID, error) {
 	const persistentObjectIDs = 1 // VOL_CAP_FMT_PERSISTENTOBJECTIDS, sys/attr.h
 	if uintptr(result.Length) != unsafe.Sizeof(result) || result.Valid[0]&result.Capabilities[0]&persistentObjectIDs == 0 || result.UUID == uuid.Nil {
-		return uuid.Nil, fmt.Errorf("filesystem lacks a volume UUID or persistent object IDs")
+		return uuid.Nil, errors.New("filesystem lacks a volume UUID or persistent object IDs")
 	}
 	return result.UUID, nil
 }

@@ -195,7 +195,7 @@ func (s *Service) StartCapture(r CaptureRequest) (Capture, error) {
 		}
 		c.ElapsedSeconds = sampledElapsed(c)
 		c.EndedAt = time.Now()
-		c.Status = "incomplete"
+		c.Status = statusIncomplete
 		c.Coverage.Complete = false
 		c.Error = "capture deadline reached without endpoint collection"
 		if err := s.persist(c); err != nil {

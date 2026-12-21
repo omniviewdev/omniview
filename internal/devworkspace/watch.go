@@ -14,8 +14,15 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/devsession"
+)
+
+const (
+	workspaceManifestFile = "workspace.json"
+	packageManifestFile   = "package.json"
+	goSumFile             = "go.sum"
 )
 
 // ManagedBuildHooks deliberately excludes Start/Stop; A08 owns plugin processes
@@ -70,16 +77,16 @@ func ignoredBuildDirectory(name string) bool {
 
 func (g *BuildGraph) generatedSourceOutput(path string) bool {
 	for _, n := range g.Nodes {
-		if n.Kind == "javascript" && filepath.Dir(path) == n.Directory && devoutputs.IsViteConfigTemporaryFile(filepath.Base(path)) {
+		if n.Kind == javascriptKind && filepath.Dir(path) == n.Directory && devoutputs.IsViteConfigTemporaryFile(filepath.Base(path)) {
 			return true
 		}
-		if n.ID == "bindings" {
+		if n.ID == bindingsNode {
 			root := filepath.Join(n.Directory, "packages", "omniviewdev-runtime", "src", "bindings")
 			if path == root || inside(root, path) {
 				return true
 			}
 		}
-		if n.ID == "host-frontend" && path == filepath.Join(n.Directory, "ui", "providers", "monaco", "yaml.worker.bundle.js") {
+		if n.ID == hostFrontendNode && path == filepath.Join(n.Directory, "ui", "providers", "monaco", "yaml.worker.bundle.js") {
 			return true
 		}
 	}
@@ -88,7 +95,7 @@ func (g *BuildGraph) generatedSourceOutput(path string) bool {
 
 func sourceManifest(path string) bool {
 	switch filepath.Base(path) {
-	case "workspace.json", "plugin.yaml", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", ".npmrc", ".pnpmfile.cjs", ".pnpmfile.mjs", "pnpmfile.cjs", "go.mod", "go.sum":
+	case workspaceManifestFile, pluginMetadataFile, packageManifestFile, upstreamWorkspaceFile, canonicalLockName, ".npmrc", ".pnpmfile.cjs", ".pnpmfile.mjs", "pnpmfile.cjs", goModuleFile, goSumFile:
 		return true
 	}
 	return false
@@ -117,7 +124,7 @@ func (g *BuildGraph) affectedNodes(paths []string, propagateBindings bool) ([]Bu
 		g.selectSourceOwners(selected, host, path)
 	}
 	for _, n := range g.Nodes {
-		if n.Kind != "javascript" {
+		if n.Kind != javascriptKind {
 			continue
 		}
 		if slices.ContainsFunc(n.Dependencies, func(dep string) bool {
@@ -126,7 +133,7 @@ func (g *BuildGraph) affectedNodes(paths []string, propagateBindings bool) ([]Bu
 			selected[n.ID] = true
 		}
 	}
-	if g.rebuildEmbeddedFrontend && selected["host-frontend"] {
+	if g.rebuildEmbeddedFrontend && selected[hostFrontendNode] {
 		selected["host-backend"] = true
 	}
 	nodes := []BuildNode{}
@@ -148,7 +155,7 @@ func (g *BuildGraph) selectSourceOwners(selected map[string]bool, host, path str
 	// Prefer package roots to the enclosing host checkout.
 	matched := false
 	for _, n := range g.Nodes {
-		if n.Kind == "javascript" && n.ID != "host-frontend" && (path == n.Directory || inside(n.Directory, path)) {
+		if n.Kind == javascriptKind && n.ID != hostFrontendNode && (path == n.Directory || inside(n.Directory, path)) {
 			selected[n.ID] = true
 			matched = true
 		}
@@ -157,7 +164,7 @@ func (g *BuildGraph) selectSourceOwners(selected map[string]bool, host, path str
 		return
 	}
 	if path == filepath.Join(host, hostSharedRegistry) {
-		selected["vite-plugin"] = true
+		selected[vitePluginNode] = true
 	}
 	switch filepath.Ext(path) {
 	case ".go":
@@ -166,7 +173,7 @@ func (g *BuildGraph) selectSourceOwners(selected map[string]bool, host, path str
 		".f", ".F", ".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso":
 		selected["host-backend"] = true
 	default:
-		selected["host-frontend"] = true
+		selected[hostFrontendNode] = true
 	}
 }
 
@@ -207,33 +214,16 @@ func (g *BuildGraph) registerWatchTree(root string, required bool, add func(stri
 	walk := func(start string, retry bool) error {
 		return filepath.WalkDir(start, func(path string, entry fs.DirEntry, err error) error {
 			if err == nil {
-				if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
-					if required && path == root {
-						return fmt.Errorf("required watch root %s is not a directory", root)
-					}
-					return nil
-				}
-				if g.generatedSourceOutput(path) || path != start && ignoredBuildDirectory(entry.Name()) {
-					return filepath.SkipDir
+				watch, decisionErr := g.shouldWatchDirectory(path, entry, required && path == root, path == start)
+				if !watch {
+					return decisionErr
 				}
 				err = add(path)
 			}
 			if err == nil {
 				return nil
 			}
-			if !errors.Is(err, fs.ErrNotExist) || required && path == root {
-				return fmt.Errorf("registering source watch at %s (root %s, required=%t): %w", path, root, required, err)
-			}
-			if !retry {
-				if rescan == nil {
-					rescan = make(map[string]bool)
-				}
-				rescan[filepath.Dir(path)] = true
-			}
-			if entry != nil && entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
+			return watchRegistrationError(root, path, entry, required, retry, &rescan, err)
 		})
 	}
 	if err := walk(root, false); err != nil {
@@ -243,6 +233,35 @@ func (g *BuildGraph) registerWatchTree(root string, required bool, add func(stri
 		if err := walk(parent, true); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (g *BuildGraph) shouldWatchDirectory(path string, entry fs.DirEntry, requiredRoot, start bool) (bool, error) {
+	if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+		if requiredRoot {
+			return false, fmt.Errorf("required watch root %s is not a directory", path)
+		}
+		return false, nil
+	}
+	if g.generatedSourceOutput(path) || !start && ignoredBuildDirectory(entry.Name()) {
+		return false, filepath.SkipDir
+	}
+	return true, nil
+}
+
+func watchRegistrationError(root, path string, entry fs.DirEntry, required, retry bool, rescan *map[string]bool, err error) error {
+	if !errors.Is(err, fs.ErrNotExist) || required && path == root {
+		return fmt.Errorf("registering source watch at %s (root %s, required=%t): %w", path, root, required, err)
+	}
+	if !retry {
+		if *rescan == nil {
+			*rescan = make(map[string]bool)
+		}
+		(*rescan)[filepath.Dir(path)] = true
+	}
+	if entry != nil && entry.IsDir() {
+		return filepath.SkipDir
 	}
 	return nil
 }
@@ -300,7 +319,7 @@ func (g *BuildGraph) rebuildSourceChange(ctx context.Context, paths []string, h 
 }
 
 func (g *BuildGraph) sourceWatchChange(paths []string, nodes []BuildNode) (WatchChange, []BuildNode) {
-	change := WatchChange{Paths: paths, Nodes: make([]string, 0, len(nodes))}
+	change := WatchChange{SDKChanged: false, RestartHostVite: false, RestartPlugins: nil, verifiedKitReuse: false, Paths: paths, Nodes: make([]string, 0, len(nodes))}
 	for _, path := range paths {
 		if g.sdkContains(path) {
 			change.SDKChanged = true
@@ -310,26 +329,33 @@ func (g *BuildGraph) sourceWatchChange(paths []string, nodes []BuildNode) (Watch
 	published := make(map[string]bool)
 	for _, n := range nodes {
 		change.Nodes = append(change.Nodes, n.ID)
-		if n.Kind == "javascript" {
-			plugin, isPlugin := strings.CutPrefix(n.ID, "plugin-ui:")
-			if !isPlugin && n.ID != "host-frontend" {
-				published[n.ID] = true
-			} else if slices.ContainsFunc(n.Dependencies, func(id string) bool { return published[id] }) {
-				if isPlugin {
-					if change.RestartPlugins == nil {
-						change.RestartPlugins = make(map[string]bool)
-					}
-					change.RestartPlugins[plugin] = true
-				} else {
-					change.RestartHostVite = true
-				}
-			}
+		if n.Kind == javascriptKind {
+			change.trackConsumer(n, published)
 		}
 		if n.Kind != "host-backend" {
 			javascript = append(javascript, n)
 		}
 	}
 	return change, javascript
+}
+
+func (change *WatchChange) trackConsumer(n BuildNode, published map[string]bool) {
+	plugin, isPlugin := strings.CutPrefix(n.ID, "plugin-ui:")
+	if !isPlugin && n.ID != hostFrontendNode {
+		published[n.ID] = true
+		return
+	}
+	if !slices.ContainsFunc(n.Dependencies, func(id string) bool { return published[id] }) {
+		return
+	}
+	if !isPlugin {
+		change.RestartHostVite = true
+		return
+	}
+	if change.RestartPlugins == nil {
+		change.RestartPlugins = make(map[string]bool)
+	}
+	change.RestartPlugins[plugin] = true
 }
 
 type consentDigest [sha256.Size]byte
@@ -385,7 +411,7 @@ func (g *BuildGraph) publishedWatchConsent(change WatchChange) (consentDigest, e
 	if watch == nil {
 		return consentDigest{}, nil
 	}
-	if watch.pending || slices.Contains(change.Nodes, "host-frontend") || feedbackReplacesHost(change) {
+	if watch.pending || slices.Contains(change.Nodes, hostFrontendNode) || feedbackReplacesHost(change) {
 		return fingerprintEmbeddedConsent(watch.host)
 	}
 	return watch.committed, nil
@@ -443,7 +469,7 @@ const liveFrontendCheck = "live-frontend-check"
 // original feedback fence, host restart or managed readiness checks.
 func (g *BuildGraph) executeWatchProducers(ctx context.Context, change *WatchChange, nodes []BuildNode) (resultErr error) {
 	embed := feedbackReplacesHost(*change)
-	if len(nodes) == 0 && !(embed && g.frontendBuildDeferred) {
+	if len(nodes) == 0 && (!embed || !g.frontendBuildDeferred) {
 		return nil
 	}
 	defer func() {
@@ -463,36 +489,9 @@ func (g *BuildGraph) executeWatchProducers(ctx context.Context, change *WatchCha
 	if resultErr != nil {
 		return resultErr
 	}
-	// The frontend is the final JS node. Keep it in the feedback closure:
-	// Vite still has to reopen the published packages before release.
-	hasFrontend := len(nodes) > 0 && nodes[len(nodes)-1].ID == "host-frontend"
-	if embed && g.frontendBuildDeferred && !hasFrontend {
-		for _, n := range g.Nodes {
-			if n.ID == "host-frontend" {
-				nodes = append(nodes, n)
-				break
-			}
-		}
-	} else if g.liveBrowser && !embed && hasFrontend && change.RestartHostVite {
-		host := nodes[len(nodes)-1]
-		// Direct host inputs (including the YAML worker build script) still
-		// require their producer, even when coalesced with a package edit.
-		direct := make(map[string]bool)
-		for _, path := range change.Paths {
-			g.selectSourceOwners(direct, host.Directory, filepath.Clean(path))
-		}
-		if !direct[host.ID] {
-			pkg, err := readLinkPackage(host.Directory)
-			if err != nil {
-				return err
-			}
-			// Older hosts have not opted into checking without bundling.
-			scripts, _ := pkg["scripts"].(map[string]any)
-			if script, _ := scripts["typecheck:live"].(string); script != "" && g.matchesPublication(ctx, host) {
-				g.frontendBuildDeferred = true
-				nodes[len(nodes)-1].Kind = liveFrontendCheck
-			}
-		}
+	nodes, resultErr = g.watchFrontend(ctx, change, nodes, embed)
+	if resultErr != nil {
+		return resultErr
 	}
 	if len(nodes) == 0 {
 		return nil
@@ -509,51 +508,119 @@ func (g *BuildGraph) executeWatchProducers(ctx context.Context, change *WatchCha
 			return err
 		}
 		g.recordOutput(n.ID, digest)
-		if n.ID == "host-frontend" {
+		if n.ID == hostFrontendNode {
 			g.frontendBuildDeferred = false
 		}
 	}
 	return nil
 }
 
-// Only a kit-only batch may cut the runtime → shims edge. Verify both
-// bootstrap receipts against the new kit and current producer inputs. Never
-// remove the host/plugin consumers: they load the kit's JavaScript and CSS.
-func (g *BuildGraph) afterKitRefresh(ctx context.Context, change *WatchChange, nodes []BuildNode) (remaining []BuildNode, resultErr error) {
-	if g.reusePath == "" || len(change.Paths) == 0 || len(nodes) < 3 || nodes[0].ID != "kit" || nodes[1].ID != "runtime" || nodes[2].ID != "vite-plugin" {
+func (g *BuildGraph) watchFrontend(ctx context.Context, change *WatchChange, nodes []BuildNode, embed bool) ([]BuildNode, error) {
+	// The frontend is the final JS node. Keep it in the feedback closure:
+	// Vite still has to reopen the published packages before release.
+	hasFrontend := len(nodes) > 0 && nodes[len(nodes)-1].ID == hostFrontendNode
+	if embed && g.frontendBuildDeferred && !hasFrontend {
+		for _, n := range g.Nodes {
+			if n.ID == hostFrontendNode {
+				nodes = append(nodes, n)
+				break
+			}
+		}
+	}
+	if !g.liveBrowser || embed || !hasFrontend || !change.RestartHostVite {
 		return nodes, nil
+	}
+	host := nodes[len(nodes)-1]
+	// Direct host inputs (including the YAML worker build script) still
+	// require their producer, even when coalesced with a package edit.
+	direct := make(map[string]bool)
+	for _, path := range change.Paths {
+		g.selectSourceOwners(direct, host.Directory, filepath.Clean(path))
+	}
+	if direct[host.ID] {
+		return nodes, nil
+	}
+	pkg, err := readLinkPackage(host.Directory)
+	if err != nil {
+		return nil, err
+	}
+	// Older hosts have not opted into checking without bundling.
+	scripts, _ := pkg["scripts"].(map[string]any)
+	if script, _ := scripts["typecheck:live"].(string); script != "" && g.matchesPublication(ctx, host) {
+		g.frontendBuildDeferred = true
+		nodes[len(nodes)-1].Kind = liveFrontendCheck
+	}
+	return nodes, nil
+}
+
+func (g *BuildGraph) kitReuseRecords(change *WatchChange, nodes []BuildNode) map[string]buildReuseRecord {
+	if g.reusePath == "" || len(change.Paths) == 0 || len(nodes) < 3 || nodes[0].ID != kitNode || nodes[1].ID != runtimeNode || nodes[2].ID != vitePluginNode {
+		return nil
 	}
 	for _, path := range change.Paths {
 		if !inside(nodes[0].Directory, filepath.Clean(path)) {
-			return nodes, nil
+			return nil
 		}
 	}
 	records := g.loadBuildReuse().Nodes
 	for _, node := range nodes[1:3] {
 		if digest, ok := g.outputOf(node.ID); !ok || records[node.ID].Outputs != digest {
-			return nodes, nil
+			return nil
 		}
+	}
+	return records
+}
+
+// Only a kit-only batch may cut the runtime → shims edge. Verify both
+// bootstrap receipts against the new kit and current producer inputs. Never
+// remove the host/plugin consumers: they load the kit's JavaScript and CSS.
+func (g *BuildGraph) afterKitRefresh(ctx context.Context, change *WatchChange, nodes []BuildNode) ([]BuildNode, error) {
+	records := g.kitReuseRecords(change, nodes)
+	if records == nil {
+		return nodes, nil
 	}
 	kit := nodes[0]
 	kit.overlap = g.planKitHostCheck(ctx, *change, nodes)
-	if check := kit.overlap; check != nil {
-		defer func() {
-			// The normal scheduler owns the subsequent host event on fallback.
-			// On an aborted batch no such node will run to close our event.
-			if check.started && resultErr != nil {
-				g.emit(check.host.ID, "error", resultErr)
-			}
-		}()
+	remaining, err := g.runKitRefresh(ctx, change, nodes, kit, records)
+	// The normal scheduler owns the subsequent host event on fallback.
+	// On an aborted batch no such node will run to close our event.
+	if check := kit.overlap; check != nil && check.started && err != nil {
+		g.emit(check.host.ID, buildFailurePhase, err)
 	}
+	return remaining, err
+}
+
+func (g *BuildGraph) runKitRefresh(ctx context.Context, change *WatchChange, nodes []BuildNode, kit BuildNode, records map[string]buildReuseRecord) ([]BuildNode, error) {
 	if err := g.execute(ctx, []BuildNode{kit}, nil); err != nil {
 		return nil, err
 	}
+	verified, err := g.verifyKitConsumers(ctx, nodes, records)
+	if err != nil {
+		return nil, err
+	}
+	if !verified {
+		return nodes[1:], nil
+	}
+	g.logf("build reuse: runtime and vite-plugin inputs and publications unchanged after kit build")
+	change.verifiedKitReuse = true
+	if check := kit.overlap; check != nil && check.valid(ctx, g, kit.Directory) {
+		// The normal host producer is deferred, just as on the serial path.
+		g.frontendBuildDeferred = true
+		if check.err == nil && g.options.OnEvent != nil {
+			g.sendEvent(BuildEvent{Node: check.host.ID, Phase: buildReadyPhase, DurationMillis: check.elapsed.Milliseconds(), Error: "", OutputDigest: "", cause: nil}, nil)
+		}
+		return nil, check.err
+	}
+	return nodes[3:], nil
+}
+
+func (g *BuildGraph) verifyKitConsumers(ctx context.Context, nodes []BuildNode, records map[string]buildReuseRecord) (bool, error) {
 	// Verify all runtime inputs together. Reopening the entire workspace
 	// journal for every package costs more than checking the package itself.
 	inputs := []devoutputs.Publication{nodePublication(nodes[0])}
 	var expected []string
 	for _, dep := range g.Nodes {
-		if dep.ID == "kit" || !slices.Contains(nodes[1].Dependencies, dep.ID) {
+		if dep.ID == kitNode || !slices.Contains(nodes[1].Dependencies, dep.ID) {
 			continue
 		}
 		want, _ := g.outputOf(dep.ID)
@@ -562,31 +629,26 @@ func (g *BuildGraph) afterKitRefresh(ctx context.Context, change *WatchChange, n
 	}
 	digests, err := devoutputs.PublishedTogether(ctx, g.workspace.ResolvedWorkspace, inputs)
 	if err != nil {
-		return nil, fmt.Errorf("verify runtime inputs: %w", err)
+		return false, fmt.Errorf("verify runtime inputs: %w", err)
 	}
 	g.recordOutput(nodes[0].ID, string(inputs[0].Kind)+"="+digests[0])
 	for i, want := range expected {
 		if string(inputs[i+1].Kind)+"="+digests[i+1] != want {
-			return nodes[1:], nil
+			return false, nil
 		}
 	}
 	for _, node := range nodes[1:3] {
-		inputs, err := g.nodeInputs(ctx, node)
-		if err != nil || inputs != records[node.ID].Inputs || !g.matchesPublication(ctx, node) {
-			return nodes[1:], nil
+		if !g.matchesKitConsumer(ctx, node, records[node.ID]) {
+			return false, nil
 		}
 	}
-	g.logf("build reuse: runtime and vite-plugin inputs and publications unchanged after kit build")
-	change.verifiedKitReuse = true
-	if check := kit.overlap; check != nil && check.valid(ctx, g, kit.Directory) {
-		// The normal host producer is deferred, just as on the serial path.
-		g.frontendBuildDeferred = true
-		if check.err == nil && g.options.OnEvent != nil {
-			g.sendEvent(BuildEvent{Node: check.host.ID, Phase: "ready", DurationMillis: check.elapsed.Milliseconds()}, nil)
-		}
-		return nil, check.err
-	}
-	return nodes[3:], nil
+	return true, nil
+}
+
+// A failed fingerprint cannot authorize reuse. Run the normal producer instead.
+func (g *BuildGraph) matchesKitConsumer(ctx context.Context, node BuildNode, record buildReuseRecord) bool {
+	inputs, err := g.nodeInputs(ctx, node)
+	return err == nil && inputs == record.Inputs && g.matchesPublication(ctx, node)
 }
 
 // Only split the batch when a previous publication can avoid downstream work.
@@ -681,14 +743,14 @@ func (g *BuildGraph) rebuildSourceHost(ctx context.Context, h WatchHooks) (map[s
 		Workspace: g.workspace, SDK: before,
 	})
 	if err != nil {
-		g.emit("host-restart", "error", err)
+		g.emit("host-restart", buildFailurePhase, err)
 		return nil, err
 	}
 	// The native callback must also verify any explicit alternate module graph.
 	if err = g.verifyUnchangedSDK(ctx, host, before); err != nil {
 		return nil, err
 	}
-	g.emit("host-restart", "ready", nil)
+	g.emit("host-restart", buildReadyPhase, nil)
 	return ready, nil
 }
 
@@ -714,10 +776,10 @@ func (g *BuildGraph) rebuildSourcePlugins(
 			err = h.WaitPluginReady(ctx, id, generation)
 		}
 		if err != nil {
-			g.emit("plugin-rebuild:"+id, "error", err)
+			g.emit("plugin-rebuild:"+id, buildFailurePhase, err)
 			return err
 		}
-		g.emit("plugin-rebuild:"+id, "ready", nil)
+		g.emit("plugin-rebuild:"+id, buildReadyPhase, nil)
 	}
 	return nil
 }
@@ -853,7 +915,7 @@ func (g *BuildGraph) Watch(ctx context.Context, h WatchHooks) error {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				g.emit("graph", "error", err)
+				g.emit("graph", buildFailurePhase, err)
 				for _, path := range paths {
 					if sourceManifest(path) {
 						return err
@@ -861,7 +923,7 @@ func (g *BuildGraph) Watch(ctx context.Context, h WatchHooks) error {
 				}
 			} else {
 				pending = map[string]bool{}
-				g.emit("graph", "ready", nil)
+				g.emit("graph", buildReadyPhase, nil)
 			}
 		}
 	}

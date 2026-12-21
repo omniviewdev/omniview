@@ -366,7 +366,7 @@ func observePublished(ctx context.Context, policy Policy, consumer Consumer, run
 		return none, err
 	}
 	if err = verifyCapability(listed.Dir); err != nil {
-		cause := &policyRefusal{"capability_mismatch", fmt.Sprintf("the module does not provide the %s isolation capability: %v. %s", Capability, err, investigateSDK)}
+		cause := &policyRefusalError{"capability_mismatch", fmt.Sprintf("the module does not provide the %s isolation capability: %v. %s", Capability, err, investigateSDK)}
 		return none, releaseUntrusted(name, resolved, fmt.Errorf("%w: %w", ErrNotAccepted, cause))
 	}
 	identity, err := NewPublishedIdentity(resolved)

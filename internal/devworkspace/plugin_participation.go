@@ -6,7 +6,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcompose"
 )
 
-func pluginParticipation(source string) (dataOnly, includeUI bool, err error) {
+func pluginParticipation(source string) (bool, bool, error) {
 	root, err := openArchiveRoot(source)
 	if os.IsNotExist(err) {
 		return false, true, nil
@@ -22,6 +22,6 @@ func pluginParticipation(source string) (dataOnly, includeUI bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	dataOnly, includeUI = devcompose.PluginParticipation(&meta)
+	dataOnly, includeUI := devcompose.PluginParticipation(&meta)
 	return dataOnly, includeUI, nil
 }

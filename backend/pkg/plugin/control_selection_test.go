@@ -3,9 +3,10 @@ package plugin
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/stretchr/testify/require"
 )
 
 func TestControlLookupAfterUnlinkReturnsTypedAbsence(t *testing.T) {
@@ -38,8 +39,8 @@ func TestControlInstallPreservesManagedSelectionRefusal(t *testing.T) {
 			require.False(t, servers.IsManaged("flux"))
 			require.Empty(t, manager.records)
 			if tc.mode == "rebound" {
-				managed, err := servers.ValidateManagedSource("flux", selected)
-				require.NoError(t, err)
+				managed, validationErr := servers.ValidateManagedSource("flux", selected)
+				require.NoError(t, validationErr)
 				require.True(t, managed)
 			}
 		})

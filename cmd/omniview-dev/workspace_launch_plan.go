@@ -36,12 +36,12 @@ func launchSelection(c workspaceCommand, o devworkspace.LaunchOptions, savedUI b
 	}
 	s := workspaceLaunchSelection{
 		Mode: o.Mode, UI: o.UI, UISource: source, Watch: o.Watch, LiveFrontend: o.LiveFrontend,
-		IsolatedPluginHome: o.IsolatedPluginHome, MCP: o.MCP,
+		IsolatedPluginHome: o.IsolatedPluginHome, MCP: o.MCP, ConfirmationNotice: "",
 	}
 	if o.MCP {
 		s.ConfirmationNotice = "Private confirmation is unavailable with MCP. Use native mode without --mcp for confirmed actions."
 	}
-	if s.Mode != "browser" && s.Mode != "native" {
+	if s.Mode != browserMode && s.Mode != "native" {
 		s.Mode = "invalid"
 	}
 	if s.UI != "current" && s.UI != "next" {
@@ -79,17 +79,18 @@ func prepareWorkspaceLaunch(ctx context.Context, c workspaceCommand, report devw
 func workspaceCreateFailure(err error, w devworkspace.Workspace, root string) error {
 	var payload *devcontract.Error
 	if !errors.As(err, &payload) {
-		payload = devcontract.Fail(5, "create_interrupted", "workspace creation did not finish")
+		payload = devcontract.Fail(exitOperation, "create_interrupted", "workspace creation did not finish")
 	}
 	partial := *payload
-	partial.Details = make(map[string]any, len(payload.Details)+3)
+	const resumeFields = 3
+	partial.Details = make(map[string]any, len(payload.Details)+resumeFields)
 	for key, detail := range payload.Details {
 		partial.Details[key] = detail
 	}
 	id := w.Manifest.WorkspaceID
-	partial.Details["workspaceID"] = id
+	partial.Details[workspaceIDKey] = id
 	partial.Details["phase"] = w.Phase
-	partial.Details["resumeArgv"] = []string{"omniview-dev", "workspace", "resume", id, "--root", root}
+	partial.Details["resumeArgv"] = []string{"omniview-dev", workspaceGroup, workspaceResume, id, "--root", root}
 	partial.Message = fmt.Sprintf("%s; creation phase %s; resume with: omniview-dev workspace resume %s --root '%s'",
 		payload.Message, w.Phase, id, strings.ReplaceAll(root, "'", "'\\''"))
 	return &partial

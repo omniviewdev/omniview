@@ -1079,7 +1079,7 @@ func main() {
 				})
 				defer nativeQuit.Close()
 			}
-			if err := devServerManager.ConfigureProcessSupervisor(config); err != nil {
+			if err = devServerManager.ConfigureProcessSupervisor(config); err != nil {
 				fmt.Fprintf(os.Stderr, "fatal: cannot configure managed process supervisor: %v\n", err)
 				os.Exit(1)
 			}

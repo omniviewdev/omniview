@@ -6,7 +6,9 @@ import path from 'node:path';
 // pure, per-file computations belong here, never resolution, linking, or validation.
 export function buildCache<T>(root: string, name: string, inputs: string[]) {
   const directory = process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
-  if (!directory || !process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY) return;
+  if (!directory || !process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY) {
+    return;
+  }
 
   const file = path.join(directory, `kit-${name}.cache`);
   const seed = createHash('sha256').update(JSON.stringify([process.version, process.env.NODE_ENV, process.env.BABEL_ENV]));
@@ -19,10 +21,12 @@ export function buildCache<T>(root: string, name: string, inputs: string[]) {
     const contents = readFileSync(file, 'utf8');
     const payload = contents.slice(64);
     if (seed.copy().update(payload).digest('hex') === contents.slice(0, 64)) {
-      previous = new Map(JSON.parse(payload) as [string, T][]);
+      previous = new Map(JSON.parse(payload) as Array<[string, T]>);
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
   }
 
   const current = new Map<string, T>();
@@ -30,7 +34,10 @@ export function buildCache<T>(root: string, name: string, inputs: string[]) {
   return {
     get(key: string) {
       const hit = previous.get(key);
-      if (hit !== undefined) current.set(key, hit);
+      if (hit !== undefined) {
+        current.set(key, hit);
+      }
+
       return hit;
     },
     set(key: string, value: T) {
@@ -38,7 +45,10 @@ export function buildCache<T>(root: string, name: string, inputs: string[]) {
       changed = true;
     },
     save() {
-      if (!changed && current.size === previous.size) return;
+      if (!changed && current.size === previous.size) {
+        return;
+      }
+
       const payload = JSON.stringify([...current]);
       mkdirSync(directory, { recursive: true });
       const temp = `${file}.${randomUUID()}`;

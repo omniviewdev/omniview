@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
@@ -142,14 +143,14 @@ func TestManagedPluginUnixSocketEnvironmentUsesRecordedRootWithoutChangingTMPDIR
 	if socketRoot == "" || socketRoot == tmp {
 		t.Fatal("managed plugin did not receive its short recorded namespace")
 	}
-	isolated := append(base, "OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME=1", "HOME="+home, "XDG_CONFIG_HOME=/foreign", "AWS_PROFILE=test")
-	tools, err := PluginEnvironment(profile.Descriptor.StateRoot, "workspace-probe", isolated)
+	base = append(base, "OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME=1", "HOME="+home, "XDG_CONFIG_HOME=/foreign", "AWS_PROFILE=test")
+	tools, err := PluginEnvironment(profile.Descriptor.StateRoot, "workspace-probe", base)
 	if err != nil || nativeTestEnvironment(tools)["HOME"] != home {
 		t.Fatalf("build tools lost caller home: %v", err)
 	}
 	pluginHome := func(id string) string {
 		t.Helper()
-		child, childErr := PluginBackendEnvironment(profile.Descriptor.StateRoot, id, isolated)
+		child, childErr := PluginBackendEnvironment(profile.Descriptor.StateRoot, id, base)
 		if childErr != nil {
 			t.Fatal(childErr)
 		}
@@ -166,13 +167,13 @@ func TestManagedPluginUnixSocketEnvironmentUsesRecordedRootWithoutChangingTMPDIR
 	if first != pluginHome("workspace-probe") || first == pluginHome("Workspace-Probe") || os.Getenv("HOME") != home {
 		t.Fatal("plugin home isolation changed host discovery or shared a directory across plugins")
 	}
-	if err := os.Remove(first); err != nil {
-		t.Fatal(err)
+	if removeErr := os.Remove(first); removeErr != nil {
+		t.Fatal(removeErr)
 	}
-	if err := os.Symlink(home, first); err != nil {
-		t.Fatal(err)
+	if linkErr := os.Symlink(home, first); linkErr != nil {
+		t.Fatal(linkErr)
 	}
-	if _, err := PluginBackendEnvironment(profile.Descriptor.StateRoot, "workspace-probe", isolated); err == nil {
+	if _, backendErr := PluginBackendEnvironment(profile.Descriptor.StateRoot, "workspace-probe", base); backendErr == nil {
 		t.Fatal("redirected plugin home was accepted")
 	}
 	if os.Getenv("TMPDIR") != tmp || !strings.Contains(strings.Join(env, "\n"), "TMPDIR="+tmp) {

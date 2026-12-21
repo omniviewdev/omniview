@@ -77,7 +77,7 @@ func rawSaveLaunchJSON(path string, value any) error {
 		return err
 	}
 	if directory != filepath.Dir(path) {
-		return devcontract.Fail(4, "launch_conflict", "launch metadata directory is redirected")
+		return devcontract.Fail(workspaceConflictExit, "launch_conflict", "launch metadata directory is redirected")
 	}
 	return devsession.WritePrivateJSON(path, value)
 }
@@ -86,8 +86,8 @@ func readLaunchJSON(path string, value any) error {
 	err := devsession.ReadPrivateJSON(path, value)
 	var record *devsession.RecordError
 	if errors.As(err, &record) {
-		failure := devcontract.Fail(4, "invalid_launch_record", record.Error())
-		failure.Details = map[string]any{"record": record.Kind, "reason": record.Reason}
+		failure := devcontract.Fail(workspaceConflictExit, "invalid_launch_record", record.Error())
+		failure.Details = map[string]any{"record": record.Kind, reasonDetail: record.Reason}
 		return failure
 	}
 	return err
@@ -95,10 +95,10 @@ func readLaunchJSON(path string, value any) error {
 
 func hostDescriptorReady(actual, target devcontract.InstanceDescriptor) error {
 	if actual.WorkspaceID != target.WorkspaceID || actual.InstanceID != target.InstanceID || actual.Generation != target.Generation || actual.StateRoot != target.StateRoot {
-		return devcontract.Fail(4, "stale_target", "host identity differs from the selected workspace generation")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "host identity differs from the selected workspace generation")
 	}
-	if actual.Readiness != "host-ready" && actual.Readiness != "ready" {
-		return devcontract.Fail(3, "host_not_ready", "selected host has not completed application startup")
+	if actual.Readiness != "host-ready" && actual.Readiness != buildReadyPhase {
+		return devcontract.Fail(launchPrerequisiteExit, "host_not_ready", "selected host has not completed application startup")
 	}
 	return nil
 }
@@ -124,7 +124,7 @@ func ConnectWorkspaceControl(ctx context.Context, w Workspace, home, generation 
 		return nil, descriptor, err
 	}
 	process := discovery.Process
-	if err = devsession.VerifyOwnedProcess(process, devsession.ProcessOwner{WorkspaceID: w.Manifest.WorkspaceID, Generation: discovery.Generation, Role: "host", Source: process.Source}); err != nil {
+	if err = devsession.VerifyOwnedProcess(process, devsession.ProcessOwner{WorkspaceID: w.Manifest.WorkspaceID, Generation: discovery.Generation, Role: managedHostTarget, Source: process.Source}); err != nil {
 		return nil, descriptor, err
 	}
 	host, err := w.RepositoryPath("omniview")
@@ -132,7 +132,7 @@ func ConnectWorkspaceControl(ctx context.Context, w Workspace, home, generation 
 		return nil, descriptor, err
 	}
 	if process.Source != host || discovery.StateRoot != w.StateRoot || discovery.Endpoints.Control == nil {
-		return nil, descriptor, devcontract.Fail(4, "stale_target", "discovery does not name the selected host source/profile")
+		return nil, descriptor, devcontract.Fail(workspaceConflictExit, "stale_target", "discovery does not name the selected host source/profile")
 	}
 	token, err := os.ReadFile(discovery.TokenFile)
 	if err != nil {
@@ -157,7 +157,7 @@ func ConnectWorkspaceControl(ctx context.Context, w Workspace, home, generation 
 	}
 	if descriptor.WorkspaceID != w.Manifest.WorkspaceID || descriptor.Generation != discovery.Generation || descriptor.Process != process || descriptor.StateRoot != w.StateRoot {
 		client.Close()
-		return nil, descriptor, devcontract.Fail(4, "stale_target", "authenticated host inspection differs from discovery")
+		return nil, descriptor, devcontract.Fail(workspaceConflictExit, "stale_target", "authenticated host inspection differs from discovery")
 	}
 	return client, descriptor, nil
 }
@@ -182,7 +182,7 @@ func (m *Manager) Status(ctx context.Context, name string) (Status, error) {
 				result.Seed = &seed
 			}
 		}
-		if result.Launch == nil && (result.Phase == "stopped" || result.Phase == "crashed") {
+		if result.Launch == nil && (result.Phase == launchStoppedPhase || result.Phase == launchCrashedPhase) {
 			if options, loadErr := LaunchDefaults(result.Workspace); loadErr == nil {
 				result.Launch = publicLaunch(options)
 			}
@@ -202,7 +202,9 @@ func (m *Manager) status(ctx context.Context, name string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	status := Status{Workspace: w, Phase: "stopped", Health: RuntimeHealth{Liveness: "stopped", Build: "unknown", Dependencies: "unknown", ServedSource: "not-serving", Readiness: "not-ready", HMR: "unverified", SourceReload: "unverified"}}
+	var status Status
+	status.Workspace, status.Phase = w, launchStoppedPhase
+	status.Health = initialRuntimeHealth(launchStoppedPhase, "not-serving", "not-ready")
 	var record supervisorRecord
 	err = readLaunchJSON(launchPath(w, "supervisor.json"), &record)
 	if os.IsNotExist(err) {
@@ -213,7 +215,7 @@ func (m *Manager) status(ctx context.Context, name string) (Status, error) {
 		return status, err
 	}
 	if record.WorkspaceID != w.Manifest.WorkspaceID {
-		return status, devcontract.Fail(4, "stale_target", "supervisor metadata belongs to another workspace")
+		return status, devcontract.Fail(workspaceConflictExit, "stale_target", "supervisor metadata belongs to another workspace")
 	}
 	status.Generation = record.Generation
 	if err = verifySupervisor(record, w); err != nil {
@@ -229,13 +231,13 @@ func (m *Manager) status(ctx context.Context, name string) (Status, error) {
 	live, err := callSupervisor(ctx, record, token, supervisorStatusCommand)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			return status, devcontract.Fail(7, "timeout", "workspace inspection timed out or was canceled; supervisor ownership is retained")
+			return status, devcontract.Fail(launchTimeoutExit, "timeout", "workspace inspection timed out or was canceled; supervisor ownership is retained")
 		}
 		var failure *devcontract.Error
 		if errors.As(err, &failure) {
 			return status, failure
 		}
-		return status, devcontract.Fail(4, "supervisor_unreachable", "live supervisor cannot be authenticated; refusing adoption or PID-only cleanup")
+		return status, devcontract.Fail(workspaceConflictExit, supervisorUnreachableCode, "live supervisor cannot be authenticated; refusing adoption or PID-only cleanup")
 	}
 	if err = verifyObservedSupervisor(w, record); err != nil {
 		if errors.Is(err, devsession.ErrProcessGone) {
@@ -253,7 +255,7 @@ func (m *Manager) status(ctx context.Context, name string) (Status, error) {
 func verifyObservedSupervisor(w Workspace, record supervisorRecord) error {
 	var current supervisorRecord
 	if err := readLaunchJSON(launchPath(w, "supervisor.json"), &current); err != nil || current != record {
-		return devcontract.Fail(4, "stale_target", "workspace supervisor changed during inspection; retry the selected workspace")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "workspace supervisor changed during inspection; retry the selected workspace")
 	}
 	return verifySupervisor(current, w)
 }
@@ -279,12 +281,12 @@ func supervisorHistory(status Status) Status {
 		status.RecoveryCommand = saved.RecoveryCommand
 		status.ReadyCheckouts = saved.ReadyCheckouts
 		status.SDK = historicalSDKStatus(saved.SDK)
-		if saved.Phase == "stopped" {
+		if saved.Phase == launchStoppedPhase {
 			return status
 		}
 	}
-	status.Phase = "crashed"
-	status.Health.Liveness = "crashed"
+	status.Phase = launchCrashedPhase
+	status.Health.Liveness = launchCrashedPhase
 	return status
 }
 
@@ -307,7 +309,7 @@ func RequireStopped(ctx context.Context, w devcontract.ResolvedWorkspace) error 
 		return err
 	}
 	command := workspaceRecoveryCommand(workspace, "down")
-	failure := devcontract.Fail(4, "workspace_running", "run "+command+" before changing workspace state")
-	failure.Details = map[string]any{"recoveryCommand": command}
+	failure := devcontract.Fail(workspaceConflictExit, "workspace_running", "run "+command+" before changing workspace state")
+	failure.Details = map[string]any{recoveryCommandDetail: command}
 	return failure
 }

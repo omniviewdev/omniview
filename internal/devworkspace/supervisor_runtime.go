@@ -27,6 +27,10 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+const (
+	nativeDarwinOS = "darwin"
+)
+
 const nativeLaunchMode = "native"
 
 type childOutput struct {
@@ -97,7 +101,7 @@ func (s *workspaceSupervisor) retryBind(ctx context.Context, role string, lease 
 func (s *workspaceSupervisor) addChild(role string, child *ownedChild) {
 	s.mu.Lock()
 	s.children[role] = child
-	if role == "host" {
+	if role == managedHostTarget {
 		s.lastHost = child
 		if s.hostCaptureReady != nil {
 			close(s.hostCaptureReady)
@@ -129,7 +133,7 @@ func (s *workspaceSupervisor) launch(ctx context.Context) error {
 	}
 	s.graphInstance = graph
 	graph.rebuildEmbeddedFrontend = !s.options.LiveFrontend
-	graph.liveBrowser = s.options.LiveFrontend && s.options.Mode == "browser"
+	graph.liveBrowser = s.options.LiveFrontend && s.options.Mode == browserMode
 	s.setPhase("building", nil)
 	if err = graph.Bootstrap(deadline); err != nil {
 		return err
@@ -168,10 +172,10 @@ func (s *workspaceSupervisor) launch(ctx context.Context) error {
 	client.Close()
 	s.noteLaunchWait("host-identity")
 	s.mu.Lock()
-	host := s.children["host"]
+	host := s.children[managedHostTarget]
 	if host == nil || descriptor.Process != host.identity {
 		s.mu.Unlock()
-		return devcontract.Fail(4, "stale_target", "final ready descriptor is not the exact captured host child")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "final ready descriptor is not the exact captured host child")
 	}
 	s.status.Instance = &descriptor
 	s.mu.Unlock()
@@ -209,7 +213,7 @@ func (s *workspaceSupervisor) monitorChildren(ctx context.Context) {
 				s.mu.Lock()
 				current := s.children[role] == child
 				_, exited := s.exitedServiceLocked()
-				confirmed := child.nativeQuit && exited == child && s.status.Phase == "ready" && s.status.Instance != nil &&
+				confirmed := child.nativeQuit && exited == child && s.status.Phase == buildReadyPhase && s.status.Instance != nil &&
 					s.status.Instance.Process == child.identity && child.identity.Generation == s.generation &&
 					child.identity.WorkspaceID == s.workspace.Manifest.WorkspaceID
 				s.mu.Unlock()
@@ -219,7 +223,7 @@ func (s *workspaceSupervisor) monitorChildren(ctx context.Context) {
 				if !current || stopping || s.sessionCanceled() {
 					return
 				}
-				if role == "host" && confirmed && s.options.Mode == nativeLaunchMode && child.outcome().kind == "clean" {
+				if role == managedHostTarget && confirmed && s.options.Mode == nativeLaunchMode && child.outcome().kind == "clean" {
 					s.requestRetirement(nil)
 					return
 				}
@@ -245,7 +249,7 @@ func (s *workspaceSupervisor) startVite(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	lease, err := s.reserve(ctx, "vite")
+	lease, err := s.reserve(ctx, viteServiceRole)
 	if err != nil {
 		return err
 	}
@@ -271,16 +275,16 @@ func (s *workspaceSupervisor) startVite(ctx context.Context) error {
 		env = append(env, devcompose.RootEnvironment+"="+composition.Root, "WAILS_VITE_PORT="+strconv.Itoa(lease.Port))
 		env = append(env, writer.Environment...)
 		output := &childOutput{output: s.output}
-		child, err := startOwnedChild(s.childContext, host, env, output, devsession.ProcessOwner{WorkspaceID: s.workspace.Manifest.WorkspaceID, Generation: s.generation, Role: "vite", Source: host}, func() error { return writer.Finish(context.WithoutCancel(ctx)) }, node, script, "--host", "127.0.0.1", "--port", strconv.Itoa(lease.Port), "--strictPort")
+		child, err := startOwnedChild(s.childContext, host, env, output, devsession.ProcessOwner{WorkspaceID: s.workspace.Manifest.WorkspaceID, Generation: s.generation, Role: viteServiceRole, Source: host}, func() error { return writer.Finish(context.WithoutCancel(ctx)) }, node, script, "--host", "127.0.0.1", "--port", strconv.Itoa(lease.Port), "--strictPort")
 		if child != nil {
-			s.addChild("vite", child)
+			s.addChild(viteServiceRole, child)
 		}
 		if err != nil {
-			return s.childStartFailure("vite", err)
+			return s.childStartFailure(viteServiceRole, err)
 		}
 		address := "http://127.0.0.1:" + strconv.Itoa(lease.Port)
 		var hmrAddress string
-		err = s.waitForService(ctx, "vite", child, func(ctx context.Context) error {
+		err = s.waitForService(ctx, viteServiceRole, child, func(ctx context.Context) error {
 			s.noteLaunchWait("vite-listener")
 			if output.failedBind(lease.Port) {
 				return errOwnedBindFailure
@@ -308,7 +312,7 @@ func (s *workspaceSupervisor) startVite(ctx context.Context) error {
 			if s.status.Services == nil {
 				s.status.Services = map[string]ServiceStatus{}
 			}
-			s.status.Services["vite"] = ServiceStatus{URL: address, HMR: hmrAddress, Process: child.identity, Ready: true}
+			s.status.Services[viteServiceRole] = ServiceStatus{URL: address, HMR: hmrAddress, Process: child.identity, Ready: true}
 			s.mu.Unlock()
 			s.persist()
 			return nil
@@ -319,7 +323,7 @@ func (s *workspaceSupervisor) startVite(ctx context.Context) error {
 		if !output.failedBind(lease.Port) {
 			return err
 		}
-		lease, err = s.retryBind(ctx, "vite", lease)
+		lease, err = s.retryBind(ctx, viteServiceRole, lease)
 		if err != nil {
 			return err
 		}
@@ -343,18 +347,7 @@ func (s *workspaceSupervisor) waitForService(ctx context.Context, role string, c
 			return last
 		}
 		if last == nil {
-			select {
-			case <-child.done:
-				return s.childFailure(role, child)
-			default:
-				s.mu.Lock()
-				s.status.LastProbeFailure = ""
-				if !s.sessionCanceled() {
-					s.status.WaitStage = ""
-				}
-				s.mu.Unlock()
-				return nil
-			}
+			return s.confirmServiceReady(role, child)
 		}
 		// A parent deadline cutting through the next attempt must not replace
 		// the last completed observation. Never project raw transport errors.
@@ -370,7 +363,7 @@ func (s *workspaceSupervisor) waitForService(ctx context.Context, role string, c
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			failure := devcontract.Fail(7, "timeout", fmt.Sprintf("%s readiness interrupted at %s; inspect private log %s", role, stage, launchPath(s.workspace, "supervisor.log")))
+			failure := devcontract.Fail(launchTimeoutExit, "timeout", fmt.Sprintf("%s readiness interrupted at %s; inspect private log %s", role, stage, launchPath(s.workspace, "supervisor.log")))
 			if previous != "" {
 				failure.Message += "; last failed check: " + previous
 				failure.Details = map[string]any{"lastProbeFailure": previous, "waitStage": stage}
@@ -380,6 +373,21 @@ func (s *workspaceSupervisor) waitForService(ctx context.Context, role string, c
 			return s.childFailure(role, child)
 		case <-ticker.C:
 		}
+	}
+}
+
+func (s *workspaceSupervisor) confirmServiceReady(role string, child *ownedChild) error {
+	select {
+	case <-child.done:
+		return s.childFailure(role, child)
+	default:
+		s.mu.Lock()
+		s.status.LastProbeFailure = ""
+		if !s.sessionCanceled() {
+			s.status.WaitStage = ""
+		}
+		s.mu.Unlock()
+		return nil
 	}
 }
 
@@ -407,8 +415,8 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 	}
 	browser := devsession.Lease{}
 	mcp := devsession.Lease{}
-	if s.options.Mode == "browser" {
-		browser, err = s.reserve(ctx, "browser")
+	if s.options.Mode == browserMode {
+		browser, err = s.reserve(ctx, browserMode)
 		if err != nil {
 			return err
 		}
@@ -446,11 +454,11 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 			}
 			env = append(env, pluginTools)
 		}
-		if s.options.Mode == "browser" {
+		if s.options.Mode == browserMode {
 			env = append(env, "WAILS_SERVER_HOST=127.0.0.1", "WAILS_SERVER_PORT="+strconv.Itoa(browser.Port))
 		}
 		if s.options.LiveFrontend {
-			vite := s.leases["vite"]
+			vite := s.leases[viteServiceRole]
 			env = append(env, "FRONTEND_DEVSERVER_URL=http://127.0.0.1:"+strconv.Itoa(vite.Port), "WAILS_VITE_PORT="+strconv.Itoa(vite.Port))
 		}
 		if s.options.MCP {
@@ -470,7 +478,7 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 			}
 			env = append(env, "WAILS_MCP_HOST=127.0.0.1", "WAILS_MCP_PORT="+strconv.Itoa(mcp.Port), "WAILS_MCP_TOKEN="+string(token))
 		}
-		if s.options.Mode == "native" && runtime.GOOS == "darwin" {
+		if s.options.Mode == nativeLaunchMode && runtime.GOOS == nativeDarwinOS {
 			relative, err := filepath.Rel(launchPath(s.workspace, "bin"), s.binary)
 			if err != nil {
 				return err
@@ -480,27 +488,27 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 			}
 		}
 		output := &childOutput{output: s.output}
-		if s.options.Mode == "native" && runtime.GOOS == "darwin" {
+		if s.options.Mode == nativeLaunchMode && runtime.GOOS == nativeDarwinOS {
 			if _, err = prepareNativeSnapshot(s.workspace); err != nil {
 				return err
 			}
 		}
-		if s.options.Mode == "native" && runtime.GOOS == "linux" {
+		if s.options.Mode == nativeLaunchMode && runtime.GOOS == "linux" {
 			env, err = profile.NativeHostEnvironment(env)
 			if err != nil {
 				return err
 			}
 		}
-		child, err := startOwnedChild(s.childContext, host, env, output, devsession.ProcessOwner{WorkspaceID: s.workspace.Manifest.WorkspaceID, Generation: s.generation, Role: "host", Source: host}, nil, s.binary)
+		child, err := startOwnedChild(s.childContext, host, env, output, devsession.ProcessOwner{WorkspaceID: s.workspace.Manifest.WorkspaceID, Generation: s.generation, Role: managedHostTarget, Source: host}, nil, s.binary)
 		if child != nil {
-			s.addChild("host", child)
+			s.addChild(managedHostTarget, child)
 		}
 		if err != nil {
-			return s.childStartFailure("host", err)
+			return s.childStartFailure(managedHostTarget, err)
 		}
 		target := devcontract.InstanceDescriptor{WorkspaceID: s.workspace.Manifest.WorkspaceID, InstanceID: s.workspace.Manifest.WorkspaceID, Generation: s.generation, StateRoot: s.workspace.StateRoot}
-		err = s.waitForService(ctx, "host", child, func(ctx context.Context) error {
-			if s.options.Mode == "browser" && output.failedBind(browser.Port) || s.options.MCP && output.failedBind(mcp.Port) {
+		err = s.waitForService(ctx, managedHostTarget, child, func(ctx context.Context) error {
+			if s.options.Mode == browserMode && output.failedBind(browser.Port) || s.options.MCP && output.failedBind(mcp.Port) {
 				return errOwnedBindFailure
 			}
 			s.noteLaunchWait("host-control")
@@ -511,10 +519,10 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 			defer client.Close()
 			s.noteLaunchWait("host-identity")
 			if descriptor.Process != child.identity {
-				return devcontract.Fail(4, "stale_target", "ready descriptor is not the exact captured host child")
+				return devcontract.Fail(workspaceConflictExit, "stale_target", "ready descriptor is not the exact captured host child")
 			}
 			s.noteLaunchWait("host-readiness")
-			if s.options.Mode == "browser" {
+			if s.options.Mode == browserMode {
 				err = frontendDescriptorReady(descriptor, target)
 			} else {
 				err = hostDescriptorReady(descriptor, target)
@@ -522,7 +530,7 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if s.options.Mode == "browser" {
+			if s.options.Mode == browserMode {
 				s.noteLaunchWait("browser-endpoint")
 				expected := "http://127.0.0.1:" + strconv.Itoa(browser.Port)
 				if descriptor.Endpoints.Browser == nil || strings.TrimSuffix(*descriptor.Endpoints.Browser, "/") != expected {
@@ -546,8 +554,8 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 			return nil
 		})
 		if err == nil {
-			if s.options.Mode == "browser" {
-				if err = s.registry.ConfirmBound(ctx, browser.Key, s.generation, browser.Port, serviceIdentity(child, "browser")); err != nil {
+			if s.options.Mode == browserMode {
+				if err = s.registry.ConfirmBound(ctx, browser.Key, s.generation, browser.Port, serviceIdentity(child, browserMode)); err != nil {
 					return err
 				}
 			}
@@ -566,11 +574,12 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 		}
 		// Retry only the actual failed listener reported by the owned host. A generic
 		// startup/controller failure never consumes a guessed alternative port.
-		if s.options.Mode == "browser" && output.failedBind(browser.Port) {
-			browser, err = s.retryBind(ctx, "browser", browser)
-		} else if s.options.MCP && output.failedBind(mcp.Port) {
+		switch {
+		case s.options.Mode == browserMode && output.failedBind(browser.Port):
+			browser, err = s.retryBind(ctx, browserMode, browser)
+		case s.options.MCP && output.failedBind(mcp.Port):
 			mcp, err = s.retryBind(ctx, "mcp", mcp)
-		} else {
+		default:
 			return err
 		}
 		if err != nil {
@@ -658,7 +667,7 @@ func managedPluginStartupOrder(workspace *Workspace) ([]devcontract.Plugin, erro
 	visit = func(index int) error {
 		switch nodes[index].state {
 		case 1:
-			return devcontract.Fail(5, "plugin_dependency_cycle", fmt.Sprintf("managed connection dependency cycle at %s", plugins[index].ID))
+			return devcontract.Fail(launchFailureExit, "plugin_dependency_cycle", "managed connection dependency cycle at "+plugins[index].ID)
 		case 2:
 			return nil
 		}
@@ -714,7 +723,7 @@ func (s *workspaceSupervisor) startPlugins(ctx context.Context) error {
 	}
 	s.noteLaunchWait("")
 	s.mu.Lock()
-	s.hostFrontendPort = s.leases["vite"].Port
+	s.hostFrontendPort = s.leases[viteServiceRole].Port
 	s.hostReplacementPending = false
 	s.mu.Unlock()
 	return nil
@@ -726,7 +735,7 @@ func (s *workspaceSupervisor) startPlugins(ctx context.Context) error {
 // allocated and no dependency watcher exists in this runtime.
 func (s *workspaceSupervisor) installPluginArchives(ctx context.Context, plugins []devcontract.Plugin) error {
 	if s.graphInstance == nil {
-		return devcontract.Fail(5, "archive_not_ready", "archive runtime has no owned build graph")
+		return devcontract.Fail(launchFailureExit, "archive_not_ready", "archive runtime has no owned build graph")
 	}
 	client, _, err := ConnectWorkspaceControl(ctx, s.workspace, s.manager.options.Home, s.generation)
 	if err != nil {
@@ -746,7 +755,7 @@ func (s *workspaceSupervisor) installPluginArchives(ctx context.Context, plugins
 			return fmt.Errorf("archive plugin %s install: %w", plugin.ID, err)
 		}
 		if response.Status != "succeeded" {
-			return devcontract.Fail(5, "archive_install_failed", fmt.Sprintf("archive plugin %s install operation ended %q", plugin.ID, response.Status))
+			return devcontract.Fail(launchFailureExit, "archive_install_failed", fmt.Sprintf("archive plugin %s install operation ended %q", plugin.ID, response.Status))
 		}
 		receipt.OperationID = response.OperationID
 		s.noteLaunchWait("archive-readiness")
@@ -832,7 +841,8 @@ func (s *workspaceSupervisor) pluginFailure(id, stage string, cause *devcontract
 	}
 	log := launchPath(s.workspace, "supervisor.log")
 	failure.Message = fmt.Sprintf("managed plugin %s (%s): %s; inspect private log %s", id, stage, failure.Message, log)
-	details := make(map[string]any, len(failure.Details)+3)
+	const pluginDetailCount = 3
+	details := make(map[string]any, len(failure.Details)+pluginDetailCount)
 	maps.Copy(details, failure.Details)
 	details["pluginID"], details["pluginStage"], details["logPath"] = id, stage, log
 	failure.Details = details
@@ -848,7 +858,7 @@ func (s *workspaceSupervisor) waitPluginReady(ctx context.Context, id, generatio
 			return s.pluginFailure(id, "status", workspaceError(err))
 		}
 		if generation != "" && state.Generation != generation {
-			return devcontract.Fail(4, "stale_target", "managed plugin generation changed during readiness wait")
+			return devcontract.Fail(workspaceConflictExit, "stale_target", "managed plugin generation changed during readiness wait")
 		}
 		if stage := devcontract.FailedReadinessStage(state.BuildStatus, state.ViteStatus, state.RPCStatus, state.ControllerStatus); state.LastError != nil || stage != "" {
 			return s.pluginFailure(id, stage, state.LastError)
@@ -934,7 +944,7 @@ func (s *workspaceSupervisor) watchHooks() WatchHooks {
 		hostFrontendPort := s.hostFrontendPort
 		hostReplacementPending := s.hostReplacementPending
 		s.mu.Unlock()
-		frontendRebindPending := s.options.LiveFrontend && (hostReplacementPending || hostFrontendPort != s.leases["vite"].Port)
+		frontendRebindPending := s.options.LiveFrontend && (hostReplacementPending || hostFrontendPort != s.leases[viteServiceRole].Port)
 		// Embedded host replacement already restarted the selected plugins and
 		// awaited their actual readiness. Do not restart those consumers twice.
 		// Pending replacements own plugin startup and may have no live host
@@ -949,26 +959,10 @@ func (s *workspaceSupervisor) watchHooks() WatchHooks {
 			restartVite = !s.prepareKitHMR(ctx)
 		}
 		if s.options.LiveFrontend && (hostRebuilt || restartVite || frontendRebindPending) {
-			s.mu.Lock()
-			old := s.children["vite"]
-			s.mu.Unlock()
-			if old != nil {
-				if err := old.stop(ctx); err != nil {
-					return err
-				}
-			}
-			s.mu.Lock()
-			if s.children["vite"] == old {
-				delete(s.children, "vite")
-			}
-			s.mu.Unlock()
-			if err := s.releaseRole(ctx, "vite"); err != nil {
+			if err := s.restartFrontend(ctx); err != nil {
 				return err
 			}
-			if err := s.startVite(ctx); err != nil {
-				return err
-			}
-			if hostReplacementPending || s.leases["vite"].Port != hostFrontendPort {
+			if hostReplacementPending || s.leases[viteServiceRole].Port != hostFrontendPort {
 				if err := s.replaceHost(ctx, nil); err != nil {
 					return err
 				}
@@ -987,6 +981,26 @@ func (s *workspaceSupervisor) watchHooks() WatchHooks {
 	}}
 }
 
+func (s *workspaceSupervisor) restartFrontend(ctx context.Context) error {
+	s.mu.Lock()
+	old := s.children[viteServiceRole]
+	s.mu.Unlock()
+	if old != nil {
+		if err := old.stop(ctx); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	if s.children[viteServiceRole] == old {
+		delete(s.children, viteServiceRole)
+	}
+	s.mu.Unlock()
+	if err := s.releaseRole(ctx, viteServiceRole); err != nil {
+		return err
+	}
+	return s.startVite(ctx)
+}
+
 // replaceHost runs under runMu. Both compiled replacements and frontend
 // rebindings retain the same disposal, lease, discovery, and readiness ordering.
 func (s *workspaceSupervisor) replaceHost(ctx context.Context, build *HostBuildRequest) error {
@@ -1000,7 +1014,7 @@ func (s *workspaceSupervisor) replaceHost(ctx context.Context, build *HostBuildR
 		return err
 	}
 	s.mu.Lock()
-	old := s.children["host"]
+	old := s.children[managedHostTarget]
 	s.status.Instance = nil
 	s.mu.Unlock()
 	if old != nil {
@@ -1009,14 +1023,14 @@ func (s *workspaceSupervisor) replaceHost(ctx context.Context, build *HostBuildR
 		}
 	}
 	s.mu.Lock()
-	if s.children["host"] == old {
-		delete(s.children, "host")
+	if s.children[managedHostTarget] == old {
+		delete(s.children, managedHostTarget)
 	}
 	s.mu.Unlock()
 	if err := s.stopManagedProcesses(ctx); err != nil {
 		return err
 	}
-	if err := s.releaseRole(ctx, "browser"); err != nil {
+	if err := s.releaseRole(ctx, browserMode); err != nil {
 		return err
 	}
 	if err := s.releaseRole(ctx, "mcp"); err != nil {
@@ -1079,7 +1093,7 @@ func (s *workspaceSupervisor) refreshManagedConsumers(ctx context.Context, chang
 		}
 		var restarted devcontrol.DevState
 		if err = json.Unmarshal(response.Result, &restarted); err != nil || restarted.ID != plugin.ID || restarted.Generation == "" {
-			return devcontract.Fail(4, "stale_target", "managed restart did not identify the new generation for "+plugin.ID)
+			return devcontract.Fail(workspaceConflictExit, "stale_target", "managed restart did not identify the new generation for "+plugin.ID)
 		}
 		if err = s.waitPluginReady(ctx, plugin.ID, restarted.Generation); err != nil {
 			return err
@@ -1134,7 +1148,7 @@ func (s *workspaceSupervisor) pluginPNPMEnvironment(ctx context.Context) (string
 
 func (s *workspaceSupervisor) stopManagedPlugins(ctx context.Context) error {
 	s.mu.Lock()
-	host := s.children["host"]
+	host := s.children[managedHostTarget]
 	last := s.lastHost
 	s.mu.Unlock()
 	if host == nil {
@@ -1145,7 +1159,7 @@ func (s *workspaceSupervisor) stopManagedPlugins(ctx context.Context) error {
 			default:
 			}
 		}
-		return devcontract.Fail(4, "process_conflict", "no stopped owned host is available for replacement")
+		return devcontract.Fail(workspaceConflictExit, "process_conflict", "no stopped owned host is available for replacement")
 	}
 	select {
 	case <-host.done:
@@ -1158,7 +1172,7 @@ func (s *workspaceSupervisor) stopManagedPlugins(ctx context.Context) error {
 	}
 	defer client.Close()
 	if descriptor.Process != host.identity {
-		return devcontract.Fail(4, "stale_target", "plugin stop requires the exact captured host child")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "plugin stop requires the exact captured host child")
 	}
 	for _, plugin := range s.workspace.Manifest.Plugins {
 		if _, err = controlMutation(ctx, client, "plugin.dev.stop", devcontrol.PluginParams{ID: plugin.ID}, 30*time.Second); err != nil {

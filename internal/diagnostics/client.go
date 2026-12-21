@@ -100,7 +100,7 @@ func (c *Client) Request(ctx context.Context, method, path string, input, result
 				return errors.New("capture count, size, or concurrency limit reached")
 			case "conflict":
 				return errors.New("capture conflicts with existing state")
-			case "incomplete":
+			case statusIncomplete:
 				return errors.New("capture is incomplete or not ready")
 			case "closed":
 				return errors.New("diagnostics is shutting down")

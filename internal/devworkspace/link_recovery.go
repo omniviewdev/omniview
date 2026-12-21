@@ -124,8 +124,8 @@ func (m *Manager) RecoverLinks(ctx context.Context, name string) (LinkReport, er
 		e.Pending = false
 	}
 	if len(conflicts) != 0 {
-		failure := devcontract.Fail(4, "link_merge_conflict", "dependency overlay requires reconciliation; active files unchanged. Review the private standalone versions against your edits while stopped. Preserve your edits separately, resolve conflicting SDK replacements or generated files, then retry the interrupted operation. Do not edit receipts. Conflicts: "+strings.Join(conflicts, "; "))
-		failure.Details = map[string]any{"conflicts": conflicts, "receipts": receipts, "linkPhase": j.Phase}
+		failure := devcontract.Fail(workspaceConflictExit, "link_merge_conflict", "dependency overlay requires reconciliation; active files unchanged. Review the private standalone versions against your edits while stopped. Preserve your edits separately, resolve conflicting SDK replacements or generated files, then retry the interrupted operation. Do not edit receipts. Conflicts: "+strings.Join(conflicts, "; "))
+		failure.Details = map[string]any{"conflicts": conflicts, "receipts": receipts, linkPhaseDetail: j.Phase}
 		return LinkReport{}, failure
 	}
 	// Check every input again before committing the batch. A concurrent edit
@@ -139,7 +139,7 @@ func (m *Manager) RecoverLinks(ctx context.Context, name string) (LinkReport, er
 			return LinkReport{}, readErr
 		}
 		if current.OriginalHash != observed[i] {
-			return LinkReport{}, devcontract.Fail(4, "link_conflict", "dependency file changed during recovery: "+e.Path)
+			return LinkReport{}, devcontract.Fail(workspaceConflictExit, linkConflictCode, "dependency file changed during recovery: "+e.Path)
 		}
 	}
 	j.Phase = "unlinking"
@@ -167,7 +167,9 @@ func removeOwnedLinkDelta(ctx context.Context, original, applied, current []byte
 			return nil, err
 		}
 	}
-	out, err := exec.CommandContext(ctx, "git", "merge-file", "-p", "--", filepath.Join(dir, "current"), filepath.Join(dir, "applied"), filepath.Join(dir, "original")).Output()
+	cmd := exec.CommandContext(ctx, "git", "merge-file", "-p", "--", "current", "applied", "original") //nolint:gosec // Literal arguments only; user content is written to files in a private scratch directory.
+	cmd.Dir = dir
+	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

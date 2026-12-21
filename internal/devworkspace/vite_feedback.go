@@ -339,7 +339,7 @@ func (s *workspaceSupervisor) beginFeedback(ctx context.Context, change WatchCha
 	if s.feedback.started.IsZero() {
 		if !s.feedback.hostPending && change.RestartHostVite && s.kitHMREnabled() {
 			s.mu.Lock()
-			if s.status.Phase == "ready" && s.status.LastError == nil && !s.hostReplacementPending {
+			if s.status.Phase == buildReadyPhase && s.status.LastError == nil && !s.hostReplacementPending {
 				s.feedback.kitVite = s.children["vite"]
 			}
 			s.mu.Unlock()

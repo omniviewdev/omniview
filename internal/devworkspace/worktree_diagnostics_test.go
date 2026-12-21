@@ -7,9 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
-	"github.com/stretchr/testify/require"
 )
 
 func TestWorktreeRestoreRequiresAbsentRegistrationAndReplaysOwnLock(t *testing.T) {

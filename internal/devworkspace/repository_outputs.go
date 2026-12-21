@@ -13,6 +13,8 @@ import (
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 )
 
+const packageBuildScript = "build"
+
 // RestoreRepositoryOutputs runs only after the controller has stopped all owned
 // producers and acquired its existing lifecycle/profile guards. It restores the
 // current committed source, never a historic worktree snapshot.
@@ -49,7 +51,7 @@ func (g *BuildGraph) buildBindings(ctx context.Context, n BuildNode) (resultErr 
 	if g.options.Bindings != nil {
 		err = g.options.Bindings(ctx, n.Directory, stage.Directory)
 	} else {
-		_, err = g.run(ctx, n.Directory, "task", "bindings", "DEV=true", "BINDINGS_OUTPUT_DIRECTORY="+stage.Directory, "GO_BUILD_CACHE_DIRECTORY="+g.options.GoBuildCacheDirectory)
+		_, err = g.run(ctx, n.Directory, "task", bindingsNode, "DEV=true", "BINDINGS_OUTPUT_DIRECTORY="+stage.Directory, "GO_BUILD_CACHE_DIRECTORY="+g.options.GoBuildCacheDirectory)
 	}
 	if err != nil {
 		return err
@@ -86,7 +88,7 @@ func (g *BuildGraph) checkLiveFrontend(ctx context.Context, host BuildNode) (res
 			resultErr = errors.Join(resultErr, writer.Finish(context.WithoutCancel(ctx)))
 		}
 	}()
-	args := []string{"run", "typecheck:live"}
+	args := []string{runScriptCommand, "typecheck:live"}
 	for _, entry := range writer.Environment {
 		if cache, ok := strings.CutPrefix(entry, "OMNIVIEW_VITE_CACHE_DIRECTORY="); ok {
 			args = append(args, "--incremental", "--tsBuildInfoFile", filepath.Join(cache, "host-live.tsbuildinfo"))
@@ -97,9 +99,9 @@ func (g *BuildGraph) checkLiveFrontend(ctx context.Context, host BuildNode) (res
 		return err
 	}
 	// Validate the original producer's outputs, not the check-only action.
-	host.Kind = "javascript"
+	host.Kind = javascriptKind
 	if !g.matchesPublication(ctx, host) {
-		return fmt.Errorf("host distribution or YAML worker changed during live feedback")
+		return errors.New("host distribution or YAML worker changed during live feedback")
 	}
 	return devcompose.CheckInputs(*g.plan.Composition)
 }
@@ -119,7 +121,7 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 		return err
 	}
 	scripts, _ := pkg["scripts"].(map[string]any)
-	if _, ok := scripts["build"]; !ok {
+	if _, ok := scripts[packageBuildScript]; !ok {
 		return fmt.Errorf("selected frontend has no build script: %s", n.Directory)
 	}
 	// Register cache writers before the actual typechecker/config loader starts;
@@ -154,14 +156,14 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 	environment := append([]string{}, writer.Environment...)
 	environment = append(environment, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY="+dist.Directory)
 	var shims, worker *devoutputs.Stage
-	if n.ID == "vite-plugin" {
+	if n.ID == vitePluginNode {
 		shims, err = prepare(devoutputs.Shims)
 		if err != nil {
 			return err
 		}
 		environment = append(environment, "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY="+shims.Directory, "OMNIVIEW_SHIMS_SOURCE_DIRECTORY="+filepath.Join(n.Directory, "shims"))
 	}
-	if n.ID == "host-frontend" {
+	if n.ID == hostFrontendNode {
 		worker, err = prepare(devoutputs.YAMLWorker)
 		if err != nil {
 			return err
@@ -170,24 +172,24 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 	}
 	// New kits coordinate generation, checking and emission inside one
 	// producer. Older checkouts retain the sequential check-before-build path.
-	script := "build"
+	script := packageBuildScript
 	build, _ := scripts[script].(string)
-	if checked, _ := scripts["build:checked"].(string); n.ID == "kit" && strings.TrimSpace(checked) != "" {
+	if checked, _ := scripts["build:checked"].(string); n.ID == kitNode && strings.TrimSpace(checked) != "" {
 		script = "build:checked"
 	} else if _, ok := scripts["typecheck"]; ok && !buildRunsTypecheck.MatchString(build) {
-		if _, err = g.runProducer(ctx, n.Directory, environment, "pnpm", "run", "typecheck"); err != nil {
+		if _, err = g.runProducer(ctx, n.Directory, environment, "pnpm", runScriptCommand, "typecheck"); err != nil {
 			return err
 		}
 	}
 	if n.overlap != nil {
 		err = n.overlap.run(ctx, g, n.Directory, environment)
 	} else {
-		_, err = g.runProducer(ctx, n.Directory, environment, "pnpm", "run", script)
+		_, err = g.runProducer(ctx, n.Directory, environment, "pnpm", runScriptCommand, script)
 	}
 	if err != nil {
 		return err
 	}
-	if err = validateDistribution(pkg, dist.Directory, n.ID == "host-frontend"); err != nil {
+	if err = validateDistribution(pkg, dist.Directory, n.ID == hostFrontendNode); err != nil {
 		return err
 	}
 	if shims != nil {

@@ -285,7 +285,7 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			status, message = http.StatusConflict, "capture count, size, or concurrency limit reached"
 		case "conflict":
 			status, message = http.StatusConflict, "capture conflicts with existing state"
-		case "incomplete":
+		case statusIncomplete:
 			status, message = http.StatusConflict, "capture is incomplete or not ready"
 		case "closed":
 			status, message = http.StatusServiceUnavailable, "diagnostics is shutting down"

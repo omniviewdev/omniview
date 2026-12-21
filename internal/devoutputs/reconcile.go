@@ -2,21 +2,23 @@ package devoutputs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
 type preservation struct {
-	Path                 string
-	ParentIdentity       string
-	SourceParentIdentity string
-	Before               snapshot
-	Head                 string
+	Path                 string   `json:"Path"`
+	ParentIdentity       string   `json:"ParentIdentity"`
+	SourceParentIdentity string   `json:"SourceParentIdentity"`
+	Before               snapshot `json:"Before"`
+	Head                 string   `json:"Head"`
 }
 
 type Reconciliation struct {
@@ -56,7 +58,7 @@ func Reconcile(ctx context.Context, w devcontract.ResolvedWorkspace, consumer, p
 	}
 	collection := filepath.Dir(filepath.Dir(w.Root))
 	if contains(collection, preserveAt) || contains(preserveAt, collection) || w.StateRoot != "" && (contains(w.StateRoot, preserveAt) || contains(preserveAt, w.StateRoot)) {
-		return report, fmt.Errorf("preservation path must be outside the collection and profile")
+		return report, errors.New("preservation path must be outside the collection and profile")
 	}
 	if err = devsession.ValidatePrivateDirectory(parent); err != nil {
 		return report, fmt.Errorf("preservation destination %q needs an existing private parent %q: %w", preserveAt, parent, err)
@@ -83,11 +85,11 @@ func Reconcile(ctx context.Context, w devcontract.ResolvedWorkspace, consumer, p
 			}
 		}
 		if j.Restoring || len(entry.Live) > 0 || entry.Cleanup != nil {
-			return entryConflict(entry, "reconciliation", nil, fmt.Errorf("finish existing producer/restoration work first"))
+			return entryConflict(entry, "reconciliation", nil, errors.New("finish existing producer/restoration work first"))
 		}
 		if entry.Preservation == nil {
 			if entry.Pending != nil {
-				return entryConflict(entry, "reconciliation", nil, fmt.Errorf("pending producer publication must be resolved first"))
+				return entryConflict(entry, "reconciliation", nil, errors.New("pending producer publication must be resolved first"))
 			}
 			if _, e := os.Lstat(preserveAt); !os.IsNotExist(e) {
 				return fmt.Errorf("preservation destination must not exist: %s", preserveAt)
@@ -97,7 +99,7 @@ func Reconcile(ctx context.Context, w devcontract.ResolvedWorkspace, consumer, p
 				return e
 			}
 			if len(current) == 0 {
-				return fmt.Errorf("producer output is absent; nothing to preserve")
+				return errors.New("producer output is absent; nothing to preserve")
 			}
 			revision, e := specHead(ctx, spec)
 			if e != nil {
@@ -117,14 +119,14 @@ func Reconcile(ctx context.Context, w devcontract.ResolvedWorkspace, consumer, p
 		}
 		p := entry.Preservation
 		if p.Path != preserveAt || p.ParentIdentity != parentIdentity {
-			return fmt.Errorf("retry reconciliation with the original exact preservation path and parent")
+			return errors.New("retry reconciliation with the original exact preservation path and parent")
 		}
 		revision, e := specHead(ctx, spec)
 		if e != nil {
 			return e
 		}
 		if revision != p.Head {
-			return fmt.Errorf("source changed during reconciliation; preserve bytes and inspect before continuing")
+			return errors.New("source changed during reconciliation; preserve bytes and inspect before continuing")
 		}
 		if e = validatePreservationParent(parent, p.ParentIdentity); e != nil {
 			return e
@@ -136,12 +138,12 @@ func Reconcile(ctx context.Context, w devcontract.ResolvedWorkspace, consumer, p
 			return e
 		}
 		if len(preserved) == 0 {
-			actual, e := snapshotPathContext(ctx, spec, nil)
-			if e != nil {
-				return e
+			actual, snapshotErr := snapshotPathContext(ctx, spec, nil)
+			if snapshotErr != nil {
+				return snapshotErr
 			}
 			if !sameSnapshot(actual, p.Before) {
-				return entryConflict(entry, "preservation", actual, fmt.Errorf("producer changed after preservation intent"))
+				return entryConflict(entry, "preservation", actual, errors.New("producer changed after preservation intent"))
 			}
 			if e = validatePreservationParent(parent, p.ParentIdentity); e != nil {
 				return e
@@ -159,22 +161,22 @@ func Reconcile(ctx context.Context, w devcontract.ResolvedWorkspace, consumer, p
 			}
 		}
 		if !sameSnapshot(preserved, p.Before) {
-			return fmt.Errorf("preserved output changed; refusing reconciliation")
+			return errors.New("preserved output changed; refusing reconciliation")
 		}
 		if entry.Pending == nil {
-			actual, e := snapshotPathContext(ctx, spec, nil)
-			if e != nil {
-				return e
+			actual, snapshotErr := snapshotPathContext(ctx, spec, nil)
+			if snapshotErr != nil {
+				return snapshotErr
 			}
 			if len(actual) != 0 {
-				return entryConflict(entry, "preservation", actual, fmt.Errorf("producer target reappeared after preservation"))
+				return entryConflict(entry, "preservation", actual, errors.New("producer target reappeared after preservation"))
 			}
 			identity, e := directoryIdentity(filepath.Dir(spec.Target))
 			if e != nil {
 				return e
 			}
 			if identity != p.SourceParentIdentity {
-				return fmt.Errorf("producer parent changed after preservation")
+				return errors.New("producer parent changed after preservation")
 			}
 			if dependencyBoundary(kind) {
 				// Retire receipts only after verifying the whole preserved image and
@@ -255,6 +257,13 @@ func dependencyBoundary(kind Producer) bool {
 	return kind == modules || kind == typeCache || kind == loaderCache || kind == viteCache
 }
 
+func moduleCachePair(a, b Producer) bool {
+	if a == modules {
+		a, b = b, a
+	}
+	return b == modules && (a == typeCache || a == loaderCache)
+}
+
 func checkPreservationScope(ctx context.Context, j *journal, spec specification) error {
 	for _, other := range j.Entries {
 		if other.Spec == spec || other.Spec.Kind == loaderFiles && contains(other.Spec.Target, spec.Target) {
@@ -264,13 +273,11 @@ func checkPreservationScope(ctx context.Context, j *journal, spec specification)
 			continue
 		}
 		if other.Preservation != nil || other.Pending != nil || other.Cleanup != nil || len(other.Live) != 0 {
-			return entryConflict(other, "preservation", nil, fmt.Errorf("overlapping output writer or recovery is unfinished"))
+			return entryConflict(other, "preservation", nil, errors.New("overlapping output writer or recovery is unfinished"))
 		}
 		// Only the two independent cache children can be retired with a
 		// modules tree. Refuse nested packages or unrelated producer roots.
-		if other.Spec.Consumer != spec.Consumer ||
-			!(other.Spec.Kind == modules && (spec.Kind == typeCache || spec.Kind == loaderCache) ||
-				spec.Kind == modules && (other.Spec.Kind == typeCache || other.Spec.Kind == loaderCache)) {
+		if other.Spec.Consumer != spec.Consumer || !moduleCachePair(spec.Kind, other.Spec.Kind) {
 			return fmt.Errorf("preservation overlaps another producer at %s", other.Spec.Target)
 		}
 	}
@@ -279,7 +286,7 @@ func checkPreservationScope(ctx context.Context, j *journal, spec specification)
 	}
 	if spec.Kind == loaderCache || spec.Kind == typeCache {
 		if j.Entries[keyOf(spec)] == nil {
-			return fmt.Errorf("cache has no independent receipt; inspect the parent modules boundary instead")
+			return errors.New("cache has no independent receipt; inspect the parent modules boundary instead")
 		}
 	}
 	return checkUntrackedDependency(ctx, spec, "HEAD")
@@ -313,7 +320,7 @@ func validatePreservationParent(parent, expected string) error {
 		return err
 	}
 	if actual != expected {
-		return fmt.Errorf("preservation parent was replaced; refusing to move output")
+		return errors.New("preservation parent was replaced; refusing to move output")
 	}
 	return nil
 }

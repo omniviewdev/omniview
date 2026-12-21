@@ -45,13 +45,17 @@ func (r *RepositoryResolution) UnmarshalJSON(data []byte) error {
 	}
 	// Decode keys individually: unmarshalling into a struct or map would
 	// silently accept duplicate keys, including escaped spellings.
-	fields := make(map[string]string, 4)
+	const repositoryFields = 4
+	fields := make(map[string]string, repositoryFields)
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
 			return err
 		}
-		name := key.(string)
+		name, valid := key.(string)
+		if !valid {
+			return errors.New("expected repository field name")
+		}
 		switch name {
 		case "id", "path", "ref", "commit", "configuredRef", "baseCommit":
 		default:
@@ -78,7 +82,7 @@ func (r *RepositoryResolution) UnmarshalJSON(data []byte) error {
 		ref, hasRef = fields["ref"]
 		commit, hasCommit = fields["commit"]
 	}
-	if len(fields) != 4 || !hasID || !hasPath || !hasRef || !hasCommit {
+	if len(fields) != repositoryFields || !hasID || !hasPath || !hasRef || !hasCommit {
 		return errors.New("incomplete or conflicting repository configuration")
 	}
 	*r = RepositoryResolution{ID: id, Path: path, ConfiguredRef: ref, BaseCommit: commit}

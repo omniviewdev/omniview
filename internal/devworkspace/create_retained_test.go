@@ -6,8 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
 func TestCreateRejectsInvalidProfileBeforeSourceAccess(t *testing.T) {

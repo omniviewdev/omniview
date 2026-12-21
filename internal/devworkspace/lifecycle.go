@@ -77,7 +77,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOptions) (Workspace, er
 	if j == nil {
 		return Workspace{}, err
 	}
-	pending := Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Manifest: manifest, Root: j.Root, StateRoot: opts.StateRoot}, Phase: "create"}
+	var pending Workspace
+	pending.Manifest, pending.Root, pending.StateRoot = manifest, j.Root, opts.StateRoot
+	pending.Phase = workspaceCreatePhase
 	if err != nil {
 		if _, loadErr := loadJournal(stage); loadErr != nil {
 			return Workspace{}, err
@@ -103,18 +105,21 @@ func (m *Manager) Create(ctx context.Context, opts CreateOptions) (Workspace, er
 	return created, nil
 }
 
+const workspaceCreatePhase = "create"
+
 func (m *Manager) prepareCreate(manifest devcontract.WorkspaceManifest, reg Registry) (string, *journal, error) {
-	return m.stageCreate(manifest, reg, CreateOptions{})
+	var opts CreateOptions
+	return m.stageCreate(manifest, reg, opts)
 }
 
 func (m *Manager) checkCreateDestination(manifest devcontract.WorkspaceManifest) (string, error) {
 	if _, err := os.Lstat(m.retainedPath(manifest.WorkspaceID)); err == nil {
-		return "", devcontract.Fail(4, "workspace_exists", "this UUID has retained resources; create a fresh workspace identity")
+		return "", devcontract.Fail(workspaceConflictExit, "workspace_exists", "this UUID has retained resources; create a fresh workspace identity")
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
 	if _, err := m.workspaceRoot(manifest.Slug); err == nil {
-		return "", devcontract.Fail(4, "workspace_exists", "workspace has a durable published or staged intent; explicitly resume it")
+		return "", devcontract.Fail(workspaceConflictExit, "workspace_exists", "workspace has a durable published or staged intent; explicitly resume it")
 	} else {
 		var target *devcontract.Error
 		if !errors.As(err, &target) || target.Code != "missing_workspace" {
@@ -124,7 +129,7 @@ func (m *Manager) checkCreateDestination(manifest devcontract.WorkspaceManifest)
 	if pending, err := m.findRetirement(manifest.Slug); err != nil {
 		return "", err
 	} else if pending != nil {
-		return "", devcontract.Fail(4, "workspace_exists", "finish the owned retirement before reusing its workspace name")
+		return "", devcontract.Fail(workspaceConflictExit, "workspace_exists", "finish the owned retirement before reusing its workspace name")
 	}
 	root := filepath.Join(m.Root, "workspaces", manifest.Slug)
 	canonical, err := devcontract.CanonicalPath(root)
@@ -132,10 +137,10 @@ func (m *Manager) checkCreateDestination(manifest devcontract.WorkspaceManifest)
 		return "", err
 	}
 	if canonical != root {
-		return "", devcontract.Fail(4, "foreign_workspace", "workspace destination is redirected through a symlink")
+		return "", devcontract.Fail(workspaceConflictExit, "foreign_workspace", "workspace destination is redirected through a symlink")
 	}
 	if _, err = os.Lstat(root); !os.IsNotExist(err) {
-		return "", devcontract.Fail(4, "workspace_exists", "workspace destination exists; explicitly resume an interrupted owned create")
+		return "", devcontract.Fail(workspaceConflictExit, "workspace_exists", "workspace destination exists; explicitly resume an interrupted owned create")
 	}
 	return root, nil
 }
@@ -175,7 +180,7 @@ func (m *Manager) publishCreate(root string, j *journal) (string, error) {
 		return "", err
 	}
 	if _, err := os.Lstat(j.Root); !os.IsNotExist(err) {
-		return "", devcontract.Fail(4, "workspace_exists", "workspace destination became occupied before publication")
+		return "", devcontract.Fail(workspaceConflictExit, "workspace_exists", "workspace destination became occupied before publication")
 	}
 	if err := os.Rename(root, j.Root); err != nil {
 		return "", err
@@ -189,7 +194,7 @@ func (m *Manager) publishCreate(root string, j *journal) (string, error) {
 // A crash between the claim, owner marker and binding writes leaves the same
 // durable create intent. Never replace a different binding on replay.
 func (m *Manager) bindCreate(ctx context.Context, root string, j *journal, locked bool) error {
-	if j.Phase != "create" || j.CreateStateRoot == "" {
+	if j.Phase != workspaceCreatePhase || j.CreateStateRoot == "" {
 		return nil
 	}
 	if err := checkManifest(root, j); err != nil {
@@ -200,12 +205,12 @@ func (m *Manager) bindCreate(ctx context.Context, root string, j *journal, locke
 		return err
 	}
 	if w.StateRoot != j.CreateStateRoot {
-		original, err := m.defaultStateRoot(j.WorkspaceID)
-		if err != nil {
-			return err
+		original, defaultErr := m.defaultStateRoot(j.WorkspaceID)
+		if defaultErr != nil {
+			return defaultErr
 		}
 		if w.StateRoot != original || j.ProfileBindingSHA256 != "" {
-			return devcontract.Fail(4, "profile_binding_changed", "profile changed during workspace creation")
+			return devcontract.Fail(workspaceConflictExit, "profile_binding_changed", "profile changed during workspace creation")
 		}
 		bind := devcontract.SetCustomProfile
 		if locked {
@@ -236,7 +241,7 @@ func (m *Manager) Resume(ctx context.Context, name string) (Workspace, error) {
 	if err != nil {
 		return Workspace{}, err
 	}
-	if j.Phase == "create" {
+	if j.Phase == workspaceCreatePhase {
 		root, err = m.publishCreate(root, j)
 		if err != nil {
 			return Workspace{}, err
@@ -249,15 +254,15 @@ func (m *Manager) Resume(ctx context.Context, name string) (Workspace, error) {
 		return Workspace{}, devcontract.Fail(4, "rollback_pending", "resume rollback with workspace rollback")
 	}
 	if j.Restore != nil {
-		return Workspace{}, devcontract.Fail(4, "workspace_incomplete", "resume the pending worktree restoration explicitly with --restore-worktree "+shellArgument(j.Restore.Repository))
+		return Workspace{}, devcontract.Fail(workspaceConflictExit, "workspace_incomplete", "resume the pending worktree restoration explicitly with --restore-worktree "+shellArgument(j.Restore.Repository))
 	}
-	if j.Phase == "complete" {
+	if j.Phase == journalComplete {
 		if err = checkManifest(root, j); err != nil {
 			return Workspace{}, err
 		}
 		return m.inspectRoot(root)
 	}
-	if j.Phase != "create" && j.Phase != "edit" && j.Phase != "rename" {
+	if j.Phase != workspaceCreatePhase && j.Phase != workspaceEditPhase && j.Phase != workspaceRenamePhase {
 		return Workspace{}, devcontract.Fail(4, "invalid_phase", "workspace journal has an unknown lifecycle phase")
 	}
 	if _, err = os.Stat(filepath.Join(root, "workspace.json")); os.IsNotExist(err) {
@@ -424,7 +429,7 @@ func (m *Manager) apply(ctx context.Context, root string, j *journal) error {
 	if err = m.captureProfileBinding(w.ResolvedWorkspace, j); err != nil {
 		return err
 	}
-	if j.Phase == "create" && j.CreatePreferences != nil {
+	if j.Phase == workspaceCreatePhase && j.CreatePreferences != nil {
 		if err = writeLaunchPreferences(w, j.CreatePreferences); err != nil {
 			return err
 		}
@@ -652,7 +657,7 @@ func (m *Manager) validateEdit(ctx context.Context, root string, j *journal, w W
 func (m *Manager) renameDestination(slug string) (string, error) {
 	destination := filepath.Join(m.Root, "workspaces", slug)
 	if _, err := os.Lstat(destination); err == nil {
-		return "", devcontract.Fail(4, "workspace_exists", "renamed workspace destination already exists")
+		return "", devcontract.Fail(workspaceConflictExit, "workspace_exists", "renamed workspace destination already exists")
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
@@ -661,7 +666,7 @@ func (m *Manager) renameDestination(slug string) (string, error) {
 		return "", err
 	}
 	if canonical != destination {
-		return "", devcontract.Fail(4, "foreign_workspace", "rename target cannot be redirected through a symlink")
+		return "", devcontract.Fail(workspaceConflictExit, "foreign_workspace", "rename target cannot be redirected through a symlink")
 	}
 	return destination, nil
 }
@@ -680,7 +685,7 @@ func (m *Manager) Edit(ctx context.Context, name string, opts EditOptions) (Work
 	if err != nil {
 		return Workspace{}, err
 	}
-	if j.Phase != "complete" {
+	if j.Phase != journalComplete {
 		return Workspace{}, devcontract.Fail(4, "workspace_incomplete", "resume or roll back pending lifecycle operation first")
 	}
 	if err = checkManifest(root, j); err != nil {
@@ -785,7 +790,7 @@ func (m *Manager) finishRename(ctx context.Context, root string, j *journal) err
 			return err
 		}
 		if _, err := os.Lstat(target); !os.IsNotExist(err) {
-			return devcontract.Fail(4, "workspace_exists", "rename destination is occupied")
+			return devcontract.Fail(workspaceConflictExit, "workspace_exists", "rename destination is occupied")
 		}
 		// Rename the whole owned directory atomically, then repair Git's reverse
 		// administrative pointers. The persisted intent remains inside the moved
@@ -992,7 +997,7 @@ func checkProfileBindingFile(root string, j *journal) error {
 }
 
 func (m *Manager) captureProfileBinding(w devcontract.ResolvedWorkspace, j *journal) error {
-	if j.Phase != "complete" && j.SelectedStateRoot != "" && j.SelectedStateRoot != w.StateRoot {
+	if j.Phase != journalComplete && j.SelectedStateRoot != "" && j.SelectedStateRoot != w.StateRoot {
 		return devcontract.Fail(4, "profile_binding_changed", "profile selection changed during a pending lifecycle operation")
 	}
 	state, present, err := devcontract.ReadCustomProfileBinding(w.Root, w.Manifest.WorkspaceID, m.options.Home)
@@ -1017,7 +1022,7 @@ func (m *Manager) captureProfileBinding(w devcontract.ResolvedWorkspace, j *jour
 			return devcontract.Fail(4, "profile_binding_changed", "custom state has no local profile binding")
 		}
 	}
-	if j.Phase != "complete" && j.ProfileBindingSHA256 != "" && j.ProfileBindingSHA256 != digest {
+	if j.Phase != journalComplete && j.ProfileBindingSHA256 != "" && j.ProfileBindingSHA256 != digest {
 		return devcontract.Fail(4, "profile_binding_changed", "profile binding contents changed during a pending lifecycle operation")
 	}
 	j.SelectedStateRoot, j.ProfileBindingSHA256 = w.StateRoot, digest
@@ -1140,25 +1145,25 @@ func (m *Manager) remove(ctx context.Context, name string, opts RemoveOptions, r
 	if j.Phase == "retire" {
 		return m.resumeRetirement(ctx, j, opts, rollback)
 	}
-	if rollback && j.Phase == "create" {
+	if rollback && j.Phase == workspaceCreatePhase {
 		root, err = m.publishCreate(root, j)
 		if err != nil {
 			return result, err
 		}
 	}
 	if rollback {
-		if j.Phase != "create" && j.Phase != "rollback" {
+		if j.Phase != workspaceCreatePhase && j.Phase != "rollback" {
 			return result, devcontract.Fail(4, "rollback_not_allowed", "rollback applies only to an interrupted initial create")
 		}
-	} else if j.Phase != "complete" && j.Phase != "remove" {
+	} else if j.Phase != journalComplete && j.Phase != "remove" {
 		return result, devcontract.Fail(4, "workspace_incomplete", "resume or roll back the pending operation first")
 	}
-	if _, e := os.Stat(filepath.Join(root, "workspace.json")); os.IsNotExist(e) && j.Phase != "complete" {
+	if _, e := os.Stat(filepath.Join(root, "workspace.json")); os.IsNotExist(e) && j.Phase != journalComplete {
 		if err = writeManifest(root, j.Manifest); err != nil {
 			return result, err
 		}
 	}
-	if j.Phase == "complete" || j.Phase == "create" {
+	if j.Phase == journalComplete || j.Phase == workspaceCreatePhase {
 		if err = checkManifest(root, j); err != nil {
 			return result, err
 		}

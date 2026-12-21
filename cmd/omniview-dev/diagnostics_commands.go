@@ -57,7 +57,7 @@ func addDiagnosticsCommands(root *cobra.Command) {
 				return nil, e
 			}
 			if stateRoot != "" && stateRoot != selected.StateRoot {
-				return nil, devcontract.Fail(4, "conflicting_target", "state root differs from selected workspace")
+				return nil, devcontract.Fail(exitInvalid, "conflicting_target", "state root differs from selected workspace")
 			}
 			profile, err = instance.Resolve(instance.Options{Workspace: selected.ManifestPath, StateRoot: selected.StateRoot})
 			options.WorkspaceID = selected.Manifest.WorkspaceID
@@ -67,7 +67,7 @@ func addDiagnosticsCommands(root *cobra.Command) {
 			options.Source, err = selected.RepositoryPath("omniview")
 		} else {
 			if workspace != "" || collection != "" {
-				return nil, devcontract.Fail(2, "invalid_target", "workspace selection requires local channel")
+				return nil, devcontract.Fail(exitUsage, "invalid_target", "workspace selection requires local channel")
 			}
 			home, e := os.UserHomeDir()
 			if e != nil {
@@ -104,7 +104,7 @@ func addDiagnosticsCommands(root *cobra.Command) {
 			}
 			return commandExit(devcontract.ExitCode(failure))
 		}
-		if json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"schemaVersion": 1, "result": result}) != nil {
+		if json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{schemaVersionKey: 1, "result": result}) != nil {
 			return commandExit(5)
 		}
 		return nil
@@ -128,7 +128,7 @@ func addDiagnosticsCommands(root *cobra.Command) {
 	_ = capture.MarkFlagRequired("name")
 	capture.RunE = func(cmd *cobra.Command, _ []string) error {
 		if duration < time.Second || duration > 5*time.Minute || duration%time.Second != 0 {
-			return devcontract.Fail(2, "invalid_duration", "duration must be whole seconds between 1s and 5m")
+			return devcontract.Fail(exitUsage, "invalid_duration", "duration must be whole seconds between 1s and 5m")
 		}
 		return execute(cmd, func(ctx context.Context, c *diagnostics.Client) (any, error) {
 			var result diagnostics.Capture
@@ -141,11 +141,11 @@ func addDiagnosticsCommands(root *cobra.Command) {
 	group.AddCommand(capture)
 	group.AddCommand(&cobra.Command{Use: "delete CAPTURE_ID", Short: "Remove a finished capture without canceling a running job", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if !diagnostics.ValidCaptureID(args[0]) {
-			return devcontract.Fail(2, "invalid_request", "expected a 32-digit hexadecimal capture ID")
+			return devcontract.Fail(exitUsage, "invalid_request", "expected a 32-digit hexadecimal capture ID")
 		}
 		return execute(cmd, func(ctx context.Context, c *diagnostics.Client) (any, error) {
 			if !c.CanRemoveCaptures() {
-				return nil, devcontract.Fail(3, "capture_removal_unavailable", "target does not advertise capture removal; update the host before deleting captures")
+				return nil, devcontract.Fail(exitUnavailable, "capture_removal_unavailable", "target does not advertise capture removal; update the host before deleting captures")
 			}
 			var result struct {
 				Removed bool `json:"removed"`
@@ -154,7 +154,7 @@ func addDiagnosticsCommands(root *cobra.Command) {
 				return nil, err
 			}
 			if !result.Removed {
-				return nil, devcontract.Fail(5, "invalid_response", "target did not confirm capture removal")
+				return nil, devcontract.Fail(exitOperation, "invalid_response", "target did not confirm capture removal")
 			}
 			return result, nil
 		})
@@ -186,13 +186,13 @@ func captureTerminalError(status string) error {
 	case "complete":
 		return nil
 	case "error":
-		return devcontract.Fail(5, "capture_failed", "capture failed; inspect persisted capture coverage and profile storage")
+		return devcontract.Fail(exitOperation, "capture_failed", "capture failed; inspect persisted capture coverage and profile storage")
 	case "incomplete", "interrupted", "reset":
-		return devcontract.Fail(4, "capture_incomplete", "capture did not complete with valid coverage")
+		return devcontract.Fail(exitInvalid, "capture_incomplete", "capture did not complete with valid coverage")
 	case "canceled":
-		return devcontract.Fail(7, "capture_canceled", "capture was canceled")
+		return devcontract.Fail(exitInterrupted, "capture_canceled", "capture was canceled")
 	default:
-		return devcontract.Fail(5, "invalid_response", "target returned an unknown capture state")
+		return devcontract.Fail(exitOperation, "invalid_response", "target returned an unknown capture state")
 	}
 }
 
@@ -232,7 +232,7 @@ func waitDiagnosticsCapture(ctx context.Context, client *diagnostics.Client, cap
 		}
 	}
 	if err := captureTerminalError(capture.Status); err != nil {
-		return captureWaitFailure{CaptureID: capture.ID, Status: capture.Status, Endpoints: capture.Coverage.Endpoints}, err
+		return captureWaitFailure{CaptureID: capture.ID, Status: capture.Status, Endpoints: capture.Coverage.Endpoints, Cancellation: nil}, err
 	}
 	return capture, nil
 }

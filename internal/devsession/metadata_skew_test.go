@@ -9,14 +9,14 @@ import (
 )
 
 func TestPrivateRecordSkewRefusesWithoutLeakingOrMigrating(t *testing.T) {
-	root, err := EnsurePrivateDirectory(t.TempDir())
-	require.NoError(t, err)
+	root, dirErr := EnsurePrivateDirectory(t.TempDir())
+	require.NoError(t, dirErr)
 	path := filepath.Join(root, "launch.json")
 	for raw, reason := range map[string]string{
 		`{"reviewedSDKRevision":"private-value"}`: "obsolete SDK approval",
 		`{"private-key":"private-value"}`:         "unsupported field",
-		`{"workspaceID":{}}`:                    "incompatible JSON",
-		`{} {"private-key":true}`:               "trailing content",
+		`{"workspaceID":{}}`:                      "incompatible JSON",
+		`{} {"private-key":true}`:                 "trailing content",
 	} {
 		require.NoError(t, WritePrivateFile(path, []byte(raw)))
 		err := ReadPrivateJSON(path, new(metadataFixture))

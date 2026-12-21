@@ -35,8 +35,8 @@ func (c checkoutChanges) classify(ctx context.Context, w Workspace, result map[s
 			if !changed || file.Pending || ctx.Err() != nil {
 				continue
 			}
-			current, err := snapshotLinkFile(w.Root, path)
-			if err == nil && current.OriginalHash == file.AppliedHash && current.OriginalExists != c.deleted[path] && (!current.OriginalExists || current.Mode == file.Mode) {
+			current, snapshotErr := snapshotLinkFile(w.Root, path)
+			if snapshotErr == nil && current.OriginalHash == file.AppliedHash && current.OriginalExists != c.deleted[path] && (!current.OriginalExists || current.Mode == file.Mode) {
 				countAttested(result, id)
 				delete(c.deleted, path)
 			}

@@ -97,7 +97,7 @@ func IdentityChanged(consumer, message string) error {
 // capability) and the ways forward, never a claim that a range of releases works.
 func releaseUntrusted(consumer string, published Published, cause error) error {
 	reason := "policy"
-	var refusal *policyRefusal
+	var refusal *policyRefusalError
 	if errors.As(cause, &refusal) {
 		reason = refusal.reason
 	}

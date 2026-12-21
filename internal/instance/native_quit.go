@@ -76,7 +76,8 @@ func (q *NativeQuit) PostShutdown() {
 	client, err := devsession.NewProcessBridgeClient(q.config)
 	if err == nil {
 		defer client.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		const confirmationTimeout = 2 * time.Second
+		ctx, cancel := context.WithTimeout(context.Background(), confirmationTimeout)
 		defer cancel()
 		err = client.ConfirmNativeQuit(ctx)
 	}

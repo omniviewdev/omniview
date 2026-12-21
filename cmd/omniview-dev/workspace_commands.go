@@ -24,14 +24,33 @@ import (
 )
 
 const (
-	workspaceFollow       = "follow"
-	defaultFollowInterval = 30 * time.Second
-	workspaceUsageExit    = 2
-	workspaceRecover      = "recover"
-	workspaceStopped      = "stopped"
-	workspaceResetModules = "reset-modules"
-	workspaceRefresh      = "refresh"
-	workspaceUpdate       = "update"
+	workspaceEvidence       = "evidence"
+	workspacePreflight      = "preflight"
+	workspaceRollback       = "rollback"
+	workspaceCollections    = "collections"
+	workspacePaths          = "paths"
+	workspaceUnlink         = "unlink"
+	workspaceProfile        = "profile"
+	workspaceEdit           = "edit"
+	workspaceLink           = "link"
+	workspaceRestart        = "restart"
+	workspaceDown           = "down"
+	workspaceSupervise      = "supervise"
+	workspaceInit           = "init"
+	workspaceCreate         = "create"
+	workspaceGroup          = "workspace"
+	workspaceInspect        = "inspect"
+	workspaceResume         = "resume"
+	browserMode             = "browser"
+	stickyPolicy            = "sticky"
+	workspaceFollow         = "follow"
+	defaultFollowInterval   = 30 * time.Second
+	defaultWorkspaceTimeout = 20 * time.Minute
+	workspaceRecover        = "recover"
+	workspaceStopped        = "stopped"
+	workspaceResetModules   = "reset-modules"
+	workspaceRefresh        = "refresh"
+	workspaceUpdate         = "update"
 )
 
 type repeatedWorkspaceFlag []string
@@ -58,13 +77,13 @@ type workspaceCommand struct {
 }
 
 func addWorkspaceCommands(root *cobra.Command) {
-	group := &cobra.Command{Use: "workspace", Short: "Manage development workspaces"}
+	group := &cobra.Command{Use: workspaceGroup, Short: "Manage development workspaces"}
 	for _, verb := range []string{
-		"init", "create", "up", "preflight", workspaceRefresh, workspaceUpdate, workspaceFollow, workspaceRecover, "evidence",
+		workspaceInit, workspaceCreate, "up", workspacePreflight, workspaceRefresh, workspaceUpdate, workspaceFollow, workspaceRecover, workspaceEvidence,
 		"ownership", "bindings", "reconcile-output",
 		"verify-reload",
-		"down", "restart", "edit", "link", "remove", "profile", "inspect", "paths", "list", "collections", "unlink", workspaceResetModules,
-		"resume", "rollback", "supervise",
+		workspaceDown, workspaceRestart, workspaceEdit, workspaceLink, removeVerb, workspaceProfile, workspaceInspect, workspacePaths, listVerb, workspaceCollections, workspaceUnlink, workspaceResetModules,
+		workspaceResume, workspaceRollback, workspaceSupervise,
 	} {
 		group.AddCommand(newWorkspaceCommand(verb, func(cmd *cobra.Command, c workspaceCommand) error {
 			_, code := executeWorkspaceCommand(cmd.Context(), c, cmd.OutOrStdout(), cmd.ErrOrStderr())
@@ -79,15 +98,15 @@ func addWorkspaceCommands(root *cobra.Command) {
 func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceCommand) error) *cobra.Command {
 	c := workspaceCommand{verb: verb, supplied: map[string]bool{}}
 	cmd := &cobra.Command{Use: verb + " [NAME]", Short: "Workspace " + verb}
-	if verb == "init" || verb == "list" || verb == "collections" {
+	if verb == workspaceInit || verb == listVerb || verb == workspaceCollections {
 		cmd.Use = verb
 	}
 	flags := cmd.Flags()
 	flags.StringVar(&c.root, "root", "", "machine-local source registry/collection root")
-	flags.StringVar(&c.explicit, "workspace", "", "workspace name, UUID, manifest or directory (use ./name for a relative path)")
+	flags.StringVar(&c.explicit, workspaceGroup, "", "workspace name, UUID, manifest or directory (use ./name for a relative path)")
 	flags.BoolVar(&c.json, "json", false, "machine-readable output; diagnostics remain stderr")
 	launchFlags := func() {
-		flags.StringVar(&c.launch.Mode, "mode", "browser", "browser or native")
+		flags.StringVar(&c.launch.Mode, "mode", browserMode, "browser or native")
 		flags.StringVar(&c.launch.UI, "ui", "", "current or next; overrides OMNIVIEW_UI, saved selection, then current")
 		flags.BoolVar(&c.launch.MCP, "mcp", false, "enable authenticated native MCP; private confirmation unavailable, use native without --mcp for confirmed actions")
 		flags.BoolVar(&c.launch.IsolatedPluginHome, "isolated-plugin-home", false, "run plugins with an isolated home instead of the user's home")
@@ -97,18 +116,18 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 		flags.StringVar(&c.linkEvidence, "link-evidence", "", "optional FILE containing the pinned pnpm protocol probe report (JSON); up and create --start otherwise use the collection's stored report, or run the probe once and store it")
 		flags.StringVar(&c.launch.BaselineSource, "seed-from", "", "stopped source state root; safe-preferences-and-inactive-inventory-v1 copies only allowlisted safe preferences and inactive plugin inventory, not a profile clone; excludes Grafana connections/credentials and metric bindings/configuration")
 		flags.StringVar(&c.launch.BaselineVersion, "seed-version", "", "nonsecret baseline source build version")
-		flags.DurationVar(&c.launch.Timeout, "timeout", 20*time.Minute, "bounded build/readiness deadline")
+		flags.DurationVar(&c.launch.Timeout, "timeout", defaultWorkspaceTimeout, "bounded build/readiness deadline")
 	}
-	if c.verb == "create" || c.verb == "edit" || c.verb == "up" {
+	if c.verb == workspaceCreate || c.verb == workspaceEdit || c.verb == "up" {
 		flags.StringVar(&c.portPolicy, "port-policy", "", "sticky or strict durable listener policy")
 		flags.Var(&c.ports, "port", "ROLE=PORT override (repeatable); 0 clears")
 	}
 	switch c.verb {
-	case "init":
+	case workspaceInit:
 		flags.Var(&c.sources, "source", "ID=source-path (repeatable)")
 		flags.Var(&c.sourceRefs, "source-ref", "ID=default-ref (repeatable)")
 		flags.Var(&c.sourceDirectories, "source-directory", "ID=worktree-directory (repeatable)")
-	case "create":
+	case workspaceCreate:
 		flags.StringVar(&c.name, "name", "", "workspace display name")
 		flags.Var(&c.repositories, "repo", "selected repository ID (repeatable)")
 		flags.Var(&c.plugins, "plugin", "plugin ID from committed plugin.yaml; explicit --repo providers take precedence, unresolved IDs require unambiguous offline discovery (repeatable)")
@@ -116,9 +135,9 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 		flags.BoolVar(&c.start, "start", false, "build and launch after creation")
 		flags.StringVar(&c.stateRoot, "state-root", "", "absolute canonical path ending in /state under a dedicated absent or empty container, without symlinks (e.g. /private/tmp/example/profile/state)")
 		launchFlags()
-	case "up", "preflight":
+	case "up", workspacePreflight:
 		launchFlags()
-		if c.verb == "preflight" {
+		if c.verb == workspacePreflight {
 			cmd.Short = "Report all launch input prerequisites without installing or starting"
 			flags.BoolVar(&c.ownership, "ownership", false, "deep read-only inspection of all selected dependency and producer ownership")
 		}
@@ -149,18 +168,18 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 				"explicitly trust selected upstream code and apply safe updates automatically")
 		}
 		launchFlags()
-	case "evidence":
+	case workspaceEvidence:
 		flags.StringVar(&c.linkEvidence, "link-evidence", "", "FILE containing a successful pinned pnpm protocol probe report; applies links, omit to inspect saved proof")
 	case "verify-reload":
 		flags.StringVar(&c.modulePath, "module", "", "Vite module URL path for edited source")
 		flags.StringVar(&c.marker, "marker", "", "unique standalone source marker, delimited by quotes or whitespace")
-	case "down", "restart":
-		flags.DurationVar(&c.launch.Timeout, "timeout", 20*time.Minute, "bounded stop/restart wait")
-		if c.verb == "restart" {
+	case workspaceDown, workspaceRestart:
+		flags.DurationVar(&c.launch.Timeout, "timeout", defaultWorkspaceTimeout, "bounded stop/restart wait")
+		if c.verb == workspaceRestart {
 			cmd.Long = "Restart using saved launch settings and protocol evidence. " +
 				"Launch flags are not accepted; use workspace refresh to change saved launch settings."
 		}
-	case "edit":
+	case workspaceEdit:
 		cmd.Long = "Change source selection. Plain edit requires a stopped workspace; run " +
 			"omniview-dev workspace down --workspace MANIFEST first. " +
 			"--apply manages stopping and refresh using retained launch settings and protocol evidence."
@@ -174,12 +193,12 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 		flags.Var(&c.removePlugins, "remove-plugin", "plugin ID (repeatable)")
 		flags.Var(&c.refs, "ref", "ID=ref override (repeatable)")
 		flags.Var(&c.upstreams, "upstream", "ID=REMOTE/BRANCH update policy (repeatable); does not change the selected ref")
-	case "link":
+	case workspaceLink:
 		flags.StringVar(&c.linkEvidence, "link-evidence", "", "FILE containing the actual successful pinned pnpm protocol probe report (JSON)")
-	case "remove":
+	case removeVerb:
 		flags.BoolVar(&c.deleteState, "delete-state", false, "explicitly delete owned stopped profile state")
 		flags.BoolVar(&c.deleteBranches, "delete-branches", false, "explicitly delete owned feature branches")
-	case "profile":
+	case workspaceProfile:
 		flags.StringVar(&c.stateRoot, "state-root", "", "absolute canonical path ending in /state under a dedicated absent or empty container, without symlinks (e.g. /private/tmp/example/profile/state)")
 	case "ownership":
 		cmd.Short = "Inspect all selected dependency and producer boundaries without changing metadata or files"
@@ -198,56 +217,56 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 			"is deleted and reinstalled through the recorded composition installer. Foreign bytes are never adopted; " +
 			"distributions, bindings, shims and other outputs are left untouched. During an interrupted unlink or remove " +
 			"it only deletes those trees; rerun the interrupted command afterwards."
-	case "collections":
+	case workspaceCollections:
 		cmd.Short = "List validated collections associated with this Git repository without selecting a profile"
-	case "inspect":
+	case workspaceInspect:
 		flags.BoolVar(&c.observeUI, "observe-ui", false, "inspect mounted current or next shell documents and plugin state; not artifact or rendering proof")
-	case "resume":
+	case workspaceResume:
 		flags.StringVar(&c.restoreWorktree, "restore-worktree", "", "explicitly recreate a missing stopped checkout by repository ID only when its Git registration is absent and its owned tip is unchanged; uncommitted files cannot be recovered")
-	case "paths", "list", "unlink", "rollback", "supervise":
+	case workspacePaths, listVerb, workspaceUnlink, workspaceRollback, workspaceSupervise:
 	}
 	cmd.RunE = func(cmd *cobra.Command, positionals []string) error {
 		c.supplied = map[string]bool{}
 		flags.Visit(func(f *pflag.Flag) { c.supplied[f.Name] = true })
 		if err := func() error {
 			if len(positionals) > 1 {
-				return devcontract.Fail(2, "usage", "at most one workspace target is accepted")
+				return devcontract.Fail(exitUsage, "usage", "at most one workspace target is accepted")
 			}
 			if len(positionals) == 1 {
 				c.target = positionals[0]
 			}
 			if c.explicit != "" && c.target != "" && c.explicit != c.target {
-				return devcontract.Fail(4, "conflicting_target", "workspace arguments disagree")
+				return devcontract.Fail(exitInvalid, "conflicting_target", "workspace arguments disagree")
 			}
 			if c.explicit != "" {
 				c.target = c.explicit
 			}
-			if (c.verb == "init" || c.verb == "list") && c.target != "" {
-				return devcontract.Fail(2, "usage", "this command accepts --root, not a workspace target")
+			if (c.verb == workspaceInit || c.verb == listVerb) && c.target != "" {
+				return devcontract.Fail(exitUsage, "usage", "this command accepts --root, not a workspace target")
 			}
-			if c.verb == "collections" && (c.target != "" || c.root != "") {
-				return devcontract.Fail(2, "usage", "collections accepts no target or --root; run from a Git checkout, then select a listed root explicitly")
+			if c.verb == workspaceCollections && (c.target != "" || c.root != "") {
+				return devcontract.Fail(exitUsage, "usage", "collections accepts no target or --root; run from a Git checkout, then select a listed root explicitly")
 			}
-			if c.supplied["workspace"] && c.explicit == "" {
-				return devcontract.Fail(2, "usage", "--workspace requires a nonempty selector")
+			if c.supplied[workspaceGroup] && c.explicit == "" {
+				return devcontract.Fail(exitUsage, "usage", "--workspace requires a nonempty selector")
 			}
 			if c.supplied["state-root"] && c.stateRoot == "" {
-				return devcontract.Fail(2, "usage", "--state-root requires a canonical path ending in /state")
+				return devcontract.Fail(exitUsage, "usage", "--state-root requires a canonical path ending in /state")
 			}
-			if c.verb == "edit" && c.supplied["timeout"] && !c.apply {
-				return devcontract.Fail(2, "usage", "edit --timeout requires --apply")
+			if c.verb == workspaceEdit && c.supplied["timeout"] && !c.apply {
+				return devcontract.Fail(exitUsage, "usage", "edit --timeout requires --apply")
 			}
-			if c.verb == "evidence" && c.supplied["link-evidence"] && c.linkEvidence == "" {
-				return devcontract.Fail(2, "invalid_link_evidence", "--link-evidence requires a report file path")
+			if c.verb == workspaceEvidence && c.supplied["link-evidence"] && c.linkEvidence == "" {
+				return devcontract.Fail(exitUsage, "invalid_link_evidence", "--link-evidence requires a report file path")
 			}
-			if c.verb == "create" && !c.start && c.supplied["link-evidence"] {
-				return devcontract.Fail(2, "usage", "create --link-evidence requires --start; otherwise supply --link-evidence FILE on workspace up")
+			if c.verb == workspaceCreate && !c.start && c.supplied["link-evidence"] {
+				return devcontract.Fail(exitUsage, "usage", "create --link-evidence requires --start; otherwise supply --link-evidence FILE on workspace up")
 			}
 			if c.supplied["timeout"] && c.launch.Timeout <= 0 {
-				return devcontract.Fail(2, "usage", "timeout must be positive")
+				return devcontract.Fail(exitUsage, "usage", "timeout must be positive")
 			}
 			if c.verb == workspaceFollow && c.interval < 5*time.Second {
-				return devcontract.Fail(workspaceUsageExit, "usage", "follow interval must be at least 5s")
+				return devcontract.Fail(exitUsage, "usage", "follow interval must be at least 5s")
 			}
 			return nil
 		}(); err != nil {
@@ -263,10 +282,10 @@ func workspaceAssignments(values []string) (map[string]string, error) {
 	for _, value := range values {
 		key, item, ok := strings.Cut(value, "=")
 		if !ok || key == "" || item == "" {
-			return nil, devcontract.Fail(2, "usage", "mapping flags require nonempty ID=value")
+			return nil, devcontract.Fail(exitUsage, "usage", "mapping flags require nonempty ID=value")
 		}
 		if _, exists := result[key]; exists {
-			return nil, devcontract.Fail(2, "duplicate_selection", "mapping ID selected more than once")
+			return nil, devcontract.Fail(exitUsage, "duplicate_selection", "mapping ID selected more than once")
 		}
 		result[key] = item
 	}
@@ -293,7 +312,7 @@ func workspaceCollectionRoot(explicit string) (string, error) {
 		}
 		directory = parent
 	}
-	return "", devcontract.Fail(3, "missing_registry", "select --root COLLECTION or run inside an initialized collection; discover known roots with workspace collections from a host checkout")
+	return "", devcontract.Fail(exitUnavailable, "missing_registry", "select --root COLLECTION or run inside an initialized collection; discover known roots with workspace collections from a host checkout")
 }
 
 // workspaceManagerOptions are the options every CLI verb opens a collection
@@ -309,28 +328,7 @@ func resolveWorkspaceCLI(ctx context.Context, c workspaceCommand) (devworkspace.
 	// An explicit manifest/path is authoritative; an invalid explicit context can
 	// never fall through to another registry workspace or production state.
 	if !workspaceSelectorIsName(c.root, c.target) {
-		resolved, err := devcontract.ResolveWorkspace(devcontract.ResolveOptions{Explicit: c.target, EnvironmentManifest: os.Getenv(devcontract.WorkspaceEnvironment), StateRoot: os.Getenv("OMNIVIEW_STATE_DIR")})
-		if err != nil {
-			return devworkspace.Workspace{}, nil, err
-		}
-		w := devworkspace.Workspace{ResolvedWorkspace: resolved}
-		root := c.root
-		if root == "" {
-			root = filepath.Dir(filepath.Dir(resolved.Root))
-		}
-		manager, err := devworkspace.Open(root, workspaceManagerOptions())
-		if err != nil {
-			var typed *devcontract.Error
-			if c.root == "" && (c.verb == "inspect" || c.verb == "paths") && errors.As(err, &typed) && typed.Code == "missing_registry" {
-				return w, nil, nil
-			}
-			return w, nil, err
-		}
-		managed, err := manager.Inspect(ctx, resolved.Manifest.WorkspaceID)
-		if err == nil && managed.Root != resolved.Root {
-			return managed, manager, devcontract.Fail(4, "conflicting_target", "explicit workspace path disagrees with the selected collection")
-		}
-		return managed, manager, err
+		return resolveExplicitWorkspace(ctx, c)
 	}
 	root, err := workspaceCollectionRoot(c.root)
 	if err != nil {
@@ -369,34 +367,8 @@ func workspaceLaunchPlan(c workspaceCommand, w devworkspace.Workspace) (devworks
 			options.UI = previous.UI
 		}
 		if c.verb == "up" || c.verb == workspaceRefresh || c.verb == workspaceUpdate ||
-			c.verb == workspaceFollow || c.verb == workspaceRecover || c.verb == "preflight" {
-			if !c.supplied["isolated-plugin-home"] {
-				options.IsolatedPluginHome = previous.IsolatedPluginHome
-			}
-			if !c.supplied["mode"] {
-				options.Mode = previous.Mode
-			}
-			if !c.supplied["mcp"] {
-				options.MCP = previous.MCP
-			}
-			if !c.supplied["watch"] {
-				options.Watch = previous.Watch
-			}
-			if !c.supplied["live-frontend"] {
-				options.LiveFrontend = previous.LiveFrontend
-			}
-			if !c.supplied["plugin-runtime"] {
-				options.PluginRuntime = previous.PluginRuntime
-			}
-			if !c.supplied["seed-from"] {
-				options.BaselineSource = previous.BaselineSource
-			}
-			if !c.supplied["seed-version"] {
-				options.BaselineVersion = previous.BaselineVersion
-			}
-			if !c.supplied["timeout"] {
-				options.Timeout = previous.Timeout
-			}
+			c.verb == workspaceFollow || c.verb == workspaceRecover || c.verb == workspacePreflight {
+			applySavedLaunchDefaults(c, &options, previous)
 		}
 	} else if !os.IsNotExist(err) {
 		return options, workspaceLaunchSelection{}, err
@@ -412,15 +384,15 @@ func workspaceLaunchInputs(c workspaceCommand, options devworkspace.LaunchOption
 		return options, err
 	}
 	if evidence == "" && c.supplied["link-evidence"] {
-		return options, devcontract.Fail(2, "invalid_link_evidence", "--link-evidence requires a report file path")
+		return options, devcontract.Fail(exitUsage, "invalid_link_evidence", "--link-evidence requires a report file path")
 	}
 	if evidence != "" {
 		if strings.HasPrefix(strings.TrimSpace(evidence), "{") || strings.HasPrefix(strings.TrimSpace(evidence), "[") {
-			return options, devcontract.Fail(2, "invalid_link_evidence", "--link-evidence expects a report file path, not inline JSON; see docs/development-cli.md#protocol-evidence")
+			return options, devcontract.Fail(exitUsage, "invalid_link_evidence", "--link-evidence expects a report file path, not inline JSON; see docs/development-cli.md#protocol-evidence")
 		}
 		raw, err := os.ReadFile(evidence)
 		if err != nil {
-			failure := devcontract.Fail(3, "link_evidence_required", "cannot read protocol report FILE; provide --link-evidence FILE from the successful pinned protocol probe; see docs/development-cli.md#protocol-evidence")
+			failure := devcontract.Fail(exitUnavailable, "link_evidence_required", "cannot read protocol report FILE; provide --link-evidence FILE from the successful pinned protocol probe; see docs/development-cli.md#protocol-evidence")
 			// File paths are useful for missing input, but arbitrary inline input
 			// and filesystem errors must not become diagnostic payloads.
 			if os.IsNotExist(err) && !strings.ContainsAny(evidence, "\x00\r\n@=?#") && !strings.Contains(evidence, "://") {
@@ -429,14 +401,16 @@ func workspaceLaunchInputs(c workspaceCommand, options devworkspace.LaunchOption
 			return options, failure
 		}
 		// Decode into a fresh value: absent fields must not inherit saved proof.
-		options.LinkEvidence = devworkspace.LinkProtocolEvidence{}
-		if err := json.Unmarshal(raw, &options.LinkEvidence); err != nil {
-			return options, devcontract.Fail(2, "invalid_link_evidence", "pinned protocol probe report is invalid JSON")
+		var proof devworkspace.LinkProtocolEvidence
+		err = json.Unmarshal(raw, &proof)
+		options.LinkEvidence = proof
+		if err != nil {
+			return options, devcontract.Fail(exitUsage, "invalid_link_evidence", "pinned protocol probe report is invalid JSON")
 		}
-		if err := options.ValidateProof(); err != nil {
+		if err = options.ValidateProof(); err != nil {
 			return options, err
 		}
-	} else if c.root != "" && c.verb != "up" && c.verb != "create" {
+	} else if c.root != "" && c.verb != "up" && c.verb != workspaceCreate {
 		stored, err := devworkspace.StoredLinkProtocolEvidence(c.root, options.LinkEvidence)
 		if err != nil {
 			return options, err
@@ -457,7 +431,6 @@ func workspaceLaunchInputs(c workspaceCommand, options devworkspace.LaunchOption
 // probe it runs (devworkspace.EnsureLinkProtocolEvidence). The probe ends at the command's --timeout and when the process is interrupted or terminated, and disposes of
 // what it made on the way out. Evidence that could not be had is the exit of a missing report, with a sentence that says how to go on.
 func deriveLinkEvidence(ctx context.Context, collection string, options devworkspace.LaunchOptions, diagnostics io.Writer) (devworkspace.LinkProtocolEvidence, error) {
-	const evidenceExit = 3 // the launch inputs are not met: the same exit as a missing report
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if options.Timeout > 0 {
@@ -471,7 +444,7 @@ func deriveLinkEvidence(ctx context.Context, collection string, options devworks
 		if errors.As(err, &issue) && issue.Code == "link_protocol_unproved" {
 			return options.LinkEvidence, err
 		}
-		return options.LinkEvidence, devcontract.Fail(evidenceExit, "link_protocol_probe_failed", err.Error()+"; retry the command, or pass --link-evidence FILE from a probe run on a machine that can reach the registry (docs/development-cli.md#protocol-evidence)")
+		return options.LinkEvidence, devcontract.Fail(exitUnavailable, "link_protocol_probe_failed", err.Error()+"; retry the command, or pass --link-evidence FILE from a probe run on a machine that can reach the registry (docs/development-cli.md#protocol-evidence)")
 	}
 	return evidence, nil
 }
@@ -492,9 +465,9 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		var payload *devcontract.Error
 		if !errors.As(err, &payload) {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				payload = devcontract.Fail(7, "timeout", "workspace operation interrupted or timed out; inspect the selected workspace before retrying")
+				payload = devcontract.Fail(exitInterrupted, "timeout", "workspace operation interrupted or timed out; inspect the selected workspace before retrying")
 			} else {
-				payload = devcontract.Fail(5, "operation_failed", err.Error())
+				payload = devcontract.Fail(exitOperation, "operation_failed", err.Error())
 			}
 		}
 		if payload.Exit == 0 {
@@ -527,13 +500,14 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		return true, devcontract.ExitCode(payload)
 	}
 	var err error
-	if c.verb == "collections" {
+	switch c.verb {
+	case workspaceCollections:
 		directory, cwdErr := os.Getwd()
 		if cwdErr != nil {
 			return fail(cwdErr)
 		}
 		value, err = devworkspace.DiscoverCollections(ctx, directory)
-	} else if c.verb == "init" {
+	case workspaceInit:
 		root := c.root
 		if root == "" {
 			root, err = os.Getwd()
@@ -564,16 +538,16 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		}
 		for id := range refs {
 			if _, ok := paths[id]; !ok {
-				return fail(devcontract.Fail(2, "unselected_ref", "--source-ref must name an explicit --source"))
+				return fail(devcontract.Fail(exitUsage, "unselected_ref", "--source-ref must name an explicit --source"))
 			}
 		}
 		for id := range directories {
 			if _, ok := paths[id]; !ok {
-				return fail(devcontract.Fail(2, "unselected_directory", "--source-directory must name an explicit --source"))
+				return fail(devcontract.Fail(exitUsage, "unselected_directory", "--source-directory must name an explicit --source"))
 			}
 		}
 		value, err = devworkspace.Init(ctx, devworkspace.InitOptions{Root: root, Sources: specs})
-	} else if c.verb == "create" || c.verb == "list" {
+	case workspaceCreate, listVerb:
 		root, rootErr := workspaceCollectionRoot(c.root)
 		if rootErr != nil {
 			return fail(rootErr)
@@ -582,60 +556,60 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		if openErr != nil {
 			return fail(openErr)
 		}
-		if c.verb == "list" {
+		if c.verb == listVerb {
 			value, err = manager.List(ctx)
-		} else {
-			if c.target == "" {
-				return fail(devcontract.Fail(2, "usage", "create requires a workspace slug"))
+			break
+		}
+		if c.target == "" {
+			return fail(devcontract.Fail(exitUsage, "usage", "create requires a workspace slug"))
+		}
+		refs, parseErr := workspaceAssignments(c.refs)
+		if parseErr != nil {
+			return fail(parseErr)
+		}
+		ports, portErr := workspacePortPolicy(c, devcontract.PortPolicy{Policy: stickyPolicy, Overrides: nil}, c.plugins)
+		if portErr != nil {
+			return fail(portErr)
+		}
+		c.root = manager.Root
+		create := devworkspace.CreateOptions{
+			Slug: c.target, DisplayName: c.name, Repositories: c.repositories, Plugins: c.plugins,
+			Refs: refs, Ports: ports, StateRoot: c.stateRoot, LaunchPreferences: nil, Baseline: nil,
+		}
+		if profileErr := manager.PreflightCreateProfile(&create); profileErr != nil {
+			return fail(profileErr)
+		}
+		options, optionErr := workspaceLaunchInputs(c, c.launch)
+		if c.start {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, options.Timeout)
+			defer cancel()
+			report, assessErr := manager.AssessCreateLaunch(ctx, &create, options)
+			if assessErr != nil {
+				return fail(assessErr)
 			}
-			refs, parseErr := workspaceAssignments(c.refs)
-			if parseErr != nil {
-				return fail(parseErr)
-			}
-			ports, portErr := workspacePortPolicy(c, devcontract.PortPolicy{Policy: "sticky"}, c.plugins)
-			if portErr != nil {
-				return fail(portErr)
-			}
-			c.root = manager.Root
-			create := devworkspace.CreateOptions{
-				Slug: c.target, DisplayName: c.name, Repositories: c.repositories, Plugins: c.plugins,
-				Refs: refs, Ports: ports, StateRoot: c.stateRoot,
-			}
-			if profileErr := manager.PreflightCreateProfile(&create); profileErr != nil {
-				return fail(profileErr)
-			}
-			options, optionErr := workspaceLaunchInputs(c, c.launch)
-			if c.start {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, options.Timeout)
-				defer cancel()
-				report, assessErr := manager.AssessCreateLaunch(ctx, &create, options)
-				if assessErr != nil {
-					return fail(assessErr)
-				}
-				if err = prepareWorkspaceLaunch(ctx, c, report, &options, optionErr, diagnostics); err != nil {
-					return fail(err)
-				}
-			} else if optionErr != nil {
-				return fail(optionErr)
-			} else if err = options.Validate(); err != nil {
+			if err = prepareWorkspaceLaunch(ctx, c, report, &options, optionErr, diagnostics); err != nil {
 				return fail(err)
 			}
-			selection = launchSelection(c, options, false)
-			if workspaceLaunchOverride(c) {
-				create.LaunchPreferences = options.Preferences()
-			}
-			var w devworkspace.Workspace
-			w, err = manager.Create(ctx, create)
-			if err != nil && w.Manifest.WorkspaceID != "" && w.Phase != "" {
-				err = workspaceCreateFailure(err, w, manager.Root)
-			}
-			value = w
-			if err == nil && c.start {
-				value, err = manager.Start(ctx, w.Manifest.WorkspaceID, options, "", diagnostics)
-			}
+		} else if optionErr != nil {
+			return fail(optionErr)
+		} else if err = options.Validate(); err != nil {
+			return fail(err)
 		}
-	} else if c.verb == "resume" || c.verb == workspaceRecover || c.verb == "rollback" || c.verb == "remove" {
+		selection = launchSelection(c, options, false)
+		if workspaceLaunchOverride(c) {
+			create.LaunchPreferences = options.Preferences()
+		}
+		var w devworkspace.Workspace
+		w, err = manager.Create(ctx, create)
+		if err != nil && w.Manifest.WorkspaceID != "" && w.Phase != "" {
+			err = workspaceCreateFailure(err, w, manager.Root)
+		}
+		value = w
+		if err == nil && c.start {
+			value, err = manager.Start(ctx, w.Manifest.WorkspaceID, options, "", diagnostics)
+		}
+	case workspaceResume, workspaceRecover, workspaceRollback, removeVerb:
 		target := c.target
 		path := ""
 		collection := c.root
@@ -662,7 +636,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		}
 		if path != "" {
 			if filepath.Dir(path) != filepath.Join(root, "workspaces") {
-				return fail(devcontract.Fail(4, "conflicting_target", "explicit lifecycle workspace path is outside the selected collection"))
+				return fail(devcontract.Fail(exitInvalid, "conflicting_target", "explicit lifecycle workspace path is outside the selected collection"))
 			}
 			target = filepath.Base(path)
 		}
@@ -678,7 +652,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			return fail(err)
 		}
 		switch c.verb {
-		case "resume":
+		case workspaceResume:
 			if c.supplied["restore-worktree"] {
 				value, err = manager.RestoreWorktree(ctx, target, c.restoreWorktree)
 			} else {
@@ -699,13 +673,13 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				return fail(optionErr)
 			}
 			value, err = manager.Recover(ctx, recovered.Manifest.WorkspaceID, refresh)
-		case "rollback":
+		case workspaceRollback:
 			err = manager.RollbackWorkspace(ctx, target)
 			value = map[string]any{"rolledBack": err == nil}
-		case "remove":
+		case removeVerb:
 			value, err = manager.RemoveWorkspace(ctx, target, devworkspace.RemoveOptions{PurgeState: c.deleteState, DeleteBranches: c.deleteBranches}, diagnostics)
 		}
-	} else {
+	default:
 		w, manager, resolveErr := resolveWorkspaceCLI(ctx, c)
 		if resolveErr != nil {
 			return fail(resolveErr)
@@ -714,21 +688,21 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			c.root = manager.Root
 		}
 		var linkIssue *devcontract.Error
-		if manager != nil && (c.verb == "up" || c.verb == "link" || c.verb == "preflight") && c.linkEvidence == "" {
+		if manager != nil && (c.verb == "up" || c.verb == workspaceLink || c.verb == workspacePreflight) && c.linkEvidence == "" {
 			evidence, evidenceErr := manager.LinkEvidence(ctx, w.Manifest.WorkspaceID)
-			if evidenceErr == nil {
+			switch {
+			case evidenceErr == nil:
 				c.launch.LinkEvidence = evidence
-			} else if !os.IsNotExist(evidenceErr) {
-				if c.verb != "preflight" {
-					return fail(evidenceErr)
-				}
-				if !errors.As(evidenceErr, &linkIssue) {
-					linkIssue = devcontract.Fail(4, "link_conflict", "cannot read retained dependency link state; inspect workspace ownership before launch")
-				}
+			case os.IsNotExist(evidenceErr):
+				// A fresh workspace has no retained evidence yet.
+			case c.verb != workspacePreflight:
+				return fail(evidenceErr)
+			case !errors.As(evidenceErr, &linkIssue):
+				linkIssue = devcontract.Fail(exitInvalid, "link_conflict", "cannot read retained dependency link state; inspect workspace ownership before launch")
 			}
 		}
 		switch c.verb {
-		case "preflight":
+		case workspacePreflight:
 			options, selected, optionErr := workspaceLaunchPlan(c, w)
 			report, inputErr := devworkspace.PreflightLaunch(ctx, w, options, devsdk.ReleasePolicy()).WithInputs(optionErr, false)
 			if inputErr != nil {
@@ -746,7 +720,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				}
 				report.Ownership = &inspection
 				if !inspection.Ready {
-					report.Issues = append(report.Issues, devcontract.Fail(4, "ownership_conflict", "selected dependency or producer ownership is blocked; inspect ownership.entries"))
+					report.Issues = append(report.Issues, devcontract.Fail(exitInvalid, "ownership_conflict", "selected dependency or producer ownership is blocked; inspect ownership.entries"))
 					report.Ready = false
 				}
 			}
@@ -799,10 +773,10 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			value, err = manager.GenerateBindings(ctx, w.Manifest.WorkspaceID, diagnostics)
 		case "reconcile-output":
 			value, err = manager.ReconcileOutput(ctx, w.Manifest.WorkspaceID, c.consumer, c.producer, c.preserveAt)
-		case "inspect":
+		case workspaceInspect:
 			if manager == nil {
 				if c.observeUI {
-					return fail(devcontract.Fail(3, "workspace_unavailable", "UI observation requires an owned workspace supervisor"))
+					return fail(devcontract.Fail(exitUnavailable, "workspace_unavailable", "UI observation requires an owned workspace supervisor"))
 				}
 				value = w
 			} else if c.observeUI {
@@ -810,7 +784,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			} else {
 				value, err = manager.Status(ctx, w.Manifest.WorkspaceID)
 			}
-		case "paths":
+		case workspacePaths:
 			if manager != nil {
 				value, err = manager.Paths(ctx, w.Manifest.WorkspaceID)
 			} else {
@@ -822,7 +796,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 					}
 					paths[repo.ID] = path
 				}
-				value = map[string]any{"workspaceID": w.Manifest.WorkspaceID, "root": w.Root, "stateRoot": w.StateRoot, "repositories": paths}
+				value = map[string]any{workspaceIDKey: w.Manifest.WorkspaceID, "root": w.Root, "stateRoot": w.StateRoot, "repositories": paths}
 			}
 		case "up":
 			ports, portErr := workspacePortPolicy(c, w.Manifest.Ports, manifestPluginIDs(w.Manifest))
@@ -848,37 +822,39 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			}
 			selection = selected
 			if ports != nil {
-				edited, editErr := manager.Reconfigure(ctx, w.Manifest.WorkspaceID, devworkspace.EditOptions{Ports: ports, UI: options.UI})
+				var edit devworkspace.EditOptions
+				edit.Ports, edit.UI = ports, options.UI
+				edited, editErr := manager.Reconfigure(ctx, w.Manifest.WorkspaceID, edit)
 				if editErr != nil {
 					return fail(editErr)
 				}
 				w = edited.Workspace
 			}
 			value, err = manager.Start(ctx, w.Manifest.WorkspaceID, options, "", diagnostics)
-		case "down", "restart":
+		case workspaceDown, workspaceRestart:
 			wait, cancel := context.WithTimeout(ctx, c.launch.Timeout)
 			defer cancel()
-			if c.verb == "down" {
+			if c.verb == workspaceDown {
 				value, err = manager.Down(wait, w.Manifest.WorkspaceID)
 			} else {
 				value, err = manager.Restart(wait, w.Manifest.WorkspaceID)
 			}
-		case "supervise":
+		case workspaceSupervise:
 			err = manager.ServeSupervisor(ctx, w.Manifest.WorkspaceID, diagnostics)
-			value = map[string]any{"workspaceID": w.Manifest.WorkspaceID, workspaceStopped: err == nil}
-		case "unlink":
+			value = map[string]any{workspaceIDKey: w.Manifest.WorkspaceID, workspaceStopped: err == nil}
+		case workspaceUnlink:
 			value, err = manager.Unlink(ctx, w.Manifest.WorkspaceID)
 		case workspaceResetModules:
 			value, err = manager.ResetModules(ctx, w.Manifest.WorkspaceID)
-		case "link":
+		case workspaceLink:
 			options, optionErr := workspaceLaunchOptions(c, w)
 			if optionErr != nil {
 				return fail(optionErr)
 			}
 			value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence, UI: options.UI})
-		case "profile":
+		case workspaceProfile:
 			if c.stateRoot == "" {
-				return fail(devcontract.Fail(2, "usage", "profile requires --state-root"))
+				return fail(devcontract.Fail(exitUsage, "usage", "profile requires --state-root"))
 			}
 			value, err = bindWorkspaceProfile(ctx, manager, w, c.stateRoot)
 		case workspaceRefresh, workspaceUpdate, workspaceFollow:
@@ -934,15 +910,15 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			}
 		case "verify-reload":
 			if c.modulePath == "" || c.marker == "" {
-				return fail(devcontract.Fail(2, "usage", "verify-reload requires --module and --marker"))
+				return fail(devcontract.Fail(exitUsage, "usage", "verify-reload requires --module and --marker"))
 			}
 			value, err = manager.VerifySourceReload(ctx, w.Manifest.WorkspaceID, c.modulePath, c.marker)
-		case "evidence":
+		case workspaceEvidence:
 			if c.linkEvidence == "" {
 				value, err = manager.ProtocolEvidence(ctx, w.Manifest.WorkspaceID)
 				if os.IsNotExist(err) {
-					failure := devcontract.Fail(3, "evidence_missing", "workspace has no retained protocol proof; run the pinned protocol probe, then workspace preflight and up with --link-evidence FILE; see docs/development-cli.md#protocol-evidence")
-					failure.Details = map[string]any{"workspaceID": w.Manifest.WorkspaceID, "state": "absent", "helpCommand": "omniview-dev workspace evidence --help"}
+					failure := devcontract.Fail(exitUnavailable, "evidence_missing", "workspace has no retained protocol proof; run the pinned protocol probe, then workspace preflight and up with --link-evidence FILE; see docs/development-cli.md#protocol-evidence")
+					failure.Details = map[string]any{workspaceIDKey: w.Manifest.WorkspaceID, "state": "absent", "helpCommand": "omniview-dev workspace evidence --help"}
 					err = failure
 				}
 			} else {
@@ -952,7 +928,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				}
 				value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence, UI: options.UI})
 			}
-		case "edit":
+		case workspaceEdit:
 			refs, parseErr := workspaceAssignments(c.refs)
 			if parseErr != nil {
 				return fail(parseErr)
@@ -991,23 +967,23 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 					return fail(err)
 				}
 				if err = ctx.Err(); err != nil {
-					return fail(workspaceEditDeadline(err, "preflight"))
+					return fail(workspaceEditDeadline(err, workspacePreflight))
 				}
 				if preflightErr := manager.PreflightEdit(ctx, w.Manifest.WorkspaceID, options); preflightErr != nil {
-					return fail(workspaceEditDeadline(preflightErr, "preflight"))
+					return fail(workspaceEditDeadline(preflightErr, workspacePreflight))
 				}
 				if _, proofErr := manager.ProtocolEvidence(ctx, w.Manifest.WorkspaceID); proofErr != nil {
 					if !os.IsNotExist(proofErr) {
 						return fail(workspaceEditDeadline(proofErr, "proof"))
 					}
-					return fail(devcontract.Fail(3, "apply_bootstrap_required", "edit --apply requires accepted protocol evidence; edit without --apply, then run workspace up with protocol evidence"))
+					return fail(devcontract.Fail(exitUnavailable, "apply_bootstrap_required", "edit --apply requires accepted protocol evidence; edit without --apply, then run workspace up with protocol evidence"))
 				}
 				savedLaunch, launchErr := devworkspace.LoadLaunchOptions(w)
 				if launchErr != nil {
 					if !os.IsNotExist(launchErr) {
 						return fail(launchErr)
 					}
-					return fail(devcontract.Fail(3, "apply_bootstrap_required", "edit --apply requires saved launch options; edit without --apply, then run workspace up"))
+					return fail(devcontract.Fail(exitUnavailable, "apply_bootstrap_required", "edit --apply requires saved launch options; edit without --apply, then run workspace up"))
 				}
 				if launchErr = devworkspace.ResolveLaunchUI(&savedLaunch, false); launchErr != nil {
 					return fail(launchErr)
@@ -1022,7 +998,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				} else {
 					timeout := savedLaunch.Timeout
 					if timeout <= 0 {
-						timeout = 20 * time.Minute
+						timeout = defaultWorkspaceTimeout
 					}
 					var cancel context.CancelFunc
 					ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -1031,7 +1007,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				// Never stop a successor published after this observation.
 				status, statusErr := manager.Status(ctx, w.Manifest.WorkspaceID)
 				if statusErr != nil {
-					return fail(workspaceEditDeadline(statusErr, "inspect"))
+					return fail(workspaceEditDeadline(statusErr, workspaceInspect))
 				}
 				refresh.Restart = workspaceWasRunning(status)
 				if err = ctx.Err(); err != nil {
@@ -1048,7 +1024,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				selectionEdit = selectionEdit || c.supplied[flag]
 			}
 			if c.apply && ctx.Err() != nil {
-				return fail(workspaceEditDeadline(ctx.Err(), "edit"))
+				return fail(workspaceEditDeadline(ctx.Err(), workspaceEdit))
 			}
 			if len(upstreams) > 0 && !selectionEdit {
 				value, err = manager.ConfigureUpstreams(ctx, w.Manifest.WorkspaceID, upstreams)
@@ -1056,7 +1032,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				value, err = manager.Reconfigure(ctx, w.Manifest.WorkspaceID, options)
 			}
 			if err != nil && c.apply {
-				return fail(workspaceEditDeadline(err, "edit"))
+				return fail(workspaceEditDeadline(err, workspaceEdit))
 			}
 			if err == nil && c.apply {
 				edited := value
@@ -1094,7 +1070,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			}
 		}
 	}
-	if c.json || c.verb == "supervise" {
+	if c.json || c.verb == workspaceSupervise {
 		if err = json.NewEncoder(out).Encode(value); err != nil {
 			fmt.Fprintln(diagnostics, "cannot write workspace result")
 			return true, 5
@@ -1108,7 +1084,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 func workspaceEditDeadline(err error, phase string) error {
 	var typed *devcontract.Error
 	if !errors.As(err, &typed) && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
-		failure := devcontract.Fail(7, "timeout", "workspace edit --apply interrupted or timed out during "+phase+"; inspect workspace state before retrying")
+		failure := devcontract.Fail(exitInterrupted, "timeout", "workspace edit --apply interrupted or timed out during "+phase+"; inspect workspace state before retrying")
 		failure.Details = map[string]any{"phase": phase}
 		return failure
 	}
@@ -1118,7 +1094,7 @@ func workspaceEditDeadline(err error, phase string) error {
 func workspaceApplyFailure(err error, edited devworkspace.Workspace, selection any, executable string) *devcontract.Error {
 	var payload *devcontract.Error
 	if !errors.As(err, &payload) {
-		payload = devcontract.Fail(5, "apply_failed", err.Error())
+		payload = devcontract.Fail(exitOperation, "apply_failed", err.Error())
 	}
 	partial := *payload
 	partial.Details = make(map[string]any, len(payload.Details)+6)
@@ -1127,7 +1103,7 @@ func workspaceApplyFailure(err error, edited devworkspace.Workspace, selection a
 	}
 	partial.Details["editApplied"] = true
 	partial.Details["manifest"] = edited.ManifestPath
-	partial.Details["completedPhase"] = "edit"
+	partial.Details["completedPhase"] = workspaceEdit
 	partial.Details["pendingPhase"] = "refresh"
 	partial.Details["selection"] = selection
 	next := "'" + strings.ReplaceAll(executable, "'", "'\\''") + "' workspace recover --workspace '" + strings.ReplaceAll(edited.ManifestPath, "'", "'\\''") + "'"
@@ -1197,7 +1173,7 @@ func printWorkspaceValue(out io.Writer, value any) {
 				ui = "current (legacy default)"
 			}
 			fmt.Fprintf(out, "Launch: ui=%s mode=%s watch=%t live-frontend=%t mcp=%t\n", ui, launch.Mode, launch.Watch, launch.LiveFrontend, launch.MCP)
-			if launch.MCP || launch.Mode == "browser" {
+			if launch.MCP || launch.Mode == browserMode {
 				fmt.Fprintln(out, "Private confirmation unavailable. Use native mode without --mcp for actions requiring human confirmation.")
 			}
 		}
@@ -1408,7 +1384,8 @@ func workspaceLaunchOverride(c workspaceCommand) bool {
 }
 
 func workspaceRefreshOptions(c workspaceCommand, w devworkspace.Workspace, diagnostics io.Writer) (devworkspace.RefreshOptions, error) {
-	refresh := devworkspace.RefreshOptions{Diagnostics: diagnostics}
+	var refresh devworkspace.RefreshOptions
+	refresh.Diagnostics = diagnostics
 	if workspaceLaunchOverride(c) {
 		launch, err := workspaceLaunchOptions(c, w)
 		if err != nil {
@@ -1422,4 +1399,60 @@ func workspaceRefreshOptions(c workspaceCommand, w devworkspace.Workspace, diagn
 
 func workspaceWasRunning(status devworkspace.Status) bool {
 	return status.Generation != "" && status.Phase != workspaceStopped && status.Phase != "crashed"
+}
+
+func resolveExplicitWorkspace(ctx context.Context, c workspaceCommand) (devworkspace.Workspace, *devworkspace.Manager, error) {
+	resolved, err := devcontract.ResolveWorkspace(devcontract.ResolveOptions{CWD: "", Home: "", Explicit: c.target, EnvironmentManifest: os.Getenv(devcontract.WorkspaceEnvironment), StateRoot: os.Getenv("OMNIVIEW_STATE_DIR")})
+	if err != nil {
+		return devworkspace.Workspace{}, nil, err
+	}
+	var w devworkspace.Workspace
+	w.ResolvedWorkspace = resolved
+	root := c.root
+	if root == "" {
+		root = filepath.Dir(filepath.Dir(resolved.Root))
+	}
+	manager, err := devworkspace.Open(root, workspaceManagerOptions())
+	if err != nil {
+		var typed *devcontract.Error
+		if c.root == "" && (c.verb == workspaceInspect || c.verb == workspacePaths) && errors.As(err, &typed) && typed.Code == "missing_registry" {
+			return w, nil, nil
+		}
+		return w, nil, err
+	}
+	managed, err := manager.Inspect(ctx, resolved.Manifest.WorkspaceID)
+	if err == nil && managed.Root != resolved.Root {
+		return managed, manager, devcontract.Fail(exitInvalid, "conflicting_target", "explicit workspace path disagrees with the selected collection")
+	}
+	return managed, manager, err
+}
+
+func applySavedLaunchDefaults(c workspaceCommand, options *devworkspace.LaunchOptions, previous devworkspace.LaunchOptions) {
+	if !c.supplied["isolated-plugin-home"] {
+		options.IsolatedPluginHome = previous.IsolatedPluginHome
+	}
+	if !c.supplied["mode"] {
+		options.Mode = previous.Mode
+	}
+	if !c.supplied["mcp"] {
+		options.MCP = previous.MCP
+	}
+	if !c.supplied["watch"] {
+		options.Watch = previous.Watch
+	}
+	if !c.supplied["live-frontend"] {
+		options.LiveFrontend = previous.LiveFrontend
+	}
+	if !c.supplied["plugin-runtime"] {
+		options.PluginRuntime = previous.PluginRuntime
+	}
+	if !c.supplied["seed-from"] {
+		options.BaselineSource = previous.BaselineSource
+	}
+	if !c.supplied["seed-version"] {
+		options.BaselineVersion = previous.BaselineVersion
+	}
+	if !c.supplied["timeout"] {
+		options.Timeout = previous.Timeout
+	}
 }

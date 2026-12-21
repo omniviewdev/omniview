@@ -9,9 +9,12 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 )
+
+const journalComplete = "complete"
 
 // Git creates the lock with the checkout. A replay before identity capture must
 // find that exact nonce, not just a new checkout on a familiar branch.
@@ -26,7 +29,7 @@ type worktreeRestore struct {
 // general recovery. It cannot recover uncommitted files from a lost checkout.
 func (m *Manager) RestoreWorktree(ctx context.Context, name, id string) (Workspace, error) {
 	if !safeID(id) {
-		return Workspace{}, devcontract.Fail(2, "invalid_repository", "--restore-worktree requires one selected repository ID")
+		return Workspace{}, devcontract.Fail(sourceUsageExit, "invalid_repository", "--restore-worktree requires one selected repository ID")
 	}
 	w, err := m.Inspect(ctx, name)
 	if err != nil {
@@ -46,8 +49,8 @@ func (m *Manager) RestoreWorktree(ctx context.Context, name, id string) (Workspa
 	if err != nil {
 		return Workspace{}, err
 	}
-	if !sameManifest(w.Manifest, j.Manifest) || (j.Phase != "complete" && j.Phase != "restore") || (j.Restore != nil && j.Restore.Repository != id) {
-		return Workspace{}, devcontract.Fail(4, "workspace_incomplete", "workspace changed or another operation is pending; resume the original operation first")
+	if !sameManifest(w.Manifest, j.Manifest) || (j.Phase != journalComplete && j.Phase != workspaceRestorePhase) || (j.Restore != nil && j.Restore.Repository != id) {
+		return Workspace{}, devcontract.Fail(sourceConflictExit, "workspace_incomplete", "workspace changed or another operation is pending; resume the original operation first")
 	}
 	if err = checkManifest(w.Root, j); err != nil {
 		return Workspace{}, err
@@ -65,7 +68,7 @@ func (m *Manager) RestoreWorktree(ctx context.Context, name, id string) (Workspa
 	}
 	r := ownedUpdateResource(j.Resources, id)
 	if r == nil || r.RefTarget != "" || r.GitDir == "" || filepath.Dir(r.GitDir) != filepath.Join(r.CommonDir, "worktrees") {
-		return Workspace{}, devcontract.Fail(4, "foreign_worktree", fmt.Sprintf("repository %q has no selected linked-worktree identity", id))
+		return Workspace{}, devcontract.Fail(sourceConflictExit, "foreign_worktree", fmt.Sprintf("repository %q has no selected linked-worktree identity", id))
 	}
 	if err = m.restorePrerequisites(ctx, w, r); err != nil {
 		return Workspace{}, err
@@ -94,7 +97,7 @@ func (m *Manager) restorePrerequisites(ctx context.Context, w Workspace, r *reso
 	matched = false
 	for _, s := range registered.Repositories {
 		if s.ID == r.Repository.ID && s.CommonDir == r.CommonDir && s.Directory == r.Repository.Directory {
-			if err := verifySource(ctx, s, r.Repository.BaseCommit); err != nil {
+			if err = verifySource(ctx, s, r.Repository.BaseCommit); err != nil {
 				return err
 			}
 			matched = true
@@ -104,22 +107,22 @@ func (m *Manager) restorePrerequisites(ctx context.Context, w Workspace, r *reso
 	if !matched {
 		return refuseRestore(r, "registered source identity changed")
 	}
-	if pending, err := retainedOperation(w); err != nil || pending {
+	if pending, pendingErr := retainedOperation(w); pendingErr != nil || pending {
 		return refuseRestore(r, "source or refresh recovery is pending or unreadable")
 	}
-	if _, err := os.Lstat(OwnershipMetadataPaths(w)["links"]); !os.IsNotExist(err) {
+	if _, err = os.Lstat(OwnershipMetadataPaths(w)["links"]); !os.IsNotExist(err) {
 		return refuseRestore(r, "dependency overlays must be fully unlinked first")
 	}
 	// A checkout replacement must not invalidate a producer journal pinned to
 	// the old directory. Never rebind the journal to a new inode.
-	if _, err := devoutputs.ValidatedOwnedPaths(ctx, w.ResolvedWorkspace); err != nil {
+	if _, err = devoutputs.ValidatedOwnedPaths(ctx, w.ResolvedWorkspace); err != nil {
 		return err
 	}
 	return checkRestoreRefs(ctx, r)
 }
 
 func refuseRestore(r *resource, reason string) error {
-	return devcontract.Fail(4, "foreign_worktree", fmt.Sprintf("repository %q at %q: %s; preserve files and Git records for review; use a sibling workspace if ownership cannot be proven", r.Repository.ID, r.Path, reason))
+	return devcontract.Fail(sourceConflictExit, "foreign_worktree", fmt.Sprintf("repository %q at %q: %s; preserve files and Git records for review; use a sibling workspace if ownership cannot be proven", r.Repository.ID, r.Path, reason))
 }
 
 func checkRestoreRefs(ctx context.Context, r *resource) error {
@@ -141,35 +144,39 @@ func (m *Manager) restoreCheckout(ctx context.Context, j *journal, r *resource) 
 	}
 	_, pathErr := os.Lstat(r.Path)
 	if os.IsNotExist(pathErr) {
-		if _, err := os.Lstat(r.GitDir); !os.IsNotExist(err) || j.Restore != nil && j.Restore.Admin != nil {
-			return refuseRestore(r, "old Git registration remains or an interrupted restoration disappeared")
-		}
-		if err := checkRestoreRegistration(ctx, r, false); err != nil {
-			return err
-		}
-		if j.Restore == nil {
-			j.Phase = "restore"
-			j.Restore = &worktreeRestore{Repository: r.Repository.ID, Nonce: uuid.NewString()}
-			if err := saveJournal(j.Root, j); err != nil {
-				return err
-			}
-		}
-		if err := checkRestoreRefs(ctx, r); err != nil {
-			return err
-		}
-		if _, err := os.Lstat(r.Path); !os.IsNotExist(err) {
-			return refuseRestore(r, "destination is no longer absent")
-		}
-		if _, err := git(ctx, r.CommonDir, "", "-c", "core.hooksPath="+os.DevNull, "worktree", "add", "--lock", "--reason", j.Restore.Nonce, "--", r.Path, r.Repository.Branch); err != nil {
-			return reservationFailure(ctx, r, "worktree restore")
-		}
-		if err := m.durablePhase("restore", "attached"); err != nil {
+		if err := m.attachMissingCheckout(ctx, j, r); err != nil {
 			return err
 		}
 	} else if pathErr != nil || j.Restore == nil {
 		return refuseRestore(r, "destination exists or is inaccessible; never adopt a recreated checkout")
 	}
 	return finishWorktreeRestore(ctx, j, r)
+}
+
+func (m *Manager) attachMissingCheckout(ctx context.Context, j *journal, r *resource) error {
+	if _, err := os.Lstat(r.GitDir); !os.IsNotExist(err) || j.Restore != nil && j.Restore.Admin != nil {
+		return refuseRestore(r, "old Git registration remains or an interrupted restoration disappeared")
+	}
+	if err := checkRestoreRegistration(ctx, r, false); err != nil {
+		return err
+	}
+	if j.Restore == nil {
+		j.Phase = workspaceRestorePhase
+		j.Restore = &worktreeRestore{Repository: r.Repository.ID, Nonce: uuid.NewString(), Checkout: nil, Admin: nil}
+		if err := saveJournal(j.Root, j); err != nil {
+			return err
+		}
+	}
+	if err := checkRestoreRefs(ctx, r); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(r.Path); !os.IsNotExist(err) {
+		return refuseRestore(r, "destination is no longer absent")
+	}
+	if _, err := git(ctx, r.CommonDir, "", "-c", "core.hooksPath="+os.DevNull, "worktree", "add", "--lock", "--reason", j.Restore.Nonce, "--", r.Path, r.Repository.Branch); err != nil {
+		return reservationFailure(ctx, r, "worktree restore")
+	}
+	return m.durablePhase(workspaceRestorePhase, "attached")
 }
 
 func checkRestoreRegistration(ctx context.Context, r *resource, attached bool) error {
@@ -214,7 +221,7 @@ func finishWorktreeRestore(ctx context.Context, j *journal, r *resource) error {
 		}
 		r.GitDir = admin
 		// Never carry the vanished checkout's identity over to the new one.
-		r.Attachment = &worktreeAttachment{Nonce: intent.Nonce}
+		r.Attachment = &worktreeAttachment{Nonce: intent.Nonce, Checkout: "", Admin: ""}
 	}
 	if err := verifyWorktree(ctx, r, true); err != nil {
 		return err
@@ -231,11 +238,11 @@ func finishWorktreeRestore(ctx context.Context, j *journal, r *resource) error {
 		if validatePublishedDirectory(r.Path, intent.Checkout) != nil || validatePublishedDirectory(r.GitDir, intent.Admin) != nil {
 			return refuseRestore(r, "restored checkout or administrative identity changed")
 		}
-		r.Attachment = &worktreeAttachment{Nonce: intent.Nonce}
+		r.Attachment = &worktreeAttachment{Nonce: intent.Nonce, Checkout: "", Admin: ""}
 	}
 	if err := r.Attachment.finish(ctx, r, intent.Admin != nil); err != nil {
 		return err
 	}
-	j.Phase, j.Restore = "complete", nil
+	j.Phase, j.Restore = journalComplete, nil
 	return saveJournal(j.Root, j)
 }

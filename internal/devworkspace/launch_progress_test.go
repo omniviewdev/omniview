@@ -102,7 +102,7 @@ func TestInterruptedProbeKeepsPreviousPredicatePrivate(t *testing.T) {
 
 func TestProgressRejectsTruncatedEOF(t *testing.T) {
 	t.Parallel()
-	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
 		_, _ = out.Write([]byte(`{"status":{}}` + strings.Repeat(" ", 4<<20) + `{}`))
 	}))
 	defer server.Close()

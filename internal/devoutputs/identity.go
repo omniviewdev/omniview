@@ -42,9 +42,9 @@ func identityMismatch(s scope, path, recorded, observed string) error {
 }
 
 func verifyScopeIdentities(s scope) error {
-	root, err := directoryIdentity(s.workspace.Root)
-	if err != nil {
-		return err
+	root, rootErr := directoryIdentity(s.workspace.Root)
+	if rootErr != nil {
+		return rootErr
 	}
 	if root != s.rootIdentity {
 		return identityMismatch(s, s.workspace.Root, s.rootIdentity, root)
@@ -52,7 +52,7 @@ func verifyScopeIdentities(s scope) error {
 	for id, path := range s.repos {
 		actual, err := directoryIdentity(path)
 		if os.IsNotExist(err) {
-			actual = "absent"
+			actual = absentKind
 		} else if err != nil {
 			return err
 		}

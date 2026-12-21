@@ -129,7 +129,8 @@ func UpdateConfigurationFingerprint(manifest devcontract.WorkspaceManifest) stri
 // PlanUpdate fetches selected branches but never changes a checkout, journal or runtime.
 // Mutation authority and captured-state revalidation remain the apply transaction's job.
 func (m *Manager) PlanUpdate(ctx context.Context, name string, options UpdateOptions) (UpdatePlan, error) {
-	plan := UpdatePlan{Result: updateBlocked}
+	var plan UpdatePlan
+	plan.Result = updateBlocked
 	w, err := m.Inspect(ctx, name)
 	if err != nil {
 		return plan, err
@@ -162,7 +163,7 @@ func (m *Manager) PlanUpdate(ctx context.Context, name string, options UpdateOpt
 	if err = m.planUpdateCohort(ctx, name, w, j.Resources, selected, overlays, fingerprint, &plan); err != nil {
 		return plan, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return plan, err
 	}
 	plan.Result = "up_to_date"
@@ -308,7 +309,8 @@ func (m *Manager) localPinChoice(ctx context.Context, name string, w Workspace, 
 	if _, err = git(ctx, owned.CommonDir, "", "merge-base", "--is-ancestor", repository.BaseCommit, target); err != nil {
 		return nil
 	}
-	probe := RepositoryUpdatePlan{TargetSHA: target}
+	var probe RepositoryUpdatePlan
+	probe.TargetSHA = target
 	validatePlannedPlugins(ctx, w, *owned, repository.ID, &probe)
 	if probe.BlockedReason != "" {
 		return nil
@@ -611,10 +613,11 @@ func checkPlannedChanges(ctx context.Context, r resource, overlays map[string]st
 
 func interruptedOverlay(w Workspace, links *linkJournal) error {
 	retained, err := retainedOperation(w)
-	verb, advice := recoveryDecision(recoveryFacts{
-		linkPhase: links.Phase, failure: "link_conflict", retained: retained, unknown: err != nil,
-	})
-	if verb == "recover" {
+	var facts recoveryFacts
+	facts.linkPhase, facts.failure = links.Phase, linkConflictCode
+	facts.retained, facts.unknown = retained, err != nil
+	verb, advice := recoveryDecision(facts)
+	if verb == workspaceRecoverVerb {
 		advice += " Recovery may stop and restart the workspace, resume source updates and reinstall dependencies."
 	}
 	paths := make([]string, 0, len(links.Files))
@@ -622,8 +625,8 @@ func interruptedOverlay(w Workspace, links *linkJournal) error {
 		paths = append(paths, filepath.Join(w.Root, file.Path))
 	}
 	command := workspaceRecoveryCommand(w, verb)
-	failure := devcontract.Fail(4, "link_conflict", fmt.Sprintf("dependency overlay transaction is unfinished (phase %s); preserve %q. %s Next: %s", links.Phase, paths, advice, command))
-	failure.Details = map[string]any{"linkPhase": links.Phase, "preservedPaths": paths, "recoveryCommand": command, "guidance": advice}
+	failure := devcontract.Fail(upstreamExitBlocked, linkConflictCode, fmt.Sprintf("dependency overlay transaction is unfinished (phase %s); preserve %q. %s Next: %s", links.Phase, paths, advice, command))
+	failure.Details = map[string]any{linkPhaseDetail: links.Phase, "preservedPaths": paths, recoveryCommandDetail: command, "guidance": advice}
 	return failure
 }
 

@@ -9,11 +9,12 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"golang.org/x/mod/modfile"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/devsdk"
-	"golang.org/x/mod/modfile"
 )
 
 // compatibilityPreflight reads the selected graph before installers, bindings or
@@ -162,7 +163,7 @@ func workspaceOwnershipError(err error, w Workspace) *devcontract.Error {
 // Directory creation is exclusive; a collision cannot reuse a foreign location.
 func producerPreservationCommands(executable string, w Workspace, conflict *devoutputs.Conflict) ([][]string, error) {
 	switch conflict.Producer {
-	case devoutputs.Bindings, devoutputs.Distribution, devoutputs.Shims, devoutputs.YAMLWorker, "modules", "vite-cache", "vite-loader-cache", "typescript-cache":
+	case devoutputs.Bindings, devoutputs.Distribution, devoutputs.Shims, devoutputs.YAMLWorker, modulesProducer, ownershipViteCache, ownershipViteLoaderCache, typescriptCacheProducer:
 		destination := conflict.PreservedAt
 		var commands [][]string
 		if destination == "" {

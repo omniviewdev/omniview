@@ -340,7 +340,7 @@ func TestRecoverDoesNotRetireUnrelatedFailedSuccessor(t *testing.T) {
 				require.NoError(t, replacementChild.stop(ctx))
 				require.NoError(t, original.stop(ctx))
 				paused := errors.New("stop phase safely completed")
-				m.afterDurablePhase = func(kind, phase string) error {
+				m.afterDurablePhase = func(_, phase string) error {
 					require.Equal(t, refreshRetire, phase)
 					return paused
 				}

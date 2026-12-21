@@ -338,7 +338,9 @@ export function attachManagedViteFeedback(
       return 'ready';
     }
 
-    if (navigation !== undefined) hooks?.onNavigation?.(navigation);
+    if (navigation !== undefined) {
+      hooks?.onNavigation?.(navigation);
+    }
 
     // Check again at publication, including when a watcher noticed the release.
     if (current !== false || observeHold() !== false) {
@@ -350,6 +352,7 @@ export function attachManagedViteFeedback(
     if (!explicitHold || hooks?.onRelease() !== true) {
       reloadConnectedConsumers();
     }
+
     return releasePendingHTTPPings();
   }
 
@@ -485,11 +488,15 @@ export function attachManagedViteFeedback(
   };
 
   httpServer.once('close', cleanup);
-  if (held !== false) hooks?.onHold();
+  if (held !== false) {
+    hooks?.onHold();
+  }
+
   function disableWatcher() {
     watchFailed = true;
     observeHold();
   }
+
   try {
     // Publication extends this retained inode with WriteAt; it need not change
     // a directory entry. Watch the file itself so a release wakes pending pings.

@@ -6,9 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
-	"github.com/stretchr/testify/require"
 )
 
 func TestStandaloneDependencyEditRemovesOnlyOwnedSDKReplacement(t *testing.T) {

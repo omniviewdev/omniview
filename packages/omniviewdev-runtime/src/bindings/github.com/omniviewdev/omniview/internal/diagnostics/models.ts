@@ -285,6 +285,68 @@ export class Comparison {
     }
 }
 
+/**
+ * EndpointIssue counts affected series and names one catalog instrument, never a dimension.
+ */
+export class EndpointIssue {
+    "count": number;
+    "metric"?: string;
+
+    /** Creates a new EndpointIssue instance. */
+    constructor($$source: Partial<EndpointIssue> = {}) {
+        if (!("count" in $$source)) {
+            this["count"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new EndpointIssue instance from a string or object.
+     */
+    static createFrom($$source: any = {}): EndpointIssue {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new EndpointIssue($$parsedSource as Partial<EndpointIssue>);
+    }
+}
+
+export class EndpointIssues {
+    "added"?: EndpointIssue;
+    "missing"?: EndpointIssue;
+    "startChanged"?: EndpointIssue;
+    "decreased"?: EndpointIssue;
+
+    /** Creates a new EndpointIssues instance. */
+    constructor($$source: Partial<EndpointIssues> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new EndpointIssues instance from a string or object.
+     */
+    static createFrom($$source: any = {}): EndpointIssues {
+        const $$createField0_0 = $$createType10;
+        const $$createField1_0 = $$createType10;
+        const $$createField2_0 = $$createType10;
+        const $$createField3_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("added" in $$parsedSource) {
+            $$parsedSource["added"] = $$createField0_0($$parsedSource["added"]);
+        }
+        if ("missing" in $$parsedSource) {
+            $$parsedSource["missing"] = $$createField1_0($$parsedSource["missing"]);
+        }
+        if ("startChanged" in $$parsedSource) {
+            $$parsedSource["startChanged"] = $$createField2_0($$parsedSource["startChanged"]);
+        }
+        if ("decreased" in $$parsedSource) {
+            $$parsedSource["decreased"] = $$createField3_0($$parsedSource["decreased"]);
+        }
+        return new EndpointIssues($$parsedSource as Partial<EndpointIssues>);
+    }
+}
+
 export class Health {
     "errors": number;
     "dropped": number;
@@ -293,6 +355,7 @@ export class Health {
     "complete": boolean;
     "remoteErrors": number;
     "remoteDropped": number;
+    "endpoints"?: EndpointIssues;
 
     /** Creates a new Health instance. */
     constructor($$source: Partial<Health> = {}) {
@@ -325,7 +388,11 @@ export class Health {
      * Creates a new Health instance from a string or object.
      */
     static createFrom($$source: any = {}): Health {
+        const $$createField7_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("endpoints" in $$parsedSource) {
+            $$parsedSource["endpoints"] = $$createField7_0($$parsedSource["endpoints"]);
+        }
         return new Health($$parsedSource as Partial<Health>);
     }
 }
@@ -513,7 +580,7 @@ export class Metric {
      * Creates a new Metric instance from a string or object.
      */
     static createFrom($$source: any = {}): Metric {
-        const $$createField4_0 = $$createType11;
+        const $$createField4_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("points" in $$parsedSource) {
             $$parsedSource["points"] = $$createField4_0($$parsedSource["points"]);
@@ -574,7 +641,7 @@ export class MetricComparison {
      * Creates a new MetricComparison instance from a string or object.
      */
     static createFrom($$source: any = {}): MetricComparison {
-        const $$createField3_0 = $$createType12;
+        const $$createField3_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("attributes" in $$parsedSource) {
             $$parsedSource["attributes"] = $$createField3_0($$parsedSource["attributes"]);
@@ -659,9 +726,9 @@ export class Point {
      * Creates a new Point instance from a string or object.
      */
     static createFrom($$source: any = {}): Point {
-        const $$createField0_0 = $$createType12;
-        const $$createField4_0 = $$createType13;
-        const $$createField5_0 = $$createType14;
+        const $$createField0_0 = $$createType14;
+        const $$createField4_0 = $$createType15;
+        const $$createField5_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("attributes" in $$parsedSource) {
             $$parsedSource["attributes"] = $$createField0_0($$parsedSource["attributes"]);
@@ -717,7 +784,7 @@ export class Snapshot {
      */
     static createFrom($$source: any = {}): Snapshot {
         const $$createField1_0 = $$createType0;
-        const $$createField5_0 = $$createType16;
+        const $$createField5_0 = $$createType18;
         const $$createField6_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("identity" in $$parsedSource) {
@@ -744,10 +811,12 @@ const $$createType6 = Limits.createFrom;
 const $$createType7 = $Create.Array($Create.Any);
 const $$createType8 = MetricComparison.createFrom;
 const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = Point.createFrom;
-const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = $Create.Map($Create.Any, $Create.Any);
-const $$createType13 = $Create.Array($Create.Any);
-const $$createType14 = $Create.Array($Create.Any);
-const $$createType15 = Metric.createFrom;
-const $$createType16 = $Create.Array($$createType15);
+const $$createType10 = EndpointIssue.createFrom;
+const $$createType11 = EndpointIssues.createFrom;
+const $$createType12 = Point.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = $Create.Map($Create.Any, $Create.Any);
+const $$createType15 = $Create.Array($Create.Any);
+const $$createType16 = $Create.Array($Create.Any);
+const $$createType17 = Metric.createFrom;
+const $$createType18 = $Create.Array($$createType17);

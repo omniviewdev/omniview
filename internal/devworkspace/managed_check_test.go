@@ -45,10 +45,10 @@ func TestManagedCheckRefusesDriftWithoutAdoptingIt(t *testing.T) {
 }
 
 func TestManagedCheckNeverAcquiresExternalCaches(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("slow: managed cache writer lifecycle")
 	}
-	t.Parallel()
 	for _, tc := range []struct {
 		path     string
 		reserved bool
@@ -129,10 +129,10 @@ func TestManagedCheckInstalledTools(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: installed workspace check tools")
 	}
-	root, err := filepath.Abs("../..")
-	require.NoError(t, err)
-	root, err = filepath.EvalSymlinks(root)
-	require.NoError(t, err)
+	root, rootErr := filepath.Abs("../..")
+	require.NoError(t, rootErr)
+	root, rootErr = filepath.EvalSymlinks(root)
+	require.NoError(t, rootErr)
 	if _, err := os.Stat(filepath.Join(root, "node_modules", "vitest")); os.IsNotExist(err) {
 		t.Skip("requires installed frontend dependencies")
 	}
@@ -163,7 +163,7 @@ func TestManagedCheckInstalledTools(t *testing.T) {
 			commands, err := managedCheckArguments(tc.target, "typecheck", "")
 			require.NoError(t, err)
 			for _, args := range commands {
-				config, err := json.Marshal(map[string]any{
+				config, marshalErr := json.Marshal(map[string]any{
 					"extends": filepath.Join(dir, args[1]),
 					"include": []string{"input.ts"},
 					"compilerOptions": map[string]any{
@@ -172,7 +172,7 @@ func TestManagedCheckInstalledTools(t *testing.T) {
 						"tsBuildInfoFile": "node_modules/.tmp/state.tsbuildinfo",
 					},
 				})
-				require.NoError(t, err)
+				require.NoError(t, marshalErr)
 				args[1] = filepath.Join(project, args[1])
 				writeGraphFixture(t, args[1], string(config))
 				run("typecheck", args)

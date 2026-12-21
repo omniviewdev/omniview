@@ -54,19 +54,19 @@ func TestDiagnosticsDeleteCapture(t *testing.T) {
 	remove("../private-value", 2)
 	remove(c.ID+"?remove=0", 2)
 	remove(c.ID, 4)
-	if current, err := service.GetCapture(c.ID); err != nil || current.Status != "running" {
-		t.Fatalf("delete canceled running job: %s %v", current.Status, err)
+	if current, checkErr := service.GetCapture(c.ID); checkErr != nil || current.Status != "running" {
+		t.Fatalf("delete canceled running job: %s %v", current.Status, checkErr)
 	}
-	if _, err := service.CancelCapture(c.ID); err != nil {
-		t.Fatal(err)
+	if _, checkErr := service.CancelCapture(c.ID); checkErr != nil {
+		t.Fatal(checkErr)
 	}
 	path := filepath.Join(dir, c.ID+".json")
-	if _, err := os.Stat(path); err != nil {
-		t.Fatal(err)
+	if _, checkErr := os.Stat(path); checkErr != nil {
+		t.Fatal(checkErr)
 	}
 	remove(c.ID, 0)
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("capture file not removed: %v", err)
+	if _, checkErr := os.Stat(path); !errors.Is(checkErr, os.ErrNotExist) {
+		t.Fatalf("capture file not removed: %v", checkErr)
 	}
 	remove(c.ID, 3)
 }
@@ -75,7 +75,8 @@ func TestCaptureTerminalFailureReportsEndpoints(t *testing.T) {
 	c := diagnostics.Capture{ID: "capture", Status: "incomplete"}
 	c.Coverage.Endpoints.Added = diagnostics.EndpointIssue{Metric: "requests", Count: 4}
 	result, err := waitDiagnosticsCapture(context.Background(), nil, c, time.Second)
-	if err == nil || result.(captureWaitFailure).Endpoints != c.Coverage.Endpoints {
+	failure, ok := result.(captureWaitFailure)
+	if err == nil || !ok || failure.Endpoints != c.Coverage.Endpoints {
 		t.Fatalf("missing endpoint breakdown: %+v %v", result, err)
 	}
 }
@@ -99,7 +100,7 @@ func TestDiagnosticsCommandErrorExitCodes(t *testing.T) {
 			t.Errorf("%s: exit %d, want %d", test.err, got, test.exit)
 		}
 	}
-	typed := devcontract.Fail(2, "invalid_target", "safe selected target error")
+	typed := devcontract.Fail(exitUsage, "invalid_target", "safe selected target error")
 	if got := diagnosticsCommandError(typed); got != typed {
 		t.Fatal("typed selection error replaced")
 	}

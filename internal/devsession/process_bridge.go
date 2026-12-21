@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -192,11 +193,11 @@ func (c *ProcessBridgeClient) call(ctx context.Context, request ProcessRequest) 
 	return response, nil
 }
 
-// ProcessStartRefusal proves that the initial request left no child to stop.
-type ProcessStartRefusal struct{ cause *devcontract.Error }
+// ProcessStartRefusalError proves that the initial request left no child to stop.
+type ProcessStartRefusalError struct{ cause *devcontract.Error }
 
-func (e *ProcessStartRefusal) Error() string { return e.cause.Error() }
-func (e *ProcessStartRefusal) Unwrap() error { return e.cause }
+func (e *ProcessStartRefusalError) Error() string { return e.cause.Error() }
+func (e *ProcessStartRefusalError) Unwrap() error { return e.cause }
 
 func (response ProcessResponse) refusedStart() bool {
 	if response.Process != nil || response.Logs != nil {
@@ -217,8 +218,8 @@ func (c *ProcessBridgeClient) Start(ctx context.Context, start ProcessStart) (*R
 	response, err := c.call(ctx, ProcessRequest{Operation: "start", Start: &start})
 	// Only trust a decoded, validated first response. A refusal on retry
 	// cannot rule out the original request still waiting at the start gate.
-	if response.Error != nil && err == response.Error && response.refusedStart() {
-		return nil, &ProcessStartRefusal{cause: response.Error}
+	if response.Error != nil && errors.Is(err, response.Error) && response.refusedStart() {
+		return nil, &ProcessStartRefusalError{cause: response.Error}
 	}
 	if typed, ok := err.(*devcontract.Error); ok && (typed.Code == "timeout" || typed.Code == "process_bridge_unreachable") {
 		reconcile, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

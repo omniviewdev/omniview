@@ -4,9 +4,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/stretchr/testify/require"
 )
 
 func TestArchiveRechecksFrontendParticipation(t *testing.T) {

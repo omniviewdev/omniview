@@ -2,6 +2,7 @@ package devoutputs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,14 +47,14 @@ func ResetDependencyTrees(ctx context.Context, w devcontract.ResolvedWorkspace, 
 	var removed []string
 	err = locked(ctx, s, func(j *journal) error {
 		if j.Restoring && !duringRestoration {
-			return fmt.Errorf("repository output restoration is incomplete; unlink before resetting modules")
+			return errors.New("repository output restoration is incomplete; unlink before resetting modules")
 		}
 		// Preflight every target before deleting anything.
 		targets := map[string]bool{}
 		var keys []string
 		for key, entry := range j.Entries {
 			if entry.Preservation != nil {
-				return entryConflict(entry, "preservation", nil, fmt.Errorf("finish output preservation before resetting dependencies"))
+				return entryConflict(entry, "preservation", nil, errors.New("finish output preservation before resetting dependencies"))
 			}
 			switch entry.Spec.Kind {
 			case modules, typeCache, loaderCache, viteCache:
@@ -103,11 +104,11 @@ func ResetDependencyTrees(ctx context.Context, w devcontract.ResolvedWorkspace, 
 		// Delete before forgetting: an interrupted reset leaves recorded entries
 		// for trees that are already gone, and a rerun completes the deletion.
 		for _, path := range removed {
-			if err := ctx.Err(); err != nil {
-				return err
+			if removeErr := ctx.Err(); removeErr != nil {
+				return removeErr
 			}
-			if err := os.RemoveAll(path); err != nil {
-				return err
+			if removeErr := os.RemoveAll(path); removeErr != nil {
+				return removeErr
 			}
 		}
 		if len(keys) == 0 {

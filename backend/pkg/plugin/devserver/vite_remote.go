@@ -89,7 +89,7 @@ func (vp *viteProcess) startRemoteTask(kind string, port int) (*devsession.Remot
 	defer cancel()
 	process, err := vp.buildOpts.ProcessSupervisor.Start(ctx, request)
 	if err != nil {
-		var refusal *devsession.ProcessStartRefusal
+		var refusal *devsession.ProcessStartRefusalError
 		// A later refusal cannot resolve a previous lost start.
 		if !errors.As(err, &refusal) {
 			vp.remoteStartUnconfirmed = true

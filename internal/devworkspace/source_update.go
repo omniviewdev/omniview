@@ -294,14 +294,14 @@ func (s *workspaceSupervisor) startSourceWatcher(ctx context.Context) {
 
 func (s *workspaceSupervisor) applySourceUpdate(ctx context.Context) (Status, error) {
 	if s.options.archiveRuntime() {
-		return s.snapshot(), devcontract.Fail(4, "archive_runtime_source_update", "an archive plugin runtime cannot apply source updates in place; run workspace down, update the stopped workspace, then workspace up")
+		return s.snapshot(), devcontract.Fail(sourceUpdateConflictExitCode, "archive_runtime_source_update", "an archive plugin runtime cannot apply source updates in place; run workspace down, update the stopped workspace, then workspace up")
 	}
 	if err := s.sourceMu.LockContext(ctx); err != nil {
 		return s.snapshot(), err
 	}
 	defer s.sourceMu.Unlock()
 	if s.sessionCanceled() {
-		return s.snapshot(), devcontract.Fail(4, "shutting_down", "supervisor is shutting down")
+		return s.snapshot(), devcontract.Fail(sourceUpdateConflictExitCode, "shutting_down", "supervisor is shutting down")
 	}
 	intent, err := readSourceUpdate(s.manager, s.workspace)
 	if err != nil {

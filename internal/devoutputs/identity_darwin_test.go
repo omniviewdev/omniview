@@ -78,8 +78,8 @@ func TestDarwinLegacyPreservationParents(t *testing.T) {
 	source := filepath.Dir(spec.Target)
 	legacy := func(path string) string {
 		var st unix.Stat_t
-		if err := unix.Lstat(path, &st); err != nil {
-			t.Fatal(err)
+		if statErr := unix.Lstat(path, &st); statErr != nil {
+			t.Fatal(statErr)
 		}
 		return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 	}
@@ -100,9 +100,9 @@ func TestDarwinLegacyPreservationParents(t *testing.T) {
 	}
 	p := migrated.Entries[keyOf(spec)].Preservation
 	for path, recorded := range map[string]string{parent: p.ParentIdentity, source: p.SourceParentIdentity} {
-		held, err := pinDirectory(path, recorded)
-		if err != nil {
-			t.Fatalf("legacy preservation parent %q cannot be reopened: %v", path, err)
+		held, pinErr := pinDirectory(path, recorded)
+		if pinErr != nil {
+			t.Fatalf("legacy preservation parent %q cannot be reopened: %v", path, pinErr)
 		}
 		held.Close()
 	}
@@ -139,16 +139,31 @@ func TestDarwinLegacyOutputAuthority(t *testing.T) {
 			}
 		}
 	}
+	checkLegacyDevice(t, stage, &j, repo, legacy)
+	writeOutput(t, filepath.Join(stage.Directory, "nested", "app.js"), "generated")
+	if err = Publish(ctx, stage); err != nil {
+		t.Fatal(err)
+	}
+	checkMigratedJournal(t, s)
+	if err = Restore(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkLegacyDevice(t *testing.T, stage *Stage, j *journal, repo string, legacy func(string, int32) string) {
+	t.Helper()
+	s := stage.s
+	ctx := t.Context()
 	for _, shift := range []int32{1, 0} {
 		j.RepositoryIdentities["omniview"] = legacy(repo, shift)
-		if err = save(s, &j); err != nil {
+		if err := save(s, j); err != nil {
 			t.Fatal(err)
 		}
 		before, err := os.ReadFile(s.path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = ValidateJournalIdentity(ctx, w)
+		err = ValidateJournalIdentity(ctx, s.workspace)
 		if shift != 0 {
 			if err == nil || !strings.Contains(err.Error(), s.path) || !strings.Contains(err.Error(), repo) || !strings.Contains(err.Error(), legacy(repo, shift)) || !strings.Contains(err.Error(), legacy(repo, 0)) {
 				t.Fatalf("changed device with identical inode must fail with exact evidence: %v", err)
@@ -164,10 +179,9 @@ func TestDarwinLegacyOutputAuthority(t *testing.T) {
 			t.Fatalf("preflight or refusal rewrote legacy evidence: %v", err)
 		}
 	}
-	writeOutput(t, filepath.Join(stage.Directory, "nested", "app.js"), "generated")
-	if err = Publish(ctx, stage); err != nil {
-		t.Fatal(err)
-	}
+}
+func checkMigratedJournal(t *testing.T, s scope) {
+	t.Helper()
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
 		t.Fatal(err)
@@ -194,8 +208,5 @@ func TestDarwinLegacyOutputAuthority(t *testing.T) {
 	}
 	if _, err = decodeJournal(s, foreign, false); err == nil || s.identities["omniview"] != observed {
 		t.Fatalf("foreign volume adopted: %v", err)
-	}
-	if err = Restore(ctx, w); err != nil {
-		t.Fatal(err)
 	}
 }

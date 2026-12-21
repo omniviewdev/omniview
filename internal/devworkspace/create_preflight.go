@@ -45,8 +45,9 @@ func (m *Manager) AssessCreateLaunch(ctx context.Context, create *CreateOptions,
 	}
 	_, destinationErr := m.checkCreateDestination(manifest)
 	sources := make(map[string]Source, len(manifest.Repositories))
+	var missing Source
 	for _, repo := range manifest.Repositories {
-		sources[repo.ID] = Source{}
+		sources[repo.ID] = missing
 	}
 	for _, s := range registry.Repositories {
 		if _, selected := sources[s.ID]; selected {

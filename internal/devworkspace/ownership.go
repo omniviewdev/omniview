@@ -11,6 +11,15 @@ import (
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 )
 
+const (
+	ownershipViteCache       = "vite-cache"
+	ownershipViteLoaderCache = "vite-loader-cache"
+)
+
+const (
+	typescriptCacheProducer = "typescript-cache"
+)
+
 // InspectOwnership enumerates every selected composition module root and staged
 // producer, including unowned standalone trees. It does not install, lock, or
 // create metadata. Launch repeats admission before starting each real writer.
@@ -75,90 +84,42 @@ func inspectOwnership(ctx context.Context, w Workspace, requests []devoutputs.Re
 		report.Ready = false
 		return report, err
 	}
-	report.LifecyclePhase = "unlinked"
+	report.LifecyclePhase = linkUnlinkedPhase
 	var notes []string
 	if planningErr != nil {
 		report.Ready = false
 		notes = append(notes, "Partial inspection only; selected producer planning failed: "+planningErr.Error())
 	}
 	if journalErr != nil {
-		report.LifecyclePhase = "unknown"
+		report.LifecyclePhase = observationUnknown
 	} else if j != nil {
 		report.LifecyclePhase = j.Phase
 	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return report, err
 	}
 	executable, _ := os.Executable()
-	var active, unowned, owned, interrupted int
-	missingModules := false
-	dependencyBlocker := false
-	for _, item := range report.Entries {
-		if item.Producer == "modules" && item.Ownership == "absent" {
-			missingModules = true
-		}
-		c := item.Conflict
-		if c == nil {
-			continue
-		}
-		switch item.Producer {
-		case "modules", "vite-cache", "vite-loader-cache", "typescript-cache":
-			dependencyBlocker = true
-		}
-		switch {
-		case c.WriterPending:
-			active++
-		case c.PreservedAt != "" || strings.HasPrefix(c.Phase, "publication:") || c.Phase == "cleanup":
-			interrupted++
-		case c.Ownership == "unowned":
-			unowned++
-		default:
-			owned++
-		}
-	}
-	if active > 0 {
-		notes = append(notes, fmt.Sprintf("%d active or interrupted writers: stop external writers and use workspace down only if the managed owner is running. If receipts remain after shutdown, stopped status alone cannot prove writer retirement. Keep the journals and bytes intact; use a fresh workspace if the owner cannot finalize them.", active))
+	summary := summarizeOwnership(&report)
+	if summary.active > 0 {
+		notes = append(notes, fmt.Sprintf("%d active or interrupted writers: stop external writers and use workspace down only if the managed owner is running. If receipts remain after shutdown, stopped status alone cannot prove writer retirement. Keep the journals and bytes intact; use a fresh workspace if the owner cannot finalize them.", summary.active))
 		report.ReentryGuidance = strings.Join(notes, " ")
 		return report, ctx.Err()
 	}
-	if planningErr == nil && !report.Restoring && report.LifecyclePhase != "unknown" {
-		for _, item := range report.Entries {
-			if item.Conflict != nil {
-				ownershipCommands(executable, w, item.Conflict, report.LifecyclePhase, true)
-			}
-		}
+	if planningErr == nil && !report.Restoring && report.LifecyclePhase != observationUnknown {
+		addOwnershipCommands(executable, w, &report)
 	}
-	if interrupted > 0 || report.Restoring {
-		notes = append(notes, "Finish pending preservation, publication or restoration before starting another writer. Keep each original destination.")
-	}
-	if unowned > 0 {
-		notes = append(notes, fmt.Sprintf("%d unowned conflicts: preserve existing standalone bytes externally. No adoption or deletion is authorized.", unowned))
-	}
-	if owned > 0 {
-		notes = append(notes, fmt.Sprintf("%d changed owned boundaries: review the differences, including missing files. Preserve present output before repair.", owned))
-	}
-	if report.Ready {
-		notes = append(notes, "No ownership conflicts observed.")
-	}
+	notes = summary.notes(&report, notes)
 	pending, pendingErr := retainedOperation(w)
-	_, advice := recoveryDecision(recoveryFacts{linkPhase: report.LifecyclePhase, retained: pending, unknown: pendingErr != nil})
+	var facts recoveryFacts
+	facts.linkPhase, facts.retained, facts.unknown = report.LifecyclePhase, pending, pendingErr != nil
+	_, advice := recoveryDecision(facts)
 	if pending && !report.Ready {
 		advice = "A retained operation exists. Resolve ownership blockers first, then inspect the selected supervisor and retained operation before resuming."
 	}
-	if planningErr == nil && pendingErr == nil && !pending && j != nil && j.Phase == "linked" {
-		if missingModules {
-			advice = "Selected modules are absent. While stopped, unlink and recompose with workspace link before launching."
-		} else if err := devcompose.CheckInputs(*j.Plan.Composition); err != nil {
-			advice = "Composition inputs changed or are unavailable. Do not reinstall the old graph with reset-modules. Stop writers, preserve changes and unlink before recomposing."
-		} else if report.Ready {
-			if launch, loadErr := LoadLaunchOptions(w); loadErr == nil && launch.Validate() == nil {
-				advice = "After verifying the selected workspace is stopped and dependencies are installed, replay the saved launch with workspace restart."
-			}
-		} else if dependencyBlocker && interrupted == 0 && !report.Restoring {
-			advice = "Destructive alternative only after verifying all writers stopped and preserving needed bytes: workspace reset-modules deletes all selected dependency trees, including unrecorded roots, and caches, then reinstalls. It is not preservation."
-		}
+	if planningErr == nil && pendingErr == nil && !pending && j != nil && j.Phase == linkPhaseLinked {
+		advice = summary.linkedAdvice(w, j, &report, advice)
 	}
-	if planningErr == nil && pendingErr == nil && !pending && dependencyBlocker && interrupted == 0 && (report.LifecyclePhase == "applying" || report.LifecyclePhase == "unlinking") {
+	if planningErr == nil && pendingErr == nil && !pending && summary.dependencyBlocker && summary.interrupted == 0 && (report.LifecyclePhase == linkApplyingPhase || report.LifecyclePhase == linkUnlinkingPhase) {
 		notes = append(notes, "Destructive alternative only after verifying all writers stopped and preserving needed bytes: workspace reset-modules deletes all selected dependency trees, including unrecorded roots, and caches. It neither reinstalls nor finishes the interrupted transaction.")
 	}
 	if advice != "" {
@@ -166,6 +127,79 @@ func inspectOwnership(ctx context.Context, w Workspace, requests []devoutputs.Re
 	}
 	report.ReentryGuidance = strings.Join(notes, " ")
 	return report, ctx.Err()
+}
+
+const outputAbsent = "absent"
+
+func addOwnershipCommands(executable string, w Workspace, report *devoutputs.Inspection) {
+	for _, item := range report.Entries {
+		if item.Conflict != nil {
+			ownershipCommands(executable, w, item.Conflict, report.LifecyclePhase, true)
+		}
+	}
+}
+
+type ownershipSummary struct {
+	active, unowned, owned, interrupted int
+	missingModules, dependencyBlocker   bool
+}
+
+func summarizeOwnership(report *devoutputs.Inspection) ownershipSummary {
+	var summary ownershipSummary
+	for _, item := range report.Entries {
+		if item.Producer == modulesProducer && item.Ownership == outputAbsent {
+			summary.missingModules = true
+		}
+		c := item.Conflict
+		if c == nil {
+			continue
+		}
+		if item.Producer == modulesProducer || item.Producer == ownershipViteCache || item.Producer == ownershipViteLoaderCache || item.Producer == typescriptCacheProducer {
+			summary.dependencyBlocker = true
+		}
+		switch {
+		case c.WriterPending:
+			summary.active++
+		case c.PreservedAt != "" || strings.HasPrefix(c.Phase, "publication:") || c.Phase == "cleanup":
+			summary.interrupted++
+		case c.Ownership == "unowned":
+			summary.unowned++
+		default:
+			summary.owned++
+		}
+	}
+	return summary
+}
+
+func (summary ownershipSummary) notes(report *devoutputs.Inspection, notes []string) []string {
+	if summary.interrupted > 0 || report.Restoring {
+		notes = append(notes, "Finish pending preservation, publication or restoration before starting another writer. Keep each original destination.")
+	}
+	if summary.unowned > 0 {
+		notes = append(notes, fmt.Sprintf("%d unowned conflicts: preserve existing standalone bytes externally. No adoption or deletion is authorized.", summary.unowned))
+	}
+	if summary.owned > 0 {
+		notes = append(notes, fmt.Sprintf("%d changed owned boundaries: review the differences, including missing files. Preserve present output before repair.", summary.owned))
+	}
+	if report.Ready {
+		notes = append(notes, "No ownership conflicts observed.")
+	}
+	return notes
+}
+
+func (summary ownershipSummary) linkedAdvice(w Workspace, j *linkJournal, report *devoutputs.Inspection, advice string) string {
+	if summary.missingModules {
+		advice = "Selected modules are absent. While stopped, unlink and recompose with workspace link before launching."
+	} else if err := devcompose.CheckInputs(*j.Plan.Composition); err != nil {
+		advice = "Composition inputs changed or are unavailable. Do not reinstall the old graph with reset-modules. Stop writers, preserve changes and unlink before recomposing."
+	} else if report.Ready {
+		if launch, loadErr := LoadLaunchOptions(w); loadErr == nil && launch.Validate() == nil {
+			advice = "After verifying the selected workspace is stopped and dependencies are installed, replay the saved launch with workspace restart."
+		}
+	} else if summary.dependencyBlocker && summary.interrupted == 0 && !report.Restoring {
+		advice = "Destructive alternative only after verifying all writers stopped and preserving needed bytes: workspace reset-modules deletes all selected dependency trees, including unrecorded roots, and caches, then reinstalls. It is not preservation."
+	}
+	return advice
 }
 
 // OwnershipMetadataPaths exposes output metadata separately from runtime and

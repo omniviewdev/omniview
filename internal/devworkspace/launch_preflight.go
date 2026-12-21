@@ -9,6 +9,10 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsdk"
 )
 
+const (
+	launchProtocolUnprovedCode = "link_protocol_unproved"
+)
+
 // LaunchPreflight reports launch inputs without installing dependencies or starting processes.
 // Readiness here does not replace source trust, composition or runtime checks at launch.
 type LaunchPreflight struct {
@@ -36,7 +40,7 @@ func PreflightLaunch(ctx context.Context, w Workspace, o LaunchOptions, policy d
 func preflightLaunch(ctx context.Context, manifest devcontract.WorkspaceManifest, o LaunchOptions, read moduleFileSource, policy devsdk.Policy) LaunchPreflight {
 	report := LaunchPreflight{Issues: []*devcontract.Error{}}
 	if o.LinkEvidence.Protocol == "" {
-		report.Issues = append(report.Issues, devcontract.Fail(3, "link_evidence_required", "provide --link-evidence with the actual successful pinned protocol probe report"))
+		report.Issues = append(report.Issues, devcontract.Fail(launchPrerequisiteExit, linkEvidenceRequiredCode, "provide --link-evidence with the actual successful pinned protocol probe report"))
 	} else if err := o.LinkEvidence.validate(); err != nil {
 		report.Issues = append(report.Issues, err.(*devcontract.Error))
 	}
@@ -52,15 +56,15 @@ func preflightLaunch(ctx context.Context, manifest devcontract.WorkspaceManifest
 
 func (report *LaunchPreflight) checkOptions(o LaunchOptions, published bool) {
 	if err := validateUI(o.UI); err != nil {
-		report.Issues = append(report.Issues, err.(*devcontract.Error))
+		report.Issues = append(report.Issues, err)
 	}
-	if o.Mode != "browser" && o.Mode != "native" {
-		report.Issues = append(report.Issues, devcontract.Fail(2, "invalid_mode", "mode must be browser or native"))
-	} else if published && o.Mode == "native" {
+	if o.Mode != browserMode && o.Mode != nativeLaunchMode {
+		report.Issues = append(report.Issues, devcontract.Fail(workspaceUsageExit, "invalid_mode", "mode must be browser or native"))
+	} else if published && o.Mode == nativeLaunchMode {
 		report.Issues = append(report.Issues, publishedNativeUnsupported())
 	}
-	if o.MCP && o.Mode != "native" {
-		report.Issues = append(report.Issues, devcontract.Fail(2, "invalid_mcp_mode", "native MCP requires --mode native"))
+	if o.MCP && o.Mode != nativeLaunchMode {
+		report.Issues = append(report.Issues, devcontract.Fail(workspaceUsageExit, "invalid_mcp_mode", "native MCP requires --mode native"))
 	}
 	if err := o.validatePluginRuntime(); err != nil {
 		report.Issues = append(report.Issues, err.(*devcontract.Error))
@@ -76,12 +80,12 @@ func (report LaunchPreflight) WithInputs(inputErr error, derive bool) (LaunchPre
 		return report, inputErr
 	}
 	proofError := issue != nil && (issue.Code == "invalid_link_evidence" ||
-		issue.Code == "link_evidence_required" || issue.Code == "link_protocol_unproved")
+		issue.Code == linkEvidenceRequiredCode || issue.Code == launchProtocolUnprovedCode)
 	if (derive || proofError) && len(report.Issues) > 0 {
 		// Evidence is assessed first, exactly once. A blocked source plan
 		// can lack a proof finding entirely.
 		switch report.Issues[0].Code {
-		case "link_evidence_required", "link_protocol_unproved":
+		case linkEvidenceRequiredCode, launchProtocolUnprovedCode:
 			report.Issues = report.Issues[1:]
 		}
 	}
@@ -107,7 +111,8 @@ func (report LaunchPreflight) Failure() error {
 	}
 	primary := *report.Issues[0]
 	if len(report.Issues) > 1 || len(report.BlockedChecks) != 0 {
-		primary.Details = make(map[string]any, len(primary.Details)+2)
+		const extraDetails = 2 // issues and blocked checks
+		primary.Details = make(map[string]any, len(primary.Details)+extraDetails)
 		for k, v := range report.Issues[0].Details {
 			primary.Details[k] = v
 		}

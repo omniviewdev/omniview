@@ -8,10 +8,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
-	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
 func TestPackedJournalRecovery(t *testing.T) {
@@ -46,8 +48,8 @@ func TestPackedJournalRecovery(t *testing.T) {
 	require.NoError(t, locked(ctx, s, func(j *journal) error {
 		entry := j.Entries[aggregateKey(w.Root)]
 		j.Restoring = true
-		if err := allocateRemoval(s, j, entry, "", entry.Expected); err != nil {
-			return err
+		if allocationErr := allocateRemoval(s, j, entry, "", entry.Expected); allocationErr != nil {
+			return allocationErr
 		}
 		return os.Rename(store, entry.Pending.Backup)
 	}))
@@ -67,7 +69,7 @@ func TestPackedJournalMigrationAndIsolation(t *testing.T) {
 	key := keyOf(spec)
 	values := snapshot{".": {Kind: "directory", Identity: "root"}}
 	for i := range packThreshold {
-		values[fmt.Sprint(i)] = item{Kind: "file", Hash: fmt.Sprint(i)}
+		values[strconv.Itoa(i)] = item{Kind: "file", Hash: strconv.Itoa(i)}
 	}
 	j := emptyJournal(s)
 	j.Entries[key] = &outputEntry{Spec: spec, Expected: values}
@@ -97,8 +99,8 @@ func TestPackedJournalMigrationAndIsolation(t *testing.T) {
 	bad := bytes.Clone(first)
 	bad[prefix+8] ^= 1
 	for _, input := range [][]byte{bad, first[:prefix], first[:len(first)-1], first[prefix+8+n:]} {
-		_, err := decodeJournal(s, input, false)
-		require.Error(t, err)
+		_, decodeErr := decodeJournal(s, input, false)
+		require.Error(t, decodeErr)
 	}
 	// Exercise stream validation independently from the frame checksum.
 	binary.LittleEndian.PutUint64(bad[prefix:], ^uint64(0))

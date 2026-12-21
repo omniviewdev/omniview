@@ -4,44 +4,54 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
 type journal struct {
-	Version              int
-	WorkspaceID, Root    string
-	RootIdentity         string
-	Repositories         map[string]string
-	RepositoryIdentities map[string]string
-	Entries              map[string]*outputEntry
-	Restoring            bool
+	Version              int                     `json:"Version"`
+	WorkspaceID          string                  `json:"WorkspaceID"`
+	Root                 string                  `json:"Root"`
+	RootIdentity         string                  `json:"RootIdentity"`
+	Repositories         map[string]string       `json:"Repositories"`
+	RepositoryIdentities map[string]string       `json:"RepositoryIdentities"`
+	Entries              map[string]*outputEntry `json:"Entries"`
+	Restoring            bool                    `json:"Restoring"`
 }
 type outputEntry struct {
-	Spec         specification
-	Expected     snapshot
-	Original     snapshot
-	Exclude      []string
-	Live         map[string]bool
-	Pending      *publication
-	Cleanup      *cleanup
-	Preservation *preservation `json:",omitempty"`
+	Spec         specification   `json:"Spec"`
+	Expected     snapshot        `json:"Expected"`
+	Original     snapshot        `json:"Original"`
+	Exclude      []string        `json:"Exclude"`
+	Live         map[string]bool `json:"Live"`
+	Pending      *publication    `json:"Pending"`
+	Cleanup      *cleanup        `json:"Cleanup"`
+	Preservation *preservation   `json:",omitempty"`
 }
 
 // Phase, Restore and Remove retain the existing journal encoding. All runtime
 // interpretation and transitions go through publicationState, not these fields.
 type publication struct {
-	Token, Directory, ContainerIdentity, ParentIdentity, Head, Backup, Phase string
-	Before, After, Container                                                 snapshot
-	Restore                                                                  bool
-	Remove                                                                   bool
+	Token             string   `json:"Token"`
+	Directory         string   `json:"Directory"`
+	ContainerIdentity string   `json:"ContainerIdentity"`
+	ParentIdentity    string   `json:"ParentIdentity"`
+	Head              string   `json:"Head"`
+	Backup            string   `json:"Backup"`
+	Phase             string   `json:"Phase"`
+	Before            snapshot `json:"Before"`
+	After             snapshot `json:"After"`
+	Container         snapshot `json:"Container"`
+	Restore           bool     `json:"Restore"`
+	Remove            bool     `json:"Remove"`
 }
 
 type Stage struct {
@@ -65,7 +75,7 @@ func (stage *Stage) PublicationDigest() string {
 // Check the complete canonical boundary before any chmod-capable helper or lock.
 func ensureMetadataDirectory(s scope, directory string) error {
 	if directory != s.directory && directory != filepath.Join(s.directory, "cache") {
-		return fmt.Errorf("unknown repository-output metadata directory")
+		return errors.New("unknown repository-output metadata directory")
 	}
 	if _, err := cleanPath(directory); err != nil {
 		return err
@@ -95,7 +105,7 @@ func ensureMetadataDirectory(s scope, directory string) error {
 				return err
 			}
 			if canonical != path {
-				return fmt.Errorf("repository-output metadata directory was redirected")
+				return errors.New("repository-output metadata directory was redirected")
 			}
 		}
 		if err = devsession.ValidatePrivateDirectory(path); err != nil {
@@ -115,7 +125,7 @@ func locked(ctx context.Context, s scope, action func(*journal) error) error {
 	}
 	defer lock.Close()
 	defer observeVolumes()()
-	if err := verifyScopeIdentities(s); err != nil {
+	if err = verifyScopeIdentities(s); err != nil {
 		return err
 	}
 	j, err := readJournal(s)
@@ -125,14 +135,15 @@ func locked(ctx context.Context, s scope, action func(*journal) error) error {
 	return decorateConflict(s, action(&j))
 }
 func keyOf(spec specification) string { return spec.Target + "|" + string(spec.Kind) }
+
 // physical returns a read-only view. Installed modules and caches have no
 // tombstones, so comparing them never needs another copy of the whole store.
 func physical(expected snapshot) snapshot {
 	for _, value := range expected {
-		if value.Kind == "absent" {
+		if value.Kind == absentKind {
 			result := make(snapshot, len(expected))
 			for path, value := range expected {
-				if value.Kind != "absent" {
+				if value.Kind != absentKind {
 					result[path] = value
 				}
 			}
@@ -150,7 +161,7 @@ func applied(expected, before, after snapshot) snapshot {
 	for _, previous := range []snapshot{expected, before} {
 		for path := range previous {
 			if _, ok := after[path]; !ok {
-				result[path] = item{Kind: "absent"}
+				result[path] = item{Kind: absentKind, Hash: "", Link: "", Identity: "", Mode: 0}
 			}
 		}
 	}
@@ -159,20 +170,20 @@ func applied(expected, before, after snapshot) snapshot {
 
 func Prepare(ctx context.Context, w devcontract.ResolvedWorkspace, consumer string, kind Producer) (*Stage, error) {
 	if kind != Distribution && kind != Bindings && kind != Shims && kind != YAMLWorker {
-		return nil, fmt.Errorf("producer is not a staged repository output")
+		return nil, errors.New("producer is not a staged repository output")
 	}
-	s, err := newScope(w)
-	if err != nil {
-		return nil, err
+	s, scopeErr := newScope(w)
+	if scopeErr != nil {
+		return nil, scopeErr
 	}
-	spec, err := s.spec(consumer, kind)
-	if err != nil {
-		return nil, err
+	spec, scopeErr := s.spec(consumer, kind)
+	if scopeErr != nil {
+		return nil, scopeErr
 	}
 	var prepared *Stage
-	err = locked(ctx, s, func(j *journal) error {
+	err := locked(ctx, s, func(j *journal) error {
 		if j.Restoring {
-			return fmt.Errorf("repository restoration must finish before a producer starts")
+			return errors.New("repository restoration must finish before a producer starts")
 		}
 		if err := recoverPublications(ctx, s, j); err != nil {
 			return err
@@ -196,7 +207,7 @@ func Prepare(ctx context.Context, w devcontract.ResolvedWorkspace, consumer stri
 			j.Entries[key] = entry
 		} else {
 			if entry.Preservation != nil || entry.Pending != nil || len(entry.Live) > 0 {
-				return entryConflict(entry, "admission", current, fmt.Errorf("repository producer already has an unfinished writer"))
+				return entryConflict(entry, "admission", current, errors.New("repository producer already has an unfinished writer"))
 			}
 			if err = matchesOwnedOrCommitted(current, entry.Expected, baseline); err != nil {
 				return entryConflict(entry, "admission", current, err)
@@ -218,7 +229,7 @@ func Prepare(ctx context.Context, w devcontract.ResolvedWorkspace, consumer stri
 func stageSpec(entry *outputEntry) specification {
 	spec := entry.Spec
 	spec.Target = entry.Pending.Directory
-	if entry.Spec.Mode == "file" {
+	if entry.Spec.Mode == fileKindName {
 		spec.Target = filepath.Join(spec.Target, filepath.Base(entry.Spec.Target))
 	}
 	return spec
@@ -226,24 +237,24 @@ func stageSpec(entry *outputEntry) specification {
 func checkStage(entry *outputEntry) error {
 	p := entry.Pending
 	if p == nil {
-		return fmt.Errorf("no prepared producer stage")
+		return errors.New("no prepared producer stage")
 	}
 	if filepath.Dir(p.Directory) != filepath.Dir(entry.Spec.Target) || filepath.Base(p.Directory) == "." || len(filepath.Base(p.Directory)) < len(".omniview-output-") || filepath.Base(p.Directory)[:len(".omniview-output-")] != ".omniview-output-" {
-		return fmt.Errorf("producer staging path differs from its selected sibling boundary")
+		return errors.New("producer staging path differs from its selected sibling boundary")
 	}
 	identity, err := directoryIdentity(p.Directory)
 	if err != nil {
 		return err
 	}
 	if identity != p.ContainerIdentity {
-		return fmt.Errorf("producer staging directory was replaced")
+		return errors.New("producer staging directory was replaced")
 	}
 	parent, err := directoryIdentity(filepath.Dir(entry.Spec.Target))
 	if err != nil {
 		return err
 	}
 	if parent != p.ParentIdentity {
-		return fmt.Errorf("producer destination parent was replaced")
+		return errors.New("producer destination parent was replaced")
 	}
 	return nil
 }
@@ -257,13 +268,13 @@ func Publish(ctx context.Context, stages ...*Stage) error {
 	ordered := append([]*Stage(nil), stages...)
 	for _, stage := range ordered {
 		if stage == nil {
-			return fmt.Errorf("nil producer capability")
+			return errors.New("nil producer capability")
 		}
 	}
 	sort.Slice(ordered, func(i, k int) bool { return ordered[i].key < ordered[k].key })
 	for i, stage := range ordered {
 		if i > 0 && ordered[i-1].key == stage.key {
-			return fmt.Errorf("duplicate producer capability")
+			return errors.New("duplicate producer capability")
 		}
 	}
 	for _, stage := range ordered {
@@ -278,7 +289,7 @@ func Publish(ctx context.Context, stages ...*Stage) error {
 	return locked(ctx, first.s, func(j *journal) error {
 		for _, stage := range stages {
 			if stage.s.path != first.s.path || stage.closed {
-				return fmt.Errorf("producer capabilities have different or closed ownership")
+				return errors.New("producer capabilities have different or closed ownership")
 			}
 			entry := j.Entries[stage.key]
 			if err := requireWriting(entry, stage.token); err != nil {
@@ -292,23 +303,23 @@ func Publish(ctx context.Context, stages ...*Stage) error {
 				return err
 			}
 			if !sameSnapshot(current, entry.Pending.Before) {
-				return entryConflict(entry, "generation", current, fmt.Errorf("producer source/destination changed during generation"))
+				return entryConflict(entry, "generation", current, errors.New("producer source/destination changed during generation"))
 			}
 			currentHead, err := head(ctx, entry.Spec.Repository)
 			if err != nil {
 				return err
 			}
 			if currentHead != entry.Pending.Head {
-				return entryConflict(entry, "generation", current, fmt.Errorf("source commit changed during generation"))
+				return entryConflict(entry, "generation", current, errors.New("source commit changed during generation"))
 			}
-			if err := captureStage(ctx, entry, false); err != nil {
+			if err = captureStage(ctx, entry, false); err != nil {
 				return err
 			}
-			if entry.Spec.Mode == "file" && len(entry.Pending.After) != 1 {
-				return fmt.Errorf("producer did not create its selected output file")
+			if entry.Spec.Mode == fileKindName && len(entry.Pending.After) != 1 {
+				return errors.New("producer did not create its selected output file")
 			}
-			if entry.Spec.Mode == "file" && len(entry.Pending.Container) != 2 {
-				return fmt.Errorf("single-file producer wrote additional paths")
+			if entry.Spec.Mode == fileKindName && len(entry.Pending.Container) != 2 {
+				return errors.New("single-file producer wrote additional paths")
 			}
 		}
 		// Persist every exact after-image before the first rename.
@@ -350,7 +361,7 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 		if err != nil {
 			return err
 		}
-		if err := ctx.Err(); err != nil {
+		if err = ctx.Err(); err != nil {
 			return err
 		}
 		p := entry.Pending
@@ -361,7 +372,7 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 			return save(s, j)
 		case discardAbortedStage:
 			spec := entry.Spec
-			spec.Mode = "tree"
+			spec.Mode = treeMode
 			spec.Target = p.Directory
 			if err = removeSnapshot(spec, p.After); err != nil {
 				return err
@@ -375,7 +386,7 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 			p.setState(operation.backedUp())
 		case publishCapturedStage:
 			source := p.Directory
-			if entry.Spec.Mode == "file" {
+			if entry.Spec.Mode == fileKindName {
 				source = filepath.Join(source, filepath.Base(entry.Spec.Target))
 			}
 			if err = os.Rename(source, entry.Spec.Target); err != nil {
@@ -394,21 +405,9 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 					return err
 				}
 			}
-			if entry.Spec.Mode == "file" || operation == removeOutput {
-				if _, statErr := os.Lstat(p.Directory); statErr == nil {
-					// Removal revalidates the inspected container snapshot and
-					// every leaf, including partial cleanup after interruption.
-					container := entry.Spec
-					container.Mode = "tree"
-					container.Target = p.Directory
-					if err = validateRetiredStage(ctx, entry); err != nil {
-						return err
-					}
-					if err = removeSnapshot(container, p.Container); err != nil {
-						return err
-					}
-				} else if !os.IsNotExist(statErr) {
-					return statErr
+			if entry.Spec.Mode == fileKindName || operation == removeOutput {
+				if err = retireStage(ctx, entry); err != nil {
+					return err
 				}
 			}
 			if operation != produceOutput {
@@ -419,7 +418,7 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 			}
 			return save(s, j)
 		default:
-			return fmt.Errorf("restoration preparation must finish before publication")
+			return errors.New("restoration preparation must finish before publication")
 		}
 		if err = save(s, j); err != nil {
 			return err
@@ -473,7 +472,7 @@ func (stage *Stage) Abort(ctx context.Context) error {
 			return err
 		}
 		spec := entry.Spec
-		spec.Mode = "tree"
+		spec.Mode = treeMode
 		spec.Target = entry.Pending.Directory
 		contents, err := snapshotPath(spec, nil)
 		if err != nil {
@@ -572,13 +571,13 @@ func captureStage(ctx context.Context, entry *outputEntry, remove bool) error {
 			return err
 		}
 		p.After = after
-		if entry.Spec.Mode == "tree" {
+		if entry.Spec.Mode == treeMode {
 			p.Container = after
 			return nil
 		}
 	}
 	container := entry.Spec
-	container.Mode = "tree"
+	container.Mode = treeMode
 	container.Target = p.Directory
 	all, err := snapshotPathContext(ctx, container, nil)
 	if err != nil {
@@ -597,12 +596,12 @@ func validateCapturedStage(ctx context.Context, entry *outputEntry) error {
 		return err
 	}
 	if !sameSnapshot(actual, entry.Pending.After) {
-		return entryConflict(entry, "publication", actual, fmt.Errorf("captured producer stage changed before publication"))
+		return entryConflict(entry, "publication", actual, errors.New("captured producer stage changed before publication"))
 	}
 	all := actual
-	if entry.Spec.Mode != "tree" {
+	if entry.Spec.Mode != treeMode {
 		container := entry.Spec
-		container.Mode = "tree"
+		container.Mode = treeMode
 		container.Target = entry.Pending.Directory
 		all, err = snapshotPathContext(ctx, container, nil)
 		if err != nil {
@@ -610,7 +609,7 @@ func validateCapturedStage(ctx context.Context, entry *outputEntry) error {
 		}
 	}
 	if !sameSnapshot(all, entry.Pending.Container) {
-		return fmt.Errorf("producer stage contains unknown extra paths")
+		return errors.New("producer stage contains unknown extra paths")
 	}
 	return nil
 }
@@ -626,18 +625,18 @@ func validateRetiredStage(ctx context.Context, entry *outputEntry) error {
 	if err != nil {
 		return err
 	}
-	if entry.Spec.Mode == "tree" && state.operation() != removeOutput || p.ContainerIdentity == "" {
-		return fmt.Errorf("retired producer stage path was replaced by foreign data")
+	if entry.Spec.Mode == treeMode && state.operation() != removeOutput || p.ContainerIdentity == "" {
+		return errors.New("retired producer stage path was replaced by foreign data")
 	}
 	id, err := directoryIdentity(p.Directory)
 	if err != nil {
 		return err
 	}
 	if id != p.ContainerIdentity {
-		return fmt.Errorf("retired producer stage container was replaced")
+		return errors.New("retired producer stage container was replaced")
 	}
 	spec := entry.Spec
-	spec.Mode = "tree"
+	spec.Mode = treeMode
 	spec.Target = p.Directory
 	actual, err := snapshotPathContext(ctx, spec, nil)
 	if err != nil {
@@ -645,7 +644,7 @@ func validateRetiredStage(ctx context.Context, entry *outputEntry) error {
 	}
 	for path, value := range actual {
 		if p.Container[path] != value {
-			return fmt.Errorf("producer stage cleanup contains user changes")
+			return errors.New("producer stage cleanup contains user changes")
 		}
 	}
 	return nil
@@ -653,7 +652,7 @@ func validateRetiredStage(ctx context.Context, entry *outputEntry) error {
 
 func retireJournal(s scope, j *journal) error {
 	if len(j.Entries) != 0 || j.Restoring {
-		return fmt.Errorf("repository output journal still owns resources")
+		return errors.New("repository output journal still owns resources")
 	}
 	if err := save(s, j); err != nil {
 		return err
@@ -676,7 +675,25 @@ func retireJournal(s scope, j *journal) error {
 		return err
 	}
 	if !os.SameFile(before, after) || !bytes.Equal(actual, expected) {
-		return fmt.Errorf("completed repository journal changed before retirement")
+		return errors.New("completed repository journal changed before retirement")
 	}
 	return os.Remove(s.path)
+}
+
+func retireStage(ctx context.Context, entry *outputEntry) error {
+	p := entry.Pending
+	if _, err := os.Lstat(p.Directory); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	// Removal revalidates the inspected container snapshot and every leaf,
+	// including partial cleanup after interruption.
+	container := entry.Spec
+	container.Mode = treeMode
+	container.Target = p.Directory
+	if err := validateRetiredStage(ctx, entry); err != nil {
+		return err
+	}
+	return removeSnapshot(container, p.Container)
 }

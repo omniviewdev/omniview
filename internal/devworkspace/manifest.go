@@ -10,11 +10,17 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 )
 
-const invalidPluginMetadataExitCode = 2
+const (
+	workspaceUsageExit    = 2
+	workspaceConflictExit = 4
+	reasonDetail          = "reason"
+	workspaceRecoverVerb  = "recover"
+)
 
 type Options struct {
 	Home string
@@ -46,9 +52,9 @@ func (m *Manager) durablePhase(kind, phase string) error {
 
 type Workspace struct {
 	devcontract.ResolvedWorkspace
-	InspectionError string `json:"inspectionError,omitempty"`
-	Phase    string            `json:"phase"`
-	Metadata map[string]string `json:"metadata"`
+	InspectionError string            `json:"inspectionError,omitempty"`
+	Phase           string            `json:"phase"`
+	Metadata        map[string]string `json:"metadata"`
 }
 
 type WorkspacePaths struct {
@@ -66,14 +72,14 @@ type WorkspacePaths struct {
 type CreateOptions struct {
 	StateRoot         string
 	LaunchPreferences *LaunchPreferences
-	Slug         string
-	DisplayName  string
-	Repositories []string
-	Plugins      []string
-	Refs         map[string]string
-	Baseline     *string
-	Ports        *devcontract.PortPolicy
-	workspaceID  string
+	Slug              string
+	DisplayName       string
+	Repositories      []string
+	Plugins           []string
+	Refs              map[string]string
+	Baseline          *string
+	Ports             *devcontract.PortPolicy
+	workspaceID       string
 	// pinnedCommits preserves existing resource metadata during selection edits.
 	// Unlike Refs, entries need not remain selected in the resulting manifest.
 	pinnedCommits    map[string]string
@@ -161,12 +167,12 @@ func (m *Manager) PreflightCreateProfile(opts *CreateOptions) error {
 		return nil
 	}
 	if !safeID(opts.Slug) {
-		return devcontract.Fail(2, "invalid_target", "a safe workspace slug is required")
+		return devcontract.Fail(workspaceUsageExit, "invalid_target", "a safe workspace slug is required")
 	}
-	return devcontract.PreflightCustomProfile(devcontract.ResolvedWorkspace{
-		Root: filepath.Join(m.Root, "workspaces", opts.Slug),
-		Manifest: devcontract.WorkspaceManifest{WorkspaceID: opts.workspaceID, Slug: opts.Slug},
-	}, opts.StateRoot, m.options.Home)
+	var proposed devcontract.ResolvedWorkspace
+	proposed.Root = filepath.Join(m.Root, "workspaces", opts.Slug)
+	proposed.Manifest.WorkspaceID, proposed.Manifest.Slug = opts.workspaceID, opts.Slug
+	return devcontract.PreflightCustomProfile(proposed, opts.StateRoot, m.options.Home)
 }
 
 func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (devcontract.WorkspaceManifest, error) {
@@ -235,7 +241,7 @@ func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (d
 		}
 	}
 	if opts.assessed != nil && !sameManifest(manifest, *opts.assessed) {
-		return manifest, devcontract.Fail(4, "source_changed", "create selection changed since launch assessment; run preflight again")
+		return manifest, devcontract.Fail(workspaceConflictExit, "source_changed", "create selection changed since launch assessment; run preflight again")
 	}
 	return manifest, manifest.Validate()
 }
@@ -256,7 +262,7 @@ func (m *Manager) workspaceRoot(name string) (string, error) {
 	}
 	// Names are registry lookups, never arbitrary paths or relative traversal.
 	if !safeID(name) {
-		return "", devcontract.Fail(2, "invalid_target", "workspace name or UUID is required")
+		return "", devcontract.Fail(workspaceUsageExit, "invalid_target", "workspace name or UUID is required")
 	}
 	entries, err := os.ReadDir(base)
 	if os.IsNotExist(err) {
@@ -427,10 +433,10 @@ func (m *Manager) List(ctx context.Context) ([]Workspace, error) {
 			if readErr != nil {
 				return nil, err
 			}
-			w = Workspace{
-				ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root, ManifestPath: filepath.Join(root, "workspace.json"), Manifest: manifest},
-				Phase: "degraded", InspectionError: err.Error(),
-			}
+			var degraded Workspace
+			degraded.Root, degraded.ManifestPath, degraded.Manifest = root, filepath.Join(root, "workspace.json"), manifest
+			degraded.Phase, degraded.InspectionError = "degraded", err.Error()
+			w = degraded
 		}
 		items = append(items, w)
 	}

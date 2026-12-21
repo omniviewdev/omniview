@@ -85,7 +85,7 @@ func startCLIEdgeOwner(t *testing.T, f *cliEdgeFixture) (*devworkspace.Manager, 
 	// A fresh refusal retires automatically. Use a real retained launch so
 	// the owner remains authenticated after the deliberately failed build.
 	intent := filepath.Join(f.root, ".omniview-dev", "recovery", f.workspace.Manifest.WorkspaceID, "refresh.json")
-	if err := os.MkdirAll(filepath.Dir(intent), 0700); err != nil {
+	if err = os.MkdirAll(filepath.Dir(intent), 0700); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(map[string]any{
@@ -96,14 +96,14 @@ func startCLIEdgeOwner(t *testing.T, f *cliEdgeFixture) (*devworkspace.Manager, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(intent, raw, 0600); err != nil {
+	if err = os.WriteFile(intent, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
 	result, launchErr := manager.Recover(ctx, f.workspace.Manifest.WorkspaceID, devworkspace.RefreshOptions{Executable: os.Args[0]})
 	status := result.Status
 	// Subsequent edit/recovery requests exercise an existing failed owner
 	// without a pending refresh operation.
-	if err := os.Remove(intent); err != nil {
+	if err = os.Remove(intent); err != nil {
 		t.Fatal(err)
 	}
 	if status.Generation == "" {
@@ -367,7 +367,7 @@ func TestRenamedApplyFailureTargetsEditedWorkspaceAndInvokingExecutable(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	cause := devcontract.Fail(4, "workspace_busy", "held refresh lock")
+	cause := devcontract.Fail(exitInvalid, "workspace_busy", "held refresh lock")
 	cause.Details = map[string]any{"operation": "refresh"}
 	failure := workspaceApplyFailure(cause, edited.Workspace, edited, executable)
 	if failure.Details["editApplied"] != true || failure.Details["operation"] != "refresh" ||

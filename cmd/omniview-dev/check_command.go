@@ -28,15 +28,15 @@ func newCheckCommand() *cobra.Command {
 			var conflict *devoutputs.Conflict
 			switch {
 			case errors.As(err, &conflict):
-				failure = devcontract.Fail(4, "ownership_conflict", conflict.Error())
+				failure = devcontract.Fail(exitInvalid, "ownership_conflict", conflict.Error())
 				failure.Details = map[string]any{"ownershipConflict": conflict}
 			case !errors.As(err, &failure):
-				failure = devcontract.Fail(5, "check_failed", err.Error())
+				failure = devcontract.Fail(exitOperation, "check_failed", err.Error())
 			}
 			return failure
 		}
 		if c.json {
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"workspaceID": w.Manifest.WorkspaceID, "package": target, "kind": kind, "status": "passed"})
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{workspaceIDKey: w.Manifest.WorkspaceID, "package": target, "kind": kind, "status": "passed"})
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s %s passed\n", target, kind)
 		return err

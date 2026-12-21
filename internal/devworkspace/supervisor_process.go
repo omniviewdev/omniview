@@ -157,7 +157,7 @@ func startOwnedChildCommand(ctx context.Context, command *exec.Cmd, owner devses
 			return child, child.err
 		}
 		if identityRequired && command.ProcessState != nil {
-			err = &childCaptureFailure{cause: err, state: command.ProcessState}
+			err = &childCaptureError{cause: err, state: command.ProcessState}
 		}
 		return failed(errors.Join(err, cleanupErr))
 	}
@@ -359,13 +359,13 @@ func (c *ownedChild) terminalStopError(ctx context.Context) error {
 
 // Keep the reaped exit status when a child dies during identity capture.
 // Never hand an uncaptured process to the normal readiness path.
-type childCaptureFailure struct {
+type childCaptureError struct {
 	cause error
 	state *os.ProcessState
 }
 
-func (e *childCaptureFailure) Error() string { return e.cause.Error() }
-func (e *childCaptureFailure) Unwrap() error { return e.cause }
+func (e *childCaptureError) Error() string { return e.cause.Error() }
+func (e *childCaptureError) Unwrap() error { return e.cause }
 
 type childOutcome struct {
 	kind string
@@ -387,7 +387,7 @@ func (c *ownedChild) outcome() childOutcome {
 		return childOutcome{"disposal-unresolved", -1}
 	}
 	if c.command == nil || c.command.ProcessState == nil {
-		return childOutcome{"unknown", -1}
+		return childOutcome{observationUnknown, -1}
 	}
 	state := c.command.ProcessState
 	if !state.Exited() {

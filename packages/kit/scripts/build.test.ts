@@ -10,7 +10,7 @@ import { expect, it } from 'vitest';
 it('keeps all three outputs and checks files outside the declaration project', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'kit-compiler-'));
   const out = path.join(root, 'stage');
-  const build = (...args: string[]) => promisify(execFile)(process.execPath, ['scripts/build.ts', ...args], {
+  const build = async (...args: string[]) => promisify(execFile)(process.execPath, ['scripts/build.ts', ...args], {
     cwd: root,
     env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out, OMNIVIEW_VITE_CACHE_DIRECTORY: path.join(root, 'cache') },
   });
@@ -20,7 +20,8 @@ it('keeps all three outputs and checks files outside the declaration project', a
     for (const file of ['build.ts', 'build-declarations.ts', 'outputDirectory.ts']) {
       await copyFile(path.join(import.meta.dirname, file), path.join(root, 'scripts', file));
     }
-    const put = (file: string, text: string) => writeFile(path.join(root, file), text);
+
+    const put = async (file: string, text: string) => writeFile(path.join(root, file), text);
     await put('package.json', '{"type":"module"}');
     await put('entry.ts', 'export const value = 42;');
     await put('extra.ts', 'const bad: string = 42;');
@@ -34,10 +35,12 @@ it('keeps all three outputs and checks files outside the declaration project', a
       } };
       await put(editor ? 'vite.editor.config.ts' : 'vite.config.ts', `export default ${JSON.stringify(config)};`);
     }
+
     await build();
     for (const file of ['entry.js', 'editor/entry.js', 'types/entry.d.ts']) {
       expect(await readFile(path.join(out, file), 'utf8')).toContain('42');
     }
+
     await expect(build('--check')).rejects.toMatchObject({ stdout: expect.stringContaining('extra.ts') });
   } finally {
     await rm(root, { recursive: true, force: true });

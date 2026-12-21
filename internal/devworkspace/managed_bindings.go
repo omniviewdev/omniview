@@ -8,11 +8,14 @@ import (
 	"os"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 )
+
+const modulesProducer = "modules"
 
 // GenerateBindings uses the canonical task through the staged graph producer.
 // Collection, worktree, profile and exact stopped-process guards stay held until
@@ -121,7 +124,7 @@ func (m *Manager) ReconcileOutput(ctx context.Context, name, consumer, producer,
 	defer unlock()
 	selected := false
 	switch producer {
-	case "modules", "vite-cache", "vite-loader-cache", "typescript-cache":
+	case modulesProducer, ownershipViteCache, ownershipViteLoaderCache, typescriptCacheProducer:
 		j, journalErr := loadLinkJournal(w)
 		if os.IsNotExist(journalErr) {
 			journalErr = nil
@@ -130,7 +133,7 @@ func (m *Manager) ReconcileOutput(ctx context.Context, name, consumer, producer,
 		if planErr != nil {
 			return devoutputs.Reconciliation{}, planErr
 		}
-		selected = producer == "modules" && consumer == w.Root
+		selected = producer == modulesProducer && consumer == w.Root
 		for _, pkg := range plan.Packages {
 			if consumer == pkg.Path {
 				selected = true
@@ -150,7 +153,7 @@ func (m *Manager) ReconcileOutput(ctx context.Context, name, consumer, producer,
 		}
 	}
 	if !selected {
-		return devoutputs.Reconciliation{}, devcontract.Fail(4, "ownership_conflict", "preservation requires an exact selected producer and consumer pair")
+		return devoutputs.Reconciliation{}, devcontract.Fail(workspaceConflictExit, "ownership_conflict", "preservation requires an exact selected producer and consumer pair")
 	}
 	return devoutputs.Reconcile(ctx, w.ResolvedWorkspace, consumer, producer, preserveAt)
 }

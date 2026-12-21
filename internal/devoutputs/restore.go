@@ -2,7 +2,7 @@ package devoutputs
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,8 +11,9 @@ import (
 )
 
 type cleanup struct {
-	Remove, Retain snapshot
-	Head           string
+	Remove snapshot `json:"Remove"`
+	Retain snapshot `json:"Retain"`
+	Head   string   `json:"Head"`
 }
 
 func validatePending(ctx context.Context, entry *outputEntry) error {
@@ -33,12 +34,12 @@ func validateCleanup(ctx context.Context, entry *outputEntry) error {
 			continue
 		}
 		if entry.Cleanup.Retain[path] != value {
-			return fmt.Errorf("interrupted cleanup has unknown or user-edited bytes")
+			return errors.New("interrupted cleanup has unknown or user-edited bytes")
 		}
 	}
 	for path, value := range entry.Cleanup.Retain {
 		if current[path] != value {
-			return fmt.Errorf("retained committed source changed during cleanup")
+			return errors.New("retained committed source changed during cleanup")
 		}
 	}
 	sourceHead, err := specHead(ctx, entry.Spec)
@@ -46,7 +47,7 @@ func validateCleanup(ctx context.Context, entry *outputEntry) error {
 		return err
 	}
 	if sourceHead != entry.Cleanup.Head {
-		return fmt.Errorf("source commit changed during cleanup")
+		return errors.New("source commit changed during cleanup")
 	}
 	return nil
 }
@@ -62,7 +63,7 @@ func Validate(ctx context.Context, w devcontract.ResolvedWorkspace) error {
 	}
 	return locked(ctx, s, func(j *journal) error {
 		if j.Restoring {
-			return fmt.Errorf("repository output restoration is incomplete")
+			return errors.New("repository output restoration is incomplete")
 		}
 		for _, entry := range j.Entries {
 			if err := validateEntry(ctx, entry, false); err != nil {
@@ -103,7 +104,7 @@ func finishCleanup(ctx context.Context, s scope, j *journal, key string) error {
 			return err
 		}
 		if value != entry.Cleanup.Remove[relative] {
-			return fmt.Errorf("cleanup path changed before removal")
+			return errors.New("cleanup path changed before removal")
 		}
 		if err = os.Remove(path); err != nil {
 			return err
@@ -132,7 +133,7 @@ func restorationFiles(ctx context.Context, entry *outputEntry) (map[string]commi
 	for relative, file := range files {
 		if current, ok := entry.Pending.Before[relative]; ok && equalCommitted(current, true, baseline[relative], true) {
 			file.Mode = current.Mode
-		} else if original, ok := entry.Original[relative]; ok && original.Kind == "file" && (original.Mode&0111 != 0) == (file.Mode&0111 != 0) {
+		} else if original, hasOriginal := entry.Original[relative]; hasOriginal && original.Kind == fileKindName && (original.Mode&0111 != 0) == (file.Mode&0111 != 0) {
 			file.Mode = original.Mode
 		}
 		files[relative] = file
@@ -149,14 +150,14 @@ func validateRestoringStage(ctx context.Context, entry *outputEntry) error {
 		return err
 	}
 	if sourceHead != entry.Pending.Head {
-		return fmt.Errorf("source commit changed during restoration preparation")
+		return errors.New("source commit changed during restoration preparation")
 	}
 	current, err := snapshotPath(entry.Spec, entry.Exclude)
 	if err != nil {
 		return err
 	}
 	if !sameSnapshot(current, entry.Pending.Before) {
-		return fmt.Errorf("restoration destination changed during preparation")
+		return errors.New("restoration destination changed during preparation")
 	}
 	files, err := restorationFiles(ctx, entry)
 	if err != nil {
@@ -168,12 +169,12 @@ func validateRestoringStage(ctx context.Context, entry *outputEntry) error {
 		return err
 	}
 	for path, value := range actual {
-		if path == "." && value.Kind == "directory" && entry.Spec.Mode != "file" {
+		if path == "." && value.Kind == directoryKind && entry.Spec.Mode != fileKindName {
 			continue
 		}
 		wanted, exists := desired[path]
 		if !equalCommitted(value, true, wanted, exists) {
-			return fmt.Errorf("restoration stage contains unknown or changed bytes")
+			return errors.New("restoration stage contains unknown or changed bytes")
 		}
 	}
 	return nil
@@ -185,7 +186,7 @@ func finishRestoringStage(ctx context.Context, s scope, j *journal, entry *outpu
 		return err
 	}
 	if inspection.action != prepareRestoration {
-		return fmt.Errorf("restoration stage is not ready for preparation")
+		return errors.New("restoration stage is not ready for preparation")
 	}
 	files, err := restorationFiles(ctx, entry)
 	if err != nil {
@@ -194,7 +195,7 @@ func finishRestoringStage(ctx context.Context, s scope, j *journal, entry *outpu
 	desired := baselineSnapshot(files)
 	for relative, file := range files {
 		target := entry.Pending.Directory
-		if entry.Spec.Mode == "file" {
+		if entry.Spec.Mode == fileKindName {
 			target = filepath.Join(target, filepath.Base(entry.Spec.Target))
 		} else if relative != "." {
 			target = filepath.Join(target, relative)
@@ -222,24 +223,9 @@ func finishRestoringStage(ctx context.Context, s scope, j *journal, entry *outpu
 			return err
 		}
 	}
-	if entry.Spec.Mode != "file" {
-		for relative, value := range desired {
-			if value.Kind != "directory" {
-				continue
-			}
-			mode := os.FileMode(0755)
-			if original, ok := entry.Original[relative]; ok && original.Kind == "directory" {
-				mode = original.Mode
-			} else if current, ok := entry.Pending.Before[relative]; ok && current.Kind == "directory" {
-				mode = current.Mode
-			}
-			target := entry.Pending.Directory
-			if relative != "." {
-				target = filepath.Join(target, relative)
-			}
-			if err = os.Chmod(target, mode); err != nil {
-				return err
-			}
+	if entry.Spec.Mode != fileKindName {
+		if err = restoreDirectoryModes(entry, desired); err != nil {
+			return err
 		}
 	}
 	remove := len(files) == 0
@@ -252,4 +238,26 @@ func finishRestoringStage(ctx context.Context, s scope, j *journal, entry *outpu
 	}
 	entry.Pending.setState(state)
 	return save(s, j)
+}
+
+func restoreDirectoryModes(entry *outputEntry, desired snapshot) error {
+	for relative, value := range desired {
+		if value.Kind != directoryKind {
+			continue
+		}
+		var mode os.FileMode = 0755
+		if original, ok := entry.Original[relative]; ok && original.Kind == directoryKind {
+			mode = original.Mode
+		} else if current, found := entry.Pending.Before[relative]; found && current.Kind == directoryKind {
+			mode = current.Mode
+		}
+		target := entry.Pending.Directory
+		if relative != "." {
+			target = filepath.Join(target, relative)
+		}
+		if err := os.Chmod(target, mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }

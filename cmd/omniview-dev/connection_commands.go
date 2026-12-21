@@ -8,10 +8,15 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontrol"
 )
 
+const (
+	connectionGroup = "connection"
+	connectionList  = "connection.list"
+)
+
 func bindConnectionControlCommand(command *controlCommand, leaf *cobra.Command) func([]string) error {
 	plugin := leaf.Flags().String("plugin", "", "plugin ID (required)")
 	switch command.operation {
-	case "connection.list":
+	case connectionList:
 		leaf.Use = "list --plugin ID"
 		leaf.Short = "List cached connection IDs and host start state without contacting providers"
 	case "connection.start":
@@ -25,7 +30,7 @@ func bindConnectionControlCommand(command *controlCommand, leaf *cobra.Command) 
 		if strings.TrimSpace(*plugin) == "" {
 			return controlUsage("connection commands require --plugin ID")
 		}
-		if command.operation == "connection.list" {
+		if command.operation == connectionList {
 			if len(args) != 0 {
 				return controlUsage("connection list takes no positional arguments")
 			}

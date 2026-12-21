@@ -198,13 +198,17 @@ it('draws the shell while background resource inventory cannot answer', async ()
 
 it('reads one consistent set of window slots per mount and restores again after a reload', async () => {
   const first = render(<PluginHostScreen />);
-  await waitFor(() => expect(drawn()).toBeDefined());
+  await waitFor(() => {
+    expect(drawn()).toBeDefined(); 
+  });
   expect(world.reads).toEqual(['main']);
   first.unmount();
   world.given.length = 0;
   world.slots.set('supplied', 'true');
   render(<PluginHostScreen />);
-  await waitFor(() => expect(drawn()).toBeDefined());
+  await waitFor(() => {
+    expect(drawn()).toBeDefined(); 
+  });
   expect(world.reads).toEqual(['main', 'main']);
   expect(world.slots.get('supplied')).toBe('false');
 });

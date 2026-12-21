@@ -50,7 +50,8 @@ func runNativeRemovalCommand(ctx context.Context, w Workspace, guards []GuardFil
 	if err != nil {
 		return err
 	}
-	output := bufio.NewWriterSize(log, 64<<10)
+	const logBufferBytes = 64 << 10
+	output := bufio.NewWriterSize(log, logBufferBytes)
 	command.Stdout = output
 	command.Stderr = output
 	// Do not let a descendant holding a diagnostic pipe extend the callback
@@ -64,7 +65,7 @@ func runNativeRemovalCommand(ctx context.Context, w Workspace, guards []GuardFil
 	if err != nil {
 		hint := "; inspect private log " + launchPath(w, "native-removal.log")
 		if deadline.Err() != nil {
-			return devcontract.Fail(7, "timeout", "native removal callback did not complete before its deadline"+hint)
+			return devcontract.Fail(launchTimeoutExit, "timeout", "native removal callback did not complete before its deadline"+hint)
 		}
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {

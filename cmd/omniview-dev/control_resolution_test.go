@@ -45,6 +45,10 @@ func TestUnresolvedGroupHelpNeverSucceeds(t *testing.T) {
 	if code := run([]string{"help", "workspace", "PRIVATE_INPUT"}, &out, &diag); code != 2 || strings.Contains(out.String()+diag.String(), "PRIVATE_INPUT") {
 		t.Fatalf("unresolved help topic: %d %s %s", code, &out, &diag)
 	}
+}
+
+func TestResolvedGroupHelpSucceeds(t *testing.T) {
+	var out, diag bytes.Buffer
 	for _, args := range [][]string{{"diagnostics", "--workspace", "PRIVATE_INPUT", "--help"}, {"plugin", "get", "PRIVATE_INPUT", "-h"}, {"help", "workspace", "up"}} {
 		out.Reset()
 		diag.Reset()
@@ -102,7 +106,7 @@ func TestVersionRequiresCapabilitiesBeforeConnecting(t *testing.T) {
 	args := []string{"version", "--json", "--workspace", root, "--require", "plugin verify", "--require", "link-evidence-auto", "--require", "vendored-tarballs", "--require", "PRIVATE_INPUT"}
 	code := run(args, &out, &diag)
 	var result struct {
-		Error devcontract.Error
+		Error devcontract.Error `json:"error"`
 	}
 	if code != 4 || len(*requests) != 0 || diag.Len() != 0 || json.Unmarshal(out.Bytes(), &result) != nil ||
 		result.Error.Code != "missing_capability" || result.Error.Details["requirementNumber"] != float64(4) ||
@@ -142,12 +146,12 @@ func TestVersionOnlyAuthenticatesExplicitWorkspace(t *testing.T) {
 		t.Fatalf("offline version: %d %s %s", code, &out, &diag)
 	}
 	var result struct {
-		Executable   string
-		Capabilities []string
+		Executable   string   `json:"executable"`
+		Capabilities []string `json:"capabilities"`
 		Host         *struct {
-			Authenticated bool
-			Revision      string
-		}
+			Authenticated bool   `json:"authenticated"`
+			Revision      string `json:"revision"`
+		} `json:"host"`
 	}
 	if json.Unmarshal(out.Bytes(), &result) != nil || result.Executable == "" || result.Host != nil || !slices.Contains(result.Capabilities, "instance inspect") {
 		t.Fatalf("controller identity: %s", &out)
@@ -163,7 +167,7 @@ func TestRejectedSettingsTextAndJSONUseSameSafeMessage(t *testing.T) {
 		if request.Operation == "settings.bulk" {
 			response.Status = "failed"
 			response.OperationID = ""
-			response.Error = devcontract.Fail(3, "setting_not_found", "unregistered settings: 1 (limits.typo)")
+			response.Error = devcontract.Fail(exitUnavailable, "setting_not_found", "unregistered settings: 1 (limits.typo)")
 		}
 	})
 	for _, machine := range []bool{false, true} {
@@ -194,7 +198,9 @@ func TestDiscoveryMissDescribesSelectedHomeOnly(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	var out, diag bytes.Buffer
 	code := run([]string{"instance", "inspect", "--workspace", root, "--json"}, &out, &diag)
-	var result struct{ Error *devcontract.Error }
+	var result struct {
+		Error *devcontract.Error `json:"error"`
+	}
 	if code != 3 || json.Unmarshal(out.Bytes(), &result) != nil || result.Error == nil || result.Error.Details["authenticated"] != false || !strings.Contains(result.Error.Message, "HOME") || len(*requests) != 0 {
 		t.Fatalf("wrong home discovery: %d %s %s", code, &out, &diag)
 	}

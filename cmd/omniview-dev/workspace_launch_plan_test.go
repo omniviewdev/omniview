@@ -67,8 +67,10 @@ func TestOfflineLaunchBlockersPrecedeProbeAndMutation(t *testing.T) {
 		require.NotZero(t, code)
 		var response struct {
 			Error struct {
-				Details struct{ Issues []devcontract.Error }
-			}
+				Details struct {
+					Issues []devcontract.Error `json:"issues"`
+				} `json:"details"`
+			} `json:"error"`
 		}
 		require.NoError(t, json.Unmarshal(out.Bytes(), &response), out.String())
 		var codes []string

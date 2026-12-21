@@ -93,8 +93,8 @@ func (m *Manager) Reconfigure(ctx context.Context, name string, options EditOpti
 				return ReconfigureResult{}, err
 			}
 			options.UI = saved.UI
-		} else if err = validateUI(options.UI); err != nil {
-			return ReconfigureResult{}, err
+		} else if uiErr := validateUI(options.UI); uiErr != nil {
+			return ReconfigureResult{}, uiErr
 		}
 		if _, err = m.RecoverLinks(ctx, name); err != nil {
 			return ReconfigureResult{}, err
@@ -122,12 +122,12 @@ func (m *Manager) Reconfigure(ctx context.Context, name string, options EditOpti
 	}
 	result := ReconfigureResult{Workspace: after, RequiresBootstrap: linked}
 	if linked {
-		report, err := m.Link(ctx, after.Manifest.WorkspaceID, LinkOptions{Evidence: prior.Evidence, UI: options.UI})
+		report, relinkErr := m.Link(ctx, after.Manifest.WorkspaceID, LinkOptions{Evidence: prior.Evidence, UI: options.UI})
 		result.Links = &report
-		if err != nil {
+		if relinkErr != nil {
 			var typed *devcontract.Error
-			if !errors.As(err, &typed) || typed.Code != linkResolutionFailureCode || report.Phase != "linked" {
-				return result, err
+			if !errors.As(relinkErr, &typed) || typed.Code != linkResolutionFailureCode || report.Phase != linkPhaseLinked {
+				return result, relinkErr
 			}
 		}
 	}
@@ -164,7 +164,9 @@ func (m *Manager) RemoveWorkspace(ctx context.Context, name string, options Remo
 				return err
 			}
 			if binary != "" {
-				if err = runNativeRemovalCommand(ctx, w, guards, LaunchOptions{Mode: "native"}, binary, options.progress); err != nil {
+				var removal LaunchOptions
+				removal.Mode = nativeLaunchMode
+				if err = runNativeRemovalCommand(ctx, w, guards, removal, binary, options.progress); err != nil {
 					return err
 				}
 			}

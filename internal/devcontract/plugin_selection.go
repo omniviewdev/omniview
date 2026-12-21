@@ -24,6 +24,8 @@ func (e *PluginSelectionError) Error() string {
 		return "plugin " + e.ID + " has no selected development source; workspace edit/relink required"
 	case PluginSourceMismatch:
 		return "plugin " + e.ID + " development source differs from workspace selection; workspace edit/relink required"
+	case PluginInstalledMode:
+		fallthrough
 	default:
 		return "plugin " + e.ID + " is not linked in development mode"
 	}

@@ -359,13 +359,13 @@ func browserWindow(client string) application.Window {
 
 // A browser name belongs to one live events socket, not a persisted native
 // window. Wails can select a fallback native window before registration.
-func callerWindow(ctx context.Context, lookup func(string) application.Window) (browser string, valid bool) {
+func callerWindow(ctx context.Context, lookup func(string) application.Window) (string, bool) {
 	window, ok := ctx.Value(application.WindowKey).(application.Window)
 	if !ok {
 		return "", true
 	}
 	caller := invocation.CallerOf(ctx, window)
-	if page, ok := window.(interface{ ClientID() string }); ok {
+	if page, isPage := window.(interface{ ClientID() string }); isPage {
 		client := page.ClientID()
 		if client == "" || caller != invocation.CallerOf(invocation.WithPage(ctx, client), window) || lookup(client) != window {
 			return "", false
@@ -394,7 +394,7 @@ func (s *Service) listWindows(ctx context.Context, lookup func(string) applicati
 		return []Info{}
 	}
 	if browser != "" {
-		return []Info{{Name: browser, Kind: KindWorkspace}}
+		return []Info{{Name: browser, Kind: KindWorkspace, Focused: false}}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -483,11 +483,11 @@ func (s *Service) GetState(ctx context.Context, name string) (map[string]string,
 
 // SaveState stores one slot of the named window and schedules persistence.
 func (s *Service) SaveState(ctx context.Context, name, slot, stateJSON string) (err error) {
-	_, span := tracer.Start(ctx, "window.SaveState")
+	ctx, span := tracer.Start(ctx, "window.SaveState")
 	defer func() {
 		if err != nil {
 			// Slot contents are never logged; only the rejection class.
-			s.log.Warnw(context.Background(), "window state save rejected",
+			s.log.Warnw(ctx, "window state save rejected",
 				"window", name, "errorClass", telemetryutil.ErrorClass(err))
 		}
 		endWindowSpan(span, err)

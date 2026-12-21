@@ -3,7 +3,6 @@ package devoutputs
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -16,20 +15,20 @@ import (
 // persisted images and are validated without replacing them.
 func observeEntry(ctx context.Context, entry *outputEntry, allowRecovery bool) (snapshot, error) {
 	if entry.Preservation != nil {
-		return nil, entryConflict(entry, "preservation", nil, fmt.Errorf("explicit output reconciliation is incomplete; rerun reconcile-output with the original preservation path"))
+		return nil, entryConflict(entry, "preservation", nil, errors.New("explicit output reconciliation is incomplete; rerun reconcile-output with the original preservation path"))
 	}
 	if len(entry.Live) > 0 {
-		return nil, entryConflict(entry, "restoration", nil, fmt.Errorf("repository output still has an active or interrupted writer"))
+		return nil, entryConflict(entry, "restoration", nil, errors.New("repository output still has an active or interrupted writer"))
 	}
 	if entry.Pending != nil {
 		if !allowRecovery {
-			return nil, fmt.Errorf("repository publication requires recovery")
+			return nil, errors.New("repository publication requires recovery")
 		}
 		return nil, validatePending(ctx, entry)
 	}
 	if entry.Cleanup != nil {
 		if !allowRecovery {
-			return nil, fmt.Errorf("repository cleanup requires recovery")
+			return nil, errors.New("repository cleanup requires recovery")
 		}
 		if err := validateCleanup(ctx, entry); err != nil {
 			return nil, entryConflict(entry, "cleanup", nil, err)
@@ -42,7 +41,7 @@ func observeEntry(ctx context.Context, entry *outputEntry, allowRecovery bool) (
 	}
 	if entry.Spec.Kind == modules || entry.Spec.Kind == viteCache || entry.Spec.Kind == loaderCache || entry.Spec.Kind == typeCache {
 		if !sameSnapshot(actual, physical(entry.Expected)) {
-			return nil, entryConflict(entry, "restoration", actual, fmt.Errorf("owned generated tree changed"))
+			return nil, entryConflict(entry, "restoration", actual, errors.New("owned generated tree changed"))
 		}
 		return actual, nil
 	}
@@ -86,7 +85,7 @@ func prepareRestorationIntents(ctx context.Context, s scope, j *journal, observa
 		}
 		current, ok := observations[key]
 		if !ok {
-			return fmt.Errorf("restoration intent has no post-recovery validated image")
+			return errors.New("restoration intent has no post-recovery validated image")
 		}
 		head, err := specHead(ctx, entry.Spec)
 		if err != nil {
@@ -289,7 +288,7 @@ func batchRestorationOrder(j *journal) ([]string, error) {
 			}
 		}
 		if best == -1 {
-			return nil, fmt.Errorf("repository output containment has no safe retirement order")
+			return nil, errors.New("repository output containment has no safe retirement order")
 		}
 		retired[best] = true
 		order = append(order, keys[best])

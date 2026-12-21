@@ -2,12 +2,12 @@
 
 package devoutputs
 
-import "fmt"
+import "errors"
 
 const journalVersion = 1
 
 func observeVolumes() func() { return func() {} }
 
 func upgradeIdentities(scope, *journal) error {
-	return fmt.Errorf("unsupported repository output journal version")
+	return errors.New("unsupported repository output journal version")
 }

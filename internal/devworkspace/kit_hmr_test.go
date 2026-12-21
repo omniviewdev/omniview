@@ -70,7 +70,7 @@ func TestKitHMRRequiresHeldOriginalListener(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			defer conn.CloseNow()
+			defer func() { _ = conn.CloseNow() }()
 			frame := `{"type":"connected"}`
 			if reply.Load() == "not-ready" {
 				frame = `{"type":"error"}`
@@ -82,7 +82,9 @@ func TestKitHMRRequiresHeldOriginalListener(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	port := server.Listener.Addr().(*net.TCPAddr).Port
+	addr, ok := server.Listener.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	port := addr.Port
 	s.hostFrontendPort = port
 	s.leases = map[string]devsession.Lease{"vite": {Generation: s.generation, Port: port}}
 	vite := &ownedChild{identity: devcontract.ProcessIdentity{Role: "vite", Generation: s.generation}}

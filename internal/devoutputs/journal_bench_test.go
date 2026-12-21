@@ -11,17 +11,18 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
-func BenchmarkLockedAggregateJournal(b *testing.B) {
+func aggregateJournalFixture(b *testing.B) (scope, journal, string) {
+	b.Helper()
 	base, err := filepath.EvalSymlinks(b.TempDir())
 	if err != nil {
 		b.Fatal(err)
 	}
 	root := filepath.Join(base, "workspaces", "feature")
 	repo := filepath.Join(root, "host")
-	if err := os.MkdirAll(repo, 0700); err != nil {
+	if err = os.MkdirAll(repo, 0700); err != nil {
 		b.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, "package.json"), []byte(`{"name":"host"}`), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(repo, "package.json"), []byte(`{"name":"host"}`), 0600); err != nil {
 		b.Fatal(err)
 	}
 	s, err := newScope(devcontract.ResolvedWorkspace{Root: root, Manifest: devcontract.WorkspaceManifest{
@@ -31,7 +32,7 @@ func BenchmarkLockedAggregateJournal(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	if err := ensureMetadataDirectory(s, s.directory); err != nil {
+	if err = ensureMetadataDirectory(s, s.directory); err != nil {
 		b.Fatal(err)
 	}
 	aggregate, err := s.spec(root, modules)
@@ -62,6 +63,11 @@ func BenchmarkLockedAggregateJournal(b *testing.B) {
 	key := keyOf(cache)
 	seed.Entries[key] = &outputEntry{Spec: cache, Expected: snapshot{}, Live: map[string]bool{}}
 
+	return s, seed, key
+}
+
+func BenchmarkLockedAggregateJournal(b *testing.B) {
+	s, seed, key := aggregateJournalFixture(b)
 	for _, tc := range []struct {
 		name  string
 		write func(scope, *journal) error

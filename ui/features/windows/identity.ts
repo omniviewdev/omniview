@@ -42,6 +42,7 @@ export async function resolveCurrentWindow(): Promise<void> {
       name = await Window.Name();
       windows = await WindowClient.List();
     }
+
     const info = windows.find((window) => window.name === name);
     if (!info) {
       throw new Error(`window "${name}" is not registered with the window service`);

@@ -472,9 +472,9 @@ func TestCheckedKitFailureKeepsPreviousPublication(t *testing.T) {
 	if err := g.buildNode(t.Context(), kit); err != nil {
 		t.Fatal(err)
 	}
-	before, err := g.outputDigest(t.Context(), kit)
-	if err != nil {
-		t.Fatal(err)
+	before, digestErr := g.outputDigest(t.Context(), kit)
+	if digestErr != nil {
+		t.Fatal(digestErr)
 	}
 	fail = true
 	if err := g.buildNode(t.Context(), kit); err == nil {

@@ -57,14 +57,14 @@ func refreshRemoteSelection(ctx context.Context, common, ref string) (string, bo
 			continue
 		}
 		if _, err = git(ctx, common, "", "check-ref-format", "refs/heads/"+branch); err != nil {
-			return "", false, devcontract.Fail(2, "invalid_ref", "remote branch selection is invalid")
+			return "", false, devcontract.Fail(upstreamExitUsage, "invalid_ref", "remote branch selection is invalid")
 		}
 		tracking := "refs/remotes/" + remote + "/" + branch
 		if err = fetchSelectedBranch(ctx, common, remote, branch, tracking); err != nil {
 			return "", false, err
 		}
-		commit, err := resolveCommit(ctx, common, tracking)
-		return commit, true, err
+		commit, resolveErr := resolveCommit(ctx, common, tracking)
+		return commit, true, resolveErr
 	}
 	return "", false, nil
 }

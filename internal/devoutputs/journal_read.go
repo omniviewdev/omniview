@@ -28,7 +28,8 @@ func readObservedJournalBytes(path string, observed os.FileInfo) ([]byte, error)
 	// The aggregate dependency snapshot can dominate the journal. Reserve
 	// its observed size plus the EOF probe, but cap speculative allocation
 	// for unusually large or sparse files. Still read through EOF.
-	buf := bytes.NewBuffer(make([]byte, 0, min(observed.Size(), 64<<20)+bytes.MinRead))
+	const maxPreallocation = 64 << 20
+	buf := bytes.NewBuffer(make([]byte, 0, min(observed.Size(), maxPreallocation)+bytes.MinRead))
 	_, readErr := buf.ReadFrom(stream)
 	closeErr := stream.Close()
 	if readErr != nil {

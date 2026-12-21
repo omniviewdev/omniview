@@ -21,7 +21,7 @@ type kitHostCheck struct {
 
 func (g *BuildGraph) planKitHostCheck(ctx context.Context, change WatchChange, nodes []BuildNode) *kitHostCheck {
 	if !g.liveBrowser || !change.RestartHostVite || feedbackReplacesHost(change) ||
-		len(nodes) != 4 || nodes[3].ID != "host-frontend" || len(change.RestartPlugins) != 0 {
+		len(nodes) != 4 || nodes[3].ID != hostFrontendNode || len(change.RestartPlugins) != 0 {
 		return nil
 	}
 	kit, host := nodes[0], nodes[3]
@@ -64,11 +64,11 @@ func (g *BuildGraph) planKitHostCheck(ctx context.Context, change WatchChange, n
 	if err != nil || before[0] == "" || !g.matchesPublication(ctx, host) {
 		return nil
 	}
-	return &kitHostCheck{host: host, before: before[0]}
+	return &kitHostCheck{host: host, before: before[0], started: false, elapsed: 0, err: nil}
 }
 
 func (check *kitHostCheck) run(ctx context.Context, g *BuildGraph, dir string, env []string) error {
-	if _, err := g.runProducer(ctx, dir, env, "pnpm", "run", "generate"); err != nil {
+	if _, err := g.runProducer(ctx, dir, env, "pnpm", runScriptCommand, "generate"); err != nil {
 		return err
 	}
 	// Keep the old distribution in place until both owned processes and
@@ -82,7 +82,7 @@ func (check *kitHostCheck) run(ctx context.Context, g *BuildGraph, dir string, e
 		check.elapsed = time.Since(started)
 		done <- err
 	}()
-	_, buildErr := g.runProducer(ctx, dir, env, "pnpm", "run", "build:generated")
+	_, buildErr := g.runProducer(ctx, dir, env, "pnpm", runScriptCommand, "build:generated")
 	checkErr := <-done
 	if errors.Is(checkErr, errOwnedCommandUncertain) || ctx.Err() != nil {
 		return errors.Join(buildErr, checkErr, ctx.Err())

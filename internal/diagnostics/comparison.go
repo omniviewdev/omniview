@@ -10,6 +10,15 @@ func pointKey(name string, p Point) string {
 	data, _ := json.Marshal(p.Attributes)
 	return name + string(data)
 }
+
+func newComparison(m Metric, p Point, reason endpointReason) MetricComparison {
+	var result MetricComparison
+	result.Name, result.Unit, result.Kind = m.Name, m.Unit, m.Kind
+	result.Attributes = p.Attributes
+	result.Valid, result.Warning = reason == "", string(reason)
+	return result
+}
+
 func summarize(c Capture) (map[string]MetricComparison, bool) {
 	out := map[string]MetricComparison{}
 	if len(c.Samples) < 2 {
@@ -22,10 +31,11 @@ func summarize(c Capture) (map[string]MetricComparison, bool) {
 		if reason == missing {
 			p = a
 		}
-		v := MetricComparison{Name: m.Name, Unit: m.Unit, Kind: m.Kind, Attributes: p.Attributes, Valid: reason == "", Warning: string(reason)}
-		if !v.Valid {
+		v := newComparison(m, p, reason)
+		switch {
+		case !v.Valid:
 			continuous = false
-		} else if m.Kind == "counter" {
+		case m.Kind == kindCounter:
 			v.Semantics = "endpoint increase per second"
 			if seconds <= 0 {
 				v.Valid = false
@@ -33,7 +43,7 @@ func summarize(c Capture) (map[string]MetricComparison, bool) {
 			} else {
 				v.Baseline = (p.Value - a.Value) / seconds
 			}
-		} else {
+		default:
 			v.Semantics = "endpoint observation mean"
 			switch {
 			case p.Count == a.Count:
@@ -48,24 +58,28 @@ func summarize(c Capture) (map[string]MetricComparison, bool) {
 		}
 		out[key] = v
 	})
+	addGaugeMeans(c.Samples, out)
+	return out, continuous
+}
+
+func addGaugeMeans(samples []Snapshot, out map[string]MetricComparison) {
 	type gauge struct {
 		metric MetricComparison
 		count  int
 	}
 	gauges := map[string]*gauge{}
-	for _, sample := range c.Samples {
+	for _, sample := range samples {
 		for _, m := range sample.Metrics {
-			if m.Kind != "gauge" {
+			if m.Kind != kindGauge {
 				continue
 			}
 			for _, p := range m.Points {
 				key := pointKey(m.Name, p)
 				g := gauges[key]
 				if g == nil {
-					g = &gauge{metric: MetricComparison{
-						Name: m.Name, Unit: m.Unit, Kind: m.Kind, Attributes: p.Attributes, Valid: true,
-						Semantics: "arithmetic mean of collected gauge samples",
-					}}
+					g = new(gauge)
+					g.metric = newComparison(m, p, "")
+					g.metric.Semantics = "arithmetic mean of collected gauge samples"
 					gauges[key] = g
 				}
 				g.metric.Baseline += p.Value
@@ -79,8 +93,8 @@ func summarize(c Capture) (map[string]MetricComparison, bool) {
 			out[key] = g.metric
 		}
 	}
-	return out, continuous
 }
+
 func (s *Service) CompareCaptures(baseline, candidate string) (Comparison, error) {
 	a, err := s.GetCapture(baseline)
 	if err != nil {
@@ -100,7 +114,7 @@ func (s *Service) CompareCaptures(baseline, candidate string) (Comparison, error
 	if a.Identity.SourceState != "clean" || b.Identity.SourceState != "clean" {
 		out.Warnings = append(out.Warnings, "modified or unknown source state; revision is not a complete source fingerprint")
 	}
-	if a.Status != "complete" || b.Status != "complete" || !a.Coverage.Complete || !b.Coverage.Complete {
+	if a.Status != statusComplete || b.Status != statusComplete || !a.Coverage.Complete || !b.Coverage.Complete {
 		warn("captures have incomplete coverage")
 	}
 	if a.Identity.ConfigID != b.Identity.ConfigID {
@@ -133,23 +147,24 @@ func (s *Service) CompareCaptures(baseline, candidate string) (Comparison, error
 	for _, key := range keys {
 		x, exists := left[key]
 		y, ok := right[key]
-		if !exists {
+		switch {
+		case !exists:
 			x = y
 			x.Valid = false
 			x.Candidate, x.Baseline = y.Baseline, 0
 			if x.Warning == "" {
 				x.Warning = "baseline series missing"
 			}
-		} else if !ok {
+		case !ok:
 			x.Valid = false
 			if x.Warning == "" {
 				x.Warning = "candidate series missing"
 			}
-		} else if x.Unit != y.Unit || x.Kind != y.Kind {
+		case x.Unit != y.Unit || x.Kind != y.Kind:
 			x.Valid = false
 			x.Warning = "unit or kind differs"
 			warn(fmt.Sprintf("%s has incompatible units or kind", x.Name))
-		} else {
+		default:
 			x.Candidate = y.Baseline
 			x.Valid = x.Valid && y.Valid
 			if x.Valid {

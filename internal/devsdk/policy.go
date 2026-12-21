@@ -306,18 +306,18 @@ func PolicyFingerprint() string {
 }
 
 // Keep the remedy on the policy error: artifact readers also use Admit directly.
-type policyRefusal struct {
+type policyRefusalError struct {
 	reason  string
 	message string
 }
 
-func (r *policyRefusal) Error() string { return r.message }
+func (r *policyRefusalError) Error() string { return r.message }
 
 const investigateSDK = "Stop and investigate the SDK provenance and controller policy; do not bypass verification."
 
 func admitRelease(floor string, known map[string]Published, published Published) error {
 	if semver.Prerelease(published.Version) != "" || semver.Build(published.Version) != "" {
-		return &policyRefusal{"not_released", published.Version + " is not a released tag (pseudo-versions and prereleases are not supported). Select a reviewed release at or above " + floor + " or deliberately select trusted plugin-sdk source."}
+		return &policyRefusalError{"not_released", published.Version + " is not a released tag (pseudo-versions and prereleases are not supported). Select a reviewed release at or above " + floor + " or deliberately select trusted plugin-sdk source."}
 	}
 	if semver.Compare(published.Version, floor) < 0 {
 		message := fmt.Sprintf("%s is below the accepted floor %s (older releases are not supported). ", published.Version, floor)
@@ -326,14 +326,14 @@ func admitRelease(floor string, known map[string]Published, published Published)
 		} else {
 			message += investigateSDK
 		}
-		return &policyRefusal{"below_floor", message}
+		return &policyRefusalError{"below_floor", message}
 	}
 	reviewed, ok := known[published.Version]
 	if !ok {
-		return &policyRefusal{"unreviewed", published.Version + " is not a release this controller has reviewed. In a trusted host checkout that adopts this release, rebuild the controller with `GOWORK=off task --silent dev:cli:build` and use the printed immutable executable path for subsequent commands."}
+		return &policyRefusalError{"unreviewed", published.Version + " is not a release this controller has reviewed. In a trusted host checkout that adopts this release, rebuild the controller with `GOWORK=off task --silent dev:cli:build` and use the printed immutable executable path for subsequent commands."}
 	}
 	if reviewed != published {
-		return &policyRefusal{"checksum_mismatch", published.Version + " records module checksums that differ from the reviewed release (a branch's go.sum cannot attest its own SDK). " + investigateSDK}
+		return &policyRefusalError{"checksum_mismatch", published.Version + " records module checksums that differ from the reviewed release (a branch's go.sum cannot attest its own SDK). " + investigateSDK}
 	}
 	return nil
 }

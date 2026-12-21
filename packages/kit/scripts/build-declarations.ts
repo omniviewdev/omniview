@@ -35,6 +35,7 @@ export function compilerArgs(check: boolean, extra: string[] = []) {
   if (check && cache && process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY) {
     args.push('--incremental', '--tsBuildInfoFile', path.resolve(cache, 'kit-check.tsbuildinfo'));
   }
+
   return args;
 }
 
@@ -43,6 +44,9 @@ if (import.meta.main) {
     cwd: root,
     stdio: 'inherit',
   });
-  if (result.error !== undefined) throw result.error;
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+
   process.exitCode = result.status ?? 1;
 }

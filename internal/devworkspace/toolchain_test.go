@@ -437,8 +437,8 @@ func TestNativePNPMLauncherRefusesDependencyWritesOutsideCompositionInstall(t *t
 		}
 	}
 	for _, args := range [][]string{{"--config.verify-deps-before-run=install", "exec", "tsc"}, {"run", "--workspace-dir", "/tmp", "build"}} {
-		if recorded, err := run(false, args...); err == nil || recorded != "" {
-			t.Fatalf("managed settings were overridden by %q: %q %v", args, recorded, err)
+		if recorded, runErr := run(false, args...); runErr == nil || recorded != "" {
+			t.Fatalf("managed settings were overridden by %q: %q %v", args, recorded, runErr)
 		}
 	}
 	for _, args := range [][]string{{"run", "build"}, {"exec", "tsc", "--noEmit"}, {"-r", "peers", "check", "--json", "--lockfile-only"}, {"--filter", "install", "test"}} {

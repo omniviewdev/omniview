@@ -12,7 +12,10 @@ func TestCanonicalLockRequiresExplicitPreviewApproval(t *testing.T) {
 		var out, diagnostics bytes.Buffer
 		code := run(append([]string{"workspace", "pnpm-lock", "--json"}, args...), &out, &diagnostics)
 		var response struct {
-			Error struct{ Code, Message string }
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
 		}
 		if code != 2 || json.Unmarshal(out.Bytes(), &response) != nil || response.Error.Code != "usage" || strings.Contains(out.String(), "not-an-approval") || diagnostics.Len() != 0 {
 			t.Fatalf("unexpected lock approval failure: exit=%d out=%s diagnostics=%s", code, &out, &diagnostics)

@@ -38,7 +38,7 @@ type packedSnapshot struct {
 	pathErr error
 }
 
-var recentSnapshot atomic.Pointer[packedSnapshot]
+var recentSnapshot atomic.Pointer[packedSnapshot] //nolint:gochecknoglobals // One immutable encoding shared across independent locked journal reads.
 
 func aggregateKey(root string) string {
 	return filepath.Join(root, "node_modules") + "|" + string(modules)
@@ -79,7 +79,7 @@ func rememberSnapshot(data, raw []byte) (*packedSnapshot, error) {
 	packed := &packedSnapshot{
 		data:    data,
 		values:  values,
-		pathErr: validateSnapshotPaths(specification{Kind: modules, Mode: "tree"}, values),
+		pathErr: validateSnapshotPaths(specification{Kind: modules, Mode: treeMode, Consumer: "", Target: "", Repository: "", Relative: ""}, values),
 	}
 	recentSnapshot.Store(packed)
 	return packed, nil
@@ -158,7 +158,7 @@ func unmarshalJournal(raw []byte, j *journal) error {
 	}
 	j.Version = journalVersion
 	entry := j.Entries[aggregateKey(j.Root)]
-	if entry == nil || entry.Expected != nil || entry.Spec.Kind != modules || entry.Spec.Consumer != j.Root || entry.Spec.Mode != "tree" {
+	if entry == nil || entry.Expected != nil || entry.Spec.Kind != modules || entry.Spec.Consumer != j.Root || entry.Spec.Mode != treeMode {
 		return errPackedJournal
 	}
 	packed, err := unpackSnapshot(payload[:n])

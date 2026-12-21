@@ -121,7 +121,7 @@ func ReadPrivateJSON(path string, value any) error {
 		}
 		return privateRecordError(path, reason, nil)
 	}
-	if _, err := decoder.Token(); err != io.EOF {
+	if _, tokenErr := decoder.Token(); !errors.Is(tokenErr, io.EOF) {
 		return privateRecordError(path, "trailing content in runtime file", ErrOwnership)
 	}
 	return nil

@@ -9,6 +9,14 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontrol"
 )
 
+const (
+	documentTimeoutMS     = 250
+	documentProbeTimeout  = 2 * time.Second
+	documentUnobserved    = "unobserved"
+	workspaceDocumentRole = "workspace"
+	pluginTimeoutFailure  = "timeout"
+)
+
 // DocumentObservation reports the mounted diagnostics bridge's own plugin
 // service, not a claim that a specific backend artifact rendered successfully.
 type DocumentObservation struct {
@@ -40,10 +48,10 @@ func (m *Manager) InspectUI(ctx context.Context, name string) (Status, error) {
 	}
 	m.observeUI(ctx, &status, "")
 	if len(status.Health.Documents) > 0 {
-		current, err := m.status(ctx, name)
-		if err != nil || !sameDocumentTarget(status, current) {
-			status.Health.UI, status.Health.Documents = "unobserved", nil
-			return status, err
+		current, statusErr := m.status(ctx, name)
+		if statusErr != nil || !sameDocumentTarget(status, current) {
+			status.Health.UI, status.Health.Documents = documentUnobserved, nil
+			return status, statusErr
 		}
 	}
 	return status, ctx.Err()
@@ -60,42 +68,31 @@ func sameDocumentTarget(before, after Status) bool {
 }
 
 func (m *Manager) observeUI(ctx context.Context, status *Status, marker string) {
-	status.Health.UI, status.Health.Documents = "unobserved", nil
+	status.Health.UI, status.Health.Documents = documentUnobserved, nil
 	if status.observedOwner == nil || status.Instance == nil || status.Health.PublicationHeld {
 		return
 	}
-	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	probe, cancel := context.WithTimeout(ctx, documentProbeTimeout)
 	defer cancel()
-	client, host, err := ConnectWorkspaceControl(probe, status.Workspace, m.options.Home, status.Generation)
-	if err != nil {
+	client, host, connectErr := ConnectWorkspaceControl(probe, status.Workspace, m.options.Home, status.Generation)
+	if connectErr != nil {
 		return
 	}
 	defer client.Close()
 	if host.Process != status.Instance.Process || host.InstanceID != status.Instance.InstanceID {
 		return
 	}
-	windows := func() []extensiondiagnostics.RuntimeInfo {
-		response, err := client.Call(probe, "documents.windows", devcontrol.EmptyParams{})
-		if response.Error != nil && response.Error.Code == "unknown_operation" {
-			status.Health.UI = "unsupported"
-		}
-		var entries []extensiondiagnostics.RuntimeInfo
-		if err != nil || json.Unmarshal(response.Result, &entries) != nil || len(entries) > extensiondiagnostics.MaxRuntimes {
-			return nil
-		}
-		return entries
-	}
 	var documents []DocumentObservation
 	// Reserve time for the final lease check even if several tabs are suspended.
 	deadline, _ := probe.Deadline()
 	capture, stopCapture := context.WithDeadline(probe, deadline.Add(-250*time.Millisecond))
 	defer stopCapture()
-	for _, entry := range windows() {
+	for _, entry := range documentWindows(probe, client, status) {
 		if capture.Err() != nil || entry.WindowName == "" || entry.RegisteredAt.IsZero() {
 			break
 		}
 		response, err := client.Call(capture, "documents.inspect", devcontrol.ExtensionParams{
-			WindowName: entry.WindowName, TimeoutMS: 250, Options: extensiondiagnostics.Options{Query: marker},
+			WindowName: entry.WindowName, TimeoutMS: documentTimeoutMS, Options: extensiondiagnostics.Options{Query: marker, IncludeSensitive: false, PluginID: "", PointID: "", IssuesOnly: false, ResourceKey: ""},
 		})
 		if err != nil {
 			continue
@@ -110,7 +107,7 @@ func (m *Manager) observeUI(ctx context.Context, status *Status, marker string) 
 	}
 	// A document can disconnect or be replaced during another tab's capture.
 	// Never retain acknowledgements across a registration or host replacement.
-	live := windows()
+	live := documentWindows(probe, client, status)
 	if probe.Err() != nil {
 		return
 	}
@@ -118,6 +115,18 @@ func (m *Manager) observeUI(ctx context.Context, status *Status, marker string) 
 	if len(status.Health.Documents) != 0 {
 		status.Health.UI = "document-observed"
 	}
+}
+
+func documentWindows(probe context.Context, client *devcontrol.Client, status *Status) []extensiondiagnostics.RuntimeInfo {
+	response, err := client.Call(probe, "documents.windows", devcontrol.EmptyParams{})
+	if response.Error != nil && response.Error.Code == "unknown_operation" {
+		status.Health.UI = "unsupported"
+	}
+	var entries []extensiondiagnostics.RuntimeInfo
+	if err != nil || json.Unmarshal(response.Result, &entries) != nil || len(entries) > extensiondiagnostics.MaxRuntimes {
+		return nil
+	}
+	return entries
 }
 
 func currentDocuments(documents []DocumentObservation, live []extensiondiagnostics.RuntimeInfo) []DocumentObservation {
@@ -133,7 +142,28 @@ func currentDocuments(documents []DocumentObservation, live []extensiondiagnosti
 	return current
 }
 
+func observedPlugin(plugin PluginUIState) (PluginUIState, bool) {
+	switch plugin.Phase {
+	case "idle", "loading", buildReadyPhase, buildFailurePhase, "retrying", "unloading":
+		if plugin.Phase != buildReadyPhase {
+			plugin.LoadedAt = 0
+		}
+		switch plugin.FailureKind {
+		case "missing", "incompatible", "broken", pluginTimeoutFailure, "contract", "development", "unloaded":
+		default:
+			plugin.FailureKind = ""
+		}
+		if plugin.Phase != buildFailurePhase {
+			plugin.FailureKind = ""
+		}
+		return plugin, true
+	}
+	var invalid PluginUIState
+	return invalid, false
+}
+
 func observedDocument(entry extensiondiagnostics.RuntimeInfo, data []byte, status *Status) (DocumentObservation, bool) {
+	var invalid DocumentObservation
 	w := status.Workspace
 	var snapshot struct {
 		SchemaVersion int       `json:"schemaVersion"`
@@ -152,45 +182,33 @@ func observedDocument(entry extensiondiagnostics.RuntimeInfo, data []byte, statu
 		} `json:"plugins"`
 	}
 	if json.Unmarshal(data, &snapshot) != nil || snapshot.SchemaVersion != 1 || snapshot.WindowName != entry.WindowName || snapshot.CapturedAt.IsZero() || snapshot.Plugins == nil {
-		return DocumentObservation{}, false
+		return invalid, false
 	}
 	if snapshot.InstanceID == "" || status.Instance == nil || snapshot.InstanceID != status.Instance.InstanceID ||
 		snapshot.Generation == "" || snapshot.Generation != status.Generation || snapshot.Generation != status.Instance.Generation {
-		return DocumentObservation{}, false
+		return invalid, false
 	}
-	if snapshot.TimeOrigin <= 0 || (snapshot.Shell != "current" && snapshot.Shell != "next") {
-		return DocumentObservation{}, false
+	if snapshot.TimeOrigin <= 0 || (snapshot.Shell != currentUIFlavor && snapshot.Shell != nextUIFlavor) {
+		return invalid, false
 	}
 	switch snapshot.Role {
-	case "workspace", "settings", "panel", "report", "identity-error":
+	case workspaceDocumentRole, "settings", "panel", "report", "identity-error":
 	default:
-		return DocumentObservation{}, false
+		return invalid, false
 	}
 	plugins := make(map[string]PluginUIState, len(w.Manifest.Plugins))
 	for _, selection := range w.Manifest.Plugins {
-		plugins[selection.ID] = PluginUIState{Phase: "unobserved"}
+		plugins[selection.ID] = PluginUIState{Phase: documentUnobserved, LoadedAt: 0, Generation: "", FailureKind: ""}
 	}
 	for _, plugin := range snapshot.Plugins {
 		if _, ok := plugins[plugin.ID]; !ok {
 			continue
 		}
-		switch plugin.Phase {
-		case "idle", "loading", "ready", "error", "retrying", "unloading":
-			if plugin.Phase != "ready" {
-				plugin.LoadedAt = 0
-			}
-			switch plugin.FailureKind {
-			case "missing", "incompatible", "broken", "timeout", "contract", "development", "unloaded":
-			default:
-				plugin.FailureKind = ""
-			}
-			if plugin.Phase != "error" {
-				plugin.FailureKind = ""
-			}
-			plugins[plugin.ID] = plugin.PluginUIState
+		if state, ok := observedPlugin(plugin.PluginUIState); ok {
+			plugins[plugin.ID] = state
 		}
 	}
-	document := DocumentObservation{
+	document := DocumentObservation{FailedStage: "",
 		Window: entry.WindowName, RegisteredAt: entry.RegisteredAt, CapturedAt: snapshot.CapturedAt, Plugins: plugins,
 		Shell: snapshot.Shell, Role: snapshot.Role, TimeOrigin: snapshot.TimeOrigin, MarkerMounted: snapshot.MarkerMounted, Generation: snapshot.Generation,
 	}
@@ -203,7 +221,7 @@ func observedDocument(entry extensiondiagnostics.RuntimeInfo, data []byte, statu
 		return document, true
 	}
 	for _, selected := range w.Manifest.Plugins {
-		if plugins[selected.ID].Phase == "error" {
+		if plugins[selected.ID].Phase == buildFailurePhase {
 			document.FailedStage = "plugin:" + selected.ID + ":ui"
 			break
 		}

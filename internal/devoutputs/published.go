@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -18,7 +19,7 @@ import (
 // since publication. The digest omits directory identities, so an identical
 // republished tree has the same digest; it is not reuse authority by itself.
 func Published(ctx context.Context, w devcontract.ResolvedWorkspace, consumer string, kind Producer) (string, error) {
-	digests, err := PublishedTogether(ctx, w, []Publication{{Consumer: consumer, Kind: kind}})
+	digests, err := PublishedTogether(ctx, w, []Publication{{Consumer: consumer, Kind: kind, DeclarationsOnly: false}})
 	if err != nil {
 		return "", err
 	}
@@ -36,14 +37,14 @@ type Publication struct {
 // PublishedTogether verifies a dependency set against one locked journal
 // image. Results follow request order. No partial evidence escapes on error.
 func PublishedTogether(ctx context.Context, w devcontract.ResolvedWorkspace, outputs []Publication) ([]string, error) {
-	s, err := newScope(w)
-	if err != nil {
-		return nil, err
+	s, scopeErr := newScope(w)
+	if scopeErr != nil {
+		return nil, scopeErr
 	}
 	digests := make([]string, len(outputs))
-	err = locked(ctx, s, func(j *journal) error {
+	lockErr := locked(ctx, s, func(j *journal) error {
 		if j.Restoring {
-			return fmt.Errorf("repository output restoration is incomplete")
+			return errors.New("repository output restoration is incomplete")
 		}
 		for i, output := range outputs {
 			if err := ctx.Err(); err != nil {
@@ -57,8 +58,8 @@ func PublishedTogether(ctx context.Context, w devcontract.ResolvedWorkspace, out
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
+	if lockErr != nil {
+		return nil, lockErr
 	}
 	return digests, nil
 }
@@ -66,7 +67,7 @@ func PublishedTogether(ctx context.Context, w devcontract.ResolvedWorkspace, out
 func (output Publication) verify(ctx context.Context, s scope, j *journal) (string, error) {
 	kind := output.Kind
 	if kind != Distribution && (output.DeclarationsOnly || kind != Bindings && kind != Shims && kind != YAMLWorker) {
-		return "", fmt.Errorf("producer is not a staged repository output")
+		return "", errors.New("producer is not a staged repository output")
 	}
 	spec, err := s.spec(output.Consumer, kind)
 	if err != nil {
@@ -74,29 +75,33 @@ func (output Publication) verify(ctx context.Context, s scope, j *journal) (stri
 	}
 	entry := j.Entries[keyOf(spec)]
 	if entry == nil {
-		return "", conflict(spec, "unowned", "publication", nil, nil, fmt.Errorf("repository output has no controlled publication"))
+		return "", conflict(spec, "unowned", "publication", nil, nil, errors.New("repository output has no controlled publication"))
 	}
 	if len(entry.Live) > 0 || entry.Pending != nil || entry.Cleanup != nil || entry.Preservation != nil {
-		return "", entryConflict(entry, "publication", nil, fmt.Errorf("repository output has an unfinished writer"))
+		return "", entryConflict(entry, "publication", nil, errors.New("repository output has an unfinished writer"))
 	}
 	actual, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 	if err != nil {
 		return "", err
 	}
 	if len(actual) == 0 || !sameSnapshot(actual, physical(entry.Expected)) {
-		return "", entryConflict(entry, "publication", actual, fmt.Errorf("repository output changed since its controlled publication"))
+		return "", entryConflict(entry, "publication", actual, errors.New("repository output changed since its controlled publication"))
 	}
+	return output.digest(actual), nil
+}
+
+func (output Publication) digest(actual snapshot) string {
 	if output.DeclarationsOnly {
 		for path, item := range actual {
-			if item.Kind != "file" || !(strings.HasSuffix(path, ".d.ts") || strings.HasSuffix(path, ".d.mts") || strings.HasSuffix(path, ".d.cts")) {
+			if item.Kind != fileKindName || !strings.HasSuffix(path, ".d.ts") && !strings.HasSuffix(path, ".d.mts") && !strings.HasSuffix(path, ".d.cts") {
 				delete(actual, path)
 			}
 		}
 		if len(actual) == 0 {
-			return "", nil
+			return ""
 		}
 	}
-	return contentDigest(actual), nil
+	return contentDigest(actual)
 }
 
 // contentDigest hashes a snapshot's paths, kinds, content hashes, link

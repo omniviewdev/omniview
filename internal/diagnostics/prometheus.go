@@ -45,7 +45,7 @@ func labels(attrs map[string]string, extra, value string) string {
 }
 func emittedNames(m Metric) []string {
 	name := metricName(m.Name)
-	if m.Kind == "histogram" {
+	if m.Kind == kindHistogram {
 		return []string{name, name + "_bucket", name + "_count", name + "_sum"}
 	}
 	return []string{name}
@@ -84,7 +84,7 @@ func (s *Service) Prometheus() string {
 		description := strings.NewReplacer("\\", "\\\\", "\n", "\\n").Replace(m.Description)
 		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n", name, description, name, m.Kind)
 		for _, p := range m.Points {
-			if m.Kind != "histogram" {
+			if m.Kind != kindHistogram {
 				fmt.Fprintf(&b, "%s%s %g\n", name, labels(p.Attributes, "", ""), p.Value)
 				continue
 			}

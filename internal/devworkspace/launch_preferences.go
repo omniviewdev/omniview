@@ -32,11 +32,12 @@ func (o LaunchOptions) Preferences() *LaunchPreferences {
 }
 
 func (p LaunchPreferences) options() LaunchOptions {
+	var evidence LinkProtocolEvidence
 	return LaunchOptions{
 		Mode: p.Mode, UI: p.UI, MCP: p.MCP, Watch: p.Watch, LiveFrontend: p.LiveFrontend,
 		PluginRuntime: p.PluginRuntime, BaselineSource: p.BaselineSource,
-		IsolatedPluginHome: p.IsolatedPluginHome,
-		BaselineVersion:    p.BaselineVersion, Timeout: p.Timeout,
+		IsolatedPluginHome: p.IsolatedPluginHome, LinkEvidence: evidence,
+		BaselineVersion: p.BaselineVersion, Timeout: p.Timeout,
 	}
 }
 
@@ -65,9 +66,9 @@ func LaunchDefaults(w Workspace) (LaunchOptions, error) {
 	return p.options(), nil
 }
 
-func validateUI(ui string) error {
-	if ui != "" && ui != "current" && ui != "next" {
-		return devcontract.Fail(2, "invalid_ui", "--ui or OMNIVIEW_UI must be current or next")
+func validateUI(ui string) *devcontract.Error {
+	if ui != "" && ui != currentUIFlavor && ui != nextUIFlavor {
+		return devcontract.Fail(workspaceUsageExit, "invalid_ui", "--ui or OMNIVIEW_UI must be current or next")
 	}
 	return nil
 }
@@ -79,12 +80,15 @@ func ResolveLaunchUI(o *LaunchOptions, explicit bool) error {
 		if ui := os.Getenv("OMNIVIEW_UI"); ui != "" {
 			o.UI = ui
 		} else if o.UI == "" {
-			o.UI = "current"
+			o.UI = currentUIFlavor
 		}
 	} else if o.UI == "" {
-		return devcontract.Fail(2, "invalid_ui", "--ui must be current or next")
+		return devcontract.Fail(workspaceUsageExit, "invalid_ui", "--ui must be current or next")
 	}
-	return validateUI(o.UI)
+	if err := validateUI(o.UI); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ValidateProof checks explicit evidence before any mutation or implicit lookup.

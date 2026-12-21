@@ -10,19 +10,23 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
+const prepareKitTimeout = 3 * time.Second
+const prepareKitHeaderLimit = 16 << 10
+const browserMode = "browser"
+
 const kitHMREnvironment = "OMNIVIEW_KIT_HMR"
 
 func (s *workspaceSupervisor) kitHMREnabled() bool {
 	o := s.options
 	m := &s.workspace.Manifest
-	if o.Mode != "browser" || o.UI != "next" || !o.LiveFrontend || !o.Watch || o.archiveRuntime() ||
+	if o.Mode != browserMode || o.UI != nextUIFlavor || !o.LiveFrontend || !o.Watch || o.archiveRuntime() ||
 		!m.Links.HostPackages || len(m.Plugins) != 0 {
 		return false
 	}
 	// A source checkout need not have a running plugin. Admit only the
 	// host and its explicitly linked UI and SDK repositories.
 	for _, repo := range m.Repositories {
-		if repo.ID != "omniview" && (m.Links.UIRepositoryID == nil || repo.ID != *m.Links.UIRepositoryID) &&
+		if repo.ID != hostRepositoryID && (m.Links.UIRepositoryID == nil || repo.ID != *m.Links.UIRepositoryID) &&
 			(m.Links.SDKRepositoryID == nil || repo.ID != *m.Links.SDKRepositoryID) {
 			return false
 		}
@@ -35,10 +39,11 @@ func (s *workspaceSupervisor) kitHMREnabled() bool {
 func (s *workspaceSupervisor) heldKitListener() (ServiceStatus, bool) {
 	s.feedbackMu.Lock()
 	defer s.feedbackMu.Unlock()
+	var unavailable ServiceStatus
 	f := s.feedback
 	if f == nil || f.kitVite == nil || f.started.IsZero() || f.hostPending || f.pending ||
 		!bytes.Equal(f.current, f.held) || s.validateFeedbackLocked() != nil {
-		return ServiceStatus{}, false
+		return unavailable, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -50,17 +55,17 @@ func (s *workspaceSupervisor) heldKitListener() (ServiceStatus, bool) {
 		vite != f.kitVite || !service.Ready || service.Process != vite.identity || service.HMR == "" ||
 		lease.Generation != s.generation || lease.Port <= 0 || lease.Port != s.hostFrontendPort ||
 		service.URL != "http://127.0.0.1:"+strconv.Itoa(lease.Port) {
-		return ServiceStatus{}, false
+		return unavailable, false
 	}
 	if _, exited := s.exitedServiceLocked(); exited != nil {
-		return ServiceStatus{}, false
+		return unavailable, false
 	}
 	for _, child := range []*ownedChild{host, vite} {
 		child.mu.Lock()
 		retiring := child.stopping || child.disposed
 		child.mu.Unlock()
 		if retiring {
-			return ServiceStatus{}, false
+			return unavailable, false
 		}
 	}
 	return service, true
@@ -81,8 +86,8 @@ func (s *workspaceSupervisor) prepareKitHMR(ctx context.Context) bool {
 		return false
 	}
 	client := http.Client{
-		Timeout:       3 * time.Second,
-		Transport:     &http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: 16 << 10},
+		Timeout:       prepareKitTimeout,
+		Transport:     &http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: prepareKitHeaderLimit},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	response, err := client.Do(request)

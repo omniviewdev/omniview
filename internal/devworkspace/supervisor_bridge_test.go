@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -267,8 +268,8 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("host crash did not request owner shutdown")
 	}
-	if err := s.drain(); err != nil {
-		t.Fatal(err)
+	if drainErr := s.drain(); drainErr != nil {
+		t.Fatal(drainErr)
 	}
 	drained := s.snapshot().ManagedProcesses
 	if len(drained) != len(processes) {

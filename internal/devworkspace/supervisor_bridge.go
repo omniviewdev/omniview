@@ -70,11 +70,11 @@ func (o *managedProcessOutput) page(cursor int64, limit int, done bool) (devsess
 	if cursor < base {
 		page.Overflow = true
 		page.NextCursor = base
-		page.Error = devcontract.Fail(4, "process_output_overflow", "owned process output cursor was overtaken")
+		page.Error = devcontract.Fail(workspaceConflictExit, "process_output_overflow", "owned process output cursor was overtaken")
 		return page, nil
 	}
 	if cursor < 0 || cursor > o.end || limit < 1 || limit > 65536 {
-		return page, devcontract.Fail(2, "invalid_request", "invalid process output cursor or limit")
+		return page, devcontract.Fail(workspaceUsageExit, "invalid_request", "invalid process output cursor or limit")
 	}
 	n := int(o.end - cursor)
 	if n > limit {
@@ -134,7 +134,7 @@ func (s *workspaceSupervisor) processHandler(token []byte) http.Handler {
 		authorization := r.Header.Get("Authorization")
 		expected := "Bearer " + string(token)
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/process" || r.URL.RawQuery != "" || host != "127.0.0.1" || r.Header.Get("Origin") != "" || r.Header.Get("Content-Type") != "application/json" {
-			respond(400, devcontract.Fail(2, "invalid_request", "private process bridge requires explicit loopback JSON POST"))
+			respond(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "private process bridge requires explicit loopback JSON POST"))
 			return
 		}
 		if len(authorization) != len(expected) || subtle.ConstantTimeCompare([]byte(authorization), []byte(expected)) != 1 {
@@ -145,31 +145,31 @@ func (s *workspaceSupervisor) processHandler(token []byte) http.Handler {
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF || request.RequestID == "" {
-			respond(400, devcontract.Fail(2, "invalid_request", "invalid private process request"))
+			respond(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "invalid private process request"))
 			return
 		}
 		response.RequestID = request.RequestID
 		if request.WorkspaceID != s.workspace.Manifest.WorkspaceID || request.Generation != s.generation {
-			respond(409, devcontract.Fail(4, "stale_target", "process request generation differs"))
+			respond(http.StatusConflict, devcontract.Fail(workspaceConflictExit, "stale_target", "process request generation differs"))
 			return
 		}
 		if err := s.verifyProcessHost(r.Context(), request.Host); err != nil {
-			respond(409, err)
+			respond(http.StatusConflict, err)
 			return
 		}
 		switch request.Operation {
 		case "native-quit":
 			if request.Start != nil || request.ProcessID != "" || request.TimeoutMS != 0 || request.Cursor != 0 || request.Limit != 0 {
-				respond(400, devcontract.Fail(2, "invalid_request", "native quit takes no process arguments"))
+				respond(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "native quit takes no process arguments"))
 				return
 			}
 			if err := s.confirmNativeQuit(request.Host); err != nil {
-				respond(409, err)
+				respond(http.StatusConflict, err)
 				return
 			}
 		case "start":
 			if request.Start == nil || request.ProcessID != "" {
-				respond(400, devcontract.Fail(2, "invalid_request", "process start requires its exact typed selection"))
+				respond(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "process start requires its exact typed selection"))
 				return
 			}
 			record, err := s.startManagedProcess(*request.Start, request.Host)
@@ -178,7 +178,7 @@ func (s *workspaceSupervisor) processHandler(token []byte) http.Handler {
 			refused := record == nil && !errors.Is(err, errOwnedCommandUncertain)
 			if err != nil {
 				response.StartRefused = &refused
-				respond(409, err)
+				respond(http.StatusConflict, err)
 				return
 			}
 			status, err := record.status()
@@ -190,14 +190,14 @@ func (s *workspaceSupervisor) processHandler(token []byte) http.Handler {
 			response.Process = &status
 		case "status", "wait", "stop", "logs":
 			if request.Start != nil || request.ProcessID == "" {
-				respond(400, devcontract.Fail(2, "invalid_request", "owned process handle required"))
+				respond(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "owned process handle required"))
 				return
 			}
 			s.processMu.Lock()
 			record := s.managedProcesses[request.ProcessID]
 			s.processMu.Unlock()
 			if record == nil || record.host != request.Host {
-				respond(409, devcontract.Fail(4, "process_conflict", "process handle is not owned by this captured host"))
+				respond(http.StatusConflict, devcontract.Fail(workspaceConflictExit, "process_conflict", "process handle is not owned by this captured host"))
 				return
 			}
 			if request.Operation == "stop" {
@@ -211,7 +211,7 @@ func (s *workspaceSupervisor) processHandler(token []byte) http.Handler {
 			}
 			if request.Operation == "wait" {
 				if request.TimeoutMS < 1 || request.TimeoutMS > 30000 {
-					respond(400, devcontract.Fail(2, "invalid_request", "invalid process wait deadline"))
+					respond(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "invalid process wait deadline"))
 					return
 				}
 				timer := time.NewTimer(time.Duration(request.TimeoutMS) * time.Millisecond)
@@ -235,13 +235,13 @@ func (s *workspaceSupervisor) processHandler(token []byte) http.Handler {
 				}
 				page, err := record.output.page(request.Cursor, limit, !status.Running)
 				if err != nil {
-					respond(400, err)
+					respond(http.StatusBadRequest, err)
 					return
 				}
 				response.Logs = &page
 			}
 		default:
-			respond(400, devcontract.Fail(2, "invalid_request", "unknown private process operation"))
+			respond(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "unknown private process operation"))
 			return
 		}
 		respond(http.StatusOK, nil)
@@ -252,7 +252,7 @@ func (s *workspaceSupervisor) verifyProcessHost(ctx context.Context, identity de
 	ready := s.hostCaptureReady
 	s.mu.Unlock()
 	if ready == nil {
-		return devcontract.Fail(4, "process_conflict", "host capture has not started")
+		return devcontract.Fail(workspaceConflictExit, "process_conflict", "host capture has not started")
 	}
 	select {
 	case <-ready:
@@ -263,11 +263,11 @@ func (s *workspaceSupervisor) verifyProcessHost(ctx context.Context, identity de
 	host := s.children["host"]
 	s.mu.Unlock()
 	if host == nil || host.identity != identity {
-		return devcontract.Fail(4, "stale_target", "process request does not match the captured host")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "process request does not match the captured host")
 	}
 	select {
 	case <-host.done:
-		return devcontract.Fail(4, "stale_target", "captured host has exited")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "captured host has exited")
 	default:
 	}
 	return devsession.VerifyOwnedProcess(identity, devsession.ProcessOwner{WorkspaceID: s.workspace.Manifest.WorkspaceID, Generation: s.generation, Role: "host", Source: identity.Source})
@@ -277,7 +277,7 @@ func validateProcessOverride(path string) (string, error) {
 		return "", nil
 	}
 	if !filepath.IsAbs(path) {
-		return "", devcontract.Fail(2, "invalid_process_override", "explicit executable override must be absolute")
+		return "", devcontract.Fail(workspaceUsageExit, "invalid_process_override", "explicit executable override must be absolute")
 	}
 	canonical, err := devcontract.CanonicalPath(path)
 	if err != nil {
@@ -285,13 +285,13 @@ func validateProcessOverride(path string) (string, error) {
 	}
 	info, err := os.Stat(canonical)
 	if err != nil || !info.Mode().IsRegular() {
-		return "", devcontract.Fail(2, "invalid_process_override", "explicit executable override is not a regular executable")
+		return "", devcontract.Fail(workspaceUsageExit, "invalid_process_override", "explicit executable override is not a regular executable")
 	}
 	return canonical, nil
 }
 func (s *workspaceSupervisor) startManagedProcess(start devsession.ProcessStart, host devcontract.ProcessIdentity) (*managedProcessRecord, error) {
 	if start.PluginGeneration == "" || start.Kind != "dev" {
-		return nil, devcontract.Fail(2, "invalid_request", "invalid managed process selection")
+		return nil, devcontract.Fail(workspaceUsageExit, "invalid_request", "invalid managed process selection")
 	}
 	// An exact replay observes the retained handle, not a new launch. Never
 	// let mutable composition or source checks mask an accepted start.
@@ -304,13 +304,13 @@ func (s *workspaceSupervisor) startManagedProcess(start devsession.ProcessStart,
 	existing := s.managedProcesses[id]
 	s.processMu.Unlock()
 	if closing {
-		return nil, errors.Join(errOwnedCommandUncertain, devcontract.Fail(4, "process_conflict", "managed process owner is shutting down"))
+		return nil, errors.Join(errOwnedCommandUncertain, devcontract.Fail(workspaceConflictExit, "process_conflict", "managed process owner is shutting down"))
 	}
 	if id != "" {
 		if existing != nil && existing.start == start && existing.host == host {
 			return existing, nil
 		}
-		return nil, errors.Join(errOwnedCommandUncertain, devcontract.Fail(4, "process_conflict", "managed process key is already owned with different parameters"))
+		return nil, errors.Join(errOwnedCommandUncertain, devcontract.Fail(workspaceConflictExit, "process_conflict", "managed process key is already owned with different parameters"))
 	}
 	var frontend *BuildNode
 	var source string
@@ -333,11 +333,11 @@ func (s *workspaceSupervisor) startManagedProcess(start devsession.ProcessStart,
 		break
 	}
 	if frontend == nil || source == "" || start.Source != source {
-		return nil, devcontract.Fail(4, "invalid_process_source", "managed process source is not the selected frontend repository")
+		return nil, devcontract.Fail(workspaceConflictExit, "invalid_process_source", "managed process source is not the selected frontend repository")
 	}
 	composition, err := devcompose.Installed(s.workspace.ResolvedWorkspace, frontend.Directory)
 	if err != nil {
-		return nil, devcontract.Fail(4, "composition_not_installed", "managed UI requires a complete installed feature composition; stop and reconfigure the workspace")
+		return nil, devcontract.Fail(workspaceConflictExit, "composition_not_installed", "managed UI requires a complete installed feature composition; stop and reconfigure the workspace")
 	}
 	if start.Kind == "dev" {
 		leases, err := s.registry.List(context.Background(), s.workspace.Manifest.WorkspaceID)
@@ -358,7 +358,7 @@ func (s *workspaceSupervisor) startManagedProcess(start devsession.ProcessStart,
 			break
 		}
 		if !found {
-			return nil, devcontract.Fail(4, "invalid_process_port", "managed Vite request has no exact current-host reserved lease")
+			return nil, devcontract.Fail(workspaceConflictExit, "invalid_process_port", "managed Vite request has no exact current-host reserved lease")
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -487,7 +487,7 @@ func (s *workspaceSupervisor) stopManagedProcesses(ctx context.Context) error {
 			}
 		}
 		if !known {
-			return devcontract.Fail(4, "process_conflict", "managed lease references a process outside the retained supervisor handles")
+			return devcontract.Fail(workspaceConflictExit, "process_conflict", "managed lease references a process outside the retained supervisor handles")
 		}
 		if err = s.registry.Release(ctx, lease.Key, s.generation); err != nil && first == nil {
 			first = err

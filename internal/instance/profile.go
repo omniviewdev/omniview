@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -484,24 +485,31 @@ func pluginEnvironment(stateRoot, pluginID string, base []string, backend bool) 
 	// Only an actual managed host carries both process-bridge selections.
 	// Production and directly launched development hosts do not acquire a
 	// dependency on supervisor-owned transport records.
-	if profile.Workspace != nil && pluginID != "" && values["OMNIVIEW_PROCESS_BRIDGE_ENDPOINT"] != "" && values["OMNIVIEW_PROCESS_BRIDGE_TOKEN_FILE"] != "" {
-		managed, err := Resolve(Options{EnvironmentManifest: profile.Workspace.ManifestPath, StateRoot: root, Generation: generation})
-		if err != nil {
-			return nil, err
-		}
-		socketRoot, err := devsession.ReadUnixSocketDirectory(managed.RuntimeRoot, managed.Descriptor.WorkspaceID, generation, managed.Workspace.Root)
-		if err != nil {
-			return nil, fmt.Errorf("instance: managed plugin Unix socket ownership: %w", err)
-		}
-		if socketRoot != "" {
-			env = append(env, "PLUGIN_UNIX_SOCKET_DIR="+socketRoot)
-		}
-		if backend && values["OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME"] == "1" {
-			env, err = isolatedPluginEnvironment(managed.RuntimeRoot, pluginID, env)
-			if err != nil {
-				return nil, err
-			}
-		}
+	if profile.Workspace == nil || pluginID == "" || values["OMNIVIEW_PROCESS_BRIDGE_ENDPOINT"] == "" || values["OMNIVIEW_PROCESS_BRIDGE_TOKEN_FILE"] == "" {
+		return env, nil
+	}
+	isolateHome := backend && values["OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME"] == "1"
+	var options Options
+	options.EnvironmentManifest = profile.Workspace.ManifestPath
+	options.StateRoot = root
+	options.Generation = generation
+	return managedPluginEnvironment(options, pluginID, env, isolateHome)
+}
+
+func managedPluginEnvironment(options Options, pluginID string, env []string, isolateHome bool) ([]string, error) {
+	managed, err := Resolve(options)
+	if err != nil {
+		return nil, err
+	}
+	socketRoot, err := devsession.ReadUnixSocketDirectory(managed.RuntimeRoot, managed.Descriptor.WorkspaceID, options.Generation, managed.Workspace.Root)
+	if err != nil {
+		return nil, fmt.Errorf("instance: managed plugin Unix socket ownership: %w", err)
+	}
+	if socketRoot != "" {
+		env = append(env, "PLUGIN_UNIX_SOCKET_DIR="+socketRoot)
+	}
+	if isolateHome {
+		return isolatedPluginEnvironment(managed.RuntimeRoot, pluginID, env)
 	}
 	return env, nil
 }

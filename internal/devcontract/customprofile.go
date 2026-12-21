@@ -494,18 +494,21 @@ func PreflightCustomProfile(w ResolvedWorkspace, path, home string) error {
 	return err
 }
 
+const customProfileGuidance = "use an absolute canonical path ending in /state without symlinks, e.g. /private/tmp/example/profile/state; its parent /private/tmp/example/profile must be dedicated and absent or empty"
+
+const invalidStateRootExit = 2
+
 func customProfileClaim(ctx context.Context, current ResolvedWorkspace, path, home, base string, commit bool) (ResolvedWorkspace, error) {
 	var result ResolvedWorkspace
-	const guidance = "use an absolute canonical path ending in /state without symlinks, e.g. /private/tmp/example/profile/state; its parent /private/tmp/example/profile must be dedicated and absent or empty"
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Base(path) != "state" {
-		return result, Fail(2, "invalid_state_root", guidance)
+		return result, Fail(invalidStateRootExit, "invalid_state_root", customProfileGuidance)
 	}
 	canonical, err := CanonicalPath(path)
 	if err != nil {
 		return result, err
 	}
 	if canonical != path {
-		return result, profileConflict(guidance)
+		return result, profileConflict(customProfileGuidance)
 	}
 	record := profilecontract.Record{SchemaVersion: 1, WorkspaceID: current.Manifest.WorkspaceID, StateRoot: path}
 	if err = validateCustomBoundary(current, record, home); err != nil {
@@ -515,8 +518,21 @@ func customProfileClaim(ctx context.Context, current ResolvedWorkspace, path, ho
 	if err != nil {
 		return result, err
 	}
-	claimed := false
 	container := filepath.Dir(path)
+	claimed, err := checkProfileClaims(registry, record, container)
+	if err != nil {
+		return result, err
+	}
+	ownerPath := filepath.Join(container, ".omniview-profile.json")
+	owned, err := checkProfileOwner(ownerPath, record, claimed)
+	if err != nil || !commit {
+		return result, err
+	}
+	return commitCustomProfile(ctx, current, home, base, record, registry, claimed, owned)
+}
+
+func checkProfileClaims(registry profilecontract.Claims, record profilecontract.Record, container string) (bool, error) {
+	claimed := false
 	for _, claim := range registry.Claims {
 		if claim == record {
 			claimed = true
@@ -524,55 +540,71 @@ func customProfileClaim(ctx context.Context, current ResolvedWorkspace, path, ho
 		}
 		overlap, err := ProfilePathsOverlap(container, filepath.Dir(claim.StateRoot))
 		if err != nil {
-			return result, err
+			return false, err
 		}
 		if overlap {
-			return result, profileConflict("custom profile overlaps an existing durable claim")
+			return false, profileConflict("custom profile overlaps an existing durable claim")
 		}
 	}
+	return claimed, nil
+}
+
+func checkProfileOwner(ownerPath string, record profilecontract.Record, claimed bool) (bool, error) {
+	container := filepath.Dir(ownerPath)
 	var owner profilecontract.Record
-	ownerPath := filepath.Join(container, ".omniview-profile.json")
 	ownerErr := readProfileJSON(ownerPath, &owner)
 	if ownerErr != nil && !os.IsNotExist(ownerErr) {
-		return result, ownerErr
+		return false, ownerErr
 	}
 	if ownerErr == nil && (owner != record || !claimed) {
-		return result, profileConflict("custom profile has a foreign or unregistered owner")
+		return false, profileConflict("custom profile has a foreign or unregistered owner")
 	}
 	if ownerErr != nil {
 		entries, e := os.ReadDir(container)
 		if e != nil && !os.IsNotExist(e) {
-			return result, e
+			return false, e
 		}
 		if len(entries) != 0 {
-			return result, profileConflict("custom profile container " + container + " is not empty; " + guidance)
+			return false, profileConflict("custom profile container " + container + " is not empty; " + customProfileGuidance)
 		}
 	}
-	if !commit {
-		return result, nil
+	return ownerErr == nil, nil
+}
+
+func lockExistingProfile(root string) (func() error, bool, error) {
+	info, e := os.Lstat(root)
+	if os.IsNotExist(e) {
+		return nil, false, nil
 	}
+	if e != nil {
+		return nil, false, e
+	}
+	if !info.IsDir() {
+		return nil, false, profileConflict("profile state must be a real directory")
+	}
+	unlock, err := lockCustomPath(filepath.Join(root, ".lock"))
+	return unlock, err == nil, err
+}
+
+func commitCustomProfile(ctx context.Context, current ResolvedWorkspace, home, base string, record profilecontract.Record, registry profilecontract.Claims, claimed, owned bool) (ResolvedWorkspace, error) {
+	var result ResolvedWorkspace
+	path := record.StateRoot
+	container := filepath.Dir(path)
 	// Hold both current and requested existing root flocks, without creating a
 	// missing state root or changing the lock order used by startup/baselines.
 	for i, root := range []string{current.StateRoot, path} {
 		if i == 1 && root == current.StateRoot {
 			continue
 		}
-		info, e := os.Lstat(root)
-		if os.IsNotExist(e) {
-			continue
-		}
+		unlock, locked, e := lockExistingProfile(root)
 		if e != nil {
 			return result, e
 		}
-		if !info.IsDir() {
-			return result, profileConflict("profile state must be a real directory")
+		if locked {
+			defer func() { _ = unlock() }()
 		}
-		unlock, e := lockCustomPath(filepath.Join(root, ".lock"))
-		if e != nil {
-			return result, e
-		}
-		defer unlock()
 	}
+	var err error
 	if err = ctx.Err(); err != nil {
 		return result, err
 	}
@@ -585,8 +617,8 @@ func customProfileClaim(ctx context.Context, current ResolvedWorkspace, path, ho
 	if err = os.MkdirAll(container, 0700); err != nil {
 		return result, err
 	}
-	if ownerErr != nil {
-		if err = writeProfileJSON(ownerPath, record); err != nil {
+	if !owned {
+		if err = writeProfileJSON(filepath.Join(container, ".omniview-profile.json"), record); err != nil {
 			return result, err
 		}
 	}

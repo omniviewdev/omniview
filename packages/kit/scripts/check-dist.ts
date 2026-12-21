@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import postcss from 'postcss';
+import type * as ModuleImports from './moduleImports.ts';
 import { buildCache } from './buildCache.ts';
 import type * as ThemeCompiler from '../src/themeCompiler.ts';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
@@ -94,13 +95,16 @@ async function checkOutput() {
   const scripts = new Set(entries.filter(name => name.endsWith('.js')).map(name => name.split(path.sep).join('/')));
   const importsByScript = new Map<string, string[]>();
   const cache = buildCache<string[]>(root, 'imports', ['scripts/check-dist.ts', 'scripts/moduleImports.ts', 'node_modules/vite/package.json']);
-  let parser: typeof import('./moduleImports.ts') | undefined;
+  let parser: typeof ModuleImports | undefined;
   let rootScript: string | undefined;
   for (const entry of scripts) {
     const file = `dist/${entry}`;
     const external = entry === 'examples.js' ? '@omniviewdev/kit' : 'react-dom';
     const script = await readFile(inDist(file), 'utf8');
-    if (entry === 'index.js') rootScript = script;
+    if (entry === 'index.js') {
+      rootScript = script;
+    }
+
     // Any script that renders JSX went through the React Compiler (an empty registry has no component to compile).
     if (script.includes('react/jsx-runtime') && !script.includes('react/compiler-runtime')) {
       problems.push(`${file} was not compiled by the React Compiler`);
@@ -113,7 +117,9 @@ async function checkOutput() {
     if (!imports) {
       parser ??= await import('./moduleImports.ts');
       imports = parser.moduleImports(file, script);
-      if (key) cache?.set(key, imports);
+      if (key) {
+        cache?.set(key, imports);
+      }
     }
 
     importsByScript.set(entry, imports);
@@ -219,8 +225,14 @@ async function checkOutput() {
 
 // Join both branches even on failure: the pack subprocess must finish before its staging directory goes away.
 const [pack, output] = await Promise.allSettled([packedOutput(), checkOutput()]);
-if (output.status === 'rejected') throw output.reason;
-if (pack.status === 'rejected') throw pack.reason;
+if (output.status === 'rejected') {
+  throw output.reason instanceof Error ? output.reason : new Error(String(output.reason));
+}
+
+if (pack.status === 'rejected') {
+  throw pack.reason instanceof Error ? pack.reason : new Error(String(pack.reason));
+}
+
 const packed = pack.value;
 const { importsByScript, defined, order } = output.value;
 for (const target of Object.values(themeExport)) {
@@ -236,11 +248,19 @@ for (const target of Object.values(treeExport)) {
 }
 
 for (const [entry, imports] of importsByScript) {
-  if (!packed.has(`dist/${entry}`)) continue;
+  if (!packed.has(`dist/${entry}`)) {
+    continue;
+  }
+
   for (const specifier of imports) {
-    if (!specifier.startsWith('.')) continue;
+    if (!specifier.startsWith('.')) {
+      continue;
+    }
+
     const target = path.posix.join(path.posix.dirname(entry), specifier);
-    if (!packed.has(`dist/${target}`)) problems.push(`dist/${entry} imports unpublished dist/${target}`);
+    if (!packed.has(`dist/${target}`)) {
+      problems.push(`dist/${entry} imports unpublished dist/${target}`);
+    }
   }
 }
 

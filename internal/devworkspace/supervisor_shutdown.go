@@ -9,6 +9,12 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
+const (
+	launchStoppingPhase   = "stopping"
+	viteServiceRole       = "vite"
+	pluginViteServiceRole = "plugin-vite"
+)
+
 // ManagedProcessStatus is a diagnostic observation, not a process capability.
 type ManagedProcessStatus struct {
 	Role             string `json:"role"`
@@ -35,14 +41,14 @@ func (s *workspaceSupervisor) managedProcessStatus() []ManagedProcessStatus {
 					disposal = "finalizing"
 				}
 			case child.stopping:
-				disposal = "stopping"
+				disposal = launchStoppingPhase
 			default:
 				disposal = "owned"
 			}
 			child.mu.Unlock()
 		}
 		observations = append(observations, ManagedProcessStatus{
-			Role: "plugin-vite", PluginID: record.start.PluginID,
+			Role: pluginViteServiceRole, PluginID: record.start.PluginID,
 			PluginGeneration: record.start.PluginGeneration, Disposal: disposal,
 		})
 	}
@@ -97,18 +103,26 @@ func readSupervisorFailure(w Workspace, attempt string) (Status, error) {
 	}
 	if receipt.Attempt != attempt || receipt.WorkspaceID != w.Manifest.WorkspaceID || receipt.Root != w.Root ||
 		validateLaunchGeneration(receipt.Generation) != nil || receipt.Failure == nil || receipt.Failure.Code == "" || receipt.Exit < 2 || receipt.Exit > 7 {
-		return Status{}, devcontract.Fail(4, "stale_target", "launch failure does not match the selected invocation")
+		return Status{}, devcontract.Fail(workspaceConflictExit, "stale_target", "launch failure does not match the selected invocation")
 	}
 	receipt.Failure.Exit = receipt.Exit
-	return Status{Workspace: w, Generation: receipt.Generation, Phase: "error", FailedStage: receipt.Stage,
-		LastError: receipt.Failure, RecoveryCommand: failureRecoveryCommand(w, receipt.Failure)}, nil
+	status := supervisorFailureStatus(w, receipt.Generation, receipt.Stage, receipt.Failure)
+	status.RecoveryCommand = failureRecoveryCommand(w, receipt.Failure)
+	return status, nil
+}
+
+func supervisorFailureStatus(w Workspace, generation, stage string, failure *devcontract.Error) Status {
+	var status Status
+	status.Workspace, status.Generation, status.Phase = w, generation, launchErrorPhase
+	status.FailedStage, status.LastError = stage, failure
+	return status
 }
 
 // The owner joins producers and performs disposal. A child observer must not
 // compete for ownership or release leases independently of that drain.
 func (s *workspaceSupervisor) requestRetirement(err error) {
 	s.admitShutdown()
-	s.setPhase("stopping", err)
+	s.setPhase(launchStoppingPhase, err)
 	s.sessionCancel()
 }
 
@@ -129,12 +143,12 @@ func (s *workspaceSupervisor) admitShutdown() {
 func (s *workspaceSupervisor) confirmNativeQuit(identity devcontract.ProcessIdentity) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	host := s.children["host"]
+	host := s.children[managedHostTarget]
 	_, exited := s.exitedServiceLocked()
 	if host == nil || host.identity != identity || exited != nil || s.sessionCanceled() ||
-		s.options.Mode != nativeLaunchMode || s.status.Phase != "ready" ||
+		s.options.Mode != nativeLaunchMode || s.status.Phase != buildReadyPhase ||
 		s.status.Instance == nil || s.status.Instance.Process != identity {
-		return devcontract.Fail(4, "stale_target", "native quit requires the current ready native host")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "native quit requires the current ready native host")
 	}
 	host.nativeQuit = true
 	return nil
@@ -142,7 +156,7 @@ func (s *workspaceSupervisor) confirmNativeQuit(identity devcontract.ProcessIden
 
 // Check Vite first: a simultaneous frontend loss is never a native quit.
 func (s *workspaceSupervisor) exitedServiceLocked() (string, *ownedChild) {
-	for _, role := range []string{"vite", "host"} {
+	for _, role := range []string{viteServiceRole, managedHostTarget} {
 		if child := s.children[role]; child != nil {
 			select {
 			case <-child.done:
@@ -176,7 +190,7 @@ func (s *workspaceSupervisor) childFailure(role string, child *ownedChild) error
 
 func (s *workspaceSupervisor) childStartFailure(role string, err error) error {
 	outcome := childOutcome{"start-failed", -1}
-	var capture *childCaptureFailure
+	var capture *childCaptureError
 	if errors.As(err, &capture) {
 		outcome = childOutcome{"capture-failed", capture.state.ExitCode()}
 	}
@@ -196,7 +210,7 @@ func (s *workspaceSupervisor) childDiagnostic(role string, outcome childOutcome)
 	}
 	s.mu.Unlock()
 	log := launchPath(s.workspace, "supervisor.log")
-	failure := devcontract.Fail(5, "launch_failed", fmt.Sprintf("%s failed during %s (%s); inspect private log %s", role, stage, outcome.description(), log))
+	failure := devcontract.Fail(launchFailureExit, "launch_failed", fmt.Sprintf("%s failed during %s (%s); inspect private log %s", role, stage, outcome.description(), log))
 	failure.Details = map[string]any{"role": role, "stage": stage, "exitKind": outcome.kind, "logPath": log}
 	if outcome.code >= 0 {
 		failure.Details["exitCode"] = outcome.code

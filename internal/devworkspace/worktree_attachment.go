@@ -21,7 +21,7 @@ type worktreeAttachment struct {
 }
 
 func attachmentMismatch() error {
-	return devcontract.Fail(4, "foreign_worktree", "checkout or Git administrative identity changed")
+	return devcontract.Fail(sourceConflictExit, "foreign_worktree", "checkout or Git administrative identity changed")
 }
 
 func (a worktreeAttachment) observe(path, admin string) (worktreeAttachment, error) {
@@ -62,7 +62,7 @@ func (a worktreeAttachment) verify(path, admin string) error {
 	file := a.receipt(admin)
 	info, err := os.Lstat(file)
 	if os.IsNotExist(err) && a.Admin == "" {
-		if locked, err := a.locked(admin); err == nil && locked {
+		if locked, lockErr := a.locked(admin); lockErr == nil && locked {
 			return nil
 		}
 	}
@@ -93,16 +93,16 @@ func (a *worktreeAttachment) finish(ctx context.Context, r *resource, legacyRest
 		return err
 	}
 	file := a.receipt(r.GitDir)
-	if _, err := os.Lstat(file); os.IsNotExist(err) && (locked || legacyRestore) {
-		if err := atomicOwnedJSON(file, observed, a.Nonce); err != nil {
+	if _, err = os.Lstat(file); os.IsNotExist(err) && (locked || legacyRestore) {
+		if err = atomicOwnedJSON(file, observed, a.Nonce); err != nil {
 			return err
 		}
 	}
-	if err := observed.verify(r.Path, r.GitDir); err != nil {
+	if err = observed.verify(r.Path, r.GitDir); err != nil {
 		return err
 	}
 	if locked {
-		if _, err := git(ctx, r.CommonDir, "", "worktree", "unlock", "--", r.Path); err != nil {
+		if _, err = git(ctx, r.CommonDir, "", "worktree", "unlock", "--", r.Path); err != nil {
 			return err
 		}
 	}

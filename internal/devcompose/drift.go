@@ -9,8 +9,8 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
-// InputDrift identifies source changes, not changes to generated files or modules.
-type InputDrift struct {
+// InputDriftError identifies source changes, not changes to generated files or modules.
+type InputDriftError struct {
 	WorkspaceID     string   `json:"workspaceID"`
 	Added           []string `json:"added,omitempty"`
 	Changed         []string `json:"changed,omitempty"`
@@ -20,13 +20,15 @@ type InputDrift struct {
 	PackagesRemoved []string `json:"packagesRemoved,omitempty"`
 }
 
-func (d *InputDrift) Unwrap() error {
-	failure := devcontract.Fail(4, "source_drift", d.Error())
+const driftExit = 4
+
+func (d *InputDriftError) Unwrap() error {
+	failure := devcontract.Fail(driftExit, "source_drift", d.Error())
 	failure.Details = map[string]any{"phase": "composition-inputs", "inputDrift": d}
 	return failure
 }
 
-func (d *InputDrift) Error() string {
+func (d *InputDriftError) Error() string {
 	var b strings.Builder
 	b.WriteString("pnpm composition: source inputs changed")
 	for _, group := range []struct {
@@ -44,7 +46,8 @@ func (d *InputDrift) Error() string {
 	return b.String()
 }
 
-func differences[T comparable](before, after map[string]T, absent T) (added, changed, removed []string) {
+func differences[T comparable](before, after map[string]T, absent T) ([]string, []string, []string) {
+	var added, changed, removed []string
 	for path, previous := range before {
 		if previous == absent {
 			continue
@@ -71,7 +74,8 @@ func compareInputs(plan Plan, current sourceSet) error {
 	if !packagesChanged && maps.Equal(plan.SourceHashes, current.hashes) {
 		return nil
 	}
-	d := &InputDrift{WorkspaceID: plan.WorkspaceID}
+	d := new(InputDriftError)
+	d.WorkspaceID = plan.WorkspaceID
 	// Discovery probes nonexistent policy files under every package. Report
 	// real paths, not new or retired absence checks, when membership changes.
 	d.Added, d.Changed, d.Removed = differences(plan.SourceHashes, current.hashes, "absent")
@@ -83,7 +87,8 @@ func compareInputs(plan Plan, current sourceSet) error {
 			}
 			return out
 		}
-		d.PackagesAdded, d.PackagesChanged, d.PackagesRemoved = differences(index(plan.Packages), index(current.packages), Package{})
+		var absent Package
+		d.PackagesAdded, d.PackagesChanged, d.PackagesRemoved = differences(index(plan.Packages), index(current.packages), absent)
 	}
 	return d
 }

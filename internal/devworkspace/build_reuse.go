@@ -172,7 +172,7 @@ func (g *BuildGraph) forgetBinding(nodeID string) {
 // input fingerprint embeds. A published node must have both; a source node is
 // compared when both are known.
 func (g *BuildGraph) checkBinding(n BuildNode) error {
-	if n.Kind == "javascript" {
+	if n.Kind == javascriptKind {
 		return nil
 	}
 	g.bindMu.Lock()
@@ -277,13 +277,13 @@ func (g *BuildGraph) reuseIdentity(ctx context.Context, n BuildNode) (devsdk.Ide
 func (g *BuildGraph) outputDigest(ctx context.Context, n BuildNode) (string, error) {
 	w := g.workspace.ResolvedWorkspace
 	switch n.Kind {
-	case "bindings", "javascript":
+	case bindingsNode, javascriptKind:
 		outputs := []devoutputs.Publication{nodePublication(n)}
 		switch n.ID {
-		case "vite-plugin":
-			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.Shims})
-		case "host-frontend":
-			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.YAMLWorker})
+		case vitePluginNode:
+			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.Shims, DeclarationsOnly: false})
+		case hostFrontendNode:
+			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.YAMLWorker, DeclarationsOnly: false})
 		}
 		parts, err := devoutputs.PublishedTogether(ctx, w, outputs)
 		if err != nil {
@@ -310,19 +310,19 @@ func nodePublication(n BuildNode) devoutputs.Publication {
 	if n.Kind == bindingsNode {
 		kind = devoutputs.Bindings
 	}
-	return devoutputs.Publication{Consumer: n.Directory, Kind: kind}
+	return devoutputs.Publication{Consumer: n.Directory, Kind: kind, DeclarationsOnly: false}
 }
 
 // The runtime can externalize kit values while consuming kit declarations.
 // Keep the complete digest for every other consumer and for older checkouts.
 // Include the export map: identical files may resolve to different entries.
 func (g *BuildGraph) runtimeKitInput(ctx context.Context, runtime BuildNode, full string) (string, error) {
-	pkg, err := readLinkPackage(runtime.Directory)
-	if err != nil || pkg["omniviewExternalKit"] != true {
-		return full, err
+	pkg, readErr := readLinkPackage(runtime.Directory)
+	if readErr != nil || pkg["omniviewExternalKit"] != true {
+		return full, readErr
 	}
 	for _, kit := range g.Nodes {
-		if kit.ID != "kit" {
+		if kit.ID != kitNode {
 			continue
 		}
 		types, err := devoutputs.PublishedTogether(ctx, g.workspace.ResolvedWorkspace, []devoutputs.Publication{
@@ -331,7 +331,7 @@ func (g *BuildGraph) runtimeKitInput(ctx context.Context, runtime BuildNode, ful
 		if err != nil || types[0] == "" {
 			return full, err
 		}
-		manifest, err := os.ReadFile(filepath.Join(kit.Directory, "package.json"))
+		manifest, err := os.ReadFile(filepath.Join(kit.Directory, packageManifestFile))
 		if err != nil {
 			return "", err
 		}
@@ -349,7 +349,7 @@ func (g *BuildGraph) nodeInputs(ctx context.Context, n BuildNode) (string, error
 		return "", err
 	}
 	fmt.Fprintf(hash, "omniview-build-inputs-v1\x00builder\x00%s\x00node\x00%s\x00%s\x00%s\x00%s\x00%s\x00", builder, n.ID, n.Kind, n.Directory, n.PNPMVersion, n.PluginID)
-	if n.ID == "host-frontend" || n.Kind == "bindings" || n.Kind == "host-backend" {
+	if n.ID == hostFrontendNode || n.Kind == bindingsNode || n.Kind == "host-backend" {
 		// Never embed a cached current frontend in a next host, or vice versa.
 		fmt.Fprintf(hash, "ui\x00%t\x00", nextUI())
 	}
@@ -360,7 +360,7 @@ func (g *BuildGraph) nodeInputs(ctx context.Context, n BuildNode) (string, error
 		if !ok {
 			return "", fmt.Errorf("dependency %s has no verified output", dependency)
 		}
-		if n.ID == "runtime" && dependency == "kit" {
+		if n.ID == runtimeNode && dependency == kitNode {
 			digest, err = g.runtimeKitInput(ctx, n, digest)
 			if err != nil {
 				return "", err
@@ -384,7 +384,7 @@ func (g *BuildGraph) nodeInputs(ctx context.Context, n BuildNode) (string, error
 // JavaScript; the Go toolchain, selected SDK identity and host variant for Go.
 func (g *BuildGraph) toolchainInputs(ctx context.Context, n BuildNode) (string, error) {
 	var b strings.Builder
-	if n.Kind != "javascript" {
+	if n.Kind != javascriptKind {
 		identity, err := g.verifySDK(ctx, n.Directory)
 		if err != nil {
 			return "", err
@@ -503,11 +503,12 @@ func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writ
 	}
 	directory = filepath.ToSlash(directory)
 	trees := []string{directory}
-	if n.ID == "vite-plugin" {
+	if n.ID == vitePluginNode {
 		// check-shim-exports reads the host's singleton registry directly.
 		trees = append(trees, hostSharedRegistry)
 	}
-	if raw, err := os.ReadFile(filepath.Join(n.Directory, "package.json")); err == nil {
+	raw, err := os.ReadFile(filepath.Join(n.Directory, packageManifestFile))
+	if err == nil {
 		var manifest struct {
 			Scripts map[string]string `json:"scripts"`
 		}
@@ -517,7 +518,7 @@ func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writ
 		for _, script := range manifest.Scripts {
 			for _, match := range parentReference.FindAllStringSubmatch(script, -1) {
 				target := filepath.Join(n.Directory, filepath.FromSlash(match[1]))
-				if relative, err := filepath.Rel(repository, target); err == nil && inside(repository, target) {
+				if relative, relErr := filepath.Rel(repository, target); relErr == nil && inside(repository, target) {
 					trees = append(trees, filepath.ToSlash(relative))
 				}
 			}
@@ -527,10 +528,10 @@ func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writ
 	}
 	var outputs []string
 	for _, node := range g.Nodes {
-		if node.Kind == "javascript" {
+		if node.Kind == javascriptKind {
 			outputs = append(outputs, filepath.Join(node.Directory, "dist"))
 		}
-		if node.ID == "vite-plugin" {
+		if node.ID == vitePluginNode {
 			outputs = append(outputs, filepath.Join(node.Directory, "shims"))
 		}
 	}

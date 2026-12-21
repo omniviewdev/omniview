@@ -7,6 +7,8 @@ export {
     CaptureSummary,
     Catalog,
     Comparison,
+    EndpointIssue,
+    EndpointIssues,
     Health,
     History,
     Identity,

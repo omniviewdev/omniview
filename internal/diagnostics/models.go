@@ -5,6 +5,15 @@ import "time"
 
 const SchemaVersion = 1
 
+const (
+	kindCounter   = "counter"
+	kindGauge     = "gauge"
+	kindHistogram = "histogram"
+
+	statusComplete   = "complete"
+	statusIncomplete = "incomplete"
+)
+
 type Identity struct {
 	InstanceID string `json:"instanceID"`
 	Version    string `json:"version"`

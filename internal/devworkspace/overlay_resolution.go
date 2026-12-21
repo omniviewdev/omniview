@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 
 	"github.com/google/uuid"
+	"golang.org/x/mod/modfile"
+
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/devsession"
-	"golang.org/x/mod/modfile"
 )
 
 var errOverlayOverlap = errors.New("dependency edits overlap the owned overlay")
@@ -21,37 +22,21 @@ func standaloneLinkBytes(ctx context.Context, e linkFile, current []byte) ([]byt
 	if e.OriginalHash == e.AppliedHash {
 		return current, nil
 	}
-	if filepath.Base(e.Path) != "go.mod" {
+	if filepath.Base(e.Path) != goModuleFile {
 		return removeOwnedLinkDelta(ctx, e.Original, e.Applied, current)
 	}
-	replacement := func(raw []byte) (*modfile.Replace, error) {
-		file, err := modfile.Parse(e.Path, raw, nil)
-		if err != nil {
-			return nil, errOverlayOverlap
-		}
-		var found *modfile.Replace
-		for _, r := range file.Replace {
-			if r.Old.Path == devsdk.Module {
-				if found != nil || r.Old.Version != "" {
-					return nil, errOverlayOverlap
-				}
-				found = r
-			}
-		}
-		return found, nil
-	}
-	owned, err := replacement(e.Applied)
+	owned, err := sdkReplacement(e.Path, e.Applied)
 	if err != nil {
 		return nil, err
 	}
 	if owned == nil {
 		return removeOwnedLinkDelta(ctx, e.Original, e.Applied, current)
 	}
-	before, err := replacement(e.Original)
+	before, err := sdkReplacement(e.Path, e.Original)
 	if err != nil || before != nil || owned.New.Version != "" {
 		return nil, errOverlayOverlap
 	}
-	now, err := replacement(current)
+	now, err := sdkReplacement(e.Path, current)
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +58,28 @@ func standaloneLinkBytes(ctx context.Context, e linkFile, current []byte) ([]byt
 	return append(current[:lineStart:lineStart], current[lineEnd:]...), nil
 }
 
+func sdkReplacement(path string, raw []byte) (*modfile.Replace, error) {
+	file, err := modfile.Parse(path, raw, nil)
+	if err != nil {
+		return nil, errOverlayOverlap
+	}
+	var found *modfile.Replace
+	for _, r := range file.Replace {
+		if r.Old.Path == devsdk.Module {
+			if found != nil || r.Old.Version != "" {
+				return nil, errOverlayOverlap
+			}
+			found = r
+		}
+	}
+	return found, nil
+}
+
 func exportStandalone(root string, e linkFile) (string, error) {
 	if err := devsession.ValidatePrivateDirectory(root); err != nil {
 		return "", err
 	}
-	parent, err := os.Open(root)
+	parent, err := os.Open(root) //nolint:gosec // Validated private directory above; create the file relative to its open descriptor.
 	if err != nil {
 		return "", err
 	}

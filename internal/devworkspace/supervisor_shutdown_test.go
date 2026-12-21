@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/instance"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSupervisorRetiresFreshRefusalWithAttemptReceipt(t *testing.T) {
@@ -124,12 +125,24 @@ func TestSupervisorNativeQuitBridge(t *testing.T) {
 	require.False(t, replacement.nativeQuit)
 }
 
+func checkNativeQuitConfirmation(t *testing.T, s *workspaceSupervisor, identity devcontract.ProcessIdentity, name, mode, phase string) {
+	t.Helper()
+	if name != "unexpected zero" {
+		err := s.confirmNativeQuit(identity)
+		if identity.Role == "host" && mode == "native" && phase == "ready" && name != "foreign descriptor" {
+			require.NoError(t, err)
+		} else {
+			require.Error(t, err)
+		}
+	}
+}
+
 func TestSupervisorNativeQuitRequiresReadyCurrentDisposedHost(t *testing.T) {
 	t.Parallel()
 	w := generatedFixture(t)
 	for _, tc := range []struct {
 		name, role, mode, phase, command string
-		clean                           bool
+		clean                            bool
 	}{
 		{"native quit", "host", "native", "ready", "exit 0", true},
 		{"unexpected zero", "host", "native", "ready", "exit 0", false},
@@ -142,6 +155,7 @@ func TestSupervisorNativeQuitRequiresReadyCurrentDisposedHost(t *testing.T) {
 		{"foreign descriptor", "host", "native", "ready", "exit 0", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			generation := NewGeneration()
@@ -160,15 +174,8 @@ func TestSupervisorNativeQuitRequiresReadyCurrentDisposedHost(t *testing.T) {
 			s := &workspaceSupervisor{workspace: w, generation: generation, output: io.Discard,
 				options: LaunchOptions{Mode: tc.mode}, sessionContext: ctx, sessionCancel: cancel,
 				children: map[string]*ownedChild{tc.role: child},
-				status: Status{Workspace: w, Generation: generation, Phase: tc.phase, Instance: descriptor}}
-			if tc.name != "unexpected zero" {
-				err := s.confirmNativeQuit(identity)
-				if tc.role == "host" && tc.mode == "native" && tc.phase == "ready" && tc.name != "foreign descriptor" {
-					require.NoError(t, err)
-				} else {
-					require.Error(t, err)
-				}
-			}
+				status:   Status{Workspace: w, Generation: generation, Phase: tc.phase, Instance: descriptor}}
+			checkNativeQuitConfirmation(t, s, identity, tc.name, tc.mode, tc.phase)
 			close(child.done)
 			require.Error(t, s.confirmNativeQuit(identity))
 			s.monitorChildren(ctx)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -54,17 +55,17 @@ func (m *Manager) VerifySourceReload(ctx context.Context, name, modulePath, mark
 	}
 	service, ok := status.Services["vite"]
 	if !ok || !service.Ready || service.HMR == "" {
-		return evidence, devcontract.Fail(3, "vite_not_ready", "source reload verification requires the selected live frontend")
+		return evidence, devcontract.Fail(sourceUnavailableExit, "vite_not_ready", "source reload verification requires the selected live frontend")
 	}
 	if descriptor.Endpoints.Vite == nil || strings.TrimSuffix(*descriptor.Endpoints.Vite, "/") != strings.TrimSuffix(service.URL, "/") {
-		return evidence, devcontract.Fail(4, "stale_target", "authenticated host frontend differs from the supervisor-owned frontend")
+		return evidence, devcontract.Fail(sourceUpdateConflictExitCode, "stale_target", "authenticated host frontend differs from the supervisor-owned frontend")
 	}
 	endpoint, err := url.Parse(service.URL)
 	if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" {
-		return evidence, devcontract.Fail(4, "stale_target", "selected frontend endpoint is not owned loopback HTTP")
+		return evidence, devcontract.Fail(sourceUpdateConflictExitCode, "stale_target", "selected frontend endpoint is not owned loopback HTTP")
 	}
 	if status.Health.PublicationHeld {
-		return evidence, devcontract.Fail(3, "vite_not_ready", "managed frontend publication is held")
+		return evidence, devcontract.Fail(sourceUnavailableExit, "vite_not_ready", "managed frontend publication is held")
 	}
 	endpoint.Path, endpoint.RawPath = parsed.Path, parsed.RawPath
 	endpoint.RawQuery, endpoint.ForceQuery = parsed.RawQuery, parsed.ForceQuery
@@ -78,7 +79,7 @@ func (m *Manager) VerifySourceReload(ctx context.Context, name, modulePath, mark
 	}
 	if !sameDocumentTarget(status, current) ||
 		sourceReloadHostReady(descriptor, current.Instance) != nil {
-		return evidence, devcontract.Fail(4, "stale_target", "workspace frontend changed during source verification; retry against the current generation")
+		return evidence, devcontract.Fail(sourceUpdateConflictExitCode, "stale_target", "workspace frontend changed during source verification; retry against the current generation")
 	}
 	if sampleErr != nil {
 		return evidence, sampleErr
@@ -109,8 +110,14 @@ func containsSourceMarker(body, marker []byte, first, last bool) bool {
 		}
 		at += offset
 		end := at + len(marker)
-		left := at == 0 && first || at > 0 && delimiter(body[at-1])
-		right := end == len(body) && last || end < len(body) && delimiter(body[end])
+		left := first
+		if before := body[:at]; len(before) > 0 {
+			left = delimiter(before[len(before)-1])
+		}
+		right := last
+		if end < len(body) {
+			right = delimiter(body[end])
+		}
 		if left && right {
 			return true
 		}
@@ -119,6 +126,8 @@ func containsSourceMarker(body, marker []byte, first, last bool) bool {
 	return false
 }
 
+const viteModuleTimeout = 10 * time.Second
+const viteModuleBufferSize = 32 << 10
 const maxViteModule = 64 << 20
 
 // Transformed kit modules include inline source maps. Hash the entire response
@@ -129,19 +138,20 @@ func scanViteModule(r io.Reader, marker, buf []byte, limit int) (string, bool, e
 	carry := 0
 	for {
 		n, err := r.Read(buf[carry : carry+min(len(buf)-carry, limit+1)])
-		if err != nil && err != io.EOF {
+		eof := err == io.EOF
+		if err != nil && !eof {
 			return "", false, err
 		}
 		if n > limit {
-			return "", false, devcontract.Fail(3, "source_reload_unverified", "transformed Vite module exceeds the 64 MiB verification limit")
+			return "", false, devcontract.Fail(sourceUnavailableExit, "source_reload_unverified", "transformed Vite module exceeds the 64 MiB verification limit")
 		}
 		limit -= n
 		chunk := buf[:carry+n]
 		digest.Write(chunk[carry:])
 		if !found {
-			found = containsSourceMarker(chunk, marker, first, err != nil)
+			found = containsSourceMarker(chunk, marker, first, eof)
 		}
-		if err != nil {
+		if eof {
 			return hex.EncodeToString(digest.Sum(nil)), found, nil
 		}
 		if found {
@@ -159,10 +169,10 @@ func scanViteModule(r io.Reader, marker, buf []byte, limit int) (string, bool, e
 // Read the actual import first. A fresh request must never make an earlier
 // stale response pass, or rewrite Vite's query flags by re-encoding them.
 func sampleViteModule(ctx context.Context, endpoint url.URL, marker string) (string, string, error) {
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return fmt.Errorf("source probe redirects are not allowed")
+	client := &http.Client{Timeout: viteModuleTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return errors.New("source probe redirects are not allowed")
 	}}
-	buf := make([]byte, 32<<10)
+	buf := make([]byte, viteModuleBufferSize)
 	read := func() (string, bool, error) {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 		if err != nil {
@@ -174,7 +184,7 @@ func sampleViteModule(ctx context.Context, endpoint url.URL, marker string) (str
 		}
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusOK {
-			return "", false, devcontract.Fail(3, "source_reload_unverified", fmt.Sprintf("owned Vite returned HTTP %d instead of 200", response.StatusCode))
+			return "", false, devcontract.Fail(sourceUnavailableExit, "source_reload_unverified", fmt.Sprintf("owned Vite returned HTTP %d instead of 200", response.StatusCode))
 		}
 		return scanViteModule(response.Body, []byte(marker), buf, maxViteModule)
 	}
@@ -191,23 +201,23 @@ func sampleViteModule(ctx context.Context, endpoint url.URL, marker string) (str
 		return "", "", err
 	}
 	if !found || !fresh {
-		return "", "", devcontract.Fail(3, "source_reload_unverified", fmt.Sprintf("standalone source marker missing: unchanged URL matched=%t, cache-busted control matched=%t; use a unique quoted string and check the selected Vite consumer", found, fresh))
+		return "", "", devcontract.Fail(sourceUnavailableExit, "source_reload_unverified", fmt.Sprintf("standalone source marker missing: unchanged URL matched=%t, cache-busted control matched=%t; use a unique quoted string and check the selected Vite consumer", found, fresh))
 	}
 	return exact, control, nil
 }
 
 func sourceReloadHostReady(connected devcontract.InstanceDescriptor, reported *devcontract.InstanceDescriptor) error {
 	if reported == nil || connected.Process != reported.Process {
-		return devcontract.Fail(4, "stale_target", "connected host differs from the supervisor-reported host")
+		return devcontract.Fail(sourceUpdateConflictExitCode, "stale_target", "connected host differs from the supervisor-reported host")
 	}
 	if err := frontendDescriptorReady(connected, *reported); err != nil {
 		return err
 	}
 	if connected.Endpoints.Vite == nil {
-		return devcontract.Fail(3, "vite_not_ready", "source reload verification requires the selected live frontend")
+		return devcontract.Fail(sourceUnavailableExit, "vite_not_ready", "source reload verification requires the selected live frontend")
 	}
 	if reported.Endpoints.Vite == nil || *connected.Endpoints.Vite != *reported.Endpoints.Vite {
-		return devcontract.Fail(4, "stale_target", "host frontend changed during source verification")
+		return devcontract.Fail(sourceUpdateConflictExitCode, "stale_target", "host frontend changed during source verification")
 	}
 	return nil
 }
@@ -219,10 +229,10 @@ func frontendDescriptorReady(actual, target devcontract.InstanceDescriptor) erro
 		return hostDescriptorReady(actual, target)
 	}
 	if actual.WorkspaceID != target.WorkspaceID || actual.InstanceID != target.InstanceID || actual.Generation != target.Generation || actual.StateRoot != target.StateRoot {
-		return devcontract.Fail(4, "stale_target", "host identity differs from the selected workspace generation")
+		return devcontract.Fail(sourceUpdateConflictExitCode, "stale_target", "host identity differs from the selected workspace generation")
 	}
 	if actual.Endpoints.Browser == nil {
-		return devcontract.Fail(3, "frontend_not_ready", "selected host has not published browser capability")
+		return devcontract.Fail(sourceUnavailableExit, "frontend_not_ready", "selected host has not published browser capability")
 	}
 	return nil
 }

@@ -2,7 +2,7 @@ package devoutputs
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -42,13 +42,13 @@ func checkPublicationHead(ctx context.Context, entry *outputEntry, state publica
 		return nil
 	}
 	if state.operation() == produceOutput {
-		return fmt.Errorf("source commit changed before producer publication")
+		return errors.New("source commit changed before producer publication")
 	}
 	if state.operation() == removeOutput && dependencyBoundary(entry.Spec.Kind) &&
 		p.Head != "" && len(p.After) == 0 && len(p.Container) == 0 && sameSnapshot(p.Before, entry.Expected) {
 		return checkUntrackedDependency(ctx, entry.Spec, revision)
 	}
-	return fmt.Errorf("committed source advanced during pending restoration; refusing historical source publication")
+	return errors.New("committed source advanced during pending restoration; refusing historical source publication")
 }
 
 func inspectPublication(ctx context.Context, entry *outputEntry) (result publicationInspection, resultErr error) {
@@ -72,10 +72,10 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 	}
 	switch state {
 	case producerWriting:
-		return inspection, fmt.Errorf("repository producer was interrupted before authenticated completion")
+		return inspection, errors.New("repository producer was interrupted before authenticated completion")
 	case producerAllocating, restoreAllocating:
 		if _, err := os.Lstat(p.Directory); err == nil {
-			return inspection, fmt.Errorf("interrupted allocation has no authenticated directory identity")
+			return inspection, errors.New("interrupted allocation has no authenticated directory identity")
 		} else if !os.IsNotExist(err) {
 			return inspection, err
 		}
@@ -84,7 +84,7 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 			return inspection, err
 		}
 		if !sameSnapshot(inspection.current, p.Before) {
-			return inspection, fmt.Errorf("allocation destination changed")
+			return inspection, errors.New("allocation destination changed")
 		}
 		inspection.action = discardAllocation
 		if state == restoreAllocating {
@@ -96,15 +96,15 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		return inspection, validateRestoringStage(ctx, entry)
 	case producerAborting:
 		spec := entry.Spec
-		spec.Mode = "tree"
+		spec.Mode = treeMode
 		spec.Target = p.Directory
-		actual, err := snapshotPathContext(ctx, spec, nil)
-		if err != nil {
-			return inspection, err
+		actual, snapshotErr := snapshotPathContext(ctx, spec, nil)
+		if snapshotErr != nil {
+			return inspection, snapshotErr
 		}
 		for path, value := range actual {
 			if p.After[path] != value {
-				return inspection, fmt.Errorf("interrupted stage cleanup has foreign bytes")
+				return inspection, errors.New("interrupted stage cleanup has foreign bytes")
 			}
 		}
 		inspection.action = discardAbortedStage
@@ -122,7 +122,7 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 	}
 	for path, value := range inspection.backup {
 		if p.Before[path] != value {
-			return inspection, fmt.Errorf("publication backup contains foreign bytes")
+			return inspection, errors.New("publication backup contains foreign bytes")
 		}
 	}
 	removed := state.operation() == removeOutput
@@ -143,7 +143,7 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		return inspection, err
 	}
 	if parent != p.ParentIdentity {
-		return inspection, fmt.Errorf("publication destination parent was replaced")
+		return inspection, errors.New("publication destination parent was replaced")
 	}
 	if removed {
 		err = validateRetiredStage(ctx, entry)
@@ -155,13 +155,13 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 	}
 	if len(inspection.current) > 0 {
 		if !sameSnapshot(inspection.current, p.Before) || len(inspection.backup) > 0 {
-			return inspection, fmt.Errorf("publication destination contains foreign changes or an occupied backup")
+			return inspection, errors.New("publication destination contains foreign changes or an occupied backup")
 		}
 		inspection.action = backupDestination
 		return inspection, nil
 	}
 	if len(p.Before) > 0 && !sameSnapshot(inspection.backup, p.Before) {
-		return inspection, fmt.Errorf("publication lost its exact original backup")
+		return inspection, errors.New("publication lost its exact original backup")
 	}
 	inspection.action = publishCapturedStage
 	return inspection, nil

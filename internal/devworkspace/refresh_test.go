@@ -7,8 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
 func recoveryFixture(t *testing.T) (*Manager, Workspace, *linkJournal) {
@@ -75,14 +76,14 @@ func TestRefreshAndRecoverRejectUnknownPrivateLaunchOption(t *testing.T) {
 	before, err := os.ReadFile(path)
 	require.NoError(t, err)
 	for _, operation := range []func(context.Context, string, RefreshOptions) (RefreshResult, error){m.Refresh, m.Recover} {
-		_, err := operation(context.Background(), w.Manifest.WorkspaceID, RefreshOptions{})
+		_, err = operation(context.Background(), w.Manifest.WorkspaceID, RefreshOptions{})
 		var refusal *devcontract.Error
 		require.ErrorAs(t, err, &refusal)
 		require.Equal(t, "invalid_launch_record", refusal.Code)
 		require.Equal(t, "refresh.json", refusal.Details["record"])
 		require.NotContains(t, refusal.Error(), "private-value")
-		after, err := os.ReadFile(path)
-		require.NoError(t, err)
+		after, readErr := os.ReadFile(path)
+		require.NoError(t, readErr)
 		require.Equal(t, before, after)
 	}
 }

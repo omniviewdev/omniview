@@ -28,8 +28,8 @@ func TestDiscoveryReadsLegacyRepositoryWithoutMigrating(t *testing.T) {
 	descriptor := fixtureDescriptor(t, "legacy")
 	repo := devcontract.RepositoryResolution{ID: "host", Path: "/host", ConfiguredRef: "main", BaseCommit: "base"}
 	descriptor.Repositories = []devcontract.RepositoryResolution{repo}
-	if _, err := store.Publish(t.Context(), descriptor, []byte("secret-token-fixture-at-least-32-bytes")); err != nil {
-		t.Fatal(err)
+	if _, publishErr := store.Publish(t.Context(), descriptor, []byte("secret-token-fixture-at-least-32-bytes")); publishErr != nil {
+		t.Fatal(publishErr)
 	}
 	path := filepath.Join(root, "discovery.json")
 	current, err := os.ReadFile(path)
@@ -44,8 +44,8 @@ func TestDiscoveryReadsLegacyRepositoryWithoutMigrating(t *testing.T) {
 	write := func(fields string) []byte {
 		t.Helper()
 		data := bytes.Replace(current, []byte(pair), []byte(fields), 1)
-		if err := WritePrivateFile(path, data); err != nil {
-			t.Fatal(err)
+		if writeErr := WritePrivateFile(path, data); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		return data
 	}
@@ -54,11 +54,11 @@ func TestDiscoveryReadsLegacyRepositoryWithoutMigrating(t *testing.T) {
 	if err != nil || len(got.Repositories) != 1 || got.Repositories[0] != repo || got.Commit != "" {
 		t.Fatalf("legacy configuration changed or became host revision: %v, %q, %v", got.Repositories, got.Commit, err)
 	}
-	if _, err := store.Read(t.Context(), fixtureWorkspace, "foreign"); !errors.Is(err, ErrOwnership) {
-		t.Fatalf("legacy generation mismatch: %v", err)
+	if _, generationErr := store.Read(t.Context(), fixtureWorkspace, "foreign"); !errors.Is(generationErr, ErrOwnership) {
+		t.Fatalf("legacy generation mismatch: %v", generationErr)
 	}
-	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, legacy) {
-		t.Fatalf("read changed legacy discovery: %v", err)
+	if data, readErr := os.ReadFile(path); readErr != nil || !bytes.Equal(data, legacy) {
+		t.Fatalf("read changed legacy discovery: %v", readErr)
 	}
 	for _, fields := range []string{
 		old + `,"private-key":"secret"`, pair + `,"private-key":"secret"`,
@@ -68,8 +68,8 @@ func TestDiscoveryReadsLegacyRepositoryWithoutMigrating(t *testing.T) {
 	} {
 		write(fields)
 		var record *RecordError
-		if _, err := store.Read(t.Context(), fixtureWorkspace, ""); !errors.As(err, &record) || strings.Contains(err.Error(), "private-key") {
-			t.Errorf("expected redacted refusal for %s: %v", fields, err)
+		if _, recordErr := store.Read(t.Context(), fixtureWorkspace, ""); !errors.As(recordErr, &record) || strings.Contains(recordErr.Error(), "private-key") {
+			t.Errorf("expected redacted refusal for %s: %v", fields, recordErr)
 		}
 	}
 }

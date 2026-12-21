@@ -2,7 +2,6 @@ package devoutputs
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,5 +117,5 @@ func TestCanceledInspectionStopsBeforeReadingFilePayload(t *testing.T) {
 	var buf [8]byte
 	n, err := source.Read(buf[:])
 	require.Zero(t, n)
-	require.True(t, errors.Is(err, context.Canceled))
+	require.ErrorIs(t, err, context.Canceled)
 }

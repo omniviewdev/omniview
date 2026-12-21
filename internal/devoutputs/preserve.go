@@ -1,7 +1,7 @@
 package devoutputs
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +39,7 @@ func (p *preservationParents) close() {
 func validatePreservationLeaves(sourceName, destinationName string) error {
 	for _, name := range []string{sourceName, destinationName} {
 		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.ContainsRune(name, 0) || filepath.Separator == '\\' && strings.ContainsRune(name, ':') {
-			return fmt.Errorf("invalid preservation leaf name")
+			return errors.New("invalid preservation leaf name")
 		}
 	}
 	return nil
@@ -61,7 +61,7 @@ func (p *preservationParents) move(sourceName, destinationName string) error {
 		return err
 	}
 	if actual != p.sourceIdentity {
-		return fmt.Errorf("source parent namespace changed during preservation")
+		return errors.New("source parent namespace changed during preservation")
 	}
 	return validatePreservationParent(p.destinationPath, p.destinationIdentity)
 }

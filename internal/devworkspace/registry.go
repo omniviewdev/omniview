@@ -20,6 +20,12 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
+const (
+	sourceUsageExit    = 2
+	sourceConflictExit = 4
+	sourceFailureExit  = 5
+)
+
 type SourceSpec struct {
 	ID         string `json:"id"`
 	Path       string `json:"path"`
@@ -75,7 +81,7 @@ func git(ctx context.Context, dir string, input string, args ...string) (string,
 			return "", ctx.Err()
 		}
 		// Git stderr may contain credential-bearing remote URLs. Never relay it.
-		return "", devcontract.Fail(5, "git_failed", fmt.Sprintf("Git %s failed in %s", args[0], dir))
+		return "", devcontract.Fail(sourceFailureExit, "git_failed", fmt.Sprintf("Git %s failed in %s", args[0], dir))
 	}
 	// NUL-delimited inventories may begin with whitespace in a filename.
 	if args[0] == "cat-file" || len(out) > 0 && out[len(out)-1] == 0 {
@@ -86,9 +92,25 @@ func git(ctx context.Context, dir string, input string, args ...string) (string,
 
 func resolveCommit(ctx context.Context, common, ref string) (string, error) {
 	if strings.TrimSpace(ref) == "" || strings.ContainsAny(ref, "\x00\r\n") {
-		return "", devcontract.Fail(2, "invalid_ref", "source ref must be nonempty single-line text")
+		return "", devcontract.Fail(sourceUsageExit, "invalid_ref", "source ref must be nonempty single-line text")
 	}
 	return git(ctx, common, "", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+}
+
+func sourceWorktree(ctx context.Context, root, p, worktree string) (string, error) {
+	if worktree == "" {
+		bare, err := git(ctx, p, "", "rev-parse", "--is-bare-repository")
+		if err != nil || bare != "false" {
+			return "", err
+		}
+		worktree, err = git(ctx, p, "", "rev-parse", "--show-toplevel")
+		if err != nil || worktree == "" {
+			return "", err
+		}
+	} else if !filepath.IsAbs(worktree) {
+		worktree = filepath.Join(root, worktree)
+	}
+	return devcontract.CanonicalPath(worktree)
 }
 
 func sourceFromSpec(ctx context.Context, root string, spec SourceSpec) (Source, error) {
@@ -97,7 +119,7 @@ func sourceFromSpec(ctx context.Context, root string, spec SourceSpec) (Source, 
 		return s, err
 	}
 	if !safeID(spec.ID) {
-		return s, devcontract.Fail(2, "invalid_repository", "source ID is invalid")
+		return s, devcontract.Fail(sourceUsageExit, "invalid_repository", "source ID is invalid")
 	}
 	p := spec.Path
 	if !filepath.IsAbs(p) {
@@ -115,28 +137,11 @@ func sourceFromSpec(ctx context.Context, root string, spec SourceSpec) (Source, 
 	if err != nil {
 		return s, err
 	}
-	worktree := spec.Worktree
-	if worktree == "" {
-		bare, e := git(ctx, p, "", "rev-parse", "--is-bare-repository")
-		if e != nil {
-			return s, e
-		}
-		if bare == "false" {
-			worktree, err = git(ctx, p, "", "rev-parse", "--show-toplevel")
-		}
-	} else if !filepath.IsAbs(worktree) {
-		worktree = filepath.Join(root, worktree)
-	}
+	worktree, err := sourceWorktree(ctx, root, p, spec.Worktree)
 	if err != nil {
 		return s, err
 	}
-	if worktree != "" {
-		worktree, err = devcontract.CanonicalPath(worktree)
-		if err != nil {
-			return s, err
-		}
-	}
-	s = Source{ID: spec.ID, CommonDir: common, Worktree: worktree}
+	s = Source{ID: spec.ID, CommonDir: common, Worktree: worktree, DefaultRef: "", Directory: ""}
 	if err = verifySource(ctx, s, spec.DefaultRef); err != nil {
 		return s, err
 	}
@@ -147,7 +152,7 @@ func sourceFromSpec(ctx context.Context, root string, spec SourceSpec) (Source, 
 			return s, ctx.Err()
 		}
 		if err != nil {
-			return s, sourceFailure(ctx, spec.ID, s.checkout(), "HEAD", "default branch", devcontract.Fail(2, "missing_default_ref", "detached source requires an explicit default ref"))
+			return s, sourceFailure(ctx, spec.ID, s.checkout(), "HEAD", "default branch", devcontract.Fail(sourceUsageExit, "missing_default_ref", "detached source requires an explicit default ref"))
 		}
 	}
 	if _, err = s.resolve(ctx, ref, true); err != nil {
@@ -158,7 +163,7 @@ func sourceFromSpec(ctx context.Context, root string, spec SourceSpec) (Source, 
 		directory = spec.ID
 	}
 	if !safeID(directory) || directory == ".local" || directory == "workspace.json" {
-		return s, devcontract.Fail(2, "invalid_repository_path", "source directory must be a safe single directory name")
+		return s, devcontract.Fail(sourceUsageExit, "invalid_repository_path", "source directory must be a safe single directory name")
 	}
 	if err := ctx.Err(); err != nil {
 		return s, err
@@ -211,22 +216,22 @@ func validateSources(ctx context.Context, sources []Source) error {
 	ids, commons, origins, dirs := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, s := range sources {
 		if ids[s.ID] || commons[s.CommonDir] || dirs[s.Directory] {
-			return devcontract.Fail(4, "duplicate_source", "repository ID, common directory or workspace directory has duplicate mappings")
+			return devcontract.Fail(sourceConflictExit, "duplicate_source", "repository ID, common directory or workspace directory has duplicate mappings")
 		}
 		origin := originFingerprint(ctx, s.CommonDir)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if origin != "" && origins[origin] {
-			return devcontract.Fail(4, "ambiguous_origin", "multiple registered repositories share an origin; register only the intended source")
+			return devcontract.Fail(sourceConflictExit, "ambiguous_origin", "multiple registered repositories share an origin; register only the intended source")
 		}
 		ids[s.ID], commons[s.CommonDir], dirs[s.Directory] = true, true, true
 		if origin != "" {
 			origins[origin] = true
 		}
 	}
-	if !ids["omniview"] {
-		return devcontract.Fail(2, "missing_host", "source registry requires omniview")
+	if !ids[hostRepositoryID] {
+		return devcontract.Fail(sourceUsageExit, "missing_host", "source registry requires omniview")
 	}
 	return ctx.Err()
 }
@@ -238,7 +243,7 @@ func Init(ctx context.Context, opts InitOptions) (Registry, error) {
 		return reg, err
 	}
 	if opts.Root == "" {
-		return reg, devcontract.Fail(2, "missing_root", "repository root is required")
+		return reg, devcontract.Fail(sourceUsageExit, "missing_root", "repository root is required")
 	}
 	unlock, err := lockRoot(root)
 	if err != nil {
@@ -271,12 +276,12 @@ func Init(ctx context.Context, opts InitOptions) (Registry, error) {
 	if data, e := os.ReadFile(path); e == nil {
 		var old Registry
 		if json.Unmarshal(data, &old) != nil {
-			return Registry{}, devcontract.Fail(4, "invalid_registry", "existing registry is invalid; repair it explicitly")
+			return Registry{}, devcontract.Fail(sourceConflictExit, "invalid_registry", "existing registry is invalid; repair it explicitly")
 		}
 		previous, _ := json.Marshal(old)
 		next, _ := json.Marshal(reg)
 		if string(previous) != string(next) {
-			return Registry{}, devcontract.Fail(4, "registry_exists", "registry already exists with different sources; existing mappings are retained")
+			return Registry{}, devcontract.Fail(sourceConflictExit, "registry_exists", "registry already exists with different sources; existing mappings are retained")
 		}
 		return old, nil
 	} else if !os.IsNotExist(e) {
@@ -299,14 +304,23 @@ func LoadRegistry(ctx context.Context, root string) (Registry, error) {
 		return reg, err
 	}
 	for _, s := range reg.Repositories {
-		if err := verifySource(ctx, s, s.DefaultRef); err != nil {
+		if err = verifySource(ctx, s, s.DefaultRef); err != nil {
 			return reg, err
 		}
-		if _, err := s.resolve(ctx, s.DefaultRef, false); err != nil {
+		if _, err = s.resolve(ctx, s.DefaultRef, false); err != nil {
 			return reg, err
 		}
 	}
 	return reg, validateSources(ctx, reg.Repositories)
+}
+
+func readRegistryFile(root string) ([]byte, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return dir.ReadFile(".omniview-dev/repositories.json")
 }
 
 // readRegistry checks persistent identities without requiring every registered
@@ -318,9 +332,9 @@ func readRegistry(ctx context.Context, root string) (Registry, error) {
 	}
 	path := filepath.Join(root, ".omniview-dev", "repositories.json")
 	if canonical, err := devcontract.CanonicalPath(path); err != nil || canonical != path {
-		return reg, devcontract.Fail(4, "invalid_registry", "registry cannot be redirected")
+		return reg, devcontract.Fail(sourceConflictExit, "invalid_registry", "registry cannot be redirected")
 	}
-	data, err := os.ReadFile(path)
+	data, err := readRegistryFile(root)
 	if os.IsNotExist(err) {
 		return reg, devcontract.Fail(3, "missing_registry", "initialize the repository root first")
 	}
@@ -330,42 +344,53 @@ func readRegistry(ctx context.Context, root string) (Registry, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err = decoder.Decode(&reg); err != nil || reg.SchemaVersion != 1 || decoder.Decode(new(any)) != io.EOF {
-		return reg, devcontract.Fail(2, "invalid_registry", "invalid repository registry")
+		return reg, devcontract.Fail(sourceUsageExit, "invalid_registry", "invalid repository registry")
 	}
+	return reg, validateRegistryMappings(ctx, reg.Repositories)
+}
+
+func validateRegistryMappings(ctx context.Context, sources []Source) error {
 	ids, commons, dirs, trees := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, s := range reg.Repositories {
+	for _, s := range sources {
 		if !safeID(s.ID) || !safeID(s.Directory) || s.Directory == ".local" || s.Directory == "workspace.json" ||
 			strings.TrimSpace(s.DefaultRef) == "" || strings.ContainsAny(s.DefaultRef, "\x00\r\n") {
-			return reg, devcontract.Fail(2, "invalid_registry", "invalid source mapping")
+			return devcontract.Fail(sourceUsageExit, "invalid_registry", "invalid source mapping")
 		}
 		if ids[s.ID] || commons[s.CommonDir] || dirs[s.Directory] {
-			return reg, devcontract.Fail(4, "duplicate_source", "repository ID, common directory or workspace directory has duplicate mappings")
+			return devcontract.Fail(sourceConflictExit, "duplicate_source", "repository ID, common directory or workspace directory has duplicate mappings")
 		}
 		if s.Worktree != "" && trees[s.Worktree] {
-			return reg, devcontract.Fail(4, "duplicate_source", "source checkout has duplicate mappings")
+			return devcontract.Fail(sourceConflictExit, "duplicate_source", "source checkout has duplicate mappings")
 		}
 		trees[s.Worktree] = true
 		ids[s.ID], commons[s.CommonDir], dirs[s.Directory] = true, true, true
-		for _, path := range []string{s.CommonDir, s.Worktree} {
-			if path == "" && s.CommonDir != "" {
-				continue
-			}
-			if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-				return reg, devcontract.Fail(2, "invalid_registry", "registry paths must be absolute and clean")
-			}
-			// A denied traversal is not evidence of a redirect. Selected sources
-			// and catalog audits must still pass verifySource before use.
-			canonical, err := devcontract.CanonicalPath(path)
-			if os.IsPermission(err) {
-				continue
-			}
-			if err != nil || canonical != path {
-				return reg, devcontract.Fail(4, "source_changed", "registered source path changed: "+s.ID)
-			}
+		if err := validateRegistryPaths(s); err != nil {
+			return err
 		}
 	}
-	if !ids["omniview"] {
-		return reg, devcontract.Fail(2, "missing_host", "source registry requires omniview")
+	if !ids[hostRepositoryID] {
+		return devcontract.Fail(sourceUsageExit, "missing_host", "source registry requires omniview")
 	}
-	return reg, ctx.Err()
+	return ctx.Err()
+}
+
+func validateRegistryPaths(s Source) error {
+	for _, path := range []string{s.CommonDir, s.Worktree} {
+		if path == "" && s.CommonDir != "" {
+			continue
+		}
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return devcontract.Fail(sourceUsageExit, "invalid_registry", "registry paths must be absolute and clean")
+		}
+		// A denied traversal is not evidence of a redirect. Selected sources
+		// and catalog audits must still pass verifySource before use.
+		canonical, err := devcontract.CanonicalPath(path)
+		if os.IsPermission(err) {
+			continue
+		}
+		if err != nil || canonical != path {
+			return devcontract.Fail(sourceConflictExit, "source_changed", "registered source path changed: "+s.ID)
+		}
+	}
+	return nil
 }

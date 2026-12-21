@@ -114,29 +114,31 @@ func StoredLinkProtocolEvidence(collection string, current LinkProtocolEvidence)
 
 // A nonempty state means a probe is needed; only a valid report is returned.
 func readCollectionEvidence(path string) (LinkProtocolEvidence, string, error) {
-	var stored LinkProtocolEvidence
+	var stored, empty LinkProtocolEvidence
 	err := devsession.ReadPrivateJSON(path, &stored)
 	switch {
 	case os.IsNotExist(err):
-		return LinkProtocolEvidence{}, "No protocol report", nil
+		return empty, "No protocol report", nil
 	case err != nil:
 		var record *devsession.RecordError
 		if errors.As(err, &record) {
-			return LinkProtocolEvidence{}, "", collectionEvidenceError(record.Reason)
+			return empty, "", collectionEvidenceError(record.Reason)
 		}
-		return LinkProtocolEvidence{}, "", collectionEvidenceError("read failed")
+		return empty, "", collectionEvidenceError("read failed")
 	case stored.validate() == nil:
 		return stored, "", nil
 	case stored.Protocol == probeProtocol && stored.AtomicDist && stored.Peers && stored.Runtime && len(stored.Versions) == 1 && stored.Versions[0] != "":
-		return LinkProtocolEvidence{}, "Stale protocol report", nil
+		return empty, "Stale protocol report", nil
 	default:
-		return LinkProtocolEvidence{}, "", collectionEvidenceError("incomplete or incompatible report")
+		return empty, "", collectionEvidenceError("incomplete or incompatible report")
 	}
 }
 
+const protocolUnprovedExit = 3
+
 func collectionEvidenceError(reason string) error {
-	failure := devcontract.Fail(3, "link_protocol_unproved", "cannot use implicit collection report link-protocol.json for pnpm "+devcompose.Version+": "+reason+"; supply a successful pinned report with --link-evidence FILE")
-	failure.Details = map[string]any{"source": "collection", "explicit": false, "pnpmVersion": devcompose.Version, "reason": reason}
+	failure := devcontract.Fail(protocolUnprovedExit, "link_protocol_unproved", "cannot use implicit collection report link-protocol.json for pnpm "+devcompose.Version+": "+reason+"; supply a successful pinned report with --link-evidence FILE")
+	failure.Details = map[string]any{"source": "collection", "explicit": false, "pnpmVersion": devcompose.Version, reasonDetail: reason}
 	return failure
 }
 
@@ -261,7 +263,8 @@ func newProtocolProbe(ctx context.Context) *protocolProbe {
 }
 
 // execute is the whole probe: the registry, a temporary directory that is removed whatever happens, the gates, and the report they earn.
-func (p *protocolProbe) execute() (evidence LinkProtocolEvidence, err error) {
+func (p *protocolProbe) execute() (LinkProtocolEvidence, error) {
+	var evidence LinkProtocolEvidence
 	caller := p.ctx
 	bounded, cancel := context.WithTimeout(caller, p.bound)
 	defer cancel()
@@ -274,18 +277,17 @@ func (p *protocolProbe) execute() (evidence LinkProtocolEvidence, err error) {
 		return evidence, err
 	}
 	// The directory holds disposable fixtures only. It is removed after the run has returned, and the run returns only after the processes it started are gone.
-	defer func() {
-		if os.RemoveAll(scratch) != nil {
-			evidence = LinkProtocolEvidence{}
-			err = errors.Join(err, errors.New("could not remove protocol probe scratch directory"))
-		}
-	}()
 	root, err := devcontract.CanonicalPath(scratch)
+	if err == nil {
+		if runErr := p.run(root); runErr != nil {
+			err = p.explain(caller, bounded, runErr)
+		}
+	}
+	if os.RemoveAll(scratch) != nil {
+		err = errors.Join(err, errors.New("could not remove protocol probe scratch directory"))
+	}
 	if err != nil {
 		return evidence, err
-	}
-	if err = p.run(root); err != nil {
-		return evidence, p.explain(caller, bounded, err)
 	}
 	evidence = LinkProtocolEvidence{Protocol: probeProtocol, Versions: []string{p.version}, AtomicDist: true, Peers: true, Runtime: true}
 	return evidence, evidence.validate()

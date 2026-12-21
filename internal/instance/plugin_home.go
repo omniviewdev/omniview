@@ -31,8 +31,8 @@ func isolatedPluginEnvironment(root, id string, env []string) ([]string, error) 
 	} else if !os.IsExist(err) {
 		return nil, err
 	}
-	if err := devsession.ValidatePrivateDirectory(home); err != nil {
-		return nil, err
+	if validateErr := devsession.ValidatePrivateDirectory(home); validateErr != nil {
+		return nil, validateErr
 	}
 	// ChildEnvironment allocated this slice for the plugin. Preserve provider
 	// overrides and session sockets; only redirect user-directory discovery.
@@ -40,7 +40,7 @@ func isolatedPluginEnvironment(root, id string, env []string) ([]string, error) 
 	for _, entry := range env {
 		key, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(key) {
-		case "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME":
+		case "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", xdgDataHome, xdgCacheHome, "XDG_STATE_HOME":
 			continue
 		}
 		out = append(out, entry)

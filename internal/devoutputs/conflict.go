@@ -45,13 +45,15 @@ func (c *Conflict) Error() string {
 		detail = ": " + c.cause.Error()
 	}
 	message := fmt.Sprintf("%s: %s producer %s at %s (%s, %s)%s; %s", c.Code, c.Producer, c.Consumer, c.Target, c.Ownership, c.Phase, detail, c.Guidance)
+	var messageSb48 strings.Builder
 	for _, argv := range c.NextCommands {
 		quoted := make([]string, len(argv))
 		for i, arg := range argv {
 			quoted[i] = "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"
 		}
-		message += "\n" + strings.Join(quoted, " ")
+		messageSb48.WriteString("\n" + strings.Join(quoted, " "))
 	}
+	message += messageSb48.String()
 	return message
 }
 func (c *Conflict) Unwrap() error { return c.cause }
@@ -92,7 +94,7 @@ func conflict(spec specification, ownership, phase string, actual, expected snap
 		return c
 	}
 	if len(actual) == 0 {
-		c.TargetState = "absent"
+		c.TargetState = absentKind
 		c.Guidance += " The entire output is absent; there is nothing to preserve."
 		if dependencyBoundary(spec.Kind) {
 			c.Guidance += " Inspect the recorded installation and recompose while stopped; do not create an empty replacement."
@@ -112,7 +114,7 @@ func conflict(spec specification, ownership, phase string, actual, expected snap
 		}
 	}
 	for p, v := range expected {
-		if v.Kind != "absent" && actual[p] != v {
+		if v.Kind != absentKind && actual[p] != v {
 			paths[p] = true
 		}
 	}
@@ -136,10 +138,10 @@ func conflict(spec specification, ownership, phase string, actual, expected snap
 		c.ChangedPaths = append(c.ChangedPaths, path)
 		a, e := actual[p].Kind, expected[p].Kind
 		if a == "" {
-			a = "absent"
+			a = absentKind
 		}
 		if e == "" {
-			e = "absent"
+			e = absentKind
 		}
 		c.Differences = append(c.Differences, Difference{Path: path, ActualKind: a, ExpectedKind: e})
 	}

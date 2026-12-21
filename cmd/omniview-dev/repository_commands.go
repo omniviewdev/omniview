@@ -12,17 +12,17 @@ import (
 
 func addRepositoryCommands(root *cobra.Command) {
 	group := &cobra.Command{Use: "repository", Short: "Manage source repositories"}
-	for _, verb := range []string{"add", "remove", "list"} {
+	for _, verb := range []string{repositoryAdd, removeVerb, listVerb} {
 		var collection, id, path, ref, directory string
 		var jsonOutput bool
 		cmd := &cobra.Command{Use: verb + " [ID]", Short: "Repository " + verb}
 		flags := cmd.Flags()
 		flags.StringVar(&collection, "root", "", "repository collection root")
 		flags.BoolVar(&jsonOutput, "json", false, "machine-readable result")
-		if verb != "list" {
+		if verb != listVerb {
 			flags.StringVar(&id, "id", "", "repository ID")
 		}
-		if verb == "add" {
+		if verb == repositoryAdd {
 			flags.StringVar(&path, "source", "", "existing local Git repository")
 			flags.StringVar(&ref, "ref", "", "default Git ref")
 			flags.StringVar(&directory, "directory", "", "workspace worktree directory")
@@ -49,13 +49,13 @@ func addRepositoryCommands(root *cobra.Command) {
 				}
 				id = args[0]
 			}
-			if verb != "list" && id == "" {
+			if verb != listVerb && id == "" {
 				return fail(devcontract.Fail(2, "usage", "repository ID is required"))
 			}
-			if verb == "list" && id != "" {
+			if verb == listVerb && id != "" {
 				return fail(devcontract.Fail(2, "usage", "repository list accepts no target"))
 			}
-			if verb == "add" && path == "" {
+			if verb == repositoryAdd && path == "" {
 				return fail(devcontract.Fail(2, "usage", "repository add requires --source"))
 			}
 			collection, err := workspaceCollectionRoot(collection)
@@ -64,11 +64,11 @@ func addRepositoryCommands(root *cobra.Command) {
 			}
 			var value any
 			switch verb {
-			case "add":
+			case repositoryAdd:
 				value, err = devworkspace.AddRepository(cmd.Context(), collection, devworkspace.SourceSpec{ID: id, Path: path, DefaultRef: ref, Directory: directory})
-			case "remove":
+			case removeVerb:
 				value, err = devworkspace.RemoveRepository(cmd.Context(), collection, id)
-			case "list":
+			case listVerb:
 				value, err = devworkspace.LoadRegistry(cmd.Context(), collection)
 			}
 			if err != nil {

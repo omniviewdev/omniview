@@ -1,26 +1,23 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 
+	"github.com/spf13/cobra"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devworkspace"
-	"github.com/spf13/cobra"
 )
 
 func newPNPMLockCommand() *cobra.Command {
 	var consumer, approval string
 	cmd := newWorkspaceCommand("pnpm-lock", func(cmd *cobra.Command, c workspaceCommand) error {
-		if consumer == "" {
-			return devcontract.Fail(2, "usage", "--consumer must name a canonical pnpm root relative to the workspace")
-		}
-		if cmd.Flags().Changed("apply") {
-			if raw, err := hex.DecodeString(approval); err != nil || len(raw) != 32 {
-				return devcontract.Fail(2, "usage", "--apply requires the SHA-256 approval from a pnpm-lock preview")
-			}
+		if err := validateLockApproval(consumer, approval, cmd.Flags().Changed("apply")); err != nil {
+			return err
 		}
 		w, manager, err := resolveWorkspaceCLI(cmd.Context(), c)
 		var result devworkspace.PNPMLockResult
@@ -32,7 +29,7 @@ func newPNPMLockCommand() *cobra.Command {
 			if errors.As(err, &failure) {
 				return failure
 			}
-			return devcontract.Fail(5, "canonical_lock_failed", err.Error())
+			return devcontract.Fail(exitOperation, "canonical_lock_failed", err.Error())
 		}
 		out := cmd.OutOrStdout()
 		if c.json {
@@ -57,4 +54,16 @@ func newPNPMLockCommand() *cobra.Command {
 	cmd.Flags().StringVar(&consumer, "consumer", "", "workspace-relative selected pnpm root containing pnpm-lock.yaml")
 	cmd.Flags().StringVar(&approval, "apply", "", "apply only the matching preview SHA-256 approval")
 	return cmd
+}
+
+func validateLockApproval(consumer, approval string, apply bool) error {
+	if consumer == "" {
+		return devcontract.Fail(exitUsage, "usage", "--consumer must name a canonical pnpm root relative to the workspace")
+	}
+	if apply {
+		if raw, err := hex.DecodeString(approval); err != nil || len(raw) != sha256.Size {
+			return devcontract.Fail(exitUsage, "usage", "--apply requires the SHA-256 approval from a pnpm-lock preview")
+		}
+	}
+	return nil
 }

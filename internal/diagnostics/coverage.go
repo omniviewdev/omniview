@@ -33,6 +33,22 @@ const (
 	decreased    endpointReason = "cumulative value or count decreased"
 )
 
+func (m Metric) cumulative() bool {
+	return m.Kind == kindCounter || m.Kind == kindHistogram
+}
+
+func endpointChange(kind string, first, last *Point) endpointReason {
+	switch {
+	case !first.StartTime.Equal(last.StartTime):
+		return startChanged
+	case kind == kindCounter && last.Value < first.Value,
+		kind == kindHistogram && last.Count < first.Count:
+		return decreased
+	default:
+		return ""
+	}
+}
+
 // walkEndpoints joins only cumulative instruments. A different kind cannot be
 // used as a baseline, even when the name and attributes still match.
 func walkEndpoints(first, last Snapshot, visit func(string, Metric, Point, Point, endpointReason)) {
@@ -40,10 +56,11 @@ func walkEndpoints(first, last Snapshot, visit func(string, Metric, Point, Point
 		metric *Metric
 		point  *Point
 	}
+	var absent Point
 	starts := make(map[string]endpoint)
 	for i := range first.Metrics {
 		m := &first.Metrics[i]
-		if m.Kind != "counter" && m.Kind != "histogram" {
+		if !m.cumulative() {
 			continue
 		}
 		for j := range m.Points {
@@ -52,41 +69,33 @@ func walkEndpoints(first, last Snapshot, visit func(string, Metric, Point, Point
 		}
 	}
 	for _, m := range last.Metrics {
-		if m.Kind != "counter" && m.Kind != "histogram" {
+		if !m.cumulative() {
 			continue
 		}
 		for _, p := range m.Points {
 			key := pointKey(m.Name, p)
 			a, ok := starts[key]
 			if !ok || a.metric.Kind != m.Kind {
-				visit(key, m, Point{}, p, added)
+				visit(key, m, absent, p, added)
 				continue
 			}
 			delete(starts, key)
-			var reason endpointReason
-			switch {
-			case !a.point.StartTime.Equal(p.StartTime):
-				reason = startChanged
-			case m.Kind == "counter" && p.Value < a.point.Value,
-				m.Kind == "histogram" && p.Count < a.point.Count:
-				reason = decreased
-			}
-			visit(key, m, *a.point, p, reason)
+			visit(key, m, *a.point, p, endpointChange(m.Kind, a.point, &p))
 		}
 	}
 	for key, a := range starts {
-		visit(key, *a.metric, *a.point, Point{}, missing)
+		visit(key, *a.metric, *a.point, absent, missing)
 	}
 }
 
 func coverageStatus(h Health) string {
 	if h.Complete {
-		return "complete"
+		return statusComplete
 	}
 	if h.Endpoints.StartChanged.Count != 0 || h.Endpoints.Decreased.Count != 0 {
 		return "reset"
 	}
-	return "incomplete"
+	return statusIncomplete
 }
 
 func captureCoverage(c *Capture) Health {
@@ -131,7 +140,8 @@ func captureCoverage(c *Capture) Health {
 			issues.Decreased.record(metric.Name)
 		}
 	})
-	if *issues != (EndpointIssues{}) {
+	var noIssues EndpointIssues
+	if *issues != noIssues {
 		health.Complete = false
 		if health.LastError == "" {
 			switch {

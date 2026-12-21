@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -11,6 +12,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+)
+
+const (
+	runtimeUnverified = "unverified"
 )
 
 // RuntimeHealth keeps independent observations independent. Unknown never means ready.
@@ -34,9 +39,9 @@ type RuntimeHealth struct {
 
 // CheckoutStatus is a filesystem observation, not a served-source attestation.
 type CheckoutStatus struct {
-	Commit       string `json:"commit"`
-	Branch       string `json:"branch,omitempty"`
-	Dirty        bool   `json:"dirty"`
+	Commit string `json:"commit"`
+	Branch string `json:"branch,omitempty"`
+	Dirty  bool   `json:"dirty"`
 	// Dirty is raw Git status. These counts never change checkout identity.
 	AttestedChanges   int    `json:"attestedChanges,omitempty"`
 	AuthoredOrUnknown int    `json:"authoredOrUnknown,omitempty"`
@@ -69,49 +74,9 @@ func observeCheckoutChanges(ctx context.Context, directory string, pending *chec
 	if err != nil {
 		return state, err
 	}
-	var changes, untracked []string
-	records := strings.Split(porcelain, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		switch {
-		case strings.HasPrefix(record, "# branch.oid "):
-			state.Commit = strings.TrimPrefix(record, "# branch.oid ")
-		case strings.HasPrefix(record, "# branch.head "):
-			state.Branch = strings.TrimPrefix(record, "# branch.head ")
-			if state.Branch == "(detached)" {
-				// This is also a legal branch name; resolve the rare ambiguity.
-				state.Branch, err = git(ctx, directory, "", "branch", "--show-current")
-				if err != nil {
-					return state, err
-				}
-				state.Branch = strings.TrimSpace(state.Branch)
-			}
-		case record == "" || strings.HasPrefix(record, "# "):
-			continue
-		default:
-			path, xy, parseErr := parseGitStatusRecord(record)
-			if parseErr != nil {
-				return state, parseErr
-			}
-			state.Dirty = true
-			state.AuthoredOrUnknown++
-			if pending != nil && (xy == ".M" || xy == ".D" || record[0] == '?') {
-				pending.add(filepath.Join(directory, path), id, xy == ".D")
-			}
-			changes = append(changes, record)
-			if record[0] == '?' {
-				untracked = append(untracked, path)
-			}
-			if record[0] == '2' {
-				// A rename/copy has a second NUL-delimited original pathname,
-				// which must never be parsed as a header or untracked entry.
-				i++
-				if i >= len(records) || records[i] == "" {
-					return state, fmt.Errorf("incomplete checkout rename record")
-				}
-				changes = append(changes, records[i])
-			}
-		}
+	changes, untracked, err := state.parseChanges(ctx, directory, porcelain, pending, id)
+	if err != nil {
+		return state, err
 	}
 	if state.Commit == "" || state.Commit == "(initial)" {
 		return CheckoutStatus{}, fmt.Errorf("selected checkout has no HEAD commit")
@@ -135,6 +100,67 @@ func observeCheckoutChanges(ctx context.Context, directory string, pending *chec
 	}
 	state.SourceDigest = hex.EncodeToString(hash.Sum(nil))
 	return state, nil
+}
+
+func (state *CheckoutStatus) parseChanges(ctx context.Context, directory, porcelain string, pending *checkoutChanges, id string) ([]string, []string, error) {
+	var changes, untracked []string
+	records := strings.Split(porcelain, "\x00")
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		switch {
+		case strings.HasPrefix(record, "# branch.oid "):
+			state.Commit = strings.TrimPrefix(record, "# branch.oid ")
+			continue
+		case strings.HasPrefix(record, "# branch.head "):
+			if err := state.readBranch(ctx, directory, record); err != nil {
+				return nil, nil, err
+			}
+			continue
+		case record == "" || strings.HasPrefix(record, "# "):
+			continue
+		}
+		path, xy, parseErr := parseGitStatusRecord(record)
+		if parseErr != nil {
+			return nil, nil, parseErr
+		}
+		state.Dirty = true
+		state.AuthoredOrUnknown++
+		pending.trackChange(directory, path, id, xy, record[0] == '?')
+		changes = append(changes, record)
+		if record[0] == '?' {
+			untracked = append(untracked, path)
+		}
+		if record[0] == '2' {
+			// A rename/copy has a second NUL-delimited original pathname,
+			// which must never be parsed as a header or untracked entry.
+			i++
+			if i >= len(records) || records[i] == "" {
+				return nil, nil, errors.New("incomplete checkout rename record")
+			}
+			changes = append(changes, records[i])
+		}
+	}
+	return changes, untracked, nil
+}
+
+func (pending *checkoutChanges) trackChange(directory, path, id, xy string, untracked bool) {
+	if pending != nil && (xy == ".M" || xy == ".D" || untracked) {
+		pending.add(filepath.Join(directory, path), id, xy == ".D")
+	}
+}
+
+func (state *CheckoutStatus) readBranch(ctx context.Context, directory, record string) error {
+	state.Branch = strings.TrimPrefix(record, "# branch.head ")
+	if state.Branch == "(detached)" {
+		// This is also a legal branch name; resolve the rare ambiguity.
+		branch, err := git(ctx, directory, "", "branch", "--show-current")
+		if err != nil {
+			state.Branch = branch
+			return err
+		}
+		state.Branch = strings.TrimSpace(branch)
+	}
+	return nil
 }
 
 // Hash links themselves and describe special files without opening their targets.
@@ -181,9 +207,19 @@ func (r checkoutContextReader) Read(buffer []byte) (int, error) {
 	return r.reader.Read(buffer)
 }
 
+// Observation starts without a publication or inspected documents.
+func initialRuntimeHealth(liveness, servedSource, readiness string) RuntimeHealth {
+	var health RuntimeHealth
+	health.Liveness, health.ServedSource, health.Readiness = liveness, servedSource, readiness
+	health.Build, health.Dependencies = observationUnknown, observationUnknown
+	health.HMR, health.SourceReload = runtimeUnverified, runtimeUnverified
+	return health
+}
+
 func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) Status {
-	status.Health = RuntimeHealth{Liveness: "alive", Build: "unknown", Dependencies: "unknown", ServedSource: "unknown", CheckoutSinceReady: "unknown", Readiness: "unknown", HMR: "unverified", SourceReload: "unverified"}
-	status.Health.UI = "unobserved"
+	status.Health = initialRuntimeHealth("alive", observationUnknown, observationUnknown)
+	status.Health.CheckoutSinceReady = observationUnknown
+	status.Health.UI = documentUnobserved
 	s.feedbackMu.Lock()
 	if f := s.feedback; f != nil {
 		status.Health.Publication = f.sequence
@@ -196,10 +232,10 @@ func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) 
 		status.RecoveryCommand = failureRecoveryCommand(status.Workspace, status.LastError)
 	}
 	if len(status.Builds) > 0 {
-		status.Health.Build = "ready"
+		status.Health.Build = buildReadyPhase
 	}
 	for node, build := range status.Builds {
-		if build.Phase == "error" || build.Phase == "invalidated" {
+		if build.Phase == launchErrorPhase || build.Phase == "invalidated" {
 			status.Health.Build = "failed"
 			status.FailedStage = node
 			break
@@ -208,8 +244,8 @@ func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) 
 			status.Health.Build = "building"
 		}
 	}
-	if report, err := s.manager.InspectLinks(ctx, status.Manifest.WorkspaceID); err == nil && report.Phase == "linked" {
-		status.Health.Dependencies = "current"
+	if report, err := s.manager.InspectLinks(ctx, status.Manifest.WorkspaceID); err == nil && report.Phase == linkPhaseLinked {
+		status.Health.Dependencies = currentUIFlavor
 		for _, resolution := range report.Resolutions {
 			if resolution.Problem != "" {
 				status.Health.Dependencies = "stale"
@@ -226,7 +262,7 @@ func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) 
 	}
 	for _, checkout := range status.Checkouts {
 		if checkout.Error != "" {
-			status.Health.CheckoutSinceReady = "unknown"
+			status.Health.CheckoutSinceReady = observationUnknown
 		}
 	}
 	if status.Instance != nil {

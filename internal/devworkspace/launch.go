@@ -14,12 +14,23 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devbaseline"
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/devsession"
+)
+
+const (
+	launchStoppedPhase        = "stopped"
+	recoveryCommandDetail     = "recoveryCommand"
+	launchRunArg              = "run"
+	workspaceCommandArg       = "workspace"
+	linkEvidenceRequiredCode  = "link_evidence_required"
+	supervisorUnreachableCode = "supervisor_unreachable"
+	launchPrerequisiteExit    = 3
 )
 
 // LaunchOptions is persisted privately so up/restart use the same explicit
@@ -41,6 +52,19 @@ type LaunchOptions struct {
 	Timeout         time.Duration        `json:"timeout"`
 }
 
+const (
+	launchFailureExit  = 5
+	launchTimeoutExit  = 7
+	launchErrorPhase   = "error"
+	launchCrashedPhase = "crashed"
+)
+
+func stoppedSupervisorHistory(w Workspace, generation string) Status {
+	var status Status
+	status.Workspace, status.Generation, status.Phase = w, generation, launchStoppedPhase
+	return supervisorHistory(status)
+}
+
 // Plugin runtime selections.
 const (
 	PluginRuntimeManaged = "managed"
@@ -55,11 +79,11 @@ func (o LaunchOptions) validate() error {
 	if err := validateUI(o.UI); err != nil {
 		return err
 	}
-	if o.Mode != "browser" && o.Mode != "native" {
-		return devcontract.Fail(2, "invalid_mode", "mode must be browser or native")
+	if o.Mode != browserMode && o.Mode != nativeLaunchMode {
+		return devcontract.Fail(workspaceUsageExit, "invalid_mode", "mode must be browser or native")
 	}
-	if o.MCP && o.Mode != "native" {
-		return devcontract.Fail(2, "invalid_mcp_mode", "native MCP requires --mode native")
+	if o.MCP && o.Mode != nativeLaunchMode {
+		return devcontract.Fail(workspaceUsageExit, "invalid_mcp_mode", "native MCP requires --mode native")
 	}
 	return o.validatePluginRuntime()
 }
@@ -68,11 +92,11 @@ func (o LaunchOptions) validatePluginRuntime() error {
 	switch o.PluginRuntime {
 	case "", PluginRuntimeManaged:
 	case PluginRuntimeArchive:
-		if o.Mode != "browser" || o.Watch || o.LiveFrontend {
-			return devcontract.Fail(2, "archive_runtime_options", "--plugin-runtime archive requires --mode browser --watch=false --live-frontend=false")
+		if o.Mode != browserMode || o.Watch || o.LiveFrontend {
+			return devcontract.Fail(workspaceUsageExit, "archive_runtime_options", "--plugin-runtime archive requires --mode browser --watch=false --live-frontend=false")
 		}
 	default:
-		return devcontract.Fail(2, "invalid_plugin_runtime", "plugin runtime must be managed or archive")
+		return devcontract.Fail(workspaceUsageExit, "invalid_plugin_runtime", "plugin runtime must be managed or archive")
 	}
 	return nil
 }
@@ -195,14 +219,14 @@ func (m *Manager) startGeneration(ctx context.Context, name string, o LaunchOpti
 	if err != nil {
 		return status, err
 	}
-	if status.Phase != "stopped" && status.Phase != "crashed" {
+	if status.Phase != launchStoppedPhase && status.Phase != launchCrashedPhase {
 		recovery := runningRecoveryCommand(status)
 		message := fmt.Sprintf("workspace has an owned supervisor in launch phase %q; next: %s", status.Phase, recovery)
 		if status.RecoveryGuidance != "" {
 			message += ". " + status.RecoveryGuidance
 		}
-		failure := devcontract.Fail(4, "workspace_running", message)
-		failure.Details = map[string]any{"recoveryCommand": recovery}
+		failure := devcontract.Fail(workspaceConflictExit, "workspace_running", message)
+		failure.Details = map[string]any{recoveryCommandDetail: recovery}
 		return status, failure
 	}
 	selection, err := devsdk.SelectionOf(w.ResolvedWorkspace)
@@ -230,9 +254,10 @@ func (m *Manager) startGeneration(ctx context.Context, name string, o LaunchOpti
 			return Status{}, err
 		}
 	}
-	command := exec.Command(executable, "workspace", "supervise", "--root", m.Root, "--workspace", w.Root)
+	command := exec.CommandContext(context.WithoutCancel(ctx), executable, workspaceCommandArg, "supervise", rootArg, m.Root, workspaceArg, w.Root) //nolint:gosec // G204: the selected supervisor executable receives workspace paths as separate arguments.
 	attempt := uuid.NewString()
-	command.Env = append(environment, "OMNIVIEW_LAUNCH_ATTEMPT="+attempt)
+	command.Env = environment
+	command.Env = append(command.Env, "OMNIVIEW_LAUNCH_ATTEMPT="+attempt)
 	if generation != "" {
 		command.Env = append(command.Env, supervisorGenerationEnvironment+"="+generation)
 	}
@@ -254,7 +279,7 @@ func (m *Manager) startGeneration(ctx context.Context, name string, o LaunchOpti
 				actualExecutable = resolved
 			}
 			if actualExecutable != launched {
-				failure := devcontract.Fail(4, "launch_authorization_invalid", "retained supervisor launch did not execute the selected native controller")
+				failure := devcontract.Fail(workspaceConflictExit, "launch_authorization_invalid", "retained supervisor launch did not execute the selected native controller")
 				failure.Details = map[string]any{"selectedExecutable": launched, "actualExecutable": process.Executable}
 				captureErr = failure
 			}
@@ -334,10 +359,10 @@ func (m *Manager) downSupervisor(ctx context.Context, name string, fence bool, g
 			return status, err
 		}
 		if record.Generation != status.Generation {
-			return status, devcontract.Fail(4, "stale_target", "workspace generation changed during shutdown")
+			return status, devcontract.Fail(workspaceConflictExit, "stale_target", "workspace generation changed during shutdown")
 		}
 		if process != nil && record.Process != *process {
-			return status, devcontract.Fail(4, "stale_target", "supervisor native invocation changed during shutdown")
+			return status, devcontract.Fail(workspaceConflictExit, "stale_target", "supervisor native invocation changed during shutdown")
 		}
 		if err = verifySupervisor(record, w); errors.Is(err, devsession.ErrProcessGone) {
 			return status, nil
@@ -346,7 +371,7 @@ func (m *Manager) downSupervisor(ctx context.Context, name string, fence bool, g
 		}
 		select {
 		case <-ctx.Done():
-			return status, devcontract.Fail(7, "timeout", "owned supervisor did not finish shutdown")
+			return status, devcontract.Fail(launchTimeoutExit, "timeout", "owned supervisor did not finish shutdown")
 		case <-ticker.C:
 		}
 	}
@@ -360,7 +385,7 @@ func (m *Manager) Restart(ctx context.Context, name string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	if err := ResolveLaunchUI(&options, false); err != nil {
+	if err = ResolveLaunchUI(&options, false); err != nil {
 		return Status{}, err
 	}
 	// Restart can start an absent or exited generation, but never adopts a
@@ -380,7 +405,7 @@ func (m *Manager) Restart(ctx context.Context, name string) (Status, error) {
 			return stopped, err
 		}
 		if record.Generation != stopped.Generation {
-			return stopped, devcontract.Fail(4, "stale_target", "workspace generation changed during restart")
+			return stopped, devcontract.Fail(workspaceConflictExit, "stale_target", "workspace generation changed during restart")
 		}
 		if err = verifySupervisor(record, w); errors.Is(err, devsession.ErrProcessGone) {
 			break
@@ -389,7 +414,7 @@ func (m *Manager) Restart(ctx context.Context, name string) (Status, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return stopped, devcontract.Fail(7, "timeout", "owned supervisor did not finish shutdown")
+			return stopped, devcontract.Fail(launchTimeoutExit, "timeout", "owned supervisor did not finish shutdown")
 		case <-ticker.C:
 		}
 	}
@@ -407,22 +432,24 @@ func (m *Manager) supervisorTargetCommand(ctx context.Context, name, command, ge
 	var record supervisorRecord
 	if err = readLaunchJSON(launchPath(w, "supervisor.json"), &record); err != nil {
 		if os.IsNotExist(err) && generation != "" {
-			return Status{}, devcontract.Fail(4, "stale_target", "selected supervisor generation disappeared before shutdown")
+			return Status{}, devcontract.Fail(workspaceConflictExit, "stale_target", "selected supervisor generation disappeared before shutdown")
 		}
 		if os.IsNotExist(err) && (command == supervisorStopCommand || command == supervisorRestartCommand) {
-			return Status{Workspace: w, Phase: "stopped"}, nil
+			var stopped Status
+			stopped.Workspace, stopped.Phase = w, launchStoppedPhase
+			return stopped, nil
 		}
 		return Status{}, err
 	}
 	if generation != "" && record.Generation != generation {
-		return Status{}, devcontract.Fail(4, "stale_target", "workspace generation changed before shutdown")
+		return Status{}, devcontract.Fail(workspaceConflictExit, "stale_target", "workspace generation changed before shutdown")
 	}
 	if process != nil && record.Process != *process {
-		return Status{}, devcontract.Fail(4, "stale_target", "supervisor native invocation changed before shutdown")
+		return Status{}, devcontract.Fail(workspaceConflictExit, "stale_target", "supervisor native invocation changed before shutdown")
 	}
 	if err = verifySupervisor(record, w); err != nil {
 		if errors.Is(err, devsession.ErrProcessGone) && (command == supervisorStopCommand || command == supervisorRestartCommand) {
-			return supervisorHistory(Status{Workspace: w, Generation: record.Generation, Phase: "stopped"}), nil
+			return stoppedSupervisorHistory(w, record.Generation), nil
 		}
 		return Status{}, err
 	}
@@ -435,7 +462,7 @@ func (m *Manager) supervisorTargetCommand(ctx context.Context, name, command, ge
 	}
 	status, err := shutdownSupervisor(ctx, w, record, token, command)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return status, devcontract.Fail(7, "timeout", "shutdown interrupted or timed out; it may still complete. Inspect the selected workspace before retrying: "+workspaceRecoveryCommand(w, "inspect"))
+		return status, devcontract.Fail(launchTimeoutExit, "timeout", "shutdown interrupted or timed out; it may still complete. Inspect the selected workspace before retrying: "+workspaceRecoveryCommand(w, recoveryInspect))
 	}
 	return status, err
 }
@@ -474,7 +501,7 @@ func (s *workspaceSupervisor) graph(ctx context.Context) (*BuildGraph, error) {
 	report, err := s.manager.Link(ctx, s.workspace.Manifest.WorkspaceID, LinkOptions{Evidence: o.LinkEvidence, UI: o.UI})
 	if err != nil {
 		var typed *devcontract.Error
-		if !errors.As(err, &typed) || typed.Code != linkResolutionFailureCode || report.Phase != "linked" {
+		if !errors.As(err, &typed) || typed.Code != linkResolutionFailureCode || report.Phase != linkPhaseLinked {
 			return nil, err
 		}
 	}
@@ -503,7 +530,7 @@ func (s *workspaceSupervisor) graph(ctx context.Context) (*BuildGraph, error) {
 			args := []string{bindingsNode, "DEV=true", "EXTRA_TAGS=devcontrol",
 				"BINDINGS_OUTPUT_DIRECTORY=" + outputDirectory, "HOST_MOD_OUTPUT_DIRECTORY=" + hostModOutput.Directory,
 				"GO_BUILD_CACHE_DIRECTORY=" + s.goBuildCache}
-			if o.Mode == "browser" {
+			if o.Mode == browserMode {
 				args = append(args, "SERVER=true")
 			}
 			if o.MCP {
@@ -522,7 +549,7 @@ func (s *workspaceSupervisor) graph(ctx context.Context) (*BuildGraph, error) {
 			case buildingPhase:
 				s.status.Phase = buildingPhase
 				s.status.LastError = nil
-			case "error", "invalidated":
+			case launchErrorPhase, "invalidated":
 				s.status.Phase = "build-error"
 				s.status.FailedStage = event.Node
 				s.status.LastError = supervisedBuildError(event, s.workspace)
@@ -620,7 +647,7 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 	if err != nil {
 		return err
 	}
-	hostmod := []string{"run", "./scripts/hostmod/main.go", "--root", host, "--output-directory", hostModOutput.Directory}
+	hostmod := []string{launchRunArg, "./scripts/hostmod/main.go", rootArg, host, "--output-directory", hostModOutput.Directory}
 	hostmod = append(hostmod, "--link-history-provider")
 	if !published {
 		hostmod = append(hostmod, "--sdk-source", sdkDirectory)
@@ -700,7 +727,7 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 	}
 	bin := prepared.Directory
 	tags := "devcontrol"
-	if s.options.Mode == "browser" {
+	if s.options.Mode == browserMode {
 		tags = "server," + tags
 	}
 	if s.options.MCP {
@@ -734,7 +761,7 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 		return err
 	}
 	if linked {
-		if _, err = s.runLaunchCommand(ctx, host, env, s.output, "go", "run", "./scripts/hostmod/main.go", "--verify-binary", binary); err != nil {
+		if _, err = s.runLaunchCommand(ctx, host, env, s.output, "go", launchRunArg, "./scripts/hostmod/main.go", "--verify-binary", binary); err != nil {
 			return err
 		}
 	}
@@ -753,7 +780,7 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 			return err
 		}
 	}
-	if s.options.Mode == "native" && runtime.GOOS == "darwin" {
+	if s.options.Mode == nativeLaunchMode && runtime.GOOS == "darwin" {
 		if _, err = s.runLaunchCommand(ctx, host, env, s.output, "task", "darwin:create:dev:app:bundle", "BIN_DIR="+bin, "HOST_MOD_OUTPUT_DIRECTORY="+hostModOutput.Directory, "GO_BUILD_CACHE_DIRECTORY="+s.goBuildCache); err != nil {
 			return err
 		}
@@ -762,7 +789,7 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 }
 
 // nextUI reports whether the new UI is being built: the flavour the Taskfile and the release build select with OMNIVIEW_UI=next.
-func nextUI() bool { return os.Getenv("OMNIVIEW_UI") == "next" }
+func nextUI() bool { return os.Getenv("OMNIVIEW_UI") == nextUIFlavor }
 
 // hostUITags mirrors the Taskfile and release build's compile-time flavour.
 // Do not enable Wails' broader private_mac_apis tag.
@@ -792,7 +819,7 @@ func (s *workspaceSupervisor) hostVariant() string {
 // hostExecutable is the go build output name inside the host output tree.
 func (s *workspaceSupervisor) hostExecutable() string {
 	name := "Omniview"
-	if s.options.Mode == "browser" {
+	if s.options.Mode == browserMode {
 		name += "-server"
 	}
 	if runtime.GOOS == "windows" {
@@ -803,7 +830,7 @@ func (s *workspaceSupervisor) hostExecutable() string {
 
 // hostLaunchRelative is the launched executable inside the host output tree.
 func (s *workspaceSupervisor) hostLaunchRelative() string {
-	if s.options.Mode == "native" && runtime.GOOS == "darwin" {
+	if s.options.Mode == nativeLaunchMode && runtime.GOOS == "darwin" {
 		return filepath.Join("Omniview.dev.app", "Contents", "MacOS", "Omniview")
 	}
 	return s.hostExecutable()
@@ -866,7 +893,7 @@ func (s *workspaceSupervisor) seed(ctx context.Context) error {
 	var prior seedRecord
 	if err = readLaunchJSON(marker, &prior); err == nil {
 		if prior.Source != s.options.BaselineSource {
-			return devcontract.Fail(4, "baseline_conflict", "workspace was already seeded from another explicit source")
+			return devcontract.Fail(workspaceConflictExit, "baseline_conflict", "workspace was already seeded from another explicit source")
 		}
 		raw, err := os.ReadFile(filepath.Join(s.workspace.StateRoot, "baseline.json"))
 		if err != nil {
@@ -881,7 +908,7 @@ func (s *workspaceSupervisor) seed(ctx context.Context) error {
 			return err
 		}
 		if digestGenerated(normalized) != prior.Digest {
-			return devcontract.Fail(4, "baseline_conflict", "seeded baseline receipt changed or disappeared")
+			return devcontract.Fail(workspaceConflictExit, "baseline_conflict", "seeded baseline receipt changed or disappeared")
 		}
 		return s.recordSeed(ctx, false)
 	} else if !os.IsNotExist(err) {
@@ -905,12 +932,12 @@ func (s *workspaceSupervisor) seed(ctx context.Context) error {
 		return err
 	}
 	if intent.Source != s.options.BaselineSource || intent.Baseline == nil {
-		return devcontract.Fail(4, "baseline_conflict", "pending baseline intent belongs to another explicit source")
+		return devcontract.Fail(workspaceConflictExit, "baseline_conflict", "pending baseline intent belongs to another explicit source")
 	}
 	destinationManifest := filepath.Join(s.workspace.StateRoot, "baseline.json")
 	if info, statErr := os.Lstat(destinationManifest); statErr == nil {
 		if !info.Mode().IsRegular() {
-			return devcontract.Fail(4, "baseline_conflict", "published baseline is not a regular file")
+			return devcontract.Fail(workspaceConflictExit, "baseline_conflict", "published baseline is not a regular file")
 		}
 		raw, err := os.ReadFile(destinationManifest)
 		if err != nil {
@@ -925,7 +952,7 @@ func (s *workspaceSupervisor) seed(ctx context.Context) error {
 			return err
 		}
 		if !matches {
-			return devcontract.Fail(4, "baseline_conflict", "existing initialized profile does not match the recorded seed intent")
+			return devcontract.Fail(workspaceConflictExit, "baseline_conflict", "existing initialized profile does not match the recorded seed intent")
 		}
 	} else if !os.IsNotExist(statErr) {
 		return statErr
@@ -988,7 +1015,7 @@ func inspectWorkspaceSeed(ctx context.Context, w Workspace) (devbaseline.Result,
 		return devbaseline.Result{}, err
 	}
 	if digestGenerated(normalized) != marker.Digest {
-		return devbaseline.Result{}, devcontract.Fail(4, "baseline_conflict", "seeded baseline receipt changed or disappeared")
+		return devbaseline.Result{}, devcontract.Fail(workspaceConflictExit, "baseline_conflict", "seeded baseline receipt changed or disappeared")
 	}
 	return devbaseline.InspectImport(ctx, w.StateRoot, false)
 }

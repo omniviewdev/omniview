@@ -25,7 +25,7 @@ func TestInputDriftNamesSortedSourceAndPackageChanges(t *testing.T) {
 	put(t, w.Root, "plugin-b/ui/widgets/a/package.json", `{"name":"a"}`)
 	put(t, w.Root, "plugin-a/ui/package.json", `{"name":"renamed","private":true}`)
 	err = CheckInputs(plan)
-	var drift *InputDrift
+	var drift *InputDriftError
 	if !errors.As(err, &drift) || !slices.Equal(drift.PackagesAdded, []string{"plugin-b/ui/widgets/a", "plugin-b/ui/widgets/z"}) ||
 		!slices.Equal(drift.PackagesRemoved, []string{"plugin-a/ui/widgets/old"}) || !slices.Equal(drift.PackagesChanged, []string{"plugin-a/ui"}) ||
 		!slices.Equal(drift.Changed, []string{"plugin-a/ui/package.json"}) || !slices.IsSorted(drift.Added) || !slices.IsSorted(drift.Removed) || strings.Contains(err.Error(), w.Root) {
@@ -44,7 +44,7 @@ func TestUIRootLosingCapabilityReportsRemovedPackage(t *testing.T) {
 	must(t, err)
 	put(t, w.Root, "plugin-a/plugin.yaml", "id: plugin-a\ncapabilities: [resource]\n")
 	err = CheckInputs(plan)
-	var drift *InputDrift
+	var drift *InputDriftError
 	if !errors.As(err, &drift) || !slices.Equal(drift.Changed, []string{"plugin-a/plugin.yaml"}) || !slices.Equal(drift.PackagesRemoved, []string{"plugin-a/ui"}) {
 		t.Fatalf("missing UI participation change: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestCanonicalLockRechecksVendoredIntegrityBeforePublication(t *testing.T) {
 	for _, name := range []string{runtimeName, pointsName} {
 		digest := vendoredNamed(plan, name).Integrity
 		proposed := strings.Replace(string(lock), digest, "sha512-invalid", 1)
-		if _, err := ValidateCanonicalLock(w, plan, path, []byte(proposed)); err == nil {
+		if _, checkErr := ValidateCanonicalLock(w, plan, path, []byte(proposed)); checkErr == nil {
 			t.Fatalf("approved invalid vendored integrity for %s", name)
 		}
 	}
@@ -91,7 +91,7 @@ func TestCanonicalMetadataCannotUseManagedSubstitutionToEscape(t *testing.T) {
 		"pnpm-workspace.yaml": "patchedDependencies: {runtime: /outside.patch}\n",
 		"pnpm-lock.yaml":      "importers: {'.': {dependencies: {runtime: {version: 'link:../escape'}}}}\n",
 	} {
-		if err := CheckCanonicalInput(plan, root, filepath.Join(root, name), []byte(raw)); err == nil {
+		if checkErr := CheckCanonicalInput(plan, root, filepath.Join(root, name), []byte(raw)); checkErr == nil {
 			t.Errorf("accepted non-isolated %s", name)
 		}
 	}

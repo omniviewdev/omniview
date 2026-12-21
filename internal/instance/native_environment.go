@@ -8,7 +8,11 @@ import (
 	"strings"
 )
 
-const nativeOriginalXDG = "OMNIVIEW_NATIVE_ORIGINAL_XDG"
+const (
+	nativeOriginalXDG = "OMNIVIEW_NATIVE_ORIGINAL_XDG"
+	xdgDataHome       = "XDG_DATA_HOME"
+	xdgCacheHome      = "XDG_CACHE_HOME"
+)
 
 type nativeXDGValue struct {
 	Present bool   `json:"present"`
@@ -19,7 +23,8 @@ type nativeXDGValue struct {
 // supervisor, source tools, plugins, HOME, config, runtime or desktop session.
 // Discard inherited restore metadata: only this exec's actual input is trusted.
 func (p Profile) NativeHostEnvironment(base []string) ([]string, error) {
-	original := map[string]nativeXDGValue{"XDG_DATA_HOME": {}, "XDG_CACHE_HOME": {}}
+	var unset nativeXDGValue
+	original := map[string]nativeXDGValue{xdgDataHome: unset, xdgCacheHome: unset}
 	env := make([]string, 0, len(base)+3)
 	for _, entry := range base {
 		key, value, _ := strings.Cut(entry, "=")
@@ -35,7 +40,7 @@ func (p Profile) NativeHostEnvironment(base []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(env, "XDG_DATA_HOME="+filepath.Join(p.WebviewRoot, "data"), "XDG_CACHE_HOME="+filepath.Join(p.WebviewRoot, "cache"), nativeOriginalXDG+"="+string(raw)), nil
+	return append(env, xdgDataHome+"="+filepath.Join(p.WebviewRoot, "data"), xdgCacheHome+"="+filepath.Join(p.WebviewRoot, "cache"), nativeOriginalXDG+"="+string(raw)), nil
 }
 
 // RestoreNativeChildEnvironment restores absence as well as empty values, so
@@ -64,7 +69,7 @@ func RestoreNativeChildEnvironment(base []string) ([]string, error) {
 	if decoder.Decode(new(any)) != io.EOF {
 		return nil, fmt.Errorf("trailing native XDG restore metadata")
 	}
-	for _, key := range []string{"XDG_DATA_HOME", "XDG_CACHE_HOME"} {
+	for _, key := range []string{xdgDataHome, xdgCacheHome} {
 		if _, ok := original[key]; !ok {
 			return nil, fmt.Errorf("incomplete native XDG restore metadata")
 		}
@@ -75,11 +80,11 @@ func RestoreNativeChildEnvironment(base []string) ([]string, error) {
 	env := make([]string, 0, len(base))
 	for _, entry := range base {
 		key, _, _ := strings.Cut(entry, "=")
-		if key != nativeOriginalXDG && key != "XDG_DATA_HOME" && key != "XDG_CACHE_HOME" {
+		if key != nativeOriginalXDG && key != xdgDataHome && key != xdgCacheHome {
 			env = append(env, entry)
 		}
 	}
-	for _, key := range []string{"XDG_DATA_HOME", "XDG_CACHE_HOME"} {
+	for _, key := range []string{xdgDataHome, xdgCacheHome} {
 		if value := original[key]; value.Present {
 			env = append(env, key+"="+value.Value)
 		}
@@ -91,7 +96,7 @@ func (p Profile) ValidateNativeHostEnvironment(getenv func(string) string) error
 	if getenv(nativeOriginalXDG) == "" {
 		return fmt.Errorf("native Linux launch requires the managed pre-start environment to preserve plugin/tool roots; use workspace up --mode native")
 	}
-	for key, leaf := range map[string]string{"XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "cache"} {
+	for key, leaf := range map[string]string{xdgDataHome: "data", xdgCacheHome: "cache"} {
 		if getenv(key) != filepath.Join(p.WebviewRoot, leaf) {
 			return fmt.Errorf("native Linux launch requires %s selected before process startup; use workspace up --mode native", key)
 		}

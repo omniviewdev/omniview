@@ -33,7 +33,7 @@ func TestObservedDocumentSeparatesImportFailureFromMissingAndUnselectedPlugins(t
 		t.Fatal("disconnected document retained stale acknowledgements")
 	}
 	entry.WindowName = "browser-3"
-	if _, ok := observedDocument(entry, data, &status); ok {
+	if _, ok = observedDocument(entry, data, &status); ok {
 		t.Fatal("other document inherited an import result")
 	}
 }
@@ -51,7 +51,7 @@ func TestObservedDocumentRequiresMatchingBootAndDistinguishesMissingMarker(t *te
 	}
 	for _, field := range []string{`"generation":"g"`, `"instanceID":"host"`, `"timeOrigin":123`} {
 		changed := strings.Replace(string(data), field, `"old":true`, 1)
-		if _, ok := observedDocument(entry, []byte(changed), &status); ok {
+		if _, ok = observedDocument(entry, []byte(changed), &status); ok {
 			t.Fatalf("accepted document without matching %s", field)
 		}
 	}

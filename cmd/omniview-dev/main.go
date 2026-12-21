@@ -15,6 +15,65 @@ import (
 	"github.com/spf13/pflag"
 )
 
+const (
+	operationGroup   = "operation"
+	pluginGroup      = "plugin"
+	settingsGroup    = "settings"
+	instanceGroup    = "instance"
+	extensionsGroup  = "extensions"
+	removeVerb       = "remove"
+	workspaceIDKey   = "workspaceID"
+	schemaVersionKey = "schemaVersion"
+	listVerb         = "list"
+	repositoryAdd    = "add"
+
+	exitUsage        = 2
+	exitUnavailable  = 3
+	exitInvalid      = 4
+	exitOperation    = 5
+	exitUnauthorized = 6
+	exitInterrupted  = 7
+)
+
+func addUsageHelp(parent *cobra.Command, unknownChild string, failure *devcontract.Error) {
+	// A leaf parse error needs its own help, not its parent's inventory.
+	var commands []string
+	for _, child := range parent.Commands() {
+		if child.IsAvailableCommand() {
+			commands = append(commands, child.Name())
+		}
+	}
+	if len(commands) == 0 {
+		return
+	}
+	helpCommand := parent.CommandPath() + " --help"
+	if failure.Details == nil {
+		failure.Details = map[string]any{}
+	}
+	failure.Details["helpCommand"] = helpCommand
+	failure.Message += "; inspect " + helpCommand + "; valid commands: " + strings.Join(commands, " ")
+	if parent.Name() != workspaceGroup {
+		return
+	}
+	if unknownChild == "" {
+		unknownChild = parent.Flags().Arg(0)
+	}
+	var suggestion []string
+	switch unknownChild {
+	case "source":
+		suggestion = []string{"repository", repositoryAdd}
+	case "start":
+		suggestion = []string{workspaceGroup, "up"}
+	default:
+		return
+	}
+	if target, rest, findErr := parent.Root().Find(suggestion); findErr == nil && len(rest) == 0 && target.IsAvailableCommand() {
+		suggested := target.CommandPath() + " --help"
+		failure.Details["suggestedHelp"] = suggested
+		failure.Message += "; see " + suggested
+	}
+}
+
 // commandExitError carries an exit status after the command has written its result.
 type commandExitError struct{ code int }
 
@@ -92,7 +151,7 @@ subcommand. To get a current binary, ` + controllerBuildHint + `.`
 			message += ": --" + name
 		}
 		help := cmd.CommandPath() + " --help"
-		failure := devcontract.Fail(2, "usage", message+"; inspect "+help+" for accepted flags and values")
+		failure := devcontract.Fail(exitUsage, "usage", message+"; inspect "+help+" for accepted flags and values")
 		failure.Details = map[string]any{"helpCommand": help}
 		if name != "" {
 			failure.Details["flag"] = "--" + name
@@ -228,44 +287,10 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 	}
 	var failure *devcontract.Error
 	if !errors.As(err, &failure) {
-		failure = devcontract.Fail(2, "usage", "invalid command or arguments")
+		failure = devcontract.Fail(exitUsage, "usage", "invalid command or arguments")
 	}
-	if failure.Exit == 2 {
-		parent := cmd
-		// A leaf parse error needs its own help, not its parent's inventory.
-		var commands []string
-		for _, child := range parent.Commands() {
-			if child.IsAvailableCommand() {
-				commands = append(commands, child.Name())
-			}
-		}
-		if len(commands) > 0 {
-			helpCommand := parent.CommandPath() + " --help"
-			if failure.Details == nil {
-				failure.Details = map[string]any{}
-			}
-			failure.Details["helpCommand"] = helpCommand
-			failure.Message += "; inspect " + helpCommand + "; valid commands: " + strings.Join(commands, " ")
-			if parent.Name() == "workspace" {
-				var suggestion []string
-				if unknownChild == "" {
-					unknownChild = parent.Flags().Arg(0)
-				}
-				switch unknownChild {
-				case "source":
-					suggestion = []string{"repository", "add"}
-				case "start":
-					suggestion = []string{"workspace", "up"}
-				}
-				if suggestion != nil {
-					if target, rest, findErr := root.Find(suggestion); findErr == nil && len(rest) == 0 && target.IsAvailableCommand() {
-						suggested := target.CommandPath() + " --help"
-						failure.Details["suggestedHelp"] = suggested
-						failure.Message += "; see " + suggested
-					}
-				}
-			}
-		}
+	if failure.Exit == exitUsage {
+		addUsageHelp(cmd, unknownChild, failure)
 	}
 	jsonOutput := wantsJSON(args)
 	if jsonOutput || controlCommandOutput(cmd) {
@@ -277,7 +302,7 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 		}
 	} else {
 		fmt.Fprintf(diagnostics, "%s: %s\n", failure.Code, failure.Message)
-		if failure.Exit == 2 {
+		if failure.Exit == exitUsage {
 			fmt.Fprint(diagnostics, cmd.UsageString())
 		}
 	}
@@ -289,7 +314,7 @@ func controlCommandOutput(cmd *cobra.Command) bool {
 		cmd = cmd.Parent()
 	}
 	switch cmd.Name() {
-	case "instance", "plugin", "settings", "operation", "extensions", "diagnostics", "connection":
+	case instanceGroup, pluginGroup, settingsGroup, operationGroup, extensionsGroup, "diagnostics", connectionGroup:
 		return true
 	default:
 		return false

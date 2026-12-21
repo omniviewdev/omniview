@@ -73,7 +73,10 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 				normalized := mapping(value)
 				effective := mapping(out[key])
 				for _, selector := range sortedKeys(normalized) {
-					patch := normalized[selector].(string) // normalizePatchPaths admits only owned paths.
+					patch, valid := normalized[selector].(string)
+					if !valid {
+						return refusal("invalid patch path for %q", safeSetting(selector))
+					}
 					if prior, exists := declared[selector]; exists && prior != patch {
 						return refusal("patch declarations for %q conflict in %s", safeSetting(selector), relative(w.Root, path))
 					}
@@ -97,7 +100,7 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 		return nil
 	}
 	for _, dir := range sortedKeys(s.configs) {
-		if err := apply(s.configs[dir], filepath.Join(dir, "pnpm-workspace.yaml")); err != nil {
+		if err := apply(s.configs[dir], filepath.Join(dir, workspaceFile)); err != nil {
 			return reconciledPolicy{}, err
 		}
 	}
@@ -106,9 +109,9 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 		if pnpm, ok := m["pnpm"]; ok {
 			settings := mapping(pnpm)
 			if settings == nil {
-				return reconciledPolicy{}, refusal("invalid pnpm policy in %s", relative(w.Root, filepath.Join(dir, "package.json")))
+				return reconciledPolicy{}, refusal("invalid pnpm policy in %s", relative(w.Root, filepath.Join(dir, manifestFile)))
 			}
-			if err := apply(settings, filepath.Join(dir, "package.json")); err != nil {
+			if err := apply(settings, filepath.Join(dir, manifestFile)); err != nil {
 				return reconciledPolicy{}, err
 			}
 		}
