@@ -28,7 +28,7 @@ For ovperf, split forced layout by initiating stack (focused subtree removal, ge
 
 ## First-commit table rows
 
-When one visible row plus overscan covers the list, draw the sorted rows directly. No scroll observer or spacer is needed to choose that window. Start with unconstrained leading pins so width-only fitting can reuse the body. A narrower container can still change the pins. When the head and tail samples already cover all rows, skip ranking the same text again.
+When one visible row plus overscan covers the list, draw the sorted rows directly without spacers. Keep observing the viewport so a burst of rows can switch to windowing in one commit. Start with unconstrained leading pins so width-only fitting can reuse the body. A narrower container can still change the pins. When the head and tail samples already cover all rows, skip ranking the same text again.
 
 Production Shell detail fixture, three tables, seven rows, 1440×900 Chromium at 4× CPU. This isolates rendering, not Kubernetes or transport. In eight alternating traced pairs the first geometry read saw 0 → 7 rows. The later layout touched 131 → 58 objects, but the first touched 169 → 251. The browser still made three layouts through two frame callbacks. Exact column fitting needs the container and the rendered font; the change removes the late row mount, not every sizing pass. Screenshots matched pixel for pixel.
 

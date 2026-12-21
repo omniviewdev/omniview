@@ -136,11 +136,11 @@ export function DataTable<TRow>({
   const visible = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
-  // Even a one-row viewport mounts this whole range. Draw it in the first
-  // commit rather than installing scroll observers to discover the same rows.
+  // One visible row plus overscan covers a short list. Draw it directly but
+  // keep observing the viewport so a burst of rows needs no second commit.
   const count = sorted.length;
   const small = count <= OVERSCAN + 1;
-  const windowed = useVirtualRows({ count: small ? 0 : count, getScrollElement: () => small ? null : regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP, anticipate: true });
+  const windowed = useVirtualRows({ count: small ? 0 : count, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP, anticipate: true });
   const items = small ? undefined : windowed.items;
 
   const hasSelection = selection !== undefined;
