@@ -1019,11 +1019,17 @@ func TestARequestOfAnUnknownSessionIsAnswered404(t *testing.T) {
 // A relay that stops while a request that creates a session cannot return (its write is blocked) gives up waiting after its
 // drain, and forces its listener closed. The sessions of that listener are closed all the same, once the request returns, and
 // those of a listener started since are not.
+//
+// The sessions are named by id, not counted: a go-sdk client sends server/discover before initialize, and the SDK serves it on a
+// session of its own that it closes only after the answer is written, so the relay may still hold that one for a moment after
+// the client has connected.
 func TestShutdownClosesTheSessionsOfTheListenerWhenARequestOutlastsTheDrain(t *testing.T) {
 	h := newHarness(t)
-	h.connect(t, nil)
-	h.connect(t, nil)
-	require.Len(t, h.relay.gens.allSessions(), 2)
+	held := func(session *mcp.ClientSession) bool {
+		return slices.ContainsFunc(h.relay.gens.allSessions(), func(s *mcp.ServerSession) bool { return s.ID() == session.ID() })
+	}
+	first, second := h.connect(t, nil), h.connect(t, nil)
+	require.True(t, held(first) && held(second))
 	h.relay.mu.Lock()
 	gate := h.relay.gate
 	h.relay.mu.Unlock()
@@ -1042,8 +1048,8 @@ func TestShutdownClosesTheSessionsOfTheListenerWhenARequestOutlastsTheDrain(t *t
 	later := h.connect(t, nil)
 
 	h.relay.gens.release(gate, blocked) // the forced close ends the blocked write, and the request returns
-	waitUntil(t, "every session of the stopped listener is closed", func() bool { return len(h.relay.gens.allSessions()) == 1 })
-	require.Equal(t, later.ID(), h.relay.gens.allSessions()[0].ID())
+	waitUntil(t, "every session of the stopped listener is closed", func() bool { return !held(first) && !held(second) })
+	require.True(t, held(later), "the session of the new listener is kept")
 	_, err := later.ListTools(t.Context(), nil)
 	require.NoError(t, err, "the session of the new listener is open")
 }
