@@ -3,11 +3,10 @@ import { useGraphBinding, type GraphBinding } from '@omniviewdev/runtime/api';
 import type { GraphNeighbourhood, GraphNode } from '@omniviewdev/runtime/models';
 import type { DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { GraphRefreshOutcome } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
 import { useRecordingActivity } from '../../../graph/recordingActivity';
 import { line } from '../../../shell/core/notices/text';
 import { useRelationshipActivity } from './activity';
-import { relationshipsOf, type Group, type KindNames, type Relationships, type Relistable } from './model';
+import { relationshipsOf, type Group, type KindNames, type OtherKindNames, type Relationships, type Relistable } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { Refreshes } from './refreshes';
 import { FAILED } from './words';
@@ -78,13 +77,39 @@ export function problemOf({ error, phase }: DataState): Problem {
 /** Authority failures are outside the binding's sanitized error channel. Never display raw plugin text. */
 const AUTHORITY_FAILURE: Problem = { code: 'AUTHORITY_RESOLUTION', detail: 'Could not resolve the resource authority. Check the connection and retry.', retry: true };
 
-/** What the person's ask for connections to list their keys again came to: nothing yet, under way, or refused by the host because a list was asked for a moment ago, with when it may be asked again. */
+/**
+ * What the person's ask for connections to list their keys again came to: under way, refused by the host because a list was asked for a moment ago (a wait, with the time it ends when the host said), or failed. A refusal and a failure are gone when the next answer of the
+ * binding comes, which is what a list that landed makes. `ask` is made once for each connection at a time, and not for one that was refused before the time it said.
+ */
 export type Relisting = {
-  readonly kind: 'idle' | 'busy' | 'refused';
-  /** When a refused ask may be made again, as a time; absent when the host did not say. */
-  readonly retryAt: Cell | undefined;
+  readonly busy: boolean;
+  readonly refused: { readonly until: Cell | undefined } | undefined;
+  readonly failed: boolean;
   readonly ask: (connections: readonly Relistable[]) => void;
 };
+
+/** What `Relisting` holds apart from its ask. */
+type Relisted = Pick<Relisting, 'busy' | 'refused' | 'failed'> & {
+  /** The answer of the binding (`generation`) that was there when what is said was said: the next answer ends it. */
+  readonly at: number;
+};
+
+const IDLE: Relisted = { busy: false, refused: undefined, failed: false, at: 0 };
+
+const listedOf = ({ plugin, connection }: Relistable): string => JSON.stringify([plugin, connection]);
+
+/** The connections of other plugins that the answer reaches, as the catalogs of their kinds are asked: one for each plugin and connection, and none for the page's plugin (`names`). A stub has none: it is named by a catalog of its plugin that another end gave. */
+function otherConnectionsOf(answer: GraphNeighbourhood | undefined, home: string): readonly Relistable[] {
+  const found = new Map<string, Relistable>();
+  for (const { resource, stub } of answer?.nodes ?? []) {
+    if (stub === undefined && resource.pluginID !== home && resource.pluginID !== '') {
+      const one = { plugin: resource.pluginID, connection: resource.route.connection };
+      found.set(listedOf(one), one);
+    }
+  }
+
+  return [...found.values()].sort((a, b) => listedOf(a).localeCompare(listedOf(b)));
+}
 
 export type Relationship = {
   readonly state: RelationshipsState;
@@ -94,6 +119,8 @@ export type Relationship = {
   readonly refresh: () => void;
   /** The person's ask for the connections whose keys have no source of updates to list them again. */
   readonly relisting: Relisting;
+  /** The person turned on the probable links: what is drawn of them is as of the last read, and no watch tells a change that only they make. */
+  readonly probable: boolean;
 };
 
 /** What the hub says of the connection: the one read whose change says that what the host records of it changed. */
@@ -108,7 +135,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   const [names, setNames] = useState<KindNames>();
   const [failure, setFailure] = useState<Problem>();
   const [busy, setBusy] = useState(false);
-  const [relist, setRelist] = useState<Pick<Relisting, 'kind' | 'retryAt'>>({ kind: 'idle', retryAt: undefined });
+  const [relist, setRelist] = useState<Relisted>(IDLE);
+  const [others, setOthers] = useState<{ readonly key: string; readonly names: OtherKindNames }>();
   // Whether the person turned on the probable links: the binding is made again, with the other mode, when they change it.
   const weak = useSyncExternalStore(port.weakLinks.subscribe, port.weakLinks.getSnapshot);
 
@@ -176,7 +204,9 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     };
   }, [port, held, attempt, recorded]);
 
-  const { data, state, refresh: refreshBinding } = useGraphBinding(binding);
+  // The answer that holds the probable links is withheld the moment the person turns them off, and not when the strong links have been read: nothing of what they made is drawn in between.
+  const withheld = binding?.request.links === 'all' && !weak;
+  const { data, state, generation, refresh: refreshBinding } = useGraphBinding(withheld ? undefined : binding);
   const refresh = useMemo(() => () => {
     setBusy(true);
     setAttempt((count) => count + 1);
@@ -186,47 +216,125 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }, [refreshBinding]);
   useEffect(() => refreshes.subscribe(refresh), [refreshes, refresh]);
 
-  // The person's ask for connections to list their keys again, one call for each connection and none for any other reason. Its answer is only drawn while the section is.
+  // The names of the kinds of the other plugins that the answer reaches, from their own catalogs: asked once for each plugin and connection, and again when the page's names are. A catalog that cannot be read names nothing, and the types name themselves.
+  const wanted = JSON.stringify(otherConnectionsOf(data, held.plugin));
+  useEffect(() => {
+    const connections = JSON.parse(wanted) as Relistable[];
+    if (connections.length === 0) {
+      return undefined;
+    }
+
+    const calls = connections.map(({ plugin, connection }) => port.kinds(plugin, connection));
+    let active = true;
+    void Promise.allSettled(calls.map(async (call) => call)).then((settled) => {
+      if (!active) {
+        return;
+      }
+
+      const found = new Map<string, Map<string, string>>();
+      settled.forEach((result, at) => {
+        if (result.status === 'fulfilled') {
+          const merged = found.get(connections[at].plugin) ?? new Map<string, string>();
+          for (const [type, name] of result.value) {
+            if (!merged.has(type)) {
+              merged.set(type, name);
+            }
+          }
+
+          found.set(connections[at].plugin, merged);
+        }
+      });
+      setOthers({ key: wanted, names: found });
+    });
+    return () => {
+      active = false;
+      for (const call of calls) {
+        call.cancel();
+      }
+    };
+  }, [port, wanted, attempt, recorded]);
+
+  // The person's ask for connections to list their keys again, one call for each connection that is not being asked for already and has not been refused until a time that has not come, and none for any other reason. The host lists a connection at most once in an interval
+  // whoever asks, so a press that it would refuse is not made. The calls settle on their own: one that failed takes nothing of what another answered.
   const drawn = useRef(true);
+  const flying = useRef(new Set<string>());
+  const waits = useRef(new Map<string, number>());
   useEffect(() => {
     drawn.current = true;
     return () => {
       drawn.current = false;
     };
   }, []);
+  // What the section says of the ask is of the answer that was there when it was said: the next answer, which a list that landed makes, ends it.
+  const answered = useRef(generation);
+  useEffect(() => {
+    answered.current = generation;
+  }, [generation]);
   const ask = useCallback((connections: readonly Relistable[]) => {
-    setRelist({ kind: 'busy', retryAt: undefined });
-    void Promise.all(connections.map(async ({ plugin, connection }) => port.refreshLinks(plugin, connection))).then(
-      (answers) => {
-        if (!drawn.current) {
-          return;
-        }
+    const now = Date.now();
+    const due = connections.filter((one) => !flying.current.has(listedOf(one)) && (waits.current.get(listedOf(one)) ?? 0) <= now);
+    if (due.length === 0) {
+      return;
+    }
 
-        const retries = answers.filter(({ outcome }) => outcome === GraphRefreshOutcome.GraphRefreshRefused).map(({ retryAt }) => parseInstant(retryAt));
-        const latest = retries.reduce<bigint | undefined>((most, at) => (at !== undefined && (most === undefined || at > most) ? at : most), undefined);
-        setRelist(retries.length === 0 ? { kind: 'idle', retryAt: undefined } : { kind: 'refused', retryAt: latest === undefined ? undefined : { kind: 'time', at: dateFromInstant(latest.toString()).getTime() } });
-      },
-      () => {
-        if (drawn.current) {
-          setRelist({ kind: 'idle', retryAt: undefined });
+    for (const one of due) {
+      flying.current.add(listedOf(one));
+      waits.current.delete(listedOf(one));
+    }
+
+    setRelist((before) => ({ ...before, busy: true, failed: false, at: answered.current }));
+    void Promise.allSettled(due.map(async ({ plugin, connection }) => port.refreshLinks(plugin, connection))).then((settled) => {
+      let unknown = false;
+      let failed = false;
+      settled.forEach((result, at) => {
+        flying.current.delete(listedOf(due[at]));
+        if (result.status === 'rejected') {
+          failed = true;
+        } else if (result.value.outcome === 'refused') {
+          const until = parseInstant(result.value.retryAt);
+          if (until === undefined) {
+            unknown = true;
+          } else {
+            waits.current.set(listedOf(due[at]), dateFromInstant(until.toString()).getTime());
+          }
         }
-      },
-    );
+      });
+      if (!drawn.current) {
+        return;
+      }
+
+      const waiting = [...waits.current.values()].filter((until) => until > Date.now());
+      const latest = waiting.length === 0 ? undefined : Math.max(...waiting);
+      setRelist({
+        busy: flying.current.size > 0,
+        refused: latest === undefined && !unknown ? undefined : { until: latest === undefined ? undefined : { kind: 'time', at: latest } },
+        failed,
+        at: answered.current,
+      });
+    });
   }, [port]);
-  const relisting = useMemo<Relisting>(() => ({ ...relist, ask }), [relist, ask]);
+  const relisting = useMemo<Relisting>(() => {
+    const said = relist.at === generation;
+    return { busy: relist.busy, refused: said ? relist.refused : undefined, failed: said && relist.failed, ask };
+  }, [relist, generation, ask]);
 
   const ready = useMemo(() => {
     if (data === undefined || names === undefined) {
       return undefined;
     }
 
-    const relationships = relationshipsOf(data, names);
+    // The section waits for the names of the other plugins' kinds the first time, and keeps the last it had while a changed answer asks for the names of one more.
+    if (wanted !== '[]' && others === undefined) {
+      return undefined;
+    }
+
+    const relationships = relationshipsOf(data, names, others?.names);
     const centre = data.nodes[0];
     const graph = centre === undefined || centre.stub !== undefined || relationships.groups.length === 0
       ? undefined
       : { request: held, answer: data, centre, groups: relationships.groups, names };
     return { relationships, graph };
-  }, [data, names, held]);
+  }, [data, names, held, others, wanted]);
   const incarnation = held.reference.incarnation;
   let said: RelationshipsState = { kind: 'loading' };
   if (failure !== undefined) {
@@ -242,5 +350,5 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }
 
   useRelationshipActivity(said, binding !== undefined && failure === undefined, state, data);
-  return { state: said, live: state.freshness === 'live' && state.phase === 'ready', refresh, relisting };
+  return { state: said, live: state.freshness === 'live' && state.phase === 'ready', refresh, relisting, probable: weak };
 }

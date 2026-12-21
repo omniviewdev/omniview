@@ -1,8 +1,9 @@
 import type { GraphEdge, GraphIndexing, GraphNode, GraphVia } from '@omniviewdev/runtime/models';
+import { stubNamesOf } from '@omniviewdev/runtime/api';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
-import { relationshipsOf } from './model';
+import { relationshipsOf, type Relationships } from './model';
 import { link, NAMES } from './testing';
 
 // What the Relationships section says of the links that keys make, as data: how a row matched, which rows are only probable, what the caller may not read, and what the host's index of keys says of the connections the links are made from. Invented
@@ -79,11 +80,12 @@ describe('a resource of another plugin', () => {
     expect(row?.visual.type).toBe(typeVisualKey('cloud', 'balancers'));
   });
 
-  it('is named by the page\'s plugin only for what the page\'s plugin named: another plugin\'s kind that shares a token keeps its own token', () => {
-    const model = relationshipsOf(neighbourhood([alpha, abroad('gadgets', 'g-far'), gadget], [keyed(1), keyed(2)]), NAMES);
+  it('is named by its own plugin\'s catalog when the window has it, and by its token when it has none: the page\'s plugin\'s names are not its', () => {
+    const answer = neighbourhood([alpha, abroad('gadgets', 'g-far'), gadget], [keyed(1), keyed(2)]);
+    const rowsOf = (model: Relationships) => (model.groups[0]?.rows ?? []).map((row) => [row.name, row.kind]);
 
-    const rows = model.groups[0]?.rows ?? [];
-    expect(rows.map((row) => [row.name, row.kind])).toEqual([['g', 'Gadget'], ['g-far', 'gadgets']]);
+    expect(rowsOf(relationshipsOf(answer, NAMES))).toEqual([['g', 'Gadget'], ['g-far', 'gadgets']]);
+    expect(rowsOf(relationshipsOf(answer, NAMES, new Map([['cloud', new Map([['gadgets', 'Cloud gadget']])]])))).toEqual([['g-far', 'Cloud gadget'], ['g', 'Gadget']]);
   });
 });
 
@@ -101,19 +103,46 @@ describe('what the caller may not read', () => {
     expect(model.visible).toBe(true);
   });
 
-  it('is one stub for each resource a link reaches, once however many links reach it, and nothing of what it is', () => {
+  it('is one row for each stub the hub returns, which is one for each rule and kind of key that reaches it and not one for each resource, and keeps no count of what stands behind it', () => {
     const nodes = [alpha, hidden('cloud', 'balancers'), hidden('cloud', 'balancers'), hidden('cloud', 'groups'), hidden('other', 'balancers')];
-    const model = relationshipsOf(neighbourhood(nodes, [toStub(1), toStub(1), toStub(2), toStub(3), toStub(4)]), NAMES);
+    const edges = [
+      keyed(1, { sense: 'symmetric', via: via({ value: '', rule: 'rule-one' }) }),
+      keyed(2, { sense: 'symmetric', via: via({ value: '', rule: 'rule-two' }) }),
+      toStub(3),
+      toStub(4),
+    ];
+    const model = relationshipsOf(neighbourhood(nodes, edges), NAMES);
 
     expect(model.stubs.map((stub) => stub.type)).toEqual([typeVisualKey('cloud', 'balancers'), typeVisualKey('cloud', 'balancers'), typeVisualKey('other', 'balancers'), typeVisualKey('cloud', 'groups')]);
-    expect(new Set(model.stubs.map((stub) => stub.key)).size).toBe(4);
-    expect(JSON.stringify(model)).not.toMatch(/alpha|secret-name|S-1|acme\.serial/u);
+    expect(stubNamesOf(nodes, edges).size).toBe(4);
+    expect(model.stubs.map((stub) => stub.key).sort()).toEqual([...stubNamesOf(nodes, edges).values()].sort());
+    expect(JSON.stringify(model)).not.toMatch(/secret-name|S-1/u);
+    expect(JSON.stringify(model.stubs.map(({ type, kind }) => ({ type, kind })))).not.toMatch(/alpha|acme\.serial/u);
   });
 
-  it('is named by the page\'s plugin only when it is a kind of the page\'s plugin', () => {
-    const model = relationshipsOf(neighbourhood([alpha, hidden('cloud', 'gadgets'), hidden('acme', 'gadgets')], [toStub(1), toStub(2)]), NAMES);
+  it('names a stub by what can be seen of it, and not by its place in the read: the same stub in another order is the same row', () => {
+    const edges = [keyed(1, { sense: 'symmetric', via: via({ value: '', rule: 'rule-one' }) }), keyed(2, { sense: 'symmetric', via: via({ value: '', rule: 'rule-two' }) })];
+    const forward = relationshipsOf(neighbourhood([alpha, hidden('cloud', 'balancers'), hidden('cloud', 'groups')], edges), NAMES);
+    const turned = relationshipsOf(neighbourhood([alpha, hidden('cloud', 'groups'), hidden('cloud', 'balancers')], [edges[1], edges[0]].map((edge, at) => ({ ...edge, target: at + 1 }))), NAMES);
 
-    expect(model.stubs.map((stub) => stub.kind).sort()).toEqual(['Gadget', 'gadgets']);
+    const keyOfKind = (model: Relationships, kind: string) => model.stubs.find((stub) => stub.kind === kind)?.key;
+    expect(keyOfKind(forward, 'balancers')).toBeDefined();
+    expect(keyOfKind(turned, 'balancers')).toBe(keyOfKind(forward, 'balancers'));
+    expect(keyOfKind(turned, 'groups')).toBe(keyOfKind(forward, 'groups'));
+  });
+
+  it('is never an exact count: what stands behind a stub is not counted, so the count of what is listed is at least that', () => {
+    const model = relationshipsOf(neighbourhood([alpha, gadget, hidden('cloud', 'balancers')], [keyed(1), toStub(2)]), NAMES);
+
+    expect(model.exact).toBe(false);
+    expect(model.count).toBe(1);
+  });
+
+  it('is named by the page\'s plugin\'s catalog only when it is a kind of the page\'s plugin, and by its own plugin\'s catalog otherwise', () => {
+    const answer = neighbourhood([alpha, hidden('cloud', 'gadgets'), hidden('acme', 'gadgets')], [toStub(1), toStub(2)]);
+
+    expect(relationshipsOf(answer, NAMES).stubs.map((stub) => stub.kind).sort()).toEqual(['Gadget', 'gadgets']);
+    expect(relationshipsOf(answer, NAMES, new Map([['cloud', new Map([['gadgets', 'Cloud gadget']])]])).stubs.map((stub) => stub.kind).sort()).toEqual(['Cloud gadget', 'Gadget']);
   });
 
   it('makes no link mark and no row of the stub, even for the links that reach a resource that can be read', () => {
@@ -121,6 +150,25 @@ describe('what the caller may not read', () => {
 
     expect(model.groups.flatMap((group) => group.rows.map((row) => row.name))).toEqual(['g']);
     expect(model.stubs).toHaveLength(1);
+  });
+});
+
+describe('how far the index of keys reaches', () => {
+  it('is incomplete when the answer caps the entries it lists: the ones left out may be cold or failed', () => {
+    const entries: GraphIndexing[] = [{ plugin: 'cloud', connection: 'c1', type: 'groups', state: 'indexed' }];
+    const capped = relationshipsOf(neighbourhood([alpha, gadget], [keyed(1)], { indexing: entries, indexingTotal: 40 }), NAMES);
+    const whole = relationshipsOf(neighbourhood([alpha, gadget], [keyed(1)], { indexing: entries }), NAMES);
+
+    expect(capped.exact).toBe(false);
+    expect(capped.indexing.map((mark) => mark.state)).toContain('building');
+    expect(whole.exact).toBe(true);
+  });
+
+  it('draws the section for references that matched nothing, whatever else it holds: a count of them is something to say', () => {
+    const dangling = [{ kind: 'acme.serial', rule: 'some-rule', count: 2 }];
+
+    expect(relationshipsOf(neighbourhood([alpha], [], { dangling }), NAMES).visible).toBe(true);
+    expect(relationshipsOf(neighbourhood([alpha], []), NAMES).visible).toBe(false);
   });
 });
 

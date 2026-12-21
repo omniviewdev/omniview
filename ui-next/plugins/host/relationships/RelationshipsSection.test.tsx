@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { incarnate, info, neighbourhood, node, recording } from '../../../graph/testing';
 import { NOT_LIVE } from '../../../shell/core/history/NotLive';
+import type { KindNames } from './model';
 import type { RelationshipsRequest } from './read';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSection } from './RelationshipsSection';
@@ -38,13 +39,13 @@ function hostOf() {
   return { links, onOpen, hrefs };
 }
 
-type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly request?: RelationshipsRequest; readonly openInGraph?: () => HistoryShowResultV1 };
+type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => HistoryShowResultV1 };
 
 /** Draws the section over a binding that says `answer` in `state`, once what it asks at once has answered. */
-async function open(answer: GraphNeighbourhood | undefined, { state, catalog, request = REQUEST, openInGraph }: Options = {}) {
+async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph }: Options = {}) {
   const binding = createBindingDouble(answer, state);
   hub.use = binding.use as (binding: unknown) => unknown;
-  const double = createPortDouble({ catalog });
+  const double = createPortDouble({ catalog, kinds });
   const host = hostOf();
   const refreshes = createRefreshes();
   const element = (given: RelationshipsRequest) => (
@@ -269,8 +270,7 @@ describe('the one-step relationship graph', () => {
         canvas.focus(); 
       });
       await user.keyboard('n{Enter}');
-      // The resource is another plugin's, so the page's plugin's name for a kind of that token is not its name: it is said by its own token.
-      expect(screen.getByRole('link', { name: 'gadgets g' })).toHaveAttribute('href', '#/other/gadget?connection=south&name=g');
+      expect(screen.getByRole('link', { name: 'Gadget g' })).toHaveAttribute('href', '#/other/gadget?connection=south&name=g');
       await user.keyboard('{Enter}');
       expect(navigate).toHaveBeenCalledExactlyOnceWith({
         plugin: 'other', connection: 'south',
@@ -292,7 +292,7 @@ describe('the one-step relationship graph', () => {
         binding.say(neighbourhood([alpha, { ...linked, unresolved: true }], edges)); 
       });
       expect(screen.getByRole('img', { name: 'Only referenced' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'gadgets g' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Gadget g' })).toBeInTheDocument();
       act(() => {
         binding.say(neighbourhood([alpha, incarnate(linked, 'replacement')], edges)); 
       });
@@ -301,6 +301,20 @@ describe('the one-step relationship graph', () => {
     } finally {
       withdraw();
     }
+  });
+
+  it('names the card of a resource of another plugin from that plugin\'s catalog, as its row is named', async () => {
+    const far = { ...node('gadgets', 'g', 1), resource: { ...node('gadgets', 'g', 1).resource, pluginID: 'other', route: { connection: 'south' } } };
+    const { user } = await open(neighbourhood([alpha, far], [link(0, 1, 'owns')]), { kinds: { other: new Map([['gadgets', 'Far gadget']]) } });
+
+    expect(rowsOf('Owns')[0]).toHaveTextContent('Far gadget');
+    await user.click(showGraph());
+    act(() => {
+      graph().focus();
+    });
+    await user.keyboard('n{Enter}');
+    expect(screen.getByRole('link', { name: 'Far gadget g' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Gadget g' })).toBeNull();
   });
 
   it('can continue only from the original live centre, reports a refused tab and stops drawing while paused or denied', async () => {

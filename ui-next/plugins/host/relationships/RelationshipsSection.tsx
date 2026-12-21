@@ -31,7 +31,7 @@ type Props = {
 
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */
 export function RelationshipsSection({ port, request, refreshes, openInGraph }: Props) {
-  const { state, live, refresh, relisting } = useRelationships(port, request, refreshes);
+  const { state, live, refresh, relisting, probable } = useRelationships(port, request, refreshes);
   switch (state.kind) {
     case 'loading':
     case 'missing':
@@ -47,18 +47,19 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
+      return state.relationships.visible ? <Said relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} probable={probable} openInGraph={openInGraph} /> : null;
   }
 }
 
 /** The marks of the section as a whole, in its heading: how it was read, how far to trust it, and whether it is told of changes. */
-function Marks({ relationships, live: current, relisting }: { readonly relationships: Relationships; readonly live: boolean; readonly relisting: Relisting }) {
+function Marks({ relationships, live: current, relisting, probable }: { readonly relationships: Relationships; readonly live: boolean; readonly relisting: Relisting; readonly probable: boolean }) {
   const { live, cut, partial, skipped, count, gone } = relationships;
   return (
     <>
       <IndexMarks relationships={relationships} relisting={relisting} />
       {gone === undefined ? null : <Badge {...ROW_MARKS[gone]} tone="warning" />}
-      {live ? <Badge {...MARKS.live} /> : null}
+      {/* The hub's watch does not tell a change that only probable links make: with them on, what is drawn is as of the last read, and no mark says that it is live. */}
+      {probable ? <Badge {...INDEX.probableRead} /> : live ? <Badge {...MARKS.live} /> : null}
       {cut.length === 0 ? null : <Badge {...MARKS.cut(cut)} tone="warning" count={count} atLeast />}
       {partial ? <Badge {...MARKS.partial} tone="warning" /> : null}
       {skipped.map(({ reason, connections }) => (
@@ -84,18 +85,19 @@ function IndexMarks({ relationships, relisting }: { readonly relationships: Rela
         </span>
       ))}
       {unmatched === 0 ? null : <Badge {...INDEX.unmatched} count={unmatched} />}
-      {relisting.kind === 'refused' ? (
+      {relisting.refused === undefined ? null : (
         <span className={styles.meta} data-relist="refused">
-          <Badge {...INDEX.refused} tone="warning" />
-          {relisting.retryAt === undefined ? null : <CellView cell={relisting.retryAt} />}
+          <Badge {...INDEX.refused} />
+          {relisting.refused.until === undefined ? null : <CellView cell={relisting.refused.until} />}
         </span>
-      ) : null}
+      )}
+      {relisting.failed ? <Badge {...INDEX.failed} tone="warning" /> : null}
       {relistable.length === 0 ? null : (
         <IconButton
           icon="refresh"
           label={INDEX.refresh}
           size="row"
-          busy={relisting.kind === 'busy'}
+          busy={relisting.busy}
           onClick={() => {
             relisting.ask(relistable);
           }}
@@ -109,6 +111,7 @@ function IndexMarks({ relationships, relisting }: { readonly relationships: Rela
 function whyOf(link: RowLink): KeyValueRow[] {
   const { also } = link;
   return [
+    { id: 'reason', label: LINKS.parts.reason, value: LINKS.reason },
     { id: 'key', label: LINKS.parts.key, value: link.kind, mono: true },
     ...(link.value === undefined ? [] : [{ id: 'value', label: LINKS.parts.value, value: link.value, mono: true }]),
     ...(also === undefined ? [] : [{ id: 'also', label: LINKS.parts.also, value: also.value === undefined ? also.kind : `${also.kind} · ${also.value}`, mono: true }]),
@@ -130,7 +133,7 @@ function LinkMarks({ row }: { readonly row: Row }) {
       {row.probable ? <Badge {...LINKS.probable} tone="warning" /> : null}
       {row.links.some((one) => one.conflict) ? <Badge {...LINKS.conflict} tone="warning" /> : null}
       <Popover
-        label={LINKS.why}
+        label={LINKS.whyOf(first.kind)}
         face={
           <>
             <Icon name="link" size={12} />
@@ -140,7 +143,14 @@ function LinkMarks({ row }: { readonly row: Row }) {
         }
       >
         {row.links.map((one) => (
-          <KeyValue key={`${one.kind}\u0000${one.rule}\u0000${one.also?.kind ?? ''}`} rows={whyOf(one)} />
+          <div key={`${one.kind}\u0000${one.rule}\u0000${one.also?.kind ?? ''}`}>
+            <KeyValue rows={whyOf(one)} />
+            {one.strength === 'weak' ? (
+              <Text as="p" variant="caption" tone="muted">
+                {LINKS.probableSentence}
+              </Text>
+            ) : null}
+          </div>
         ))}
       </Popover>
     </>
@@ -152,9 +162,10 @@ type SaidProps = Pick<Props, 'openInGraph'> & {
   readonly graph: RelationshipGraphData | undefined;
   readonly live: boolean;
   readonly relisting: Relisting;
+  readonly probable: boolean;
 };
 
-function Said({ relationships, live, graph, relisting, openInGraph }: SaidProps) {
+function Said({ relationships, live, graph, relisting, probable, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   // L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all".
   const [view, setView] = useState<GraphView | 'expanded'>('list');
@@ -168,7 +179,7 @@ function Said({ relationships, live, graph, relisting, openInGraph }: SaidProps)
 
   const controls = (
     <div className={styles.actions} ref={actions}>
-      <Marks relationships={relationships} live={live} relisting={relisting} />
+      <Marks relationships={relationships} live={live} relisting={relisting} probable={probable} />
       {graph === undefined && view === 'list' ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );
@@ -197,7 +208,6 @@ function Said({ relationships, live, graph, relisting, openInGraph }: SaidProps)
                 <Text as="h3" variant="title">
                   {STUBS.title}
                 </Text>
-                <Count value={stubs.length} atLeast={!exact} />
               </Line>
               <ListRows
                 label={STUBS.title}

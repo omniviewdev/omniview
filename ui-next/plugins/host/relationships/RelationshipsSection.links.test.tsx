@@ -4,14 +4,14 @@ import type { GraphEdge, GraphIndexing, GraphNeighbourhood, GraphNode, GraphVia 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GraphRefreshOutcome } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
 import { neighbourhood, node } from '../../../graph/testing';
+import type { KindNames } from './model';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSection } from './RelationshipsSection';
-import { createBindingDouble, createPortDouble, link, REQUEST, type RelistAnswer } from './testing';
+import { createBindingDouble, createPortDouble, link, REQUEST, type Relist } from './testing';
 
 // The Relationships section over the links that keys make, as a person meets it: how a row matched and why, the links that only evidence makes, what the caller may not read, and what the host's index of keys says of the connections the links come from. Invented
-// resources and an invented kind of key (`acme.serial`); `useGraphBinding` is a double that says what each test says. The words are the Graph page's: `Sure`, `Probable`, `Not readable`, `Links incomplete`.
+// resources and an invented kind of key (`acme.serial`); `useGraphBinding` is a double that says what each test says. The words are the Graph page's: `Sure`, `Probable`, `Not readable`, `Links incomplete`, `Probable as read`.
 
 const hub = vi.hoisted(() => ({ use: undefined as unknown as (binding: unknown) => unknown }));
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
@@ -21,6 +21,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 const alpha = node('widgets', 'alpha', 0);
@@ -37,6 +38,8 @@ const via = (over: Partial<GraphVia> = {}): GraphVia => ({ kind: 'acme.serial', 
 const keyed = (target: number, over: Partial<GraphEdge> = {}): GraphEdge => link(0, target, 'uses', { origin: 'keys', via: via(), ...over });
 const indexing = (over: Partial<GraphIndexing> = {}): GraphIndexing => ({ plugin: 'cloud', connection: 'c1', type: 'groups', state: 'indexed', ...over });
 const rowsOf = (list: string): HTMLElement[] => within(screen.getByRole('list', { name: list })).getAllByRole('listitem');
+const POLLED = [indexing({ polled: true, listedAt: '1700000000000000' })];
+const AS_OF = neighbourhood([alpha, gadget], [keyed(1)], { indexing: POLLED });
 
 /** The window's side of a link: every resource has a page, and what was opened is kept. */
 function hostOf() {
@@ -45,8 +48,10 @@ function hostOf() {
   return { links, onOpen };
 }
 
+type Options = { readonly relist?: Relist; readonly kinds?: Readonly<Record<string, KindNames>> };
+
 /** Draws the section over a binding that says `answer`, once what it asks at once has answered. */
-async function open(answer: GraphNeighbourhood, options: { readonly relist?: RelistAnswer } = {}) {
+async function open(answer: GraphNeighbourhood, options: Options = {}) {
   const binding = createBindingDouble(answer);
   hub.use = binding.use as (use: unknown) => unknown;
   const double = createPortDouble(options);
@@ -63,28 +68,50 @@ async function open(answer: GraphNeighbourhood, options: { readonly relist?: Rel
 }
 
 describe('how a row matched', () => {
-  it('opens why two resources are linked: the key that joined them, its value, the rule and how sure the link is', async () => {
-    const double = await open(neighbourhood([alpha, gadget], [keyed(1, { from: '1700000000000000' })]));
+  it('opens why two resources are linked, in the Graph page\'s words: the key that joined them, its value, the reason, the rule and how sure the link is', async () => {
+    await open(neighbourhood([alpha, gadget], [keyed(1, { from: '1700000000000000' })]));
 
     const [row] = rowsOf('Uses');
-    fireEvent.click(within(row).getByRole('button', { name: 'Why linked' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Why linked: acme.serial' }));
 
     // The panel is in the top layer through the popover API, which the test engine does not draw, so it has no accessible name here: it is found as it is, open, by its label.
     const why = screen.getByRole('dialog', { hidden: true });
-    expect(why).toHaveAttribute('aria-label', 'Why linked');
+    expect(why).toHaveAttribute('aria-label', 'Why linked: acme.serial');
+    expect(within(why).getByText('Joined by')).toBeInTheDocument();
     expect(within(why).getByText('acme.serial')).toBeInTheDocument();
     expect(within(why).getByText('S-1')).toBeInTheDocument();
+    expect(within(why).getByText('Reason')).toBeInTheDocument();
+    expect(within(why).getByText('Joined by keys')).toBeInTheDocument();
     expect(within(why).getByText('uses-acme.serial')).toBeInTheDocument();
     expect(within(why).getByText('Sure')).toBeInTheDocument();
+    expect(within(why).queryByText(/not proof/u)).toBeNull();
     expect(screen.queryByRole('img', { name: 'Probable' })).toBeNull();
   });
 
+  it('names the trigger of the popover by the text it draws and by its key, so that two rows are not named alike', async () => {
+    await open(neighbourhood([alpha, gadget, node('gadgets', 'h', 1)], [keyed(1), keyed(2, { via: via({ kind: 'acme.tag', rule: 'uses-acme.tag' }) })]));
+
+    const [first, second] = rowsOf('Uses');
+    expect(within(first).getByRole('button', { name: 'Why linked: acme.serial' })).toHaveTextContent('acme.serial');
+    expect(within(second).getByRole('button', { name: 'Why linked: acme.tag' })).toHaveTextContent('acme.tag');
+  });
+
+  it('says in the open that a probable link is a suggestion and no proof', async () => {
+    await open(neighbourhood([alpha, gadget], [keyed(1, { via: via({ strength: 'weak', rule: 'uses-acme.shared' }) })]));
+
+    fireEvent.click(within(rowsOf('Uses')[0]).getByRole('button', { name: 'Why linked: acme.serial' }));
+
+    const why = screen.getByRole('dialog', { hidden: true });
+    expect(within(why).getByText('Probable: a shared value suggests it; not proof')).toBeInTheDocument();
+  });
+
   it('says the second key of a rule of a pair, and the keys of a row that two rules joined', async () => {
-    const double = await open(neighbourhood([alpha, gadget], [keyed(1, { via: via({ with: { kind: 'acme.origin', value: 'O-9' } }) }), keyed(1, { via: via({ kind: 'acme.tag', value: 'T-1', rule: 'uses-acme.tag' }) })]));
+    await open(neighbourhood([alpha, gadget], [keyed(1, { via: via({ with: { kind: 'acme.origin', value: 'O-9' } }) }), keyed(1, { via: via({ kind: 'acme.tag', value: 'T-1', rule: 'uses-acme.tag' }) })]));
 
     const [row] = rowsOf('Uses');
-    expect(within(row).getByRole('button', { name: 'Why linked' })).toHaveTextContent('+1');
-    fireEvent.click(within(row).getByRole('button', { name: 'Why linked' }));
+    const trigger = within(row).getByRole('button', { name: 'Why linked: acme.serial' });
+    expect(trigger).toHaveTextContent('+1');
+    fireEvent.click(trigger);
 
     const why = screen.getByRole('dialog', { hidden: true });
     expect(within(why).getByText('acme.origin · O-9')).toBeInTheDocument();
@@ -113,6 +140,19 @@ describe('how a row matched', () => {
 
     expect(double.onOpen).toHaveBeenCalledTimes(1);
     expect(double.onOpen.mock.calls[0]?.[0]).toMatchObject({ plugin: 'cloud', connection: 'c1', reference: { address: { type: 'balancers', id: 'lb-1' } } });
+  });
+
+  it('names a resource of another plugin from that plugin\'s catalog, asked once for it, and not from the page\'s plugin\'s', async () => {
+    const double = await open(neighbourhood([alpha, abroad('gadgets', 'g-far'), abroad('gadgets', 'g-near')], [keyed(1), keyed(2)]), { kinds: { cloud: new Map([['gadgets', 'Cloud gadget']]) } });
+
+    expect(within(rowsOf('Uses')[0]).getByRole('link', { name: 'Cloud gadget g-far' })).toBeInTheDocument();
+    expect(double.namedBy.filter(({ plugin }) => plugin === 'cloud')).toEqual([{ plugin: 'cloud', connection: 'c1' }]);
+  });
+
+  it('names a resource of another plugin by its own token while that plugin has no catalog to give', async () => {
+    await open(neighbourhood([alpha, abroad('gadgets', 'g-far')], [keyed(1)]), { kinds: { cloud: new Map() } });
+
+    expect(within(rowsOf('Uses')[0]).getByRole('link', { name: 'gadgets g-far' })).toBeInTheDocument();
   });
 
   it('draws a declared relationship exactly as before: no key mark, no probable mark', async () => {
@@ -151,10 +191,12 @@ describe('what the caller may not read', () => {
     expect(screen.queryByRole('button', { name: /Why linked/u })).toBeNull();
   });
 
-  it('is one row for each resource, so that two of one kind are two', async () => {
-    await open(neighbourhood([alpha, hidden, { ...hidden }], [keyed(1, { sense: 'symmetric', via: via({ value: '' }) }), keyed(2, { sense: 'symmetric', via: via({ value: '' }) })]));
+  it('is one row for each stub the hub returns, which is one for each rule that reaches it, and says no number of what stands behind them', async () => {
+    await open(neighbourhood([alpha, hidden, { ...hidden }], [keyed(1, { sense: 'symmetric', via: via({ value: '', rule: 'one' }) }), keyed(2, { sense: 'symmetric', via: via({ value: '', rule: 'two' }) })]));
 
     expect(rowsOf('Not readable')).toHaveLength(2);
+    const block = screen.getByRole('region', { name: 'Not readable' });
+    expect(within(block).queryByText(/^\d+\+?$/u)).toBeNull();
   });
 });
 
@@ -175,24 +217,14 @@ describe('what the index of keys says', () => {
   });
 
   it('says a connection with no source of updates is as of its last list, and lists it again when the person asks, once for each ask', async () => {
-    const double = await open(neighbourhood([alpha, gadget], [keyed(1)], { indexing: [indexing({ polled: true, listedAt: '1700000000000000' })] }));
+    const double = await open(AS_OF);
 
     expect(screen.getByRole('img', { name: 'Links as of' })).toBeInTheDocument();
     await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
 
     expect(double.relisted).toEqual([{ plugin: 'cloud', connection: 'c1' }]);
-    expect(screen.queryByRole('img', { name: 'Refresh refused' })).toBeNull();
-  });
-
-  it('says that the host refused to list again so soon, and when it may', async () => {
-    const double = await open(neighbourhood([alpha, gadget], [keyed(1)], { indexing: [indexing({ polled: true, listedAt: '1700000000000000' })] }), {
-      relist: { outcome: GraphRefreshOutcome.GraphRefreshRefused, retryAt: '1700000600000000' },
-    });
-
-    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
-
-    await screen.findByRole('img', { name: 'Refresh refused' });
-    expect(document.querySelector('[data-relist="refused"]')?.textContent).toMatch(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u);
+    expect(screen.queryByText('Refresh available at')).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Refresh failed' })).toBeNull();
   });
 
   it('offers no refresh for a connection whose types are kept current by their own updates', async () => {
@@ -201,11 +233,92 @@ describe('what the index of keys says', () => {
     expect(screen.queryByRole('button', { name: 'Refresh links' })).toBeNull();
   });
 
-  it('counts the references that matched nothing, and names none', async () => {
-    await open(neighbourhood([alpha, gadget], [link(0, 1, 'uses')], { dangling: [{ kind: 'acme.serial', rule: 'dangling-rule', count: 3 }] }));
+  it('says when the references that matched nothing are, even when nothing else is to be said, and names none', async () => {
+    await open(neighbourhood([alpha], [], { dangling: [{ kind: 'acme.serial', rule: 'dangling-rule', count: 3 }] }));
 
-    expect(screen.getByRole('img', { name: 'Unmatched: 3' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Points elsewhere: 3' })).toBeInTheDocument();
     expect(document.body.innerHTML).not.toMatch(/dangling-rule|acme\.serial/u);
+  });
+});
+
+describe('the ask to list a connection again', () => {
+  const REFUSED: Relist = () => ({ outcome: 'refused', retryAt: '1700000600000000' });
+
+  it('is made once while it is under way: a press while it is busy asks nothing', async () => {
+    const answer = Promise.withResolvers<{ outcome: 'started' }>();
+    const double = await open(AS_OF, { relist: async () => answer.promise });
+
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+    expect(double.relisted).toHaveLength(1);
+
+    await act(async () => {
+      answer.resolve({ outcome: 'started' });
+    });
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+    expect(double.relisted).toHaveLength(2);
+  });
+
+  it('says a refusal as a wait, with the time it ends, and asks that connection no more before then', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    const double = await open(AS_OF, { relist: REFUSED });
+    const press = async (): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Refresh links' }));
+      });
+    };
+
+    await press();
+    expect(double.relisted).toHaveLength(1);
+    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Refresh refused' })).toBeNull();
+    expect(document.querySelector('[data-relist="refused"]')?.textContent).toMatch(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u);
+
+    await press();
+    expect(double.relisted).toHaveLength(1);
+
+    vi.setSystemTime(1_700_000_601_000);
+    await press();
+    expect(double.relisted).toHaveLength(2);
+  });
+
+  it('forgets a refusal when the next answer comes: what it was a wait for has happened', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    const double = await open(AS_OF, { relist: REFUSED });
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+
+    await act(async () => {
+      double.binding.say(neighbourhood([alpha, gadget, node('gadgets', 'h', 1)], [keyed(1), keyed(2)], { indexing: POLLED }));
+    });
+
+    expect(screen.queryByRole('img', { name: 'Refresh available at' })).toBeNull();
+  });
+
+  it('keeps what each connection answered when another failed: one refusal is not lost with a failure', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    const two = neighbourhood([alpha, gadget], [keyed(1)], { indexing: [indexing({ polled: true, listedAt: '1700000000000000' }), indexing({ plugin: 'other', connection: 'c2', polled: true, listedAt: '1700000000000000' })] });
+    const double = await open(two, { relist: (plugin) => (plugin === 'cloud' ? REFUSED('cloud', 'c1') : new Error('The call failed.')) });
+
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+
+    expect(double.relisted).toHaveLength(2);
+    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Refresh failed' })).toBeInTheDocument();
+  });
+
+  it('says that a call failed, and is asked again by the next press', async () => {
+    let fails = true;
+    const double = await open(AS_OF, { relist: () => (fails ? new Error('The call failed.') : {}) });
+
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+    expect(screen.getByRole('img', { name: 'Refresh failed' })).toBeInTheDocument();
+
+    fails = false;
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+    expect(screen.queryByRole('img', { name: 'Refresh failed' })).toBeNull();
+    expect(double.relisted).toHaveLength(2);
   });
 });
 
@@ -223,5 +336,43 @@ describe('the links that only evidence makes', () => {
       double.turnWeak(false);
     });
     expect(double.linksBound).toEqual(['strong', 'all', 'strong']);
+  });
+
+  it('say that they are as of the last read while they are on, and never that the section is live', async () => {
+    const live = neighbourhood([alpha, gadget], [keyed(1, { origin: 'live' })]);
+    const double = await open(live);
+    expect(screen.getByRole('img', { name: 'Live' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Probable as read' })).toBeNull();
+
+    await act(async () => {
+      double.turnWeak(true);
+    });
+
+    expect(screen.getByRole('img', { name: 'Probable as read' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Live' })).toBeNull();
+  });
+
+  it('are gone at once when the person turns them off: the answer that held them is not drawn while the strong links are read', async () => {
+    const double = await open(neighbourhood([alpha, gadget], [keyed(1, { via: via({ strength: 'weak', rule: 'uses-acme.shared' }) })]));
+    await act(async () => {
+      double.turnWeak(true);
+    });
+    expect(within(rowsOf('Uses')[0]).getByRole('img', { name: 'Probable' })).toBeInTheDocument();
+
+    const release = double.holdBinding();
+    await act(async () => {
+      double.turnWeak(false);
+    });
+
+    expect(screen.queryByRole('list', { name: 'Uses' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Probable' })).toBeNull();
+
+    await act(async () => {
+      release();
+    });
+    await act(async () => {
+      double.binding.say(neighbourhood([alpha, gadget], [keyed(1)]));
+    });
+    expect(within(rowsOf('Uses')[0]).queryByRole('img', { name: 'Probable' })).toBeNull();
   });
 });

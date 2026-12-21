@@ -90,9 +90,6 @@
           "service.beta.kubernetes.io/aws-load-balancer-type": "external"
         }
       },
-      "spec": {
-        "type": "LoadBalancer"
-      },
       "status": {
         "loadBalancer": {
           "ingress": [
@@ -117,9 +114,6 @@
     "body": {
       "metadata": {
         "annotations": {}
-      },
-      "spec": {
-        "type": "LoadBalancer"
       },
       "status": {
         "loadBalancer": {

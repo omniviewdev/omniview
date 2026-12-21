@@ -1,5 +1,6 @@
 import { dateFromInstant, parseInstant, type Cell, type LinkedResource } from '@omniviewdev/kit';
 import type { GraphCoverage, GraphEdge, GraphNeighbourhood, GraphNode, GraphSkipReason } from '@omniviewdev/runtime/models';
+import { stubNamesOf } from '@omniviewdev/runtime/api';
 import { resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { rankOf, relationshipName, type IndexState, type NotReadReason, type Reading, type RowLinkStrength, type RowState } from './words';
 
@@ -151,6 +152,11 @@ export type Gone = 'removed' | 'replaced';
 
 /** The names of a connection's kinds by their type token, as its plugin gives them. */
 export type KindNames = ReadonlyMap<string, string>;
+
+/** The names of the kinds of the other plugins the answer reaches, by plugin, as each gives them in its own catalog. */
+export type OtherKindNames = ReadonlyMap<string, KindNames>;
+
+const NO_OTHER_NAMES: OtherKindNames = new Map();
 
 const collator = new Intl.Collator('en', { numeric: true });
 
@@ -375,18 +381,18 @@ function collect(
   return { groups, owners, stubs };
 }
 
-/** The stubs of an answer as rows: one for each resource, by kind then plugin, each named by what it is and its place in that order and never by anything of the resource. */
-function stubRowsOf(stubs: ReadonlyMap<number, { readonly plugin: string; readonly type: string }>, kindOf: (plugin: string, type: string) => string): readonly StubRow[] {
-  const ordered = [...stubs.values()]
-    .map(({ plugin, type }) => ({ plugin, type, kind: kindOf(plugin, type) }))
-    .sort((a, b) => collator.compare(a.kind, b.kind) || collator.compare(a.plugin, b.plugin) || collator.compare(a.type, b.type));
-  const seen = new Map<string, number>();
-  return ordered.map(({ plugin, type, kind }): StubRow => {
-    const place = JSON.stringify([plugin, type]);
-    const before = seen.get(place) ?? 0;
-    seen.set(place, before + 1);
-    return { key: `stub\u0000${place}\u0000${String(before)}`, type: typeVisualKey(plugin, type), kind };
-  });
+/**
+ * The stubs of an answer as rows: one for each stub the hub returned, which is one for each resource a rule links it from and each kind of key that does, and not one for each resource that stands behind it. A row is named as the runtime names a stub
+ * (`stubNamesOf`: what can be seen of it, never its place in the read), so that the same stub in a later answer is the same row. By kind, then plugin, then that name.
+ */
+function stubRowsOf(
+  stubs: ReadonlyMap<number, { readonly plugin: string; readonly type: string }>,
+  names: ReadonlyMap<number, string>,
+  kindOf: (plugin: string, type: string) => string,
+): readonly StubRow[] {
+  return [...stubs]
+    .map(([index, { plugin, type }]): StubRow => ({ key: names.get(index) ?? `stub\u0000${String(index)}`, type: typeVisualKey(plugin, type), kind: kindOf(plugin, type) }))
+    .sort((a, b) => collator.compare(a.kind, b.kind) || collator.compare(a.type, b.type) || collator.compare(a.key, b.key));
 }
 
 /**
@@ -396,6 +402,11 @@ function stubRowsOf(stubs: ReadonlyMap<number, { readonly plugin: string; readon
 function indexingOf(coverage: GraphCoverage): { readonly marks: readonly IndexMark[]; readonly relistable: readonly Relistable[]; readonly attention: boolean } {
   const states = new Map<IndexState, { stale: boolean; oldest: bigint | undefined }>();
   const polled = new Map<string, Relistable>();
+  // The answer lists at most so many entries: when it says there were more, the ones left out may be cold or failed, so the types it lists are not all of them.
+  if ((coverage.indexingTotal ?? 0) > (coverage.indexing?.length ?? 0)) {
+    states.set('building', { stale: false, oldest: undefined });
+  }
+
   for (const entry of coverage.indexing ?? []) {
     const state: IndexState = entry.state === 'failed' ? 'failed' : entry.state === 'cold' || entry.state === 'listing' || (entry.dropped ?? 0) > 0 ? 'building' : 'as-of';
     const one = states.get(state) ?? { stale: false, oldest: undefined };
@@ -420,13 +431,13 @@ function indexingOf(coverage: GraphCoverage): { readonly marks: readonly IndexMa
 }
 
 /** What the hub's answer says of the neighbourhood of a resource, as the section draws it. A kind is said by the name its plugin gave it, and by its token when the plugin gave none. */
-export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames): Relationships {
+export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, others: OtherKindNames = NO_OTHER_NAMES): Relationships {
   const { nodes, coverage, truncation } = answer;
   const root: GraphNode | undefined = nodes[0];
   const gone: Gone | undefined = root?.state === 'removed' ? 'removed' : root?.state === 'historical' ? 'replaced' : undefined;
-  // The names are the page's plugin's: a kind of another plugin that shares a token with one of them is not that kind, and keeps its own token.
+  // `names` are the page's plugin's. A kind of another plugin that shares a token with one of them is not that kind: it is named by its own plugin's catalog when the window has it, and by its token when it has none.
   const home = root?.resource.pluginID;
-  const kindOf = (plugin: string, type: string): string => (plugin === home ? names.get(type) : undefined) ?? type;
+  const kindOf = (plugin: string, type: string): string => (plugin === home ? names : others.get(plugin))?.get(type) ?? type;
   const kindName = (type: string): string => names.get(type) ?? type;
   const missing = unobservedSet(coverage.unobserved);
   const order = rowOrder(nodes, kindOf);
@@ -486,7 +497,8 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames): R
   const cut = truncation.truncated ? truncation.causes.filter((cause) => cause !== 'depth') : [];
   const skipped = [...reasons].map(([reason, connections]): Skipped => ({ reason, connections }));
   const partial = coverage.partial && notRead.length === 0;
-  const stubs = stubRowsOf(stubbed, kindOf);
+  const stubs = stubRowsOf(stubbed, stubNamesOf(nodes, answer.edges), kindOf);
+  const unmatched = (coverage.dangling ?? []).reduce((sum, { count }) => sum + count, 0);
   return {
     groups,
     count: related.size,
@@ -499,10 +511,10 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames): R
     stubs,
     indexing,
     relistable,
-    unmatched: (coverage.dangling ?? []).reduce((sum, { count }) => sum + count, 0),
+    unmatched,
     gone,
-    // A type whose keys are not all listed, or whose list is older than the host trusts, may have links that are not listed: the counts are at least what is shown.
-    exact: cut.length === 0 && notRead.length === 0 && skipped.length === 0 && !partial && !attention,
-    visible: groups.length > 0 || stubs.length > 0 || notRead.length > 0 || cut.length > 0 || skipped.length > 0 || partial || gone !== undefined || attention,
+    // A type whose keys are not all listed, or whose list is older than the host trusts, may have links that are not listed, and what stands behind a stub is not counted: the counts are at least what is shown.
+    exact: cut.length === 0 && notRead.length === 0 && skipped.length === 0 && !partial && !attention && stubs.length === 0,
+    visible: groups.length > 0 || stubs.length > 0 || notRead.length > 0 || cut.length > 0 || skipped.length > 0 || partial || gone !== undefined || attention || unmatched > 0,
   };
 }

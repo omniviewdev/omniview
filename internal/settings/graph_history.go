@@ -178,8 +178,8 @@ var GraphHistory = settings.Category{
 		},
 		settingGraphHistoryWeakLinks: {
 			ID:          settingGraphHistoryWeakLinks,
-			Label:       "Show probable links",
-			Description: "Whether the Relationships section also lists resources that only a shared address or a profile name ties to this one, each marked probable. Off, it lists the sure links, which an identity both ends hold proves. A change that only probable links make is not told: the page's Refresh reads them again.",
+			Label:       "Probable links on resource pages",
+			Description: "Whether the Relationships section of a resource page also lists resources that only a shared value ties to it, each marked probable. Off, it lists the sure links, which an identity both ends hold proves. A change that only probable links make is not told: the page's Refresh reads them again. The Graph page has its own Links choice for each tab, which this does not set.",
 			Type:        settings.Toggle,
 			Default:     false,
 		},

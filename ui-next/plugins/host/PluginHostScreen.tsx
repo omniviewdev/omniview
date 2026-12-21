@@ -3,7 +3,6 @@ import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/ru
 import type { ReportCategory } from './palette';
 import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
-import * as GraphQueryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graphqueryservice';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
@@ -29,6 +28,7 @@ import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
 import { MountedDocument } from '../../MountedDocument';
 import { windowFollower, type HistorySource } from './historyHost';
+import { refreshLinks } from './graphLinksClient';
 import { type CrashNoticeHost } from './crashNotice';
 import { CrashNoticeBinding } from './hostCrashClient';
 import { type WebviewNoticeSource } from './webviewNotice';
@@ -99,7 +99,7 @@ const historySource: HistorySource = {
   },
   // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
   catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),
-  refreshLinks: GraphQueryService.RefreshLinks,
+  refreshLinks,
   recorded: recordedConnections(),
   offered: () => graphHistoryOffer.unavailable() === undefined,
 };

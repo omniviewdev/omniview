@@ -320,7 +320,8 @@ func TestTheProbableLinksAreOffUntilAPersonTurnsThemOn(t *testing.T) {
 	weak := GraphHistory.Settings[settingGraphHistoryWeakLinks]
 	assert.Equal(t, settings.Toggle, weak.Type)
 	assert.Equal(t, any(false), weak.Default, "a link that only evidence makes is never listed until a person asks for it")
-	assert.Equal(t, "Show probable links", weak.Label)
+	assert.Equal(t, "Probable links on resource pages", weak.Label)
+	assert.Contains(t, weak.Description, "Graph page", "it says that the Graph page has a choice of its own")
 
 	provider := settings.NewProvider(settings.ProviderOpts{PluginSettings: []settings.Category{GraphHistory}})
 	on, err := provider.GetBool(graphHistoryWeakLinksID)

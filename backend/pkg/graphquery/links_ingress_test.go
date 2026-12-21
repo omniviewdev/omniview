@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -108,6 +109,17 @@ func keyEdgesAt(w *hubWorld, hood *Neighbourhood, at int) map[string]*Edge {
 	return found
 }
 
+// requireIngressGolden pins an answer of the Ingress proof, as a window is sent it, byte for byte. The Relationships section's own test reads the same files, so that what it draws and what the hub says of this fixture cannot drift: a
+// stale file fails here (`GRAPHQUERY_UPDATE_GOLDEN=1` writes it).
+func requireIngressGolden(t *testing.T, name string, hood Neighbourhood) {
+	t.Helper()
+	var value any
+	require.NoError(t, json.Unmarshal([]byte(answerJSON(t, hood)), &value))
+	pretty, err := json.MarshalIndent(value, "", "  ")
+	require.NoError(t, err)
+	requireGolden(t, name, string(pretty))
+}
+
 func linkedFrom(fixture *graphhistorytest.IngressFixture, from string) map[string]string {
 	want := make(map[string]string)
 	for _, one := range fixture.Links() {
@@ -122,10 +134,15 @@ func TestIngressListsItsLoadBalancerGroupsAndCertificatesThroughBothJoins(t *tes
 	for _, mode := range []struct {
 		name    string
 		awsLive bool
-	}{{"the AWS plugin is recorded: the history joins", false}, {"the AWS plugin is not recorded: the hub joins from the live key index", true}} {
+		golden  string
+	}{
+		{"the AWS plugin is recorded: the history joins", false, "ingressNeighbourhoodRecorded.json"},
+		{"the AWS plugin is not recorded: the hub joins from the live key index", true, "ingressNeighbourhoodLive.json"},
+	} {
 		t.Run(mode.name, func(t *testing.T) {
 			w, fixture := ingressWorld(t, mode.awsLive)
 			hood := w.readHood(ingressWeb, 1)
+			requireIngressGolden(t, mode.golden, hood)
 
 			got := keyEdgesAt(w, &hood, 0)
 			want := linkedFrom(fixture, ingressWeb)
@@ -191,6 +208,7 @@ func TestIngressBeforeTheFirstListSaysTheAWSEndIsBeingIndexedAndAfterItSaysAsOfW
 		assert.True(t, one.Polled)
 		assert.Empty(t, one.ListedAt)
 	}
+	requireIngressGolden(t, "ingressNeighbourhoodCold.json", hood)
 
 	listed := time.Unix(1_700_000_000, 0)
 	for _, typ := range awsFixtureTypes {
@@ -213,6 +231,7 @@ func TestIngressBeforeTheFirstListSaysTheAWSEndIsBeingIndexedAndAfterItSaysAsOfW
 		assert.True(t, one.Polled)
 		assert.Equal(t, instantOf(listed), one.ListedAt)
 	}
+	requireIngressGolden(t, "ingressNeighbourhoodAsOf.json", hood)
 }
 
 func TestIngressChangesHoldTheChangeOfASecurityGroupAndNameTheAWSEndWhenItIsNotRecorded(t *testing.T) {

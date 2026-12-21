@@ -1,8 +1,8 @@
 import type { AuthorityClient, Cancellable, GraphBinding } from '@omniviewdev/runtime/api';
 import type { HistoryHostV1 } from '@omniviewdev/runtime/ui/v2';
-import type { GraphRefreshLinksRequest, GraphRefreshLinksResult } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
 import { cancellable } from '../../../graph/core/lane';
 import { createKindsPort, type KindsClient } from '../../../graph/kinds';
+import type { RefreshLinksRequest, RefreshLinksResult } from '../graphLinksClient';
 import type { KindNames } from './model';
 import type { RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
@@ -32,7 +32,7 @@ export type RelationshipsPort = {
   /** Whether the person turned on the probable links. */
   readonly weakLinks: WeakLinks;
   /** Asks a connection to list again the keys that nothing keeps current, on the person's ask: the host never does it on a timer, and says what it did. */
-  readonly refreshLinks: (plugin: string, connection: string) => Cancellable<GraphRefreshLinksResult>;
+  readonly refreshLinks: (plugin: string, connection: string) => Cancellable<RefreshLinksResult>;
   /** The names of the kinds of a connection by their type token, as its plugin gives them in its catalog. Each ask is a call into the plugin: the section asks once for as long as it is drawn. */
   readonly kinds: (plugin: string, connection: string) => Cancellable<KindNames>;
 };
@@ -44,8 +44,8 @@ export type RelationshipsSource = {
   readonly catalog: KindsClient['catalog'];
   /** What the person chose of the probable links: the setting `graphHistory.weakLinks`. */
   readonly weakLinks: WeakLinks;
-  /** The host's ask for a connection to list its keys again: the generated `GraphQueryService.RefreshLinks`. */
-  readonly refreshLinks: (request: GraphRefreshLinksRequest) => Cancellable<GraphRefreshLinksResult>;
+  /** The host's ask for a connection to list its keys again (`graphLinksClient.ts`, which only the host's own tree makes). */
+  readonly refreshLinks: (request: RefreshLinksRequest) => Cancellable<RefreshLinksResult>;
 };
 
 /** The window shares the read port across sections, but only the current page can grant navigation for its connection. */

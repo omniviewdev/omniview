@@ -62,9 +62,19 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
     const row = rows.get(node.id);
     const live = row?.resource !== undefined;
     const stateLabel = row?.states.length ? row.states.map((state) => ROW_MARKS[state].label).join(', ') : node.stateLabel;
-    return live === node.live && stateLabel === node.stateLabel ? node : { ...node, live, stateLabel };
+    // A kind is said by the catalog of the plugin of the resource, as its row says it: two plugins that share a token have two kinds, so the card names its own.
+    const kind = row === undefined || projection.kinds[node.kind]?.label === row.kind ? node.kind : `${node.kind}\u0000${row.kind}`;
+    return live === node.live && stateLabel === node.stateLabel && kind === node.kind ? node : { ...node, live, stateLabel, kind };
   });
-  return { drawing: { ...projection, nodes: cards, centreId }, rows };
+  const kinds = { ...projection.kinds };
+  for (const [index, card] of cards.entries()) {
+    const held = projection.nodes[index];
+    if (held !== undefined && card.kind !== held.kind && projection.kinds[held.kind] !== undefined) {
+      kinds[card.kind] = { ...projection.kinds[held.kind], label: rows.get(card.id)?.kind ?? projection.kinds[held.kind].label };
+    }
+  }
+
+  return { drawing: { ...projection, nodes: cards, kinds, centreId }, rows };
 }
 
 /** The page can have a saved authority; the binding refreshes it. Nothing else about the granted object may change. */
