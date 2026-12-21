@@ -45,6 +45,7 @@ type inventorySearchRun struct {
 	// that pass that the scan has taken or has put behind it: a retry, or a scan that starts again, reads the provider again for what is that old.
 	share       *estateInventoryShare
 	sharedFloor uint64
+	replayed    bool // A shared answer is not a fresh probe of the route.
 	point       estateInventoryReadPoint
 
 	// Protected by store.mu.
