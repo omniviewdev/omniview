@@ -142,6 +142,18 @@ func TestComposeCountsInvalidIDsWithoutPrintingThem(t *testing.T) {
 	require.Equal(t, shown+fmt.Sprintf("\n\n%d plugins not shown.", len(invalid)), composeInstructions(plugins))
 }
 
+func TestUnshownSourceCannotNameAPlugin(t *testing.T) {
+	text := composeInstructions([]PluginText{
+		{PluginID: "plugin-list", Text: "A real plugin."},
+		{PluginID: "other", Text: strings.Repeat("x", pluginTextMax+1)},
+	})
+	envelopes := envelopePattern.FindAllStringSubmatch(text, -1)
+	require.Len(t, envelopes, 2)
+	require.Contains(t, envelopes[0][1], `source="plugin-list"`)
+	require.Contains(t, envelopes[1][1], `source="omniview:plugin-list"`)
+	require.False(t, validInstructionID(unshownSource))
+}
+
 func TestComposeListsAPluginThatDoesNotFitAndNeverCutsIt(t *testing.T) {
 	over := strings.Repeat("b", pluginTextMax+1)
 	plugins := []PluginText{

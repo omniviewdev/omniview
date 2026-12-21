@@ -21,7 +21,7 @@ const (
 	pluginHeaderLead  = "\n\nPlugin "
 	pluginHeaderTrail = " (data follows):\n"
 	unshownHeader     = "\n\nText is not shown for the following plugin IDs:\n"
-	unshownSource     = "plugin-list"
+	unshownSource     = "omniview:plugin-list"
 	countLead         = "\n\n"
 	countTrail        = " plugins not shown."
 )

@@ -97,8 +97,8 @@ type Options struct {
 	// Notifier is the application the relay tells about its status, its tools and its settings, and asks for the
 	// clipboard and for the window of a call. nil: none, the relay runs headless (notifier.go).
 	Notifier Notifier
-	// Instructions gives the text of the plugins that is shown in the instructions of a session (instructions.go); nil: the
-	// instructions are the host's text alone.
+	// Instructions supplies plugin text for composition; until AC1 PR 9 adds server generations, the relay keeps
+	// the composed text but serves sessions only the host text.
 	Instructions InstructionSource
 }
 
