@@ -8,6 +8,11 @@
 // files, and records in the manifest the AWS commit that made them. The goldens are what the plugin lists and never a body written by hand, so
 // that the key field paths of the links phases are tested against the shape the plugin really gives.
 //
+// -proof is the capture of the connection proof (backend/pkg/plugin/resource/testdata/connection-proof): what the AWS plugin says of its connections, of the keys its catalog declares and of the EKS
+// cluster of the estate, and what the Kubernetes plugin (-kubernetes-plugin) wrote as the keys of the estate's kubeconfig, once the script has checked that the plugin's copy of the kubeconfig is the
+// fixture's, byte for byte. With -check it compares the capture with the files, with -update it rewrites them. It never writes to the fixture, and it lists the cluster alone, so that it needs only the
+// exchanges of the cluster and of the account.
+//
 // The script needs no Docker, no account and no AWS credentials: every AWS client of the plugin is sent to the local port, and the plugin runs
 // in a home directory of its own. It runs by hand, before a release; no workflow runs it.
 //
@@ -40,11 +45,14 @@ const (
 	headerTimeout = 10 * time.Second
 )
 
-const defaultFixture = "backend/pkg/graphhistory/graphhistorytest/testdata/estate-eks-small"
+const (
+	defaultFixture  = "backend/pkg/graphhistory/graphhistorytest/testdata/estate-eks-small"
+	defaultProofDir = "backend/pkg/plugin/resource/testdata/connection-proof"
+)
 
 type options struct {
-	awsPlugin, fixture, record, scrubFile string
-	check, update, verbose                bool
+	awsPlugin, kubernetesPlugin, fixture, record, scrubFile, proofDir string
+	check, update, verbose, proof                                     bool
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -54,7 +62,10 @@ func run(args []string, output, diagnostics io.Writer) int {
 	flags.SetOutput(diagnostics)
 	var o options
 	flags.StringVar(&o.awsPlugin, "aws-plugin", "", "a checkout of the AWS plugin to build and run (never written to)")
+	flags.StringVar(&o.kubernetesPlugin, "kubernetes-plugin", "", "with -proof, a checkout of the Kubernetes plugin whose golden file of connection keys is copied (never written to)")
 	flags.StringVar(&o.fixture, "fixture", defaultFixture, "the directory of the fixture")
+	flags.BoolVar(&o.proof, "proof", false, "capture the connection proof instead of the goldens: with -check compare it with its files, with -update write them")
+	flags.StringVar(&o.proofDir, "proof-dir", defaultProofDir, "with -proof, the directory of the capture")
 	flags.BoolVar(&o.check, "check", false, "compare what the plugin lists with the golden files, and fail on a difference")
 	flags.BoolVar(&o.update, "update", false, "rewrite the golden files and the commit that made them in the manifest")
 	flags.StringVar(&o.record, "record", "", "the URL of a local emulator to record from instead of replaying (needs -scrub)")
@@ -69,8 +80,9 @@ func run(args []string, output, diagnostics io.Writer) int {
 			modes++
 		}
 	}
-	if flags.NArg() != 0 || o.awsPlugin == "" || modes > 1 || (o.record != "") != (o.scrubFile != "") {
+	if flags.NArg() != 0 || o.awsPlugin == "" || modes > 1 || (o.record != "") != (o.scrubFile != "") || o.proof != (o.kubernetesPlugin != "") || (o.proof && o.record != "") || (o.proof && modes == 0) {
 		fmt.Fprintln(diagnostics, "usage: estate-eks-small -aws-plugin <checkout> [-check | -update | -record <url> -scrub <file>]")
+		fmt.Fprintln(diagnostics, "       estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> -proof (-check | -update)")
 		return exitUsage
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -159,11 +171,18 @@ func execute(ctx context.Context, o options, output, diagnostics io.Writer) erro
 	}
 	defer stop()
 
-	started, err := startPlugin(ctx, binary, filepath.Join(o.awsPlugin, "plugin.yaml"), "http://"+address, work, o.verbose)
+	extraConfig := ""
+	if o.proof {
+		extraConfig = proofProfile(manifest)
+	}
+	started, err := startPlugin(ctx, binary, filepath.Join(o.awsPlugin, "plugin.yaml"), "http://"+address, work, extraConfig, o.verbose)
 	if err != nil {
 		return err
 	}
 	defer started.kill()
+	if o.proof {
+		return runProof(ctx, o, started, answers.replayed, output, diagnostics)
+	}
 	listings, err := started.list(ctx, types)
 	if err != nil {
 		if answers.recorded != nil {
