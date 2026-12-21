@@ -96,7 +96,7 @@ func TestRedactionUnderACredentialKeyReplacesStringsAndKeepsTheShape(t *testing.
 		`"automountServiceAccountToken":true,"tokenCount":3,"token":{"kind":"string","value":"hunter2"},"password2":null,"ok":"fine"}`
 	want := `{"password":["[REDACTED]","[REDACTED]"],"secretKeyRef":{"name":"[REDACTED]","key":"[REDACTED]"},"imagePullSecrets":[{"name":"[REDACTED]"}],` +
 		`"automountServiceAccountToken":true,"tokenCount":3,"token":{"kind":"string","value":"[REDACTED]"},"password2":null,"ok":"fine"}`
-	require.JSONEq(t, want, string(redactJSON([]byte(in))))
+	require.JSONEq(t, want, string(agentout.RedactJSON([]byte(in))))
 }
 
 // TestPluginTextThatIsJSONIsRedactedAsJSON: the text of a tool that writes its value as indented JSON beside the structured content is redacted as

@@ -82,7 +82,7 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 	ask := func(operation, plugin, connection string) string {
 		text, isError := callText(t, session, nativeReadName, map[string]any{"operation": operation, "plugin": plugin, "connection": connection})
 		require.False(t, isError, text)
-		return text
+		return dataIn(t, text)
 	}
 	require.Equal(t, "admitted", ask("graphquery.Neighbourhood", "kubernetes", "staging"))
 	require.Equal(t, "refused", ask("graphquery.Neighbourhood", "kubernetes", "prod"), "a connection the settings block")

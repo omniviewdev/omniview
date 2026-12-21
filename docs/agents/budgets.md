@@ -19,4 +19,14 @@ The budgets that the relay's replies are held to, and the benchmarks that measur
 | A list of 200 records of about 600 bytes | `list of 200 records/<size>` | The same | not yet |
 | A read of 5,000 log lines | `read of 5000 log lines/<size>` | The same | not yet |
 
+## Host family replies (AC1 PR 6)
+
+`internal/mcprelay` `BenchmarkHostReply` makes the reply of a graph answer that the family has cut already, of about half of what each size holds, at the least, the default and the most size. It reports time, bytes and allocations, and `result-B/op`, the bytes of the whole result as written.
+
+| Value | Sub-benchmark | Targets (from the plan) | Measured |
+| --- | --- | --- | --- |
+| A graph answer of nodes, about half of the size | `graph answer/<size>` | At most 0.2 ms | not yet |
+
+The cost of what the family does before the relay frames its answer (the sizes of its entries, in `backend/pkg/agentout` `BodyCost`) is measured by the benchmarks of `backend/pkg/graphtools`.
+
 The 3 percent target cannot be met for a whole reply: the body is written twice (text and structured content) and the envelope and the provenance are added. `MIGRATING.md` says what the smallest replies cost. The entries a reply keeps at each size are asserted by `TestReplyKeepsMoreAtALargerSize`, which does not assert a number of bytes.

@@ -1138,6 +1138,8 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 		}
 		return checkedToolResult(r.listConnections(ctx, &policy, tool))
 	case tool.Host:
+		// The family cuts its answer to the room that is left of the size when the frame of the reply is taken out.
+		ctx = agentout.WithFrameBytes(ctx, hostFrameBytes(ctx, tool))
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
 		return relayToolResult(ctx, tool, "", reply.Result, err)

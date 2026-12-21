@@ -159,8 +159,7 @@ func TestALargeLinkedAnswerIsCutByWholeEntriesAndSaysSo(t *testing.T) {
 	}
 	require.Equal(t, len(starts)*graphquery.MaxLinkedPerRoot, listed+left, "every resource the hub listed is either shown or counted as left out")
 	require.Equal(t, left, asNumber(t, asObject(t, read["omitted"])["linked"]))
-	source := agentout.Source{Plugin: "omniview", Kind: "graph.linked", Connection: ""}
-	require.Equal(t, agentout.Quote(source, structured(t, reply)), quoted(reply))
+	require.Equal(t, structured(t, reply), quoted(reply), "the text is the structured content: the relay quotes it")
 }
 
 // A fact is data: a tag that would end the envelope does not, a credential in it is removed, only the facts named are in the answer, and one that nothing holds is not there, never null.
@@ -185,7 +184,7 @@ func TestFactsAreTheOnesNamedAndAreMadeSafe(t *testing.T) {
 	hostile := w.call("neighbourhood", map[string]any{"target": set, "down": 1, "up": 0, "attributes": []string{"note", "owner"}})
 	text := quoted(hostile)
 	require.NotContains(t, text, credentialName)
-	require.Equal(t, 1, strings.Count(text, "</omniview-data>"), "only the envelope ends the envelope")
+	require.NotContains(t, text, "</omniview-data>", "the family's text holds no tag that could end the envelope the relay puts it in")
 	require.Equal(t, "Some entries were withheld.", asObject(t, answer(t, hostile)["coverage"])["note"])
 
 	versions := asList(t, answer(t, w.call("history", map[string]any{"target": podArg("web-0"), "attributes": []string{"phase"}}))["versions"])
@@ -322,6 +321,12 @@ func TestCountGroupsDoNotDistinguishWithheldMembers(t *testing.T) {
 	require.Equal(t, withheldNote, m.page(graphquery.Page{}).Coverage.Note)
 }
 
+// resultCostOf is what an answer costs in the result of a call: its JSON, in both copies (see [agentout.BodyCost]).
+func resultCostOf(t *testing.T, value any) int {
+	t.Helper()
+	return agentout.BodyCost([]byte(structuredOf(t, value)))
+}
+
 // One byte short of a reply with two listed entries and an omission. The first
 // entry of an optional list must pay for the field as well as its own contents.
 func TestOptionalListsFitTheCutReply(t *testing.T) {
@@ -332,11 +337,11 @@ func TestOptionalListsFitTheCutReply(t *testing.T) {
 			Nodes: nodes[:2], Edges: []edge{}, Counts: &counts{ByRelationship: []relationshipCount{}, ByAttribute: []attributeCount{first}},
 			Omitted: omitted{listNodes: 1, listValues: 1},
 		}
-		budget := len(structuredOf(t, two)) - 1
+		budget := resultCostOf(t, two) - 1
 		two.Nodes = nodes
 		two.Counts.ByAttribute = append(two.Counts.ByAttribute, attributeCount{Value: json.RawMessage(`"` + strings.Repeat("x", budget/2) + `"`)})
 		two.cut(budget)
-		require.LessOrEqual(t, len(structuredOf(t, two)), budget)
+		require.LessOrEqual(t, resultCostOf(t, two), budget)
 		require.Equal(t, nodes[:1], two.Nodes)
 		require.Equal(t, []attributeCount{first}, two.Counts.ByAttribute)
 		require.Equal(t, omitted{listNodes: 2, listValues: 1}, two.Omitted)
@@ -344,16 +349,16 @@ func TestOptionalListsFitTheCutReply(t *testing.T) {
 	t.Run("runs", func(t *testing.T) {
 		runs := []changeRun{{RunID: "first"}, {RunID: "second"}, {RunID: "third"}}
 		diff := &diffResult{Nodes: []nodeChange{}, Edges: []edgeChange{}, Runs: runs[:2], Omitted: omitted{listRuns: 1}}
-		budget := len(structuredOf(t, diff)) - 1
+		budget := resultCostOf(t, diff) - 1
 		diff.Runs = runs
 		diff.cut(budget)
-		require.LessOrEqual(t, len(structuredOf(t, diff)), budget)
+		require.LessOrEqual(t, resultCostOf(t, diff), budget)
 		require.Equal(t, runs[:1], diff.Runs)
 		require.Equal(t, omitted{listRuns: 2}, diff.Omitted)
 
 		window := &changesResult{Nodes: []nodeChange{}, Edges: []edgeChange{}, Runs: runs}
 		window.cut(budget)
-		require.LessOrEqual(t, len(structuredOf(t, window)), budget)
+		require.LessOrEqual(t, resultCostOf(t, window), budget)
 		require.Equal(t, runs[:1], window.Runs)
 		require.Equal(t, omitted{listRuns: 2}, window.Omitted)
 	})
@@ -642,6 +647,6 @@ func TestTheNewArgumentsTellNothingOfWhatIsHidden(t *testing.T) {
 		for _, hiddenThing := range []string{handleOwn, handleOther, string(w.env), string(w.other), "token", "secrets", "db-0", credentialName, "a1b2c3d4"} {
 			require.NotContains(t, text, hiddenThing, p.verb)
 		}
-		require.Equal(t, 1, strings.Count(text, "</omniview-data>"), "only the envelope ends the envelope: %s", p.verb)
+		require.NotContains(t, text, "</omniview-data>", "the family's text holds no tag that could end the envelope the relay puts it in: %s", p.verb)
 	}
 }

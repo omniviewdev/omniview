@@ -238,8 +238,7 @@ func TestEachToolAnswersTheFixtureAsPinned(t *testing.T) {
 			reply := w.call(p.verb, p.arguments)
 			require.False(t, reply.IsError, quoted(reply))
 			require.Equal(t, sdkaction.OutcomeSucceeded, reply.Outcome)
-			source := agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + p.verb, Connection: ""}
-			require.Equal(t, agentout.Quote(source, structured(t, reply)), quoted(reply))
+			require.Equal(t, structured(t, reply), quoted(reply), "the text is the structured content: the relay quotes it: %s", p.verb)
 			text := quoted(reply)
 			for _, hiddenThing := range []string{handleOwn, handleOther, string(w.env), string(w.other), "token", "secrets", "db-0", credentialName, "a1b2c3d4"} {
 				require.NotContains(t, text, hiddenThing, p.verb)
@@ -547,7 +546,7 @@ func TestWhatTheGraphSaysOfItselfIsData(t *testing.T) {
 	history := w.call("history", map[string]any{"target": podArg("web-2")})
 	text := quoted(history)
 	require.NotContains(t, text, credentialName)
-	require.Equal(t, 1, strings.Count(text, "</omniview-data>"), "only the envelope ends the envelope")
+	require.NotContains(t, text, "</omniview-data>", "the family's text holds no tag that could end the envelope the relay puts it in")
 	require.Contains(t, text, "password", "the key of a label whose value is withheld is named")
 	hood := answer(t, w.call("neighbourhood", map[string]any{"target": resourceArg("replicasets", "rs-1", ""), "down": 1, "up": 0}))
 	nodes, edges := asList(t, hood["nodes"]), asList(t, hood["edges"])
@@ -596,7 +595,7 @@ func TestAgentGraphWithholdsBrokenAndOversizedChains(t *testing.T) {
 		if p.verb == "explain" {
 			chain = &explainResult{Related: true, Nodes: nodes}
 		}
-		text, cut, err := fitted(t.Context(), agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + p.verb}, chain)
+		text, cut, err := fitted(agent(), chain)
 		require.NoError(t, err)
 		require.True(t, cut)
 		var got map[string]any
@@ -621,8 +620,7 @@ func TestALargeAnswerIsCutByWholeEntriesAndSaysSo(t *testing.T) {
 			require.Less(t, asNumber(t, asObject(t, e)["from"]), len(nodes))
 			require.Less(t, asNumber(t, asObject(t, e)["to"]), len(nodes))
 		}
-		source := agentout.Source{Plugin: ident.HostPlugin, Kind: "graph.neighbourhood", Connection: ""}
-		require.Equal(t, agentout.Quote(source, structured(t, reply)), quoted(reply))
+		require.Equal(t, structured(t, reply), quoted(reply), "the text is the structured content: the relay quotes it")
 	})
 	t.Run("history", func(t *testing.T) {
 		reply := w.call("history", map[string]any{"target": podArg("web-0"), "limit": graphquery.MaxHistoryVersions})

@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync/atomic"
 	"testing"
 
@@ -107,6 +108,12 @@ func countedListing(t *testing.T, history *graphhistorytest.Reference, populatio
 // newCountedEstate builds the service over a boundary of the authority it is given, the way the host builds it over the relay's own.
 func newCountedEstate(t *testing.T, authority invocation.Authorizer) countedEstate {
 	t.Helper()
+	return newCrowdedEstate(t, authority, 0)
+}
+
+// newCrowdedEstate is newCountedEstate with crowd more pods, which the replica set owns and the node runs, named crowd-000 and on.
+func newCrowdedEstate(t *testing.T, authority invocation.Authorizer, crowd int) countedEstate {
+	t.Helper()
 	history := graphhistorytest.NewReference()
 	t.Cleanup(func() { require.NoError(t, history.Close(context.WithoutCancel(t.Context()))) })
 	env, err := history.EnsureEnvironment(t.Context(), graphhistory.EnvironmentSpec{
@@ -130,7 +137,11 @@ func newCountedEstate(t *testing.T, authority invocation.Authorizer) countedEsta
 	}
 	countedListing(t, history, graphhistory.Population{Environment: env, Type: "nodes", Scope: ""}, upsert("", "node-1"))
 	countedListing(t, history, graphhistory.Population{Environment: env, Type: "replicasets", Scope: ""}, upsert(scope, "rs-1"))
-	countedListing(t, history, graphhistory.Population{Environment: env, Type: "pods", Scope: ""}, pod("web-0"), pod("web-1"))
+	pods := []graphhistory.Upsert{pod("web-0"), pod("web-1")}
+	for i := range crowd {
+		pods = append(pods, pod(fmt.Sprintf("crowd-%03d", i)))
+	}
+	countedListing(t, history, graphhistory.Population{Environment: env, Type: "pods", Scope: ""}, pods...)
 
 	var onCreate func(application.Window)
 	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) { onCreate = register }))

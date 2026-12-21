@@ -178,7 +178,7 @@ func writeUnshown(out *strings.Builder, unshown []*PluginText, listBytes, skippe
 // instructionField measures each field as Quote will write it. Plain also keeps a terminal sequence in one field
 // from consuming the start of the next. Printable ASCII without a tag opener needs no intermediate copy.
 func instructionField(value string) string {
-	value = agentout.Redact(value)
+	value = agentout.RedactShown(value)
 	for i := range len(value) {
 		if c := value[i]; c < ' ' && c != '\n' && c != '\t' || c >= 0x7f || c == '<' {
 			return agentout.Plain(value)

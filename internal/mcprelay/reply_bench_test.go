@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -9,7 +10,34 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
+	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
+
+// BenchmarkHostReply is what the relay makes of the answer of a host family: the redaction, the envelope, the provenance and the measure, for a body of about half
+// of what each size holds (a graph answer of 250 nodes is of this size), which the family has cut already. It reports the bytes of the whole result as written.
+func BenchmarkHostReply(b *testing.B) {
+	tool := ToolInfo{PluginID: "omniview", Name: "omniview/graph.neighbourhood.v1", Host: true}
+	for _, size := range replySizes() {
+		entry := `{"plugin":"kubernetes","connection_id":"c1","type":"pods","name":"web-0000","reference":{"address":{"provider":"kubernetes","authority":"authority-of-c1","type":"pods","scope":[{"dimension":"namespace","value":"default"}],"id":"web-0000"},"incarnation":"uid-web-0000"},"depth":1,"state":"live"}`
+		count := (size / 2) / (2 * len(entry))
+		body := []byte(`{"nodes":[` + strings.Repeat(entry+",", count-1) + entry + `],"edges":[]}`)
+		b.Run("graph answer/"+sizeText(size), func(b *testing.B) {
+			ctx := agentout.WithResponseBytes(context.Background(), size)
+			answer := &sdktools.Result{Content: []sdktools.Content{{Text: string(body)}}, StructuredContent: body}
+			var result *mcp.CallToolResult
+			var err error
+			b.ReportAllocs()
+			for b.Loop() {
+				result, err = hostToolResult(ctx, tool, answer)
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+			require.NotNil(b, result.StructuredContent)
+			b.ReportMetric(float64(wireSize(b, result)), "result-B/op")
+		})
+	}
+}
 
 // BenchmarkReply is what the reply path makes of a value: the cut, the redaction, the envelope and the provenance, for a catalog of 500 tools, a list
 // of 200 records and a read of 5,000 log lines, at the least, the default and the most size that a person can set. The value is made before the clock

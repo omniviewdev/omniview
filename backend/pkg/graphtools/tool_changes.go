@@ -379,6 +379,7 @@ func (r *changesResult) note() string {
 // An oversized first instant needs a prefix within the original feed page.
 func (r *changesResult) cutFollow(budget int) error {
 	nodes, edges, runs := r.Nodes, r.Edges, r.Runs
+	more, follow, settled := r.More, r.Follow, r.Settled
 	r.Nodes, r.Edges, r.Runs, r.More = []nodeChange{}, []edgeChange{}, nil, true
 	r.Omitted = omission(followCutNote, map[string]int{listNodes: len(nodes), listEdges: len(edges), listRuns: len(runs)})
 	// Allow for the pinned end and three prefix lengths in a re-sealed
@@ -389,7 +390,7 @@ func (r *changesResult) cutFollow(budget int) error {
 		edgeList
 		runList
 	)
-	available := room(budget, r) - r.reserve - framing
+	available := room(budget, r) - copies*(r.reserve+framing)
 	var kept, complete [3]int
 	var last, previous string
 	for {
@@ -435,6 +436,11 @@ func (r *changesResult) cutFollow(budget int) error {
 	}
 	r.Nodes, r.Edges, r.Runs = nodes[:kept[0]], edges[:kept[1]], runs[:kept[2]]
 	r.Omitted = omission(followCutNote, map[string]int{listNodes: len(nodes) - kept[0], listEdges: len(edges) - kept[1], listRuns: len(runs) - kept[2]})
+	if kept == [3]int{len(nodes), len(edges), len(runs)} {
+		// Every change is here, with its links trimmed: nothing is left for another call, and the history's own continuation is the right one.
+		r.More, r.Follow, r.Settled = more, follow, settled
+		return nil
+	}
 	r.Settled = last
 	at, err := instantOf(last)
 	if err != nil {

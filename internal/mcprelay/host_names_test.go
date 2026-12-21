@@ -324,7 +324,7 @@ func TestHostToolsWinOverGeneratedNames(t *testing.T) {
 	for i, name := range names {
 		text, failed := callText(t, session, name, nil)
 		require.False(t, failed, text)
-		require.Equal(t, family.declared[i].ID, text)
+		require.Equal(t, family.declared[i].ID, dataIn(t, text))
 	}
 	require.Zero(t, provider.calls.Load())
 	views, err := h.service.ListTools(Scope{})

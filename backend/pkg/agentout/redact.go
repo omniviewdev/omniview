@@ -20,3 +20,20 @@ func SecretKey(name string) bool {
 func Redact(text string) string {
 	return devdiag.RedactLines(text)
 }
+
+// Canonical is text as [Quote] and [Plain] write it before anything else: without what hides or moves other text (the
+// control characters, the escape sequences of a terminal, the directional controls, the tag characters), with a carriage
+// return and the separators of lines and paragraphs as line breaks, and a run of bytes that are not UTF-8 as one U+FFFD.
+// It is the one function that does it. Text that is shown is made canonical first, then redacted, then measured and cut:
+// redaction reads the text as the agent will read it, and Quote's cleaning has nothing left to change.
+func Canonical(text string) string { return clean(text) }
+
+// RedactShown is [Redact] for text that [Quote] or [Plain] will write after it, or that goes in the structured content of
+// a reply. It is the one rule of every reply: redact(canonical(redact(text))). The first pass reads the text as it was
+// given, which finds a credential that a control delimits (the control is a word boundary, and the marker that replaces the
+// credential survives the cleaning). The cleaning is [Canonical]. The second pass reads the text as the agent will read it,
+// which finds a credential that a control split. What it returns is canonical, and a caller that quotes it changes nothing
+// more. A caller that checks for itself that a spelling is safe (the graph tools do) uses Redact.
+func RedactShown(text string) string {
+	return devdiag.RedactLines(clean(devdiag.RedactLines(text)))
+}

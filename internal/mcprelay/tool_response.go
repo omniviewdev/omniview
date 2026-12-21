@@ -37,8 +37,7 @@ func checkedToolResult(result *mcp.CallToolResult, err error) (*mcp.CallToolResu
 	return result, nil
 }
 
-// relayToolResult is the reply of a tool that a plugin or the host runs. The reply of a plugin's tool goes through the reply
-// path; a host tool's is framed by its family until the relay frames it (see reply.go).
+// relayToolResult is the reply of a tool that a plugin or the host runs. Both go through the reply path (see reply.go).
 func relayToolResult(ctx context.Context, tool ToolInfo, connection string, result *sdktools.Result, err error) (*mcp.CallToolResult, error) {
 	if err != nil {
 		return nil, err
@@ -49,27 +48,18 @@ func relayToolResult(ctx context.Context, tool ToolInfo, connection string, resu
 	if tool.ConnectionOwner != "" && result.IsError {
 		return errorResult(delegatedToolFailure(result.ErrorCode)), toolResultError{code: result.ErrorCode}
 	}
-	if !tool.Host {
-		out, replyErr := pluginToolResult(ctx, tool, connection, result)
-		if replyErr != nil {
-			return nil, replyErr
-		}
-		if result.IsError {
-			return out, toolResultError{code: result.ErrorCode}
-		}
-		return out, nil
+	var out *mcp.CallToolResult
+	var replyErr error
+	if tool.Host {
+		out, replyErr = hostToolResult(ctx, tool, result)
+	} else {
+		out, replyErr = pluginToolResult(ctx, tool, connection, result)
 	}
-	out := new(mcp.CallToolResult)
-	out.IsError = result.IsError
-	out.Content = make([]mcp.Content, 0, len(result.Content))
-	for _, content := range result.Content {
-		out.Content = append(out.Content, &mcp.TextContent{Meta: nil, Annotations: nil, Text: content.Text})
+	if replyErr != nil {
+		return nil, replyErr
 	}
 	if result.IsError {
 		return out, toolResultError{code: result.ErrorCode}
-	}
-	if len(result.StructuredContent) > 0 {
-		out.StructuredContent = result.StructuredContent
 	}
 	return out, nil
 }

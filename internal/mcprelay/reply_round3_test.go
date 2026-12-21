@@ -151,7 +151,7 @@ func TestCredentialKeysApplyToEveryStringBeneathThemAtAnyDepth(t *testing.T) {
 		"a kind outside any credential":                  {`{"kind":"whatever","x":"y"}`, `{"kind":"whatever","x":"y"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.Equal(t, c.want, string(redactJSON([]byte(c.in))))
+			require.Equal(t, c.want, string(agentout.RedactJSON([]byte(c.in))))
 		})
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
@@ -36,6 +37,9 @@ import (
 // The text block and the structured content show the same body, because the protocol asks a tool that returns structured
 // content to write it also as text and because the reply of every kind has a text block. Both count. That halves what a size
 // holds, and it is the cost of the text block.
+//
+// A host family's answer goes through the same path (see [hostToolResult]): the family writes JSON and cuts its lists to the room that the relay tells it of, and the relay
+// redacts, quotes once and measures the whole result against the same size.
 //
 // Host words are not data. A fixed sentence of the host is never quoted. A string that a caller, a plugin or a person wrote
 // is never put in a host sentence: it is put in an envelope, cut to a small bound.
@@ -156,7 +160,7 @@ func (f replyFrame) assemble(v any) (*mcp.CallToolResult, int, error) {
 	if err := encodeJSON(&buf, v); err != nil {
 		return nil, 0, err
 	}
-	body := redactDocument(buf.Bytes(), f.declarations)
+	body := agentout.RedactDocument(buf.Bytes(), f.declarations)
 	result := f.result(agentout.Quote(f.source, string(body)), body)
 	size, err := encodedSize(result)
 	return result, size, err
@@ -275,7 +279,7 @@ func encodeEntry(v any) (json.RawMessage, error) {
 	if err := encodeJSON(&buf, v); err != nil {
 		return nil, err
 	}
-	return redactDocument(buf.Bytes(), isDeclaration), nil
+	return agentout.RedactDocument(buf.Bytes(), isDeclaration), nil
 }
 
 // declaration is a value that declares: the schema of a tool, whose members are not data to redact by key.
@@ -783,11 +787,11 @@ func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, res
 	}
 	var structured json.RawMessage
 	if len(result.StructuredContent) > 0 {
-		structured = redactJSON(result.StructuredContent)
+		structured = agentout.RedactJSON(result.StructuredContent)
 	}
 	blocks := make([]mcp.Content, 0, max(len(result.Content), 1))
 	for _, content := range result.Content {
-		blocks = append(blocks, &mcp.TextContent{Text: agentout.Quote(frame.source, redactText(content.Text)), Meta: nil, Annotations: nil})
+		blocks = append(blocks, &mcp.TextContent{Text: agentout.Quote(frame.source, agentout.RedactText(content.Text)), Meta: nil, Annotations: nil})
 	}
 	if len(blocks) == 0 {
 		blocks = append(blocks, &mcp.TextContent{Text: agentout.Quote(frame.source, string(structured)), Meta: nil, Annotations: nil})
@@ -807,6 +811,86 @@ func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, res
 	return out, nil
 }
 
+// askHostTooLarge is the sentence of a host tool's reply that the relay refuses because it is larger than the size, and that the answer's cut could not make smaller:
+// the one that the graph tools gave for an answer that does not fit even cut.
+const askHostTooLarge = "RESOURCE_LIMIT: The answer is larger than a reply can hold. Ask for less."
+
+// hostFrame is the frame of a reply of a tool of a host family: the host is its source, and the kind is the area and the verb of the tool's id, which name no plugin and
+// no connection.
+func hostFrame(ctx context.Context, tool ToolInfo) replyFrame {
+	kind := tool.MCPName
+	if id, err := ident.ParseHostActionID(tool.Name); err == nil {
+		kind = id.Area + "." + id.Verb
+	}
+	return newReplyFrame(ctx, ident.HostPlugin, kind, "")
+}
+
+// hostFrameBytes is the bytes that the result of a host tool holds around the body of its answer: the whole result of the empty body, with the member of the structured
+// content that the body is written in. The family reads it, with the size, from its context (see [agentout.BodyBytesFrom]) and cuts its answer to what is left, measured
+// with [agentout.BodyCost]: the two are the bytes of the result, and a test holds them to it.
+func hostFrameBytes(ctx context.Context, tool ToolInfo) int {
+	const placeholder = "0" // the shortest value of the member
+	frame := hostFrame(ctx, tool)
+	size, err := encodedSize(frame.result(agentout.Quote(frame.source, ""), json.RawMessage(placeholder)))
+	if err != nil {
+		return 0 // the result holds a string and a RawMessage of a digit: it always encodes
+	}
+	return size - len(placeholder)
+}
+
+// hostToolResult makes the reply of a tool of a host family. A family writes its answer as the JSON of a value, with the same JSON as structured content, or as text. The
+// relay frames it, once: the body is redacted (the credentials that the family did not remove are removed, and what it removed stays removed), and is written as the text
+// block, in the envelope with the host as its source, and as the structured content. The two copies and the provenance are the size of the reply; an answer that is larger
+// than the size is the refusal of [replyFrame.tooLarge], with no structured content, because the family cut it by whole entries as far as it could and a reply is never
+// shortened into another fact. An error is the family's sentence: not quoted, and cut to the size.
+func hostToolResult(ctx context.Context, tool ToolInfo, result *sdktools.Result) (*mcp.CallToolResult, error) {
+	frame := hostFrame(ctx, tool)
+	if result.IsError {
+		return hostErrorResult(frame, result), nil
+	}
+	var structured json.RawMessage
+	var text string
+	if len(result.StructuredContent) > 0 {
+		structured = agentout.RedactJSON(result.StructuredContent)
+		text = string(structured)
+	} else {
+		said := make([]string, 0, len(result.Content))
+		for _, content := range result.Content {
+			said = append(said, agentout.RedactText(content.Text))
+		}
+		text = strings.Join(said, "\n")
+	}
+	out := frame.result(agentout.Quote(frame.source, text), structured)
+	size, err := encodedSize(out)
+	if err != nil {
+		return nil, err
+	}
+	if size > frame.size {
+		refusal := frame.tooLarge(askHostTooLarge)
+		// A client that checks the output schema of a tool throws on a success that has no structured content: the refusal is an error.
+		refusal.IsError = len(tool.OutputSchema) > 0
+		return refusal, nil
+	}
+	return out, nil
+}
+
+// hostErrorResult is the reply to a host tool that failed: the sentence that the family wrote, with its credentials removed, at most the size.
+func hostErrorResult(f replyFrame, result *sdktools.Result) *mcp.CallToolResult {
+	said := make([]string, 0, len(result.Content))
+	blocks := make([]mcp.Content, 0, len(result.Content))
+	for _, content := range result.Content {
+		sentence := agentout.RedactText(content.Text)
+		said = append(said, sentence)
+		blocks = append(blocks, &mcp.TextContent{Text: sentence, Meta: nil, Annotations: nil})
+	}
+	out := new(mcp.CallToolResult)
+	out.IsError, out.Content = true, blocks
+	if size, err := encodedSize(out); err != nil || size > f.size {
+		return errorFitting(strings.Join(said, "\n"), f.size)
+	}
+	return out
+}
+
 // errorCut ends a text that was cut to fit.
 const errorCut = " [cut]"
 
@@ -816,7 +900,7 @@ func pluginErrorResult(f replyFrame, result *sdktools.Result) *mcp.CallToolResul
 	var said []string
 	for _, content := range result.Content {
 		if content.Text != "" {
-			said = append(said, redactText(content.Text))
+			said = append(said, agentout.RedactText(content.Text))
 		}
 	}
 	sentence := delegatedToolFailure(result.ErrorCode)
@@ -880,7 +964,7 @@ const echoBytes = 256
 // echoed is value, as a refusal says it: redacted, cut to [echoBytes], and in the envelope, so that it is read as data and not as
 // a word of the host. A value that is cut ends in " [cut]".
 func echoed(plugin, value string) string {
-	value = agentout.Redact(value)
+	value = agentout.RedactShown(value)
 	if len(value) > echoBytes {
 		value = cut(value, echoBytes-len(errorCut)) + errorCut
 	}
@@ -1166,182 +1250,4 @@ func boundedWireError(err jsonrpc.Error) jsonrpc.Error {
 		bounded.Data = encoded
 	}
 	return bounded
-}
-
-// redactJSON removes the credentials from the data in doc: see [redactDocument].
-func redactJSON(doc []byte) []byte { return redactDocument(doc, false) }
-
-// redactedText is what replaces a string that is under a key that names a credential.
-const redactedText = "[REDACTED]"
-
-// redactDocument removes the credentials from the strings of the JSON in doc, and answers doc itself when there are none. Under a
-// member whose key names a credential, every string, in arrays and objects too, is replaced by "[REDACTED]", and the numbers,
-// the booleans, the nulls and the structure stay: the shape of the value is a fact that an agent needs, and its strings are the
-// secret. A string that is the value of a member called "kind" stays, so that a tagged value keeps its kind. A string anywhere
-// else is redacted as the host redacts a log. A document of declarations (schemas) has no credential keys: a property that is
-// called password declares one, and is not one; its strings are redacted as a log's.
-func redactDocument(doc []byte, declarations bool) []byte {
-	edit := redaction{doc: doc, out: nil, copied: 0}
-	spanEnd := 0                 // the strings before this index are under a key that names a credential
-	lastKey, lastValue := "", -1 // the last key that was read, and where its value starts
-	for i := 0; i < len(doc); {
-		if doc[i] != '"' {
-			i++
-			continue
-		}
-		end, text := readString(doc, i)
-		if start, isKey := valueStart(doc, end); isKey {
-			lastKey, lastValue = text, start
-			if !declarations && i >= spanEnd && agentout.SecretKey(text) && start < len(doc) {
-				spanEnd = valueEnd(doc, start)
-			}
-			i = end
-			continue
-		}
-		after := agentout.Redact(text)
-		isTag := lastKey == "kind" && i == lastValue && isValueTag(text)
-		if i < spanEnd && !isTag {
-			after = redactedText
-		}
-		if after != text {
-			edit.replace(i, end, appendString(nil, after))
-		}
-		i = end
-	}
-	return edit.bytes()
-}
-
-// isValueTag says whether text is the tag of a value of the resource model: its kind. The kind of a value is a fixed word, so that a string
-// under a key called kind that is anything else is data.
-func isValueTag(text string) bool {
-	switch text {
-	case jsonNull, "bool", "string", "int64", "uint64", "double", "timestamp", "list", "map":
-		return true
-	}
-	return false
-}
-
-// valueStart is where the value of the member whose key ends at end starts, and whether the string that ends there is a key at all.
-func valueStart(doc []byte, end int) (int, bool) {
-	colon := skipSpace(doc, end)
-	if colon >= len(doc) || doc[colon] != ':' {
-		return 0, false
-	}
-	return skipSpace(doc, colon+1), true
-}
-
-// redactText redacts the text of a block of a plugin's tool: as JSON, with its indentation kept, when it is a document (the SDK writes
-// the value of a tool as indented JSON beside its structured content), and as a log otherwise.
-func redactText(text string) string {
-	if trimmed := strings.TrimSpace(text); trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
-		return string(redactJSON([]byte(text)))
-	}
-	return agentout.Redact(text)
-}
-
-// redaction is a document that is changed in a few places.
-type redaction struct {
-	doc    []byte
-	out    []byte // set at the first change
-	copied int    // doc[:copied] is in out
-}
-
-// replace puts with where doc[from:to] was.
-func (r *redaction) replace(from, to int, with []byte) {
-	if r.out == nil {
-		r.out = make([]byte, 0, len(r.doc)+len(with))
-	}
-	r.out = append(r.out, r.doc[r.copied:from]...)
-	r.out = append(r.out, with...)
-	r.copied = to
-}
-
-func (r *redaction) bytes() []byte {
-	if r.out == nil {
-		return r.doc
-	}
-	return append(r.out, r.doc[r.copied:]...)
-}
-
-// skipSpace is the index of the first byte at or after i that is not white space.
-func skipSpace(doc []byte, i int) int {
-	for i < len(doc) && (doc[i] == ' ' || doc[i] == '\n' || doc[i] == '\t' || doc[i] == '\r') {
-		i++
-	}
-	return i
-}
-
-// valueEnd is the index after the value of JSON that starts at doc[start].
-func valueEnd(doc []byte, start int) int {
-	switch doc[start] {
-	case '"':
-		return stringEnd(doc, start)
-	case '{', '[':
-		depth := 0
-		for i := start; i < len(doc); i++ {
-			switch doc[i] {
-			case '"':
-				i = stringEnd(doc, i) - 1
-			case '{', '[':
-				depth++
-			case '}', ']':
-				if depth--; depth == 0 {
-					return i + 1
-				}
-			}
-		}
-		return len(doc)
-	}
-	i := start
-	for i < len(doc) && !strings.ContainsRune(",}] \n\t\r", rune(doc[i])) {
-		i++
-	}
-	return i
-}
-
-// readString reads the string that starts at doc[start], which is a quote: where it ends, and its text.
-func readString(doc []byte, start int) (int, string) {
-	end := stringEnd(doc, start)
-	rawEnd := end
-	if end-1 > start && doc[end-1] == '"' {
-		rawEnd = end - 1
-	}
-	return end, unquote(doc[start:end], doc[start+1:rawEnd])
-}
-
-// stringEnd is the index after the string that starts at doc[start], which is a quote. A string that is not closed ends at the
-// end of doc.
-func stringEnd(doc []byte, start int) int {
-	for i := start + 1; i < len(doc); i++ {
-		switch doc[i] {
-		case '\\':
-			i++
-		case '"':
-			return i + 1
-		}
-	}
-	return len(doc)
-}
-
-// unquote is the text of the JSON string quoted, whose characters between the quotes are raw.
-func unquote(quoted, raw []byte) string {
-	if bytes.IndexByte(raw, '\\') < 0 {
-		return string(raw)
-	}
-	var text string
-	if json.Unmarshal(quoted, &text) != nil {
-		return string(raw)
-	}
-	return text
-}
-
-// appendString appends text as a JSON string, without the escapes of HTML.
-func appendString(dst []byte, text string) []byte {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if enc.Encode(text) != nil {
-		return append(dst, `""`...)
-	}
-	return append(dst, bytes.TrimSuffix(buf.Bytes(), []byte("\n"))...)
 }

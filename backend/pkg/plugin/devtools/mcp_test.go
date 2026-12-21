@@ -32,7 +32,8 @@ func call(t *testing.T, tools *Tools, name, arguments string) actions.MCPHostRes
 	t.Helper()
 	tool, ok := toolsByName(tools)[name]
 	require.True(t, ok, "no tool %s", name)
-	result, err := tool.Handler(context.Background(), json.RawMessage(arguments))
+	// The person's size at the most: what these tests read is the answers whole. The tests of the size are in fit_test.go.
+	result, err := tool.Handler(agentout.WithResponseBytes(context.Background(), agentout.MaxResponseBytes), json.RawMessage(arguments))
 	require.NoError(t, err, "a tool answers its failures as a result")
 	require.NotNil(t, result.Result)
 	return result
@@ -295,9 +296,9 @@ func TestAPluginTheToolsDoNotKnowIsSaidInWords(t *testing.T) {
 	tools := service.MCPTools()
 
 	for name, want := range map[string]string{
-		toolProblems: "Plugin not found: No plugin with id 'missing' was found.",
-		toolLogs:     "Plugin not found: No plugin with id 'missing' was found.",
-		toolReload:   "Plugin not found: No plugin with id 'missing' was found.",
+		toolProblems: "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
+		toolLogs:     "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
+		toolReload:   "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
 	} {
 		result := call(t, tools, name, `{"plugin_id":"missing"}`)
 		assert.True(t, result.IsError, name)
@@ -305,7 +306,7 @@ func TestAPluginTheToolsDoNotKnowIsSaidInWords(t *testing.T) {
 	}
 	result := call(t, tools, toolRebuild, `{"plugin_id":"installed"}`)
 	assert.True(t, result.IsError)
-	assert.Equal(t, "Not linked for development: Plugin 'installed' is not linked for development.", text(result))
+	assert.Equal(t, "Not linked for development: Plugin "+echoed("installed")+" is not linked for development.", text(result))
 }
 
 // The relay asks for the tools again whenever the plugins' tools change, and
