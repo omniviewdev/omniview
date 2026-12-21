@@ -8,7 +8,7 @@ export type PreviewStep =
   | { readonly status: 'idle' }
   | { readonly status: 'loading' }
   | { readonly status: 'ready'; readonly preview: ActionPreview; readonly restored?: boolean }
-  | { readonly status: 'unknown' }
+  | { readonly status: 'unknown'; readonly restored?: boolean }
   | { readonly status: 'failed'; readonly message: string; readonly restored?: boolean };
 
 const unknownOutcome = 'The preview\'s outcome is unknown. Check the target before trying again.';

@@ -359,6 +359,7 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
         }
 
         if (answer === 'unknown') {
+          (stopped.current ??= new Map()).set(key, { status: 'unknown', restored: true });
           setStep({ status: 'unknown' });
           return;
         }
