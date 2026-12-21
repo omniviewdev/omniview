@@ -46,7 +46,7 @@ func TestLinkedThemeSavesKeepOneRunningCatalog(t *testing.T) {
 	events := make(chan notification, 16)
 	pm.emitter = extensionEventFunc(func(event string, data ...any) {
 		if event == EventThemesChanged {
-			events <- notification{data: data, snapshot: service.ListThemeFamilies()}
+			events <- notification{data: data, snapshot: service.ListThemeFamilies(t.Context())}
 		}
 	})
 	next := func() ThemeFamiliesSnapshot {
@@ -91,7 +91,7 @@ func TestLinkedThemeSavesKeepOneRunningCatalog(t *testing.T) {
 			require.Equal(c, devserver.SeverityError, problems[0].Severity)
 			require.Contains(c, problems[0].Message, file)
 		}, 3*time.Second, 15*time.Millisecond)
-		require.Equal(t, good, service.ListThemeFamilies())
+		require.Equal(t, good, service.ListThemeFamilies(t.Context()))
 		require.Empty(t, events, "a rejected update must not announce a palette change")
 	}
 	atomicThemeSave(t, family, themeFamily("invalid"))
@@ -148,7 +148,7 @@ func TestLinkedThemeSavesKeepOneRunningCatalog(t *testing.T) {
 	require.Equal(t, onlyThemeDocument(t, good), onlyThemeDocument(t, reloaded))
 	require.NotEqual(t, good.Owners[0].Lifetime, reloaded.Owners[0].Lifetime)
 	publishLate()
-	require.Equal(t, reloaded, service.ListThemeFamilies())
+	require.Equal(t, reloaded, service.ListThemeFamilies(t.Context()))
 	require.Empty(t, events)
 	pm.recordsMu.RLock()
 	watch = pm.linkedThemeWatches[themeOwner]

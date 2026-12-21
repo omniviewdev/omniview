@@ -211,6 +211,8 @@ export const Attr = {
   RouteCategory: "route_category",
   RPCGrpcStatusCode: "rpc.grpc.status_code",
   RPCMethod: "rpc.method",
+  RPCRequestSizeBucket: "rpc.request.size_bucket",
+  RPCResponseSizeBucket: "rpc.response.size_bucket",
   RPCResponseStatusCode: "rpc.response.status_code",
   RPCSystemName: "rpc.system.name",
   SelectedReady: "selected_ready",
@@ -468,6 +470,8 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "route_category": "technical",
   "rpc.grpc.status_code": "technical",
   "rpc.method": "technical",
+  "rpc.request.size_bucket": "technical",
+  "rpc.response.size_bucket": "technical",
   "rpc.response.status_code": "technical",
   "rpc.system.name": "technical",
   "selected_ready": "technical",
@@ -621,6 +625,12 @@ export type WebviewTerminationReason = (typeof WebviewTerminationReasonValues)[n
 export const RouteCategoryValues = ["home", "plugin", "resource", "settings", "extensions", "other"] as const;
 export type RouteCategory = (typeof RouteCategoryValues)[number];
 
+export const RPCRequestSizeBucketValues = ["empty", "le_1k", "le_16k", "le_256k", "le_4m", "gt_4m"] as const;
+export type RPCRequestSizeBucket = (typeof RPCRequestSizeBucketValues)[number];
+
+export const RPCResponseSizeBucketValues = ["empty", "le_1k", "le_16k", "le_256k", "le_4m", "gt_4m"] as const;
+export type RPCResponseSizeBucket = (typeof RPCResponseSizeBucketValues)[number];
+
 export const TransitionValues = ["check", "start", "retry", "invalidate"] as const;
 export type Transition = (typeof TransitionValues)[number];
 
@@ -634,6 +644,11 @@ export const Span = {
   AppStartupPhase: "app.startup.phase",
   BindingCall: "binding.call",
   BindingHandle: "binding.handle",
+  BindingResponseWrite: "binding.response.write",
+  BindingThemeCatalogLocked: "binding.theme.catalog_locked",
+  BindingThemeClone: "binding.theme.clone",
+  BindingThemeReceiptRead: "binding.theme.receipt_read",
+  BindingThemeRecordsWait: "binding.theme.records_wait",
   ExecAttachSession: "exec.attach_session",
   ExecAttachTerminal: "exec.attach_terminal",
   ExecChannelTerminalBusy: "exec.channel_terminal_busy",
@@ -919,6 +934,8 @@ export const Span = {
   PluginRecoveryAttempt: "plugin.recovery_attempt",
   PluginReload: "plugin.reload",
   PluginRetry: "plugin.retry",
+  PluginRPCComplete: "plugin.rpc.complete",
+  PluginRPCReceive: "plugin.rpc.receive",
   PluginSetEnabled: "plugin.set_enabled",
   PluginShutdown: "plugin.shutdown",
   PluginShutdownAll: "plugin.shutdown_all",
@@ -1050,6 +1067,11 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "app.startup.phase": ["omniview.startup.kind", "omniview.startup.phase"],
   "binding.call": ["omniview.op.domain", "omniview.op.name", "omniview.outcome", "error.type", "omniview.sampling.reason", "omniview.trace.propagation"],
   "binding.handle": ["omniview.op.domain", "omniview.op.name", "omniview.outcome", "error.type"],
+  "binding.response.write": [],
+  "binding.theme.catalog_locked": [],
+  "binding.theme.clone": [],
+  "binding.theme.receipt_read": [],
+  "binding.theme.records_wait": [],
   "exec.attach_session": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "session_id"],
   "exec.attach_terminal": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "session_id"],
   "exec.channel_terminal_busy": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome"],
@@ -1335,6 +1357,8 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "plugin.recovery_attempt": ["attempt", "backoff_ms", "budget_remaining", "error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "plugin.reload": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "plugin.retry": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
+  "plugin.rpc.complete": [],
+  "plugin.rpc.receive": ["rpc.request.size_bucket", "rpc.response.size_bucket"],
   "plugin.set_enabled": ["enabled", "error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "plugin.shutdown": ["error.type", "error_class", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "plugin.shutdown_all": ["error.type", "failed_count", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_count"],

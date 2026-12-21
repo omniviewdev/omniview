@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -107,6 +108,36 @@ func onlySpan(t *testing.T, h *harness) sdktrace.ReadOnlySpan {
 		t.Fatalf("want 1 ended span, got %d", len(spans))
 	}
 	return spans[0]
+}
+
+func TestThemeResponseWriteBounds(t *testing.T) {
+	h := newHarness(t, privacy.LevelLocal)
+	var before, between, after time.Time
+	h.handlers = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		before = time.Now()
+		_, _ = w.Write([]byte("one"))
+		between = time.Now()
+		_, _ = w.Write([]byte("two"))
+		after = time.Now()
+	}
+	headers := map[string]string{OpHeader: "ui._plugin_themeservice.ListThemeFamilies", TraceparentHeader: pageTraceparent}
+	w := h.serve(runtimeRequest(headers))
+	spans := h.rec.Ended()
+	if w.Body.String() != "onetwo" || len(spans) != 2 {
+		t.Fatalf("body %q, spans %d", w.Body.String(), len(spans))
+	}
+	write, handle := spans[0], spans[1]
+	if write.Name() != telemetrykeys.SpanBindingResponseWrite || !write.Parent().Equal(handle.SpanContext()) ||
+		write.StartTime().Before(before) || write.StartTime().After(between) ||
+		write.EndTime().Before(between) || write.EndTime().After(after) || len(write.Attributes()) != 0 {
+		t.Fatal("write span must cover both body writes only, under binding.handle")
+	}
+	h.handlers = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
+	h.serve(runtimeRequest(headers))
+	if len(h.rec.Ended()) != 3 {
+		t.Fatal("header-only response has no measured body write")
+	}
 }
 
 func TestTracedCallIsAChildOfThePageSpan(t *testing.T) {
@@ -470,7 +501,7 @@ func (noopTracer) Start(ctx context.Context, _ string, _ ...trace.SpanStartOptio
 
 func TestStatusWriterUnwraps(t *testing.T) {
 	rec := httptest.NewRecorder()
-	sw := &statusWriter{ResponseWriter: rec, status: http.StatusOK, wrote: false, errBody: nil}
+	sw := &statusWriter{ResponseWriter: rec, status: http.StatusOK, wrote: false, errBody: nil, timing: nil}
 	if err := http.NewResponseController(sw).Flush(); err != nil {
 		t.Fatalf("flush through the wrapper: %v", err)
 	}
@@ -621,7 +652,7 @@ func TestErrorBodyCaptureIsBounded(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusUnprocessableEntity, http.StatusInternalServerError} {
 		for _, chunk := range []int{1, 100, len(big)} {
 			rec := httptest.NewRecorder()
-			sw := &statusWriter{ResponseWriter: rec, status: http.StatusOK, wrote: false, errBody: nil}
+			sw := &statusWriter{ResponseWriter: rec, status: http.StatusOK, wrote: false, errBody: nil, timing: nil}
 			sw.WriteHeader(status)
 			if err := writeChunks(sw, big, chunk); err != nil {
 				t.Fatal(err)

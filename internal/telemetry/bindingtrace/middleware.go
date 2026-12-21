@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -142,7 +143,10 @@ func serve(tracer trace.Tracer, next http.Handler, w http.ResponseWriter, r *htt
 			telemetrykeys.AttrOpName.String(name),
 		),
 	)
-	rw := &statusWriter{ResponseWriter: w, status: http.StatusOK, wrote: false, errBody: nil}
+	rw := &statusWriter{ResponseWriter: w, status: http.StatusOK, wrote: false, errBody: nil, timing: nil}
+	if name == "_plugin_themeservice.ListThemeFamilies" && span.IsRecording() && span.SpanContext().IsSampled() {
+		rw.timing = &writeTiming{}
+	}
 	finished := false
 	defer func() {
 		if !finished {
@@ -152,6 +156,10 @@ func serve(tracer trace.Tracer, next http.Handler, w http.ResponseWriter, r *htt
 			return
 		}
 		outcome, errType := classify(rw.status, rw.wrote, ctx.Err(), rw.errBody)
+		if timing := rw.timing; timing != nil && !timing.last.IsZero() {
+			_, write := tracer.Start(ctx, telemetrykeys.SpanBindingResponseWrite, trace.WithTimestamp(timing.first))
+			write.End(trace.WithTimestamp(timing.last))
+		}
 		end(span, outcome, errType)
 	}()
 	next.ServeHTTP(rw, r.WithContext(ctx))
@@ -391,6 +399,12 @@ func problemType(message string) string {
 	return ""
 }
 
+// Body writes may be split. This interval includes gaps between writes, not
+// header setup, response encoding before the first write, or client delivery.
+type writeTiming struct {
+	first, last time.Time
+}
+
 // statusWriter records the status the runtime handler writes, and the start of a 422's body.
 // What reaches the client is unchanged: every write goes through as it is.
 type statusWriter struct {
@@ -400,6 +414,7 @@ type statusWriter struct {
 	wrote  bool
 	// errBody is the first maxErrorBodyPrefix bytes of a 422 body, nil for any other status.
 	errBody []byte
+	timing  *writeTiming
 }
 
 func (s *statusWriter) WriteHeader(code int) {
@@ -410,6 +425,9 @@ func (s *statusWriter) WriteHeader(code int) {
 }
 
 func (s *statusWriter) Write(b []byte) (int, error) {
+	if s.timing != nil && s.timing.first.IsZero() {
+		s.timing.first = time.Now()
+	}
 	s.wrote = true
 	if s.status == http.StatusUnprocessableEntity && len(s.errBody) < maxErrorBodyPrefix {
 		if s.errBody == nil {
@@ -417,7 +435,11 @@ func (s *statusWriter) Write(b []byte) (int, error) {
 		}
 		s.errBody = append(s.errBody, b[:min(len(b), maxErrorBodyPrefix-len(s.errBody))]...)
 	}
-	return s.ResponseWriter.Write(b)
+	n, err := s.ResponseWriter.Write(b)
+	if s.timing != nil {
+		s.timing.last = time.Now()
+	}
+	return n, err
 }
 
 // FlushError flushes the writer below, as http.ResponseController's Flush does. A flush commits

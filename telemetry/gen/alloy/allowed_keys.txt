@@ -170,6 +170,8 @@ retry
 route_category
 rpc.grpc.status_code
 rpc.method
+rpc.request.size_bucket
+rpc.response.size_bucket
 rpc.response.status_code
 rpc.system.name
 selected_ready

@@ -19,7 +19,7 @@ func TestThemeRefusalsUseCurrentOwnerLogAndBoundUntrustedFields(t *testing.T) {
 	service := &ThemeService{Mgr: pm}
 	_, err = pm.InstallPluginFromPath(themeArchive(t, "1.0.0", themeFamily("#81A1C1")))
 	require.NoError(t, err)
-	owner := service.ListThemeFamilies().Owners[0]
+	owner := service.ListThemeFamilies(t.Context()).Owners[0]
 
 	payload := "\n[ERROR] forged line Authorization: Bearer never-echo-this\x1b[31m" + strings.Repeat("x", 16<<10)
 	invalid := []ThemeVariantRefusal{
@@ -62,7 +62,7 @@ func TestThemeRefusalsUseCurrentOwnerLogAndBoundUntrustedFields(t *testing.T) {
 
 	_, err = pm.InstallPluginFromPath(themeArchive(t, "2.0.0", themeFamily("#375DA1")))
 	require.NoError(t, err)
-	revision := service.ListThemeFamilies().Owners[0].Revision
+	revision := service.ListThemeFamilies(t.Context()).Owners[0].Revision
 	require.NotEqual(t, owner.Revision, revision)
 	service.ReportThemeRefusals(themeOwner, owner.Revision, report)
 	require.Len(t, logs.GetLogs(themeOwner, 0), 1, "the replaced owner's report stays stale")

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -247,7 +248,22 @@ func themeOwnerFromID(id string) string {
 }
 
 func (pm *pluginManager) ListThemeFamilies() ThemeFamiliesSnapshot {
+	return pm.listThemeFamilies(nil)
+}
+
+type themeCatalogTimes struct {
+	wait, acquired, released, cloned time.Time
+}
+
+func (pm *pluginManager) listThemeFamilies(times *themeCatalogTimes) ThemeFamiliesSnapshot {
+	// Only read the clock under the lock. Export spans after all catalog work.
+	if times != nil {
+		times.wait = time.Now()
+	}
 	pm.recordsMu.RLock()
+	if times != nil {
+		times.acquired = time.Now()
+	}
 	snapshot := ThemeFamiliesSnapshot{
 		Revision:     pm.themeCatalogRevision,
 		Owners:       make([]ThemeFamilyOwner, 0, len(pm.themeOwners)),
@@ -262,6 +278,9 @@ func (pm *pluginManager) ListThemeFamilies() ThemeFamiliesSnapshot {
 		snapshot.Owners = append(snapshot.Owners, out)
 	}
 	pm.recordsMu.RUnlock()
+	if times != nil {
+		times.released = time.Now()
+	}
 
 	// Sources are immutable after publication. Copy outside the records lock.
 	for _, owner := range snapshot.Owners {
@@ -271,6 +290,9 @@ func (pm *pluginManager) ListThemeFamilies() ThemeFamiliesSnapshot {
 		for i, accepted := range owner.LastAccepted {
 			owner.LastAccepted[i].Family = bytes.Clone(accepted.Family)
 		}
+	}
+	if times != nil {
+		times.cloned = time.Now()
 	}
 	slices.SortFunc(snapshot.Owners, func(a, b ThemeFamilyOwner) int {
 		return cmp.Or(cmp.Compare(a.OwnerID, b.OwnerID), cmp.Compare(a.OwnerKind, b.OwnerKind))

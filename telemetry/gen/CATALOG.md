@@ -33,6 +33,11 @@ messages; never uploaded).
 | `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase` | - | core | never |
 | `binding.call` | always_keep_errors | frontend | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `omniview.sampling.reason`, `omniview.trace.propagation` | - | core | never |
 | `binding.handle` | always_keep_errors | host | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type` | - | core | never |
+| `binding.response.write` | head | host | - | - | core | never |
+| `binding.theme.catalog_locked` | head | host | - | - | core | never |
+| `binding.theme.clone` | head | host | - | - | core | never |
+| `binding.theme.receipt_read` | head | host | - | - | core | never |
+| `binding.theme.records_wait` | head | host | - | - | core | never |
 | `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
@@ -318,6 +323,8 @@ messages; never uploaded).
 | `plugin.recovery_attempt` | head | host | `attempt`, `backoff_ms`, `budget_remaining`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `plugin.reload` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `plugin.retry` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `plugin.rpc.complete` | head | host | - | - | core | never |
+| `plugin.rpc.receive` | head | host | `rpc.request.size_bucket`, `rpc.response.size_bucket` | - | core | never |
 | `plugin.set_enabled` | head | host | `enabled`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `plugin.shutdown` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `plugin.shutdown_all` | head | host | `error.type`, `failed_count`, `omniview.outcome`, `outcome`, `plugin_count` | `omniview.error.go_type` | core | never |
@@ -766,6 +773,8 @@ The log message body of an event stays local; only its name and attributes may b
 | `route_category` | enum | home, plugin, resource, settings, extensions, other | technical | yes, at the consented level | core |  |
 | `rpc.grpc.status_code` | string | - | technical | yes, at the consented level | core |  |
 | `rpc.method` | string | - | technical | yes, at the consented level | core | gRPC full method on plugin client spans (otelgrpc) |
+| `rpc.request.size_bucket` | enum | empty, le_1k, le_16k, le_256k, le_4m, gt_4m | technical | yes, at the consented level | core | uncompressed request size in binary byte ranges |
+| `rpc.response.size_bucket` | enum | empty, le_1k, le_16k, le_256k, le_4m, gt_4m | technical | yes, at the consented level | core | uncompressed response size in binary byte ranges |
 | `rpc.response.status_code` | string | - | technical | yes, at the consented level | core | gRPC status code name on plugin client spans (otelgrpc) |
 | `rpc.system.name` | string | - | technical | yes, at the consented level | core |  |
 | `selected_ready` | string | - | technical | yes, at the consented level | core |  |
