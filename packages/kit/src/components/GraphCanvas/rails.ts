@@ -1,4 +1,4 @@
-import { packSpans, type Span } from './contours';
+import type { Span } from './contours';
 import type { GraphPoint } from './engine';
 import { compare } from './model';
 import type { Ports } from './ports';
@@ -193,8 +193,52 @@ function reserve(batch: Batch, opening: Opening, input: RoutingInput, id: string
   }
 }
 
+/** Give overlapping rails separate tracks, using as many as overlap at one point (the least there can be). Sweep the rails by where they start and give each
+ * the lowest track that no rail still under the sweep holds. A rail's track then depends only on the rails it overlaps, directly or through a chain of them, so
+ * a change in one part of a gap never moves the tracks of another part: with the track that was freed last, as `packSpans` takes it, the order in which
+ * one run of rails ends decides the tracks of every run after it. Returns the width the tracks take, with the same measure `packSpans` has. */
+function packRails(spans: readonly Rail[]): number {
+  if (spans.length < 2) {
+    for (const only of spans) {
+      only.offset = 0;
+    }
+
+    return 0;
+  }
+
+  const starts = spans.slice().sort((a, b) => a.first - b.first || compare(a.id, b.id) || a.part - b.part);
+  const ends = spans.slice().sort((a, b) => a.last - b.last);
+  const held: boolean[] = [];
+  let tracks = 0;
+  let end = 0;
+  for (let i = 0; i < starts.length; i += 1) {
+    const span = starts[i]!;
+    while (ends[end]!.last < span.first) {
+      held[ends[end]!.offset] = false;
+      end += 1;
+    }
+
+    let track = 0;
+    while (held[track] === true) {
+      track += 1;
+    }
+
+    held[track] = true;
+    span.offset = track;
+    if (track === tracks) {
+      tracks += 1;
+    }
+  }
+
+  for (let i = 0; i < starts.length; i += 1) {
+    starts[i]!.offset *= TRACK;
+  }
+
+  return (tracks - 1) * TRACK;
+}
+
 function spread(spans: readonly Rail[], low: number, high: number): number {
-  const required = packSpans(spans, TRACK);
+  const required = packRails(spans);
   // Live updates cannot move the bands. Keep the rails in the actual opening,
   // but report their full width so an explicit layout can restore track spacing.
   const width = Math.min(required, Math.max(0, high - low - 2 * CLEARANCE));
@@ -219,11 +263,11 @@ const windowEnd = (rail: Rail): number => rail.high === Infinity ? rail.low + 2 
 /** Wrapped rows share the band envelope. Packed islands instead share tracks
  * only where their physical openings intersect. Keep one-sided turns local. */
 function colour(spans: Rail[], { low, high }: Opening): number {
-  const aligned = high > low;
-  spans.sort((a, b) => (aligned ? 0 : windowStart(a) - windowStart(b)) || compare(a.id, b.id) || a.part - b.part);
-  if (aligned) {
+  if (high > low) {
     return spread(spans, low, high);
   }
+
+  spans.sort((a, b) => windowStart(a) - windowStart(b) || compare(a.id, b.id) || a.part - b.part);
 
   let needed = 0;
   let first = 0;
