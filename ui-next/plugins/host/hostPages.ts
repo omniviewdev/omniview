@@ -84,6 +84,11 @@ export type HostPageDefinition = {
    */
   readonly followsRoute?: boolean | undefined;
   /**
+   * The page says for itself when it has drawn (`useReportSettled`), as a page of a plugin does: the window does not take it for drawn when the tab moves to it. A page that loads its own code says it when the code has drawn, or its failure has; until then the tab keeps
+   * the page before, and the window does not take it for ready. Absent: a page of the host draws at once.
+   */
+  readonly settlesItself?: boolean | undefined;
+  /**
    * Why the window does not offer the page, in a sentence, or `undefined` when it does. A page that is not offered is left out of the palette, is refused when a route opens it, and is not brought back with a saved session or a closed tab (`restore`). Asked
    * each time the palette opens and each time a route is opened or restored, so it is cheap.
    * The Graph page is the page that has one: it is offered only in a build that links the history provider, which is private, so a build without it never offers the page. The hook's uses are `availability` and `restore` in `contributions.ts`, the filter in `palette.ts` and the wait for the offer in `PluginHostScreen.tsx`.

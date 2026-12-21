@@ -2,7 +2,7 @@
 
 The Graph page shows how the resources of a connection, and the relationships between them, changed over time: a resource and its neighbourhood on a canvas, a time axis under it, and the details of what is selected. It reads the host's graph history (`GraphQueryClient`, `backend/pkg/graphhistory`); it does not record anything.
 
-It is a host page (`plugins/host/hostPages.ts`): `PluginHost` registers `graphPage` (`index.ts`), the palette's command "Graph" opens a new tab each time, and a tab is named for the resource it shows (`titleOf`).
+It is a host page (`plugins/host/hostPages.ts`): `PluginHost` registers `graphPage` (`index.ts`), the palette's command "Graph" opens a new tab each time, and a tab is named for the resource it shows (`titleOf`). Its body loads when a tab first draws it (see "Loading").
 
 ## Diagnosing a relationship read
 
@@ -21,10 +21,13 @@ Share the diagnostic fields, not whole log files. Logs can contain private resou
 | Path | What it is |
 | --- | --- |
 | `route.ts` | The route's parameters, read and written. |
-| `index.ts` | What the page is made over in the window: the reads (`createGraphReads()` of the runtime), the one store of the recorded connections (`recordedConnections()`), the kinds' names and the clocks. What keeps the page current is not made here: the page binds it (see Following live). |
+| `index.ts` | What the window's entry holds of the page: `graphPage` (the registration, `page.tsx`) and `graphHistoryOffer`. |
+| `page.tsx` | The page's definition (`graphPageOf`: id, name, icon, layout, what a tab says for a route) and the loading of its body (`lazyBody`). |
+| `body.ts` | The body of the page, made over the window: the reads (`createGraphReads()` of the runtime), the one store of the recorded connections (`recordedConnections()`), the kinds' names and the clocks. It is the chunk that `lazyBody` fetches. What keeps the page current is not made here: the page binds it (see Following live). |
+| `pageWords.ts` | The words the window needs before the body is loaded: the page's name, what a tab says, why the page is not offered, and what it says when it fails to display. |
 | `offer.ts` | Whether this build has a graph history at all (see "A build without the history provider"). |
 | `kinds.ts` | The names of a connection's kinds, from its plugin's catalog. |
-| `words.ts` | Every string of the page. |
+| `words.ts` | Every other string of the page. |
 | `core/` | Framework-free: the model (`model.ts`), what it reads and in what order (`lane.ts`), and the pure mapping from what the host answered to what is drawn (`inspector.ts`, `present.ts`, `time.ts`, `problem.ts`; the scene of a neighbourhood, the rows of the versions of a resource and what a read made again does with what a page holds are the runtime's, `sceneOf`, `versionRowsOf` and `sameNeighbourhood` among them in `@omniviewdev/runtime/api`, which a plugin's own history views use as well). The Query view's own: the statement and what came of it (`statement.ts`), the envelope a statement answers read into cells (`envelope.ts`), where a refusal points in the editor's columns (`diagnostic.ts`), how a statement writes and reads the names of kinds (`names.ts`), the table's text and links (`results.ts`) and the notes, lists, examples and the footer (`query.ts`). The instants, the data a time axis is given (range, bars, observed stretches) and the keys a resource has in the history are not the page's: they are the kit's (`parseInstant`, `presetRange`, `observedBandsOf`, … in `@omniviewdev/kit`) and the runtime's (`scopeKeyOf`, `unobservedSet`, … in `@omniviewdev/runtime/ui/v2`), which a plugin's own history views use as well. |
 | `core/language/` | The statement language for the editor, framework-free: the lexer, the position machine of the grammar, the tokenizer the kit's editor colours with, the context at a caret, and what is offered there (`vocabularyOf` reads the snapshot: nothing is asked of the host). |
 | `view/` | React that only draws: the page, its panes, the views and the states of the history. |
@@ -46,6 +49,17 @@ Share the diagnostic fields, not whole log files. Logs can contain private resou
 | `compare` | The later end of a comparison, an instant in decimal microseconds or `live`; `at` is then the earlier end. Absent: no comparison. It is ignored without `at` and in the Query view (a statement reads as of one time; the page says so); ends given the wrong way round are swapped. |
 
 A parameter that cannot be read is left out, and the page says so in a notice. The model is the source of truth for the request and mirrors its changes into the route (the entry is replaced for a change of time or steps, a new entry is made for another resource, connection or view); a route that changes some other way (Back, Forward, a link) is adopted by `setRoute`. What the person chose that is not the request (filters, whether the graph is drawn or listed, zone, range, the selection, whether the axis shows) is kept in the tab's own memory, for as long as the window lives; there is no preference store across restarts yet.
+
+## Loading
+
+The window's entry holds the page's registration and nothing of its body: `index.ts`, `page.tsx`, `pageWords.ts`, `route.ts`, `offer.ts` and `recordingActivity.ts`. The model, the views, the language and the strings are the chunk of `body.ts`, fetched by a dynamic `import()` when a Graph tab is first drawn, as the Query view's panel and the answer's views already are (`React.lazy` under `Suspense`).
+
+- **While it loads** the tab shows the kit's loading state under the page's name (a status named `Loading Graph`). The tabs of a window share one `lazy`, so they make one request, and a tab opened after the body arrived draws it in its first render.
+- **When it cannot be loaded** the tab shows the host's own failed state, `This page failed to display.`, with Retry. A `lazy` that failed keeps its failure, so Retry makes a new one (once for every tab that presses it) and asks for the body again. An engine may keep a module that failed until the document is loaded again, so once Retry has failed too the page says `The Graph page could not be loaded.` and offers Reload window beside Retry (`window.location.reload()`, as the root boundary's Reload does). When the failure is the body's stylesheet (Vite rejects with `Unable to preload CSS for <url>` after marking it seen), no Retry can load it and the page would mount unstyled, so the page says so and offers Reload window alone, at the first failure and for every tab after it.
+- **When the window takes the page for drawn** is when the body or a failure has drawn, never while it waits (`HostPageDefinition.settlesItself`, `useReportSettled`): the tab keeps the page before until then, and the window's startup marks do not count the loading state. Pressing Retry from the keyboard gives the keyboard back to the page's entry target when the body arrives (to Retry when it fails again), unless the person has moved it elsewhere.
+- **What a restored tab holds** does not wait for the body: its route is the tab's (`route.ts`, read by `titleOf` and the palette), and the memory of the tab and the window's recent statements are the body's own (`usePageMemory`, `core/windowMemory.ts`), made when the body loads.
+- **`lazy.test.ts`** reads the sources and follows the static imports of the window's frame: the files of this area that the entry holds are exactly the list in that test. An import of the body or of the model, a view or `words.ts` from anything the entry reads fails it.
+- The runtime's graph helpers (`sceneOf` and the others of `@omniviewdev/runtime/api`) stay in the entry for as long as `@omniviewdev/runtime/ui/v2`, which the window serves to plugins, exports them.
 
 ## Availability
 

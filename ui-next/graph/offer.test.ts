@@ -2,7 +2,7 @@ import type { GraphHistoryInfo } from '@omniviewdev/runtime/models';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { info, off } from './testing';
 import { createHistoryOffer, OFFER_WITHIN_MS } from './offer';
-import { NOT_IN_THIS_BUILD } from './words';
+import { NOT_IN_THIS_BUILD } from './pageWords';
 
 const notInBuild = (): GraphHistoryInfo => ({ ...off(), reason: 'notInBuild' });
 

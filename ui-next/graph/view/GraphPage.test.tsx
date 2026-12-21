@@ -20,7 +20,8 @@ import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
-import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import { graphPageOf } from '../page';
+import { createGraphBody, type GraphPageDeps } from './GraphPage';
 import { STRUCTURE_ROOM } from './useStructure';
 import type * as Api from '@omniviewdev/runtime/api';
 
@@ -64,9 +65,8 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
-    unavailable: () => undefined,
   };
-  const page: HostPageDefinition = createGraphPage(deps);
+  const page: HostPageDefinition = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
   registerHostPage(page);
   const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
@@ -1981,9 +1981,8 @@ describe('the Graph page while its tab moves to another page', () => {
       liveStatus: () => preference,
       clock: { now: () => NOW_MS, tick: () => 0 },
       timers: fakeTimers().timers,
-      unavailable: () => undefined,
     };
-    const page = createGraphPage(deps);
+    const page = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
     registerHostPage(page);
     registerHostPage({ id: ELSEWHERE, title: 'Elsewhere', icon: 'network', Page: () => null });
     const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };

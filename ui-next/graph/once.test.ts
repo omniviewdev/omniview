@@ -64,7 +64,7 @@ const ROWS: readonly Row[] = [
   { piece: 'the reads of the graph history, with the authority that is current', pattern: /\bfunction createGraphReads\b/, only: [`${RUNTIME}/src/resource/v2/graph-reads.ts`] },
   { piece: 'the reads of the graph history, as calls of the hub', pattern: /neighbourhood:\s*GraphQueryClient\.Neighbourhood\b/, only: [`${RUNTIME}/src/resource/v2/graph-reads.ts`] },
   // The Graph page and the window's history source: the window makes its reads where it makes the page and the source.
-  { piece: 'the window making its reads of the graph history', pattern: /\bcreateGraphReads\(\)(?!:)/, only: ['ui-next/graph/index.ts', 'ui-next/plugins/host/PluginHostScreen.tsx'], among: 'product' },
+  { piece: 'the window making its reads of the graph history', pattern: /\bcreateGraphReads\(\)(?!:)/, only: ['ui-next/graph/body.ts', 'ui-next/graph/index.ts', 'ui-next/plugins/host/PluginHostScreen.tsx'], among: 'product' },
   { piece: 'the window\'s store of the recorded connections', pattern: /\bfunction recordedConnections\b/, only: ['ui-next/shell/settings/runtime.ts'] },
   // The model defines the store; the window makes it in one place.
   { piece: 'a store of the recorded connections being made', pattern: /\bcreateRecordedStore\(/, only: ['ui-next/shell/settings/model/recordedConnections.ts', 'ui-next/shell/settings/runtime.ts'], among: 'product' },

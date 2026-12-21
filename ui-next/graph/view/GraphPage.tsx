@@ -1,8 +1,8 @@
 import { useGraphBinding } from '@omniviewdev/runtime/api';
 import { visualSource, type VisualReader } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
-import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
+import { HOST_PLUGIN, type HostPageProps } from '../../plugins/host/hostPages';
 import { usePageMemory } from '../../plugins/host/pageMemory';
 import { followLiveStatus, type LiveStatusStore } from '../../shell/settings/model/liveStatus';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
@@ -12,8 +12,8 @@ import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
 import { createWindowMemory, type WindowMemory } from '../core/windowMemory';
 import { useRecordingActivity } from '../recordingActivity';
-import { GRAPH_PAGE, titleOf } from '../route';
-import { LANDMARK, PAGE } from '../words';
+import { GRAPH_PAGE } from '../route';
+import { LANDMARK } from '../words';
 import { Centre } from './Centre';
 import { Explorer } from './Explorer';
 import { ComparePane } from './Compare';
@@ -25,7 +25,7 @@ import { VersionPane } from './VersionPane';
 // `present.ts` turns a state into the sentences and banners; the panes lay out kit parts. The page follows its tab's route (`followsRoute`): a link, Back or Forward that changes the route's parameters is handed to the model, which writes
 // its own changes into the route. It follows the route of the entry it is drawn for (`usePageLocation`): once the tab is at another page, the Graph page held on screen while that page loads follows nothing and writes nothing.
 
-/** What the page needs of the window besides the tab: the reads of the history, the names of the kinds, the graph settings and the clocks. The real ones are `index.ts`. */
+/** What the page needs of the window besides the tab: the reads of the history, the names of the kinds, the graph settings and the clocks. The real ones are `body.ts`. */
 export type GraphPageDeps = {
   readonly history: HistoryPort;
   /** Defaults to the same window store that draws resource glyphs. */
@@ -37,8 +37,6 @@ export type GraphPageDeps = {
   readonly liveStatus?: () => LiveStatusStore;
   readonly clock: { readonly now: () => number; readonly tick: () => number };
   readonly timers: Timers;
-  /** Why the page is not offered, if it is not (`HostPageDefinition.unavailable`). */
-  readonly unavailable: () => string | undefined;
 };
 
 const NO_PARAMS: Params = Object.freeze({});
@@ -141,18 +139,8 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   );
 }
 
-/** The page's definition for the window: registered with `registerHostPage`. Several tabs may show it, each with a model of its own; it is offered in a build that has a history, and a tab of it is named for the resource it shows. The tabs of a window share what the page learnt of its connections and the resources it centred. */
-export function createGraphPage(deps: GraphPageDeps): HostPageDefinition {
+/** The page that a tab draws (`HostPageDefinition.Page`, which `page.tsx` makes the definition of). Several tabs may show it, each with a model of its own. The tabs of a window share what the page learnt of its connections and the resources it centred. */
+export function createGraphBody(deps: GraphPageDeps): (props: HostPageProps) => ReactNode {
   const shared = createWindowMemory();
-  return {
-    id: GRAPH_PAGE,
-    title: PAGE,
-    icon: 'network',
-    singleton: false,
-    layout: 'split',
-    followsRoute: true,
-    titleOf,
-    unavailable: deps.unavailable,
-    Page: (props) => <GraphPageBody {...props} deps={deps} shared={shared} />,
-  };
+  return (props) => <GraphPageBody {...props} deps={deps} shared={shared} />;
 }

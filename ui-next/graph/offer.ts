@@ -1,5 +1,5 @@
 import type { GraphHistoryInfo, GraphHistoryInfoRequest } from '@omniviewdev/runtime/models';
-import { NOT_IN_THIS_BUILD } from './words';
+import { NOT_IN_THIS_BUILD } from './pageWords';
 
 // Whether this build of the host has a graph history at all, asked once as the window starts, so that a build without one does not offer the Graph page: it is not in the palette, a route that names it is refused, and a saved tab of it is
 // not brought back (`HostPageDefinition.unavailable`). The history says so for the history as a whole, in the answer to `Info` for no connection: `available: false` with the reason `notInBuild`. Any other answer, a failure and a host that

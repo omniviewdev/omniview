@@ -3,7 +3,7 @@ import { addressOfKey } from '@omniviewdev/runtime/api';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { Json, Params } from '../shell/core/tabs/types';
-import { pageTitle } from './words';
+import { pageTitle } from './pageWords';
 
 // What a Graph tab is opened for, as its route says it: `{ plugin: 'host', contribution: 'graph', params }`. Every parameter is text, so a hash (`#/host/graph?plugin=…&connection=…&resource=…&at=…&depth=…`) can say it as well as the
 // app can, and every one is optional: a tab with none opens on the connections that record history and a finder.
