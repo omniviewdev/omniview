@@ -277,10 +277,16 @@ describe('the page the person is on', () => {
     w.stop();
   });
 
-  it('is never the page of a view an extension mounted: such a view is not offered as a destination', () => {
+  it('is no longer the page on screen once a view an extension mounted is: such a view is not offered as a destination', () => {
     const w = build();
-    w.tabs.open({ route: { kind: 'extension-view', plugin: 'west', point: 'tools', offer: 'beta/inspect' } }, { how: 'new' });
+    const at = w.tabs.open({ route: page }, { how: 'new' });
     w.notices.store.notify({ title: 'Synced', target });
+    expect(at.status).toBe('done');
+    expect(opens(w)).toBe(false);
+
+    const view = w.tabs.open({ route: { kind: 'extension-view', plugin: 'west', point: 'tools', offer: 'beta/inspect' } }, { how: 'new' });
+    expect(view.status).toBe('done');
+    expect(w.tabs.getSnapshot().tabs[w.tabs.getSnapshot().active ?? '']?.location.route.kind).toBe('extension-view');
     expect(opens(w)).toBe(true);
     w.stop();
   });

@@ -789,14 +789,19 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
       return undefined;
     }
 
-    // The page on screen is a filter list when the window's page context says so; its tab is the one whose slot holds the button.
-    const facts = pageContext.facts();
-    if (facts?.kind !== 'filter-list') {
+    const page = activePageIn(tabs);
+    const route = page?.location.route;
+    if (page === undefined || route === undefined || route.kind === 'extension-view') {
+      return undefined;
+    }
+
+    const owner = ownerOf(route.plugin);
+    if (owner?.phase !== 'ready' || owner.contribution.pages[pageOf(owner.contribution, route)]?.kind !== 'filter-list') {
       return undefined;
     }
 
     for (const slot of document.querySelectorAll<HTMLElement>('[data-page-slot]')) {
-      if (slot.dataset.tabId === facts.active.tabId) {
+      if (slot.dataset.tabId === page.tabId) {
         return slot.querySelector<HTMLButtonElement>('[data-ov-part="list-filter-bar"] > [data-ov-part="add-filter"]') ?? undefined;
       }
     }

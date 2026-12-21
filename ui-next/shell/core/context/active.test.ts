@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { checkInvariants } from '../tabs';
 import { boot, cloudPage, stackPage } from '../tabs/testing';
-import { activePageIn, activePageOf, activePlaceIn } from './active';
+import { activePageOf } from './active';
+import { activePageIn, activePlaceIn } from './activeIn';
 
 // The one reader of the tab on screen. It answers the same object while the tab, its visit and its location are the same objects, so a reader that holds the answer is told nothing by a change it does not read.
 
