@@ -2,7 +2,7 @@
 
 Status: 2026-12-20. Plan: the Settings redesign plan (`/tmp/settings-plan.md`, section 9). Per-item detail: `settings-k1.md` to `settings-k11.md`, `settings-h1.md` to `settings-h5.md`, `settings-c1.md`, `settings-c3.md`, `settings-m1.md` to `settings-m3.md`, `settings-x1.md`, `settings-int-polish2.md`. Code docs: `ui-next/shell/settings/README.md`, `packages/kit/README.md`, `docs/plugins/settings.md`.
 
-Agents do not edit `TRACKER.md` or `backend-catalog.md` (rule 12). Sections 3 and 4 are proposals for the lead to add.
+Sections 1, 3 and 4 are recorded: D1 to D22 and A31 in `decisions.md`, B-94 to B-107 in `backend-catalog.md` (B-94 closed), the work in `TRACKER.md` (FM-rest).
 
 ## 1. Divergences from the mock
 
@@ -40,11 +40,11 @@ The first eleven come from the plan. The last rows were decided while building a
 - No seam-check scenario (rule 37) and no fixture-plugin build entry for plugin settings views; Rule 36 review (plugin channel) is open (`settings-x1.md`).
 - Mock-geometry probes (`tour-probe`, `strip-probe`, mock-sidebar) were re-baselined in `settings-int-polish2.md`; `kit-probe` still reports 348 failures that are not the Tree.
 - Monaco settings, `dateFormat`, Updates page, `connectionEvents`, `systemNotifications`, `confirmQuit` (`settings-c3.md`).
-- Temporary `replace` of `plugin-sdk` to a local worktree in `go.mod` until v0.54.0 is tagged (`settings-h1.md`): do not merge with it.
+- The temporary `replace` of `plugin-sdk` is gone: v0.54.0 is tagged and pinned (B-94, closed).
 
-## 3. Proposed Backend catalog entries
+## 3. Backend catalog entries
 
-Next free id at the time of writing is B-94 (the last entry in `backend-catalog.md` is B-93). Class and status as the catalog's columns.
+These are B-94 to B-107 in `backend-catalog.md` (the last id before them was B-93); no renumbering was needed. Class and status as the catalog's columns.
 
 | ID | Class | Where | What | Evidence | Interim in the UI | Status |
 |---|---|---|---|---|---|---|
@@ -63,9 +63,9 @@ Next free id at the time of writing is B-94 (the last entry in `backend-catalog.
 | B-106 | TANGENTIAL | host `internal/netconfig` | Plugins are separate processes: proxy and extra CA settings do not reach them. Needs an SDK or env contract to pass them. | `settings-c3.md` | applies to the host's own clients only | open |
 | B-107 | TANGENTIAL | host `internal/netconfig` | Review needed for network and TLS (no `InsecureSkipVerify`, CA read once at startup, an empty or invalid manual proxy fails requests with no direct fallback). | `settings-c3.md` | merged behind review | open |
 
-## 4. Proposed decision row A31
+## 4. Decision row A31
 
-For `decisions.md`, after A30. Source text: `settings-x1.md`. The date is the day the lead adds it. It supersedes the "settings-section kind is deferred" sentence of A29 for the Settings window.
+Added to `decisions.md` after A30. Source text: `settings-x1.md`. The date is the day the lead adds it. It supersedes the "settings-section kind is deferred" sentence of A29 for the Settings window.
 
 | A31 | Plugins may contribute custom settings views (DATE, the owner: plugins may contribute custom settings views like JetBrains' `Configurable`, with security handled well): **A plugin may register a custom editor for one of its own settings (`editor: "plugin:<id>"`, placement `settings-editor`) and a custom page for one of its own categories (`page: "plugin:<id>"`, placement `settings-page`) in its bundle's `extensionRegistrations`.** The host loads the plugin's bundle only when a person opens a row or page that declares such a view (never at the window's start, never for search; the bundle is bounded to 4 s), draws the view in the row's control column or the page body (the host owns the label, message lane, revert marker, header and focus order), and falls back to the standard control or rows with the reason and a Retry when the bundle does not load, is slow, does not provide the view or the view throws; a view that throws three times is off for the window's life. **A view reaches only its own plugin's settings:** an editor proposes a value through `onChange`, a page is given one `ScopedSettingsV1` bound to its plugin and its page's declared ids (no host setting, no other plugin's, no `SettingsClient`); every write is the host's own commit (validation, apply on change, restart flags, revert baseline); a secret is told as presence only and never read back. **Epoch fencing and call binding hold (rule 9):** the epoch is per plugin and moves whenever the plugin inventory is read again and that plugin's generation changed (installed, reloaded, updated, stopped); the views of the old epoch are refused and unmounted, and the plugin is imported again; bundle integrity is `importBundle`'s. **No consent (A28)**: the view grants no capability the plugin's trusted host-realm code does not already have. Rejected: a cross-origin iframe (breaks the shared kit, theming and focus; R10 says no containment), shadow DOM (no security value), a looser CSP (the window keeps the host's, no `unsafe-eval`). The old `omniview/settings/editor` (`SettingsEditorV1`) is left to the old UI. Built in X1/X2 (`status/settings-x1.md`). |
 
