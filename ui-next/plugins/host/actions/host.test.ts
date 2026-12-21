@@ -3,8 +3,12 @@ import type * as Runtime from '@omniviewdev/runtime/runtime';
 import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTabsStore, type Route } from '../../../shell';
+import { createTabContextStore } from '../../../shell/core/context';
+import { boot } from '../../../shell/core/panel/testing';
 import { acme } from '../../testing';
+import { createPageContext } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
+import { createScopeSelection } from '../scopes';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';
@@ -602,4 +606,151 @@ it('releases a window and can attach with new stores on StrictMode replay', asyn
   await nextTurn();
   expect(oldStore.items(pluginTarget)).toEqual([]);
   expect(actions.store.items(pluginTarget).map(item => item.ref.action)).toEqual(['New']);
+});
+
+it('projects the evidence of the foreground page, the same frozen object while the publication is the same', () => {
+  const { actions, open, tabs } = windowHost();
+  expect(actions.evidence()).toBeUndefined();
+  const place = open('north');
+  expect(actions.evidence()).toBeUndefined();
+  const slot = {};
+  const route = { connection: 'north' };
+  const type: ActionTargetV1 = { pluginID: owner.id, route, typeTarget: widget };
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' }, incarnation: 'first' } };
+  actions.publish(slot, place, { type, instance, current: () => true });
+  const visit = tabs.getSnapshot().activeVisit;
+  const typeSubject = { kind: 'type', route, plugin: owner.id, provider: widget.provider, type: widget.type };
+  const held = actions.evidence();
+  expect(held).toEqual({ tabId: place.tabId, visit, type: typeSubject, instance: { kind: 'resource', route, reference: instance.reference } });
+  expect(Object.isFrozen(held)).toBe(true);
+  // The page publishes again with what it published: nothing changed, and nobody is given a new object.
+  actions.publish(slot, place, { type: { ...type }, instance: { ...instance }, current: () => true });
+  expect(actions.evidence()).toBe(held);
+  // A focus that moves is a new publication; one that goes leaves the type.
+  const other: ActionTargetV1 = { ...instance, reference: { address: { ...instance.reference!.address, id: 'b' } } };
+  actions.publish(slot, place, { type, instance: other, instanceRevision: 'second', current: () => true });
+  expect(actions.evidence()).toEqual({ tabId: place.tabId, visit, type: typeSubject, instance: { kind: 'resource', route, reference: other.reference } });
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toEqual({ tabId: place.tabId, visit, type: typeSubject });
+  actions.clear(slot);
+  expect(actions.evidence()).toBeUndefined();
+});
+
+it('projects nothing for the publication of a tab that is not on screen', () => {
+  const { actions, open, tabs } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const type: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toBeDefined();
+  open('south');
+  expect(actions.evidence()).toBeUndefined();
+  // A page of the tab that went to the background publishes late: the foreground is not its tab, so it is refused and nothing is projected.
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toBeUndefined();
+  tabs.activate(place.tabId);
+  expect(actions.evidence()).toBeUndefined();
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toMatchObject({ tabId: place.tabId, type: { kind: 'type', type: widget.type } });
+});
+
+it('projects bounded, deeply frozen copies of the targets: nothing live, and no body of the record', () => {
+  const { actions, open } = windowHost();
+  const place = open('north');
+  const route = { connection: 'north' };
+  const address = { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [{ dimension: 'zone', value: 'east' }], id: 'a' };
+  const record = { displayName: 'alpha', fields: { note: 'SECRET-ROW' }, body: 'SECRET-BODY' } as unknown as ActionTargetV1['record'];
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address, incarnation: 'one' }, record };
+  actions.publish({}, place, { type: { pluginID: owner.id, route, typeTarget: widget }, instance, current: () => true });
+  const held = actions.evidence();
+  expect(JSON.stringify(held)).not.toContain('SECRET');
+  expect(held?.instance).toMatchObject({ kind: 'resource', label: 'alpha', reference: { incarnation: 'one' } });
+  // What the page does to its own objects afterwards changes nothing here, and nothing here can be changed.
+  route.connection = 'south';
+  address.id = 'changed';
+  address.scope.push({ dimension: 'late', value: 'x' });
+  expect(held?.instance).toMatchObject({ route: { connection: 'north' }, reference: { address: { id: 'a', scope: [{ dimension: 'zone', value: 'east' }] } } });
+  const shown = held?.instance;
+  expect(shown?.kind === 'resource' && Object.isFrozen(shown.route) && Object.isFrozen(shown.reference) && Object.isFrozen(shown.reference.address) && Object.isFrozen(shown.reference.address.scope)).toBe(true);
+});
+
+it('reads the targets as own data: a getter, a Proxy and a text of no bound are never run, followed or held', () => {
+  const { actions, open } = windowHost();
+  const place = open('north');
+  const route = { connection: 'north' };
+  let ran = false;
+  const record = Object.defineProperty({}, 'displayName', { enumerable: true, get() {
+    ran = true;
+    return 'run';
+  } }) as unknown as ActionTargetV1['record'];
+  const address = { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' };
+  const hooked = new Proxy({ pluginID: owner.id, route, reference: { address } }, { getOwnPropertyDescriptor() {
+    throw new Error('read');
+  } }) as ActionTargetV1;
+  actions.publish({}, place, { type: { pluginID: owner.id, route, typeTarget: widget }, instance: hooked, current: () => true });
+  expect(actions.evidence()?.instance).toBeUndefined();
+  actions.publish({}, place, { type: { pluginID: owner.id, route, typeTarget: widget }, instance: { pluginID: owner.id, route, reference: { address }, record }, current: () => true });
+  expect(ran).toBe(false);
+  expect(actions.evidence()?.instance).toBeDefined();
+  expect(actions.evidence()?.instance).not.toHaveProperty('label');
+  const huge: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { ...address, id: 'x'.repeat(20_000) } } };
+  actions.publish({}, place, { type: { pluginID: owner.id, route, typeTarget: widget }, instance: huge, current: () => true });
+  expect(actions.evidence()?.instance).toBeUndefined();
+});
+
+it('projects no evidence once the page says it is not current, and it again when it is', () => {
+  const { actions, open } = windowHost();
+  const place = open('north');
+  let current = true;
+  const type: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish({}, place, { type, current: () => current });
+  expect(actions.evidence()).toBeDefined();
+  current = false;
+  expect(actions.evidence()).toBeUndefined();
+  current = true;
+  expect(actions.evidence()).toBeDefined();
+});
+
+it('gives the page context no row of the scope the person left, before the list has rebound to the new one', () => {
+  const zone = { dimension: 'zone', label: 'Zone', icon: 'globe', words: { all: 'All', other: 'zones', search: 'Search', empty: 'None' } } as const;
+  const scoped = { ...owner, contribution: acme({ scopes: [zone] }) };
+  const plugins = pluginSource([scoped]);
+  const connections = connectionStore([north]);
+  const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
+  const scopes = createScopeSelection();
+  const actions = createActionHost({ plugins, connections, tabs, load: async () => [] });
+  stops.push(actions.attach());
+  tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
+  const parts = createTabContextStore();
+  stops.push(parts.attach(tabs));
+  const source = createPageContext({ tabs, plugins, connections, scopes, parts, panel: boot().store, actions: () => actions });
+  const { active, tabs: byId } = tabs.getSnapshot();
+  const place = { entry: scoped, location: byId[active ?? ''].location, tabId: active ?? '', connection: 'north' };
+  // As a list page publishes: its evidence is current while the choice of scope is the one it was bound to.
+  const bound = scopes.get(owner.id, 'north', [zone]);
+  const route = { connection: 'north' };
+  const type: ActionTargetV1 = { pluginID: owner.id, route, typeTarget: widget };
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'old-row' } } };
+  actions.publish({}, place, { type, instance, current: () => scopes.get(owner.id, 'north', [zone]) === bound });
+  expect(source.get()?.focus).toMatchObject({ reference: { address: { id: 'old-row' } } });
+  scopes.set(owner.id, 'north', zone, ['east']);
+  const record = source.get();
+  expect(record?.scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
+  expect(record?.focus).toBeUndefined();
+  expect(record?.subject).toBeUndefined();
+});
+
+it('projects the evidence of a new visit of the same tab as another visit', () => {
+  const { actions, open, tabs } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const type: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type, current: () => true });
+  const first = actions.evidence();
+  open('south');
+  tabs.activate(place.tabId);
+  actions.publish(slot, place, { type, current: () => true });
+  const second = actions.evidence();
+  expect(second?.tabId).toBe(first?.tabId);
+  expect(second?.visit).not.toBe(first?.visit);
 });

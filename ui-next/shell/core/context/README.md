@@ -24,7 +24,18 @@ A tab keeps its id through a navigation, a reload, and a close and reopen, and a
 - `store.set(instance, parts)` writes nothing for an instance the tab has left. The instance is checked against the tabs as they are, before the page's data is read and again after it (reading a hostile object can run its own code).
 - `store.get(tab)` answers the parts of the page the tab is at; a navigation or a reload drops them, a close drops them, and a reopen that brings the id back holds nothing and gives the old page no way to write.
 
-**For PR 3 (`usePageContext`): respect `PageHost`'s held and staged pages.** While a tab moves on, `PageHost` keeps the page it left on screen (`held`, drawn for its own `Location`) and draws the next one (`staged`, for the new `Location`). A page must get its instance from the `Location` it was drawn for (`DrawnPage.location`), once when it is drawn, and write with that; it must not ask for "the tab's current instance" at the time it writes. Then a held page's late write is refused and the staged page's is not. `store.instance` answers `undefined` for the place the held page was drawn for as soon as the tab has moved, which is how a held page learns it is no longer the page.
+**`usePageContext` respects `PageHost`'s held and staged pages.** While a tab moves on, `PageHost` keeps the page it left on screen (`held`, drawn for its own `Location`) and draws the next one (`staged`, for the new `Location`). A page gets its instance from the `Location` object it was drawn for (`DrawnPage.location`, taken at render), the first time it writes, and keeps it for as long as it is drawn for that object; it never asks for "the tab's current instance". The window answers only while the tab is at that very object: a tab that went to another page and came back, or was closed and reopened, is at a place with the same `key` and `generation` and another object, so the page drawn for the first is refused. A held page's late write is refused and the staged page's is not. `store.instance` answers `undefined` for the place the held page was drawn for as soon as the tab has moved, which is how a held page learns it is no longer the page. The window is `ui-next/plugins/host/context.ts`.
+
+## Where a page's connection is still worked out on its own
+
+`ui-next/plugins/host/context/connection.ts` (`pageConnection`) answers `named`, `readIn`, `verified` and `connected` once for the page on screen, in `PageFacts`. These places still work a page's connection out themselves, from `connectionOf`, `panelConnectionOf`, `sidebarScope` or the route's `connection` parameter, and are for PRs 5a and 5b to move (or to leave, with the reason said):
+
+- `plugins/host/PluginHost.tsx`: the panel's connection (`usePanelConnection`, called for the page on screen and for the rail's route), the search's ranking (`observedRankingContext`), the warm-up, the page's own `HostPage` and its detail, list and overview contributions, the rail and the sidebar, and the chrome facts' reading of the tab.
+- `plugins/host/actions/host.ts`: `readForeground` (`sidebarScope`).
+- `plugins/host/palette.ts`, `plugins/host/detailScope.ts`, `plugins/host/sidebarMount.ts`, `plugins/host/contributions.ts` (the helpers `pageConnection` is built from, and `complete`, which fills a route's connection), `plugins/host/panel.ts`.
+- `plugins/host/connections/actions.ts`, `connections/reach.ts` and `connections/recents.ts`: they read the routes of the tabs, not the page on screen.
+
+`plugins/host/connectionName.test.ts` lists every file that reads the route's connection parameter.
 
 ## What a page kind may hold
 
