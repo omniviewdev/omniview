@@ -1,6 +1,7 @@
-import { Button, Count, FacetLabel, Icon, IconButton, ListFilterBar, Pending, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Button, Count, FacetLabel, Icon, IconButton, ListFilterInspector, Pending, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
+import { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ListFilterCatalog, ListFilterField, ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
+import { FilterDockTarget } from './FilterDock';
 import styles from './FilterListToolbar.module.css';
 import { EMPTY_LIST_FILTER, listFilterValueLabel, startListFilterOptions, type AppliedListFilter, type CompiledListFilter, type ListFilterOptions } from './listFilters';
 import { useFilterSuggestionFocus } from './useFilterSuggestionFocus';
@@ -18,6 +19,7 @@ export type ListFilterHintFault<TRow> = {
 
 export type FilterListToolbarProps<TRow> = {
   readonly title: string;
+  readonly summary: string | undefined;
   readonly catalog: ListFilterCatalog<TRow>;
   readonly publication: Pick<ListFilterSource<TRow>, 'rows' | 'filtering'>;
   /** The persisted scope, including the list owner. */
@@ -324,7 +326,7 @@ function ValueEditor<TRow>({ context, field, slotKey, selected, onChange, onValu
           const checked = chosen.has(value);
           return (
             <div key={value} className={styles.counted} data-ov-part="filter-option">
-              <label className={styles.option}>
+              <label className={styles.option} data-ov-tip={description}>
                 <input type="checkbox" checked={checked} aria-labelledby={labelId} aria-describedby={describedBy}
                   data-ov-filter-suggestion={hints === undefined || (checked && draft !== '') ? undefined : value} onChange={() => {
                     const changed = update(checked ? selected.filter((item) => item !== value) : [...selected, value]);
@@ -336,7 +338,7 @@ function ValueEditor<TRow>({ context, field, slotKey, selected, onChange, onValu
                   <span className={styles.label} id={labelId} data-ov-part="option-label">
                     <FacetLabel visual={visual}>{label}</FacetLabel>
                   </span>
-                  {description === undefined ? null : <span className={styles.description} id={descriptionId} data-ov-clip="">{description}</span>}
+                  {description === undefined ? null : <span className={styles.description} id={descriptionId}>{description}</span>}
                 </span>
               </label>
               <OptionCount id={id} count={count} partial={hints?.partial} />
@@ -563,6 +565,8 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
 export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
   const { title, catalog, applied, commit, pinned, pin, faultReason, end } = props;
   const pending = props.pending === true;
+  const container = useContext(FilterDockTarget);
+  const [open, setOpen] = useState(false);
   const typed = useRef(false);
   const wasPending = useRef(pending);
   const [searchProblem, setSearchProblem] = useState<string>();
@@ -642,7 +646,15 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
 
   return (
     <>
-      <ListFilterBar
+      <ListFilterInspector
+        container={container}
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => setOpen(false)}
+        summary={props.summary}
+        onClearFields={() => {
+          setChangeProblem(commit({ ...applied, clauses: EMPTY }));
+        }}
         label={`Search and filter ${title}`}
         search={<SearchField label={`Search ${title}`} value={search.draft} invalid={searchProblem !== undefined} onValueChange={(value) => {
           typed.current = true;

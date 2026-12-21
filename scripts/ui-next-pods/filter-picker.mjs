@@ -1,11 +1,13 @@
 // Drive the actual filter controls. The count is the rendered label, not a number reconstructed from the table.
-export const stateTrigger = (page) => page.locator('button[data-ov-filter-field="state"]');
-export const stateList = (page) => page.getByRole('group', { name: 'State values', exact: true });
+export const stateTrigger = (page) => page.getByRole('group', { name: 'Search and filter Pods', exact: true }).getByRole('button', { name: 'Add filter', exact: true });
+export const stateList = (page) => page.getByRole('group', { name: 'Status values', exact: true });
 export const clearFilters = (page) => page.getByRole('button', { name: 'Clear search and filters', exact: true });
 
 export async function openState(page) {
   const list = stateList(page);
-  if (!(await list.isVisible())) await stateTrigger(page).click();
+  const toggle = stateTrigger(page);
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  if (!(await list.isVisible())) await page.locator('[data-ov-filter-section="state"]').click();
   await list.getByRole('checkbox', { name: 'Running', exact: true }).waitFor();
   return list;
 }

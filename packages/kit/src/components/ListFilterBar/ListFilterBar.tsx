@@ -59,15 +59,15 @@ export type ListFilterBarProps = {
   readonly end?: ReactNode;
 } & DataAttributes;
 
-const ADD = 'Add filter';
-const CLEAR = 'Clear search and filters';
-const CLOSE = 'Close filter fields';
-const SEARCH = 'Search filter fields';
+export const ADD = 'Add filter';
+export const CLEAR = 'Clear search and filters';
+export const CLOSE = 'Close filter fields';
+export const SEARCH = 'Search filter fields';
 const PANEL_MAX_WIDTH = 1248;
 const PANEL_BELOW_FLOOR = 200;
-const SECTION = 'button[data-ov-filter-section]';
+export const SECTION = 'button[data-ov-filter-section]';
 
-type ElementRef<T extends HTMLElement> = RefObject<T | null>;
+export type ElementRef<T extends HTMLElement> = RefObject<T | null>;
 type PanelState = {
   readonly query: string;
   readonly expanded: ReadonlySet<string>;
@@ -75,13 +75,13 @@ type PanelState = {
 };
 type Placement = { readonly x: number; readonly edge: number; readonly width: number; readonly height: number; readonly above: boolean };
 
-function plainKey(event: KeyboardEvent): boolean {
+export function plainKey(event: KeyboardEvent): boolean {
   return !event.defaultPrevented && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229
     && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 }
 
 // The lane and the unit measure independent of the number and text of the triggers.
-function useCapacity(lane: ElementRef<HTMLDivElement>, unit: ElementRef<HTMLSpanElement>): number {
+export function useCapacity(lane: ElementRef<HTMLDivElement>, unit: ElementRef<HTMLSpanElement>): number {
   const [capacity, setCapacity] = useState(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
     const slots = lane.current!;
@@ -109,7 +109,7 @@ function rank(text: string, query: string): number {
   return folded === query ? 0 : folded.startsWith(query) ? 1 : folded.includes(query) ? 2 : 3;
 }
 
-function matchingFields(
+export function matchingFields(
   fields: readonly ListFilterBarField[],
   query: string,
   primary: ListFilterBarField | undefined,
@@ -147,7 +147,7 @@ function matchingFields(
   return exact.concat(prefixes, others);
 }
 
-function expansion(current: ReadonlySet<string>, id: string, toggle: boolean): ReadonlySet<string> {
+export function expansion(current: ReadonlySet<string>, id: string, toggle: boolean): ReadonlySet<string> {
   const open = current.has(id);
   if (open && !toggle) {
     return current;
@@ -163,7 +163,7 @@ function expansion(current: ReadonlySet<string>, id: string, toggle: boolean): R
   return next;
 }
 
-function headingFor(catalog: HTMLDivElement, id: string): HTMLButtonElement | undefined {
+export function headingFor(catalog: HTMLDivElement, id: string): HTMLButtonElement | undefined {
   for (const heading of catalog.querySelectorAll<HTMLButtonElement>(SECTION)) {
     if (heading.dataset.ovFilterSection === id) {
       return heading;
@@ -173,7 +173,7 @@ function headingFor(catalog: HTMLDivElement, id: string): HTMLButtonElement | un
   return undefined;
 }
 
-function focusHeading(catalog: HTMLDivElement, heading: HTMLButtonElement) {
+export function focusHeading(catalog: HTMLDivElement, heading: HTMLButtonElement) {
   heading.focus({ preventScroll: true });
   const bounds = catalog.getBoundingClientRect();
   const target = heading.getBoundingClientRect();
@@ -269,6 +269,59 @@ function usePanelPlacement(
   return placement;
 }
 
+/** Re-renders the summaries so each guarded selection read sees the current policy, and reports a rejection once it is committed. */
+export function useSelectionRefresh(): RefreshSelections {
+  'use no memo';
+  const [, redrawSelections] = useReducer((revision: number) => revision + 1, 0);
+  const pendingWithheld = useRef<Set<() => void> | undefined>(undefined);
+  const refreshSelections = useCallback<RefreshSelections>((onWithheld) => {
+    if (onWithheld !== undefined) {
+      // An entry event can observe a rejection that the ensuing render doesn't repeat.
+      (pendingWithheld.current ??= new Set()).add(onWithheld);
+    }
+
+    redrawSelections();
+  }, []);
+  useLayoutEffect(() => {
+    const pending = pendingWithheld.current;
+    pendingWithheld.current = undefined;
+    if (pending !== undefined) {
+      for (const onWithheld of pending) {
+        onWithheld();
+      }
+    }
+  });
+  return refreshSelections;
+}
+
+/** The catalog by ID, the pinned set, the toolbar order (pins, then active fields) and the active fields alone. */
+export function useFilterModel(fields: readonly ListFilterBarField[], pinned: readonly string[], appliedOrder: readonly string[] | undefined) {
+  return useMemo(() => {
+    const byId = new Map(fields.map((field) => [field.id, field]));
+    const pins = new Set(pinned.filter((id) => byId.has(id)));
+    // Use the same pinned prefix and active-only suffix live and after remount.
+    const slots = new Set(pins);
+    const active = new Set<string>();
+    if (appliedOrder !== undefined) {
+      for (const id of appliedOrder) {
+        if (byId.get(id)?.readSelection !== undefined) {
+          slots.add(id);
+          active.add(id);
+        }
+      }
+    }
+
+    for (const field of fields) {
+      if (field.readSelection !== undefined) {
+        slots.add(field.id);
+        active.add(field.id);
+      }
+    }
+
+    return { byId, pins, order: Array.from(slots), applied: active.size, active: Array.from(active) };
+  }, [fields, pinned, appliedOrder]);
+}
+
 function FacetTrigger({ field, panelId, expanded, pending, refreshSelections, onOpen, onRemove }: {
   readonly pending: boolean;
   readonly field: ListFilterBarField;
@@ -322,7 +375,8 @@ function FacetTrigger({ field, panelId, expanded, pending, refreshSelections, on
   );
 }
 
-function FilterSection({ field, panelId, pinned, expanded, refreshSelections, onToggle, onPin, onRemove, renderEditor }: {
+export function FilterSection({ pinTarget = 'toolbar', field, panelId, pinned, expanded, refreshSelections, onToggle, onPin, onRemove, renderEditor }: {
+  readonly pinTarget?: 'toolbar' | 'quick';
   readonly field: ListFilterBarField;
   readonly panelId: string;
   readonly pinned: boolean;
@@ -337,7 +391,8 @@ function FilterSection({ field, panelId, pinned, expanded, refreshSelections, on
   const bodyId = useId();
   const { id, label } = field;
   const { selection, description, descriptionId, card, recheck } = useFieldSummary(field, !expanded, refreshSelections, panelId);
-  const pin = pinned ? `Unpin ${label} from toolbar` : `Pin ${label} to toolbar`;
+  const target = pinTarget === 'quick' ? 'quick filters' : 'toolbar';
+  const pin = pinned ? `Unpin ${label} from ${target}` : `Pin ${label} to ${target}`;
   const remove = `Remove ${label} filter`;
   return (
     <div className={styles.section} data-ov-expanded={expanded ? '' : undefined}>
@@ -613,49 +668,9 @@ export function ListFilterBar(props: ListFilterBarProps) {
   const panelId = useId();
   const statusId = useId();
   const [panel, setPanel] = useState<PanelState | null>(null);
-  const [, redrawSelections] = useReducer((revision: number) => revision + 1, 0);
-  const pendingWithheld = useRef<Set<() => void> | undefined>(undefined);
-  const refreshSelections = useCallback<RefreshSelections>((onWithheld) => {
-    if (onWithheld !== undefined) {
-      // An entry event can observe a rejection that the ensuing render doesn't repeat.
-      (pendingWithheld.current ??= new Set()).add(onWithheld);
-    }
-
-    redrawSelections();
-  }, []);
-  useLayoutEffect(() => {
-    const pending = pendingWithheld.current;
-    pendingWithheld.current = undefined;
-    if (pending !== undefined) {
-      for (const onWithheld of pending) {
-        onWithheld();
-      }
-    }
-  });
+  const refreshSelections = useSelectionRefresh();
   const capacity = useCapacity(facets, unit);
-  const { byId, pins, order, applied } = useMemo(() => {
-    const byId = new Map(fields.map((field) => [field.id, field]));
-    const pins = new Set(pinned.filter((id) => byId.has(id)));
-    // Use the same pinned prefix and active-only suffix live and after remount.
-    const slots = new Set(pins);
-    if (appliedOrder !== undefined) {
-      for (const id of appliedOrder) {
-        if (byId.get(id)?.readSelection !== undefined) {
-          slots.add(id);
-        }
-      }
-    }
-
-    let applied = 0;
-    for (const field of fields) {
-      if (field.readSelection !== undefined) {
-        slots.add(field.id);
-        applied += 1;
-      }
-    }
-
-    return { byId, pins, order: Array.from(slots), applied };
-  }, [fields, pinned, appliedOrder]);
+  const { byId, pins, order, applied } = useFilterModel(fields, pinned, appliedOrder);
   const visible = useMemo(() => order.length <= capacity ? order : order.slice(0, capacity), [order, capacity]);
   useLayoutEffect(() => {
     const focused = focusedFacet.current;

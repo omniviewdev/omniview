@@ -304,8 +304,7 @@ describe('the filter list through the real toolbar and table', () => {
     }) };
     render(<ListPage kind="filter-list" definition={DEFINITION} source={source()} memory={memory} />);
     fireEvent.click(within(screen.getByRole('columnheader', { name: 'Name' })).getByRole('button'));
-    fireEvent.click(facet('state'));
-    settleHints();
+    openField('state');
     fireEvent.click(option('State', 'Failed'));
     dismissPanel();
     submitSearch('gamma');
@@ -340,11 +339,12 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.getByText(/filter limit/i)).toBeVisible();
     expect(names()).toEqual(['beta/core']);
 
-    fireEvent.click(facet('state'));
+    press('Add filter');
+    toggleField('state');
     expect(screen.getByText(/filter limit/i)).toBeVisible();
     fireEvent.keyDown(panel().getByRole('button', { name: 'Close filter fields' }), { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Filter fields' })).toBeNull();
-    expect(facet('state')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Add filter' })).toHaveFocus();
     fireEvent.change(search(), { target: { value: 'beta' } });
     expect(screen.queryByText(/filter limit/i)).toBeNull();
     expect(names()).toEqual(['beta/core']);
@@ -551,7 +551,8 @@ describe('the filter list through the real toolbar and table', () => {
       }),
     } };
     render(<ListPage kind="filter-list" definition={definition} source={source({ received: 'page', enumeration: 'partial' })} />);
-    const trigger = facet('state');
+    press('Add filter');
+    const trigger = filterButton(panelRoot(), 'section', 'state');
     expect(trigger).toHaveAccessibleName('State');
     expect(trigger).toHaveAccessibleDescription('Current item state.');
     fireEvent.click(trigger);
@@ -702,8 +703,7 @@ describe('the filter list through the real toolbar and table', () => {
     openField('node');
     fireEvent.click(option('Node', 'Worker-01'));
     dismissPanel();
-    fireEvent.click(facet('state'));
-    settleHints();
+    openField('state');
     fireEvent.click(option('State', 'Failed'));
     dismissPanel();
     const retained = source({}, [ITEMS[3], ITEMS[0]]);
@@ -733,8 +733,7 @@ describe('the filter list through the real toolbar and table', () => {
 
   it('blocks the table if opening State uncovers a fault in active Node, and retires the fault on publication', () => {
     const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
-    fireEvent.click(facet('state'));
-    settleHints();
+    openField('state');
     fireEvent.click(option('State', 'Running'));
     dismissPanel();
     openField('node');
@@ -776,7 +775,8 @@ describe('the filter list through the real toolbar and table', () => {
       { ...ITEMS[3], state: 'running', labels: { [emptyKey]: 'empty key' } },
     ]);
     const { rerender } = render(<ListPage kind="filter-list" definition={METADATA} source={publication} />);
-    fireEvent.click(facet('state'));
+    press('Add filter');
+    toggleField('state');
     fireEvent.click(option('State', 'Running'));
     dismissPanel();
     openField('labels');
@@ -885,7 +885,7 @@ describe('the filter list through the real toolbar and table', () => {
     if (trigger === 'publication') {
       rerender(page(source({}, [...rows])));
     } else if (trigger === 'pin') {
-      fireEvent.click(panel().getByRole('button', { name: 'Pin Node to toolbar' }));
+      fireEvent.click(panel().getByRole('button', { name: 'Pin Node to quick filters' }));
     } else if (trigger === 'open key editor') {
       fireEvent.click(slot.getByRole('button', { name: 'Any of' }));
       expect(screen.queryByRole('table')).toBeNull();
@@ -1388,6 +1388,39 @@ describe('the filter list through the real toolbar and table', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('preserves literal search and page state when clearing conditions and resizing across a remount', () => {
+    let saved: unknown = { scroll: { top: 15, left: 0 } };
+    const memory: PageMemory = { read: () => saved, write: (value) => {
+      saved = value;
+    } };
+    const page = <ListPage kind="filter-list" definition={DEFINITION} source={source()} memory={memory} />;
+    const first = render(page);
+    submitSearch('core');
+    openField('state');
+    fireEvent.click(option('State', 'Running'));
+    expect(names()).toEqual(['alpha/core']);
+    const sash = screen.getByRole('separator', { name: 'Resize filters' });
+    fireEvent.keyDown(sash, { key: 'Home' });
+    fireEvent.keyDown(sash, { key: 'ArrowRight' });
+    expect(sash).toHaveAttribute('aria-valuenow', '240');
+    fireEvent.keyDown(sash, { key: 'End' });
+    fireEvent.keyDown(sash, { key: 'ArrowLeft' });
+    expect(sash).toHaveAttribute('aria-valuenow', '420');
+    fireEvent.keyDown(sash, { key: 'ArrowRight', shiftKey: true });
+    dismissPanel();
+    expect(names()).toEqual(['alpha/core']);
+    expect(facet('state')).toHaveAccessibleName('State Running');
+    first.unmount();
+    render(page);
+    expect(names()).toEqual(['alpha/core']);
+    press('Add filter');
+    expect(screen.getByRole('separator', { name: 'Resize filters' })).toHaveAttribute('aria-valuenow', '356');
+    fireEvent.click(panel().getByRole('button', { name: 'Clear all' }));
+    expect(search()).toHaveValue('core');
+    expect(names()).toEqual(['alpha/core', 'beta/core', 'gamma/core', 'epsilon/core']);
+    expect(saved).toMatchObject({ listFilterWidth: 356, scroll: { top: 15, left: 0 } });
+  });
+
   it('restores customized pin order without changing criteria, sort, or scroll', () => {
     const sort = { column: 'name', direction: 'descending' };
     const scroll = { top: 13, left: 2 };
@@ -1397,7 +1430,13 @@ describe('the filter list through the real toolbar and table', () => {
     }) };
     const definition = { ...DEFINITION, filters: { ...DEFINITION.filters, pinned: ['node', 'state'] } };
     const page = <ListPage kind="filter-list" definition={definition} source={source()} memory={memory} />;
-    const order = () => Array.from(toolbar().querySelectorAll('button[data-ov-filter-field]'), (button) => button.getAttribute('data-ov-filter-field'));
+    const order = () => {
+      press('Add filter');
+      const ids = Array.from(panelRoot().querySelectorAll('button[data-ov-filter-section]'), (button) => button.getAttribute('data-ov-filter-section'));
+      dismissPanel();
+      return ids;
+    };
+
     const { unmount } = render(page);
     expect(order()).toEqual(['node', 'state']);
     expect(memory.write).not.toHaveBeenCalled();
@@ -1412,8 +1451,8 @@ describe('the filter list through the real toolbar and table', () => {
     searchText.mockClear();
 
     press('Add filter');
-    fireEvent.click(panel().getByRole('button', { name: 'Unpin Node from toolbar' }));
-    fireEvent.click(panel().getByRole('button', { name: 'Pin Node to toolbar' }));
+    fireEvent.click(panel().getByRole('button', { name: 'Unpin Node from quick filters' }));
+    fireEvent.click(panel().getByRole('button', { name: 'Pin Node to quick filters' }));
     dismissPanel();
     settleHints();
     expect(order()).toEqual(['state', 'node']);
@@ -1437,9 +1476,9 @@ describe('the filter list through the real toolbar and table', () => {
     const memory: PageMemory = { read: () => ({ padding }), write: vi.fn() };
     render(<ListPage kind="filter-list" definition={DEFINITION} source={source()} memory={memory} />);
     press('Add filter');
-    fireEvent.click(panel().getByRole('button', { name: 'Pin Node to toolbar' }));
+    fireEvent.click(panel().getByRole('button', { name: 'Pin Node to quick filters' }));
     expect(panel().getByRole('alert')).toHaveTextContent('Pin changes do not fit in this page’s saved state.');
-    expect(panel().getByRole('button', { name: 'Pin Node to toolbar' })).toBeVisible();
+    expect(panel().getByRole('button', { name: 'Pin Node to quick filters' })).toBeVisible();
     expect(memory.write).not.toHaveBeenCalled();
     dismissPanel();
     expect(screen.queryByText('Pin changes do not fit in this page’s saved state.')).toBeNull();

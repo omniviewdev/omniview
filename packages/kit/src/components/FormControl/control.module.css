@@ -31,7 +31,7 @@
 
   /* Select and RichSelect have a chevron. Plain text fields need the full edge to identify the editable area. */
   .face:where(select, [role='combobox']) {
-    --_border: var(--_ov-border-rest);
+    --_border: var(--ov-border-rest);
   }
 
   .face::placeholder {

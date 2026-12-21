@@ -188,7 +188,7 @@
   .quote {
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border-inline-start: 1px solid var(--ov-border-control);
+    border-inline-start: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
   }

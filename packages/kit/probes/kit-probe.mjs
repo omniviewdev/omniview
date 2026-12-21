@@ -93,17 +93,17 @@ void KNOWN_DEVIATIONS;
 // ---------------------------------------------------------------------------------------------------------------------------
 // themes: the colour each state paints is the role of the token table, in every theme.
 const THEME_CASES = [
-  { example: 'Button/Secondary', rest: { color: '--ov-fg', border: '--_ov-border-rest', bg: null, icon: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
+  { example: 'Button/Secondary', rest: { color: '--ov-fg', border: '--ov-border-rest', bg: null, icon: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
   { example: 'Button/Primary', rest: { color: '--ov-fg-over-accent', border: '--ov-accent', bg: '--ov-accent' }, hover: { bg: '--ov-accent' }, active: { bg: '--ov-accent' } },
   { example: 'Button/Ghost', rest: { color: '--ov-fg', border: null, bg: null }, hover: { bg: '--ov-hover-toolbar' }, active: { bg: '--ov-pressed' } },
-  { example: 'Button/Danger', rest: { color: '--ov-error-fg', border: '--_ov-border-rest', bg: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
+  { example: 'Button/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
   { example: 'Button/PrimaryDanger', rest: { color: '--ov-fg-over-accent', border: '--ov-error-control', bg: '--ov-error-control' }, hover: { bg: '--ov-error-control' }, active: { bg: '--ov-error-control' } },
   { example: 'Button/SecondaryDisabled', rest: { color: '--ov-fg-disabled', border: '--ov-border-disabled', bg: '--ov-bg-island' }, hover: { bg: '--ov-bg-island' }, active: { bg: '--ov-bg-island' } },
   { example: 'Button/GhostCompactDisabled', rest: { color: '--ov-fg-disabled', border: null, bg: null }, hover: { bg: null }, active: { bg: null } },
   { example: 'Button/WithIcon', rest: { color: '--ov-fg', border: null, bg: null, icon: '--ov-icon' }, hover: {}, active: {} },
   { example: 'Button/WithIconDisabled', rest: { color: '--ov-fg-disabled', border: null, bg: null, icon: '--ov-icon-disabled' }, hover: {}, active: {} },
   { example: 'Button/PrimaryWithIcon', rest: { color: '--ov-fg-over-accent', border: '--ov-accent', bg: '--ov-accent', icon: '--ov-fg-over-accent' }, hover: {}, active: {} },
-  { example: 'IconButton/Danger', rest: { color: '--ov-error-fg', border: '--_ov-border-rest', bg: null, icon: '--ov-error-fg' }, hover: {}, active: {} },
+  { example: 'IconButton/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: null, icon: '--ov-error-fg' }, hover: {}, active: {} },
 ];
 
 const failures = [];
@@ -140,7 +140,7 @@ const target = (example) => (example.startsWith('Icon/') ? `[data-example="${exa
 async function parity(page, where) {
   await awaitFonts(page);
   const rows = [];
-  const restBorder = `1px solid ${await resolveColor(page, '--_ov-border-rest')}`;
+  const restBorder = `1px solid ${await resolveColor(page, '--ov-border-rest')}`;
   for (const [id, spec] of Object.entries(PARITY)) {
     const mock = reference.cases[id];
     for (const contextName of ['default', ...(spec.ctx ?? [])]) {

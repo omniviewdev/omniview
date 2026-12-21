@@ -3,7 +3,7 @@
      disable the kit's chip has not (the kit's Button and IconButton have it): it stays a Tab stop with `aria-disabled` and says why in its description and its tip, in the disabled roles and never opacity. A kit part it should become: a
      toggle chip that can be unavailable. */
   .chip {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-rest);
     --_bg: transparent;
     --_fg: var(--ov-fg-muted);
 

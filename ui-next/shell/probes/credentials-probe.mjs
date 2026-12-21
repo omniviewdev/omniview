@@ -123,7 +123,7 @@
 //   rail.open         from another page the entry opens the Credentials page in the tab, and pressed again it opens no second tab; the pointer over the entry fills it with the hover fill, and the keyboard focus draws the ring
 //   rail.back         the same key, pressed while the page is on its Connections side, takes the page back to the credentials (the tab does not move, so the page is told through its memory)
 //   a11y.axe          axe-core finds no violation in the page, in every scene, nor with the sheet that binds a credential open, with the confirmation that it is bound, on the connections' side, and with the sheet that makes an issued credential open
-//   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
+//   keyboard.order    from Refresh, Tab reaches the search, Add filter, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has two listeners of its events and of the connection coming back (the page's and the rail badge's) and one of the inventory (the page's)
 //   idle.calls        the service is asked nothing in 3 s of an idle page
 //   idle.focus        nor when the window gets and loses focus, becomes hidden or comes online (THE RULE: the page reads when somebody has a reason, and a focus is none: a window takes it as often as a person moves between windows)
@@ -915,7 +915,7 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
       await page.keyboard.press(TAB(engine));
       stops.push(await focusedName(page));
     }
-    const want = ['Refresh Credentials', 'Search Credentials', 'Add filter', 'State', 'Kind', 'Plugin', 'Credentials', 'Name', 'Plugin', 'Kind', 'State', 'Used by', 'Updated', 'Show details of archive token'];
+    const want = ['Refresh Credentials', 'Search Credentials', 'Add filter', 'Credentials', 'Name', 'Plugin', 'Kind', 'State', 'Used by', 'Updated', 'Show details of archive token'];
     if (JSON.stringify(stops) !== JSON.stringify(want)) fail('keyboard.order', `Tab from Refresh reached ${JSON.stringify(stops)}, wanted ${JSON.stringify(want)}`);
     await page.locator('button[aria-label="Show details of dev-login"]').focus();
     await page.keyboard.press('Enter');
@@ -2998,7 +2998,8 @@ async function polishSection(browser, engine, viewportName, viewport, origin, pl
       }
     }
 
-    await page.locator('button[data-ov-filter-field="plugin"]').click();
+    await page.getByRole('button', { name: 'Add filter' }).click();
+    await page.locator('button[data-ov-filter-section="plugin"]').click();
     await page.waitForSelector('[role="group"][aria-label="Plugin values"]', { timeout: 3000 }).catch(() => undefined);
     const options = await choices('[role="group"][aria-label="Plugin values"] label');
     await shot('polish-filter');

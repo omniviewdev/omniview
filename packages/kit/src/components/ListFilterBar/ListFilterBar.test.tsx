@@ -978,10 +978,31 @@ const EXAMPLE_MATRIX = [
   { name: 'LoadedOnly', lane: 208, facets: ['State Running +1', 'Node'], state: 'State Running +1', applied: 1, failed: true },
 ] as const;
 
+const INSPECTOR_EXAMPLES = ['Inspector', 'InspectorCollapsed', 'InspectorPending'] as const;
+
 describe('ListFilterBar examples: the a11y matrix', () => {
   it('has one row for every example', () => {
-    // Pending has no panel to open: its own test below drives it.
-    expect(EXAMPLE_MATRIX.map(({ name }) => name).sort()).toEqual(Object.keys(examples).filter((name) => name !== 'Pending').sort());
+    expect([...EXAMPLE_MATRIX.map(({ name }) => name), 'Pending', ...INSPECTOR_EXAMPLES].sort()).toEqual(Object.keys(examples).sort());
+  });
+
+  it.each(INSPECTOR_EXAMPLES)('%s: exposes the dock and its controls to assistive technology', async (name) => {
+    mockFacetLane(name === 'InspectorCollapsed' ? 120 : 420);
+    const Example = examples[name];
+    const { container } = render(<Example />);
+    const toggle = within(bar()).getByRole('button', { name: 'Add filter' });
+    if (name === 'InspectorPending') {
+      expect(toggle.getAttribute('aria-disabled')).toBe('true');
+    } else if (name === 'InspectorCollapsed') {
+      expect(toggle.hasAttribute('aria-controls')).toBe(false);
+      expect(within(bar()).getByRole('button', { name: /more active filters/ })).toBeTruthy();
+    } else {
+      expect(toggle.getAttribute('aria-controls')).toBe(dialog().id);
+      fireEvent.keyDown(search(), { key: 'Enter' });
+      expect(within(dialog()).getByRole('checkbox', { name: 'Failed', checked: true })).toBeTruthy();
+    }
+
+    const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+    expect(result.violations.map(({ id }) => id)).toEqual([]);
   });
 
   it.each(EXAMPLE_MATRIX)('$name: names filters and gives keyboard access to choices', async ({ name, lane, facets, state, applied, failed }) => {

@@ -116,7 +116,7 @@ async function parity(page, where, theme, engine, ids) {
   const ref = reference.engines[engine]?.[theme];
   if (ref === undefined) return fail(where, 'parity', `no reference for ${engine} in ${theme}`);
   // The mock used one border for all fields. Only controls with a separate affordance take the quieter edge.
-  const restBorder = `1px solid ${await resolveColor(page, '--_ov-border-rest')}`;
+  const restBorder = `1px solid ${await resolveColor(page, '--ov-border-rest')}`;
   const fieldBorder = `1px solid ${await resolveColor(page, '--ov-border-control')}`;
   const expected = (paint, redundant) => paint?.border === ref['face-rest'].primary.rest.border
     ? { ...paint, border: redundant ? restBorder : fieldBorder }
@@ -1112,9 +1112,9 @@ const PAINTS = [
   ['Toggle/Idle', '[data-ov-part="track"]', 'backgroundColor', '--ov-border-control'],
   ['Toggle/On', '[data-ov-part="track"]', 'backgroundColor', '--ov-accent'],
   ['Toggle/DisabledWithReason', '[data-ov-part="track"]', 'backgroundColor', '--ov-border-disabled'],
-  ['Select/Idle', 'select', 'borderTopColor', '--_ov-border-rest'],
+  ['Select/Idle', 'select', 'borderTopColor', '--ov-border-rest'],
   ['Select/Idle', 'select', 'color', '--ov-fg'],
-  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'borderTopColor', '--_ov-border-rest'],
+  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-border-rest'],
   ['NumberInput/Idle', '[data-ov-part="stepper"]', 'backgroundColor', '--ov-bg-island'],
   ['NumberInput/Invalid', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-error-control-inactive'],
   ['SecretInput/NotSet', 'input', 'backgroundColor', '--ov-bg-island'],
