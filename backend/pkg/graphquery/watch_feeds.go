@@ -51,6 +51,13 @@ func (h *Hub) WatchFollow(ctx context.Context, principal invocation.Principal, c
 	return h.watch(ctx, principal, request, DetailTrimmed, true)
 }
 
+// WatchCovered is [Hub.Watch] that is taken only if history or an active stream covers every population the changes name, as [Hub.WatchFollow] does, and that keeps the request's own
+// notify, state and load. A caller that is refused knows that nothing it asked to follow is followed; one that is given a token is told of every population it named. A request with no
+// changes is held as [Hub.Watch] holds it.
+func (h *Hub) WatchCovered(ctx context.Context, principal invocation.Principal, request WatchRequest, detail Detail) (Watch, error) {
+	return h.watch(ctx, principal, request, detail, request.Changes != nil)
+}
+
 // A connection with no type needs its own recorded population. A named type
 // must be recorded in the requested scope or have an active interest there.
 func (h *Hub) checkFollow(ctx context.Context, w *watch, reach access.Reach, want []liveWant) error {

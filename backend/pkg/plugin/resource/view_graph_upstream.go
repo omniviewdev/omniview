@@ -564,7 +564,12 @@ func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatc
 		}
 		var err error
 		request.Findings = u.followsFindings(ctx)
-		watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
+		if u.binding.Plugin != "" {
+			// A page is told it is followed only for what the hub really follows: the populations it names are recorded, or held live within the window's and the hub's limits.
+			watched, err = q.hub.WatchCovered(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
+		} else {
+			watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
+		}
 		if err == nil && request.State != nil {
 			feed.state.touch()
 		}
@@ -630,7 +635,7 @@ func (u *graphUpstream) followLinks(linked []graphquery.WatchConnection) {
 	}
 	u.mu.Lock()
 	same := slices.EqualFunc(u.watch.extra, linked, func(a, b graphquery.WatchConnection) bool {
-		return a.PluginID == b.PluginID && a.Connection == b.Connection
+		return a.PluginID == b.PluginID && a.Connection == b.Connection && slices.Equal(a.Types, b.Types)
 	})
 	text := graphConnectionsText(linked)
 	if u.closed || u.watch.token == "" || same || u.shed == text {
@@ -643,6 +648,14 @@ func (u *graphUpstream) followLinks(linked []graphquery.WatchConnection) {
 	if err != nil {
 		u.mu.Lock()
 		u.shed = text
+		if u.binding.Plugin != "" && !u.closed && u.watch.token == old.token {
+			// The watch that is held names less than the answer depends on: a page is not told it is followed. A reader that asks again is given the chance of a watch.
+			u.watch, u.unwatched, u.owed = noWatch(), true, true
+			u.startLocked()
+			u.mu.Unlock()
+			u.release(old)
+			return
+		}
 		u.mu.Unlock()
 		return
 	}

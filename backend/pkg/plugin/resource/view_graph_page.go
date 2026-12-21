@@ -64,6 +64,7 @@ func narrowToPage(plugin, verb string, read graphRead) (graphRead, error) {
 	}
 	if r, ok := read.(neighbourhoodRead); ok {
 		r.request.Links = graphquery.LinksOff
+		r.page = true
 		return r, nil
 	}
 	return read, nil
