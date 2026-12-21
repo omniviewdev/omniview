@@ -253,7 +253,7 @@ describe('searching settings', () => {
     inventory.resolve([plugin]);
     await settle(m.clock);
     expect(search()).toHaveFocus();
-    expect(treeItem('Example')).toHaveAttribute('aria-current', 'page');
+    expect(treeItem('Example')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('switch', { name: 'Enabled' })).toBeInTheDocument();
   });
 
