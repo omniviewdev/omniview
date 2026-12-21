@@ -71,7 +71,15 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 		owner = nativeActionOwnerPrefix + "agent"
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
-	started, err := r.service.BeginAgentTask(owner, source, agentOperationTitle(req.MCPName), req.SessionID, origin)
+	title := agentOperationTitle(req.MCPName)
+	if lender, _ := ctx.Value(recordedOwnerKey{}).(string); lender != "" {
+		// The connection of a borrowing run is the owner's, and a source has a plugin and a connection id and no owner: the id would
+		// name a connection of the plugin that borrowed it, which may not exist or may be another. The row names the owner in its
+		// title, and the connection in the audit of the call.
+		source.ConnectionID = ""
+		title = agentOperationTitleVia(title, lender)
+	}
+	started, err := r.service.BeginAgentTask(owner, source, title, req.SessionID, origin)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -106,6 +114,23 @@ func agentOperationTitle(mcpName string) string {
 		return "Agent operation"
 	}
 	return mcpName
+}
+
+type recordedOwnerKey struct{}
+
+// WithRecordedOwner says that the operation that Begin records ran on a connection of owner, the plugin that lends it. The relay sets it
+// for a tool that borrows a connection, from the host's own catalog. It is not part of the question put to the person.
+func WithRecordedOwner(ctx context.Context, owner string) context.Context {
+	return context.WithValue(ctx, recordedOwnerKey{}, owner)
+}
+
+// agentOperationTitleVia says in a title that the operation ran on a connection of owner, a plugin id of the host's own manifests. An
+// id that is not plain is left out rather than shown.
+func agentOperationTitleVia(title, owner string) string {
+	if owner == "" || len(owner) > 128 || agentOperationTitle(owner) == "Agent operation" {
+		return title
+	}
+	return title + " via " + owner
 }
 
 // AgentRun is one native operation row, whether the hub or relay sees the

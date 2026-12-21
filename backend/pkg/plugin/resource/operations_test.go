@@ -519,10 +519,10 @@ func TestHostActionLanesRejectInvalidEffectBeforeDispatch(t *testing.T) {
 	}
 }
 
-// The resource lane has no delegator: the request the host dispatches never carries a
-// delegation token, and a catalog that names a connection owner, even on a connection
-// action that the SDK admits for a delegating host, is refused whole.
-func TestResourceLaneCarriesNoDelegationTokenAndRefusesOwnerDescriptors(t *testing.T) {
+// The request that a caller's run dispatches never carries a delegation token: only the hub's
+// delegator, after an agent's consent, sets one. A connection action that names an owner is
+// admitted with its catalog and listed to the lane that delegates alone.
+func TestResourceLaneCarriesNoDelegationTokenAndListsOwnerDescriptorsToTheDelegatingLaneAlone(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	var dispatched []resource.ActionRequest
 	provider := &mockProvider{
@@ -541,9 +541,21 @@ func TestResourceLaneCarriesNoDelegationTokenAndRefusesOwnerDescriptors(t *testi
 	require.False(t, dispatched[0].Delegated(), "the host built a delegated request in the resource lane")
 	require.Empty(t, dispatched[0].DelegationToken)
 
-	owned := sdkaction.Descriptor{ID: "borrow", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ConnectionOwner: "private-owner"}
+	// A connection action that borrows another plugin's connection is admitted with its catalog and listed for the lane that
+	// delegates alone: a window and the host are not shown it and cannot run it.
+	owned := sdkaction.Descriptor{ID: "borrow", Label: "Borrow", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ConnectionOwner: "private-owner"}
 	provider.GetActionsFunc = advertiseTestActions(owned)
-	_, err = ctrl.GetActions(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "")
+	route := resource.AccessRoute{Connection: "conn-1"}
+	list, err := ctrl.GetActions(testInvocationContext(), "p1", route, "")
+	require.NoError(t, err)
+	require.Empty(t, list)
+
+	// The provider arm asks the plugin with no delegation, so it cannot stand beside an owner.
+	ctrl.Registry().Clear()
+	armed := owned
+	armed.Availability = &sdkaction.Availability{Reason: "Needs access.", Provider: &sdkaction.ProviderAccess{Operations: []string{"read"}}}
+	provider.GetActionsFunc = advertiseTestActions(armed)
+	_, err = ctrl.GetActions(testInvocationContext(), "p1", route, "")
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	require.NotContains(t, err.Error(), "private-owner")
 }

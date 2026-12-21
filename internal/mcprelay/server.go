@@ -622,13 +622,29 @@ func (r *Relay) listedConnections(ctx context.Context, cfg *Config, tool ToolInf
 	if err != nil {
 		return nil
 	}
+	r.mu.Lock()
+	lent := r.discoveredBorrowed
+	r.mu.Unlock()
 	out := make([]string, 0, len(connections))
 	for _, connection := range connections {
-		if cfg.ConnectionAccess(tool.PluginID, connection.ID) {
+		if cfg.BorrowAllowed(tool.PluginID, tool.ConnectionOwner, connection.ID) && !ambiguousBorrow(lent, tool.PluginID, tool.ConnectionOwner, connection.ID) {
 			out = append(out, connection.ID)
 		}
 	}
 	return out
+}
+
+// ambiguousBorrow says that id is lent to consumer by another owner than owner too, as the last discovery read it. The person's
+// decision for a borrowed connection is kept by the borrower and the id alone, so an id that two owners lend would stand for both:
+// it is lent for neither.
+func ambiguousBorrow(lent map[string][]string, consumer, owner, id string) bool {
+	prefix := consumer + "\x00"
+	for key, ids := range lent {
+		if strings.HasPrefix(key, prefix) && key != prefix+owner && slices.Contains(ids, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // requestDiscovery coalesces notifications without blocking their producer.
@@ -699,6 +715,7 @@ func (r *Relay) discover(revision uint64) {
 		inventory := r.readConnections(discoveryCtx)
 		configured, connected, complete = inventory.configured, inventory.connected, inventory.complete
 		catalog = append(catalog, r.resourceGroupCatalog(configured, declared)...)
+		catalog = append(catalog, r.agentActionCatalog(discoveryCtx, declared, connected, configured)...)
 	}
 	catalog = withListConnections(catalog)
 
@@ -792,7 +809,9 @@ func withListConnections(catalog []ToolInfo) []ToolInfo {
 		}
 	}
 	for _, tool := range catalog {
-		if tool.Group != "" && !listed[tool.PluginID] {
+		// A connection action of the hub is named by the connection the agent picks, as a grouped resource tool is.
+		hubConnectionAction := tool.actionPin != nil && tool.Scope == ScopeConnection
+		if (tool.Group != "" || hubConnectionAction) && !listed[tool.PluginID] {
 			listed[tool.PluginID] = true
 			catalog = append(catalog, listConnectionsInfo(tool.PluginID, tool.PluginName))
 		}
@@ -822,7 +841,8 @@ func (r *Relay) toolsChanged() {
 	}
 	r.discoveryDirty = true
 	for _, tool := range r.catalog {
-		if tool.Group != "" {
+		// The grouped tools and the hub's actions are read by discovery, which this pass does not repeat.
+		if tool.Group != "" || tool.actionPin != nil {
 			catalog = append(catalog, tool)
 		}
 	}
@@ -986,7 +1006,11 @@ func (r *Relay) projectPolicyLocked(revision uint64, catalogChanged bool) {
 		if !exists {
 			allowed = make([]string, 0, len(ids))
 			for _, id := range ids {
-				if r.cfg.ConnectionAccess(tool.PluginID, id) {
+				if tool.ConnectionOwner != "" {
+					if r.cfg.BorrowAllowed(tool.PluginID, tool.ConnectionOwner, id) && !ambiguousBorrow(r.discoveredBorrowed, tool.PluginID, tool.ConnectionOwner, id) {
+						allowed = append(allowed, id)
+					}
+				} else if r.cfg.ConnectionAccess(tool.PluginID, id) {
 					allowed = append(allowed, id)
 				}
 			}
@@ -1079,9 +1103,22 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 			r.authority.refuseTool(ctx, tool)
 			return nil, err
 		}
+		var pin *hubPin
+		if tool.actionPin != nil {
+			// What the person is asked about is pinned before the question: the plugin instance, the descriptor and the owner's connection.
+			var pinRefusal string
+			if pin, pinRefusal = r.pinHubAction(ctx, tool, connection); pinRefusal != "" {
+				r.authority.refuseTool(ctx, tool)
+				return r.refusalResult(pinRefusal), nil
+			}
+			ctx = context.WithValue(ctx, hubPinKey{}, pin)
+		}
 		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 		if err != nil {
 			return toolResponse(requestCtx, nil, errAuthority)
+		}
+		if pin != nil {
+			r.authority.WatchLifetimes(ctx, pin.lifetimes...)
 		}
 
 		result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
@@ -1137,6 +1174,12 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	if id == "" {
 		return "", nil, fmt.Sprintf("%s is required; call %s_%s", connectionIDArg, tool.PluginID, listConnectionsTool)
 	}
+	if tool.ConnectionOwner != "" && !cfg.BorrowAllowed(tool.PluginID, tool.ConnectionOwner, id) {
+		// Checked before the lookup and answered as the lookup answers a connection that does not exist, so that the agent learns
+		// nothing of a connection that the person blocked, or never shared.
+		_, refusal := r.lookupToolConnection(ctx, tool, "")
+		return "", nil, refusal
+	}
 	connection, refusal := r.lookupToolConnection(ctx, tool, id)
 	if refusal != "" {
 		return "", nil, refusal
@@ -1191,8 +1234,11 @@ func (r *Relay) lookupToolConnection(ctx context.Context, tool ToolInfo, id stri
 	if err != nil {
 		return sdktypes.Connection{}, ownerUnavailable
 	}
+	r.mu.Lock()
+	lent := r.discoveredBorrowed
+	r.mu.Unlock()
 	for _, connection := range ready {
-		if connection.ID == id {
+		if connection.ID == id && !ambiguousBorrow(lent, tool.PluginID, tool.ConnectionOwner, id) {
 			return connection, ""
 		}
 	}
@@ -1229,6 +1275,8 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
 		return relayToolResult(ctx, tool, "", reply.Result, err)
+	case tool.actionPin != nil:
+		return r.dispatchHubAction(ctx, tool, attempt, args)
 	default:
 		ctx = tools.WithGeneration(ctx, tool.Generation)
 		ctx = tools.WithDescriptorDigest(ctx, tool.descriptorDigest)
@@ -1339,6 +1387,7 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 	}
 	r.mu.Lock()
 	catalog := r.catalog
+	lent := r.discoveredBorrowed
 	listed := make(map[string]bool, len(r.registered))
 	for name, enabled := range r.registered {
 		listed[name] = enabled
@@ -1359,6 +1408,9 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 			}
 			names := r.shownNames(ctx, owner)
 			for _, connection := range borrowed {
+				if !cfg.BorrowAllowed(t.PluginID, owner, connection.ID) || ambiguousBorrow(lent, t.PluginID, owner, connection.ID) {
+					continue
+				}
 				if name, named := names[connection.ID]; named {
 					connection.Name = name
 				}

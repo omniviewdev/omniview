@@ -18,11 +18,21 @@ const (
 	actionResetRequired = "RESET_REQUIRED"
 )
 
-func validateHostActionRequest(ctx context.Context, request resourcev2.ActionRequest) error {
+// checkHostActionRequest holds a request to what the host lets a caller send: the host sets the operation ID, and the host
+// alone mints the delegation token of an action that borrows a connection, after the question for that call. No caller can
+// bring either.
+func checkHostActionRequest(request resourcev2.ActionRequest) error {
 	if request.OperationID != "" {
 		return resourcev2.NewError("INVALID_REQUEST", "Action operation IDs are reserved for the host.")
 	}
-	if err := resourcev2.ValidateActionRequest(request); err != nil {
+	if request.DelegationToken != nil {
+		return resourcev2.NewError("INVALID_REQUEST", "Action delegation is reserved for the host.")
+	}
+	return resourcev2.ValidateActionRequest(request)
+}
+
+func validateHostActionRequest(ctx context.Context, request resourcev2.ActionRequest) error {
+	if err := checkHostActionRequest(request); err != nil {
 		return err
 	}
 	if scope := request.Scope(); scope == sdkaction.ScopeConnection || scope == sdkaction.ScopePlugin {
@@ -31,13 +41,49 @@ func validateHostActionRequest(ctx context.Context, request resourcev2.ActionReq
 	return nil
 }
 
-func requireNativeActionScope(ctx context.Context) error {
+func requireHostIssued(ctx context.Context) error {
 	request, ok := invocation.FromContext(ctx)
 	if !ok || !request.OwnedBy(ctx) {
 		return resourcev2.NewError("FORBIDDEN", "Scoped actions require a host-issued invocation.")
 	}
+	return nil
+}
+
+func requireNativeActionScope(ctx context.Context) error {
+	if err := requireHostIssued(ctx); err != nil {
+		return err
+	}
+	request, _ := invocation.FromContext(ctx)
 	if !localKind(request.Principal().Kind()) {
 		return resourcev2.NewError("UNSUPPORTED", "External actions require a resource instance or type target.")
+	}
+	return nil
+}
+
+// admitScopedKind decides, from the descriptor the registry resolved and never from the request, who may run an action. A
+// connection or plugin action runs for the host and a window. An agent runs one only when its plugin opted in to agents
+// with an explicit true (MCPConnectionActionEligible); every other kind is refused as it always was. An action that
+// borrows a connection runs for an agent's call alone, and only on a borrowed route: the route and the descriptor must
+// agree in both directions, so that the mark of WithBorrowedRoute neither hides a catalog nor lends a connection.
+func admitScopedKind(ctx context.Context, request resourcev2.ActionRequest) error {
+	descriptor := request.ExpectedDescriptor
+	if borrows(descriptor) != borrowedRoute(ctx) {
+		return resourcev2.NewError("UNSUPPORTED", "This action runs only as an AI tool's call.")
+	}
+	if scope := request.Scope(); scope != sdkaction.ScopeConnection && scope != sdkaction.ScopePlugin {
+		return nil
+	}
+	if admitted, ok := invocation.FromContext(ctx); ok && admitted.OwnedBy(ctx) && admitted.Principal().Kind() == invocation.KindAgent {
+		if MCPConnectionActionEligible(descriptor) {
+			return nil
+		}
+		return requireNativeActionScope(ctx)
+	}
+	if err := requireNativeActionScope(ctx); err != nil {
+		return err
+	}
+	if borrows(descriptor) {
+		return resourcev2.NewError("UNSUPPORTED", "This action runs only as an AI tool's call.")
 	}
 	return nil
 }
@@ -45,6 +91,13 @@ func requireNativeActionScope(ctx context.Context) error {
 func (h *Hub) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	list, _, err := h.ObserveActions(ctx, pluginID, route, typ)
 	return list, err
+}
+
+// listBorrowing reads the connection and plugin actions of a plugin for the lane that delegates, the actions that borrow a
+// connection included, which ObserveActions leaves out of every other list. The route is any connection that the plugin may
+// borrow or hold; the registry reads the descriptors with no catalog of the plugin, so it is not asked of it.
+func (h *Hub) listBorrowing(ctx context.Context, pluginID string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, ActionObservation, error) {
+	return h.ObserveActions(WithBorrowedRoute(ctx), pluginID, route, "")
 }
 
 // ObserveActions retains exact descriptor continuity for a native discovery
@@ -89,6 +142,9 @@ func (h *Hub) discoverActions(ctx context.Context, pluginID string, route resour
 	}
 	defer cleanup()
 	list, observation, err := h.registry.list(source.Context, source, pluginID, route, typ)
+	if !borrowedRoute(ctx) {
+		list = withoutBorrowing(list)
+	}
 	if err != nil || typ != "" {
 		return list, observation, err
 	}
@@ -116,8 +172,20 @@ type preparedAction struct {
 func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (_ preparedAction, _ func(), retErr error) {
 	resolveCtx, span := startActionStage(ctx, actionResolveSpan)
 	defer func() { endActionStage(span, retErr) }()
-	if err := validateHostActionRequest(resolveCtx, request); err != nil {
+	if err := checkHostActionRequest(request); err != nil {
 		return preparedAction{}, nil, err
+	}
+	if scope := request.Scope(); scope == sdkaction.ScopeConnection || scope == sdkaction.ScopePlugin {
+		// An agent may run one that opted in. What it pins is not the authority (admitScopedKind reads the registry's own descriptor),
+		// but an agent that pins no opted-in descriptor is refused here, as it always was, before any plugin is asked.
+		if err := requireHostIssued(resolveCtx); err != nil {
+			return preparedAction{}, nil, err
+		}
+		if admitted, _ := invocation.FromContext(resolveCtx); admitted.Principal().Kind() != invocation.KindAgent || !MCPConnectionActionEligible(request.ExpectedDescriptor) {
+			if err := requireNativeActionScope(resolveCtx); err != nil {
+				return preparedAction{}, nil, err
+			}
+		}
 	}
 	source, cleanup, err := h.host.Acquire(resolveCtx, pluginID, request.Route)
 	if err != nil {
@@ -126,6 +194,9 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	plan, err := h.registry.Resolve(source.Context, source, pluginID, request, streaming)
 	if err == nil {
 		err = validateRunOrigin(ctx, &plan.Request)
+	}
+	if err == nil {
+		err = admitScopedKind(ctx, plan.Request)
 	}
 	if err == nil {
 		err = requireFiniteWrite(ctx, plan.Request.ExpectedDescriptor)

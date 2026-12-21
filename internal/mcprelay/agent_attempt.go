@@ -99,7 +99,7 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	}
 	if begin {
 		var err error
-		ctx, err = r.beginAgentAttempt(ctx, attempt, req)
+		ctx, err = r.beginAgentAttempt(actions.WithRecordedOwner(ctx, tool.ConnectionOwner), attempt, req)
 		if err != nil {
 			return ctx, err
 		}

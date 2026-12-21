@@ -109,6 +109,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Host":                 func(t *ToolInfo) { t.Host = !t.Host },
 		"nativeOperations":     func(t *ToolInfo) { t.nativeOperations = []string{"graphquery.Neighbourhood"} },
 		"Resource":             func(t *ToolInfo) { t.Resource = nil },
+		"actionPin":            func(t *ToolInfo) { t.actionPin = &sdkaction.Descriptor{ID: "pinned"} },
 		"descriptorDigest":     func(t *ToolInfo) { t.descriptorDigest = "different" },
 		"explicitConfirmation": func(t *ToolInfo) { t.explicitConfirmation = !t.explicitConfirmation },
 		"confirmation":         func(t *ToolInfo) { t.confirmation = &sdkaction.Confirmation{Title: "Review"} },

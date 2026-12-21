@@ -93,6 +93,9 @@ type registryRoute struct {
 	plugin string
 	route  resourcev2.AccessRoute
 	owner  invocation.Principal
+	// borrowed says the route is another plugin's connection that this plugin borrows (see delegation.go). No catalog of
+	// this plugin holds it, so such a route has a plugin's catalog, as a plugin action has, and a cache of its own.
+	borrowed bool
 }
 
 type registryType struct {
@@ -379,7 +382,7 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 			return r.check(ctx, source, actionKey, catalog, entry, false)
 		},
 		Verify: func(ctx context.Context) error {
-			if key.route.Connection == "" {
+			if key.borrowed || key.route.Connection == "" {
 				return verifyPluginGeneration(ctx, source)
 			}
 			return verifyCurrentSource(ctx, source, catalog.value.Stamp)
@@ -463,7 +466,7 @@ func (e *descriptorSnapshot) resolve(ctx context.Context, provider any, input re
 
 func actionRegistryKey(ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string) registryType {
 	request, _ := invocation.FromContext(ctx)
-	return registryType{registryRoute: registryRoute{plugin: plugin, route: route, owner: request.Principal()}, typ: typ}
+	return registryType{registryRoute: registryRoute{plugin: plugin, route: route, owner: request.Principal(), borrowed: borrowedRoute(ctx)}, typ: typ}
 }
 
 func actionRegistryUnsupported() error {
@@ -499,7 +502,7 @@ func (r *Registry) catalog(ctx context.Context, source Source, key registryType)
 			r.mu.Unlock()
 			return candidate, nil
 		}
-		if key.route.Connection == "" {
+		if key.borrowed || key.route.Connection == "" {
 			entry := ownCatalog(pluginCatalog(stamp), now.Add(registryFreshness))
 			r.keepCatalogLocked(observed, entry)
 			r.mu.Unlock()
@@ -702,6 +705,9 @@ func keepRegistryEntry[K comparable, V any](entries map[K]V, key K, value V, lim
 }
 
 func (r *Registry) check(ctx context.Context, source Source, key registryEntry, catalog *catalogSnapshot, entry *descriptorSnapshot, listing bool) error {
+	if key.borrowed {
+		ctx = WithBorrowedRoute(ctx)
+	}
 	if err := verifyActionCatalog(ctx, source, key.route, catalog.value); err != nil {
 		return err
 	}
@@ -738,7 +744,7 @@ func (r *Registry) listRetainedActions(ctx context.Context, source Source, provi
 }
 
 func actionCatalogStamp(ctx context.Context, source Source, route resourcev2.AccessRoute) (Stamp, error) {
-	if route.Connection == "" {
+	if catalogless(ctx, route) {
 		stamp := Stamp{Generation: source.Lifetime, Epoch: 0, Changes: 0, AuthorityChanges: 0, Revision: "", Binding: ""}
 		return stamp, verifyPluginGeneration(ctx, source)
 	}
@@ -800,7 +806,7 @@ func pluginCatalog(stamp Stamp) Catalog {
 }
 
 func loadActionCatalog(ctx context.Context, source Source, route resourcev2.AccessRoute, typ string, before Stamp) (Catalog, error) {
-	if route.Connection == "" {
+	if catalogless(ctx, route) {
 		return pluginCatalog(before), verifyPluginGeneration(ctx, source)
 	}
 	value, err := source.Load(ctx, typ)
@@ -820,7 +826,7 @@ func loadActionCatalog(ctx context.Context, source Source, route resourcev2.Acce
 }
 
 func verifyActionCatalog(ctx context.Context, source Source, route resourcev2.AccessRoute, value Catalog) error {
-	if route.Connection == "" {
+	if catalogless(ctx, route) {
 		return verifyPluginGeneration(ctx, source)
 	}
 	if err := sourceLifetime(ctx, source); err != nil {
@@ -851,11 +857,8 @@ func fetchActionDescriptors(ctx context.Context, source Source, provider resourc
 		if reservedActionID(list[i].ID) {
 			return nil, false, resourcev2.NewError("PROVIDER_ERROR", "A provider advertised an action ID reserved for the host.")
 		}
-		// The SDK admits a connection action that names an owner for a host that delegates. The
-		// resource lane has no delegator, so an action that could only run delegated is refused
-		// with its catalog, as it was before the SDK admitted it.
-		if list[i].ConnectionOwner != "" {
-			return nil, false, resourcev2.NewError("INVALID_REQUEST", "A provider advertised an action that borrows another plugin's connection, which this lane does not run.")
+		if err = admitBorrowingDescriptor(&list[i]); err != nil {
+			return nil, false, err
 		}
 	}
 	if err = verifyActionCatalog(ctx, source, route, catalog); err != nil {
@@ -895,7 +898,7 @@ func negotiateActionFeatures(ctx context.Context, source Source, route resourcev
 }
 
 func catalogContext(ctx context.Context, route resourcev2.AccessRoute, revision string) context.Context {
-	if route.Connection == "" {
+	if catalogless(ctx, route) {
 		return ctx
 	}
 	return resourcev2.WithCatalogRevision(ctx, revision)

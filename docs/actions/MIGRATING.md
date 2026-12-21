@@ -344,6 +344,27 @@ Host and plugin SDK v0.57.0. Nothing breaks: a descriptor with no `Availability.
 - **A failed access call is not a catalog reset.** `RESET_REQUIRED` from an access call answers `unknown` and retires no pin of the route.
 - **Not changed.** No grant, prompt or principal. `Service.Access` admits the callers `Service.Run` admits: an authenticated window of the host, and an authenticated server-mode browser page.
 
+## Offer connection and plugin actions to agents
+
+This changes host code, and it asks a plugin for one new field to be offered. It needs Plugin SDK v0.57.0 (the host pins it).
+
+| Before | Now |
+| --- | --- |
+| The resource lane refuses a connection action that names a `ConnectionOwner`. The whole catalog of the route is refused with it. | The catalog admits it. The host plans it with no token and runs it only for an agent's call, on a connection the plugin borrows. A window, the host and an automation are not shown it and do not run it. |
+| An agent runs a connection or a plugin action only as a tool of the tools controller (`pkg/v1/tools`). The resource lane refuses every call of an agent to these two scopes. | An agent runs a connection or plugin action of the resource lane when its descriptor sets `Presentation.Agent` to a pointer to `true`. A nil or `false` `Agent` is not offered. The relay builds the tool `<plugin id>_<action id>`. |
+| The tools lane alone mints the delegation of a borrowed connection. | The hub mints it too (`Hub.SetDelegator`, the same `beginDelegation`), after the person approved that exact call, and retires it when the call ends. The plugin's handler never sees the token. |
+| `Boundary.RegisterDelegation` accepts a call of the operation `tools.call`. | It accepts `resource.Action` as well. The authority still binds the grant to that call's operation, plugin, owner, connection and exact target. |
+
+- **A plugin that wants agents to run an action** sets `Presentation.Agent` to `new(true)` on a finite connection or plugin action. A plugin that has both a tool and a connection action of one name gets the status `conflict` for both, until the tools lane is removed.
+- **No new error text.** The agent reads the relay's closed sentences. A delegation refusal (`OWNER_UNAVAILABLE`, `GRANT_DENIED`, `CONNECTION_NOT_STARTED`, `DELEGATION_NOT_ACTIVE`) is the same sentence as the tools lane's.
+- **Records.** A write or destructive run by an agent is one operation in Activity with the actor `agent`; no resource is listed, because the run has no target resource. For a borrowed run the row names the owner in its title and carries no connection id (an Activity source has no owner member, and the owner's id would point at a connection of the borrowing plugin). The audit line of every call has the owner. The Activity row needs an owner member in the history seam, which this change does not touch.
+- **Who may borrow, stricter than before.** A borrowed connection is used for an agent only when the person exposes it for the borrower and has not blocked it under its owner, and when no other owner lends the same id to the borrower. This holds for the tools lane too (`Config.BorrowAllowed`); it only narrows. A connection that fails it answers as one that does not exist.
+- **Every call is asked.** A tool of a plugin is approved by the person for every call, a read as well.
+- **Replies.** A reply goes through the plugin reply path (redaction, the person's size, one quote with the borrowing plugin as source).
+- **Tool projection.** `Follows`, `MinIntervalMs` and a dry run of an opted-in action do not keep it out of the agent list. They have no effect on an agent's call.
+- **Streams.** A stream is not offered, and the SDK refuses an owner action that streams or previews.
+- **Follow-ups.** The tools lane (`pkg/v1/tools`) is removed by the tool catalog change, not by this one.
+
 ## Check the migration
 
 - Run the plugin and matching host together. Exercise discovery and execution for each scope and lane you use. Verify that incompatible wire versions and stale descriptors, resource identities, and declared revisions are refused. After stale catalog rejection, check that refreshed actions require fresh selection and do not dispatch by themselves. A warm menu should not request the action catalog again.

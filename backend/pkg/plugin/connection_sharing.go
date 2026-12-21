@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -35,6 +36,12 @@ type sharingState struct {
 	boundary  *invocation.Boundary
 }
 
+// delegating is the resource controller's hub, which runs a connection action that names a ConnectionOwner and asks for the
+// grant of the borrowed connection after the person's consent, with the same delegation as the tools controller's.
+type delegating interface {
+	SetDelegator(actions.Delegator)
+}
+
 type sharingTools interface {
 	SetDelegator(func(context.Context, string, sdkaction.Descriptor, string) ([]byte, func(), error))
 	InvocationBoundary() *invocation.Boundary
@@ -47,6 +54,9 @@ func (pm *pluginManager) configureConnectionSharing(resources resource.Controlle
 	}
 	pm.sharing = &sharingState{resources: resources, boundary: setter.InvocationBoundary(), processes: make(map[string]*sharingProcess)}
 	setter.SetDelegator(pm.beginDelegation)
+	if hub, delegates := resources.(delegating); delegates {
+		hub.SetDelegator(pm.beginDelegation)
+	}
 	if source, ok := resources.(interface{ AddConnectionChangeHook(func(string, string)) }); ok {
 		source.AddConnectionChangeHook(pm.retireConnectionRoute)
 	}

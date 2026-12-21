@@ -550,9 +550,19 @@ func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
 
+// BorrowAllowed reports whether an agent may use connection id of owner through consumer, a plugin that borrows it. The person
+// must expose the connection for the consumer, and must not have blocked it under its owner: the owner's block wins over anything
+// set for the borrower. The manifest grant and the person's sharing grant, which BorrowedConnections answers, come before this.
+func (c *Config) BorrowAllowed(consumer, owner, id string) bool {
+	return c.ConnectionAccess(consumer, id) && c.ConnectionAccess(owner, id)
+}
+
 // ConnectionEnabled is the effective state of a tool on one connection.
 func (c *Config) ConnectionEnabled(pluginID, connectionID string, t ToolInfo) bool {
 	if !c.toolAllowed(t) {
+		return false
+	}
+	if t.ConnectionOwner != "" && !c.BorrowAllowed(pluginID, t.ConnectionOwner, connectionID) {
 		return false
 	}
 	connection := c.connectionPolicy(pluginID, connectionID)

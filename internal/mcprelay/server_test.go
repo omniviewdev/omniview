@@ -484,7 +484,16 @@ func (p *lazyCatalogProvider) GetConnectionStatus(context.Context, string) (sdkt
 func (p *lazyCatalogProvider) GetActions(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	p.catalogMu.Lock()
 	defer p.catalogMu.Unlock()
-	return p.generatedNativeSource.GetActions(ctx, route, typ)
+	list, err := p.generatedNativeSource.GetActions(ctx, route, typ)
+	// The host validates what it is given after this returns, and a test changes the declaration under this lock: a reader holds its own copy.
+	owned := make([]sdkaction.Descriptor, len(list))
+	for i := range list {
+		owned[i] = list[i].Clone()
+	}
+	if list == nil {
+		owned = nil
+	}
+	return owned, err
 }
 
 func (p *lazyCatalogProvider) Action(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -1419,7 +1428,15 @@ func TestRelayDenialOfABlockedConnectionNamesOnlyTheIDTheClientGave(t *testing.T
 	for _, tool := range []string{"kubernetes_list_namespaces", "flux_reconcile"} {
 		text, isError := callText(t, session, tool, map[string]any{"connection_id": "prod"})
 		require.True(t, isError, tool)
-		require.Equal(t, "tool "+tool+` is not permitted on connection "prod" by the Omniview AI Tools policy`, text)
+		if tool == "flux_reconcile" {
+			// A connection that is borrowed and blocked (under its owner or for the borrower) answers as one that does not exist, so that
+			// a client that guesses an ID learns nothing of whether it is blocked, not shared or not there.
+			ghost, _ := callText(t, session, tool, map[string]any{"connection_id": "no-such"})
+			require.Equal(t, ghost, text)
+			require.Equal(t, grantDenied, text)
+		} else {
+			require.Equal(t, "tool "+tool+` is not permitted on connection "prod" by the Omniview AI Tools policy`, text)
+		}
 		for _, name := range []string{"Live line", "Production", "kind-prod"} {
 			require.NotContains(t, text, name, tool)
 		}
