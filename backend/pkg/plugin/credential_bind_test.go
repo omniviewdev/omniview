@@ -1272,10 +1272,13 @@ func TestACrashedProcessIsRetiredWithoutWaitingForIt(t *testing.T) {
 	pm, _, _ := newCredentialBindManager(t)
 	pids := installCredentialPlugin(t, pm, credentialModeSDK)
 	before := goroutinesByCreator()
-	loadCredentialPlugin(t, pm)
+	// The manager's context is set before the load, as Initialize sets it before any plugin operation: the goroutine that
+	// waits for the bind (watchCredential) reads it when it sees the loss of the process, and nothing orders that read
+	// after a write the test made once the load had started it.
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
 	pm.ctx = ctx
+	loadCredentialPlugin(t, pm)
+	cancel() // the manager's own retry gives up at once
 	for _, pid := range pidsIn(t, pids) {
 		killProcess(pid)
 		requireProcessEnds(t, pid)
@@ -1295,4 +1298,57 @@ func TestACrashedProcessIsRetiredWithoutWaitingForIt(t *testing.T) {
 	_, bound := boundCredentialOf(pm, credentialPluginID)
 	require.False(t, bound)
 	requireGoroutinesBackTo(t, before, "the goroutines of the bind end with the bind", credentialBindCreators()...)
+}
+
+// A crash whose bind loss the manager sees before the crash is reported is recovered once, by the goroutine that saw the loss
+// (watchCredential), and the report that follows finds the plugin being recovered and returns without waiting for the recovery
+// or the process. The recovery is held where it tells the window of the crash, so that the report comes while it runs.
+func TestACrashWhoseBindLossIsSeenFirstIsRecoveredOnceAndItsReportWaitsForNothing(t *testing.T) {
+	pm, events, _ := newCredentialBindManager(t)
+	pids := installCredentialPlugin(t, pm, credentialModeSDK)
+	told := make(chan struct{})
+	release := make(chan struct{})
+	var tell, free sync.Once
+	pm.emitter = extensionEventFunc(func(event string, args ...any) {
+		events.Emit(event, args...)
+		if event == EventCrash {
+			tell.Do(func() { close(told) })
+			<-release
+		}
+	})
+	before := goroutinesByCreator()
+	// Set before the load, for the reason TestACrashedProcessIsRetiredWithoutWaitingForIt gives.
+	ctx, cancel := context.WithCancel(t.Context())
+	pm.ctx = ctx
+	loadCredentialPlugin(t, pm)
+	// The recovery holds the plugin's lock while it is held, and the unload of the cleanup above waits for that lock.
+	t.Cleanup(func() { free.Do(func() { close(release) }) })
+	cancel() // the manager's own retry gives up at once
+	for _, pid := range pidsIn(t, pids) {
+		killProcess(pid)
+		requireProcessEnds(t, pid)
+	}
+	select {
+	case <-told:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the loss of the bind was not handed to recovery")
+	}
+
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		pm.HandlePluginCrash(credentialPluginID)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the report of the crash waited for the recovery of the lost bind")
+	}
+	free.Do(func() { close(release) })
+
+	_, bound := boundCredentialOf(pm, credentialPluginID)
+	require.False(t, bound)
+	require.Equal(t, 1, countEvents(events.getEvents(), EventCrash), "the crash was told once")
+	requireGoroutinesBackTo(t, before, "the goroutines of the bind and of its recovery end with them",
+		append(credentialBindCreators(), "(*pluginManager).bindCredential", "(*pluginManager).watchCredential")...)
 }
