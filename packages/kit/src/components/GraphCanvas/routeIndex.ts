@@ -151,23 +151,20 @@ function overlaps(box: GraphRect, x0: number, y0: number, x1: number, y1: number
   return x0 < box.x1 && x1 > box.x0 && y0 < box.y1 && y1 > box.y0;
 }
 
-/** Rails stop short of their ports; only curves exclude their own cards. */
-function candidate(node: RouteIndex, x0: number, y0: number, x1: number, y1: number, from?: string, to?: string): boolean {
-  if (from === undefined) {
-    return x0 < node.railX1 && x1 > node.railX0 && y0 < node.railY1 && y1 > node.railY0;
-  }
-
-  return overlaps(node, x0, y0, x1, y1) && (node.item === undefined || (node.item.id !== from && node.item.id !== to));
-}
-
-/** The root already passed. Walk single-child runs without recursing on
+/** Rails and curves each have their own walk: a function that serves both takes the branch it has not seen before at a call
+ * from the other, and each of those is a deoptimisation in a first call. Rails stop short of their ports and meet every
+ * card; only curves exclude their own two cards.
+ *
+ * The root already passed. Walk single-child runs without recursing on
  * misses. At a fork both children have passed, even if their bounds are empty
  * of actual crossings. */
-function narrow(root: RouteIndex, x0: number, y0: number, x1: number, y1: number, from?: string, to?: string): RouteIndex | undefined {
+function narrowRails(root: RouteIndex, x0: number, y0: number, x1: number, y1: number): RouteIndex | undefined {
   let node = root;
   while (node.item === undefined) {
-    const left = candidate(node.left, x0, y0, x1, y1, from, to);
-    const right = candidate(node.right, x0, y0, x1, y1, from, to);
+    const l = node.left;
+    const r = node.right;
+    const left = x0 < l.railX1 && x1 > l.railX0 && y0 < l.railY1 && y1 > l.railY0;
+    const right = x0 < r.railX1 && x1 > r.railX0 && y0 < r.railY1 && y1 > r.railY0;
     if (left && right) {
       break;
     }
@@ -176,26 +173,48 @@ function narrow(root: RouteIndex, x0: number, y0: number, x1: number, y1: number
       return undefined;
     }
 
-    node = left ? node.left : node.right;
+    node = left ? l : r;
   }
 
   return node;
 }
 
-/** Start at a leaf or fork returned by narrow. Keep left-first ties even
- * when collecting every crossing for a blocked leg. */
-function search(root: RouteIndex, x0: number, y0: number, x1: number, y1: number, from?: string, to?: string, all?: PlacedNode[]): Leaf | undefined {
+/** The same walk for a curve, which leaves out the two cards at its own ends. */
+function narrowCurve(root: RouteIndex, x0: number, y0: number, x1: number, y1: number, from: string, to: string): RouteIndex | undefined {
   let node = root;
   while (node.item === undefined) {
-    const left = narrow(node.left, x0, y0, x1, y1, from, to);
+    const l = node.left;
+    const r = node.right;
+    const left = x0 < l.x1 && x1 > l.x0 && y0 < l.y1 && y1 > l.y0 && (l.item === undefined || (l.item.id !== from && l.item.id !== to));
+    const right = x0 < r.x1 && x1 > r.x0 && y0 < r.y1 && y1 > r.y0 && (r.item === undefined || (r.item.id !== from && r.item.id !== to));
+    if (left && right) {
+      break;
+    }
+
+    if (!left && !right) {
+      return undefined;
+    }
+
+    node = left ? l : r;
+  }
+
+  return node;
+}
+
+/** Start at a leaf or fork returned by narrowRails. Keep left-first ties even
+ * when collecting every crossing for a blocked leg. */
+function searchRails(root: RouteIndex, x0: number, y0: number, x1: number, y1: number, all: PlacedNode[] | undefined): Leaf | undefined {
+  let node = root;
+  while (node.item === undefined) {
+    const left = narrowRails(node.left, x0, y0, x1, y1);
     if (left !== undefined) {
-      const hit = search(left, x0, y0, x1, y1, from, to, all);
+      const hit = searchRails(left, x0, y0, x1, y1, all);
       if (hit !== undefined) {
         return hit;
       }
     }
 
-    const right = narrow(node.right, x0, y0, x1, y1, from, to);
+    const right = narrowRails(node.right, x0, y0, x1, y1);
     if (right === undefined) {
       return undefined;
     }
@@ -211,13 +230,36 @@ function search(root: RouteIndex, x0: number, y0: number, x1: number, y1: number
   return node;
 }
 
+/** The same search for a curve, from a leaf or fork returned by narrowCurve. */
+function searchCurve(root: RouteIndex, x0: number, y0: number, x1: number, y1: number, from: string, to: string): Leaf | undefined {
+  let node = root;
+  while (node.item === undefined) {
+    const left = narrowCurve(node.left, x0, y0, x1, y1, from, to);
+    if (left !== undefined) {
+      const hit = searchCurve(left, x0, y0, x1, y1, from, to);
+      if (hit !== undefined) {
+        return hit;
+      }
+    }
+
+    const right = narrowCurve(node.right, x0, y0, x1, y1, from, to);
+    if (right === undefined) {
+      return undefined;
+    }
+
+    node = right;
+  }
+
+  return node;
+}
+
 export function onLeg(index: RouteIndex, a: GraphPoint, b: GraphPoint, all?: PlacedNode[]): PlacedNode | undefined {
   const x0 = a.x < b.x ? a.x : b.x;
   const y0 = a.y < b.y ? a.y : b.y;
   const x1 = a.x < b.x ? b.x : a.x;
   const y1 = a.y < b.y ? b.y : a.y;
-  const node = candidate(index, x0, y0, x1, y1) ? narrow(index, x0, y0, x1, y1) : undefined;
-  return node === undefined ? undefined : search(node, x0, y0, x1, y1, undefined, undefined, all)?.item;
+  const node = x0 < index.railX1 && x1 > index.railX0 && y0 < index.railY1 && y1 > index.railY0 ? narrowRails(index, x0, y0, x1, y1) : undefined;
+  return node === undefined ? undefined : searchRails(node, x0, y0, x1, y1, all)?.item;
 }
 
 /** An endpoint inside the open box proves a hit. So does crossing one axis
@@ -269,7 +311,7 @@ function visit(root: RouteIndex, witness: Leaf | undefined, ax: number, ay: numb
   const x1 = xab1 > xcd1 ? xab1 : xcd1;
   const y0 = yab0 < ycd0 ? yab0 : ycd0;
   const y1 = yab1 > ycd1 ? yab1 : ycd1;
-  const node = overlaps(root, x0, y0, x1, y1) ? narrow(root, x0, y0, x1, y1, from, to) : undefined;
+  const node = overlaps(root, x0, y0, x1, y1) ? narrowCurve(root, x0, y0, x1, y1, from, to) : undefined;
   if (node === undefined) {
     return undefined;
   }
@@ -283,12 +325,12 @@ function visit(root: RouteIndex, witness: Leaf | undefined, ax: number, ay: numb
     // again at the same fork, prove a leaf is present. Retain that proof for
     // each half it still overlaps. Terminal ties always use tree order.
     if (terminal) {
-      return search(node, x0, y0, x1, y1, from, to);
+      return searchCurve(node, x0, y0, x1, y1, from, to);
     }
 
     if (node === root) {
       if (hit === undefined || !overlaps(hit, x0, y0, x1, y1)) {
-        hit = search(node, x0, y0, x1, y1, from, to);
+        hit = searchCurve(node, x0, y0, x1, y1, from, to);
       }
 
       if (hit === undefined || (mode === 'any' && crosses(hit, ax, ay, dx, dy, x0, y0, x1, y1))) {
@@ -323,7 +365,7 @@ function visit(root: RouteIndex, witness: Leaf | undefined, ax: number, ay: numb
 }
 
 export function onCurve(index: RouteIndex, points: readonly GraphPoint[], from: string, to: string, mode: 'first' | 'any' = 'first'): PlacedNode | undefined {
-  // Every deeper leaf passes the endpoint check in narrow before subdivision.
+  // Every deeper leaf passes the endpoint check in narrowCurve before subdivision.
   if (index.item !== undefined && (index.item.id === from || index.item.id === to)) {
     return undefined;
   }
