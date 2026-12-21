@@ -649,6 +649,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.action.stage` | string | - | technical | yes, at the consented level | core |  |
 | `omniview.app.state` | enum | active, idle, background | technical | yes, at the consented level | core | app state during a CPU sample (plans/06 section 2.1) |
 | `omniview.build_date` | string | - | public | yes, at the consented level | core |  |
+| `omniview.channel` | enum | feature-ui-next | public | yes, at the consented level | core | release channel of the packaged UI Next desktop on hosted telemetry |
 | `omniview.client.id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `omniview.connection.id` | string | - | local | no (local only) | core | legacy, connection id; migrate to omniview.connection.ref |
 | `omniview.connection.present` | bool | - | technical | yes, at the consented level | core | true when the operation was scoped to a connection; never says which |

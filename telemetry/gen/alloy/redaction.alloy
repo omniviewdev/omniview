@@ -95,6 +95,7 @@ otelcol.processor.redaction "registry" {
     "omniview.action.stage",
     "omniview.app.state",
     "omniview.build_date",
+    "omniview.channel",
     "omniview.client.id",
     "omniview.connection.present",
     "omniview.count_bucket",

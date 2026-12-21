@@ -105,6 +105,7 @@ export const Attr = {
   ActionStage: "omniview.action.stage",
   AppState: "omniview.app.state",
   BuildDate: "omniview.build_date",
+  Channel: "omniview.channel",
   ClientID: "omniview.client.id",
   ConnectionID: "omniview.connection.id",
   ConnectionPresent: "omniview.connection.present",
@@ -358,6 +359,7 @@ export const AttrClass: Record<AttrKey, DataClass> = {
   "omniview.action.stage": "technical",
   "omniview.app.state": "technical",
   "omniview.build_date": "public",
+  "omniview.channel": "public",
   "omniview.client.id": "pseudonymous",
   "omniview.connection.id": "local",
   "omniview.connection.present": "technical",
@@ -519,6 +521,9 @@ export type Family = (typeof FamilyValues)[number];
 
 export const AppStateValues = ["active", "idle", "background"] as const;
 export type AppState = (typeof AppStateValues)[number];
+
+export const ChannelValues = ["feature-ui-next"] as const;
+export type Channel = (typeof ChannelValues)[number];
 
 export const CountBucketValues = ["0", "1", "2-10", "11-50", "51-200", "201-1000", "1001+"] as const;
 export type CountBucket = (typeof CountBucketValues)[number];

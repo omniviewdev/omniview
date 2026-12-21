@@ -8,11 +8,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
 	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
@@ -132,8 +133,8 @@ func (s *Service) configureField(ctx context.Context, cfg Config, since time.Tim
 	}
 	// Rebuild resource metadata from trusted, low-cardinality values only. Do
 	// not forward environment attributes, the local session or deployment tag.
-	attrs := append(Machine().Attributes(), attribute.String("service.name", "omniview"),
-		attribute.String("service.version", s.version), attribute.String("omniview.channel", "feature-ui-next"))
+	attrs := append(Machine().Attributes(), semconv.ServiceName("omniview"),
+		semconv.ServiceVersion(s.version), telemetrykeys.AttrChannel.String("feature-ui-next"))
 	res := new(resourcepb.Resource)
 	res.Attributes = store.AttributesToOTLP(attrs)
 	dst := &fieldSession{level: level, since: since, queue: q, metrics: nil, resource: res}
