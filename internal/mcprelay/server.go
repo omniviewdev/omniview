@@ -454,21 +454,26 @@ func (r *Relay) stopListenerOwned() {
 	}
 	// Fence the handler before the sessions are listed, and list them once no request that may be creating one is running:
 	// the SDK publishes a session before it has finished setting it up, and a close that meets it there races its set-up.
-	// What remains is a request to listen that began before the fence and is still being set up: it is not leased, because it
-	// stays open, and the window is the SDK's own connect.
+	// Every request that may create a session holds a lease, so none is left. The sessions are closed even when a request
+	// outlasts the drain (a write that the client does not read): the drain then forces the listener closed, which ends the
+	// request, and the close follows. Only this listener's sessions are closed: a listener started since has its own.
 	r.gens.fence(gate)
-	if err := r.drain(ctx, server, func() {
-		select {
-		case <-gate.drained:
-		case <-ctx.Done():
-			return
-		}
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		<-gate.drained
 		var sessions sync.WaitGroup
-		for _, session := range r.gens.allSessions() {
+		for _, session := range r.gens.sessionsOf(gate) {
 			sessions.Add(1)
 			go func() { defer sessions.Done(); _ = session.Close() }()
 		}
 		sessions.Wait()
+	}()
+	if err := r.drain(ctx, server, func() {
+		select {
+		case <-closed:
+		case <-ctx.Done():
+		}
 	}); err != nil {
 		r.log.Warnw(ctx, "mcp relay shutdown", errorLogFields(err)...)
 	}

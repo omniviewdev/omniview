@@ -419,7 +419,7 @@ func TestAGenerationThatARequestHoldsIsNotDroppedByASwap(t *testing.T) {
 	gate := newListenerGate()
 	first, second := newBareGeneration(), newBareGeneration()
 	gs.install(first)
-	leased, status := gs.admitNew(gate, true)
+	leased, status := gs.admitNew(gate)
 	require.Zero(t, status)
 	require.Same(t, first, leased)
 
@@ -459,7 +459,7 @@ func TestRetirementDoesNotCloseASessionWhoseInitializeIsNotAnswered(t *testing.T
 	creating := new(mcp.ServerSession)
 	oldest.sessions[creating] = &genSession{gen: oldest, session: creating}
 	gs.install(oldest)
-	leased, _ := gs.admitNew(gate, true)
+	leased, _ := gs.admitNew(gate)
 	require.Same(t, oldest, leased)
 	for range maxGenerations {
 		g := newBareGeneration()
@@ -472,30 +472,6 @@ func TestRetirementDoesNotCloseASessionWhoseInitializeIsNotAnswered(t *testing.T
 	gs.release(gate, leased)
 	waitUntil(t, "the session is closed when its request returns", func() bool { return len(closed()) == 1 })
 	require.Equal(t, []*mcp.ServerSession{creating}, closed())
-}
-
-// A request to listen is open for as long as the client wants: it is not work that keeps a session that is to close.
-func TestAListenIsNotWorkThatKeepsASessionOpen(t *testing.T) {
-	held := &genSession{requests: 1, listens: 1}
-	require.True(t, held.idle(), "a session with only a listen is idle")
-	held.requests = 2
-	require.False(t, held.idle(), "another request of it is work")
-	held.requests, held.calls = 1, 1
-	require.False(t, held.idle(), "a call is work")
-}
-
-func TestSessionsWithOnlyAListenAreClosedByRetirement(t *testing.T) {
-	gs := newGenerations()
-	oldest := newBareGeneration()
-	listening := new(mcp.ServerSession)
-	oldest.sessions[listening] = &genSession{gen: oldest, session: listening, requests: 1, listens: 1}
-	gs.install(oldest)
-	for range maxGenerations - 1 {
-		g := newBareGeneration()
-		g.sessions[new(mcp.ServerSession)] = &genSession{gen: g}
-		gs.install(g)
-	}
-	require.Equal(t, []*mcp.ServerSession{listening}, gs.install(newBareGeneration()), "the close ends the stream")
 }
 
 // An unused newest generation is dropped before the bound is counted, so that it never costs an occupied one its place.
@@ -541,7 +517,7 @@ func TestAFencedHandlerTakesNoRequestAndWaitsForTheOnesThatCreateSessions(t *tes
 	gs := newGenerations()
 	gs.install(newBareGeneration())
 	gate := newListenerGate()
-	leased, status := gs.admitNew(gate, true)
+	leased, status := gs.admitNew(gate)
 	require.Zero(t, status)
 
 	gs.fence(gate)
@@ -550,9 +526,9 @@ func TestAFencedHandlerTakesNoRequestAndWaitsForTheOnesThatCreateSessions(t *tes
 		t.Fatal("a request that may be creating a session has not returned")
 	default:
 	}
-	_, status = gs.admitNew(gate, true)
+	_, status = gs.admitNew(gate)
 	require.Equal(t, http.StatusServiceUnavailable, status)
-	_, status = gs.admitExisting(gate, "any", true, true)
+	_, status = gs.admitExisting(gate, "any", requestCall)
 	require.Equal(t, http.StatusServiceUnavailable, status)
 
 	gs.release(gate, leased)
@@ -564,7 +540,8 @@ func TestAFencedHandlerTakesNoRequestAndWaitsForTheOnesThatCreateSessions(t *tes
 }
 
 // A write deadline is set before every write and every flush, never beyond the timeout, so that a client that stopped reading
-// cannot hold a response for ever.
+// cannot hold a response for ever. It is cleared once the write is done, so that the next write never meets an expired one,
+// and the deadline that the end of the response is written under is set when the handler returns.
 func TestEveryWriteOfAResponseHasADeadline(t *testing.T) {
 	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	bounded := boundWriteStalls(rec, writeStallTimeout)
@@ -574,9 +551,14 @@ func TestEveryWriteOfAResponseHasADeadline(t *testing.T) {
 	bounded.Flush()
 	_, err = bounded.Write([]byte("two"))
 	require.NoError(t, err)
+	bounded.arm()
 	after := time.Now()
-	require.Len(t, rec.deadlines, 3, "one for each write and flush")
-	for _, d := range rec.deadlines {
+	require.Len(t, rec.deadlines, 7, "one set and one cleared for each write and flush, and the last for the end")
+	for i, d := range rec.deadlines {
+		if i%2 == 1 && i < 6 {
+			require.True(t, d.IsZero(), "deadline %d is cleared after the write", i)
+			continue
+		}
 		require.True(t, d.After(before), "the deadline is in the future of the write")
 		require.False(t, d.After(after.Add(writeStallTimeout)), "and not beyond the timeout")
 	}
@@ -620,21 +602,19 @@ func TestRetiringAGenerationClosesItsIdleSessionsAndMarksTheBusyOnes(t *testing.
 	require.Contains(t, gs.servers(), oldest.server)
 }
 
-// A retired generation closes a session when nothing holds it busy: no call in the server, no POST that has not returned (it
-// writes the answer), and no request that created it and has not returned (it writes the answer to initialize).
+// A retired generation closes a session when nothing holds it busy: no call whose POST has not returned (it writes the
+// answer), and no request that created it and has not returned (it writes the answer to initialize).
 func TestARetiredSessionIsClosedOnlyWhenNothingHoldsItBusy(t *testing.T) {
 	gs := newGenerations()
 	g := newBareGeneration()
 	gs.install(g)
-	held := &genSession{gen: g, closeWhenIdle: true, calls: 1, requests: 1}
+	held := &genSession{gen: g, closeWhenIdle: true, calls: 1}
 	g.leases = 1
 
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
-	require.False(t, gs.closeLocked(held), "a call runs")
+	require.False(t, gs.closeLocked(held), "a call's POST has not returned")
 	held.calls = 0
-	require.False(t, gs.closeLocked(held), "its POST has not returned")
-	held.requests = 0
 	require.False(t, gs.closeLocked(held), "the request that created it has not returned")
 	g.leases = 0
 	require.True(t, gs.closeLocked(held))
@@ -704,6 +684,12 @@ type callAnswer struct {
 
 func retireWithACallInFlight(t *testing.T) *retiredWithACallInFlight {
 	t.Helper()
+	return retireWithACallInFlightAfter(t, nil)
+}
+
+// retireWithACallInFlightAfter is retireWithACallInFlight with prepare run on the busy session before its call starts.
+func retireWithACallInFlightAfter(t *testing.T, prepare func(*harness, *mcp.ClientSession)) *retiredWithACallInFlight {
+	t.Helper()
 	source := &fakeInstructions{}
 	h := newHarnessWith(t, func(o *Options) { o.Instructions = source })
 	settle(h.relay)
@@ -724,6 +710,9 @@ func retireWithACallInFlight(t *testing.T) *retiredWithACallInFlight {
 	t.Cleanup(release)
 
 	busy := h.connect(t, nil)
+	if prepare != nil {
+		prepare(h, busy)
+	}
 	answered := make(chan callAnswer, 1)
 	go func() {
 		result, err := busy.CallTool(t.Context(), &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}})
@@ -755,6 +744,237 @@ func rawPost(t *testing.T, h *harness, session, body string) int {
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode
+}
+
+// refusedPost sends one POST to the relay, naming session unless it is empty, and answers the status and, for a refusal, the
+// body. The body of an answer that is not refused is a stream that may stay open, so it is not read.
+func refusedPost(t *testing.T, h *harness, session, version, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, h.url, strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if session != "" {
+		req.Header.Set("Mcp-Session-Id", session)
+	}
+	req.Header.Set("MCP-Protocol-Version", version)
+	resp, err := h.bearer().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < http.StatusBadRequest {
+		return resp.StatusCode, ""
+	}
+	text, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(text)
+}
+
+const (
+	initializeMessage = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
+	listenMessage     = `{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen","params":{"notifications":{"toolsListChanged":true}}}`
+)
+
+// A request to listen stays open for as long as the client wants. In a batch it would hold what the other messages hold (the
+// generation, for an initialize) for that long, and with no session it cannot succeed on this transport: both are refused,
+// and nothing reaches the server.
+func TestARequestToListenIsRefusedInABatchAndWithoutASession(t *testing.T) {
+	h := newHarness(t)
+	session := h.connect(t, nil)
+	for name, post := range map[string]struct{ session, body string }{
+		"batch that initializes": {"", "[" + initializeMessage + "," + listenMessage + "]"},
+		"batch of a session":     {session.ID(), `[{"jsonrpc":"2.0","id":1,"method":"ping"},` + listenMessage + "]"},
+		"no session":             {"", listenMessage},
+	} {
+		status, body := refusedPost(t, h, post.session, "2025-03-26", post.body)
+		require.Equal(t, http.StatusBadRequest, status, name)
+		require.Contains(t, body, listenAloneSentence, name)
+	}
+	live, retiring := h.relay.gens.counts()
+	require.Equal(t, [2]int{1, 0}, [2]int{live, retiring})
+	_, err := session.ListTools(t.Context(), nil)
+	require.NoError(t, err, "the session that a refused batch named is untouched")
+}
+
+// openListen opens a stream to listen on session, waits until the server handles it, and answers what disconnects it.
+func openListen(t *testing.T, h *harness, session string) context.CancelFunc {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url, strings.NewReader(listenMessage))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Session-Id", session)
+	req.Header.Set("MCP-Protocol-Version", "2025-11-25")
+	opened := make(chan struct{})
+	go func() {
+		resp, doErr := h.bearer().Do(req)
+		if doErr == nil {
+			close(opened)
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+	}()
+	told(t, opened, "the listen stream to open")
+	waitUntil(t, "the server handles the listen", func() bool { return parkedIn(t, "subscriptionsListen") })
+	return cancel
+}
+
+// A client that disconnects a stream to listen ends its POST; the server's handler of the listen stays until the session ends.
+// That handler is not a request of the session: a call of the same session that runs when the generation is retired is
+// answered, and the session is closed after the answer is written.
+func TestADisconnectedListenDoesNotHideTheUnwrittenAnswerOfACall(t *testing.T) {
+	f := retireWithACallInFlightAfter(t, func(h *harness, busy *mcp.ClientSession) {
+		disconnect := openListen(t, h, busy.ID())
+		disconnect()
+	})
+	server := serverSession(t, f.h.relay, f.busy)
+	f.release()
+	got := <-f.answered
+	require.NoError(t, got.err, "the answer of the call is written before the session is closed")
+	require.False(t, got.result.IsError)
+	_ = server.Wait()
+	waitUntil(t, "the retired generation is dropped", func() bool {
+		_, retiring := f.h.relay.gens.counts()
+		return retiring == 0
+	})
+}
+
+// blockingNext is a server behind the relay's handler that holds each request until the test lets the one with its X-Test
+// value return, and says when each has arrived.
+type blockingNext struct {
+	arrived chan string
+	mu      sync.Mutex
+	release map[string]chan struct{}
+}
+
+func newBlockingNext() *blockingNext {
+	return &blockingNext{arrived: make(chan string, 8), release: map[string]chan struct{}{}}
+}
+
+func (b *blockingNext) gate(name string) chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.release[name] == nil {
+		b.release[name] = make(chan struct{})
+	}
+	return b.release[name]
+}
+
+func (b *blockingNext) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	name := req.Header.Get("X-Test")
+	b.arrived <- name
+	<-b.gate(name)
+	w.WriteHeader(http.StatusOK)
+}
+
+// serve sends one request through handler and answers a channel that has its status when it returns.
+func serve(handler http.Handler, method, session, name, body string) <-chan int {
+	req := httptest.NewRequest(method, "/mcp", strings.NewReader(body))
+	if session != "" {
+		req.Header.Set(sessionHeader, session)
+	}
+	req.Header.Set("X-Test", name)
+	done := make(chan int, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		done <- rec.Code
+	}()
+	return done
+}
+
+// retiredBusySession is a generation whose one session ("busy") has a call held in the server, and four newer generations,
+// each holding a session: the first is retired, and its session is to be closed when it is idle.
+func retiredBusySession(t *testing.T) (*generations, http.Handler, *blockingNext, *mcp.ServerSession, <-chan int) {
+	t.Helper()
+	gs := newGenerations()
+	oldest := newBareGeneration()
+	session := new(mcp.ServerSession)
+	held := &genSession{gen: oldest, session: session}
+	oldest.sessions[session] = held
+	gs.byID["busy"] = held
+	gs.install(oldest)
+	next := newBlockingNext()
+	handler := gs.serving(newListenerGate(), next)
+	call := serve(handler, http.MethodPost, "busy", "call", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"alpha_ping"}}`)
+	require.Equal(t, "call", <-next.arrived)
+	for range maxGenerations {
+		g := newBareGeneration()
+		g.sessions[new(mcp.ServerSession)] = &genSession{gen: g}
+		gs.install(g)
+	}
+	return gs, handler, next, session, call
+}
+
+// A notification or an answer to the server passes to a retiring session, and is not work: notifications that overlap the end
+// of its last call do not keep it.
+func TestNotificationsDoNotKeepARetiringSession(t *testing.T) {
+	gs, handler, next, session, call := retiredBusySession(t)
+	closed := recordClosed(gs)
+	notes := []<-chan int{
+		serve(handler, http.MethodPost, "busy", "note", `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`),
+		serve(handler, http.MethodPost, "busy", "note", `{"jsonrpc":"2.0","id":5,"result":{}}`),
+	}
+	require.Equal(t, "note", <-next.arrived, "a notification passes")
+	require.Equal(t, "note", <-next.arrived, "an answer passes")
+	require.Empty(t, closed(), "the call runs")
+
+	close(next.gate("call"))
+	require.Equal(t, http.StatusOK, <-call)
+	waitUntil(t, "the session is closed when its call has returned", func() bool { return len(closed()) == 1 })
+	require.Equal(t, []*mcp.ServerSession{session}, closed(), "while the notifications are still open")
+	close(next.gate("note"))
+	for _, note := range notes {
+		require.Equal(t, http.StatusOK, <-note)
+	}
+}
+
+// A request that names a session that the relay does not hold is answered 404, as the SDK answers a closed session, and is not
+// dispatched: the SDK may still be removing it, and would answer nothing.
+func TestARequestOfAnUnknownSessionIsAnswered404(t *testing.T) {
+	gs := newGenerations()
+	gs.install(newBareGeneration())
+	dispatched := make(chan string, 2)
+	handler := gs.serving(newListenerGate(), http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		dispatched <- req.Method // the SDK, which may still be removing the session, answers an empty 200
+	}))
+	for _, method := range []string{http.MethodPost, http.MethodGet} {
+		require.Equal(t, http.StatusNotFound,
+			<-serve(handler, method, "gone", "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"alpha_ping"}}`), method)
+	}
+	require.Empty(t, dispatched, "nothing is dispatched")
+}
+
+// A relay that stops while a request that creates a session cannot return (its write is blocked) gives up waiting after its
+// drain, and forces its listener closed. The sessions of that listener are closed all the same, once the request returns, and
+// those of a listener started since are not.
+func TestShutdownClosesTheSessionsOfTheListenerWhenARequestOutlastsTheDrain(t *testing.T) {
+	h := newHarness(t)
+	h.connect(t, nil)
+	h.connect(t, nil)
+	require.Len(t, h.relay.gens.allSessions(), 2)
+	h.relay.mu.Lock()
+	gate := h.relay.gate
+	h.relay.mu.Unlock()
+	blocked, status := h.relay.gens.admitNew(gate) // a request that creates a session, whose answer cannot be written
+	require.Zero(t, status)
+	h.relay.drain = func(_ context.Context, server *http.Server, closeSessions func()) error {
+		go closeSessions()
+		_ = server.Close() // the drain gave up: the listener is forced closed
+		return context.DeadlineExceeded
+	}
+	h.relay.stopListener()
+
+	h.relay.drain = drainHTTPServer
+	h.relay.restartListener()
+	h.url = h.service.GetStatus().Endpoint
+	later := h.connect(t, nil)
+
+	h.relay.gens.release(gate, blocked) // the forced close ends the blocked write, and the request returns
+	waitUntil(t, "every session of the stopped listener is closed", func() bool { return len(h.relay.gens.allSessions()) == 1 })
+	require.Equal(t, later.ID(), h.relay.gens.allSessions()[0].ID())
+	_, err := later.ListTools(t.Context(), nil)
+	require.NoError(t, err, "the session of the new listener is open")
 }
 
 // A session that its generation retired while a call of it ran takes no new request: the relay answers 404 to it, as it
@@ -902,7 +1122,7 @@ func TestAListenOnASessionDoesNotKeepItsGenerationAfterRetirement(t *testing.T) 
 		}
 	}()
 	told(t, opened, "the listen stream to open")
-	waitUntil(t, "the relay counts the listen", func() bool { return sessionState(t, h.relay, listener).listens == 1 })
+	waitUntil(t, "the server handles the listen", func() bool { return parkedIn(t, "subscriptionsListen") })
 
 	for i := range 5 {
 		source.set(fixtureText(fmt.Sprint("text ", i)))
