@@ -78,13 +78,23 @@ func contentBuilders(t testing.TB, files map[string]string, allowed func(file, f
 				continue
 			}
 			found = append(found, buildsIn(declaration, names[i]+":"+name, fset, info, isContent)...)
-			if isFunction && function.Type.Results != nil {
-				for _, result := range function.Type.Results.List {
-					if isContent(info.TypeOf(result.Type)) {
-						found = append(found, fmt.Sprintf("%s:%s: a result of a type of content at %s", names[i], name, fset.Position(result.Pos())))
-					}
-				}
+			if isFunction {
+				found = append(found, contentResults(function, names[i]+":"+name, fset, info, isContent)...)
 			}
+		}
+	}
+	return found
+}
+
+// contentResults is where a function answers a block of content, or a list of them.
+func contentResults(function *ast.FuncDecl, where string, fset *token.FileSet, info *types.Info, isContent func(types.Type) bool) []string {
+	var found []string
+	if function.Type.Results == nil {
+		return nil
+	}
+	for _, result := range function.Type.Results.List {
+		if isContent(info.TypeOf(result.Type)) {
+			found = append(found, fmt.Sprintf("%s: a result of a type of content at %s", where, fset.Position(result.Pos())))
 		}
 	}
 	return found
