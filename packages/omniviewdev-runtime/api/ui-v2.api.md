@@ -124,6 +124,7 @@ export interface ActionDescriptor {
     paramsSchema?: Schema;
     // (undocumented)
     presentation?: ActionPresentation;
+    preview?: ActionPreviewMode;
     // (undocumented)
     progressSchema?: Schema;
     // (undocumented)
@@ -160,6 +161,9 @@ export interface ActionPresentation {
     // (undocumented)
     primary?: boolean;
 }
+
+// @public
+export type ActionPreviewMode = 'dryRun';
 
 // @public (undocumented)
 export type ActionRequest = {
