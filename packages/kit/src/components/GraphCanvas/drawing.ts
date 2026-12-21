@@ -601,7 +601,8 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const current = measured ? size.width / size.height : undefined;
   const arranged = useMemo((): FlowOptions => rings || current === undefined || flow.aspect === current ? flow : { ...flow, aspect: current }, [rings, current, flow]);
   // With a worker a command waits here until its answer arrives. It is made from the drawing on screen, and made again if a live update replaces that drawing first.
-  const [command, setCommand] = useState<{ readonly kind: 'tidy' | 'rearrange'; readonly job: LayoutJob; readonly base: Drawing | undefined }>();
+  // A command given while a layout is on its way waits for that layout and is made from it.
+  const [command, setCommand] = useState<{ readonly kind: 'tidy' | 'rearrange'; readonly job: LayoutJob | undefined; readonly base: Drawing | undefined }>();
   const commandJob = (kind: 'tidy' | 'rearrange', from: GraphLayout): LayoutJob => kind === 'tidy'
     ? { op: 'tidy', model, flow, previous: from }
     : { op: 'layout', model, steps, flow: arranged, seed: undefined };
@@ -609,18 +610,18 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   if (command !== undefined) {
     if (commanded !== undefined && laid?.layout === commanded) {
       setCommand(undefined);
-    } else if (command.base !== laid && placed !== undefined && !pending) {
+    } else if ((command.job === undefined || command.base !== laid) && placed !== undefined && !pending) {
       setCommand({ kind: command.kind, job: commandJob(command.kind, placed), base: laid });
     }
   }
 
   const arrange = (next: 'tidy' | 'rearrange') => {
-    if (placed === undefined) {
+    if (commands !== undefined && !rings) {
+      setCommand({ kind: next, job: placed === undefined ? undefined : commandJob(next, placed), base: laid });
       return undefined;
     }
 
-    if (commands !== undefined && !rings) {
-      setCommand({ kind: next, job: commandJob(next, placed), base: laid });
+    if (placed === undefined) {
       return undefined;
     }
 
@@ -639,6 +640,6 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   }
 
   const drawing = placed === undefined ? undefined
-    : commanded !== undefined && command !== undefined && command.base === laid ? draw(commanded, command.job.flow, command.kind) : draw(placed);
+    : commanded !== undefined && command?.job !== undefined && command.base === laid ? draw(commanded, command.job.flow, command.kind) : draw(placed);
   return { drawing, graph, shaped: reduction, overloaded, fitKey, arrange, onImageError };
 }

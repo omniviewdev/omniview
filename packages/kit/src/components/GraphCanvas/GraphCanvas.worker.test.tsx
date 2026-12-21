@@ -115,6 +115,26 @@ describe('GraphCanvas: a flow laid out in a worker', () => {
     expect(focused()).toBe(before);
   });
 
+  it('keeps a Tidy pressed while a layout is on its way, and tidies the drawing that arrives', () => {
+    const input = props(['hub', 'a', 'b', 'c', 'd', 'e']);
+    const without = (gone: readonly string[]) => ({ nodes: input.nodes.filter(({ id }) => !gone.includes(id)), edges: input.edges.filter(({ to }) => !gone.includes(to)) });
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    answer(latest());
+    rerender(<GraphCanvas {...input} {...without(['b'])} />);
+    answer(latest());
+    rerender(<GraphCanvas {...input} {...without(['b', 'd'])} />);
+    const update = latest();
+    fireEvent.click(screen.getByRole('button', { name: 'Tidy' }));
+    expect(requests.filter(({ job }) => job.op === 'tidy')).toHaveLength(0);
+    answer(update);
+    const holed = boxOf(container, 'e');
+    const tidy = requests.at(latest())!;
+    expect(tidy.job.op).toBe('tidy');
+    expect(tidy.job.model.byId.has('d')).toBe(false);
+    answer(latest());
+    expect(boxOf(container, 'e')).not.toBe(holed);
+  });
+
   it('tidies through a request and draws its answer', () => {
     const input = props(['hub', 'a', 'b', 'c', 'd']);
     const { container, rerender } = render(<GraphCanvas {...input} />);
