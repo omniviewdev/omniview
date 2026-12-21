@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -80,7 +81,7 @@ func BenchmarkTelemetryTool(b *testing.B) {
 	source.gets = true
 	base := newLaneService(b, ctrl)
 	service := &telemetryService{
-		laneService: base, events: telemetryEvents(eventLimitMax),
+		laneService: base, events: telemetryEvents(agentout.EventsMax),
 		health: &resourcev2.ResourceHealth{Status: resourcev2.HealthDegraded, Reason: "ContainersNotReady", Message: "containers with unready status: [api]", Conditions: []resourcev2.HealthCondition{
 			{Type: "Ready", Status: "False", Reason: "ContainersNotReady"}, {Type: "ContainersReady", Status: "False", Reason: "ContainersNotReady"},
 			{Type: "PodScheduled", Status: "True"}, {Type: "Initialized", Status: "True"},
@@ -123,7 +124,7 @@ func BenchmarkTelemetryTool(b *testing.B) {
 		run(b, events, map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 50})
 	})
 	b.Run("events/limit=256", func(b *testing.B) {
-		run(b, events, map[string]any{"reference": laneReference(events, "opaque/items"), "limit": eventLimitMax})
+		run(b, events, map[string]any{"reference": laneReference(events, "opaque/items"), "limit": agentout.EventsMax})
 	})
 	b.Run("health", func(b *testing.B) {
 		run(b, health, map[string]any{"reference": laneReference(health, "opaque/items")})

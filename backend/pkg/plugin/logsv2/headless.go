@@ -3,6 +3,7 @@ package logsv2
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -19,9 +21,7 @@ import (
 
 // The terms of a headless read are the ones of contract v1's: a tail of 0 is 200 lines and the most is 5,000, and a read has 30 s of the controller's clock to end, whatever its session does.
 const (
-	headlessDefaultTail = 200
-	headlessMaxTail     = 5000
-	headlessTimeout     = 30 * time.Second
+	headlessTimeout = 30 * time.Second
 	// classNotFound is the class of the answer of a plugin that does not know the session it is asked to close, which is what a close asks for.
 	classNotFound = "NOT_FOUND"
 )
@@ -110,10 +110,10 @@ func tailOf(request HeadlessRequest) (int64, error) {
 	}
 	tail := request.TailLines
 	if tail == 0 {
-		tail = headlessDefaultTail
+		tail = agentout.LogTailDefault
 	}
-	if tail < 1 || tail > headlessMaxTail {
-		return 0, resourcev2.NewError("INVALID_REQUEST", "Tail must be between 1 and 5000 lines.")
+	if tail < 1 || tail > agentout.LogTailMax {
+		return 0, resourcev2.NewError("INVALID_REQUEST", fmt.Sprintf("Tail must be between 1 and %d lines.", agentout.LogTailMax))
 	}
 	return tail, nil
 }

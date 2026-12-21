@@ -11,12 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
-
-const resourceCollectionLimit = 500
 
 // ResourceCollection deliberately retains each source page's claims separately.
 // Returned cardinality is not represented as source cardinality or query coverage.
@@ -104,10 +103,10 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 	var records []viewdata.HostRecord
 	limit := args.Limit
 	if limit == 0 {
-		limit = 200
+		limit = agentout.ListDefault
 	}
-	if limit > resourceCollectionLimit {
-		return result, fmt.Errorf("resource limit exceeds %d", resourceCollectionLimit)
+	if limit > agentout.ListMax {
+		return result, fmt.Errorf("resource limit exceeds %d", agentout.ListMax)
 	}
 	binding := collectionBinding(ctx, tool, args, target)
 	state := resourceContinuation{binding: binding, observation: tool.Resource.Observation}

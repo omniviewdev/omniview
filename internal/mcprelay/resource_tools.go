@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -79,13 +80,9 @@ const (
 	resourceAuthorityField = "authority"
 	resourceReferenceArg   = "reference"
 
-	eventLimitDefault       = 50
-	eventLimitMax           = 256
 	resourceCursorMaxLength = 128
-	resourceLogTailMax      = 5000
 	metricStepMaxSeconds    = 86400
 	metricStepDivisions     = 100
-	metricMaxPoints         = 10000
 	metricShapeCurrent      = "current"
 	metricShapeTimeseries   = "timeseries"
 )
@@ -570,7 +567,7 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	}
 	switch binding.Operation {
 	case opGetResourceEvents:
-		properties["limit"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: eventLimitMax}
+		properties["limit"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: agentout.EventsMax}
 	case opMetricQuery:
 		metricProperties, metricRequired, _ := metricSchema(binding)
 		maps.Copy(properties, metricProperties)
@@ -590,7 +587,7 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 		}
 	}
 	if binding.Operation == "resource.Enumerate" || binding.Operation == "resource.NativeQuery" {
-		properties["limit"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: resourceCollectionLimit}
+		properties["limit"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: agentout.ListMax}
 		properties["cursor"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, "maxLength": resourceCursorMaxLength, actions.SchemaKeyDescription: "Opaque single-use continuation, valid for five minutes. Bound to this session, target, query, route, representation and advertised source observation."}
 	}
 	if binding.Operation == "resource.NativeQuery" {
@@ -609,7 +606,7 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 		required = append(required, "input")
 	}
 	if binding.Operation == "logs.CreateSession" {
-		properties["tailLines"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: resourceLogTailMax}
+		properties["tailLines"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: agentout.LogTailMax}
 		properties["target"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString}
 		properties["resourceData"] = actions.MCPTaggedValueSchema()
 	}
@@ -928,10 +925,10 @@ func dispatchRouteLane(
 	case opGetResourceEvents:
 		limit := args.Limit
 		if limit == 0 {
-			limit = eventLimitDefault
+			limit = agentout.EventsDefault
 		}
-		if limit > eventLimitMax {
-			return nil, resourcev2.NewError(codeInvalidRequest, "Event limit must be between 1 and 256.")
+		if limit > agentout.EventsMax {
+			return nil, resourcev2.NewError(codeInvalidRequest, fmt.Sprintf("Event limit must be between 1 and %d.", agentout.EventsMax))
 		}
 		events, err := service.GetResourceEvents(ctx, binding.PluginID, request, limit)
 		if err != nil {
@@ -1033,7 +1030,7 @@ func metricQueryShape(request *sdkmetric.QueryRequest, args resourceArguments) e
 	if args.StepSeconds > 0 {
 		request.Step = time.Duration(args.StepSeconds) * time.Second
 	}
-	if end.Sub(start)/request.Step > metricMaxPoints {
+	if end.Sub(start)/request.Step > agentout.MetricPointsMax {
 		return resourcev2.NewError(codeInvalidRequest, "The time range has too many points for this step.")
 	}
 	return nil
