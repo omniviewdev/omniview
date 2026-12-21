@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HoverCardHost } from '../HoverCard';
 import { GraphCanvas } from './GraphCanvas';
 import * as examples from './GraphCanvas.examples';
 import type { CanvasEdge, CanvasNode, GraphCanvasProps, GraphGroup } from './types';
@@ -282,6 +283,44 @@ describe('GraphCanvas motion', () => {
     expect(document.getAnimations()).toHaveLength(0);
     expect(outgoing()).toHaveLength(0);
     expect(card('hub')?.dataset.ovStatus).toBe('error');
+  });
+
+  it('draws a new line in and keeps an old one drawn while it leaves when the lines can have a hover card, which draws each as a use of the route the pointer hits', async () => {
+    // jsdom has no Popover API, which the window's hover host needs.
+    Object.defineProperties(HTMLElement.prototype, {
+      showPopover: { configurable: true, value: () => undefined },
+      hidePopover: { configurable: true, value: () => undefined },
+    });
+    try {
+      const { before, after } = liveBatch();
+      const hover = () => ({ label: 'Connection', content: <p>Connection</p> });
+      const tree = (input: Ready) => <HoverCardHost><GraphCanvas {...input} animate renderEdgeHover={hover} /></HoverCardHost>;
+      const { rerender } = render(tree(before));
+      const old = drawing().querySelector('g[data-ov-id="hub:departing"] use[data-ov-part="line"]')!;
+      expect(old).not.toBeNull();
+      const ink = old.getAttribute('class');
+      rerender(tree(after));
+
+      // The new line is revealed along its route, which is what the dash is measured on, and the length goes with the reveal.
+      const line = dom.calls.find((call) => call.id === 'hub:arriving' && values(call, 'strokeDashoffset').length > 0);
+      expect(line?.target.localName).toBe('use');
+      const route = document.getElementById(line!.target.getAttribute('href')!.slice(1))!;
+      expect([line!.target.getAttribute('pathLength'), route.getAttribute('pathLength')]).toEqual(['1', '1']);
+
+      // The old line leaves as a copy that draws it with the same ink, and needs nothing of the scene it left.
+      const copy = drawing().querySelector('[data-ov-outgoing][data-ov-art="edge"]')!;
+      expect(copy).not.toBeNull();
+      expect(copy.querySelector('use')).toBeNull();
+      expect(copy.querySelector(`path[d][class="${String(ink)}"]`)).not.toBeNull();
+
+      await advance(270);
+      expect([line!.target.hasAttribute('pathLength'), route.hasAttribute('pathLength')]).toEqual([false, false]);
+      await advance(730);
+      expect(outgoing()).toHaveLength(0);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+      Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+    }
   });
 
   it.each(['OS', 'app'] as const)('honors the %s gate when it changes during playback', async (gate) => {

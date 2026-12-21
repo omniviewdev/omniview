@@ -67,6 +67,21 @@ function targets(world: HTMLElement): Art {
 const SHAPE = /^(?:span|svg|g|rect|circle|ellipse|path|line|polygon|polyline)$/u;
 const PAINT = /^(?:class|viewBox|width|height|x|y|cx|cy|r|rx|ry|points|d|transform|opacity|fill|fill-rule|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|pathLength|data-ov-(?:form|hue|state|status|status-glyph|activity|role|block|mark|tone|fill|stroke|centre|dimmed|muted|strength|spine|nested|has-dock|size|glyph))$/u;
 
+/**
+ * A line that can have a hover card is a `use` of the route that the pointer hits (`GraphEdgeShape`), and its copy cannot point into the live scene: the route is gone with the line. It is drawn as a path of its own, with the
+ * route's geometry and the line's class, which is all the ink and the dashes of the line are.
+ */
+function copyLine(use: Element): Element | undefined {
+  const route = use.ownerDocument.getElementById(use.getAttribute('href')?.slice(1) ?? '');
+  if (route === null) {
+    return undefined;
+  }
+
+  const line = copyPaint(route, false);
+  line.setAttribute('class', use.getAttribute('class') ?? '');
+  return line;
+}
+
 function copyPaint(source: Element, root: boolean): Element {
   const copy = source.cloneNode(false) as Element;
   for (let i = copy.attributes.length - 1; i >= 0; i -= 1) {
@@ -81,7 +96,12 @@ function copyPaint(source: Element, root: boolean): Element {
   }
 
   for (const child of source.children) {
-    if (SHAPE.test(child.localName) && !child.hasAttribute('mask') && !child.hasAttribute('data-ov-outgoing') && !child.hasAttribute('data-ov-pulse')) {
+    if (child.localName === 'use') {
+      const line = copyLine(child);
+      if (line !== undefined) {
+        copy.append(line);
+      }
+    } else if (SHAPE.test(child.localName) && !child.hasAttribute('mask') && !child.hasAttribute('data-ov-outgoing') && !child.hasAttribute('data-ov-pulse')) {
       copy.append(copyPaint(child, false));
     }
   }
@@ -324,11 +344,19 @@ export class GraphAnimations {
 
   private draw(target: Element, effect: MotionEffect) {
     const line = target.querySelector('[data-ov-part="line"]')!;
-    this.reveals.push(line);
-    line.setAttribute('pathLength', '1');
+    // A line that can have a hover card is a `use` of its route (`GraphEdgeShape`): the dash is measured on the route, which takes the normalised length too.
+    const route = line.localName === 'use' ? line.ownerDocument.getElementById(line.getAttribute('href')?.slice(1) ?? '') : null;
+    const measured = route === null ? [line] : [line, route];
+    this.reveals.push(...measured);
+    for (const each of measured) {
+      each.setAttribute('pathLength', '1');
+    }
+
     const reveal = this.animate(line, [{ strokeDashoffset: '1' }, { strokeDashoffset: '0' }], effect);
     reveal.onfinish = () => {
-      line.removeAttribute('pathLength');
+      for (const each of measured) {
+        each.removeAttribute('pathLength');
+      }
     };
 
     this.fadeIn(target, effect);

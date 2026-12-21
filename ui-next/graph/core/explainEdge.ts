@@ -124,7 +124,7 @@ export function edgeExplanations(read: Read, scope: Scope, revoke: () => void): 
   return {
     stop,
     // The answer is the cached promise itself: every card that shows one relationship holds the same read, which an async function would wrap in another.
-    // eslint-disable-next-line @typescript-eslint/promise-function-async
+    // oxlint-disable-next-line typescript/promise-function-async -- the answer is the cached promise itself, which an async function would wrap in another
     ask: (id) => {
       if (!active) {
         return NO_EXPLANATION;
