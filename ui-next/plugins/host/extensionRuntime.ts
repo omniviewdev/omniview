@@ -27,7 +27,7 @@ type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'detail
   | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** Pure graph helpers read only their inputs. The runtime deeply freezes the shared graphLenses presets. Neither grants graph access. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
-  'membersOf', 'notedGroups', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
+  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
 type PassedGraph = (typeof GRAPH)[number];
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
@@ -68,7 +68,7 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
   /** Keeps a store that the copy opened until it is closed or the load ends, and hands back its members with a close that lets it go. */
   const track = <Store extends { readonly close: () => Promise<void> }>(store: Store): Store => {
     stores.add(store);
-    // eslint-disable-next-line @typescript-eslint/promise-function-async -- the answer is the store's own promise, the same one for every call, as its close gives it
+    // oxlint-disable-next-line typescript/promise-function-async -- the answer is the store's own promise, the same one for every call, as its close gives it
     return Object.freeze({ ...store, close: () => {
       stores.delete(store);
       return store.close();
@@ -162,7 +162,7 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     },
     // The imperative twin of `useConnections`, for a command: asked once, as the contributor's plugin, and refused once its load is withdrawn. The copy is fenced per LOAD and not per run of a command, because it cannot tell which run a call comes from: after a command's deadline, its offer turned off
     // or the connection to the host lost its `signal` aborts and `openPage` and `copyText` refuse, but a call that its code goes on to make here is refused only when the contributor's load is withdrawn (`extension-api-v1.md`, "Commands", "Your backend").
-    // eslint-disable-next-line @typescript-eslint/promise-function-async -- a refused call throws, as every other function of the copy does, and does not reject: async would change what the table of the copy's refusals says
+    // oxlint-disable-next-line typescript/promise-function-async -- a refused call throws, as every other function of the copy does, and does not reject: async would change what the table of the copy's refusals says
     listConnections: options => {
       ready('listConnections');
       return runtime.listConnections({ ...options, plugin: contributor });

@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- the kit compiles with noUncheckedIndexedAccess and the lint project (tsconfig.app.json) does not, so the assertions on indexed access are needed by tsc and look unneeded to the rule. The loops here read a keyed element, not `.at()`: in a first call the builtin costs about twice as much, in a pass over 14,000 connections. */
+// The loops read a keyed element, not `.at()`: in a first call the builtin costs about twice as much, in a pass over 14,000 connections.
 import { compactFrames } from './frameDepth';
 import { compare } from './model';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphGroup, GraphReductions } from './types';

@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, resolveColumns, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, resolveColumns, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -98,7 +98,9 @@ function summaryLead(summary: ListSummaryV1 | undefined, definition: Pick<ListPa
 /** Where the focus goes when a selection that held it ends: the toolbar's search, else the list's own region. */
 function focusList(from: Element) {
   const view = from.closest('[data-ov-view]');
-  (view?.querySelector<HTMLElement>('[data-ov-block="toolbar"] input[type="search"]') ?? view?.querySelector<HTMLElement>('[role="region"]'))?.focus({ preventScroll: true });
+  if (view && !focusEntry(view)) {
+    view.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
+  }
 }
 
 type SelectionAuthority = {
@@ -122,6 +124,8 @@ function guardBatch<TRow>(batch: ListSelectionBatch<TRow>, authority: RefObject<
 
 type LegacyListProps<TRow> = ListShellProps<TRow> & {
   readonly kind?: 'list' | undefined;
+  /** A stand-in for another page has no searchable collection of its own. */
+  readonly searchable?: boolean;
   readonly definition: ListPageDefinition<TRow>;
   readonly source: ListSource<TRow>;
 };
@@ -163,7 +167,7 @@ export function ListPage<TRow>(props: ListPageProps<TRow>) {
   return props.kind === 'filter-list' ? <FilterList {...props} /> : <LegacyList {...props} />;
 }
 
-function LegacyList<TRow>({ definition, source, memory, summary, ...shell }: LegacyListProps<TRow>) {
+function LegacyList<TRow>({ definition, source, memory, summary, searchable = true, ...shell }: LegacyListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
     initial: keptSearch(opened),
@@ -176,14 +180,13 @@ function LegacyList<TRow>({ definition, source, memory, summary, ...shell }: Leg
   const view = useMemo(() => deriveListView(definition, source, { text, filter: chosen }), [definition, source, text, chosen]);
 
   const clear = (event: MouseEvent<HTMLButtonElement>) => {
-    const toolbar = event.currentTarget.closest('[role="group"]');
     search.clear();
     if (chosen !== null) {
       setChosen(null);
       memory?.write(keepFilter(memory.read(), null));
     }
 
-    toolbar?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+    focusList(event.currentTarget);
   };
 
   return (
@@ -212,7 +215,7 @@ function LegacyList<TRow>({ definition, source, memory, summary, ...shell }: Leg
           }
         },
       }}
-      toolbar={
+      toolbar={searchable ? (
         <>
           <SearchField label={`Search ${definition.title}`} value={search.draft} onValueChange={search.change} onSubmit={search.flush} />
           {view.active ? (
@@ -221,7 +224,7 @@ function LegacyList<TRow>({ definition, source, memory, summary, ...shell }: Leg
             </Button>
           ) : null}
         </>
-      }
+      ) : undefined}
     />
   );
 }

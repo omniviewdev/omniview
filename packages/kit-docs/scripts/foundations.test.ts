@@ -212,7 +212,7 @@ describe('the files the pages load', () => {
 
   test('foundations/tokens.json is what the builder makes of Kit at the revision', () => {
     const written = read<TokensFile>('foundations/tokens.json');
-    assert.equal(written.groups.reduce((sum, { tokens: members }) => sum + members.length, 0), 193);
+    assert.equal(written.groups.reduce((sum, { tokens: members }) => sum + members.length, 0), 196);
     for (const group of written.groups) {
       const expected = tokens.groups.find(({ id }) => id === group.id)!;
       assert.deepEqual(group.tokens.map(({ name }) => name), expected.tokens.map(({ name }) => name));
@@ -225,8 +225,8 @@ describe('the files the pages load', () => {
   test('the token index for agents has the values beside the names', () => {
     const { revision } = read<{ revision: string }>('foundations/tokens.json');
     const index = read<{ tokens: string[]; themes: { id: string }[]; values: Record<string, { by: string; value?: string; values?: Record<string, string> }> }>(`revisions/${revision}/tokens.json`);
-    assert.equal(index.tokens.length, 193);
-    assert.equal(Object.keys(index.values).length, 193);
+    assert.equal(index.tokens.length, 196);
+    assert.equal(Object.keys(index.values).length, 196);
     assert.equal(index.themes.length, 9);
     assert.equal(index.values['--ov-bg-island']?.values?.void, '#191A1C');
     assert.equal(index.values['--ov-spacing-8']?.value, '8px');

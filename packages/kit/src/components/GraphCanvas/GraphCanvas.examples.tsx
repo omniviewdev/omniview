@@ -432,7 +432,7 @@ function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
 }
 
 /** A flow on a stage. Start fitted and leave the camera to the canvas until someone asks for a particular scale. */
-function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups = graph.groups, hint, inspect, presets = false }: {
+function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups = graph.groups, hint, inspect, presets = false, animate = false }: {
   readonly graph: FlowSample;
   readonly label: string;
   readonly kinds?: Readonly<Record<string, GraphKind>>;
@@ -445,6 +445,8 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
   /** What the inspector says of the selection, when the caller reads more of it than the original's name. */
   readonly inspect?: (nodeId: string | undefined, edgeId: string | undefined) => ReactNode;
   readonly presets?: boolean;
+  /** Plays the changes of the graph as the canvas does when a host asks for motion. */
+  readonly animate?: boolean;
 }) {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(undefined);
@@ -527,6 +529,7 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
           nouns={SAMPLE_NOUNS}
           status={status}
           layout="flow"
+          animate={animate}
           centreId={centreId}
           direction={direction}
           onDirectionChange={onDirectionChange}
@@ -616,6 +619,7 @@ function liveEdges(instances: readonly Instance[]): SampleGraph['edges'] {
 function LiveSimulation() {
   const [watch, setWatch] = useState(initialWatch);
   const [fold, setFold] = useState(false);
+  const [animate, setAnimate] = useState(true);
   const [session, setSession] = useState(0);
   const { instances, starting, failed, serial, message } = watch;
   const edges = useMemo(() => liveEdges(instances), [instances]);
@@ -642,17 +646,18 @@ function LiveSimulation() {
     };
   }, [starting]);
 
-  function change(action: 'scale' | 'remove' | 'replace' | 'reschedule') {
-    const outgoing = action === 'scale' ? undefined : action === 'reschedule' ? move : target;
-    const count = action === 'scale' ? 3 : action === 'remove' ? 0 : 1;
+  function change(action: 'scale' | 'remove' | 'replace' | 'reschedule' | 'migrate') {
+    const outgoing = action === 'scale' ? undefined : action === 'reschedule' || action === 'migrate' ? move : target;
+    const count = action === 'scale' ? 3 : action === 'remove' || action === 'migrate' ? 0 : 1;
     const incoming = Array.from({ length: count }, (_, index): Instance => ({
       id: `api-7d9f-b${String(serial + index + 1).padStart(3, '0')}`,
       account: action === 'reschedule' ? destination.id : 'live',
     }));
-    // A replacement stays in the same family. A transfer joins the end of the other account's queue.
+    // A replacement stays in the same family. A transfer joins the end of the other account's queue. A migration is the same instance, which has a new place and no new name.
+    const moved: readonly Instance[] = action === 'migrate' ? [{ id: move.id, account: destination.id }] : [];
     const next = action === 'replace'
       ? instances.flatMap((item) => item === outgoing ? incoming : item)
-      : [...(outgoing === undefined ? instances : instances.filter((item) => item !== outgoing)), ...incoming];
+      : [...(outgoing === undefined ? instances : instances.filter((item) => item !== outgoing)), ...incoming, ...moved];
     let note = 'Added three instances to the live account.';
     if (action === 'remove') {
       note = `Removed ${target.id} from the live account.`;
@@ -660,6 +665,8 @@ function LiveSimulation() {
       note = `Replaced ${target.id} with ${incoming.at(0)!.id}.`;
     } else if (action === 'reschedule') {
       note = `Rescheduled ${move.id} on ${destination.host} as ${incoming.at(0)!.id}.`;
+    } else if (action === 'migrate') {
+      note = `Migrated ${move.id} to ${destination.host}.`;
     }
 
     setWatch({
@@ -685,13 +692,17 @@ function LiveSimulation() {
         error = true;
       }
 
-      cards.push({ id: item.id, label: item.id, kind: 'instance', groupId: host, step: 3, state: 'present', activity, stateLabel, form: fold ? undefined : 'card' });
+      const role = activity === 'error' ? 'error' : activity === 'progress' ? 'progress' : 'healthy';
+      cards.push({ id: item.id, label: item.id, kind: 'instance', groupId: host, step: 3, state: 'present', activity, stateLabel, status: { role, label: stateLabel }, form: fold ? undefined : 'card' });
     }
 
+    const accountActivity = error ? 'attention' : ready < members.length ? 'progress' : 'healthy';
+    const accountWord = `${String(ready)} of ${String(members.length)} ready`;
     cards.push({
       id, label, kind: 'account', groupId: host, step: 2, state: 'present',
-      activity: error ? 'attention' : ready < members.length ? 'progress' : 'healthy',
-      stateLabel: `${String(ready)} of ${String(members.length)} ready`,
+      activity: accountActivity,
+      stateLabel: accountWord,
+      status: { role: accountActivity, label: accountWord },
     });
   }
 
@@ -731,10 +742,16 @@ function LiveSimulation() {
             <Button size="compact" disabledReason={standby.length === 1 ? keepOne : undefined} description={`Replace ${move.id} on ${destination.host}.`} onClick={() => {
               change('reschedule'); 
             }}>Reschedule</Button>
+            <Button size="compact" disabledReason={standby.length === 1 ? keepOne : undefined} description={`Move ${move.id} to ${destination.host}, keeping its name.`} onClick={() => {
+              change('migrate'); 
+            }}>Migrate</Button>
             <Button size="compact" pressed={fold} onClick={() => {
               setFold(!fold);
               setWatch({ ...watch, message: fold ? 'Each instance has its own card.' : 'The canvas can stack matching siblings in families of four or more.' });
             }}>Allow stacks</Button>
+            <Button size="compact" pressed={animate} description="Play each change as one short sequence. Either reduced-motion setting, the window's or the system's, plays none." onClick={() => {
+              setAnimate(!animate);
+            }}>Animate</Button>
           </div>
           <Button size="compact" icon="rotate-ccw" variant="ghost" onClick={() => {
             setWatch(initialWatch());
@@ -756,6 +773,7 @@ function LiveSimulation() {
         direction="right"
         label={`Live API release across three accounts, ${report}`}
         status={`${message} ${report}.`}
+        animate={animate}
         hint="Select an account, instance or connection to inspect it. List includes waiting instances. Tidy makes room."
       />
     </div>
@@ -972,6 +990,12 @@ function StatusGallery() {
 
 /**
  * Replace an instance in place, then scale up in a single batch. Inspect the waiting instances in List. Fit changes only the camera; Tidy makes room in sibling order; Re-arrange draws the current graph from scratch. Reset replays the same starting data.
+ *
+ * With Animate on, each batch plays as one sequence of at most 600 ms, and one button plays each event of it. Scale up: a new card enters in its slot and its line draws in from the release. Remove instance: a card leaves and its slot stays a hole.
+ * Replace instance: the old card leaves and the new one enters in the same slot. Reschedule: the same, on another host. Migrate: the same instance moves to another host, and a copy of its card travels from the frame of the old host to the new one.
+ * A new instance starts (a turning glyph) and becomes ready (its glyph and ink cross-fade) 1.4 seconds later. Instance turns unready: its glyph and ink cross-fade and its border pulses once, and the count of its account changes.
+ * Allow stacks, then Scale up: the cards slide into a stack and its count ticks. With the stack, Instance turns unready: the failing instance grows out of it. Close a host's frame and open it again: its cards fade as the frame folds into a card, and the reverse.
+ * Tidy and Re-arrange move the cards that stay; a change that arrives while the example runs (a watch update) never does. Nothing plays when Animate is off, when the window's motion setting says reduced, or when the system asks for less motion and the window does not say normal.
  * @layout fill
  * @height 620
  */

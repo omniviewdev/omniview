@@ -1,13 +1,15 @@
-import { Badge, Button, CellView, Count, ErrorBody, Line, ListRows, ResourceRef, SectionCard, Text, type ListRow } from '@omniviewdev/kit';
-import { useState, type ReactNode } from 'react';
+import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Line, ListRows, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type ListRow } from '@omniviewdev/kit';
+import type { HistoryShowResultV1 } from '@omniviewdev/runtime/ui/v2';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
 import type { Group, Relationships, Row } from './model';
 import type { RelationshipsPort } from './port';
-import { useRelationships, type RelationshipsRequest } from './read';
+import { useRelationships, type RelationshipGraphData, type RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
+import { RelationshipGraph } from './RelationshipGraph';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
-import { FAILED, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS } from './words';
+import { FAILED, GRAPH, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS } from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
@@ -23,10 +25,12 @@ type Props = {
   readonly request: RelationshipsRequest;
   /** The page's Refresh. */
   readonly refreshes: Refreshes;
+  /** The window's history grant for this page's original object, never for a selected neighbour. */
+  readonly openInGraph?: (() => HistoryShowResultV1) | undefined;
 };
 
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */
-export function RelationshipsSection({ port, request, refreshes }: Props) {
+export function RelationshipsSection({ port, request, refreshes, openInGraph }: Props) {
   const { state, live, refresh } = useRelationships(port, request, refreshes);
   switch (state.kind) {
     case 'loading':
@@ -43,7 +47,7 @@ export function RelationshipsSection({ port, request, refreshes }: Props) {
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said relationships={state.relationships} live={live} /> : null;
+      return state.relationships.visible ? <Said relationships={state.relationships} graph={state.graph} live={live} openInGraph={openInGraph} /> : null;
   }
 }
 
@@ -64,15 +68,49 @@ function Marks({ relationships, live: current }: { readonly relationships: Relat
   );
 }
 
-function Said({ relationships, live }: { readonly relationships: Relationships; readonly live: boolean }) {
+type SaidProps = Pick<Props, 'openInGraph'> & {
+  readonly relationships: Relationships;
+  readonly graph: RelationshipGraphData | undefined;
+  readonly live: boolean;
+};
+
+function Said({ relationships, live, graph, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast } = relationships;
+  // L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all".
+  const [view, setView] = useState<GraphView | 'expanded'>('list');
+  const [direction, setDirection] = useState<GraphFlowDirection>();
+  const actions = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (view === 'expanded') {
+      actions.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+    }
+  }, [view]);
+
+  const controls = (
+    <div className={styles.actions} ref={actions}>
+      <Marks relationships={relationships} live={live} />
+      {graph === undefined && view === 'list' ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
+    </div>
+  );
   return (
-    <SectionCard title={TITLE} count={exact ? count : undefined} actions={<Marks relationships={relationships} live={live} />} data-detail-section={SECTION_ID}>
+    <SectionCard title={TITLE} count={exact ? count : undefined} actions={controls} data-detail-section={SECTION_ID}>
       {groups.length === 0 && notRead.length === 0 ? null : (
         <div className={styles.body}>
-          {groups.map((group) => (
-            <GroupRows key={group.id} group={group} atLeast={!exact} />
-          ))}
+          {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
+          {view !== 'graph' || graph === undefined ? groups.map((group) => (
+            <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} />
+          )) : (
+            <RelationshipGraph
+              data={graph}
+              direction={direction}
+              onDirectionChange={setDirection}
+              onViewChange={(next) => {
+                setView(next === 'list' ? 'expanded' : next); 
+              }}
+              openInGraph={openInGraph}
+              rowOf={rowOf}
+            />
+          )}
           {notRead.length === 0 ? null : (
             <section className={styles.group} aria-label={NOT_READ.title}>
               <Line as="div" gap={8}>
@@ -137,8 +175,8 @@ function rowOf(row: Row): ListRow {
 }
 
 /** One relationship read one way: its words and its count over its first rows, and the button that shows the rest. */
-function GroupRows({ group, atLeast }: { readonly group: Group; readonly atLeast: boolean }) {
-  const [all, setAll] = useState(false);
+function GroupRows({ group, atLeast, expanded }: { readonly group: Group; readonly atLeast: boolean; readonly expanded: boolean }) {
+  const [all, setAll] = useState(expanded);
   const more = group.rows.length > FIRST;
   return (
     <section className={styles.group} aria-label={group.label} data-relationship={group.type} data-reading={group.reading}>

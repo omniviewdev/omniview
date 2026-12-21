@@ -3,7 +3,7 @@ import { useLayoutEffect, useState } from 'react';
 
 declare global {
   // Global augmentation: only an interface can merge into `Window`.
-  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+  // oxlint-disable-next-line typescript/consistent-type-definitions
   interface Window {
     __stress?: { readonly renderMs: number };
   }

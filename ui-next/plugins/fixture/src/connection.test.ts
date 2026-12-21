@@ -22,10 +22,10 @@ const FACTS = {
   south: { id: 'south-0c3d9e1f42', description: 'Fixture · region two', items: ['harbor-gate', 'tide-table', 'keel-check'] },
 } as const;
 
-/* eslint-disable @typescript-eslint/consistent-type-assertions -- a test names only the id, the name and the description of a connection */
+/* oxlint-disable typescript/consistent-type-assertions -- a test names only the id, the name and the description of a connection */
 const north = { id: FACTS.north.id, name: 'north', description: FACTS.north.description } as Connection;
 const south = { id: FACTS.south.id, name: 'south', description: FACTS.south.description } as Connection;
-/* eslint-enable @typescript-eslint/consistent-type-assertions */
+/* oxlint-enable typescript/consistent-type-assertions */
 
 describe('the connections fixture', () => {
   it('chooses the connection the route names, and the first one for a route that names none or an unknown one', () => {

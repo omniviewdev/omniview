@@ -342,6 +342,7 @@ export function QueryPanel({ model, state, say }: PanelProps) {
           }, request)}
           signature={signatureOf}
           accessibleLabel={STATEMENT.editor}
+          autoFocus
           value={query.text}
           onChange={model.setStatement}
           markers={query.markers}

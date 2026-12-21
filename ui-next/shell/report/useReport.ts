@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { categoryOf, missing, withLiteral } from './model';
 import type { CaptureClient, CaptureStatus, Draft, Form, IssueLink, LaunchClient, Preview, ReportClient, SaveResult } from './types';
 
@@ -42,7 +42,9 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
   const [slowness, setSlowness] = useState<Slowness>(NO_SLOWNESS);
   const newest = useRef(0);
   const current = useRef(draft);
-  current.current = draft;
+  useLayoutEffect(() => {
+    current.current = draft;
+  }, [draft]);
 
   const settle = useCallback((next: Draft): void => {
     setDraft(next);
@@ -142,7 +144,9 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     [ask, client, crashId, form.category, form.plugin, takeRetro],
   );
   const again = useRef(rebuild);
-  again.current = rebuild;
+  useLayoutEffect(() => {
+    again.current = rebuild;
+  }, [rebuild]);
 
   // A recording ends by itself after its window: ask now and then, and collect the draft again when it has, so that it holds the profiles.
   const recording = slowness.phase === 'recording';

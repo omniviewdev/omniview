@@ -40,6 +40,7 @@ export function ConsentSheet({ reason, level, changed, busy, failed, onSave, onN
   return (
     <Sheet title={CONSENT_TITLE} size="narrow" icon="activity" onClose={onNotNow} closeDisabledReason={busy ? 'Wait for the choice to be saved.' : undefined} describedBy={aboutId} data-consent-part="sheet" footer={
       <FormActions
+        autoFocus="cancel"
         primary={{ label: 'Save', busy, disabledReason: saveReason ?? (busy ? 'Wait for the choice to be saved.' : undefined), onSelect: () => {
           if (isChoice(chosen)) {
             onSave(chosen);

@@ -233,7 +233,7 @@ describe('ListPage: the header is a keyboard control', () => {
     render(page());
     const stops: string[] = [];
     await user.tab();
-    while (document.activeElement !== null && document.activeElement.closest('thead') === null && stops.length < 40) {
+    while (document.activeElement?.closest('thead') === null && stops.length < 40) {
       stops.push(document.activeElement.textContent ?? '');
       await user.tab();
     }

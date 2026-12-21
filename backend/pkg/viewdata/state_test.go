@@ -191,6 +191,31 @@ func TestADataStateIsWrittenWithTheNamesOfThePlan(t *testing.T) {
 	require.Contains(t, string(encoded), `"error":{"code":"TIMEOUT","message":"This data cannot be reached right now."}`)
 }
 
+// The row of the early first page: a page is loading, stale and partial whatever the source says of the whole, it says a bound cut it only when the source offered more, and it is never taken for a
+// healthy answer. It tells nothing of the owner's own words, of a count or of an error, so a row of the session table that a page could be mistaken for is not one.
+func TestTheEarlyFirstPageIsLoadingStalePartialAndNeverHealthy(t *testing.T) {
+	key := sessionKey(t)
+	whole := StateOfPage(key, observed(), false)
+	require.Equal(t, DataState{
+		Phase: PhaseLoading, Freshness: FreshnessStale, Coverage: CoveragePartial, Truncated: TruncationNone, AsOf: observed(),
+		Source: StateSource{Owner: OwnerSessions, Key: key.String()},
+	}, whole)
+	cut := StateOfPage(key, observed(), true)
+	require.Equal(t, TruncationLimit, cut.Truncated, "a page that the source offered more than is cut by a limit")
+	cut.Truncated = TruncationNone
+	require.Equal(t, whole, cut, "and says nothing else differently")
+
+	for _, state := range []DataState{whole, StateOfPage(key, time.Time{}, true)} {
+		require.NotEqual(t, PhaseReady, state.Phase, "a page is never a ready answer")
+		require.NotEqual(t, CoverageComplete, state.Coverage, "and never says it is all of the rows")
+		require.NotEqual(t, FreshnessLive, state.Freshness, "and is never kept current")
+		require.Nil(t, state.Error)
+	}
+	encoded, err := json.Marshal(StateOfPage(key, time.Time{}, false))
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "asOf", "a page read at no known time says none")
+}
+
 // The words of the plan are the words of the constants, and a word is written once.
 func TestTheWordsOfAStateAreThePlansWords(t *testing.T) {
 	phases := []Phase{PhaseIdle, PhaseLoading, PhaseReady, PhaseFailed, PhaseDenied, PhaseUnavailable, PhaseNotFound, PhaseReplaced}

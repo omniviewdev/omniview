@@ -84,6 +84,50 @@ beforeEach(() => {
   vendor.attachSurface.mockImplementation(() => vi.fn());
 });
 
+describe('editor entry', () => {
+  it('waits for explicit entry into an editable tab instead of taking focus on mount', () => {
+    const node = document.createElement('div');
+    node.tabIndex = -1;
+    document.body.append(node);
+    const input = props({ onChange: vi.fn() });
+    vendor.leases.push(fakeLease(input.value));
+    const made = createSource(node, {}, vi.fn());
+    try {
+      made.update(input, true);
+      expect(vendor.widget.focus).not.toHaveBeenCalled();
+      node.focus();
+      expect(vendor.widget.focus).toHaveBeenCalledTimes(1);
+    } finally {
+      made.dispose();
+      node.remove();
+    }
+  });
+
+  it('hands pending and repeated entry to the editor, but never when the view is inactive', () => {
+    const node = document.createElement('div');
+    node.tabIndex = -1;
+    document.body.append(node);
+    node.focus();
+    const input = props({ autoFocus: true });
+    vendor.leases.push(fakeLease(input.value));
+    const made = createSource(node, {}, vi.fn());
+    try {
+      made.update(input, true);
+      expect(vendor.widget.focus).toHaveBeenCalledTimes(1);
+      node.blur();
+      node.focus();
+      expect(vendor.widget.focus).toHaveBeenCalledTimes(2);
+      made.update(input, false);
+      node.blur();
+      node.focus();
+      expect(vendor.widget.focus).toHaveBeenCalledTimes(2);
+    } finally {
+      made.dispose();
+      node.remove();
+    }
+  });
+});
+
 describe('the language of the text in the source editor', () => {
   it('is registered before the model is asked for, and the model is in the language by its name', () => {
     const { lease } = surface(props());

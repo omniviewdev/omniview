@@ -21,6 +21,8 @@ const NOT_READ_ORDER: readonly NotReadReason[] = ['refused', 'pending', 'unobser
 
 /** One resource at the far end of a relationship of the group. */
 export type Row = {
+  /** The node in this answer, shared by all groups that name it. Never used as an identity across answers. */
+  readonly nodeIndex: number;
   /** Names the row in its group. */
   readonly key: string;
   /** How far under an owner of the group it is drawn: zero for a row of its own. */
@@ -304,6 +306,7 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames): R
         const unchecked = node.unresolved && !held.recorded;
         const removed = node.state === 'removed' && !unchecked;
         return {
+          nodeIndex: index,
           key: `${id}\u0000${node.resource.addressKey}\u0000${incarnation ?? ''}`,
           depth: Math.min(depth, MOST_DEPTH),
           visual: { visual: resourceVisualKey(node.resource.addressKey), type: typeVisualKey(address.provider, address.type) },

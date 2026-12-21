@@ -184,7 +184,7 @@ export class Batcher {
     this.#cancelTimers();
   }
 
-  // eslint-disable-next-line @typescript-eslint/promise-function-async -- a flush asked for while one is in flight gets that batch's own promise, which an async function would wrap
+  // oxlint-disable-next-line typescript/promise-function-async -- a flush asked for while one is in flight gets that batch's own promise, which an async function would wrap
   flush(_reason: FlushReason): Promise<void> {
     if (this.#inFlight) {
       this.#again = true;

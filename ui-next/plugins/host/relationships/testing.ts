@@ -164,5 +164,5 @@ export function createSourceDouble(around: GraphNeighbourhood | undefined) {
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
     catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
   };
-  return { source, double, asked: double.asked };
+  return { source, double, asked: double.asked, calls: graph.calls };
 }

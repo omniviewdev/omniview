@@ -144,9 +144,10 @@ export function graphLensChoices(read?: ReadNeighbourhood, visuals?: Pick<Visual
 
 /**
  * The next neighbourhood's projection. Start with status and the lens. Then reserve space for predicates before groups and chips,
- * including declarations that cannot match until their facts arrive. Omit the visual reader for rings.
+ * including declarations that cannot match until their facts arrive. Omit the visual reader for rings. A type's own grouping decides the
+ * frames only where no lens and no choice of the person does, even a choice of none: otherwise its fact would be read for nothing.
  */
-export function graphHintAttributes(lens: GraphLens | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[] {
+export function graphHintAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly string[] {
   const base = graphAttributes(lens, status);
   if (!read || !visuals || base.length === ATTRIBUTE_LIMIT) {
     return base;
@@ -187,10 +188,12 @@ export function graphHintAttributes(lens: GraphLens | undefined, status: boolean
       }
     }
   }
-  for (const types of projections) {
-    for (const type of types) {
-      if (type.groupBy && fullAfter(type.groupBy.fact)) {
-        return names;
+  if (lens?.groupBy === undefined) {
+    for (const types of projections) {
+      for (const type of types) {
+        if (type.groupBy && fullAfter(type.groupBy.fact)) {
+          return names;
+        }
       }
     }
   }

@@ -245,14 +245,6 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
     layoutKey: `${keys.length}:${tail ?? ''}:${footer ?? ''}`,
   });
 
-  // The focus goes in once the popup is placed: a box that is not drawn yet takes no focus.
-  const placed = placement !== undefined;
-  useLayoutEffect(() => {
-    if (placed) {
-      popup.current?.querySelector<HTMLElement>('input[type="search"]')?.focus({ preventScroll: true });
-    }
-  }, [placed, popup]);
-
   // A pause in typing settles the text, and Enter settles it now.
   useEffect(() => {
     const timer = setTimeout(() => {

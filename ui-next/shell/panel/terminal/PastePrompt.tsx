@@ -1,6 +1,6 @@
 import { Button } from '@omniviewdev/kit';
-import { useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import { rememberFocus, restoreFocus } from '../../palette/focus';
+import { useId, useSyncExternalStore } from 'react';
+import { useModalFocus } from '../../useModalFocus';
 import type { PasteGuard, PastePrompt as Prompt } from './pasteGuard';
 import styles from './PastePrompt.module.css';
 
@@ -14,30 +14,11 @@ const count = (n: number): string => n.toLocaleString('en-US');
 type PromptDialogProps = { readonly guard: PasteGuard; readonly prompt: Prompt };
 
 function PromptDialog({ guard, prompt }: PromptDialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModalFocus('[data-paste-prompt="cancel"]');
   const ids = useId();
   const titleId = `${ids}-title`;
   const bodyId = `${ids}-body`;
   const { preview } = prompt;
-
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return undefined;
-    }
-
-    const remembered = rememberFocus();
-    if (!element.open) {
-      element.showModal();
-    }
-
-    element.querySelector<HTMLElement>('[data-paste-prompt="cancel"]')?.focus({ preventScroll: true });
-    return () => {
-      queueMicrotask(() => {
-        restoreFocus(remembered);
-      });
-    };
-  }, []);
 
   return (
     <dialog

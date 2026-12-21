@@ -88,7 +88,7 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => {
     ...runtime,
     Call: {
       ...runtime.Call,
-      // eslint-disable-next-line @typescript-eslint/promise-function-async -- An async wrapper loses the binding promise's cancel method.
+      // oxlint-disable-next-line typescript/promise-function-async -- An async wrapper loses the binding promise's cancel method.
       ByName: (name: string, ...args: unknown[]) => name.endsWith('.EstateInventoryBinding.AttachEstateInventory')
         ? Object.assign(world.attachInventory(), { cancel: world.cancelAttachment })
         : runtime.Call.ByName(name, ...args),

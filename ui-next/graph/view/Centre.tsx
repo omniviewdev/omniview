@@ -12,6 +12,8 @@ import { PageMenu } from './Legend';
 import styles from './Page.module.css';
 import { SchemaCanvas } from './Schema';
 import { AccessScreen } from './States';
+import { useNarrow } from './useNarrow';
+import { STRUCTURE_ROOM, StructureContext, useStructure, useStructureCanvas, type StructureBinding } from './useStructure';
 import { ViewTabs } from './ViewTabs';
 
 // The pane with the graph: a toolbar, what the page has to say about what is drawn, the canvas, the time axis and the status line. Every sentence and every state comes from `present.ts`; a choice is a call on the model.
@@ -59,31 +61,34 @@ const LEGENDS = {
 
 const STEPS = [1, 2, 3, 4, 5].map((count) => ({ value: String(count), label: TOOLBAR.stepOption(count) }));
 
-function Toolbar({ model, state }: { readonly model: GraphModel; readonly state: GraphSnapshot }) {
+function Toolbar({ model, state, controls }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly controls: StructureBinding }) {
+  const [lane, narrow] = useNarrow<HTMLDivElement>(STRUCTURE_ROOM);
   return (
-    <WorkspaceToolbar
-      label={LANDMARK.toolbar}
-      end={
-        <>
-          <GraphViewToggle view={state.ui.display} onViewChange={model.setDisplay} label={TOOLBAR.view} />
-          <PageMenu />
-        </>
-      }
-    >
-      {state.schema.shown ? null : (
-        <>
-          <Select
-            label={TOOLBAR.stepsLabel}
-            value={String(state.depth)}
-            options={STEPS}
-            onValueChange={(value) => {
-              model.setDepth(Number(value));
-            }}
-          />
-          <CompareToggle model={model} state={state} />
-        </>
-      )}
-    </WorkspaceToolbar>
+    <div ref={lane}>
+      <WorkspaceToolbar
+        label={LANDMARK.toolbar}
+        end={
+          <>
+            <GraphViewToggle view={controls.view} onViewChange={controls.onViewChange} label={TOOLBAR.view} compact={narrow} {...(state.schema.shown ? {} : { structure: controls.structure })} />
+            <PageMenu />
+          </>
+        }
+      >
+        {state.schema.shown ? null : (
+          <>
+            <Select
+              label={TOOLBAR.stepsLabel}
+              value={String(state.depth)}
+              options={STEPS}
+              onValueChange={(value) => {
+                model.setDepth(Number(value));
+              }}
+            />
+            <CompareToggle model={model} state={state} />
+          </>
+        )}
+      </WorkspaceToolbar>
+    </div>
   );
 }
 
@@ -94,10 +99,11 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
 const LAST_KNOWN = stateWords.label('live', true);
 const lastSeenNodes = (nodes: readonly CanvasNode[]): readonly CanvasNode[] => nodes.map((node) => (node.state === 'present' ? { ...node, state: 'last-seen' as const, stateLabel: LAST_KNOWN } : node));
 const lastSeenEdges = (edges: readonly CanvasEdge[]): readonly CanvasEdge[] => edges.map((edge) => (edge.state === 'present' ? { ...edge, state: 'last-seen' as const } : edge));
-type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly plan: CanvasPlan; readonly time: GraphTime; readonly run: (action: BannerAction) => void };
+type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly plan: CanvasPlan; readonly time: GraphTime; readonly run: (action: BannerAction) => void; readonly controls: StructureBinding };
 
-function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
+function Canvas({ model, state, say, plan, time, run, controls }: CanvasProps) {
   const { scene } = state;
+  const structured = useStructureCanvas(controls, scene);
   const gap = time === 'gap';
   const legendKey = state.request.compare === undefined ? (gap ? 'gap' : 'live') : gap ? 'compareGap' : 'compare';
   switch (plan.kind) {
@@ -142,8 +148,10 @@ function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
       return scene === undefined ? null : (
         <GraphCanvas
           state="ready"
+          {...structured}
           label={canvasLabelOf(state, say)}
           time={time}
+          animate={state.animate}
           nodes={time === 'gap' ? lastSeenNodes(scene.nodes) : scene.nodes}
           edges={time === 'gap' ? lastSeenEdges(scene.edges) : scene.edges}
           kinds={scene.kinds}
@@ -152,10 +160,9 @@ function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
           selectedId={state.selection?.kind === 'node' ? state.selection.id : undefined}
           selectedEdgeId={state.selection?.kind === 'edge' ? state.selection.id : undefined}
           steps={state.depth}
-          fit={String(state.depth)}
+          fit={controls.fit ?? String(state.depth)}
           legend={LEGENDS[legendKey]}
-          view={state.ui.display}
-          viewToggle="external"
+          view={controls.view}
           onSelect={(id) => {
             if (id === undefined) {
               model.deselect('node');
@@ -170,7 +177,7 @@ function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
               model.select({ kind: 'edge', id });
             }
           }}
-          onViewChange={model.setDisplay}
+          onViewChange={controls.onViewChange}
         />
       );
   }
@@ -219,6 +226,7 @@ function Axis({ model, state, timeZone, say, marked }: { readonly model: GraphMo
 
 /** What the Explore view shows under the strip of views: the toolbar, what the page says of what is drawn, the canvas, the time axis and the status line. */
 function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
+  const controls = useStructure('explore');
   const plan = canvasOf(state, say);
   // The first open: with nothing centred the canvas draws the map of the kinds, and there is no time to move, no steps and nothing to compare yet.
   const mapped = state.schema.shown;
@@ -254,10 +262,10 @@ function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
   return (
     <>
       <div className={styles.toolbar}>
-        <Toolbar model={model} state={state} />
+        <Toolbar model={model} state={state} controls={controls} />
       </div>
       <Banners banners={banners} run={run} />
-      <div className={styles.canvas}>{mapped ? <SchemaCanvas model={model} state={state} /> : <Canvas model={model} state={state} say={say} plan={plan} time={time} run={run} />}</div>
+      <div className={styles.canvas}>{mapped ? <SchemaCanvas model={model} state={state} /> : <Canvas model={model} state={state} say={say} plan={plan} time={time} run={run} controls={controls} />}</div>
       {plan.kind === 'failed' ? (
         <div className={styles.failure}>
           <Disclosure title={FAILURE.title}>
@@ -321,7 +329,9 @@ export function Centre(props: CentreProps) {
         <ViewTabs id={tabs} model={model} state={state} />
       </div>
       <TabPanel id={tabs} selected={view} data-graph-panel="">
-        <Panel {...props} />
+        <StructureContext.Provider value={props}>
+          <Panel {...props} />
+        </StructureContext.Provider>
       </TabPanel>
     </section>
   );

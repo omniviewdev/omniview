@@ -20,20 +20,16 @@ export function isUIFile(file) {
 // control to base-ui cannot apply there. Everything else (legacy imports, parse errors) still does; the new trees' own guards are
 // packages/kit/eslint and packages/kit/stylelint.config.mjs. `bench/table/` measures the kit's table and forks its parts to compare
 // strategies, so it draws the same native controls the kit does.
-const baseUIControlRules = new Set(['control-reset', 'native-control', 'native-datetime', 'ambiguous-react-control']);
 const newTrees = /^(?:ui-next|packages\/kit|packages\/kit-docs|bench\/table)\//;
 
 function inspect(file, text) {
-  const findings = inspectSource(file, text);
-  return newTrees.test(file) ? findings.filter(finding => !baseUIControlRules.has(finding.rule)) : findings;
-}
-
-function inspectSource(file, text) {
+  const checkControls = !newTrees.test(file);
   const findings = [];
   const add = (rule, line, message, identity) => findings.push({ rule, file, line, message, identity });
   if (file.endsWith('.css')) {
     try {
       const css = postcss.parse(text, { from: file });
+      if (!checkControls) return findings;
       css.walkDecls('all', decl => {
         if (decl.value.trim().toLowerCase() !== 'unset') return;
         const selector = decl.parent?.selector ?? '';
@@ -60,13 +56,18 @@ function inspectSource(file, text) {
     readFile: name => name === file ? text : undefined,
     getCanonicalFileName: name => name, useCaseSensitiveFileNames: () => true, getNewLine: () => '\n',
   };
-  const checker = ts.createProgram([file], { noResolve: true, noLib: true, allowJs: true, jsx: ts.JsxEmit.Preserve }, host).getTypeChecker();
+  // Import-only checks need binding information only for a possibly shadowed require.
+  let checker;
+  function symbolAt(node) {
+    checker ??= ts.createProgram([file], { noResolve: true, noLib: true, allowJs: true, jsx: ts.JsxEmit.Preserve }, host).getTypeChecker();
+    return checker.getSymbolAtLocation(node);
+  }
   const literal = node => node && (ts.isStringLiteralLike(node) ? node.text : ts.isJsxExpression(node) ? literal(node.expression) : undefined);
   const key = node => node && (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) ? node.text : undefined;
   const assignments = new Map();
   function indexAssignments(node) {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left)) {
-      const symbol = checker.getSymbolAtLocation(node.left);
+      const symbol = symbolAt(node.left);
       if (symbol) {
         const values = assignments.get(symbol) ?? [];
         values.push(node);
@@ -75,7 +76,7 @@ function inspectSource(file, text) {
     }
     ts.forEachChild(node, indexAssignments);
   }
-  indexAssignments(source);
+  if (checkControls) indexAssignments(source);
   function executionScope(node) {
     while (node.parent && !ts.isFunctionLike(node) && !ts.isSourceFile(node)) node = node.parent;
     return node;
@@ -98,7 +99,7 @@ function inspectSource(file, text) {
       return parent && member ? `${parent}.${member}` : undefined;
     }
     if (!ts.isIdentifier(node)) return undefined;
-    const symbol = checker.getSymbolAtLocation(node);
+    const symbol = symbolAt(node);
     for (const declaration of symbol?.declarations ?? []) {
       if (ts.isImportSpecifier(declaration)) {
         const module = declaration.parent.parent.parent.moduleSpecifier;
@@ -141,7 +142,7 @@ function inspectSource(file, text) {
     if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return resolveObject(node.expression, seen);
     if (ts.isObjectLiteralExpression(node)) return node;
     if (!ts.isIdentifier(node)) return undefined;
-    const symbol = checker.getSymbolAtLocation(node);
+    const symbol = symbolAt(node);
     if (assignments.has(symbol)) return undefined;
     for (const declaration of symbol?.declarations ?? []) {
       if (ts.isVariableDeclaration(declaration) && ts.isVariableDeclarationList(declaration.parent)
@@ -191,19 +192,21 @@ function inspectSource(file, text) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && literal(node.moduleSpecifier) && forbidden.test(literal(node.moduleSpecifier))) {
       emit('legacy-ui-import', node.moduleSpecifier, 'Legacy UI packages are not shared with plugins. Import @omniviewdev/base-ui (or its ai-ui/editors entrypoints).');
     }
-    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(node.expression) && node.expression.text === 'require' && !checker.getSymbolAtLocation(node.expression))) {
-      if (literal(node.arguments[0]) && forbidden.test(literal(node.arguments[0]))) emit('legacy-ui-import', node.arguments[0], 'Replace legacy UI dependency with @omniviewdev/base-ui.');
+    if (ts.isCallExpression(node) && forbidden.test(literal(node.arguments[0]) ?? '')
+      && (node.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(node.expression) && node.expression.text === 'require' && !symbolAt(node.expression))) {
+      emit('legacy-ui-import', node.arguments[0], 'Replace legacy UI dependency with @omniviewdev/base-ui.');
     }
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+    if (checkControls && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
       const native = ts.isIdentifier(node.tagName) && controls.has(node.tagName.text);
       if (native) emit('native-control', node.tagName, guidance);
       if (native || provenance(node.tagName)?.startsWith('@omniviewdev/base-ui.')) {
         inspectProps(node.attributes.properties);
       }
     }
-    if (ts.isCallExpression(node) && ['react.createElement', 'react.createElement:ambiguous'].includes(provenance(node.expression))) {
+    const callee = checkControls && ts.isCallExpression(node) ? provenance(node.expression) : undefined;
+    if (callee === 'react.createElement' || callee === 'react.createElement:ambiguous') {
       const native = controls.has(literal(node.arguments[0]));
-      if (native && provenance(node.expression) === 'react.createElement:ambiguous') {
+      if (native && callee === 'react.createElement:ambiguous') {
         emit('ambiguous-react-control', node, `A branch-dependent alias may call React.createElement for a native control. Resolve its binding for review. ${guidance}`);
       } else if (native) emit('native-control', node.arguments[0], guidance);
       const props = resolveObject(node.arguments[1]);
@@ -255,6 +258,8 @@ export async function checkFiles(root, files, options = {}) {
     const resolved = await realpath(absolute);
     if (!resolved.startsWith(`${root}${path.sep}`)) throw new Error(`Audit symlink escapes root: ${input}`);
     const current = inspect(file, await readFile(resolved, 'utf8'));
+    // The baseline can only subtract existing violations, never add one.
+    if (!current.length) continue;
     const counts = new Map();
     if (base) {
       const tracked = git(root, ['ls-tree', '-z', base, '--', file]);

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
@@ -24,11 +24,15 @@ import { buildHitIndex, type GraphTarget } from './hit';
 import type { FlowOptions, GraphLayout, PlacedEdge, PlacedNode } from './layout';
 import { graphZoom, type GraphZoom } from './levels';
 import { buildModel, type GraphModel } from './model';
+import { placementFrames, type MotionScene } from './motion';
+import { reducedMotion, useGraphMotionAllowed } from './motionGate';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { flowRows, graphRows } from './rows';
 import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph } from './shape';
 import type { GraphStatus } from './status';
 import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
+import { useGraphMotion } from './useGraphMotion';
+import { ProgressMotionContext, useProgressMotion } from './useProgressMotion';
 import { cameraTransform, fitContent, flowPreview, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
 import { WaitingView, waitingCounts, type Waiting } from './WaitingView';
 import { statusRoleLabel, WORDS, wordsFor } from './words';
@@ -89,11 +93,6 @@ const focusVisible = (element: Element): boolean => {
     return true;
   }
 };
-
-function prefersReducedMotion(): boolean {
-  const choice = document.documentElement.dataset.ovMotion;
-  return choice === 'reduced' || (choice !== 'normal' && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-}
 
 /** Whether two hover targets are the same thing (the compiler does not lower an optional chain at the end of the left side of `&&`, so the comparison is here). */
 const sameTarget = (a: GraphTarget | undefined, b: GraphTarget | undefined): boolean => a?.id === b?.id && a?.kind === b?.kind;
@@ -612,7 +611,14 @@ function memberLabels(rows: readonly GraphRow[], ids: readonly string[]) {
   return labels;
 }
 
-function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
+/**
+ * The sizes a fit is made from: the viewport, which is the middle row of the canvas, and the canvas it is a row of. The canvas takes what the host gives it. The viewport also loses what the canvas's own tools and footer take, which changes
+ * with the focus and the reductions, so only a change of the canvas is a reason to fit a view again.
+ */
+type Measures = { readonly size: GraphSize; readonly host: GraphSize };
+const UNMEASURED: Measures = { size: { width: 0, height: 0 }, host: { width: 0, height: 0 } };
+
+function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; readonly label: string; readonly root: RefObject<HTMLDivElement | null> }) {
   const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, boundaries, steps = 2, legend, animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onCollapse, onViewChange, onViewportChange, onEngineFailure } = canvas;
   const [inspecting, setInspecting] = useState(false);
   const localView = layout === 'flow' && onViewChange === undefined && canvas.view !== 'list';
@@ -625,7 +631,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const edgeNoun = nouns.edge.noun;
   const edgePlural = nouns.edge.plural;
   const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
-  const [size, setSize] = useState<GraphSize>({ width: 0, height: 0 });
+  const [measures, setMeasures] = useState<Measures>(UNMEASURED);
+  const { size, host } = measures;
   const measured = size.width > 0 && size.height > 0;
   // A summary's drawing id can change as originals arrive. Remember its logical frame instead,
   // separately from node and stack ids. A controlled frame stays closed until its owner agrees.
@@ -728,13 +735,15 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const stays = layout === 'rings';
   const crowded = stays && model.nodes.length > LABELLED_NODE_LIMIT;
   const readable = stays && !crowded;
-  // A flow gets one fit for a new drawing, never for a resize, a new bound, a fold or a live delta. It includes the strip of lane headers.
+  // A flow gets one fit for a new drawing, never for a new bound, a fold or a live delta. It includes the strip of lane headers. The box can still be settling when the drawing is first fitted (a toolbar above it wraps as the choice that drew the flow
+  // appears), so a view the person has not moved is fitted again when the canvas changes size, and one that they moved is never touched. The canvas's own tools and footer take height from the viewport as they come and go: that is no new box.
   const content = stays ? drawing?.scene.content : drawing?.scene.bounds;
-  const [held, setHeld] = useState<{ readonly key: number; readonly steps: number; readonly moved: boolean; readonly viewport: GraphViewport }>();
-  const refit = measured && content !== undefined && (stays || (view === 'graph' && placed !== undefined && placed.nodes.length > 0)) && (held?.key !== fitKey || (stays && !held.moved && !Object.is(held.steps, steps)));
+  const [held, setHeld] = useState<{ readonly key: number; readonly steps: number; readonly moved: boolean; readonly viewport: GraphViewport; readonly host: GraphSize }>();
+  const resized = !stays && held !== undefined && !held.moved && (held.host.width !== host.width || held.host.height !== host.height);
+  const refit = measured && content !== undefined && (stays || (view === 'graph' && placed !== undefined && placed.nodes.length > 0)) && (held?.key !== fitKey || resized || (stays && !held.moved && !Object.is(held.steps, steps)));
   const viewport = viewportProp ?? (refit ? fitContent(content, size, readable) : held?.viewport ?? IDENTITY);
   if (viewportProp === undefined ? refit : held?.key !== fitKey || !sameViewport(held.viewport, viewportProp)) {
-    setHeld({ key: fitKey, steps, moved: viewportProp !== undefined, viewport });
+    setHeld({ key: fitKey, steps, moved: viewportProp !== undefined, viewport, host });
   }
 
   const compact = measured && size.width < COMPACT_WIDTH;
@@ -1206,6 +1215,16 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   // A controlled viewport is the exception: the host decides which requests to accept, as they happen.
   const controlled = viewportProp !== undefined;
   const camera = useRef<HTMLDivElement>(null);
+  // Motion belongs to a live flow this canvas draws itself, and only when the caller asks for it (`animate`). Off, nothing here subscribes, observes or plans anything. A progress deadline outlives a trip to the list or a hidden page; only a mounted, measured flow plays.
+  const motionAllowed = useGraphMotionAllowed(animate && view === 'graph');
+  const animateFlow = animate && !stays && time === 'live' && !engineOn;
+  const playing = animateFlow && motionAllowed && measured;
+  const flowGroups = drawing?.flow.groups;
+  const groupForSummary = drawing?.flow.groupForSummary;
+  const placement = useMemo(() => playing && flowGroups !== undefined ? placementFrames(model, flowGroups) : undefined, [playing, model, flowGroups]);
+  const motionScene = useMemo((): MotionScene | undefined => playing && scene !== undefined ? { scene, placement, groupForSummary } : undefined, [playing, scene, placement, groupForSummary]);
+  const progress = useProgressMotion(scene, playing, animateFlow);
+  const motion = useGraphMotion(camera, motionScene, drawing?.intent ?? 'live', playing, fitKey, progress);
   const enginePaint = useRef<(() => void) | null>(null);
   const committed = useRef({ viewport, size, stays, crowded, nodes: cameraNodes });
   const desired = useRef<GraphViewport | undefined>(undefined);
@@ -1219,20 +1238,20 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const gesture = useRef<Gesture | undefined>(undefined);
   const pointers = useRef(new Map<number, GraphPoint>());
   const pinchBase = useRef<GraphViewport | undefined>(undefined);
-  const pendingSize = useRef<GraphSize | undefined>(undefined);
+  const pendingSize = useRef<Measures | undefined>(undefined);
 
   const currentView = () => desired.current ?? rendering.current ?? viewport;
   const interacting = () => gesture.current !== undefined || wheelPending.current || pinchBase.current !== undefined;
 
   // Never re-fit under a moving pointer. Coalesce a live resize with the same commit as settlement.
   const measure = useEffectEvent((element: HTMLDivElement) => {
-    const width = element.clientWidth;
-    const height = element.clientHeight;
-    const next = size.width === width && size.height === height ? undefined : { width, height };
+    const outer = root.current ?? element;
+    const now: Measures = { size: { width: element.clientWidth, height: element.clientHeight }, host: { width: outer.clientWidth, height: outer.clientHeight } };
+    const next = now.size.width === size.width && now.size.height === size.height && now.host.width === host.width && now.host.height === host.height ? undefined : now;
     if (interacting()) {
       pendingSize.current = next;
     } else if (next !== undefined) {
-      setSize(next);
+      setMeasures(next);
     }
   });
   useLayoutEffect(() => {
@@ -1250,10 +1269,14 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       measure(element);
     });
     observer.observe(element);
+    if (root.current !== null) {
+      observer.observe(root.current);
+    }
+
     return () => {
       observer.disconnect();
     };
-  }, [view]);
+  }, [view, root]);
 
   const cancelPointers = (element: HTMLDivElement | null) => {
     gesture.current = undefined;
@@ -1290,7 +1313,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     wheelPending.current = false;
     desired.current = undefined;
     if (pendingSize.current !== undefined) {
-      setSize(pendingSize.current);
+      setMeasures(pendingSize.current);
       pendingSize.current = undefined;
     }
   };
@@ -1299,7 +1322,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     stopMotion();
     if (!controlled) {
       rendering.current = next;
-      setHeld({ key: fitKey, steps, moved, viewport: next });
+      setHeld({ key: fitKey, steps, moved, viewport: next, host });
     }
 
     if (done || controlled) {
@@ -1490,7 +1513,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     };
   });
   const glide = (to: GraphViewport, moved = true) => {
-    if (!animate || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
+    if (!animate || reducedMotion() || typeof requestAnimationFrame !== 'function') {
       setView(to, true, moved);
       return;
     }
@@ -2166,26 +2189,29 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
           />
         ) : (
           <div ref={camera} className={styles.camera} data-ov-camera="true" data-ov-zoom={zoom}>
-            <GraphSceneView
-              scene={frame.scene}
-              decoration={decoration}
-              highlight={highlight}
-              viewport={viewport}
-              size={size}
-              zoom={zoom}
-              selectedId={selectedNode}
-              selectedEdgeId={frame.selectedEdgeId}
-              focusedId={ring ? focusId : undefined}
-              focusedEdgeId={ring ? focusedEdge : undefined}
-              hoveredId={hoveredId}
-              hoveredEdgeId={hoveredEdgeId}
-              labels={labels}
-              edgeLabels={edgeLabels}
-              sublabels={sublabels}
-              detail={detail}
-              time={time}
-              onImageError={onImageError}
-            />
+            <ProgressMotionContext.Provider value={progress}>
+              <GraphSceneView
+                scene={frame.scene}
+                motion={motion}
+                decoration={decoration}
+                highlight={highlight}
+                viewport={viewport}
+                size={size}
+                zoom={zoom}
+                selectedId={selectedNode}
+                selectedEdgeId={frame.selectedEdgeId}
+                focusedId={ring ? focusId : undefined}
+                focusedEdgeId={ring ? focusedEdge : undefined}
+                hoveredId={hoveredId}
+                hoveredEdgeId={hoveredEdgeId}
+                labels={labels}
+                edgeLabels={edgeLabels}
+                sublabels={sublabels}
+                detail={detail}
+                time={time}
+                onImageError={onImageError}
+              />
+            </ProgressMotionContext.Provider>
           </div>
         )}
       </div>
@@ -2321,8 +2347,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 export function GraphCanvas(props: GraphCanvasProps) {
   const { label, time = 'live', overlay, overlayAt = 'top', ...rest } = props;
   const legend = props.state === 'ready' && props.legend !== undefined;
+  const root = useRef<HTMLDivElement>(null);
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="graph-canvas" data-ov-state={props.state} data-ov-time={time} data-ov-legend={legend ? 'true' : undefined}>
+    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-part="graph-canvas" data-ov-state={props.state} data-ov-time={time} data-ov-legend={legend ? 'true' : undefined}>
       {props.state === 'loading' ? <LoadingBody label={label} /> : null}
       {props.state === 'empty' ? (
         <div className={styles.centred}>
@@ -2345,7 +2372,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           </Notice>
         </div>
       ) : null}
-      {props.state === 'ready' ? <ReadyBody canvas={props} label={label} /> : null}
+      {props.state === 'ready' ? <ReadyBody canvas={props} label={label} root={root} /> : null}
       {props.state !== 'ready' && overlay ? (
         <div className={styles.overlay} data-ov-at={overlayAt}>
           {overlay}

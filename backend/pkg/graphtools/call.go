@@ -41,6 +41,10 @@ func (f *Family) handler(s spec) actions.MCPHostHandler {
 			}
 			return failed(err), nil
 		}
+		if reply.Outcome == sdkaction.OutcomeFailed {
+			// A diagnostic is a normal reply, but the operation failed. Never put the diagnostic on the span.
+			failure = errors.New("graph read failed")
+		}
 		return reply, nil
 	}
 }
@@ -66,27 +70,38 @@ func (f *Family) call(ctx context.Context, s spec, arguments json.RawMessage) (a
 	if principal.Kind() != invocation.KindAgent {
 		return none, 0, false, refused("FORBIDDEN", "These tools are for agent sessions.")
 	}
-	var answer result
-	read := &reading{ctx: admitted, hub: f.hub, principal: principal, m: newMapper(), pool: f.reads.Run, follows: f.follows}
+	var reply actions.MCPHostResult
+	var size int
+	var cut bool
+	run := func(readCtx context.Context) error {
+		read := &reading{ctx: readCtx, hub: f.hub, principal: principal, m: newMapper(), pool: f.reads.Run, follows: f.follows}
+		answer, readErr := plan.read(read)
+		if readErr != nil {
+			return readErr
+		}
+		if ctxErr := readCtx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		text, trimmed, fitErr := fitted(readCtx, agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + s.verb, Connection: ""}, answer)
+		if fitErr != nil {
+			return fitErr
+		}
+		reply, size, cut = succeeded(s, text), len(text), trimmed
+		if told, ok := answer.(interface{ outcome() sdkaction.Outcome }); ok {
+			reply.Outcome = told.outcome()
+		}
+		return readCtx.Err()
+	}
 	if plan.following {
 		// A call that waits for a change holds no place of the pool while it waits: it takes one for each read it makes.
-		answer, err = plan.read(read)
+		err = run(admitted)
 	} else {
-		err = f.reads.Run(admitted, func(readCtx context.Context) error {
-			var readErr error
-			read.ctx = readCtx
-			answer, readErr = plan.read(read)
-			return readErr
-		})
+		err = f.reads.Run(admitted, run)
 	}
 	if err != nil {
 		return none, 0, false, err
 	}
-	text, cut, err := fitted(agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + s.verb, Connection: ""}, answer)
-	if err != nil {
-		return none, 0, false, err
-	}
-	return succeeded(s, text), len(text), cut, nil
+	return reply, size, cut, nil
 }
 
 // admit asks the boundary to admit each thing the call is about, for the operation of the tool, and answers the context of the first: the one the call reads with, which the hub holds to its

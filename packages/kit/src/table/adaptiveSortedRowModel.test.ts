@@ -1,6 +1,5 @@
 // Provenance: carried from omniviewdev/ui at 65bbefb, packages/base-ui/src/components/data-table/utils/createAdaptiveSortedRowModel.test.ts
 // (the twelve tests, unchanged but for the import). The counts the register asks for (MNR-T7) are in adaptiveSortedRowModel.counts.test.ts.
-/* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- carried as it was: the kit compiles with noUncheckedIndexedAccess, the lint project (tsconfig.app.json) does not, so the assertions on indexed access are needed by tsc and look unneeded to the rule */
 import {
   createPaginatedRowModel,
   createSortedRowModel,

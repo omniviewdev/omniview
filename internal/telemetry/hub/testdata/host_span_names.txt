@@ -226,6 +226,7 @@ omniview/graph.history.v1
 omniview/graph.linked.v1
 omniview/graph.neighbourhood.v1
 omniview/graph.path.v1
+omniview/graph.statement.v1
 plugin.Commit
 plugin.Crash
 plugin.Download

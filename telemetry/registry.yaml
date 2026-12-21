@@ -2647,6 +2647,12 @@ spans:
     sources: [host]
     attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
     note: started as omniview/graph.path.v1; the hub maps the name
+  omniview.graph.statement.v1:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    note: started as omniview/graph.statement.v1; the hub maps the name
   omniview.resource.v2.resource_ancillary.call:
     owner: core
     expires: never

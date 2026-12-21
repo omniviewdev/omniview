@@ -1,4 +1,4 @@
-import { createMatcher, Highlight, RovingGroup, SearchField, Text, Tree, type Matcher, type TreeNode } from '@omniviewdev/kit';
+import { createMatcher, focusEntry, Highlight, RovingGroup, SearchField, Text, Tree, type Matcher, type TreeNode } from '@omniviewdev/kit';
 import { allGroupIds, revealed } from '@omniviewdev/kit/tree';
 import { useMemo, useRef, useState, useSyncExternalStore, type FocusEvent } from 'react';
 import type { PageView } from './Page';
@@ -275,7 +275,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
       event.preventDefault();
       event.stopPropagation();
       setQuery('');
-      nav.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+      focusEntry(event.currentTarget);
     }
   };
 
@@ -287,7 +287,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
   return (
     <nav ref={nav} className={styles.nav} aria-label="Settings pages" data-settings-part="nav" onKeyDown={onSearchKey}>
       <div className={styles.search}>
-        <SearchField label="Search settings" data-settings-part="search" value={query} onValueChange={setQuery} invalid={invalid} />
+        <SearchField label="Search settings" data-settings-part="search" data-page-entry="" value={query} onValueChange={setQuery} invalid={invalid} />
       </div>
       <div key={needle === '' ? 'browse' : 'search'} className={styles.scroll} data-settings-part="tree-scroll">
         {needle === '' ? (
@@ -308,7 +308,10 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
                 type="button"
                 className={styles.notice}
                 onClick={() => {
-                  nav.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+                  if (nav.current) {
+                    focusEntry(nav.current);
+                  }
+
                   note.retry?.();
                 }}
               >{note.label}</button>
@@ -344,7 +347,10 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
             ) : null}
             {notices.map((note) => note.retry ? (
               <button key={note.id} type="button" className={styles.result} onClick={() => {
-                nav.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+                if (nav.current) {
+                  focusEntry(nav.current);
+                }
+
                 note.retry?.();
               }}>{note.label}</button>
             ) : <p key={note.id} className={styles.empty} role="status">{note.label}</p>)}

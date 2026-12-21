@@ -62,6 +62,7 @@ describe('the sheet', () => {
 describe('the pages, by the keyboard', () => {
   it('follows focus on pages and moves between them with the tree keys', async () => {
     const m = await mount();
+    await m.user.keyboard('{ArrowDown}');
     expect(treeItem('Appearance')).toHaveFocus();
     await m.user.keyboard('{ArrowDown}');
     expect(treeItem('General')).toHaveFocus();
@@ -98,9 +99,10 @@ describe('the pages', () => {
     expect(pageItems().map(item => item.getAttribute('data-ov-emphasis'))).toEqual(Array<string>(6).fill('strong'));
   });
 
-  it('put the keyboard on the page that is on screen when the sheet is ready', async () => {
-    await mount();
-    expect(treeItem('Appearance')).toHaveFocus();
+  it('accepts a search without a click when the sheet is ready', async () => {
+    const m = await mount();
+    await m.user.keyboard('terminal');
+    expect(search()).toHaveValue('terminal');
   });
 
   it('takes focus after a cached session opens its native dialog', async () => {
@@ -111,6 +113,8 @@ describe('the pages', () => {
       this.querySelector<HTMLButtonElement>('button')?.focus();
     });
     render(<Surface session={m.session} page={m.page} onClose={m.onClose} />);
+    expect(search()).toHaveFocus();
+    await m.user.keyboard('{ArrowDown}');
     expect(treeItem('Editor')).toHaveFocus();
     await m.user.keyboard('{ArrowDown}');
     expect(treeItem('Terminal')).toHaveFocus();
@@ -245,9 +249,11 @@ describe('searching settings', () => {
     });
     expect(m.page.last()).toBe('plugin/example');
     expect(screen.getByText('Loading plugin settings…')).toBeInTheDocument();
+    expect(search()).toHaveFocus();
     inventory.resolve([plugin]);
     await settle(m.clock);
-    expect(treeItem('Example')).toHaveFocus();
+    expect(search()).toHaveFocus();
+    expect(treeItem('Example')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('switch', { name: 'Enabled' })).toBeInTheDocument();
   });
 

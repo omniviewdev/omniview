@@ -1,14 +1,15 @@
-import type { GraphEdgeRole, GraphFlowDirection } from '@omniviewdev/kit';
-import type { SceneOptions } from './scene';
+import type { GraphBoundaryKind, GraphEdgeRole, GraphFlowDirection } from '@omniviewdev/kit';
+import type { GraphProjectionOptions } from './scene';
 
 /**
  * A key read from the neighbourhood, never inferred from a resource name. An empty scope dimension selects the complete scope.
- * A relation groups the source under its target in read order, regardless of which end is drawn first.
+ * A relation groups sources under their target by default. Group by source for the set it selects, always in read order.
+ * A kind describes the frame or boundary, not a resource type. It never supplies a missing key.
  */
 export type GraphGroupBy =
-  | { readonly by: 'scope'; readonly dimension: string }
+  | { readonly by: 'scope'; readonly dimension: string; readonly kind?: GraphBoundaryKind }
   | { readonly by: 'fact'; readonly name: string }
-  | { readonly by: 'relation'; readonly type: string }
+  | { readonly by: 'relation'; readonly type: string; readonly group?: 'source' | 'target'; readonly kind?: GraphBoundaryKind }
   | { readonly by: 'connection' }
   | { readonly by: 'plugin' }
   | { readonly by: 'kind' };
@@ -28,8 +29,8 @@ export type GraphLens = {
   readonly lanes: boolean;
   readonly direction: GraphFlowDirection;
   readonly fold: { readonly dock: boolean; readonly stackAt: number };
-  /** Relationship types to draw, independently of which roles rank the nodes. */
-  readonly relations: readonly string[] | 'all';
+  /** Draw the listed types, every connection, or the spine roles alone (including roles declared by visual packs). */
+  readonly relations: readonly string[] | 'all' | 'spine';
 };
 
 /** A flow with no chosen lens leaves its frames and fold thresholds to the types it draws. */
@@ -43,7 +44,7 @@ const defaultFlow: FlowPolicy = {
 };
 
 /** An explicit empty grouping is a choice too. Neither a lens nor a pack can put frames back after the person turned them off. */
-export function flowPolicy({ layout, lens, groupBy, fold }: SceneOptions): FlowPolicy | undefined {
+export function flowPolicy({ layout, lens, groupBy, fold }: GraphProjectionOptions): FlowPolicy | undefined {
   if (layout === 'rings') {
     return undefined;
   }
@@ -57,12 +58,16 @@ export function flowPolicy({ layout, lens, groupBy, fold }: SceneOptions): FlowP
 // The window and every plugin share the same presets. A page changes one by deriving a new lens, not by editing the shared arrays or descriptors.
 function preset(lens: GraphLens): GraphLens {
   Object.freeze(lens.spine);
-  for (const group of lens.groupBy) {
-    Object.freeze(group);
+  for (const descriptors of [lens.groupBy, lens.boundaries]) {
+    if (descriptors !== undefined) {
+      for (const descriptor of descriptors) {
+        Object.freeze(descriptor);
+      }
+      Object.freeze(descriptors);
+    }
   }
-  Object.freeze(lens.groupBy);
   Object.freeze(lens.fold);
-  if (lens.relations !== 'all') {
+  if (typeof lens.relations !== 'string') {
     Object.freeze(lens.relations);
   }
   return Object.freeze(lens);
@@ -84,11 +89,12 @@ export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' 
     id: 'traffic',
     label: 'Traffic',
     spine: ['flow'],
-    groupBy: [{ by: 'scope', dimension: '' }],
+    groupBy: [{ by: 'scope', dimension: '', kind: 'network' }],
+    boundaries: [{ by: 'relation', type: 'selects', group: 'source', kind: 'network' }],
     lanes: true,
     direction: 'right',
     fold: { dock: false, stackAt: 4 },
-    relations: ['exposes', 'selects', 'backed_by'],
+    relations: 'spine',
   }),
   placement: preset({
     id: 'placement',
@@ -112,6 +118,22 @@ export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' 
   }),
 });
 
+/**
+ * The presets a centre offers, from the roles of the lines that reach it (`Scene.centreRoles`, which the lens in use does not hide). Traffic needs a `flow` line and Dependencies a `flow` or `reference` line: offered to a centre with none, either draws nothing.
+ * Ownership, Placement and a pack's own presets are always offered, and so is the preset in use, so that a filter that hides its last line cannot take the person's choice away.
+ * With no roles (nothing is read yet) neither is offered. The list is `choices` itself when nothing is left out. A preset is known by its id, not its object: a copy of one, derived or sent across a boundary, is the same preset.
+ */
+export function offeredGraphLenses(choices: readonly GraphLens[], roles: readonly GraphEdgeRole[] | undefined, active?: GraphLens): readonly GraphLens[] {
+  const flow = roles?.includes('flow') === true;
+  const traffic = flow || active?.id === graphLenses.traffic.id;
+  const dependencies = flow || roles?.includes('reference') === true || active?.id === graphLenses.dependencies.id;
+  if (traffic && dependencies) {
+    return choices;
+  }
+
+  return choices.filter(({ id }) => (traffic || id !== graphLenses.traffic.id) && (dependencies || id !== graphLenses.dependencies.id));
+}
+
 export const ATTRIBUTE_LIMIT = 16;
 
 // Only the live-status preference can request these facts. Neither a lens nor a visual pack can opt in.
@@ -130,7 +152,7 @@ function addFacts(names: string[], groups: readonly GraphGroupBy[]): void {
 }
 
 /** The history projection, in priority order up to the read limit: status when enabled, then distinct frame and boundary facts in lens order. */
-export function graphAttributes(lens: GraphLens | undefined, status: boolean): readonly string[] {
+export function graphAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean): readonly string[] {
   const names = status ? [...statusFacts] : [];
   if (lens) {
     addFacts(names, lens.groupBy);

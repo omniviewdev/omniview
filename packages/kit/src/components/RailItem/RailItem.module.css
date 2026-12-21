@@ -20,14 +20,22 @@
     touch-action: none;
   }
 
-  /* The neutral fill under the pointer. The item whose place is shown has its own, below: the pointer over it changes nothing, so that hover and the open place are never the same thing. */
+  /* Keep the current item transparent even under the pointer. */
   .root:hover {
     background-color: var(--ov-hover-toolbar);
   }
 
   .root[aria-current='true'] {
+    background-color: transparent;
+  }
+
+  .root[aria-current='true']::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 2px;
     background-color: var(--ov-accent);
-    color: var(--ov-fg-over-accent);
+    content: '';
   }
 
   .root:focus-visible {
@@ -35,26 +43,14 @@
     outline-offset: -2px;
   }
 
-  /* The current image uses its alpha to mask the glyph ink. The hidden image still reports load failures to PluginIcon. */
-  .root[aria-current='true'] [data-ov-face='image']::before {
+  /* BrandMark normally leaves room around inline artwork. The rail already provides that space. */
+  .root [data-ov-face='brand'] > [data-ov-brand],
+  .root [data-ov-brand] > img {
     width: 100%;
     height: 100%;
-    background-color: currentcolor;
-    mask: var(--_rail-image, none) center / contain no-repeat;
-    mask-mode: alpha;
-    content: '';
   }
 
-  .root[aria-current='true'] [data-ov-face='image'] > img {
-    display: none;
-  }
-
-  /* On the accent fill the ring is the glyph's colour. */
-  .root[aria-current='true']:focus-visible {
-    outline-color: currentcolor;
-  }
-
-  /* How many things need a person: the kit's count box in the corner of the mark, ringed in the colour of what asks for a look and over the window's own fill, so that it reads on the neutral, hover and accent fills alike. It never takes the pointer. */
+  /* The count sits over the corner of the mark and never takes the pointer. */
   .count {
     position: absolute;
     inset-block-start: 3px;

@@ -1,4 +1,4 @@
-import { Button, Text } from '@omniviewdev/kit';
+import { Button, Text, focusEntry } from '@omniviewdev/kit';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormStore } from '../../core/fields';
 import { SettingsJumpContext, type SettingsJump } from '../context';
@@ -136,19 +136,16 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
   }, [memory, pageId]);
 
   const layout = useRef<HTMLDivElement>(null);
-  const opening = useRef(true);
-  // Sheet opens the native dialog in its layout effect. Focus the page only after it is focusable.
+  // The same search opens both the native window and the sheet, even before plugin discovery finishes.
+  // A new native request remounts the body but keeps the window caption.
   useEffect(() => {
-    if (pageId === undefined || (!opening.current && document.activeElement !== document.body)) {
-      return;
+    const root = layout.current;
+    const active = document.activeElement;
+    const caption = root?.closest('[data-settings-part="window"]')?.querySelector('[data-settings-part="caption"] button');
+    if (root && (active === document.body || active === caption || active === root.closest('dialog')?.querySelector('[data-ov-part="close"]'))) {
+      focusEntry(root);
     }
-
-    opening.current = false;
-    // A search begun while discovery was running keeps the keyboard.
-    if (!layout.current?.contains(document.activeElement)) {
-      layout.current?.querySelector<HTMLElement>('nav [role="treeitem"][aria-selected="true"]')?.focus();
-    }
-  }, [pageId]);
+  }, []);
 
   // A fresh Body (including a new native request) cannot inherit a secret from an input that no longer exists.
   useEffect(() => {
