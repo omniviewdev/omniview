@@ -1320,9 +1320,9 @@ func (v *sourceView) waitChunkLocked(transient int) {
 }
 
 func (v *sourceView) emitLoop() {
-	// A single-object read cannot display its row until snapshotEnd. Expedite
-	// that first completion only; keep lists, resyncs and live changes paced.
-	firstSnapshot := v.session.object != nil
+	// A one-record snapshot cannot display its row until snapshotEnd, even
+	// for a collection. Keep larger snapshots, resyncs and live changes paced.
+	firstSnapshot := true
 	defer func() {
 		v.mu.Lock()
 		defer v.mu.Unlock()
