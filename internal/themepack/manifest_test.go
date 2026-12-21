@@ -75,13 +75,13 @@ func TestDecodeManifestStillFailsOnOtherErrors(t *testing.T) {
 	}
 }
 
-func TestDecodeManifestKeepsTheErrorOfAMergedTelemetryBlock(t *testing.T) {
-	// The block reaches the manifest only through a merge, so no top-level key can be dropped.
-	raw := "base: &base\n  " + "telemetry: {ui: {metrics: [{name: logs.render, instrument: gauge}]}}\n" +
-		"<<: *base\n" + uiManifest
+func TestDecodeManifestRefusesAMergedTelemetryBlock(t *testing.T) {
+	// The block reaches the manifest only through a merge, so no top-level key can be dropped. The SDK refuses a merge key, so the manifest fails whole.
+	raw := "<<: {telemetry: {ui: {metrics: [{name: logs.render, instrument: gauge}]}}}\n" + uiManifest
 	manifest, err := DecodeManifest([]byte(raw))
-	require.ErrorIs(t, err, config.ErrInvalidTelemetry)
+	require.Error(t, err)
 	require.NoError(t, manifest.DroppedTelemetry)
+	assert.Empty(t, manifest.Meta.ID)
 }
 
 func TestReadMetadataReportingDropsInvalidTelemetry(t *testing.T) {

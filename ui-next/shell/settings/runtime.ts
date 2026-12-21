@@ -21,7 +21,7 @@ export function runtimeClient(): SettingsClient {
     validate: async (scope, id, value) => SettingsService.Validate(scope, id, value),
     commit: async (scope, values) => SettingsService.Commit(scope, values),
     inventory: async () => ((await PluginManager.ListPlugins()) ?? [])
-      .filter(({ capabilities }) => capabilities?.includes(PluginCapability.CapabilitySettings))
+      .filter(({ capabilities }) => capabilities?.includes(PluginCapability.Settings))
       .map(({ id, metadata, iconUrl, revision, phase, extension }) => ({
         id, name: metadata.name, description: metadata.description, icon: metadata.icon, iconUrl,
         // The host issues `extension.generation` on every load of the plugin; the revision and version cover a plugin that declares no extension manifest, and the phase a stop.

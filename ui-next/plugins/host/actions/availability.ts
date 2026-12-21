@@ -50,7 +50,7 @@ export function actionDisabledReason(availability: ActionAvailability | undefine
   }
 
   const { reference, record } = target;
-  if (!reference || record?.representation.id !== availability.representation ||
+  if (!reference || !record || record.representation.id !== availability.representation ||
       record.body.kind !== 'map' || !sameReference(reference, record.reference)) {
     return EVIDENCE_UNAVAILABLE;
   }

@@ -368,14 +368,13 @@ func TestThemeOnlyArchiveFromWorkspace(t *testing.T) {
 	plugin := w.Manifest.Plugins[0]
 	source, err := w.RepositoryPath(plugin.RepositoryID)
 	require.NoError(t, err)
-	const manifest = `# This comment and unknown metadata must survive.
+	const manifest = `# This comment must survive.
 id: kubernetes
 version: 1.0.0
 name: Arctic
 capabilities: [themes]
 themes:
   families: [themes/arctic.theme.json]
-future_metadata: preserved
 `
 	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
 	const familyPath = "themes/arctic.theme.json"

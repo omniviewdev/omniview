@@ -100,8 +100,8 @@ func DecodeManifest(raw []byte) (Manifest, error) {
 const mappingPair = 2
 
 // withoutTelemetry re-encodes a single-document manifest without its top-level
-// telemetry key. It reports false when there is no such key to remove (a block
-// reached only through a YAML merge stays, and so does its error).
+// telemetry key. It reports false when there is no such key to remove, and the
+// error of the first decode stands.
 func withoutTelemetry(raw []byte) ([]byte, bool) {
 	var document yaml.Node
 	if yaml.Unmarshal(raw, &document) != nil || len(document.Content) != 1 ||

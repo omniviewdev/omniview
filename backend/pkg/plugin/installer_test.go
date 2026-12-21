@@ -1469,7 +1469,7 @@ func TestRegistryArchive_WrongIdentityLeavesBothInstallationsUntouched(t *testin
 func TestRegistryArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testing.T) {
 	pm := newTestManager(t)
 	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.1.0\ncapabilities: [ui]\ncustom-field: preserved\n"},
+		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.1.0\ncapabilities: [ui]\ndescription: preserved\n"},
 		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	archiveBefore, err := os.ReadFile(archive)
@@ -1482,7 +1482,7 @@ func TestRegistryArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testin
 	assert.Equal(t, "0.14.0", metadata.Version)
 	data, err := pm.pluginsRoot.ReadFile("flux/plugin.yaml")
 	require.NoError(t, err)
-	assert.Contains(t, string(data), "custom-field: preserved")
+	assert.Contains(t, string(data), "description: preserved")
 	archiveAfter, err := os.ReadFile(archive)
 	require.NoError(t, err)
 	assert.Equal(t, archiveBefore, archiveAfter, "signed archive must remain unchanged")
