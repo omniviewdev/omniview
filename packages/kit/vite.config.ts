@@ -99,7 +99,7 @@ export default defineConfig({
     // The examples import the kit by its public name; under test that name is the source entry.
     alias: { '@omniviewdev/kit': path.join(root, 'src/index.ts') },
     fsModuleCachePath: testCaches.fsModuleCachePath,
-    // Each file gets a fresh VM. Use processes, not threads: Date follows process.env.TZ in the age and log tests.
+    // Each file gets a fresh VM. Use processes, not threads: age and log tests change the process time zone.
     pool: 'vmForks',
     projects: [
       {
