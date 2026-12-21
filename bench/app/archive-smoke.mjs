@@ -104,7 +104,7 @@ try {
   }, { records: imports, ui, plugin: metadata.id });
   assert.deepEqual(missing, [], 'Production plugin imports unavailable host exports');
   if (ui === 'next') {
-    await page.getByRole('treeitem', { name: 'All connections 0', exact: true }).click();
+    await page.getByRole('treeitem', { name: 'All connections, 0', exact: true }).click();
     const connections = page.getByRole('tabpanel', { name: 'Connections', exact: true });
     await connections.getByText('No Connections', { exact: true }).waitFor();
     const search = connections.getByRole('searchbox', { name: 'Search connections', exact: true });
