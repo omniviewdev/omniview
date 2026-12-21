@@ -160,6 +160,14 @@ export const entries = {
       'The chart is one image named by its label and each series’ latest, lowest and highest value; a tip over each instant gives its time and every series’ value. For a trend in a table cell use Sparkline.',
     ],
   },
+  Treemap: {
+    summary: 'Compare parts of a whole by area and read the exact measurements in the matching list.',
+    guidance: [
+      'Supply columns in display order. Their areas sum to one. Within each column the tile areas also sum to one. A tile’s share is the reported share of the whole, not its fraction of the column.',
+      'Use a stable tile id across groups. Own selectedId and onSelect together. Omit onSelect for a read-only list. Mark unavailable actions disabled and withdraw the selected id when access changes.',
+      'Keep small items in the list even when their label cannot fit on the plot. Name the members of Other upstream. Beyond 128 groups, tiles and member names combined, offer a coarser answer through overflow.',
+    ],
+  },
   Heatmap: {
     summary: 'Cells shaded on a ramp of one hue or coloured by state: a waffle of members, a history strip, a calendar, rows by hour.',
     guidance: [
