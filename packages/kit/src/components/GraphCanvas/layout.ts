@@ -396,7 +396,7 @@ function placeRings(forest: Forest, measure: Measure, last: number, centreId: st
       }
 
       const bodies = ids.map((id, index) => {
-        const at = onEllipse(start.rx * scale + (index % tracks) * TRACK_RX, start.ry * scale + (index % tracks) * TRACK_RY, angles.at(index) ?? 0);
+        const at = onEllipse(start.rx * scale + (index % tracks) * TRACK_RX, start.ry * scale + (index % tracks) * TRACK_RY, angles[index] ?? 0);
         return { id, at, body: measure.body(id, at.x, at.y) };
       });
       for (const { body } of bodies) {
@@ -450,7 +450,7 @@ function placeRings(forest: Forest, measure: Measure, last: number, centreId: st
         if (scale >= SCALE_LIMIT) {
           // Nothing fits at any size the part allows (the nodes are on top of each other): draw them where they fall, labels outward.
           const forced = ids.map((id, index) => {
-            const at = onEllipse(start.rx * here + (index % tracks) * TRACK_RX, start.ry * here + (index % tracks) * TRACK_RY, angles.at(index) ?? 0);
+            const at = onEllipse(start.rx * here + (index % tracks) * TRACK_RX, start.ry * here + (index % tracks) * TRACK_RY, angles[index] ?? 0);
             const body = measure.body(id, at.x, at.y);
             const side = outwardSide(at.x, false);
             const level = LABEL_LEVELS.length - 1;
@@ -859,8 +859,9 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
   }
 
   function points(path: readonly GraphPoint[]) {
+    // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: the most steps of any loop (17,046 in 4,000 calls in the first update at 1,000 nodes), +0.09 to +0.31 ms when converted (docs/graph/budgets.md)
     for (let i = 0; i < path.length; i += 1) {
-      const { x, y } = path.at(i)!;
+      const { x, y } = path[i]!;
       if (x < x0) {
         x0 = x;
       }
@@ -879,16 +880,15 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
     }
   }
 
-  for (let i = 0; i < nodes.length; i += 1) {
-    include(nodes.at(i)!.box);
+  for (const { box } of nodes) {
+    include(box);
   }
 
-  for (let i = 0; i < groups.length; i += 1) {
-    include(groups.at(i)!.box);
+  for (const { box } of groups) {
+    include(box);
   }
 
-  for (let i = 0; i < edges.length; i += 1) {
-    const { route } = edges.at(i)!;
+  for (const { route } of edges) {
     points(route.path.points);
     points(route.arrow);
   }
@@ -904,8 +904,7 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
   const byId = new Map<string, PlacedNode>();
   const centreId = model.centre?.id;
   const changed = arranged.steady?.changed;
-  for (let i = 0; i < arranged.order.length; i += 1) {
-    const id = arranged.order.at(i)!;
+  for (const id of arranged.order) {
     const at = arranged.positions.get(id);
     if (at === undefined) {
       continue;
@@ -940,9 +939,8 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
   const old = previous?.edges;
   let cursor = 0;
   const edges: PlacedEdge[] = [];
-  for (let i = 0; i < routed.edges.length; i += 1) {
-    const edge = routed.edges.at(i)!;
-    while (old !== undefined && cursor < old.length && old.at(cursor)!.id < edge.id) {
+  for (const edge of routed.edges) {
+    while (old !== undefined && cursor < old.length && old[cursor]!.id < edge.id) {
       cursor += 1;
     }
 

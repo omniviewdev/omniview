@@ -60,7 +60,7 @@ function drawnBox(node: CanvasNode, at: GraphPoint, leaves: number): GraphRect {
   }
 
   const body = footprint(at, flowBox(node));
-  const row = leaves === 0 ? body : unite(body, flowDockBoxes(body, leaves).at(0)!);
+  const row = leaves === 0 ? body : unite(body, flowDockBoxes(body, leaves)[0]!);
   return hidden === 0 ? row : unite(row, flowPillBox(body, hidden, leaves > 0));
 }
 
@@ -189,8 +189,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
 
   const ranks = rankFlow(model, options, { rank: held ?? forest.rank, parent: preferred ?? forest.parent });
   const { rank, parent, reversed, conflicts } = ranks;
-  for (let i = 0; i < previous.nodes.length; i += 1) {
-    const old = previous.nodes.at(i)!;
+  for (const old of previous.nodes) {
     const { id, x, y, box } = old;
     const node = model.byId.get(id);
     if (node === undefined) {
@@ -247,8 +246,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     }
   }
 
-  for (let i = 0; i < model.nodes.length; i += 1) {
-    const node = model.nodes.at(i)!;
+  for (const node of model.nodes) {
     const { id } = node;
     const frame = frameOf(node.groupId);
     if (frame !== root) {

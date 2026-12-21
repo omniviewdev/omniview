@@ -144,6 +144,14 @@ type GraphPanelSettings = {
 
 Until the views catalog arrives, the choices a surface offers are in-memory per tab. There are no new route fields or stores. If the views owner accepts the proposal, a saved graph view would store these settings and the centre (V6/V9), never node positions.
 
+## The engine's size budget is 24 kB: decided (F13 follow-up)
+
+Row 712 of the plan's performance table allowed the engine under 20 kB of gzip added to the kit's bundle. F3 measured 19,972 bytes for `layout`, `model`, `shape` and `route`. The same four entries at `e7f36e86d` measure 31,709 bytes against 9,720 before F0, so 21,989 added and 2.0 kB over. The growth is the steady placer, Tidy, the delta router and the lane bands, which came after F3.
+
+**Decided by the owner: the budget is 24 kB.** The 20 kB was the figure when F3 measured 19,972; the parts named above came after it, and a limit that the engine has already passed says nothing about the next change. 24 kB holds what the engine is now with 1.8 kB to spare (about 22.2 kB added on `wip/smart-graph-perf4`). The limit stays because size is not free in this engine: the first call of a layout parses and compiles the code it runs for the first time, about a quarter of the 250-node first call ([budgets](budgets.md#first-calls-after-the-cold-start-work-perf4)), so code added to the engine is paid for in rows 702, 703 and 705, not only in the download.
+
+The kit has no size report and none is added. [budgets](budgets.md#smart-graph-budgets-row-by-row-f13) says how the size is measured. A change that takes the engine over 24 kB needs a decision of its own.
+
 ## Chips, findings, hover cards and a card of one size (F11)
 
 **A card is 184 by 64 in every form of a card, at every zoom, with or without facts.** A plain card was 184 by 44 and a stack or a folded group 184 by 64. A card now holds the third line that its chips take (those it has room for, at most three, and "+N" for the rest), so a fact that arrives, a reading that changes or a finding that opens never resizes a card or moves a rank. A chip repaints in place, a card at most once a frame and four times a second, and only in a live flow (`useChipCadence`). A stack and a summary are the same box as a card, so a family that folds or opens keeps its places. A pill is still 22 high and a dot has no box.

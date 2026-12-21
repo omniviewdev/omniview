@@ -62,6 +62,6 @@ export function withLaneBands(layout: GraphLayout, lanes: readonly GraphLane[] |
     return layout;
   }
 
-  const first = laneBands(layout, lanes, direction).at(0);
+  const first = laneBands(layout, lanes, direction)[0];
   return first === undefined ? layout : { ...layout, bounds: unite(layout.bounds, first.box) };
 }

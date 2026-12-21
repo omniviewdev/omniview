@@ -11,9 +11,9 @@ type Line = readonly GraphPoint[];
 export type Probes = readonly Line[];
 
 function firstBlockedLeg(index: RouteIndex, points: Line): number | undefined {
-  let a = points.at(0)!;
+  let a = points[0]!;
   for (let i = 1; i < points.length; i += 1) {
-    const b = points.at(i)!;
+    const b = points[i]!;
     if (onLeg(index, a, b) !== undefined) {
       return i;
     }
@@ -47,12 +47,12 @@ function point(down: boolean, main: number, cross: number): GraphPoint {
 
 /** Drop a redundant stop or a retraced part of a straight leg. */
 function append(points: GraphPoint[], next: GraphPoint): void {
-  const last = points.at(-1)!;
+  const last = points[points.length - 1]!;
   if (last.x === next.x && last.y === next.y) {
     return;
   }
 
-  const before = points.at(-2);
+  const before = points[points.length - 2];
   if (before !== undefined && ((before.x === last.x && last.x === next.x) || (before.y === last.y && last.y === next.y))) {
     points.pop();
     if (before.x === next.x && before.y === next.y) {
@@ -90,12 +90,12 @@ function aisle(index: RouteIndex, a: GraphPoint, b: GraphPoint, box: GraphRect, 
  * inside a padded rectangle and walk its shorter perimeter from entry to exit.
  * The padded interiors are disjoint, so a repair cannot introduce a new hit. */
 function repair(index: RouteIndex, raw: Line, firstBlocked: number, pins: Ports, from: PlacedNode, to: PlacedNode, down: boolean, trials: Line[]): Line {
-  const result = [pins.from, raw.at(0)!];
+  const result = [pins.from, raw[0]!];
   const hits: PlacedNode[] = [];
   let entry: GraphPoint | undefined;
   for (let i = 1; i < raw.length; i += 1) {
-    const a = raw.at(i - 1)!;
-    const b = raw.at(i)!;
+    const a = raw[i - 1]!;
+    const b = raw[i]!;
     if (a.x === b.x && a.y === b.y) {
       continue;
     }
@@ -180,13 +180,13 @@ export function elbow(input: RoutingInput, edge: CanvasEdge, pins: Ports, tracks
   const to = input.byId.get(edge.to)!;
   const out = stub(from, pins.from[main] > from[main], down);
   const into = stub(to, pins.to[main] > to[main], down);
-  const start = tracks.at(0)!;
-  const end = tracks.at(-1)!;
+  const start = tracks[0]!;
+  const end = tracks[tracks.length - 1]!;
   const departure = point(down, out, pins.from[cross]);
   const first = point(down, start, pins.from[cross]);
   const last = point(down, end, pins.to[cross]);
   const arrival = point(down, into, pins.to[cross]);
-  const outside = input.flow.corridors.get(edge.id)?.at(0)?.[cross];
+  const outside = input.flow.corridors.get(edge.id)?.[0]?.[cross];
   const points = outside === undefined
     ? [departure, first, last, arrival]
     : [departure, first, point(down, start, outside), point(down, end, outside), last, arrival];
@@ -326,5 +326,5 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
     span = grown;
   }
 
-  return wrapped === undefined ? points : trials.at(1)!;
+  return wrapped === undefined ? points : trials[1]!;
 }

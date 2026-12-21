@@ -1,4 +1,4 @@
-import { packSpans, type Span } from './contours';
+import type { Span } from './contours';
 import type { GraphPoint } from './engine';
 import { compare } from './model';
 import type { Ports } from './ports';
@@ -45,7 +45,7 @@ function sameCorridor(a: Link['corridor'], b: Link['corridor']): boolean {
   }
 
   for (let i = 0; i < a.length; i += 1) {
-    if (!samePoint(a.at(i)!, b.at(i)!)) {
+    if (!samePoint(a[i]!, b[i]!)) {
       return false;
     }
   }
@@ -78,16 +78,15 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
   }
 
   for (let i = 1; i < bands.length; i += 1) {
-    const a = bands.at(i - 1)!;
-    const b = bands.at(i)!;
+    const a = bands[i - 1]!;
+    const b = bands[i]!;
     open(a.rank, b.rank, a.end, b.start);
     before.set(b.rank, a.rank);
   }
 
   const links = new Map<string, Link>();
   const dirty = new Set<string>();
-  for (let i = 0; i < input.edges.length; i += 1) {
-    const { id, from, to } = input.edges.at(i)!;
+  for (const { id, from, to } of input.edges) {
     const ends = ports.get(id);
     if (ends === undefined) {
       continue;
@@ -98,7 +97,7 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
     // A live spine link can join two survivors in the final band. Their trailing
     // faces open onto free space until another band arrives, not onto a new rank.
     if (ends.spine && fromRank === toRank && !openings.has(fromRank)) {
-      open(fromRank, undefined, bands.at(-1)!.end, Infinity);
+      open(fromRank, undefined, bands[bands.length - 1]!.end, Infinity);
     }
 
     const fromGap = ends.spine && fromRank > toRank ? before.get(fromRank)! : fromRank;
@@ -150,7 +149,7 @@ function reserve(batch: Batch, opening: Opening, input: RoutingInput, id: string
   const down = input.options.direction === 'down';
   const { ends, corridor } = link;
   const port = part === 0 ? ends.from : ends.to;
-  const other = corridor === undefined ? ends.to : corridor.at((part === 0) === (link.fromRank < link.toRank) ? 0 : -1)!;
+  const other = corridor === undefined ? ends.to : corridor[(part === 0) === (link.fromRank < link.toRank) ? 0 : corridor.length - 1]!;
   const a = down ? port.x : port.y;
   const b = down ? other.x : other.y;
   let { low, high } = opening;
@@ -193,8 +192,51 @@ function reserve(batch: Batch, opening: Opening, input: RoutingInput, id: string
   }
 }
 
+/** Give overlapping rails separate tracks, using as many as overlap at one point (the least there can be). Sweep the rails by where they start and give each
+ * the lowest track that no rail still under the sweep holds. A rail's track then depends only on the rails it overlaps, directly or through a chain of them, so
+ * a change in one part of a gap never moves the tracks of another part: with the track that was freed last, as `packSpans` takes it, the order in which
+ * one run of rails ends decides the tracks of every run after it. Returns the width the tracks take, with the same measure `packSpans` has. */
+function packRails(spans: readonly Rail[]): number {
+  if (spans.length < 2) {
+    for (const only of spans) {
+      only.offset = 0;
+    }
+
+    return 0;
+  }
+
+  const starts = spans.slice().sort((a, b) => a.first - b.first || compare(a.id, b.id) || a.part - b.part);
+  const ends = spans.slice().sort((a, b) => a.last - b.last);
+  const held: boolean[] = [];
+  let tracks = 0;
+  let end = 0;
+  for (const span of starts) {
+    while (ends[end]!.last < span.first) {
+      held[ends[end]!.offset] = false;
+      end += 1;
+    }
+
+    let track = 0;
+    while (held[track] === true) {
+      track += 1;
+    }
+
+    held[track] = true;
+    span.offset = track;
+    if (track === tracks) {
+      tracks += 1;
+    }
+  }
+
+  for (const span of starts) {
+    span.offset *= TRACK;
+  }
+
+  return (tracks - 1) * TRACK;
+}
+
 function spread(spans: readonly Rail[], low: number, high: number): number {
-  const required = packSpans(spans, TRACK);
+  const required = packRails(spans);
   // Live updates cannot move the bands. Keep the rails in the actual opening,
   // but report their full width so an explicit layout can restore track spacing.
   const width = Math.min(required, Math.max(0, high - low - 2 * CLEARANCE));
@@ -219,22 +261,22 @@ const windowEnd = (rail: Rail): number => rail.high === Infinity ? rail.low + 2 
 /** Wrapped rows share the band envelope. Packed islands instead share tracks
  * only where their physical openings intersect. Keep one-sided turns local. */
 function colour(spans: Rail[], { low, high }: Opening): number {
-  const aligned = high > low;
-  spans.sort((a, b) => (aligned ? 0 : windowStart(a) - windowStart(b)) || compare(a.id, b.id) || a.part - b.part);
-  if (aligned) {
+  if (high > low) {
     return spread(spans, low, high);
   }
+
+  spans.sort((a, b) => windowStart(a) - windowStart(b) || compare(a.id, b.id) || a.part - b.part);
 
   let needed = 0;
   let first = 0;
   while (first < spans.length) {
-    const head = spans.at(first)!;
+    const head = spans[first]!;
     let left = head.low;
     let right = head.high;
     let limit = windowEnd(head);
     let next = first + 1;
-    while (next < spans.length && windowStart(spans.at(next)!) < limit) {
-      const span = spans.at(next)!;
+    while (next < spans.length && windowStart(spans[next]!) < limit) {
+      const span = spans[next]!;
       left = Math.max(left, span.low);
       right = Math.min(right, span.high);
       limit = Math.min(limit, windowEnd(span));
@@ -255,7 +297,7 @@ function sameTracks(a: readonly number[], b: readonly number[]): boolean {
   }
 
   for (let i = 0; i < a.length; i += 1) {
-    if (a.at(i) !== b.at(i)) {
+    if (a[i] !== b[i]) {
       return false;
     }
   }

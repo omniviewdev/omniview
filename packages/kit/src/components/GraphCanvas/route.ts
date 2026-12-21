@@ -93,7 +93,7 @@ function* footprints(changed: ReadonlySet<string>, before: RoutingInput['byId'],
 function ordered(input: RoutingInput): RoutingInput {
   const { edges } = input;
   for (let i = 1; i < edges.length; i += 1) {
-    if (edges.at(i - 1)!.id > edges.at(i)!.id) {
+    if (edges[i - 1]!.id > edges[i]!.id) {
       return { ...input, edges: [...edges].sort((a, b) => compare(a.id, b.id)) };
     }
   }
@@ -117,8 +117,7 @@ export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed
   const probes = new Map<string, Probes>();
   const slots = new Map<string, number>();
   let obstacles: RouteIndex | undefined;
-  for (let i = 0; i < drawing.edges.length; i += 1) {
-    const edge = drawing.edges.at(i)!;
+  for (const edge of drawing.edges) {
     const { id, from, to } = edge;
     const self = from === to;
     let slot = 0;

@@ -82,9 +82,9 @@ function unite(a: Outline, b: Outline): Outline {
 
 /** Centre the parent on the outer child centres, not on the extents of their descendants. Stacked rows share that centre. */
 function stackRow(siblings: readonly Branch[], first: number, end: number, row: Outline, above: Outline | undefined): Outline {
-  const middle = siblings.at(end - 1)!.cross / 2;
+  const middle = siblings[end - 1]!.cross / 2;
   for (let i = first; i < end; i += 1) {
-    siblings.at(i)!.cross -= middle;
+    siblings[i]!.cross -= middle;
   }
 
   move(row, -middle);
@@ -100,7 +100,7 @@ function stackRow(siblings: readonly Branch[], first: number, end: number, row: 
 
 /** A wrap is between siblings, never through a branch. Descendants inherit the row offset, so two overlapping rows of subtrees stay separate in every rank. */
 function siblingsOf(siblings: readonly Branch[], limit: number): Outline {
-  const first = siblings.at(0)!;
+  const first = siblings[0]!;
   first.cross = 0;
   first.row = 0;
   let row = first.outline!;
@@ -112,8 +112,8 @@ function siblingsOf(siblings: readonly Branch[], limit: number): Outline {
   let start = 0;
   let above: Outline | undefined;
   for (let i = 1; i < siblings.length; i += 1) {
-    const next = siblings.at(i)!;
-    const previous = siblings.at(i - 1)!;
+    const next = siblings[i]!;
+    const previous = siblings[i - 1]!;
     const shape = next.outline!;
     next.outline = undefined;
     let at = Math.max(previous.cross, separation(row, shape));
@@ -145,7 +145,7 @@ export function packForest(members: readonly Branch[], roots: readonly Branch[],
   }
 
   for (let i = members.length - 1; i >= 0; i -= 1) {
-    const branch = members.at(i)!;
+    const branch = members[i]!;
     const half = branch.width / 2;
     const high = half + branch.trailing;
     let shape: Outline;
@@ -190,7 +190,7 @@ export function packSpans(spans: readonly Span[], gap: number): number {
   }
 
   if (spans.length === 1) {
-    const only = spans.at(0)!;
+    const only = spans[0]!;
     only.offset = 0;
     return only.width;
   }
@@ -201,14 +201,14 @@ export function packSpans(spans: readonly Span[], gap: number): number {
   const tracks: number[] = [];
   let end = 0;
   for (const span of starts) {
-    while (ends.at(end)!.last < span.first) {
-      free.push(ends.at(end)!.offset);
+    while (ends[end]!.last < span.first) {
+      free.push(ends[end]!.offset);
       end += 1;
     }
 
     const track = free.pop() ?? tracks.length;
     span.offset = track;
-    tracks[track] = Math.max(tracks.at(track) ?? 0, span.width);
+    tracks[track] = Math.max(tracks[track] ?? 0, span.width);
   }
 
   let width = 0;
@@ -218,7 +218,7 @@ export function packSpans(spans: readonly Span[], gap: number): number {
   }
 
   for (const span of spans) {
-    span.offset = tracks.at(span.offset)! - span.width / 2;
+    span.offset = tracks[span.offset]! - span.width / 2;
   }
 
   return width - gap;
