@@ -88,6 +88,36 @@ describe('the cards a drawing mounts per task', () => {
     expect(tasks.size).toBe(0);
   });
 
+  it('still mounts every card when a commit with the same cards comes before each slice', () => {
+    const { tasks, wrapper } = scheduler();
+    const first = row(200);
+    const { result, rerender } = renderHook(({ cards }) => useMountedCards(cards, { x: 0, y: 0 }, [], false), { wrapper, initialProps: { cards: first } });
+    for (let frame = 0; frame < 20 && result.current !== undefined; frame += 1) {
+      // The slice asked for before this frame's commit is the one the browser runs.
+      const [slice] = tasks;
+      rerender({ cards: [...first] });
+      expect(tasks.size).toBe(1);
+      if (tasks.has(slice!)) {
+        tasks.delete(slice!);
+        act(() => {
+          slice!();
+        });
+      }
+    }
+
+    expect(result.current).toBeUndefined();
+  });
+
+  it('mounts each slice nearest the middle of the screen as it is when the slice runs', () => {
+    const { next, wrapper } = scheduler(5);
+    const cards = row(100);
+    const { result, rerender } = renderHook(({ centre }) => useMountedCards(cards, centre, [], false), { wrapper, initialProps: { centre: { x: 0, y: 0 } } });
+    expect(ids(result.current)).toEqual(range(0, FIRST_SLICE));
+    rerender({ centre: { x: 990, y: 0 } });
+    next();
+    expect(ids(result.current)).toEqual([...range(0, FIRST_SLICE), ...range(100 - FIRST_SLICE, 100)]);
+  });
+
   it('asks for no task once it is gone', () => {
     const { tasks, wrapper } = scheduler();
     const { unmount } = renderHook(() => useMountedCards(row(100), { x: 0, y: 0 }, [], false), { wrapper });

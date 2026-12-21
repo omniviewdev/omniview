@@ -134,16 +134,25 @@ export function useMountedCards(cards: readonly MountCard[], centre: GraphPoint,
 
   // How many cards the next slice adds, from what the last one cost. Read and written only in the scheduler's callback.
   const size = useRef(FIRST_SLICE);
+  // The slice asked for and not run yet. A commit while it waits keeps it: a drawing that commits every frame still mounts its last card.
+  const pending = useRef<(() => void) | undefined>(undefined);
+  // The middle of the screen at the last commit, read when a slice runs: a pan while the cards mount brings the cards it uncovers first.
+  const middle = useRef(centre);
+  const complete = current.complete;
   useEffect(() => {
-    if (current.complete) {
-      return undefined;
+    middle.current = centre;
+    if (complete) {
+      pending.current?.();
+      pending.current = undefined;
+      return;
     }
 
-    return scheduler.task(() => {
+    pending.current ??= scheduler.task(() => {
+      pending.current = undefined;
       const count = size.current;
       const start = scheduler.now();
       flushSync(() => {
-        setQueue((latest) => latest.complete ? latest : { ...latest, ...grow(latest.cards, latest.mounted, count, latest.centre) });
+        setQueue((latest) => latest.complete ? latest : { ...latest, ...grow(latest.cards, latest.mounted, count, middle.current) });
       });
       scheduler.settle();
       const spent = scheduler.now() - start;
@@ -151,7 +160,11 @@ export function useMountedCards(cards: readonly MountCard[], centre: GraphPoint,
         size.current = Math.max(MIN_SLICE, Math.min(MAX_SLICE, Math.floor((SLICE_MS * count) / spent)));
       }
     });
-  }, [current, scheduler]);
+  });
+  useEffect(() => () => {
+    pending.current?.();
+    pending.current = undefined;
+  }, []);
 
   return current.complete ? undefined : current.mounted;
 }
