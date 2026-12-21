@@ -37,7 +37,9 @@ func checkedToolResult(result *mcp.CallToolResult, err error) (*mcp.CallToolResu
 	return result, nil
 }
 
-func relayToolResult(tool ToolInfo, result *sdktools.Result, err error) (*mcp.CallToolResult, error) {
+// relayToolResult is the reply of a tool that a plugin or the host runs. The reply of a plugin's tool goes through the reply
+// path; a host tool's is framed by its family until the relay frames it (see reply.go).
+func relayToolResult(ctx context.Context, tool ToolInfo, connection string, result *sdktools.Result, err error) (*mcp.CallToolResult, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -46,6 +48,16 @@ func relayToolResult(tool ToolInfo, result *sdktools.Result, err error) (*mcp.Ca
 	}
 	if tool.ConnectionOwner != "" && result.IsError {
 		return errorResult(delegatedToolFailure(result.ErrorCode)), toolResultError{code: result.ErrorCode}
+	}
+	if !tool.Host {
+		out, replyErr := pluginToolResult(ctx, tool, connection, result)
+		if replyErr != nil {
+			return nil, replyErr
+		}
+		if result.IsError {
+			return out, toolResultError{code: result.ErrorCode}
+		}
+		return out, nil
 	}
 	out := new(mcp.CallToolResult)
 	out.IsError = result.IsError

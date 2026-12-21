@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -329,18 +328,30 @@ func wire(code int64, message string) error {
 
 // unknownPrompt is what a client is told of a prompt that nothing serves, in the words of the SDK.
 func unknownPrompt(name string) error {
-	return wire(jsonrpc.CodeInvalidParams, "unknown prompt "+strconv.Quote(name))
+	return wire(jsonrpc.CodeInvalidParams, "unknown prompt "+echoedName(name))
 }
 
-// checkReply refuses the reply of a provider that is larger than the relay ever allows, whatever the budget was.
-func checkReply(reply agentout.Result, err error) error {
+// shownReply makes the reply of a provider into the text that a client reads (see [shown]), and refuses a reply whose result is
+// longer than the size that the person set, as the call was admitted under it ([BoundRead.Budget]). The size is of the whole
+// result as it is written: wrap makes the result of the text as shown, with its URI and the rest, and it is measured after the
+// redaction, the envelope and the escapes of JSON are in it. A reply that is larger than the relay ever allows is refused without
+// being read.
+func shownReply(call BoundRead, plugin, kind string, reply agentout.Result, err error, wrap func(text string) any) (string, error) {
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(reply.Text) > agentout.MaxResponseBytes {
-		return errReplyTooLarge
+		return "", errReplyTooLarge
 	}
-	return nil
+	text := shown(plugin, kind, reply.Text)
+	size, sizeErr := encodedSize(wrap(text))
+	if sizeErr != nil {
+		return "", sizeErr
+	}
+	if size > call.Budget().ResponseBytes {
+		return "", errReplyTooLarge
+	}
+	return text, nil
 }
 
 // serveRead runs fn as a bound read for the session of a request: it admits the read, calls fn with the context and the

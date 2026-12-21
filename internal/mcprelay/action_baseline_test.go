@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	hostactions "github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -281,6 +282,18 @@ func actionBaselineDecodeCatalog(tb testing.TB, result *mcp.CallToolResult) ([]r
 	return catalog.Tools, len(payload)
 }
 
+// actionBaselineCatalogCut is the notice of a catalog answer that left tools out, or nil for one that is whole.
+func actionBaselineCatalogCut(tb testing.TB, result *mcp.CallToolResult) *cutNotice {
+	tb.Helper()
+	var catalog struct {
+		Cut *cutNotice `json:"cut"`
+	}
+	payload, ok := result.StructuredContent.(json.RawMessage)
+	require.True(tb, ok, "catalog payload type %T", result.StructuredContent)
+	require.NoError(tb, json.Unmarshal(payload, &catalog))
+	return catalog.Cut
+}
+
 func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 	configured := map[string][]string{actionBaselinePlugin: {actionBaselineConnection}}
 	b.Run("ToolList", func(b *testing.B) {
@@ -303,7 +316,8 @@ func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 		tool := actionBaselineDiscoverTool(b, actionBaselineGroupList(relay, configured))
 		connection := &sdktypes.Connection{ID: actionBaselineConnection}
 		args := []byte(`{"operation":"catalog","arguments":{}}`)
-		ctx := invocation.HostContext(b.Context())
+		// The reply is what an agent gets at the most that a person can allow: the catalog is cut to it.
+		ctx := agentout.WithResponseBytes(invocation.HostContext(b.Context()), agentout.MaxResponseBytes)
 		result, err := relay.dispatchResourceGroup(ctx, tool, connection, args)
 		require.NoError(b, err)
 		require.False(b, result.IsError, "%v", result.Content)
@@ -316,7 +330,8 @@ func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 			}
 		}
 		catalog, responseBytes := actionBaselineDecodeCatalog(b, result)
-		require.Len(b, catalog, actionBaselineActions)
+		require.NotEmpty(b, catalog)
+		require.LessOrEqual(b, len(catalog), actionBaselineActions)
 		b.ReportMetric(float64(len(catalog)), "actions/op")
 		b.ReportMetric(float64(responseBytes), "response-B/op")
 		b.ReportMetric(float64(source.catalogReads.Load()-catalogBefore)/float64(b.N), "catalog-reads/op")
@@ -382,9 +397,33 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 
 	tool := actionBaselineDiscoverTool(t, groups)
 	connection := &sdktypes.Connection{ID: route.Route.Connection}
-	result, err := relay.dispatchResourceGroup(ctx, tool, connection, []byte(`{"operation":"catalog","arguments":{}}`))
+	// The catalog is the largest answer there is: even at the most that a person can allow, 500 actions do not fit one reply. A call that
+	// names a resource type gets that type's tools first, whole, so the types asked for one by one are the whole catalog.
+	largest := agentout.WithResponseBytes(ctx, agentout.MaxResponseBytes)
+	result, err := relay.dispatchResourceGroup(largest, tool, connection, []byte(`{"operation":"catalog","arguments":{}}`))
 	require.NoError(t, err)
-	catalog, _ := actionBaselineDecodeCatalog(t, result)
+	listed, _ := actionBaselineDecodeCatalog(t, result)
+	cut := actionBaselineCatalogCut(t, result)
+	require.NotNil(t, cut, "500 actions are more than the most a reply holds")
+	require.True(t, cut.Truncated)
+	require.Equal(t, actionBaselineActions-len(listed), cut.Omitted)
+	require.Equal(t, agentout.MaxResponseBytes, cut.Budget.ResponseBytes)
+	var catalog []resourceGroupDescriptor
+	for _, descriptor := range source.catalog.Types {
+		result, err = relay.dispatchResourceGroup(largest, tool, connection,
+			[]byte(`{"operation":"catalog","resource_type":`+strconv.Quote(descriptor.Type)+`,"arguments":{}}`))
+		require.NoError(t, err)
+		answer, _ := actionBaselineDecodeCatalog(t, result)
+		var ofType int
+		for _, item := range answer {
+			if item.ResourceType != descriptor.Type {
+				break
+			}
+			ofType++
+		}
+		require.Equal(t, actionBaselineActionsPerType, ofType, "the tools of the requested type come first and whole")
+		catalog = append(catalog, answer[:ofType]...)
+	}
 	require.Len(t, catalog, actionBaselineActions)
 	want := make(map[string]string, actionBaselineActions)
 	for resourceType, actions := range source.actions {

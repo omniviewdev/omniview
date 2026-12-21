@@ -515,12 +515,15 @@ func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 		}
 	}
 
+	// The whole result, as it is written, is at most the size that the person set: 32 KiB here.
+	room := agentout.DefaultResponseBytes - resultTypeReserve - wireSize(t, resourceReadResult(fixtureInstructions, "text/markdown", asData(fixturePlugin, "resource", "")))
 	f.resources.read = func(context.Context, BoundRead, string) (agentout.Result, error) {
-		return agentout.Result{Text: strings.Repeat("a", agentout.MaxResponseBytes)}, nil
+		return agentout.Result{Text: strings.Repeat("a", room)}, nil
 	}
 	read, err := session.ReadResource(t.Context(), readParams(fixtureInstructions))
-	require.NoError(t, err, "a reply of exactly the maximum is allowed")
-	require.Equal(t, asData(fixturePlugin, "resource", strings.Repeat("a", agentout.MaxResponseBytes)), read.Contents[0].Text)
+	require.NoError(t, err, "a reply that is exactly the size is allowed")
+	require.Equal(t, asData(fixturePlugin, "resource", strings.Repeat("a", room)), read.Contents[0].Text)
+	require.Len(t, read.Contents[0].Text, room+len(asData(fixturePlugin, "resource", "")))
 
 	f.resources.read = func(context.Context, BoundRead, string) (agentout.Result, error) { return agentout.Result{}, hostile }
 	_, err = session.ReadResource(t.Context(), readParams(fixtureInstructions))

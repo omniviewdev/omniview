@@ -1,0 +1,73 @@
+# Agent migration notes
+
+What a phase of the agent work changed in what an AI client receives from the MCP relay, and what a caller does now. Each change has one entry. Nothing is kept under its old shape: no alias, no second path.
+
+## Replies have text (AC1)
+
+Every reply of the relay's own tools now has a text block. Before, a resource read, the catalog answer and the logs, events and metrics reads carried structured content and no text.
+
+- **What the text is.** The compact JSON of the same body that the structured content holds, inside one `omniview-data` envelope (see the next entry). The text block duplicates the structured body for every kind below. The brief asks for a text block in every reply, and the protocol asks a tool that returns structured content to write it as text too. Both are sent, and both count against the size.
+- **Every reply now carries its value twice**: as quoted text for models, and as raw structured content for programs. So a size holds about half of what it did, and a small reply grows by about 200 to 250 bytes (the envelope and the provenance). Structured content is kept for every kind, because clients of the earlier relay read it.
+- **What the structured content is, exactly.** The value of the read, with these changes: the credentials in its strings are removed, and under a member whose key names a credential every string is replaced by `"[REDACTED]"`, in arrays and objects too, while numbers, booleans, null and the structure stay (`secretKeyRef` keeps `name` and `key`, `automountServiceAccountToken` stays `true`, a tagged `{"kind":"string","value":...}` keeps its kind); the schemas of the catalog are declarations and are not redacted by key; the text of each log line, and the names, descriptions and label values of `list_connections`, are defused as `agentout.Plain` says; a list that was cut has fewer entries, a member `cut`, and, for a collection, `returned` set to the records shown and no `continuation`; a cut catalog also has `types`. Under the size, nothing else differs. The JSON is written without the HTML escapes of the standard library, and the transport adds them.
+- **A redacted string may violate a pattern or a minimum length.** A tool that advertises an output schema can have a string that the schema constrains replaced by `[REDACTED]`. Types are kept, so a redacted value is still a string, a number or an object where the schema says so. Redaction wins; the result is sent as redacted and is not validated again.
+- **A reply that is too large for a tool that declares an output schema is an error** (`isError: true`, the notice as its text), because a client that checks output schemas throws on a success that has no structured content.
+- **The text of a tool that writes JSON.** When the text of a block of a plugin's tool is a JSON document (the SDK writes the value of a tool as indented JSON beside its structured content), it is redacted as the structured content is, with its indentation kept. Any other text is redacted line by line.
+- **Where a reply came from.** `_meta["dev.omniview/provenance"]` holds `plugin`, `kind` and `connection`. They are ids. A name or a label is never in it. The kinds are `tool`, `catalog`, `connections`, `logs`, `events`, `health`, `metrics` and, for the rest of the resource reads, the operation (for example `resource.Get`).
+- **What a client does now.** A client that read only the structured content keeps working. A client that read the first text block of `list_connections` as JSON now finds the envelope around it: read the text between the tags.
+- **`list_connections`.** The text is compact JSON and no longer indented.
+- **Overhead.** The smallest replies grow by the envelope and the provenance: a plugin tool that answers `ok` goes from 41 to 236 bytes as written, and an empty catalog answer from 47 to 287. A whole record of about 1 KiB goes from about 1.4 KiB to 3.1 KiB, because its body is written twice.
+
+## Plugin text is quoted (AC1)
+
+A plugin's tool reply, and every string of a resource read, is data. The relay removes the credentials from it, as the host removes them from its logs, and puts the text in an envelope:
+
+```
+<omniview-data source="<plugin>" kind="<kind>">
+...the text...
+</omniview-data>
+```
+
+- No text can end its own envelope: a tag of the envelope inside the text is written with `&lt;`.
+- A plugin's tool reply is shown whole or not at all. Each block of text is quoted. The blocks and the structured content together must fit the person's size. If they do not, the reply is the notice `{"truncated":true,"budget":{"responseBytes":N}}`, quoted, with no structured content. A plugin's text is never cut into a different fact.
+- **The size holds back what the SDK may add.** For a client whose initialization asked for protocol 2026-07-28 the SDK writes `,"resultType":"complete"` into a result after the relay has measured it. The relay holds those 24 bytes back in every measure, so a result is at most the size on the wire for every client.
+- **A plugin's error is the host's sentence and then the plugin's text.** The first block is the host's fixed sentence for the error code (`TIMEOUT: The operation timed out.`, or `tool invocation failed`). If the plugin said anything, one more block follows with its text, redacted and inside the envelope with its provenance, cut with one ` [cut]` marker when it is longer than the size holds. No block is empty and none is dropped silently. Before, the plugin's text was the whole reply, unquoted.
+- **A refusal never puts text of a caller, a plugin or a person in a host sentence.** An unknown connection id and a connection id that the policy blocks are said in quotes and cut to 256 bytes; the name that a person or a plugin gave a connection is said inside the envelope. Every error that the SDK writes for a request is held at the transport: the message is at most 512 bytes and its data at most 256, the cut marker inside them, and the code is the SDK's own. This includes the errors that the SDK writes before the relay sees the request, such as parameters that do not decode, which echo the whole parameters.
+- Host families (the graph tools, the development tools) are not changed by this entry. The relay frames them in a later change.
+
+## Replies obey the person's size (AC1)
+
+**The size bounds the whole result.** No reply of the relay's own is longer than the size that the person set (8 KiB to 256 KiB, 32 KiB by default), measured on the JSON that is written for the whole result: every block of content, the structured content, `_meta`, the URI of a resource and the member `cut`, with the escapes of JSON and of HTML in it (an `&` is six bytes, a quote two). Only the framing of JSON-RPC and HTTP is outside. A call that carries no size is held to 8 KiB. A reply is built, measured, and built again with fewer whole entries until it fits.
+
+Because the text block and the structured content show the same body, **a size holds about half of what it held before the text block was added**, and less for text that is escaped. That is the cost of the text block.
+
+| Reply | How it is fitted |
+| --- | --- |
+| A plugin's tool reply | Refused with the notice when the blocks and the structured content do not fit |
+| A plugin's error | The host's sentence, and the plugin's text in the envelope, cut with one marker to fit |
+| A resource read of a collection | Whole records are kept from the start; the reply says what it left out (see below) |
+| A resource read of anything else, a record, a mutation, an action, health | Whole, or the notice |
+| Scope values, events | Whole entries are kept from the start |
+| Logs | The newest lines are kept; the reply says how many older lines it left out |
+| Metrics | The newest points of every series are kept |
+| The catalog answer | Whole tools are kept; the tools of the requested `resource_type` come first; a cut answer lists every type |
+| `list_connections` | Every connection is listed by id and name; as many as fit are given in full |
+| A resource or prompt of a provider | Refused with `the reply is larger than the relay allows` when the whole result, URI included, is over the size |
+| A completion | At most 100 values as before, and no more than the size holds, counted with the brackets, the commas and the other members; `hasMore` says that some were left out |
+| A refusal | Fixed sentence; what it echoes is cut to 256 bytes |
+
+A list whose first entry does not fit is the notice, not an empty success.
+
+## Catalog and collection answers report truncation (AC1)
+
+An answer that left entries out has a member `cut` in the structured content and in the text:
+
+```json
+{"cut":{"truncated":true,"omitted":120,"budget":{"responseBytes":32768},"ask":"Ask again with a smaller limit."}}
+```
+
+- `omitted` is how many entries the answer left out. `budget` is the size that cut it. `ask` says how to ask for less. The answer never names an entry that it left out.
+- A resource collection keeps the source's `truncated` as it was and sets `returned` to the records it shows. A collection that was cut has no `continuation`: a continuation of a page that was not shown whole would skip records. Ask again with a smaller `limit`.
+- **The catalog answer** is `{"tools":[...]}`. Pass `resource_type` and the answer holds that type's tools only, with no list of types. A call without one that is cut adds `types`, the resource types of the catalog, which can be cut too: `cut.typesOmitted` says how many it left out. Before, the `catalog` operation ignored `resource_type`. When a type's tools do not fit whole, the answer sets `compact` and lists them without `description` and `input_schema`, a page at a time: `next` names the last tool shown, and `arguments` `{"after": next}` goes on after it, so every tool of a type is reached at 8 KiB. `arguments` `{"action":"<action id>"}` answers one action in full. An action, a type or a position that is not there is a fixed sentence (`Unknown action.`).
+- **`list_connections`** lists every connection by `id` and `name`, because every call needs an id. When the full list does not fit it gives as many connections in full (with description, labels and enabled tools) as the size holds, and lists the rest by id and name; `cut.omitted` is how many it listed short. When even the ids and names do not fit it is the notice, and the person has to raise the size.
+- A log read that was cut keeps the newest lines. `cut.omitted` is the number of older lines it left out.
+- A call that cannot be asked for less, such as one record larger than the size, gets the notice and nothing of the record.

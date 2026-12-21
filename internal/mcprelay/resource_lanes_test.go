@@ -27,6 +27,9 @@ type laneService struct {
 	eventLimit  uint32
 	eventCalls  int
 	healthCalls int
+	// events and health, when set, are what the service answers.
+	events []resourcev2.ResourceEvent
+	health *resourcev2.ResourceHealth
 }
 
 func newLaneService(t testing.TB, ctrl resource.Controller) *laneService {
@@ -64,13 +67,16 @@ func (s *laneService) GetHealth(
 ) (*resourcev2.ResourceHealth, error) {
 	s.healthCalls++
 	s.healthBody = &body
-	return nil, nil
+	return s.health, nil
 }
 func (s *laneService) GetResourceEvents(
 	_ context.Context, _ string, _ resourcev2.GetRequest, limit uint32,
 ) ([]resourcev2.ResourceEvent, error) {
 	s.eventCalls++
 	s.eventLimit = limit
+	if s.events != nil {
+		return s.events, nil
+	}
 	return []resourcev2.ResourceEvent{}, nil
 }
 

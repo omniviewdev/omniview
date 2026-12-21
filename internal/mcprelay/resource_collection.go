@@ -27,6 +27,8 @@ type ResourceCollection struct {
 	Returned     int                           `json:"returned"`
 	Truncated    bool                          `json:"truncated"`
 	Continuation *string                       `json:"continuation,omitempty"`
+	// Cut says that the reply left records out because they did not fit the size of a reply. Such a reply has no continuation.
+	Cut *cutNotice `json:"cut,omitempty"`
 }
 type resourceContinuation struct {
 	expires     time.Time
@@ -85,6 +87,17 @@ func saveResourceCursor(state resourceContinuation) (*string, error) {
 	resourceCursors.bytes += state.size
 	return &token, nil
 }
+
+// forgetResourceCursor drops a continuation that no reply carries.
+func forgetResourceCursor(token string) {
+	resourceCursors.Lock()
+	defer resourceCursors.Unlock()
+	if state, ok := resourceCursors.entries[token]; ok {
+		delete(resourceCursors.entries, token)
+		resourceCursors.bytes -= state.size
+	}
+}
+
 func loadResourceCursor(token string, binding [32]byte, observation resource.Observation) (resourceContinuation, error) {
 	resourceCursors.Lock()
 	defer resourceCursors.Unlock()

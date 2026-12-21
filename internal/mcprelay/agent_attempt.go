@@ -33,6 +33,14 @@ type agentAttempt struct {
 	dispatched  bool
 }
 
+// connectionID is the id of the connection the call acts on, or "" for a call that acts on none.
+func (a *agentAttempt) connectionID() string {
+	if a.connection == nil {
+		return ""
+	}
+	return a.connection.ID
+}
+
 func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktypes.Connection, args []byte) (*mcp.CallToolResult, error) {
 	call, _ := ctx.Value(authorityContextKey{}).(*authorityCall) // Bind succeeded before the handler entered.
 	defer call.cancel()
@@ -48,7 +56,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	var result *mcp.CallToolResult
 	if err == nil && confirm && attempt.connection != nil {
 		if refusal := r.recheckToolConnection(ctx, tool, attempt); refusal != "" {
-			result, err = errorResult(refusal), toolResultError{code: "FORBIDDEN"}
+			result, err = r.refusalResult(refusal), toolResultError{code: "FORBIDDEN"}
 		}
 	}
 	if err == nil {

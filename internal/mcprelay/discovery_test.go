@@ -671,7 +671,7 @@ func TestDiscoveryCallRequiresTheRequestedReadyConnection(t *testing.T) {
 		f.connections.mu.Unlock()
 		text, failed := callText(t, session, "kubernetes_list_namespaces", map[string]any{"connection_id": "prod"})
 		require.True(t, failed)
-		require.Equal(t, "unknown connection prod for plugin kubernetes", text)
+		require.Equal(t, `unknown connection "prod" for plugin kubernetes`, text)
 	}
 	require.Empty(t, f.tools.calls)
 	require.Empty(t, f.presenter.shown)
@@ -700,7 +700,7 @@ func TestDiscoveryRechecksConnectionAfterConsent(t *testing.T) {
 			reply := receiveRelay(t, done)
 			text, failed := toolText(t, reply.result, reply.err)
 			require.True(t, failed)
-			require.Equal(t, "unknown connection prod for plugin kubernetes", text)
+			require.Equal(t, `unknown connection "prod" for plugin kubernetes`, text)
 			require.Empty(t, f.tools.calls)
 		})
 	}

@@ -620,7 +620,7 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 
 	text, isError := callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "prod", "name": "cm"})
 	require.True(t, isError)
-	require.Contains(t, text, "not permitted on connection Live (prod)")
+	require.Contains(t, text, "not permitted on connection "+echoed("kubernetes", "Live (prod)"), "the name a person gave is data, in the envelope")
 
 	text, isError = callText(t, session, "kubernetes_delete_resource", map[string]any{"name": "cm"})
 	require.True(t, isError)
@@ -628,12 +628,12 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 
 	text, isError = callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "ghost", "name": "cm"})
 	require.True(t, isError)
-	require.Contains(t, text, "unknown connection ghost")
+	require.Contains(t, text, `unknown connection "ghost"`)
 
 	require.Empty(t, h.presenter.shown, "blocked and invalid routes must not prompt")
 	text, isError = callTextWithConsent(t, h.presenter, session, "kubernetes_delete_resource", map[string]any{"connection_id": "test", "name": "cm"}, true)
 	require.False(t, isError, text)
-	require.Equal(t, "done delete_resource", text)
+	require.Equal(t, asData("kubernetes", "tool", "done delete_resource"), text)
 	call := h.tools.lastCall()
 	require.Equal(t, "kubernetes", call.pluginID)
 	require.Equal(t, "test", call.connection.ID)
@@ -673,7 +673,7 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 			EnabledTools []string `json:"enabled_tools"`
 		} `json:"connections"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(text), &listing))
+	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
 	require.Len(t, listing.Connections, 2)
 	require.Contains(t, listing.Connections[0].EnabledTools, "kubernetes_list_namespaces")
 	require.Contains(t, listing.Connections[0].EnabledTools, "kubernetes_resource_discover")
@@ -681,7 +681,7 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
 	text, _ = callText(t, session, "kubernetes_list_connections", nil)
-	require.NoError(t, json.Unmarshal([]byte(text), &listing))
+	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
 	require.Len(t, listing.Connections, 1)
 	require.Equal(t, "test", listing.Connections[0].ID)
 
@@ -834,7 +834,7 @@ func TestRelayHTTPUsesHostControllerRoutesAndPreservesIntegers(t *testing.T) {
 			}
 			text, failed := callTextWithConsent(t, presenter, session, "arithmetic_"+scope+"_next", args, true)
 			require.False(t, failed, text)
-			require.Equal(t, "9007199254740994", text)
+			require.Equal(t, asData("arithmetic", "tool", "9007199254740994"), text)
 		})
 	}
 }
@@ -1329,7 +1329,7 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"connections"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(text), &listing))
+	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
 	listed := map[string]string{}
 	for _, connection := range listing.Connections {
 		listed[connection.ID] = connection.Name
@@ -1356,10 +1356,13 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	}
 	result, err := relay.listConnections(context.Background(), &cfg, ToolInfo{PluginID: "flux"})
 	require.NoError(t, err)
-	payload, ok := result.StructuredContent.(map[string]any)
+	payload, ok := result.StructuredContent.(json.RawMessage)
 	require.True(t, ok)
-	borrowed, ok := payload["connections"].([]connectionListing)
-	require.True(t, ok)
+	var answer struct {
+		Connections []connectionListing `json:"connections"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &answer))
+	borrowed := answer.Connections
 	require.Len(t, borrowed, 1)
 	require.Equal(t, "prod", borrowed[0].ID)
 	require.Equal(t, "Live", borrowed[0].Name)
@@ -1410,7 +1413,7 @@ func TestRelayDenialOfABlockedConnectionNamesOnlyTheIDTheClientGave(t *testing.T
 	for _, tool := range []string{"kubernetes_list_namespaces", "flux_reconcile"} {
 		text, isError := callText(t, session, tool, map[string]any{"connection_id": "prod"})
 		require.True(t, isError, tool)
-		require.Equal(t, "tool "+tool+" is not permitted on connection prod by the Omniview AI Tools policy", text)
+		require.Equal(t, "tool "+tool+` is not permitted on connection "prod" by the Omniview AI Tools policy`, text)
 		for _, name := range []string{"Live line", "Production", "kind-prod"} {
 			require.NotContains(t, text, name, tool)
 		}
