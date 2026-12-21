@@ -462,6 +462,24 @@ describe('a drag with the pointer', () => {
     expect(drawn(table.container)[slotOf('group')]).toBe((start[slotOf('group')] ?? 0) + 75);
   });
 
+  it('enables sticky cells when a drag overflows, then restores fitting cells on cancel or resize', () => {
+    const { container } = mount({ selection: true });
+    const table = tableOf(container);
+    const fits = () => table.matches('[data-ov-fits]:not([data-ov-drag-overflow])');
+    expect(fits()).toBe(true);
+    const handle = handleOf(container, 'owner');
+    press(handle, 400);
+    moveTo(handle, 1800);
+    expect(sum(shown(container))).toBeGreaterThan(regionWidth);
+    expect(fits()).toBe(false);
+    fireEvent.keyDown(handle, { key: 'Escape' });
+    expect(fits()).toBe(true);
+    resizeRegion(400);
+    expect(fits()).toBe(false);
+    resizeRegion(1500);
+    expect(fits()).toBe(true);
+  });
+
   it('writes the width of the table too, when the columns no longer fit and it scrolls', () => {
     regionWidth = 700;
     const table = mount({ selection: true });

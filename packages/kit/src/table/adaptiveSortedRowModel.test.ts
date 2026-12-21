@@ -42,6 +42,7 @@ function make(data = source, sorting: SortingState = [{ id: 'name', desc: false 
   );
   return {
     model: () => result.current.getRowModel(),
+    input: () => result.current.getPreSortedRowModel(),
     setData: (data: Item[], enabled = true) => {
       rerender({ data, enabled }); 
     },
@@ -54,6 +55,26 @@ function make(data = source, sorting: SortingState = [{ id: 'name', desc: false 
 }
 
 const ids = (table: ReturnType<typeof make>) => table.model().rows.map((row) => row.id);
+
+it('replays a proven permutation without forcing the source ID index until a lookup', () => {
+  const table = make(source, undefined, true);
+  expect(ids(table)).toEqual(['c', 'b', 'a']);
+  table.setData(source.slice());
+  expect(ids(table)).toEqual(['c', 'b', 'a']);
+  const updated = { ...source[1]!, score: 42 };
+  table.setData([source[0]!, updated, source[2]!]);
+  const input = table.input();
+  const index = input.rowsById;
+  let reads = 0;
+  Object.defineProperty(input, 'rowsById', { get() {
+    reads++;
+    return index;
+  } });
+  const result = table.model();
+  expect(result.rows[1]?.original).toBe(updated);
+  expect(reads).toBe(0);
+  expect(result.rowsById.b?.original).toBe(updated);
+});
 
 describe.each([false, true])('adaptive sorted input (immutable=%s)', (immutable) => {
   it('uses current rows after updates, removals and recreated identities', () => {

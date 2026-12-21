@@ -135,7 +135,7 @@ export function DataTable<TRow>({
   const visible = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, 0);
-  const windowed = useVirtualRows({ count: sorted.length, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP });
+  const windowed = useVirtualRows({ count: sorted.length, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP, anticipate: true });
 
   const hasSelection = selection !== undefined;
   const placeholder = pending && sorted.length === 0;
@@ -268,6 +268,23 @@ export function DataTable<TRow>({
     onRowActivate?.(original, event);
   };
 
+  // Moving the body window changes none of the header controls or their drag bindings.
+  const header = useMemo(() => (
+    <TableHeader
+      columns={visible}
+      selection={selection}
+      reason={selectReason}
+      reasonId={reasonId}
+      sort={sort}
+      onSort={onSortChange === undefined ? undefined : (column) => {
+        onSortChange({ column, direction: nextDirection(sort, column) });
+      }}
+      pins={pins}
+      sizable={sizable}
+      reorder={reorder}
+    />
+  ), [visible, selection, selectReason, reasonId, sort, onSortChange, pins, sizable, reorder]);
+
   return (
     <div
       {...dataAttributes(rest)}
@@ -316,6 +333,7 @@ export function DataTable<TRow>({
           '--_pin-4': offset(4),
         }}
         aria-rowcount={sorted.length + 1}
+        data-ov-fits={!scrolled && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}
         data-ov-loading={placeholder ? '' : undefined}
       >
@@ -324,19 +342,7 @@ export function DataTable<TRow>({
             <col key={fitted[slot]?.id ?? slot} className={styles.col} style={{ '--_width': `${columnWidth}px` }} />
           ))}
         </colgroup>
-        <TableHeader
-          columns={visible}
-          selection={selection}
-          reason={selectReason}
-          reasonId={reasonId}
-          sort={sort}
-          onSort={onSortChange === undefined ? undefined : (column) => {
-            onSortChange({ column, direction: nextDirection(sort, column) });
-          }}
-          pins={pins}
-          sizable={sizable}
-          reorder={reorder}
-        />
+        {header}
         <TableBody
           rows={sorted}
           items={windowed.items}
