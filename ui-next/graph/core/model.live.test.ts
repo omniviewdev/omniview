@@ -36,6 +36,9 @@ async function followed(options: Parameters<typeof world>[0] = {}, settled = 1_0
   const made = await opened(options);
   made.host.calls.neighbourhood[0]?.resolve(settledAt(read, settled));
   await settle();
+  // The feed is bound once the graph is read, and its first page is covered by no read that began before it: the graph is read once more, with the feed bound.
+  made.host.calls.neighbourhood[1]?.resolve(settledAt(read, settled));
+  await settle();
   made.host.calls.changes[0]?.resolve(settledAt(changes([instant(500)]), settled));
   made.host.calls.coverage.at(-1)?.resolve(settledAt(coverageResult(OBSERVED), settled));
   await settle();
@@ -400,23 +403,23 @@ describe('a signal that the history changed', () => {
     const made = await followed();
     tells(made);
     const slow = made.host.calls.neighbourhood.at(-1);
-    expect(made.host.calls.neighbourhood).toHaveLength(2);
+    expect(made.host.calls.neighbourhood).toHaveLength(3);
 
     for (let signal = 0; signal < 25; signal += 1) {
       tells(made);
     }
 
-    expect(made.host.calls.neighbourhood, 'one read at a time').toHaveLength(2);
+    expect(made.host.calls.neighbourhood, 'one read at a time').toHaveLength(3);
     expect(made.host.calls.coverage.filter((call) => !call.cancelled())).toHaveLength(2);
     expect(slow?.cancelled()).toBe(false);
 
     slow?.resolve(settledAt(READ, 2_000));
     await settle();
-    expect(made.host.calls.neighbourhood, 'and one more for all that came').toHaveLength(3);
+    expect(made.host.calls.neighbourhood, 'and one more for all that came').toHaveLength(4);
 
-    made.host.calls.neighbourhood[2]?.resolve(settledAt(READ, 3_000));
+    made.host.calls.neighbourhood[3]?.resolve(settledAt(READ, 3_000));
     await settle();
-    expect(made.host.calls.neighbourhood, 'nothing came since').toHaveLength(3);
+    expect(made.host.calls.neighbourhood, 'nothing came since').toHaveLength(4);
   });
 
   it('reads the changes once the graph has answered, however slow it is, and for all the signals that came meanwhile: the coverage and the versions do not wait for it', async () => {
@@ -427,27 +430,27 @@ describe('a signal that the history changed', () => {
 
     expect(made.host.calls.coverage.filter((call) => !call.cancelled()), 'the coverage is read again at once').toHaveLength(2);
     expect(made.host.calls.changes, 'the changes wait for the graph').toHaveLength(1);
-    made.host.calls.neighbourhood[1]?.resolve(settledAt(READ, 3_000));
+    made.host.calls.neighbourhood[2]?.resolve(settledAt(READ, 3_000));
     await settle();
 
     expect(made.host.calls.changes, 'one read of what came after theirs, for all of them').toHaveLength(2);
-    expect(made.host.calls.neighbourhood, 'and the graph is read once more for what came while it ran').toHaveLength(3);
+    expect(made.host.calls.neighbourhood, 'and the graph is read once more for what came while it ran').toHaveLength(4);
   });
 
   it('keeps the graph that is drawn, says the last read failed, and asks again at the next signal, and not before', async () => {
     const made = await followed();
     tells(made);
-    made.host.calls.neighbourhood[1]?.reject(new Error('boom'));
+    made.host.calls.neighbourhood[2]?.reject(new Error('boom'));
     await settle();
 
     expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', stale: { kind: 'other' } });
     expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
     made.advance(TEN_MINUTES);
-    expect(made.host.calls.neighbourhood, 'a failed read is not asked again by the clock').toHaveLength(2);
+    expect(made.host.calls.neighbourhood, 'a failed read is not asked again by the clock').toHaveLength(3);
 
     tells(made);
-    expect(made.host.calls.neighbourhood).toHaveLength(3);
-    made.host.calls.neighbourhood[2]?.resolve(settledAt(READ, 5_000));
+    expect(made.host.calls.neighbourhood).toHaveLength(4);
+    made.host.calls.neighbourhood[3]?.resolve(settledAt(READ, 5_000));
     await settle();
     expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', stale: undefined });
   });
@@ -457,7 +460,7 @@ describe('a signal that the history changed', () => {
     const before = made.model.getSnapshot().scene;
 
     tells(made);
-    made.host.calls.neighbourhood[1]?.resolve(settledAt(READ, 5_000));
+    made.host.calls.neighbourhood[2]?.resolve(settledAt(READ, 5_000));
     await settle();
 
     expect(made.model.getSnapshot().scene, 'the same scene, not an equal one').toBe(before);
@@ -538,6 +541,8 @@ describe('the changes of the axis', () => {
     unsaid.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
     unsaid.host.calls.changes[0]?.resolve(changes([instant(500)]));
     await settle();
+    unsaid.host.calls.neighbourhood[1]?.resolve(settledAt(READ, 1_000));
+    await settle();
     await refreshed(unsaid, 2_000);
     expect(unsaid.host.calls.changes, 'the first read named no instant: the range is read whole').toHaveLength(2);
     expect(unsaid.host.calls.changes[1]?.request.limit).toBe(CHANGES_PAGE);
@@ -573,7 +578,7 @@ describe('the changes of the axis', () => {
     const before = made.model.getSnapshot().axis.range;
 
     tells(made);
-    made.host.calls.neighbourhood[1]?.resolve(settledAt(READ, 60_000));
+    made.host.calls.neighbourhood[2]?.resolve(settledAt(READ, 60_000));
     made.host.calls.changes[1]?.resolve(settledAt(changes([]), 60_000));
     await settle();
     const after = made.model.getSnapshot().axis.range;
@@ -622,7 +627,7 @@ describe('the time axis, collapsed to its readout', () => {
     made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
     await settle();
     made.advance(TEN_MINUTES);
-    expect(counts(made)).toMatchObject({ neighbourhood: 1, changes: 0, coverage: 0 });
+    expect(counts(made), 'the graph, and once more for the first page of the feed, which no read that began before it covers').toMatchObject({ neighbourhood: 2, changes: 0, coverage: 0 });
 
     made.model.setAxisHidden(false);
     expect(counts(made)).toMatchObject({ changes: 1, coverage: 1 });
@@ -672,7 +677,7 @@ describe('the instant a page that follows now is as of', () => {
     expect(made.model.getSnapshot().now, 'the clock moved on, and the page did not').toBe(instant(7_000));
 
     tells(made);
-    made.host.calls.neighbourhood[1]?.resolve(settledAt(READ, TEN_MINUTES + 2_000));
+    made.host.calls.neighbourhood[2]?.resolve(settledAt(READ, TEN_MINUTES + 2_000));
     await settle();
     expect(made.model.getSnapshot().now).toBe(instant(TEN_MINUTES + 2_000));
   });
@@ -720,14 +725,17 @@ describe('a page that is hidden, and one that is not told', () => {
     expect(made.timers.pending()).toBe(0);
 
     made.attach();
-    expect(counts(made), 'shown: one read of each part, the access among them, and what came after the graph was read, which the host tells with the first page of the feed and the page applies').toEqual({
+    expect(counts(made), 'shown: one read of each part, the access among them, and the graph once, for the first page of the feed that it binds again, which no read that began before it covers').toEqual({
       ...before,
       info: before.info + 1,
-      changes: before.changes + 1,
+      neighbourhood: before.neighbourhood + 1,
       coverage: before.coverage + 1,
       history: before.history + 1,
     });
-    expect(made.model.getSnapshot().scene?.nodes, 'the graph is not read again, and is drawn as it was').toHaveLength(3);
+    expect(made.model.getSnapshot().scene?.nodes, 'the graph is drawn as it was while it is read').toHaveLength(3);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 1_000));
+    await settle();
+    expect(counts(made).changes, 'what came after the graph is read once it has answered').toBe(before.changes + 1);
   });
 
   it('reads nothing by a signal while it is not live, says so, and reads each part once when it is live again', async () => {
@@ -1759,9 +1767,9 @@ describe('a graph that shows now, and the changes the host tells of the resource
   });
 
   it.each([
-    { name: 'after the read', at: 1_500, reads: 2 },
-    { name: 'before the read answered', at: 1_000, reads: 1 },
-  ])('reads a graph that carries facts again for a change in the first page of its feed only when it is $name', async ({ at, reads }) => {
+    { name: 'after the read', at: 1_500 },
+    { name: 'at the instant the read answered', at: 1_000 },
+  ])('reads a graph that carries facts again once for the first page of its feed, whatever it tells: a read that began before the feed is bound does not cover it, $name', async ({ at }) => {
     const made = world();
     made.bindings.feed({ ...changePage([nodeChange('added', instant(at), 'sprockets', 'early')], [edgeChange('added', instant(at), CENTRE_END, ['sprockets', 'early'])]), settled: instant(at) });
     made.model.setProjection(undefined, true);
@@ -1771,7 +1779,7 @@ describe('a graph that shows now, and the changes the host tells of the resource
     made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
     await settle();
     made.advance(FACTS_GAP_MS);
-    expect(counts(made).neighbourhood).toBe(reads);
+    expect(counts(made).neighbourhood).toBe(2);
   });
 });
 
@@ -1794,11 +1802,11 @@ describe('what the page takes for told, and when', () => {
     const rebound = (binding: { readonly request: unknown }): boolean => ofTheResource(binding) && JSON.stringify(binding.request).includes(`"from":"${instant(2_000)}"`);
     made.bindings.say('changes', { first: { ...changePage([nodeChange('modified', instant(2_500), 'sprockets', 's1')]), settled: instant(2_600) }, deltas: [] }, LIVE_STATE, rebound);
     made.signal({ recording: true });
-    expect(counts(made).neighbourhood, 'the host says what it records, and the graph is read').toBe(2);
+    expect(counts(made).neighbourhood, 'the host says what it records, and the graph is read').toBe(3);
     made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
     await settle();
     const reads = counts(made).neighbourhood;
-    expect(reads, 'the answer is followed by no read for the first page of a feed that is bound again').toBe(2);
+    expect(reads, 'the answer is followed by no read for the first page of a feed that is bound again').toBe(3);
     const feeds = made.bindings.bound('changes').length;
 
     made.bindings.more(deltaOf({ settled: instant(3_000), nodes: Array.from({ length: 20 }, (_, at) => nodeChange('modified', instant(3_000), 'sprockets', at % 2 === 0 ? 's1' : 's2')) }));
@@ -1814,16 +1822,20 @@ describe('what the page takes for told, and when', () => {
   it('binds the feed again, from the instant the read that answers is complete up to, when the host reads its first page again from the start; and that page, at or before it, is no read', async () => {
     const made = await followed();
     expect(fromsOf(made, 'w1'), 'the feed began where the first read was complete up to').toEqual([instant(1_000)]);
+    made.bindings.more(deltaOf({ settled: instant(1_000) }));
     const reads = counts(made).neighbourhood;
 
     made.bindings.reset({ ...changePage(), settled: instant(1_500) });
-    expect(counts(made).neighbourhood, 'the host reads the first page again: the graph is read').toBe(reads + 1);
+    expect(counts(made).neighbourhood, 'the host reads the first page again, and keeps no delta: the graph is read').toBe(reads + 1);
     expect(fromsOf(made, 'w1'), 'and the feed is not bound again before the read answers').toEqual([instant(1_000)]);
     made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
     await settle();
 
     expect(fromsOf(made, 'w1'), 'it is bound from the read that answered').toEqual([instant(2_000)]);
-    expect(counts(made).neighbourhood, 'and its first page, at or before that instant, is no read').toBe(reads + 1);
+    expect(counts(made).neighbourhood, 'and its first page is covered by no read that began before it: one read, which begins with the feed bound').toBe(reads + 2);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
+    await settle();
+    expect(counts(made).neighbourhood, 'which covers it').toBe(reads + 2);
   });
 
   it('follows the connection, and not the resource it moved to, until the resource is read: the feed is bound from the read of what the page shows', async () => {
@@ -1840,7 +1852,31 @@ describe('what the page takes for told, and when', () => {
   it('is not told to read again by a feed that was loading and answers: the first answer is no gap', async () => {
     const made = await followed();
 
-    expect(counts(made).neighbourhood, 'one read of the graph, for the loading and the answer of its feed').toBe(1);
+    expect(counts(made).neighbourhood, 'one read of the graph, and one that begins with the feed bound, for the loading and the answer of its feed: none for the answer after the loading').toBe(2);
+  });
+
+  it('reads the graph once for the first page of a feed that was bound after the read began, though the page is at or before the instant the read is complete up to; and that read, which began with the feed bound, covers it', async () => {
+    const made = await waiting();
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.feed({ ...changePage([nodeChange('modified', instant(900), 'sprockets', 's1')]), settled: instant(900) });
+    expect(counts(made).neighbourhood, 'the read began before the feed was bound: its reach is not the feed’s').toBe(reads + 1);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 1_000));
+    await settle();
+
+    expect(counts(made).neighbourhood, 'and the one that began with the feed bound is read for no more').toBe(reads + 1);
+  });
+
+  it('reads nothing for the first page of a feed, at or before the instant the read is complete up to, when the read began after the feed was bound: it saw the reach of the binding', async () => {
+    const made = await waiting();
+    made.signal({ recording: true });
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
+    await settle();
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.feed({ ...changePage([nodeChange('modified', instant(900), 'sprockets', 's1')]), settled: instant(900) });
+
+    expect(counts(made).neighbourhood).toBe(reads);
   });
 
   it('applies a first page that arrives while the graph is read, to the answer: it is not in it, and what came after is read for', async () => {

@@ -155,6 +155,10 @@ type FeedHeld = {
   applied: number;
   firstApplied: boolean;
   live: boolean | undefined;
+  /** How many times the host began the feed again from its start. */
+  epoch: number;
+  /** A read that began with this feed bound, and has answered: it saw the reach of the binding, so it can cover the first page. A first page that no such read covers says nothing of what an older read missed: a feed that is bound can reach a population that the read before it did not, and the instants cannot tell. */
+  covered: boolean;
 };
 
 export type GraphSnapshot = {
@@ -1551,6 +1555,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const invalidated = invalidations;
     // What the feed held when the read began: a page that was told then is in the answer or older than it. One that comes after, a first page that was not there, or a feed that starts again meanwhile is not, and is applied to the answer (or read for).
     const feedAt = feedHeld;
+    const epochAt = feedHeld?.epoch;
     const firstAt = feedHeld?.first;
     const feedCounted = feedHeld?.latest?.deltas.length ?? 0;
     projection.started();
@@ -1579,6 +1584,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         if (at === undefined) {
           // Made good as far as it was known when the read began: what was found since is still owed.
           made = Math.max(made, invalidated);
+          if (feedAt !== undefined && feedHeld === feedAt && feedAt.epoch === epochAt) {
+            feedAt.covered = true;
+          }
+
           if (feedAt !== undefined && feedHeld === feedAt && feedAt.first === firstAt && firstAt !== undefined && (feedAt.latest?.deltas.length ?? 0) >= feedCounted) {
             feedAt.firstApplied = true;
             feedAt.applied = Math.max(feedAt.applied, feedCounted);
@@ -2603,7 +2612,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const key = bindingKey(binding) ?? '';
-    feedHeld = feedHeld?.key === key ? feedHeld : { key, ready: false, first: undefined, latest: undefined, counted: 0, applied: 0, firstApplied: false, live: undefined };
+    feedHeld = feedHeld?.key === key ? feedHeld : { key, ready: false, first: undefined, latest: undefined, counted: 0, applied: 0, firstApplied: false, live: undefined, epoch: 0, covered: false };
     const held = feedHeld;
     const was = told;
     const live = keptCurrent(heard.state);
@@ -2634,8 +2643,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       const fresh = !held.ready && projection.attributes.length > 0 && 'target' in binding.request;
       if (held.ready && (data.first !== held.first || data.deltas.length < held.counted)) {
         again = true;
-        // The host keeps so many deltas and then reads the first page again from the instant the feed began, which it scans from further back each time: the read that answers is the point to bind the feed again, from the instant that read is complete up to.
-        rebindFeed = true;
+        // The host keeps so many deltas and then reads the first page again from the instant the feed began (the list of deltas is shorter than the one that was counted), which it scans from further back each time: the read that answers is the point to bind the feed again, from the instant that read is complete up to. That feed is established again, and one read that begins after it covers its first page.
+        rebindFeed ||= data.deltas.length < held.counted;
+        held.epoch += 1;
+        held.covered = false;
         held.counted = 0;
         held.applied = 0;
         held.firstApplied = false;
@@ -2644,7 +2655,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       held.first = data.first;
       held.ready = true;
       held.latest = data;
-      news = data.deltas.length > held.counted || (fresh && readsAgain([data.first], parseInstant(baseSettled)));
+      // The first page of a feed that is bound now says nothing that the instants can compare with a read that began before the binding: a read again.
+      news = data.deltas.length > held.counted || fresh;
       held.counted = data.deltas.length;
     }
 
@@ -2671,7 +2683,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   /**
    * Checks what the host told of the changes around the centre against the graph the page holds, once it is read and while nothing waits to read it again: the first page of the feed (what came between the instant the graph was read as of and the host's watch) once, and then each
-   * delta, in order. The page applies none of it: what the read already covers is skipped, and anything else is a read again (`readsAgain`). Whether the instant the graph is complete up to moved.
+   * delta, in order. The page applies none of it: what the read already covers is skipped, and anything else is a read again (`readsAgain`). The first page of a feed is covered only by a read that began with that feed bound. Whether anything moved that the page must follow: a read owed, or the instant the graph is complete up to.
    */
   function applyFeed(): boolean {
     const held = feedHeld;
@@ -2687,12 +2699,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return false;
     }
 
+    // The first page of a feed that was bound after the read began (or before the host began it again) is covered by no read: the feed can reach what that read did not, and the instants cannot tell. One read again, which began with the feed bound, covers it.
+    if (!held.firstApplied && !held.covered) {
+      graphOwed = true;
+      invalidations += 1;
+      return true;
+    }
+
     const { data } = graph;
     // What the graph is complete up to moves with the pages that are covered: a page that is told again, at or before it, is in it. The page is consumed only once it is covered, or the read that replaces the graph has answered.
     if (readsAgain(pages, parseInstant(data.settled))) {
       graphOwed = true;
       invalidations += 1;
-      return false;
+      return true;
     }
 
     held.firstApplied = true;

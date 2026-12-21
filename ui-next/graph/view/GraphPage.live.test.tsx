@@ -145,6 +145,11 @@ async function explored(params: Record<string, string> = paramsOf(REQUEST), read
     made.history.calls.neighbourhood[0]?.resolve({ ...read, settled: instant(1_000) });
     await settle();
   });
+  // The feed is bound once the graph is read, and no read that began before it covers its first page: the graph is read once more, with it bound.
+  await act(async () => {
+    made.history.calls.neighbourhood[1]?.resolve({ ...read, settled: instant(1_000) });
+    await settle();
+  });
   await act(async () => {
     made.history.calls.changes[0]?.resolve({ ...changePage(), settled: instant(1_000) });
     made.history.calls.coverage[0]?.resolve(coverageResult([]));
@@ -512,18 +517,18 @@ describe('the Graph page, told that the history changed', () => {
     const made = await explored();
     await tells(made);
     const slow = made.history.calls.neighbourhood.at(-1);
-    expect(made.history.calls.neighbourhood).toHaveLength(2);
+    expect(made.history.calls.neighbourhood).toHaveLength(3);
 
     for (let signal = 0; signal < 30; signal += 1) {
       await tells(made);
     }
 
-    expect(made.history.calls.neighbourhood, 'one at a time').toHaveLength(2);
+    expect(made.history.calls.neighbourhood, 'one at a time').toHaveLength(3);
     await act(async () => {
       slow?.resolve({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]), settled: instant(5_000) });
       await settle();
     });
-    expect(made.history.calls.neighbourhood, 'and one more for all of them').toHaveLength(3);
+    expect(made.history.calls.neighbourhood, 'and one more for all of them').toHaveLength(4);
     expect(screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships/u })).toBeDefined();
   });
 
@@ -544,7 +549,12 @@ describe('the Graph page, told that the history changed', () => {
       made.show('visible');
       await settle();
     });
-    expect(counts(made), 'shown: one read of each part, and of what came after the graph was read, which the host tells with the first page of the feed and the page applies').toEqual({ ...before, info: before.info + 1, changes: before.changes + 1, coverage: before.coverage + 1 });
+    expect(counts(made), 'shown: one read of each part, and the graph once for the first page of the feed that it binds again, which no read that began before it covers').toEqual({ ...before, info: before.info + 1, neighbourhood: before.neighbourhood + 1, coverage: before.coverage + 1 });
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...READ, settled: instant(1_000) });
+      await settle();
+    });
+    expect(counts(made).changes, 'and what came after the graph once it has answered').toBe(before.changes + 1);
   });
 
   it('reads nothing for the time axis while it is collapsed to its readout, whatever the host says, and its changes and its coverage once when it is shown again', async () => {
