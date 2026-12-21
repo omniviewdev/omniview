@@ -111,8 +111,8 @@ func newCountedEstate(t *testing.T, authority invocation.Authorizer) countedEsta
 	return newCrowdedEstate(t, authority, 0)
 }
 
-// newCrowdedEstate is newCountedEstate with crowd more pods, which the replica set owns and the node runs, named crowd-000 and on.
-func newCrowdedEstate(t *testing.T, authority invocation.Authorizer, crowd int) countedEstate {
+// newCrowdedEstate is newCountedEstate with crowd more pods, which the replica set owns and the node runs, named crowd-000 and on, and with one more pod for each of named.
+func newCrowdedEstate(t *testing.T, authority invocation.Authorizer, crowd int, named ...string) countedEstate {
 	t.Helper()
 	history := graphhistorytest.NewReference()
 	t.Cleanup(func() { require.NoError(t, history.Close(context.WithoutCancel(t.Context()))) })
@@ -140,6 +140,9 @@ func newCrowdedEstate(t *testing.T, authority invocation.Authorizer, crowd int) 
 	pods := []graphhistory.Upsert{pod("web-0"), pod("web-1")}
 	for i := range crowd {
 		pods = append(pods, pod(fmt.Sprintf("crowd-%03d", i)))
+	}
+	for _, name := range named {
+		pods = append(pods, pod(name))
 	}
 	countedListing(t, history, graphhistory.Population{Environment: env, Type: "pods", Scope: ""}, pods...)
 

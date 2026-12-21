@@ -788,6 +788,9 @@ func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, res
 	var structured json.RawMessage
 	if len(result.StructuredContent) > 0 {
 		structured = agentout.RedactJSON(result.StructuredContent)
+		if redactionBreaksSchema(tool.OutputSchema, result.StructuredContent, structured) {
+			return frame.unfit(), nil
+		}
 	}
 	blocks := make([]mcp.Content, 0, max(len(result.Content), 1))
 	for _, content := range result.Content {
@@ -852,6 +855,9 @@ func hostToolResult(ctx context.Context, tool ToolInfo, result *sdktools.Result)
 	var text string
 	if len(result.StructuredContent) > 0 {
 		structured = agentout.RedactJSON(result.StructuredContent)
+		if redactionBreaksSchema(tool.OutputSchema, result.StructuredContent, structured) {
+			return frame.unfit(), nil
+		}
 		text = string(structured)
 	} else {
 		said := make([]string, 0, len(result.Content))
