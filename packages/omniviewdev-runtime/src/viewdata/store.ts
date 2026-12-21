@@ -670,7 +670,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     staging = undefined;
     const span = pending ?? beginSync('snapshot', 'other');
     pending = undefined;
-    span.end(undefined, cause === undefined ? { code } : rejection(cause));
+    span.end(undefined, { ...(cause === undefined ? { code } : rejection(cause)), terminal: true });
     terminal = { traceId: span.traceId };
     update({ status: {
       ...snapshot.status,

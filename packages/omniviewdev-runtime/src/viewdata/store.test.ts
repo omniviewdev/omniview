@@ -120,6 +120,7 @@ describe('source view spans', () => {
      setFrontendSpanRecorder((...args) => records.push(args));
      const view = await openSourceView('kubernetes', request);
      event('one', '1', 'snapshotEnd', { status: { ...status, state: 'failed', error: { code, message: 'private', title: '' } } });
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'failed', error: { code } });
      expect(records[0][1]).toMatchObject({ 'omniview.outcome': 'error', 'omniview.error.code': 'CANCELED', 'error.type': 'canceled' });
      expect(records[0][4]).toBe(true);
      view.close();
@@ -139,6 +140,20 @@ describe('source view spans', () => {
     event('one', '4', 'status', { status: failure });
     expect(records).toHaveLength(2);
     expect(records[1][1]).toMatchObject({ 'omniview.outcome': 'error', 'omniview.op.name': 'refresh' });
+    view.close();
+  });
+
+  it('retains a canceled resync that fails a live page', async () => {
+    const records: Parameters<FrontendSpanRecorder>[] = [];
+    setFrontendSpanRecorder((...args) => records.push(args));
+    const view = await openSourceView('plugin', request);
+    mocks.sync.mockRejectedValueOnce({ code: 'CANCELLED', title: 'Canceled', message: 'private' });
+    event('one', '1', 'snapshot', {});
+    event('one', '3', 'snapshotEnd', { status });
+    await vi.waitFor(() => expect(view.getSnapshot().state.phase).toBe('failed'));
+    expect(records).toHaveLength(1);
+    expect(records[0][1]).toMatchObject({ mode: 'resync', 'omniview.outcome': 'error', 'omniview.error.code': 'CANCELED' });
+    expect(records[0][4]).toBe(true);
     view.close();
   });
 
