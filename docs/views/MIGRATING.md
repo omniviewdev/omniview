@@ -323,6 +323,28 @@ Kept: the main entry, `@omniviewdev/runtime`, still exports `useResources` with 
 
 The Kubernetes plugin's last read through it moved with `Kind detail object reads through an object binding` (omniview-plugin-kubernetes #468), and the AWS plugin's with V3 PR 15 (omniview-plugin-aws #31). Neither imports it. The Vault plugin never did, and the Containers plugin imports it from the main entry.
 
+## The action parameters dialog draws with `SchemaForm`
+
+Removed, in `ui-next/plugins/host/actions`:
+
+- `objectDraft`, `parameterDraft` and the draft types only they used (`ObjectDraft`, `ParameterDraft`, `TypedDraft`), and the `ObjectFields`, `ArrayFields`, `ChoiceEditor` and `TypedEditor` editors of `ActionParameters.tsx`. `ActionParameters` draws the kit's `SchemaForm`. The dialog is the one place that moved: every action that takes input opens it through `ActionDialogs`, from whichever menu, palette entry or bulk run started it.
+- `readParameters(draft)` is `readParameters(schema, draft, revision)`: it reads the draft of the form against the action's schema. The issue codes `choice`, `invalid-key`, `duplicate-key` and `undeclared` are gone (the form checks the names of free-form members, and a value the schema gives no type is any JSON value); `type` and `inexact` are new.
+
+Added: `schemaModel.ts` (`schemaFields` and `schemaAdditional`, the pure map from an action's input schema to the kit's field model).
+
+What a person sees:
+
+- Every input the old dialog took is still entered here. A free-form member of an open object (Helm `values`, a debug container's `env`, and the top of an open schema) is a row of a name and a value, with Add and Remove; a name is checked (not empty, not a declared property, not used twice). A value or a list element the schema gives no type (the `groups`, `filters`, `namespaces` and `sources` of the RBAC actions) is JSON text, checked as it is typed: `""` is an empty string.
+- A text without choices is several lines: a pasted multi-line command is sent as it was typed. Ctrl+Enter (Cmd+Enter) sends from it; Enter is a line break.
+- An empty text is a value, apart from no value: an optional field that has a value has an Unset command, which leaves it out of the input. An optional list that was added to and emptied again is left out, as if nobody touched it.
+- A number is a text field, read exactly as before (signed and unsigned 64-bit, decimal bounds). An integer is an integer literal only, sent as an exact integer (`2e0` and `2.0` are refused, never sent as a double). A decimal or an exponent that a double would round (`9007199254740993.0`, `1e-400`), and a whole double past the safe-integer range (`1000000000000000100.0`, `1e300`), is refused with "This number cannot be sent exactly.". A JSON value holding such a number is refused the same way. A boolean and a string with `enum` are a choice; choices that would read alike (`""` and `"(empty)"`) are written as JSON strings.
+- An object or list that the schema requires is sent when nobody touched it (`{}` or `[]`), and the fields it owes are asked of its members, as before.
+- `Preview`, `Continue` and Enter in a one-line field all go through the form's own gate. They read the one draft the form reports and send or preview exactly that input.
+
+What a plugin changes: nothing in the contract.
+
+Why: one form system for schemas (decision V5-17). D4 has no secret, default or condition keyword, so none is mapped; a secret parameter would need a keyword the SDK does not have. `ui-next/plugins/host/actions/pluginActionSchemas.test.tsx` maps every action input of the Kubernetes plugin's catalog (a snapshot in `testdata/`, with the plugin commit it was taken at, in neutral words since the host holds no plugin vocabulary) and fails if any property is dropped or cannot be drawn.
+
 ## The record: a display name, facts, a body cut to what the reader names, and no route or label in each record
 
 Changed:

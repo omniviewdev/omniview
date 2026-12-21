@@ -63,6 +63,12 @@ export type SchemaFormItem = {
   readonly children?: readonly SchemaFormField[] | undefined;
   /** The elements of a list. */
   readonly items?: SchemaFormItem | undefined;
+  /**
+   * The value of a member the object does not name (`additionalProperties`): the object also takes members by name, each a row of a name and a value, added and
+   * removed by the person. A name is checked: not empty, not one of the object's fields, not used twice. The value is one value: text, a number, a choice, or
+   * (with no type) any JSON value. Under a write-only field the members by name are not edited.
+   */
+  readonly additional?: SchemaFormItem | undefined;
 };
 
 /** A field of an object: its member name and what it says of itself. */
@@ -136,14 +142,14 @@ const FORMAT_MAX = 64;
 const NAME_AT = 64;
 const TYPES: ReadonlySet<string> = new Set(['string', 'integer', 'number', 'boolean', 'object', 'array', 'null']);
 
-/** What a field is drawn as. */
-export type FieldControl = 'text' | 'number' | 'choice' | 'secret' | 'group' | 'list' | 'unsupported';
+/** What a field is drawn as. `json`: a field with no type takes any JSON value, typed as JSON text and checked as it is typed. */
+export type FieldControl = 'text' | 'number' | 'choice' | 'secret' | 'json' | 'group' | 'list' | 'unsupported';
 
 /** One choice of a field, as drawn. */
 export type Choice = { readonly value: FormScalar; readonly label: string };
 
 /** The shape a field's current value must have for the form to edit it. */
-export type FieldKind = 'string' | 'number' | 'choice' | 'object' | 'array';
+export type FieldKind = 'string' | 'number' | 'choice' | 'json' | 'object' | 'array';
 
 /** A field as the form holds it: made once by `admitModel` from the caller's object, and never changed. */
 export type FieldNode = {
@@ -182,6 +188,18 @@ export type FieldNode = {
   readonly secret: boolean;
   /** The fields this one draws when its lists are empty: itself and what it holds. */
   readonly weight: number;
+  /** The value of a member an object does not name: the object takes members by name. */
+  readonly extra: FieldNode | undefined;
+  /** The names of every field of an object, drawn or not: a member of the draft by one of them is never a member by name. */
+  readonly named: readonly string[];
+};
+
+/** Where the write-only fields are, drawn or not, by name (and any element of a list): an error at or under one is never drawn as written. */
+export type SecretPaths = {
+  readonly secret: boolean;
+  readonly names: ReadonlyMap<string, SecretPaths>;
+  /** The element of a list: any index. */
+  readonly element: SecretPaths | undefined;
 };
 
 /** The model as the form holds it: the drawn fields at the top, and every conditional field. */
@@ -190,6 +208,12 @@ export type FormModel = {
   readonly conditional: readonly FieldNode[];
   /** The fields read, drawn or not. */
   readonly count: number;
+  /** The value of a member of the top that no field names: the top takes members by name. */
+  readonly extra: FieldNode | undefined;
+  /** The names of every field at the top, drawn or not. */
+  readonly named: readonly string[];
+  /** The write-only fields, drawn or not: a write-only object with nothing to draw is still where a secret is. */
+  readonly secrets: SecretPaths;
 };
 
 export type ModelResult = { readonly model: FormModel } | { readonly refusal: string };
@@ -376,6 +400,16 @@ function fits(value: FormScalar, types: readonly string[]): boolean {
   });
 }
 
+/** The labels of a field's choices: each its own words, or, when two would read alike (`""` and `"(empty)"`), every text written as a JSON string. */
+function choiceLabels(choices: readonly FormScalar[]): readonly string[] {
+  const plain = choices.map(choiceLabel);
+  if (new Set(plain).size === plain.length) {
+    return plain;
+  }
+
+  return choices.map((choice, at) => (typeof choice === 'string' ? lineText(JSON.stringify(choice), LABEL_AT) : (plain[at] ?? '')));
+}
+
 function choiceLabel(value: FormScalar): string {
   if (typeof value === 'string') {
     return value === '' ? '(empty)' : lineText(value, LABEL_AT);
@@ -390,7 +424,10 @@ type Draft = {
 } & { drawn: boolean; readOnly: boolean };
 
 /** A group or a list not read yet: what its schema holds, and where it is. */
-type Queued = { readonly draft: Draft; readonly raw: unknown; readonly path: ReadonlyArray<string | number>; readonly depth: number };
+type Queued = { readonly draft: Draft; readonly raw: unknown; readonly extra: unknown; readonly path: ReadonlyArray<string | number>; readonly depth: number };
+
+/** The controls a member by name can be: one value. */
+const ONE_VALUE: Partial<Record<FieldControl, true>> = { text: true, number: true, choice: true, json: true };
 
 const SECRET_LIST = 'It is a list of secrets, which the form does not edit.';
 
@@ -400,10 +437,31 @@ const SECRET_LIST = 'It is a list of secrets, which the form does not edit.';
  * of the wrong type, a list that is not a list), and reads no member it does not know. The model holds no member of the caller's objects. A read-only field is
  * never drawn, so what it holds is not read. A write-only field, and every field under it, is a secret, and its default is not kept.
  */
-export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS): ModelResult {
+export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS, additional?: unknown): ModelResult {
   const drafts: Draft[] = [];
   const queue: Queued[] = [];
   let text = 0;
+  type Secrets = { secret: boolean; readonly names: Map<string, Secrets>; element: Secrets | undefined };
+  const secrets: Secrets = { secret: false, names: new Map(), element: undefined };
+  /** Marks a write-only field's place; a number in the path is the element of a list. */
+  const markSecret = (path: ReadonlyArray<string | number>): void => {
+    let node = secrets;
+    for (const segment of path) {
+      let next = typeof segment === 'number' ? node.element : node.names.get(segment);
+      if (next === undefined) {
+        next = { secret: false, names: new Map(), element: undefined };
+        if (typeof segment === 'number') {
+          node.element = next;
+        } else {
+          node.names.set(segment, next);
+        }
+      }
+
+      node = next;
+    }
+
+    node.secret = true;
+  };
 
   const spend = (raw: string | undefined, at: number, where: string): void => {
     text += raw === undefined ? 0 : Math.min(raw.length, at);
@@ -460,6 +518,9 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     }
 
     const secret = writeOnly || inherited;
+    if (writeOnly && !inherited) {
+      markSecret(path);
+    }
 
     const applicability = own(value, 'applicability', where);
     if (applicability !== undefined && applicability !== 'unconditional' && applicability !== 'conditional') {
@@ -504,6 +565,8 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       conditional: [],
       secret,
       weight: 1,
+      extra: undefined,
+      named: [],
       drawn: false,
       readOnly,
     };
@@ -523,11 +586,12 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
 
     const children = own(value, 'children', where);
     const items = own(value, 'items', where);
-    if (children !== undefined && items !== undefined) {
+    const extra = own(value, 'additional', where);
+    if ((children !== undefined || extra !== undefined) && items !== undefined) {
       throw new Refusal(`${where} has both members and elements.`);
     }
 
-    if (children !== undefined && types.length > 0 && !types.includes('object')) {
+    if ((children !== undefined || extra !== undefined) && types.length > 0 && !types.includes('object')) {
       throw new Refusal(`${where} has members and is not an object.`);
     }
 
@@ -537,13 +601,13 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
 
     const kinds = types.filter((type) => type !== 'null');
     const only = kinds.length === 1 ? kinds[0] : undefined;
-    if (children !== undefined || only === 'object') {
-      if (children === undefined) {
+    if (children !== undefined || extra !== undefined || only === 'object') {
+      if (children === undefined && extra === undefined) {
         draft.reason = 'The schema does not describe its members.';
       } else {
         draft.control = 'group';
         draft.kind = 'object';
-        queue.push({ draft, raw: children, path, depth });
+        queue.push({ draft, raw: children, extra, path, depth });
       }
     } else if (items !== undefined || only === 'array') {
       if (items === undefined) {
@@ -553,7 +617,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       } else {
         draft.control = 'list';
         draft.kind = 'array';
-        queue.push({ draft, raw: items, path, depth });
+        queue.push({ draft, raw: items, extra: undefined, path, depth });
       }
     } else if (secret) {
       if (only === 'string' && choices === undefined) {
@@ -565,9 +629,10 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     } else if (choices !== undefined) {
       draft.control = 'choice';
       draft.kind = 'choice';
-      draft.choices = choices.map((choice) => {
+      const labels = choiceLabels(choices);
+      draft.choices = choices.map((choice, at) => {
         spend(typeof choice === 'string' ? choice : '', LABEL_AT, where);
-        return { value: choice, label: choiceLabel(choice) };
+        return { value: choice, label: labels[at] ?? '' };
       });
     } else if (only === 'boolean') {
       draft.control = 'choice';
@@ -583,12 +648,20 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       draft.control = 'number';
       draft.kind = 'number';
       draft.integer = only === 'integer';
+    } else if (kinds.length === 0) {
+      // No type: any JSON value.
+      draft.control = 'json';
+      draft.kind = 'json';
     } else {
-      draft.reason = kinds.length === 0 ? 'The schema does not say its type.' : 'The schema says it may be more than one type.';
+      draft.reason = 'The schema says it may be more than one type.';
     }
 
     return draft;
   };
+
+  /** The value of a member by name of a group: one value, never a secret. */
+  const readExtra = (raw: unknown, path: ReadonlyArray<string | number>, depth: number, inherited: boolean): Draft | undefined =>
+    raw === undefined ? undefined : read(raw, undefined, [...path, '*'], depth, inherited);
 
   /** The members of an object: each has a name of its own, unique among its siblings. */
   const readMembers = (raw: unknown, path: ReadonlyArray<string | number>, depth: number, inherited: boolean): Draft[] => {
@@ -613,14 +686,33 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     });
   };
 
+  /** Whether a member by name can be drawn: one value, under no secret. A shape that is no one value is refused. */
+  const finishExtra = (extra: Draft | undefined, secret: boolean, where: string): FieldNode | undefined => {
+    if (extra === undefined || !extra.drawn || secret) {
+      return undefined;
+    }
+
+    if (ONE_VALUE[extra.control] !== true || extra.secret) {
+      throw new Refusal(`${where}: a member by name must be one value: text, a number, a choice or any JSON value.`);
+    }
+
+    return extra;
+  };
+
   try {
     const top = readMembers(fields, [], 0, false);
+    const topExtra = readExtra(additional, [], 1, false);
     // Every group and list is read from the queue, level by level.
-    for (const { draft, raw, path, depth } of queue) {
+    for (const { draft, raw, extra, path, depth } of queue) {
       if (draft.control === 'group') {
-        draft.kids = readMembers(raw, path, depth + 1, draft.secret);
+        draft.kids = raw === undefined ? [] : readMembers(raw, path, depth + 1, draft.secret);
+        draft.extra = readExtra(extra, path, depth + 1, draft.secret);
       } else {
         draft.item = read(raw, undefined, [...path, 0], depth + 1, draft.secret);
+        // A list of secrets is a secret (see below).
+        if (draft.item.secret && !draft.secret) {
+          markSecret(path);
+        }
       }
     }
 
@@ -631,7 +723,9 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
         continue;
       }
 
+      draft.named = draft.kids.flatMap((kid) => (kid.name === undefined ? [] : [kid.name]));
       draft.kids = draft.kids.filter((kid) => (kid as Draft).drawn);
+      draft.extra = finishExtra(draft.extra as Draft | undefined, draft.secret, whereOf([draft.name ?? '']));
       if (draft.item !== undefined && !(draft.item as Draft).drawn) {
         draft.item = undefined;
       }
@@ -647,7 +741,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       }
 
       // A group with nothing to draw, and a list whose elements cannot be changed, are not drawn.
-      const held = draft.item === undefined ? draft.kids : [draft.item];
+      const held = draft.item === undefined ? [...draft.kids, ...(draft.extra === undefined ? [] : [draft.extra])] : [draft.item];
       draft.drawn = !draft.readOnly && (draft.control === 'group' || draft.control === 'list' ? held.length > 0 : true);
       draft.conditional = [...(draft.conditions === undefined ? [] : [draft]), ...held.flatMap((kid) => kid.conditional)];
       // A list draws no element until it has one.
@@ -656,12 +750,23 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
 
     for (const draft of drafts) {
       Object.freeze(draft.kids);
+      Object.freeze(draft.named);
       Object.freeze(draft.conditional);
       Object.freeze(draft);
     }
 
     const nodes = top.filter((node) => node.drawn);
-    return { model: Object.freeze({ nodes: Object.freeze(nodes), conditional: Object.freeze(nodes.flatMap((node) => node.conditional)), count: drafts.length }) };
+    const extra = finishExtra(topExtra, false, 'the form');
+    return {
+      model: Object.freeze({
+        nodes: Object.freeze(nodes),
+        conditional: Object.freeze([...nodes, ...(extra === undefined ? [] : [extra])].flatMap((node) => node.conditional)),
+        count: drafts.length,
+        extra,
+        named: Object.freeze(top.flatMap((node) => (node.name === undefined ? [] : [node.name]))),
+        secrets,
+      }),
+    };
   } catch (error) {
     if (error instanceof Refusal) {
       return { refusal: error.message };

@@ -19,9 +19,12 @@ import {
   change,
   changesOf,
   controlsOf,
+  extraKeys,
   fitsNode,
   hiddenOf,
+  jsonText,
   numberText,
+  parseJson,
   parseNumber,
   placedOf,
   problemsOf,
@@ -29,13 +32,14 @@ import {
   redactErrors,
   shapeOf,
   shiftedPointer,
+  withExtras,
   type ErrorList,
   type Pending,
   type SchemaFormChange,
   type SchemaFormObject,
   type SchemaFormValue,
 } from './draft';
-import { HELP_AT, SCHEMA_FORM_BUDGETS, admitModel, type FieldNode, type FormModel, type FormPath, type SchemaFormField } from './model';
+import { HELP_AT, SCHEMA_FORM_BUDGETS, admitModel, type FieldNode, type FormModel, type FormPath, type SchemaFormField, type SchemaFormItem } from './model';
 import styles from './SchemaForm.module.css';
 
 /** What the lane of a field says before it cuts the sentence: 80 characters; the whole sentence is the control's description. */
@@ -70,14 +74,17 @@ export type SchemaFormProps = {
   readonly label: string;
   /** The field model: the fields of the object, in the order they are drawn. Read once; keep it stable until the schema changes. */
   readonly fields: readonly SchemaFormField[];
+  /** The value of a member of the top that no field names (`additionalProperties` of the top): the form also takes members by name, as an object field does. */
+  readonly additional?: SchemaFormItem | undefined;
   /**
    * The draft: an object of JSON data. It is read once into a snapshot the form owns, so pass the draft the form last gave you (or a new one when the caller
    * starts over), not a new copy on every render. Members the fields do not describe are kept.
    */
   readonly value: unknown;
   /**
-   * Called with the next draft at every change: a frozen object that shares what did not change with the draft before it. A field that is cleared is no member of
-   * it; an element of a list that is cleared stays, empty, and goes only with Remove.
+   * Called with the next draft at every change: a frozen object that shares what did not change with the draft before it. An empty text is a value: a field that
+   * is optional and has a value has an Unset command, which takes the member away. An element of a list that is cleared stays, empty, and goes only with Remove;
+   * a list emptied of the elements the person added is absent again when the caller's draft did not have it.
    */
   readonly onValueChange: (value: SchemaFormObject) => void;
   /**
@@ -99,6 +106,8 @@ export type SchemaFormProps = {
 /** What a row does to the draft. Stable for the life of the form, so that a row that did not change is not drawn again. */
 type Actions = {
   readonly set: (path: FormPath, value: SchemaFormValue | typeof REMOVE) => void;
+  /** An optional field or container is taken away, with everything the form held under it: typed text, element identities, member rows, errors. */
+  readonly unset: (path: FormPath) => void;
   readonly number: (path: FormPath, integer: boolean, text: string, element: boolean) => void;
   /** What is typed into a secret: a replacement, or (empty) back to what the secret was. */
   readonly secret: (path: FormPath, text: string) => void;
@@ -106,10 +115,22 @@ type Actions = {
   readonly revert: (path: FormPath) => void;
   /** The Clear command of a saved secret: the member is removed, or set to null for a required field that may be null. */
   readonly clear: (path: FormPath, value: null | typeof REMOVE) => void;
+  /** What is typed into a field of any JSON value. */
+  readonly json: (path: FormPath, text: string, element: boolean) => void;
   readonly add: (path: FormPath, item: FieldNode, length: number) => void;
   readonly remove: (path: FormPath, index: number, length: number) => void;
+  /** A member by name: added, renamed, or removed, among the rows of the object at `path`. */
+  readonly addMember: (path: FormPath, named: readonly string[]) => void;
+  readonly renameMember: (path: FormPath, named: readonly string[], index: number, key: string) => void;
+  readonly removeMember: (path: FormPath, named: readonly string[], index: number) => void;
   readonly submit: () => void;
 };
+
+/** A member by name as the person edits it: its name, and the value the draft cannot hold while the name cannot be used (empty, a field's, used twice). */
+type MemberRow = { readonly id: string; readonly key: string; readonly held: SchemaFormValue | undefined };
+
+/** The rows of an object's members by name, once the person changed them. */
+type Members = { readonly named: readonly string[]; readonly rows: readonly MemberRow[] };
 
 type Shared = {
   readonly problems: ReadonlyMap<string, string>;
@@ -119,6 +140,10 @@ type Shared = {
   readonly secrets: ReadonlyMap<string, SecretState>;
   /** The identities of the elements of each list that was added to or removed from, by its pointer. */
   readonly rows: ReadonlyMap<string, readonly string[]>;
+  /** The members by name of each object the person changed them in, by its pointer. */
+  readonly members: ReadonlyMap<string, Members>;
+  /** What is wrong with the name of a member by name, by `pointer#id`. */
+  readonly names: ReadonlyMap<string, string>;
   readonly hidden: ReadonlySet<number>;
   /** How many more fields the form can draw. */
   readonly room: number;
@@ -134,6 +159,8 @@ type RowProps = Shared & {
   readonly value: SchemaFormValue | undefined;
   /** What the caller's draft held here (with the elements the person removed taken out): what a secret goes back to. */
   readonly original: SchemaFormValue | undefined;
+  /** The value of a member by name: cleared, it stays; it goes with its row's Remove. */
+  readonly member?: boolean | undefined;
 };
 
 /** What the person did to a secret: typed a replacement, or cleared the saved one with its command. */
@@ -144,7 +171,9 @@ const NO_PENDING: ReadonlyMap<string, Pending> = new Map();
 const NO_SECRETS: ReadonlyMap<string, SecretState> = new Map();
 const NO_STRUCTURE: ReadonlySet<string> = new Set();
 const NO_ROWS: ReadonlyMap<string, readonly string[]> = new Map();
+const NO_MEMBERS: ReadonlyMap<string, Members> = new Map();
 const NO_PROBLEMS: ReadonlyMap<string, string> = new Map();
+const SURROGATE = /\p{Surrogate}/u;
 const EMPTY_OBJECT: SchemaFormObject = Object.freeze({});
 const EMPTY_LIST: readonly SchemaFormValue[] = Object.freeze([]);
 
@@ -162,11 +191,116 @@ function starter(item: FieldNode): SchemaFormValue {
       return 0;
     case 'choice':
       return item.choices?.[0]?.value ?? null;
+    case 'json':
+      return null;
     case 'text':
     case 'secret':
     case 'unsupported':
       return '';
   }
+}
+
+/** The rows of an object's members by name: those the person changed, or one for each member the object holds. */
+function rowsOf(members: ReadonlyMap<string, Members>, pointer: string, named: readonly string[], value: SchemaFormValue | undefined): readonly MemberRow[] {
+  return members.get(pointer)?.rows ?? extraKeys(named, value).map((key, at) => ({ id: `at${String(at)}`, key, held: undefined }));
+}
+
+/** What is wrong with the name of row `index`, or `undefined` when the draft can hold the member under it. The first row with a name keeps it. */
+function nameProblem(rows: readonly MemberRow[], index: number, named: readonly string[]): string | undefined {
+  const key = rows[index]?.key ?? '';
+  if (key === '') {
+    return 'Enter a name.';
+  }
+
+  if (SURROGATE.test(key)) {
+    return 'The name holds a broken character.';
+  }
+
+  if (named.includes(key)) {
+    return 'A field of the form has this name.';
+  }
+
+  return rows.slice(0, index).some((row) => row.key === key) ? 'This name is used twice.' : undefined;
+}
+
+/** What stops a submit among the members by name of the objects that are drawn: a name that cannot be used, by `pointer#id`, and (once tried) a member with no value. */
+function namesOf(members: ReadonlyMap<string, Members>, placed: ReadonlySet<string> | undefined, tried: boolean): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  for (const [pointer, { named, rows }] of members) {
+    if (pointer !== '' && placed?.has(pointer) !== true) {
+      continue;
+    }
+
+    rows.forEach((row, index) => {
+      const problem = nameProblem(rows, index, named);
+      // An empty name of a row just added is asked for once a submit was tried.
+      if (problem !== undefined && (tried || row.key !== '')) {
+        found.set(`${pointer}#${row.id}`, problem);
+      }
+    });
+  }
+
+  return found;
+}
+
+const INDEX = /^(?:0|[1-9]\d*)$/;
+
+/** The path of a pointer in the draft, with an index (a number) where the draft holds a list. */
+function pathIn(draft: SchemaFormObject, pointer: string): FormPath {
+  const path: Array<string | number> = [];
+  let value: SchemaFormValue | undefined = draft;
+  for (const escaped of pointer.split('/').slice(1)) {
+    const name = escaped.replaceAll('~1', '/').replaceAll('~0', '~');
+    const segment = Array.isArray(value) && INDEX.test(name) ? Number(name) : name;
+    path.push(segment);
+    value = readAt(value, [segment]);
+  }
+
+  return path;
+}
+
+/** The rows of members by name that hold no member of the draft (their name cannot be used yet): each draws a name, and a value once named. */
+function looseControls(members: ReadonlyMap<string, Members>): number {
+  let count = 0;
+  for (const { named, rows } of members.values()) {
+    for (let index = 0; index < rows.length; index += 1) {
+      if (nameProblem(rows, index, named) !== undefined) {
+        count += 2;
+      }
+    }
+  }
+
+  return count;
+}
+
+/** The entries of a map that are not at or under `pointer`; the same map when there is none. */
+function withoutUnder<V>(entries: ReadonlyMap<string, V>, pointer: string): ReadonlyMap<string, V> {
+  const under = (key: string) => key === pointer || key.startsWith(`${pointer}/`);
+  if (![...entries.keys()].some(under)) {
+    return entries;
+  }
+
+  return new Map([...entries].filter(([key]) => !under(key)));
+}
+
+/** Whether a row's member is missing its value: a name that can be used, and nothing in the draft under it. */
+function emptyMembers(members: ReadonlyMap<string, Members>, placed: ReadonlySet<string> | undefined, draft: SchemaFormObject): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  for (const [pointer, { named, rows }] of members) {
+    if (pointer !== '' && placed?.has(pointer) !== true) {
+      continue;
+    }
+
+    const path = pathIn(draft, pointer);
+    const value = readAt(draft, path);
+    rows.forEach((row, index) => {
+      if (nameProblem(rows, index, named) === undefined && readAt(value, [row.key]) === undefined) {
+        found.set(pointerOf([...path, row.key]), 'Enter a value.');
+      }
+    });
+  }
+
+  return found;
 }
 
 /** The identities of a list's elements: those kept for it, or their places while it was not added to or removed from. */
@@ -230,6 +364,19 @@ type LeafProps = {
 
 function Leaf({ node, label, path, value, original, element, sentence, held, state, actions }: LeafProps) {
   const message = messageOf(sentence);
+  // An optional field that has a value can be taken away: an empty text is a value, so emptying a field does not.
+  const unset = !node.required && !element && value !== undefined ? (
+    <div className={styles.fieldActions} data-ov-part="field-actions">
+      <IconButton
+        icon="close"
+        label={`Unset ${label}`}
+        onClick={() => {
+          actions.unset(path);
+        }}
+      />
+    </div>
+  ) : null;
+  const placeholder = value === undefined ? (node.placeholder ?? 'Not set') : undefined;
 
   switch (node.control) {
     case 'secret': {
@@ -252,7 +399,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
             />
           </Slot>
           {saved ? (
-            <div className={styles.secretActions} data-ov-part="secret-actions">
+            <div className={styles.fieldActions} data-ov-part="field-actions">
               {state === 'cleared' ? (
                 <IconButton
                   icon="undo"
@@ -318,17 +465,40 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     case 'text': {
       const text = typeof value === 'string' ? value : '';
       const edit = (next: string) => {
-        actions.set(path, next === '' && !element ? REMOVE : next);
+        actions.set(path, next);
       };
 
       return (
-        <Slot node={node} label={label} message={message}>
-          {node.multiline || text.includes('\n') ? (
-            <TextArea value={text} placeholder={node.placeholder} invalid={message !== undefined} onValueChange={edit} />
-          ) : (
-            <TextInput value={text} placeholder={node.placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
-          )}
-        </Slot>
+        <>
+          <Slot node={node} label={label} message={message}>
+            {node.multiline || text.includes('\n') ? (
+              <TextArea value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
+            ) : (
+              <TextInput value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
+            )}
+          </Slot>
+          {unset}
+        </>
+      );
+    }
+
+    case 'json': {
+      const text = held?.text ?? (value === undefined ? '' : jsonText(value));
+      return (
+        <>
+          <Slot node={node} label={label} message={message}>
+            <TextArea
+              value={text}
+              placeholder={placeholder}
+              invalid={message !== undefined}
+              onValueChange={(next) => {
+                actions.json(path, next, element);
+              }}
+              onCommit={actions.submit}
+            />
+          </Slot>
+          {unset}
+        </>
       );
     }
 
@@ -359,7 +529,16 @@ function Unsupported({ label, reason, required, message }: UnsupportedProps) {
   );
 }
 
-function Frame({ node, label, children, message }: { readonly node: FieldNode; readonly label: string; readonly children: ReactNode; readonly message: string | undefined }) {
+type FrameProps = {
+  readonly node: FieldNode;
+  readonly label: string;
+  readonly children: ReactNode;
+  readonly message: string | undefined;
+  /** The Unset command of an optional object or list that is there. */
+  readonly onUnset?: (() => void) | undefined;
+};
+
+function Frame({ node, label, children, message, onUnset }: FrameProps) {
   const { help, info } = describedBy(node);
   const text = help ?? info;
   return (
@@ -369,6 +548,11 @@ function Frame({ node, label, children, message }: { readonly node: FieldNode; r
         {node.required ? <span aria-hidden="true"> *</span> : null}
         {node.deprecated ? <span className={styles.aside}> deprecated</span> : null}
       </legend>
+      {onUnset === undefined ? null : (
+        <div className={styles.fieldActions} data-ov-part="field-actions">
+          <IconButton icon="close" label={`Unset ${label}`} onClick={onUnset} />
+        </div>
+      )}
       {text === undefined ? null : <p className={styles.help}>{text}</p>}
       {message === undefined ? null : (
         <p className={styles.message} role="alert">
@@ -380,11 +564,99 @@ function Frame({ node, label, children, message }: { readonly node: FieldNode; r
   );
 }
 
+type MembersProps = {
+  readonly row: Shared;
+  readonly path: FormPath;
+  readonly label: string;
+  readonly named: readonly string[];
+  readonly extra: FieldNode;
+  readonly value: SchemaFormValue | undefined;
+  readonly original: SchemaFormValue | undefined;
+};
+
+/** The members by name of an object: a row of a name and a value for each, with Remove, and Add after them. */
+function MemberRows({ row: shared, path, label, named, extra, value, original }: MembersProps) {
+  const pointer = pointerOf(path);
+  const rows = rowsOf(shared.members, pointer, named, value);
+  const { actions } = shared;
+  return (
+    <>
+      {rows.map((member, index) => {
+        const name = `${label} member ${String(index + 1)}`;
+        const problem = shared.names.get(`${pointer}#${member.id}`);
+        const usable = nameProblem(rows, index, named) === undefined;
+        return (
+          <div key={member.id} className={styles.element} data-ov-part="member">
+            <div className={styles.elementBody}>
+              <Field label={`${name} name`} required message={messageOf(problem)} lane>
+                <TextInput
+                  value={member.key}
+                  invalid={problem !== undefined}
+                  onValueChange={(key) => {
+                    actions.renameMember(path, named, index, key);
+                  }}
+                  onCommit={actions.submit}
+                />
+              </Field>
+              {usable ? (
+                <Row
+                  node={extra}
+                  label={`${name} value`}
+                  parent={path}
+                  segment={member.key}
+                  value={memberAt(value, member.key)}
+                  original={memberAt(original, member.key)}
+                  member
+                  problems={shared.problems}
+                  errors={shared.errors}
+                  pending={shared.pending}
+                  secrets={shared.secrets}
+                  rows={shared.rows}
+                  members={shared.members}
+                  names={shared.names}
+                  hidden={shared.hidden}
+                  room={shared.room}
+                  actions={actions}
+                />
+              ) : (
+                <p className={styles.help}>Name the member to enter its value.</p>
+              )}
+            </div>
+            <IconButton
+              icon="trash"
+              label={`Remove ${name}`}
+              onClick={() => {
+                actions.removeMember(path, named, index);
+              }}
+            />
+          </div>
+        );
+      })}
+      <div className={styles.add}>
+        <Button
+          icon="plus"
+          disabledReason={shared.room < 2 ? 'The form draws as many fields as it can.' : undefined}
+          onClick={() => {
+            actions.addMember(path, named);
+          }}
+        >
+          {`Add ${label} member`}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 const Row = memo(function Row(props: RowProps) {
   const { node, value, original, hidden, problems, errors } = props;
   const path = useMemo(() => [...props.parent, props.segment], [props.parent, props.segment]);
   const pointer = pointerOf(path);
   const sentence = problems.get(pointer) ?? errors.get(pointer);
+  const element = typeof props.segment === 'number' || props.member === true;
+  // An optional object or list that is there can be taken away; a required one is always sent.
+  const unset = !node.required && !element && value !== undefined ? () => {
+    props.actions.unset(path);
+  } : undefined;
   if (node.control === 'unsupported') {
     return <Unsupported label={props.label} reason={node.reason ?? 'It is not one the form can edit.'} required={node.required} message={sentence} />;
   }
@@ -395,7 +667,7 @@ const Row = memo(function Row(props: RowProps) {
 
   if (node.control === 'group') {
     return (
-      <Frame node={node} label={props.label} message={sentence}>
+      <Frame node={node} label={props.label} message={sentence} onUnset={unset}>
         {node.kids
           .filter((kid) => !hidden.has(kid.id))
           .map((kid) => (
@@ -412,17 +684,22 @@ const Row = memo(function Row(props: RowProps) {
               pending={props.pending}
               secrets={props.secrets}
               rows={props.rows}
+              members={props.members}
+              names={props.names}
               hidden={hidden}
               room={props.room}
               actions={props.actions}
             />
           ))}
+        {node.extra === undefined ? null : (
+          <MemberRows row={props} path={path} label={props.label} named={node.named} extra={node.extra} value={value} original={original} />
+        )}
       </Frame>
     );
   }
 
   if (node.control === 'list' && node.item !== undefined) {
-    return <ListRow row={props} path={path} item={node.item} message={sentence} />;
+    return <ListRow row={props} path={path} item={node.item} message={sentence} onUnset={unset} />;
   }
 
   return (
@@ -432,7 +709,7 @@ const Row = memo(function Row(props: RowProps) {
       path={path}
       value={value}
       original={original}
-      element={typeof props.segment === 'number'}
+      element={element}
       sentence={sentence}
       held={props.pending.get(pointer)}
       state={props.secrets.get(pointer)}
@@ -446,16 +723,17 @@ type ListProps = {
   readonly path: FormPath;
   readonly item: FieldNode;
   readonly message: string | undefined;
+  readonly onUnset: (() => void) | undefined;
 };
 
-function ListRow({ row: shared, path, item, message }: ListProps) {
+function ListRow({ row: shared, path, item, message, onUnset }: ListProps) {
   const { node, label, value, original } = shared;
   const elements = Array.isArray(value) ? (value as readonly SchemaFormValue[]) : EMPTY_LIST;
   const originals = Array.isArray(original) ? (original as readonly SchemaFormValue[]) : EMPTY_LIST;
   const ids = idsOf(shared.rows, pointerOf(path), elements.length);
   const { actions } = shared;
   return (
-    <Frame node={node} label={label} message={message}>
+    <Frame node={node} label={label} message={message} onUnset={onUnset}>
       {elements.map((element, index) => {
         const name = item.label === '' ? `${label} ${String(index + 1)}` : `${item.label} ${String(index + 1)}`;
         return (
@@ -474,6 +752,8 @@ function ListRow({ row: shared, path, item, message }: ListProps) {
                 pending={shared.pending}
                 secrets={shared.secrets}
                 rows={shared.rows}
+                members={shared.members}
+                names={shared.names}
                 hidden={shared.hidden}
                 room={shared.room}
                 actions={actions}
@@ -517,6 +797,7 @@ type Local = {
   readonly rows: ReadonlyMap<string, readonly string[]>;
   /** The lists the person added an element to or removed one from: each is one change of the whole list. */
   readonly structural: ReadonlySet<string>;
+  readonly members: ReadonlyMap<string, Members>;
   /** The caller's errors these were made from, and the errors moved with the rows. */
   readonly source: ErrorList;
   readonly errors: ReadonlyMap<string, string>;
@@ -532,6 +813,7 @@ const fresh = (draft: SchemaFormObject, errors: ErrorList, next: number): Local 
   secrets: NO_SECRETS,
   rows: NO_ROWS,
   structural: NO_STRUCTURE,
+  members: NO_MEMBERS,
   source: errors,
   errors: errors.byPointer,
   next,
@@ -584,13 +866,30 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
   const { pending } = local;
   const shape = shapeOf(model, draft);
   const hidden = useMemo(() => hiddenOf(model, shape), [model, shape]);
-  // The budget is asked first, with work bounded by it: past it nothing else walks the fields, which are not drawn.
-  const count = useMemo(() => controlsOf(model, draft, hidden, SCHEMA_FORM_BUDGETS.controls), [model, draft, hidden]);
+  // The budget is asked first, with work bounded by it: past it nothing else walks the fields, which are not drawn. The member rows that hold no member of the
+  // draft are drawn too, and count.
+  const loose = useMemo(() => looseControls(local.members), [local.members]);
+  const count = useMemo(() => loose + controlsOf(model, draft, hidden, SCHEMA_FORM_BUDGETS.controls - loose), [loose, model, draft, hidden]);
   const over = count > SCHEMA_FORM_BUDGETS.controls;
   // Before a submit was tried, and with no number text held, the required marks say all there is to say: the problems are not made again for each change.
   const watched = tried || pending.size > 0 ? draft : EMPTY_OBJECT;
-  const problems = useMemo(() => (over ? NO_PROBLEMS : problemsOf(model, watched, hidden, pending, tried)), [over, model, watched, hidden, pending, tried]);
-  const placed = useMemo(() => (over || local.errors.size === 0 ? undefined : placedOf(model, draft, hidden)), [over, local.errors, model, draft, hidden]);
+  const placed = useMemo(
+    () => (over || (local.errors.size === 0 && local.members.size === 0) ? undefined : placedOf(model, draft, hidden)),
+    [over, local.errors, local.members, model, draft, hidden],
+  );
+  const problems = useMemo(() => {
+    if (over) {
+      return NO_PROBLEMS;
+    }
+
+    const found = problemsOf(model, watched, hidden, pending, tried);
+    if (!tried || local.members.size === 0) {
+      return found;
+    }
+
+    return new Map([...emptyMembers(local.members, placed, draft), ...found]);
+  }, [over, model, watched, hidden, pending, tried, local.members, placed, draft]);
+  const names = useMemo(() => (local.members.size === 0 ? NO_PROBLEMS : namesOf(local.members, placed, tried)), [local.members, placed, tried]);
   const unplaced = useMemo(() => (placed === undefined ? [] : [...local.errors].filter(([pointer]) => !placed.has(pointer))), [local.errors, placed]);
 
   const latest = useRef({ draft, local, onValueChange, onSubmit, submit, model, hidden });
@@ -618,7 +917,12 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
       return;
     }
 
-    if (problemsOf(now.model, now.draft, now.hidden, now.local.pending, true).size > 0) {
+    const { members } = now.local;
+    const visible = members.size === 0 ? undefined : placedOf(now.model, now.draft, now.hidden);
+    if (
+      problemsOf(now.model, now.draft, now.hidden, now.local.pending, true).size > 0 ||
+      (members.size > 0 && (namesOf(members, visible, true).size > 0 || emptyMembers(members, visible, now.draft).size > 0))
+    ) {
       setTried(true);
       setAttempts((times) => times + 1);
       return;
@@ -652,10 +956,72 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
       emit(change(current, path, before === undefined ? REMOVE : before), { secrets: marked(path, undefined) });
     };
 
+    /**
+     * The members by name of the object at `path` after its rows change from `before` to `after` (the same rows, by id, with one renamed, added or removed). A row
+     * whose name can be used holds its value in the draft; one whose name cannot keeps its value aside until it can. An object the caller's draft did not have,
+     * left with nothing in it, is absent again.
+     */
+    const reshape = (path: FormPath, named: readonly string[], before: readonly MemberRow[], after: readonly MemberRow[]) => {
+      const { draft: current, local: kept } = latest.current;
+      const object = path.length === 0 ? current : readAt(current, path);
+      const values = new Map(before.map((row, index) => [row.id, nameProblem(before, index, named) === undefined ? readAt(object, [row.key]) : row.held]));
+      const entries: Array<readonly [string, SchemaFormValue]> = [];
+      const rows = after.map((row, index) => {
+        const held = values.get(row.id);
+        if (nameProblem(after, index, named) !== undefined) {
+          return { ...row, held };
+        }
+
+        if (held !== undefined) {
+          entries.push([row.key, held]);
+        }
+
+        return { ...row, held: undefined };
+      });
+      const pointer = pointerOf(path);
+      const members = new Map(kept.members).set(pointer, { named, rows });
+      // The text of a JSON or number value follows its row to the row's name.
+      const pending = new Map(kept.pending);
+      before.forEach((row, index) => {
+        const moved = after.find((other) => other.id === row.id);
+        const from = pointerOf([...path, row.key]);
+        const text = pending.get(from);
+        if (text !== undefined && moved?.key !== row.key) {
+          pending.delete(from);
+          if (moved !== undefined && nameProblem(after, after.indexOf(moved), named) === undefined && nameProblem(before, index, named) === undefined) {
+            pending.set(pointerOf([...path, moved.key]), text);
+          }
+        }
+      });
+
+      const rebuilt = withExtras(object, named, entries);
+      let next: SchemaFormObject;
+      if (path.length === 0) {
+        next = rebuilt;
+      } else {
+        // An element of a list stays, empty: it goes only with its Remove.
+        const empty = Object.keys(rebuilt).length === 0 && typeof path.at(-1) === 'string' && readAt(kept.original, path) === undefined;
+        next = empty ? change(current, path, REMOVE) : object === undefined && entries.length === 0 ? current : change(current, path, rebuilt);
+      }
+
+      emit(next, { members, pending });
+    };
+
     return {
       set: (path, value) => {
         const { draft: current, local: kept } = latest.current;
         emit(change(current, path, value), { pending: withoutKey(kept.pending, pointerOf(path)) });
+      },
+      unset: (path) => {
+        const { draft: current, local: kept } = latest.current;
+        const pointer = pointerOf(path);
+        emit(change(current, path, REMOVE), {
+          pending: withoutUnder(kept.pending, pointer),
+          secrets: withoutUnder(kept.secrets, pointer),
+          rows: withoutUnder(kept.rows, pointer),
+          members: withoutUnder(kept.members, pointer),
+          errors: withoutUnder(kept.errors, pointer),
+        });
       },
       number: (path, integer, text, element) => {
         const { draft: current, local: kept } = latest.current;
@@ -687,6 +1053,43 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
       clear: (path, value) => {
         emit(change(latest.current.draft, path, value), { secrets: marked(path, 'cleared') });
       },
+      json: (path, text, element) => {
+        const { draft: current, local: kept } = latest.current;
+        const key = pointerOf(path);
+        if (text.trim() === '') {
+          if (element) {
+            emit(current, { pending: new Map(kept.pending).set(key, { text, message: 'Enter a JSON value.' }) });
+          } else {
+            emit(change(current, path, REMOVE), { pending: withoutKey(kept.pending, key) });
+          }
+
+          return;
+        }
+
+        const parsed = parseJson(text);
+        if ('value' in parsed) {
+          // The draft holds the value; the field keeps the text as it was typed.
+          const pending = text === jsonText(parsed.value) ? withoutKey(kept.pending, key) : new Map(kept.pending).set(key, { text, message: undefined });
+          emit(change(current, path, parsed.value), { pending });
+        } else {
+          emit(current, { pending: new Map(kept.pending).set(key, { text, message: parsed.message }) });
+        }
+      },
+      addMember: (path, named) => {
+        const { draft: current, local: kept } = latest.current;
+        const rows = rowsOf(kept.members, pointerOf(path), named, path.length === 0 ? current : readAt(current, path));
+        emit(current, { members: new Map(kept.members).set(pointerOf(path), { named, rows: [...rows, { id: `new${String(kept.next)}`, key: '', held: undefined }] }), next: kept.next + 1 });
+      },
+      renameMember: (path, named, index, key) => {
+        const { draft: current, local: kept } = latest.current;
+        const rows = rowsOf(kept.members, pointerOf(path), named, path.length === 0 ? current : readAt(current, path));
+        reshape(path, named, rows, rows.map((row, at) => (at === index ? { ...row, key } : row)));
+      },
+      removeMember: (path, named, index) => {
+        const { draft: current, local: kept } = latest.current;
+        const rows = rowsOf(kept.members, pointerOf(path), named, path.length === 0 ? current : readAt(current, path));
+        reshape(path, named, rows, rows.filter((_, at) => at !== index));
+      },
       add: (path, item, length) => {
         const { draft: current, local: kept } = latest.current;
         const list = pointerOf(path);
@@ -701,12 +1104,15 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
         const rows = new Map(shiftMap(kept.rows, list, index)).set(list, idsOf(kept.rows, list, length).filter((_, at) => at !== index));
         const before = readAt(kept.aligned, path);
         const aligned = Array.isArray(before) && index < before.length ? change(kept.aligned, [...path, index], REMOVE) : kept.aligned;
-        emit(change(current, [...path, index], REMOVE), {
+        // A list emptied of what the person added, which the caller's draft did not have, is absent again: an empty list is not what nobody typed.
+        const restored = length === 1 && readAt(kept.original, path) === undefined;
+        emit(restored ? change(current, path, REMOVE) : change(current, [...path, index], REMOVE), {
           rows,
           aligned,
           pending: shiftMap(kept.pending, list, index),
           secrets: shiftMap(kept.secrets, list, index),
           structural: new Set(shiftSet(kept.structural, list, index)).add(list),
+          members: shiftMap(kept.members, list, index),
           errors: shiftMap(kept.errors, list, index),
         });
       },
@@ -760,11 +1166,26 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
             pending={pending}
             secrets={local.secrets}
             rows={local.rows}
+            members={local.members}
+            names={names}
             hidden={hidden}
             room={SCHEMA_FORM_BUDGETS.controls - count}
             actions={actions}
           />
         ))}
+      {model.extra === undefined ? null : (
+        <MemberRows
+          row={{
+            problems, errors: local.errors, pending, secrets: local.secrets, rows: local.rows, members: local.members, names, hidden, room: SCHEMA_FORM_BUDGETS.controls - count, actions,
+          }}
+          path={ROOT}
+          label={label}
+          named={model.named}
+          extra={model.extra}
+          value={draft}
+          original={local.aligned}
+        />
+      )}
       {submit === undefined && cancel === undefined ? null : (
         <FormActions
           cancel={cancel}
@@ -807,8 +1228,8 @@ function withoutKey(held: ReadonlyMap<string, Pending>, key: string): ReadonlyMa
  * @category Inputs
  * @icon list-checks
  */
-export function SchemaForm({ label, fields, value, onValueChange, errors, onSubmit, submit, cancel, ...rest }: SchemaFormProps) {
-  const model = useMemo(() => admitModel(fields), [fields]);
+export function SchemaForm({ label, fields, additional, value, onValueChange, errors, onSubmit, submit, cancel, ...rest }: SchemaFormProps) {
+  const model = useMemo(() => admitModel(fields, undefined, additional), [fields, additional]);
   const draft = useMemo(() => admitDraft(value), [value]);
   const list = useMemo(() => ('refusal' in model ? NO_ERRORS : redactErrors(model.model, admitErrors(errors))), [model, errors]);
   if ('refusal' in model) {

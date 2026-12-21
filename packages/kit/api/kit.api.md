@@ -4401,6 +4401,7 @@ export type SchemaFormItem = {
     readonly conditions?: readonly FormCondition[] | undefined;
     readonly children?: readonly SchemaFormField[] | undefined;
     readonly items?: SchemaFormItem | undefined;
+    readonly additional?: SchemaFormItem | undefined;
 };
 
 // @public
@@ -4412,6 +4413,7 @@ export type SchemaFormObject = {
 export type SchemaFormProps = {
     readonly label: string;
     readonly fields: readonly SchemaFormField[];
+    readonly additional?: SchemaFormItem | undefined;
     readonly value: unknown;
     readonly onValueChange: (value: SchemaFormObject) => void;
     readonly errors?: Readonly<Record<string, string>> | undefined;
