@@ -1,9 +1,65 @@
 import { describe, expect, it } from 'vitest';
 import { createMatcher, type Matcher } from '../Highlight';
-import { CLIP_AT, CLIP_MARK, clipText, columnsOf, flattenRows, hasKids, kidsOf, MAX_COLUMNS, openToDepth, pointerOf, rootsOf, scalarText, searchOf, summaryText, typeText, valueText, type ObjectField, type ObjectPath, type ObjectValue } from './model';
+import {
+  admit,
+  carryIds,
+  cellsOf,
+  CLIP_AT,
+  CLIP_MARK,
+  clipText,
+  columnsOf,
+  flattenRows,
+  hasKids,
+  jsonString,
+  kidsOf,
+  labelOf,
+  leafLine,
+  lineText,
+  markLimited,
+  MAX_COLUMNS,
+  MAX_MARKS,
+  OBJECT_TREE_BUDGETS,
+  openToDepth,
+  pathOf,
+  pointerOf,
+  rootsOf,
+  searchOf,
+  summaryText,
+  typeText,
+  valueText,
+  viewOf,
+  type Describe,
+  type Found,
+  type ObjectEntry,
+  type ObjectField,
+  type ObjectPath,
+  type ObjectTreeBudgets,
+  type Snapshot,
+  type View,
+} from './model';
 
 const matcher = (query: string): Matcher => createMatcher(query) as Matcher;
-const ids = (rows: ReadonlyArray<{ readonly id: string }>) => rows.map((row) => row.id);
+const ids = (rows: ReadonlyArray<{ readonly node: ObjectEntry }>) => rows.map((row) => pointerOf(pathOf(row.node)));
+const SMALL: ObjectTreeBudgets = { nodes: 40, depth: 8, text: 200 };
+
+type Tree = { readonly snapshot: Snapshot; readonly view: View; readonly roots: readonly ObjectEntry[] };
+
+/** The roots and view of a value, as the part makes them. */
+function tree(value: unknown, describe?: Describe, budgets?: ObjectTreeBudgets): Tree {
+  const snapshot = admit(value, budgets);
+  const view = viewOf(describe, 'v');
+  return { snapshot, view, roots: rootsOf(snapshot, view) };
+}
+
+/** The entry at a pointer. */
+function at(snapshot: Snapshot, pointer: string): ObjectEntry {
+  const found = snapshot.entries.find((entry) => pointerOf(pathOf(entry)) === pointer && entry.kind !== 'more');
+  if (found === undefined) {
+    throw new Error(`no entry at ${pointer}`);
+  }
+
+  return found;
+}
 
 describe('pointers', () => {
   it('writes a path as a JSON Pointer, escaping ~ and / in a name', () => {
@@ -11,46 +67,52 @@ describe('pointers', () => {
     expect(pointerOf(['a', 0, 'b/c', 'd~e'])).toBe('/a/0/b~1c/d~0e');
   });
 
-  it('gives every entry the pointer of its path, so that a name with a slash is not a second level', () => {
-    const roots = rootsOf({ 'a/b': { c: 1 }, a: { b: 2 } }, undefined, 'x');
-    const all = ids(flattenRows(roots, openToDepth(roots, 5)));
-    expect(all).toEqual(['/a~1b', '/a~1b/c', '/a', '/a/b']);
-    expect(new Set(all).size).toBe(all.length);
+  it('makes an entry\'s path from its parents, so that a name with a slash is not a second level', () => {
+    const { roots, view } = tree({ 'a/b': { c: 1 }, a: { b: 2 } });
+    expect(ids(flattenRows(roots, openToDepth(roots, view, 5), view))).toEqual(['/a~1b', '/a~1b/c', '/a', '/a/b']);
   });
 });
 
 describe('text', () => {
-  it('cuts a long text with the mark and keeps a short one whole', () => {
+  it('cuts a long text with the mark and keeps a short one whole, never between the two halves of a character', () => {
     expect(clipText('short')).toBe('short');
-    const long = 'x'.repeat(CLIP_AT + 40);
-    expect(clipText(long)).toBe(`${'x'.repeat(CLIP_AT)}${CLIP_MARK}`);
+    expect(clipText('x'.repeat(CLIP_AT + 40))).toBe(`${'x'.repeat(CLIP_AT)}${CLIP_MARK}`);
+    expect(clipText(`${'x'.repeat(CLIP_AT - 1)}😀tail`)).toBe(`${'x'.repeat(CLIP_AT - 1)}${CLIP_MARK}`);
   });
 
-  it('never cuts between the two halves of a character', () => {
-    const text = `${'x'.repeat(CLIP_AT - 1)}😀tail`;
-    expect(clipText(text)).toBe(`${'x'.repeat(CLIP_AT - 1)}${CLIP_MARK}`);
+  it('draws a line break as an arrow, and a control or bidi formatting character as its escape', () => {
+    expect(lineText('a \n\r\n b')).toBe('a ↵ b');
+    expect(lineText('a\u2028b')).toBe('a ↵ b');
+    expect(lineText('x\u202Ey\u2066z\u0007')).toBe(String.raw`x\u202Ey\u2066z\u0007`);
+    expect(lineText('a\tb')).toBe(String.raw`a\tb`);
   });
 
-  it('draws an empty string as two quotes, a line break as an arrow, and the rest as it is', () => {
-    expect(scalarText('')).toBe('""');
-    expect(scalarText('a\nb')).toBe('a ↵ b');
-    expect(scalarText(null)).toBe('null');
-    expect(scalarText(false)).toBe('false');
-    expect(scalarText(3.5)).toBe('3.5');
+  it('cuts a text it did not look at all of, white space and all, at the line\'s length', () => {
+    const line = lineText(`a${' '.repeat(100_000)}\nb`);
+    expect(line).toBe(`a${' '.repeat(CLIP_AT - 1)}${CLIP_MARK}`);
   });
 
-  it('copies the whole of a value: a string as itself, a group as indented JSON', () => {
+  it('draws an empty string as two quotes, so that it is not mistaken for an absent value', () => {
+    const { snapshot } = tree({ empty: '' });
+    expect(leafLine(at(snapshot, '/empty'))).toEqual({ line: '""', cut: false });
+  });
+
+  it('writes a JSON string itself: quotes, backslashes, controls and a lone half of a character escaped', () => {
+    expect(jsonString('a"b\\c\n\u0001')).toBe(String.raw`"a\"b\\c\n\u0001"`);
+    expect(jsonString('😀')).toBe('"😀"');
+    expect(jsonString('\uD800x')).toBe(String.raw`"\ud800x"`);
+  });
+
+  it('copies the whole of a value: a string as itself, a group as indented JSON with the elements an array has', () => {
     const long = 'y'.repeat(CLIP_AT * 3);
-    expect(valueText(long)).toBe(long);
-    expect(valueText({ a: [1] })).toBe('{\n  "a": [\n    1\n  ]\n}');
-    expect(valueText(null)).toBe('null');
+    const { snapshot } = tree({ long, group: { a: [1, , 3], b: {} } });
+    expect(valueText(at(snapshot, '/long'))).toBe(long);
+    expect(valueText(at(snapshot, '/group'))).toBe('{\n  "a": [\n    1,\n    3\n  ],\n  "b": {}\n}');
   });
 
   it('counts what a group holds', () => {
-    expect(summaryText([])).toBe('0 items');
-    expect(summaryText([1])).toBe('1 item');
-    expect(summaryText({ a: 1, b: 2 })).toBe('2 fields');
-    expect(summaryText({ a: 1 })).toBe('1 field');
+    const { snapshot } = tree({ none: [], one: [1], two: { a: 1, b: 2 }, single: { a: 1 } });
+    expect(['/none', '/one', '/two', '/single'].map((pointer) => summaryText(at(snapshot, pointer)))).toEqual(['0 items', '1 item', '2 fields', '1 field']);
   });
 
   it('says a field\'s type words, with "enum" where it has choices', () => {
@@ -59,21 +121,125 @@ describe('text', () => {
     expect(typeText({ type: ['string', 'null'] })).toBe('string | null');
     expect(typeText({ type: 'string', enum: ['a'] })).toBe('string enum');
   });
+
+  it('marks at most so many matches in a text', () => {
+    expect(markLimited(matcher('e')).ranges('e'.repeat(MAX_MARKS * 4))).toHaveLength(MAX_MARKS);
+  });
+});
+
+describe('admission', () => {
+  it('makes a member that holds a group above it a circular leaf', () => {
+    const loop: Record<string, unknown> = { name: 'loop' };
+    loop.self = loop;
+    loop.list = [loop, { up: loop }];
+    const { snapshot } = tree(loop);
+    expect(['/self', '/list/0', '/list/1/up'].map((pointer) => at(snapshot, pointer).kind)).toEqual(['circular', 'circular', 'circular']);
+  });
+
+  it('reads a group held twice in two places, as two groups, within the node budget', () => {
+    let shared: Record<string, unknown> = { leaf: 1 };
+    for (let level = 0; level < 30; level += 1) {
+      shared = { a: shared, b: shared };
+    }
+
+    const { snapshot } = tree(shared, undefined, { ...SMALL, depth: 64 });
+    const read = snapshot.entries.filter((entry) => entry.kind !== 'more');
+    expect(read.length).toBeLessThanOrEqual(SMALL.nodes + 1);
+    expect(at(snapshot, '/a').kind).toBe('object');
+    expect(at(snapshot, '/b').kind).toBe('object');
+    expect(snapshot.entries.some((entry) => entry.kind === 'more')).toBe(true);
+  });
+
+  it('reads a value deeper than the depth budget level by level, and counts what is under the last level', () => {
+    let deep: Record<string, unknown> = { end: true };
+    for (let level = 0; level < 10_000; level += 1) {
+      deep = { down: deep };
+    }
+
+    const { snapshot } = tree(deep, undefined, SMALL);
+    const last = at(snapshot, `/${Array.from({ length: SMALL.depth }, () => 'down').join('/')}`);
+    expect(last.kind).toBe('object');
+    expect(last.size).toBe(1);
+    expect(last.kids?.map((kid) => [kid.kind, kid.omitted])).toEqual([['more', 1]]);
+  });
+
+  it('reads the positions of an array that has holes up to the budget, and counts the rest', () => {
+    const sparse: unknown[] = [];
+    sparse.length = 4_294_967_295;
+    sparse[1] = 'one';
+    sparse[4_294_967_000] = 'far';
+    const { snapshot } = tree({ sparse }, undefined, SMALL);
+    const array = at(snapshot, '/sparse');
+    expect(array.kids?.map((kid) => kid.segment ?? kid.text)).toEqual([1, `[not shown: ${String(4_294_967_295 - (SMALL.nodes - 1))} more]`]);
+    expect(snapshot.entries.length).toBeLessThanOrEqual(SMALL.nodes + 2);
+  });
+
+  it('keeps names and leaf texts up to the text budget: a string past it keeps its start and says how much it lost', () => {
+    const { snapshot } = tree({ a: 'x'.repeat(150), b: 'y'.repeat(100) }, undefined, SMALL);
+    const b = at(snapshot, '/b');
+    expect(b.text).toBe('y'.repeat(SMALL.text - 150 - 2));
+    expect(b.omitted).toBe(100 - b.text.length);
+    expect(valueText(b)).toBe(`${b.text}${CLIP_MARK}[not shown: ${String(b.omitted)} more characters]`);
+    expect(leafLine(b).cut).toBe(true);
+  });
+
+  it('never runs a getter, a toJSON or an inherited member', () => {
+    let ran = 0;
+    const proto = { inherited: 'not own' };
+    const value = Object.create(proto, {
+      get: { enumerable: true, get: () => (ran += 1) },
+      hidden: { enumerable: false, value: 'not enumerable' },
+      toJSON: {
+        enumerable: true,
+        value: function toJSON() {
+          ran += 1;
+        },
+      },
+    }) as Record<string, unknown>;
+    const { snapshot } = tree({ value });
+    expect(at(snapshot, '/value').kids?.map((kid) => [kid.segment, kid.kind])).toEqual([['get', 'accessor'], ['toJSON', 'function']]);
+    expect(valueText(at(snapshot, '/value'))).toBe('{\n  "get": "[accessor]",\n  "toJSON": "ƒ toJSON()"\n}');
+    expect(ran).toBe(0);
+  });
+
+  it('makes a member whose Proxy trap throws an unreadable leaf, and reads the members beside it', () => {
+    const throws = () => {
+      throw new Error('trap');
+    };
+
+    const { snapshot } = tree({
+      keys: new Proxy({}, { ownKeys: throws }),
+      member: new Proxy({ a: 1 }, { getOwnPropertyDescriptor: throws }),
+      proto: new Proxy({}, { getPrototypeOf: throws }),
+      fine: 1,
+    });
+    expect(at(snapshot, '/keys').kind).toBe('unreadable');
+    expect(at(snapshot, '/member/a').kind).toBe('unreadable');
+    expect(at(snapshot, '/proto').kind).toBe('unreadable');
+    expect(at(snapshot, '/fine').text).toBe('1');
+  });
+
+  it('keeps nothing of the caller\'s value: the snapshot is the same after the value changes', () => {
+    const value = { a: { b: 1 } };
+    const { snapshot } = tree(value);
+    value.a.b = 2;
+    expect(at(snapshot, '/a/b').text).toBe('1');
+  });
 });
 
 describe('rows', () => {
-  const value: ObjectValue = { a: { b: { c: 1 } }, d: [10, 20], e: 'x' };
+  const value = { a: { b: { c: 1 } }, d: [10, 20], e: 'x' };
 
   it('draws the members of a root object, and opens a group only when it is in the open set', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    expect(ids(flattenRows(roots, new Set()))).toEqual(['/a', '/d', '/e']);
-    expect(ids(flattenRows(roots, new Set(['/a', '/d'])))).toEqual(['/a', '/a/b', '/d', '/d/0', '/d/1', '/e']);
+    const { roots, view, snapshot } = tree(value);
+    expect(ids(flattenRows(roots, new Set(), view))).toEqual(['/a', '/d', '/e']);
+    expect(ids(flattenRows(roots, new Set([at(snapshot, '/a').id, at(snapshot, '/d').id]), view))).toEqual(['/a', '/a/b', '/d', '/d/0', '/d/1', '/e']);
   });
 
   it('says each row\'s level, set and place in it, and whether it opens', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    const rows = flattenRows(roots, new Set(['/a']));
-    expect(rows.map((row) => [row.id, row.level, row.position, row.setSize, row.expandable, row.expanded])).toEqual([
+    const { roots, view, snapshot } = tree(value);
+    const rows = flattenRows(roots, new Set([at(snapshot, '/a').id]), view);
+    expect(rows.map((row) => [pointerOf(pathOf(row.node)), row.level, row.position, row.setSize, row.expandable, row.expanded])).toEqual([
       ['/a', 1, 1, 3, true, true],
       ['/a/b', 2, 1, 1, true, false],
       ['/d', 1, 2, 3, true, false],
@@ -81,133 +247,165 @@ describe('rows', () => {
     ]);
   });
 
-  it('makes the entries of a group when it is opened, not before', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    const a = roots[0];
-    expect(a?.kids).toBeUndefined();
-    flattenRows(roots, new Set());
-    expect(a?.kids).toBeUndefined();
-    flattenRows(roots, new Set(['/a']));
-    expect(a?.kids).toHaveLength(1);
-  });
-
   it('keeps the same entry for a row from one pass to the next, so that a row can tell nothing changed', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    const first = flattenRows(roots, new Set(['/a']));
-    const second = flattenRows(roots, new Set(['/a', '/d']));
+    const { roots, view, snapshot } = tree(value);
+    const first = flattenRows(roots, new Set([at(snapshot, '/a').id]), view);
+    const second = flattenRows(roots, new Set([at(snapshot, '/a').id, at(snapshot, '/d').id]), view);
     expect(second[1]?.node).toBe(first[1]?.node);
   });
 
   it('opens the groups down to a depth', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    expect([...openToDepth(roots, 0)]).toEqual([]);
-    expect([...openToDepth(roots, 1)].sort()).toEqual(['/a', '/d']);
-    expect([...openToDepth(roots, 2)].sort()).toEqual(['/a', '/a/b', '/d']);
+    const { roots, view, snapshot } = tree(value);
+    const pointers = (open: ReadonlySet<string>) => [...open].map((id) => pointerOf(pathOf(snapshot.entries[Number(id)]!))).sort();
+    expect(pointers(openToDepth(roots, view, 0))).toEqual([]);
+    expect(pointers(openToDepth(roots, view, 1))).toEqual(['/a', '/d']);
+    expect(pointers(openToDepth(roots, view, 2))).toEqual(['/a', '/a/b', '/d']);
   });
 
   it('draws a value that is no group as one row, and an empty group as a row that does not open', () => {
-    expect(ids(flattenRows(rootsOf('text', undefined, 'v'), new Set()))).toEqual(['']);
-    const empty = rootsOf({ a: {}, b: [] }, undefined, 'v');
-    expect(flattenRows(empty, new Set(['/a', '/b'])).every((row) => !row.expandable)).toBe(true);
-    expect(hasKids(empty[0]!)).toBe(false);
+    const scalar = tree('text');
+    expect(ids(flattenRows(scalar.roots, new Set(), scalar.view))).toEqual(['']);
+    const empty = tree({ a: {}, b: [] });
+    expect(flattenRows(empty.roots, new Set(empty.roots.map((root) => root.id)), empty.view).every((row) => !row.expandable)).toBe(true);
+    expect(hasKids(empty.view, empty.roots[0]!)).toBe(false);
+  });
+
+  it('keeps the groups open at the paths that are still there when the value changes', () => {
+    const before = tree(value);
+    const after = tree({ a: { b: { c: 2 } }, d: { now: 'an object' }, e: 'x' });
+    const open = new Set(['/a', '/a/b', '/d'].map((pointer) => at(before.snapshot, pointer).id));
+    expect([...carryIds(open, before.snapshot, after.snapshot)].map((id) => pointerOf(pathOf(after.snapshot.entries[Number(id)]!))).sort()).toEqual(['/a', '/a/b']);
   });
 });
 
 describe('tables', () => {
-  const lines: ObjectValue = [
+  const lines = [
     { sku: 'a', quantity: 1, notes: { gift: true }, price: 2 },
     { sku: 'b', quantity: 2, price: 3 },
   ];
   const field = (path: ObjectPath): ObjectField | undefined => (path.length === 1 && path[0] === 'lines' ? { listKeys: ['sku'] } : undefined);
 
-  it('takes the list keys first, then every member that is a scalar wherever it is present, in the order met', () => {
-    expect(columnsOf(lines, ['sku'])).toEqual(['sku', 'quantity', 'price']);
+  it('takes the list keys first, then every member that is no group wherever it is present, in the order met', () => {
+    const { snapshot, view } = tree({ lines }, field);
+    expect(columnsOf(view, at(snapshot, '/lines'))).toEqual(['sku', 'quantity', 'price']);
+  });
+
+  it('works out the columns when the rows are first drawn, not while the array is closed', () => {
+    const { snapshot, view, roots } = tree({ lines }, field);
+    flattenRows(roots, new Set(), view);
+    expect(view.columns.has(at(snapshot, '/lines'))).toBe(false);
+    flattenRows(roots, new Set([at(snapshot, '/lines').id]), view);
+    expect(view.columns.has(at(snapshot, '/lines'))).toBe(true);
   });
 
   it('is no table without list keys, with an element that is not an object, or with no element', () => {
-    expect(columnsOf(lines, undefined)).toBeUndefined();
-    expect(columnsOf(lines, [])).toBeUndefined();
-    expect(columnsOf([{ sku: 'a' }, 'x'], ['sku'])).toBeUndefined();
-    expect(columnsOf([], ['sku'])).toBeUndefined();
+    const columns = (value: unknown, describe: Describe) => {
+      const made = tree({ lines: value }, describe);
+      return columnsOf(made.view, at(made.snapshot, '/lines'));
+    };
+
+    expect(columns(lines, undefined)).toBeUndefined();
+    expect(columns(lines, () => ({ listKeys: [] }))).toBeUndefined();
+    expect(columns([{ sku: 'a' }, 'x'], field)).toBeUndefined();
+    expect(columns([], field)).toBeUndefined();
   });
 
   it('stops at the most columns, and the members left over open under the row', () => {
     const wide = [{ id: 1, a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7 }];
-    const columns = columnsOf(wide, ['id']);
-    expect(columns).toHaveLength(MAX_COLUMNS);
-    const roots = rootsOf({ lines: wide }, (path) => (path.length === 1 ? { listKeys: ['id'] } : undefined), 'v');
-    const element = kidsOf(roots[0]!)[0]!;
-    expect(kidsOf(element).map((kid) => kid.key)).toEqual(['f', 'g']);
+    const { snapshot, view } = tree({ lines: wide }, (path) => (path.length === 1 ? { listKeys: ['id'] } : undefined));
+    expect(columnsOf(view, at(snapshot, '/lines'))).toHaveLength(MAX_COLUMNS);
+    expect(kidsOf(view, at(snapshot, '/lines/0')).map((kid) => kid.segment)).toEqual(['f', 'g']);
   });
 
-  it('draws the rows of a table named by their list keys, with the cells in the order of the columns', () => {
-    const roots = rootsOf({ lines }, field, 'v');
-    const rows = flattenRows(roots, new Set(['/lines']));
+  it('names a row by its list keys and gives it a cell for each column: its own member, or none', () => {
+    const { snapshot, view, roots } = tree({ lines: [{ sku: 'a', quantity: 1 }, { sku: 'b' }] }, field);
+    const rows = flattenRows(roots, new Set([at(snapshot, '/lines').id]), view);
     expect(ids(rows)).toEqual(['/lines', '/lines/0', '/lines/1']);
-    expect(rows[0]?.node.columns).toEqual(['sku', 'quantity', 'price']);
-    expect(rows[1]?.node.key).toBe('a');
-    expect(rows[1]?.node.cells).toEqual(['a', 1, 2]);
-    expect(rows[1]?.expandable).toBe(true);
-    expect(rows[2]?.expandable).toBe(false);
-    expect(ids(flattenRows(roots, new Set(['/lines', '/lines/0'])))).toContain('/lines/0/notes');
+    expect(labelOf(view, at(snapshot, '/lines/0'))).toBe('a');
+    expect(cellsOf(view, at(snapshot, '/lines/0'))?.map((cell) => cell && pointerOf(pathOf(cell)))).toEqual(['/lines/0/sku', '/lines/0/quantity']);
+    expect(cellsOf(view, at(snapshot, '/lines/1'))?.[1]).toBeUndefined();
+    expect(rows[1]?.expandable).toBe(false);
   });
 
-  it('draws an array without list keys as plain elements', () => {
-    const roots = rootsOf({ lines }, undefined, 'v');
-    const rows = flattenRows(roots, new Set(['/lines']));
-    expect(rows[0]?.node.columns).toBeUndefined();
-    expect(rows[1]?.node.key).toBe('[0]');
-    expect(rows[1]?.node.cells).toBeUndefined();
+  it('names a row by its own members only, never by one it inherits', () => {
+    const { snapshot, view } = tree({ lines: [{ sku: 'a' }] }, (path) => (path.length === 1 ? { listKeys: ['constructor', 'sku'] } : undefined));
+    expect(labelOf(view, at(snapshot, '/lines/0'))).toBe('a');
   });
 
   it('draws a table at the top as one row named by the label, so that its columns have a row to stand on', () => {
-    const roots = rootsOf(lines, (path) => (path.length === 0 ? { listKeys: ['sku'] } : undefined), 'Lines');
+    const { roots, view } = tree(lines, (path) => (path.length === 0 ? { listKeys: ['sku'] } : undefined));
     expect(roots).toHaveLength(1);
-    expect(roots[0]?.key).toBe('Lines');
-    expect(roots[0]?.columns).toEqual(['sku', 'quantity', 'price']);
+    expect(labelOf(view, roots[0]!)).toBe('v');
+    expect(columnsOf(view, roots[0]!)).toEqual(['sku', 'quantity', 'price']);
   });
 });
 
 describe('search', () => {
-  const value: ObjectValue = { spec: { template: { image: 'registry/app:1' }, replicas: 3 }, other: { deep: { deeper: 'nothing' } }, name: 'app' };
+  const value = { spec: { template: { image: 'registry/app:1' }, replicas: 3 }, other: { deep: { deeper: 'nothing' } }, name: 'app' };
+  const opened = (made: Tree, found: Found) => flattenRows(made.roots, found.opened, made.view, found);
 
   it('finds a name deep in the object, shows it with the groups above it, and opens those', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    const found = searchOf(roots, matcher('image'));
+    const made = tree(value);
+    const found = searchOf(made.snapshot, matcher('image'));
     expect(found.hits).toBe(1);
-    expect(ids(flattenRows(roots, found.opened, found))).toEqual(['/spec', '/spec/template', '/spec/template/image']);
-    expect([...found.opened].sort()).toEqual(['/spec', '/spec/template']);
+    expect(ids(opened(made, found))).toEqual(['/spec', '/spec/template', '/spec/template/image']);
   });
 
   it('finds a value by the whole of its text, not by what its row shows of it', () => {
-    const long = `${'z'.repeat(CLIP_AT + 20)}needle`;
-    const roots = rootsOf({ a: { text: long }, b: 1 }, undefined, 'v');
-    expect(searchOf(roots, matcher('needle')).hits).toBe(1);
+    const made = tree({ a: { text: `${'z'.repeat(CLIP_AT + 20)}needle` }, b: 1 });
+    expect(searchOf(made.snapshot, matcher('needle')).hits).toBe(1);
   });
 
-  it('matches without regard to case, and a number or a boolean by its text', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    expect(searchOf(roots, matcher('REPLICAS')).hits).toBe(1);
-    expect(searchOf(roots, matcher('3')).hits).toBe(1);
+  it('matches without regard to case, and a number by its text', () => {
+    const made = tree(value);
+    expect(searchOf(made.snapshot, matcher('REPLICAS')).hits).toBe(1);
+    expect(searchOf(made.snapshot, matcher('3')).hits).toBe(1);
   });
 
   it('shows all of a group whose own name hit once it is open, and does not open it', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    const found = searchOf(roots, matcher('other'));
-    expect(ids(flattenRows(roots, found.opened, found))).toEqual(['/other']);
-    expect(ids(flattenRows(roots, new Set([...found.opened, '/other', '/other/deep']), found))).toEqual(['/other', '/other/deep', '/other/deep/deeper']);
+    const made = tree(value);
+    const found = searchOf(made.snapshot, matcher('other'));
+    expect(ids(opened(made, found))).toEqual(['/other']);
+    const all = new Set([...found.opened, at(made.snapshot, '/other').id, at(made.snapshot, '/other/deep').id]);
+    expect(ids(flattenRows(made.roots, all, made.view, found))).toEqual(['/other', '/other/deep', '/other/deep/deeper']);
+  });
+
+  it('finds a cell of a table row, and shows the row with the table above it', () => {
+    const made = tree({ lines: [{ sku: 'a', qty: 'nine' }, { sku: 'b', qty: 'ten' }] }, (path) => (path.length === 1 ? { listKeys: ['sku'] } : undefined));
+    expect(ids(opened(made, searchOf(made.snapshot, matcher('ten'))))).toEqual(['/lines', '/lines/1']);
+    expect(ids(opened(made, searchOf(made.snapshot, matcher('qty'))))).toEqual(['/lines', '/lines/0', '/lines/1']);
+  });
+
+  it('asks the matcher at most twice for each entry admission made, however many paths lead through a group held twice', () => {
+    let shared: Record<string, unknown> = { leaf: 'needle' };
+    for (let level = 0; level < 40; level += 1) {
+      shared = { a: shared, b: shared };
+    }
+
+    const { snapshot } = tree(shared, undefined, { ...SMALL, depth: 64 });
+    let asked = 0;
+    const counting: Matcher = {
+      test: (text) => {
+        asked += 1;
+        return text.includes('needle');
+      },
+      ranges: () => [],
+    };
+    searchOf(snapshot, counting);
+    expect(asked).toBeLessThanOrEqual(2 * snapshot.entries.length);
+    expect(snapshot.entries.length).toBeLessThanOrEqual(2 * SMALL.nodes + 1);
   });
 
   it('finds nothing in a query that hits nothing', () => {
-    const roots = rootsOf(value, undefined, 'v');
-    const found = searchOf(roots, matcher('absent'));
+    const made = tree(value);
+    const found = searchOf(made.snapshot, matcher('absent'));
     expect(found.hits).toBe(0);
-    expect(flattenRows(roots, found.opened, found)).toEqual([]);
+    expect(opened(made, found)).toEqual([]);
   });
+});
 
-  it('finds the cell of a table row, and shows the row with the table above it', () => {
-    const roots = rootsOf({ lines: [{ sku: 'a', qty: 'nine' }, { sku: 'b', qty: 'ten' }] }, (path) => (path.length === 1 ? { listKeys: ['sku'] } : undefined), 'v');
-    const found = searchOf(roots, matcher('ten'));
-    expect(ids(flattenRows(roots, found.opened, found))).toEqual(['/lines', '/lines/1']);
+describe('budgets', () => {
+  it('are the stated ones', () => {
+    expect(OBJECT_TREE_BUDGETS).toEqual({ nodes: 50_000, depth: 64, text: 2_097_152 });
   });
 });

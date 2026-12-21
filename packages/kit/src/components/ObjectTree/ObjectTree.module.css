@@ -90,6 +90,15 @@
     cursor: default;
   }
 
+  /* The row that holds the Tab stop, scrolled out of the window: kept in the document at its own place, out of the flow of the drawn rows. */
+  .row[data-ov-outside] {
+    --_outside: 0;
+
+    position: absolute;
+    inset-block-start: calc(var(--_outside) * var(--_row-height));
+    inset-inline: 0;
+  }
+
   .row:hover {
     background-color: var(--ov-hover-row);
   }
@@ -150,8 +159,17 @@
   }
 
   .value[data-ov-kind='null'],
-  .cell[data-ov-kind='null'] {
+  .value[data-ov-kind='undefined'],
+  .cell[data-ov-kind='null'],
+  .cell[data-ov-kind='undefined'] {
     color: var(--ov-fg-muted);
+  }
+
+  /* What the tree did not read (a circular member, a getter, a member whose read threw, members over a budget): said, in the muted face, never left out. */
+  .value:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable'], [data-ov-kind='more']),
+  .cell:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable']) {
+    color: var(--ov-fg-muted);
+    font-style: italic;
   }
 
   /* The columns of a table: the same grid on the array's row (their names) and on every row under it (their cells). */

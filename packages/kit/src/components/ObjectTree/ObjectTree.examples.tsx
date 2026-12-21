@@ -1,8 +1,8 @@
-import { ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectValue } from '@omniviewdev/kit';
+import { ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath } from '@omniviewdev/kit';
 import { useState, type ReactElement } from 'react';
 import styles from './ObjectTree.examples.module.css';
 
-const WIDGET: ObjectValue = {
+const WIDGET = {
   name: 'bolt-m6',
   quantity: 120,
   active: true,
@@ -70,7 +70,7 @@ export const WithFieldModel = () => {
   );
 };
 
-const ORDER: ObjectValue = {
+const ORDER = {
   lines: [
     { sku: 'bolt-m6', quantity: 120, price: 0.12, gift: false, notes: { packing: 'loose' } },
     { sku: 'nut-m6', quantity: 120, price: 0.04, gift: false },
@@ -111,7 +111,7 @@ export const ListKeyedTable = () => {
   );
 };
 
-const LONG: ObjectValue = {
+const LONG = {
   summary: 'A short value.',
   description: `${'A value that goes on and on, as a certificate or a script does. '.repeat(12)}The end.`,
   script: 'set -e\necho one\necho two',
@@ -129,10 +129,10 @@ export const LongValues = () => {
   );
 };
 
-function bigObject(): ObjectValue {
-  const groups: Record<string, ObjectValue> = {};
+function bigObject(): Record<string, unknown> {
+  const groups: Record<string, unknown> = {};
   for (let group = 0; group < 100; group += 1) {
-    const members: Record<string, ObjectValue> = {};
+    const members: Record<string, unknown> = {};
     for (let member = 0; member < 99; member += 1) {
       members[`item-${String(member)}`] = member;
     }
@@ -144,6 +144,35 @@ function bigObject(): ObjectValue {
 }
 
 const BIG = bigObject();
+
+function untrusted(): Record<string, unknown> {
+  const record: Record<string, unknown> = {
+    name: 'widget\u202Egpj.exe',
+    count: 12_345_678_901_234_567_890n,
+    ratio: Number.NaN,
+    made: new Date(Date.UTC(2026, 0, 2)),
+    bytes: new Uint8Array([1, 2, 3]),
+    // A getter is drawn, never run.
+    get total(): number {
+      throw new Error('a getter the tree does not run');
+    },
+  };
+  record.self = record;
+  return record;
+}
+
+const UNTRUSTED = untrusted();
+
+/** A value from somewhere the page does not trust: a member that holds the object it is in is `[circular]`, a getter is `[accessor]` and never runs, a bidi control is drawn as its escape, and a value JSON cannot hold is drawn and copied as one stated text. */
+export const UntrustedValues = () => {
+  const { onCopy, note } = useCopy();
+  return (
+    <div className={styles.frame}>
+      <ObjectTree label="Record" value={UNTRUSTED} onCopy={onCopy} />
+      {note}
+    </div>
+  );
+};
 
 /** Ten thousand fields: only the rows in view are in the document, the groups all start closed, and the search finds a name anywhere in it. */
 export const TenThousandFields = () => {

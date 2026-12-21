@@ -3461,6 +3461,9 @@ export type NumberInputProps = {
 } & DataAttributes;
 
 // @public
+export const OBJECT_TREE_BUDGETS: ObjectTreeBudgets;
+
+// @public
 export type ObjectCopy = {
     readonly kind: 'path' | 'value';
     readonly text: string;
@@ -3477,8 +3480,8 @@ export type ObjectField = {
     readonly listKeys?: readonly string[] | undefined;
 };
 
-// @public (undocumented)
-export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'object' | 'array';
+// @public
+export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more';
 
 // @public
 export type ObjectPath = ReadonlyArray<string | number>;
@@ -3486,10 +3489,17 @@ export type ObjectPath = ReadonlyArray<string | number>;
 // @public
 export function ObjectTree(input: ObjectTreeProps): ReactElement;
 
+// @public
+export type ObjectTreeBudgets = {
+    readonly nodes: number;
+    readonly depth: number;
+    readonly text: number;
+};
+
 // @public (undocumented)
 export type ObjectTreeProps = {
     readonly label: string;
-    readonly value: ObjectValue;
+    readonly value: unknown;
     readonly field?: ((path: ObjectPath) => ObjectField | undefined) | undefined;
     readonly onCopy: (copy: ObjectCopy) => void;
     readonly expandDepth?: number | undefined;
@@ -3497,11 +3507,6 @@ export type ObjectTreeProps = {
     readonly height?: 'fill' | 'content' | undefined;
     readonly surface?: 'pane' | 'bordered' | undefined;
 } & DataAttributes;
-
-// @public
-export type ObjectValue = null | boolean | number | string | readonly ObjectValue[] | {
-    readonly [key: string]: ObjectValue;
-};
 
 // @public
 export function observedBandsOf(input: {

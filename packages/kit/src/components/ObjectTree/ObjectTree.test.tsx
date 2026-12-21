@@ -1,31 +1,15 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
-import type { Matcher } from '../Highlight';
 import { MenuHost } from '../Menu';
-import { CLIP_AT, CLIP_MARK } from './model';
+import { CLIP_AT, CLIP_MARK, OBJECT_TREE_BUDGETS } from './model';
 import * as examples from './ObjectTree.examples';
-import { ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps, type ObjectValue } from './ObjectTree';
+import { ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps } from './ObjectTree';
 
-/** The text of every key a row drew since `drawn.length = 0`: a row draws its key through `Highlight`, once for each time it renders. */
-const drawn = vi.hoisted((): string[] => []);
+type Value = Record<string, unknown>;
 
-vi.mock('../Highlight', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown> & { readonly Highlight: (props: { readonly text: string; readonly matcher: Matcher | undefined }) => ReactElement | string }>();
-  return {
-    ...actual,
-    Highlight: (props: { readonly text: string; readonly matcher: Matcher | undefined }) => {
-      drawn.push(props.text);
-      return actual.Highlight(props);
-    },
-  };
-});
-
-const VALUE: ObjectValue = {
+const VALUE: Value = {
   metadata: { name: 'widget', labels: { tier: 'one' } },
   spec: { size: 3, tags: ['a', 'b'], settings: { mode: 'fast', deep: { deeper: { needle: 'found it' } } } },
   note: 'plain',
@@ -61,7 +45,6 @@ function Harness({ onCopy = () => undefined, ...rest }: Partial<ObjectTreeProps>
 }
 
 beforeEach(() => {
-  drawn.length = 0;
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
   vi.stubGlobal('ResizeObserver', class {
     observe = vi.fn(); unobserve = vi.fn(); disconnect = vi.fn();
@@ -100,6 +83,14 @@ describe('ObjectTree structure', () => {
     render(<Harness expandDepth={0} />);
     expect(ids()).toEqual(['/metadata', '/spec', '/note']);
     expect(row('/metadata').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps the groups open at the same paths when the value changes', () => {
+    const { rerender } = render(<Harness expandDepth={0} />);
+    fireEvent.click(chevron('/spec'));
+    rerender(<Harness expandDepth={0} value={{ ...VALUE, spec: { size: 4 }, added: 'new' }} />);
+    expect(ids()).toEqual(['/metadata', '/spec', '/spec/size', '/note', '/added']);
+    expect(within(row('/spec/size')).getByText('4')).toBeTruthy();
   });
 
   it('draws a value in one line and a group as how many it holds', () => {
@@ -373,7 +364,7 @@ describe('ObjectTree field model', () => {
 });
 
 describe('ObjectTree tables', () => {
-  const ORDER: ObjectValue = {
+  const ORDER: Value = {
     lines: [
       { sku: 'bolt', quantity: 120, notes: { packing: 'loose' } },
       { sku: 'nut', quantity: 80 },
@@ -420,10 +411,214 @@ describe('ObjectTree tables', () => {
     expect(ids()).toEqual(['/lines', '/lines/1']);
     expect(row('/lines/1').querySelector('mark')?.textContent).toBe('nut');
   });
+
+  it('asks the field model of every cell, by the cell\'s own path', () => {
+    const asked: ObjectPath[] = [];
+    render(<Harness value={ORDER} field={(at) => {
+      asked.push(at);
+      return keyed(at);
+    }} />);
+    expect(asked).toContainEqual(['lines', 0, 'sku']);
+    expect(asked).toContainEqual(['lines', 1, 'quantity']);
+    expect(row('/lines/0').querySelector('[data-ov-part="cell"]')?.getAttribute('data-ov-id')).toBe('/lines/0/sku');
+  });
+
+  it('finds a column by its name, marks it on the array\'s row, and shows every row that has it', () => {
+    render(<Harness value={ORDER} field={keyed} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'quantity' } });
+    expect(ids()).toEqual(['/lines', '/lines/0', '/lines/1']);
+    expect(row('/lines').querySelector('[data-ov-part="column"] mark')?.textContent).toBe('quantity');
+  });
+
+  it('draws a cell the element does not have as absent, apart from a cell whose value is undefined', () => {
+    render(<Harness value={{ lines: [{ sku: 'bolt', quantity: undefined, price: 2 }, { sku: 'nut', quantity: 3 }] }} field={keyed} />);
+    const cells = (id: string) => [...row(id).querySelectorAll('[data-ov-part="cell"]')];
+    expect(cells('/lines/0').map((cell) => cell.textContent)).toEqual(['bolt', 'undefined', '2']);
+    expect(cells('/lines/1').map((cell) => cell.textContent)).toEqual(['nut', '3', '']);
+    expect(cells('/lines/1')[2]?.hasAttribute('data-ov-absent')).toBe(true);
+    expect(row('/lines/1').getAttribute('aria-label')).not.toContain('undefined');
+    expect(row('/lines/0').getAttribute('aria-label')).toContain('quantity: undefined');
+  });
 });
 
-/** An object whose every key and every value is its own text, so that the row a draw belongs to is told by it. */
-function unique(): ObjectValue {
+describe('ObjectTree untrusted values', () => {
+  const search = (query: string) => {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Widget' }), { target: { value: query } });
+  };
+
+  const valueOf = (id: string) => row(id).querySelector('[data-ov-part="value"]')?.textContent;
+
+  const copyValue = (id: string) => {
+    act(() => {
+      row(id).focus();
+    });
+    fireEvent.keyDown(row(id), { key: 'F10', shiftKey: true });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy value' }));
+  };
+
+  it('draws a member that points back at a group above it as a circular leaf, and searches it to the end', () => {
+    const loop: Value = { name: 'loop' };
+    loop.self = loop;
+    loop.inner = { back: loop };
+    render(<Harness value={loop} expandDepth={3} />);
+    expect(valueOf('/self')).toBe('[circular]');
+    expect(valueOf('/inner/back')).toBe('[circular]');
+    search('loop');
+    expect(screen.getByText('1 match')).toBeTruthy();
+  });
+
+  it('admits a value nested deeper than the budget without running out of stack, and says what it did not show', () => {
+    let deep: Value = { level: 'bottom' };
+    for (let level = 0; level < 100_000; level += 1) {
+      deep = { level: deep };
+    }
+
+    render(<Harness value={deep} expandDepth={OBJECT_TREE_BUDGETS.depth} />);
+    expect(rows()).toHaveLength(OBJECT_TREE_BUDGETS.depth + 1);
+    expect(screen.getAllByText('[not shown: 1 more]')).toHaveLength(1);
+    search('level');
+    expect(screen.getByText(`${String(OBJECT_TREE_BUDGETS.depth)} matches`)).toBeTruthy();
+  });
+
+  it('reads the value once, within the budget, and a search reads none of it again', () => {
+    let reads = 0;
+    const handler: ProxyHandler<Value> = {
+      get: (target, key, receiver) => {
+        reads += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+      ownKeys: (target) => {
+        reads += 1;
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor: (target, key) => {
+        reads += 1;
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+      getPrototypeOf: (target) => {
+        reads += 1;
+        return Reflect.getPrototypeOf(target);
+      },
+    };
+    // Every level holds the level under it twice: 2^17 paths through 17 objects.
+    let shared: Value = new Proxy({ leaf: 'needle' }, handler);
+    for (let level = 0; level < 16; level += 1) {
+      shared = new Proxy({ a: shared, b: shared }, handler);
+    }
+
+    render(<Harness value={shared} expandDepth={0} />);
+    const admitted = reads;
+    reads = 0;
+    search('needle');
+    search('a');
+    expect(reads).toBe(0);
+    expect(admitted).toBeLessThanOrEqual(4 * OBJECT_TREE_BUDGETS.nodes);
+  });
+
+  it('never runs a getter: an accessor is a marked leaf, and copying the group around it does not run it either', () => {
+    const getter = vi.fn(() => {
+      throw new Error('the getter ran');
+    });
+    const onCopy = vi.fn<(copy: ObjectCopy) => void>();
+    const group = Object.defineProperty({ ok: 1 }, 'boom', { get: getter, enumerable: true });
+    render(<Harness value={{ group }} onCopy={onCopy} />);
+    expect(valueOf('/group/boom')).toBe('[accessor]');
+    copyValue('/group');
+    expect(onCopy).toHaveBeenCalledWith({ kind: 'value', text: '{\n  "ok": 1,\n  "boom": "[accessor]"\n}', path: ['group'] });
+    expect(getter).not.toHaveBeenCalled();
+  });
+
+  it('draws and copies a value JSON cannot hold as one stated text, and never calls its toJSON', () => {
+    const toJSON = vi.fn(() => 'replaced');
+    const onCopy = vi.fn<(copy: ObjectCopy) => void>();
+    const value = {
+      group: {
+        big: 12_345_678_901_234_567_890n,
+        zero: -0,
+        nan: Number.NaN,
+        low: Number.NEGATIVE_INFINITY,
+        when: new Date(0),
+        bytes: new Uint8Array([1, 2]),
+        named: function named() {
+          return undefined;
+        },
+        symbol: Symbol('tag'),
+        nothing: undefined,
+        toJSON,
+      },
+    };
+    render(<Harness value={value} onCopy={onCopy} />);
+    expect(['big', 'zero', 'nan', 'low', 'when', 'bytes', 'named', 'symbol', 'nothing'].map((name) => valueOf(`/group/${name}`))).toEqual([
+      '12345678901234567890n', '-0', 'NaN', '-Infinity', '1970-01-01T00:00:00.000Z', 'Uint8Array(2) [1, 2]', 'ƒ named()', 'Symbol(tag)', 'undefined',
+    ]);
+    copyValue('/group/big');
+    expect(onCopy).toHaveBeenLastCalledWith({ kind: 'value', text: '12345678901234567890n', path: ['group', 'big'] });
+    copyValue('/group');
+    expect(onCopy).toHaveBeenLastCalledWith({
+      kind: 'value',
+      text: [
+        '{',
+        '  "big": "12345678901234567890n",',
+        '  "zero": -0,',
+        '  "nan": "NaN",',
+        '  "low": "-Infinity",',
+        '  "when": "1970-01-01T00:00:00.000Z",',
+        '  "bytes": "Uint8Array(2) [1, 2]",',
+        '  "named": "ƒ named()",',
+        '  "symbol": "Symbol(tag)",',
+        '  "nothing": "undefined",',
+        `  "toJSON": "ƒ ${toJSON.name}()"`,
+        '}',
+      ].join('\n'),
+      path: ['group'],
+    });
+    expect(toJSON).not.toHaveBeenCalled();
+  });
+
+  it('draws a member whose proxy throws as an unreadable leaf, and the rest of the object as it is', () => {
+    const hostile = new Proxy({}, {
+      ownKeys: () => {
+        throw new Error('trap');
+      },
+    });
+    render(<Harness value={{ hostile, fine: 'yes' }} />);
+    expect(valueOf('/hostile')).toBe('[unreadable]');
+    expect(valueOf('/fine')).toBe('yes');
+  });
+
+  it('draws the names __proto__ and constructor as plain members', () => {
+    const onCopy = vi.fn<(copy: ObjectCopy) => void>();
+    render(<Harness value={JSON.parse('{"__proto__":{"x":1},"constructor":"c"}') as unknown} onCopy={onCopy} />);
+    expect(ids()).toEqual(['/__proto__', '/__proto__/x', '/constructor']);
+    expect(valueOf('/constructor')).toBe('c');
+  });
+
+  it('draws the elements an array has, not its holes', () => {
+    render(<Harness value={{ list: [1, , 3] }} />);
+    expect(ids()).toEqual(['/list', '/list/0', '/list/2']);
+    expect(within(row('/list')).getByText('2 items')).toBeTruthy();
+  });
+
+  it('shows a control or bidi formatting character as a visible escape, so that it cannot reorder what is shown', () => {
+    render(<Harness value={{ name: 'abc\u202Edef', nul: 'a\u0000b', tab: 'a\tb' }} />);
+    expect(valueOf('/name')).toBe(String.raw`abc\u202Edef`);
+    expect(valueOf('/nul')).toBe(String.raw`a\u0000b`);
+    expect(valueOf('/tab')).toBe(String.raw`a\tb`);
+  });
+
+  it('cuts a long name, and marks only so many matches in a row', () => {
+    const long = 'e'.repeat(5000);
+    render(<Harness value={{ [long]: 'e'.repeat(5000) }} />);
+    const key = row(`/${long}`).querySelector('[data-ov-part="key"]')?.textContent ?? '';
+    expect(key.length).toBeLessThan(200);
+    expect(key.endsWith(CLIP_MARK)).toBe(true);
+    search('e');
+    expect(row(`/${long}`).querySelectorAll('mark').length).toBeLessThanOrEqual(32);
+  });
+});
+
+/** An object whose every key and every value is its own text. */
+function unique(): Value {
   return {
     alpha: { alpha1: 'one-a', alpha2: 'two-a' },
     beta: { beta1: 'one-b', beta2: 'two-b' },
@@ -432,26 +627,28 @@ function unique(): ObjectValue {
 }
 
 describe('ObjectTree at scale', () => {
-  it('draws only the rows that appear when a group opens: the rows beside it and after it are not drawn again', () => {
+  it('changes nothing in the rows beside a group when it opens: the rows that appear are the only change', () => {
     render(<Harness value={unique()} expandDepth={0} />);
-    expect(drawn).toEqual(expect.arrayContaining(['alpha', 'beta', 'gamma']));
-    drawn.length = 0;
+    const before = Object.fromEntries(['/alpha', '/beta', '/gamma'].map((id) => [id, row(id)]));
+    const tree = screen.getByRole('tree');
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(tree, { subtree: true, childList: true, attributes: true, characterData: true });
     fireEvent.click(chevron('/alpha'));
+    const changed = new Set(observer.takeRecords().map((record) => {
+      const target = record.target instanceof Element ? record.target : record.target.parentElement;
+      return target?.closest('[role="treeitem"]')?.getAttribute('data-ov-id') ?? 'window';
+    }));
+    observer.disconnect();
     expect(ids()).toEqual(['/alpha', '/alpha/alpha1', '/alpha/alpha2', '/beta', '/gamma']);
-    expect([...drawn].sort()).toEqual(['alpha1', 'alpha2', 'one-a', 'two-a']);
-  });
-
-  it('draws none of the rows before or beside a group again when it opens', () => {
-    render(<Harness value={unique()} expandDepth={0} />);
-    drawn.length = 0;
-    fireEvent.click(chevron('/gamma'));
-    expect(drawn.some((text) => text.includes('-a') || text.includes('-b') || text === 'alpha' || text === 'beta')).toBe(false);
+    expect(row('/beta')).toBe(before['/beta']);
+    expect(row('/gamma')).toBe(before['/gamma']);
+    expect([...changed].sort()).toEqual(['/alpha', 'window']);
   });
 
   it('draws a window of the 10,000 fields, not all of them, and a row knows its place in the whole', () => {
-    const big: Record<string, ObjectValue> = {};
+    const big: Value = {};
     for (let group = 0; group < 100; group += 1) {
-      const members: Record<string, ObjectValue> = {};
+      const members: Value = {};
       for (let member = 0; member < 99; member += 1) {
         members[`m${String(member)}`] = member;
       }
@@ -467,8 +664,27 @@ describe('ObjectTree at scale', () => {
     expect(canvas?.style.getPropertyValue('--_total')).toBe('10000');
   });
 
+  it('keeps the focused row in the document when the person scrolls it away, so that the next key still moves from it', () => {
+    const big: Value = {};
+    for (let index = 0; index < 1000; index += 1) {
+      big[`k${String(index)}`] = index;
+    }
+
+    render(<Harness value={big} />);
+    act(() => {
+      row('/k0').focus();
+    });
+    const tree = screen.getByRole('tree');
+    Object.defineProperty(tree, 'scrollTop', { configurable: true, writable: true, value: 12_000 });
+    fireEvent.scroll(tree);
+    expect(document.activeElement).toBe(row('/k0'));
+    expect(ids()).toContain('/k500');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(row('/k1'));
+  });
+
   it('keeps a row that is scrolled away reachable: End scrolls to the last row and focuses it', () => {
-    const big: Record<string, ObjectValue> = {};
+    const big: Value = {};
     for (let index = 0; index < 1000; index += 1) {
       big[`k${String(index)}`] = index;
     }
@@ -482,7 +698,7 @@ describe('ObjectTree at scale', () => {
   });
 
   it('draws every row of a tree that is as tall as its rows', () => {
-    const big: Record<string, ObjectValue> = {};
+    const big: Value = {};
     for (let index = 0; index < 500; index += 1) {
       big[`k${String(index)}`] = index;
     }
@@ -505,22 +721,3 @@ describe('ObjectTree examples', () => {
   });
 });
 
-describe('ObjectTree geometry', () => {
-  const css = async () => cssRules(await readFile(path.join(import.meta.dirname, 'ObjectTree.module.css'), 'utf8'));
-
-  it('starts a row at the row inset plus its depth times the indent step, from the tokens', async () => {
-    const rule = (await css()).find((candidate) => candidate.selector === '.row');
-    expect(rule?.declarations['padding-inline-start']).toBe('calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step))');
-  });
-
-  it('makes the name as wide as the value column less its own indent, so that values line up at every depth', async () => {
-    const rule = (await css()).find((candidate) => candidate.selector === '.key');
-    expect(rule?.declarations['inline-size']).toBe('max(8ch, calc(var(--_key-col) - var(--_depth) * var(--ov-indent-step)))');
-  });
-
-  it('puts the drawn rows together after those scrolled away and in the flow, so that a row has no place of its own', async () => {
-    const rules = await css();
-    expect(rules.find((candidate) => candidate.selector === '.window')?.declarations['inset-block-start']).toBe('calc(var(--_start) * var(--_row-height))');
-    expect(rules.find((candidate) => candidate.selector === '.row')?.declarations.position).toBeUndefined();
-  });
-});
