@@ -90,7 +90,7 @@ func TestResolveReferenceJSONRejectsAmbiguousInput(t *testing.T) {
 func actionJSONBinding(t *testing.T, ctrl *controller) (*actions.Service, context.Context) {
 	t.Helper()
 	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
-	return actions.NewService(ctrl, windows, nil), open(1)
+	return actions.NewService(ctrl, windows, nil, actions.NewHostCatalog()), open(1)
 }
 
 func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {

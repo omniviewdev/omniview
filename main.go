@@ -1230,6 +1230,15 @@ func main() {
 	// An agent reads the graph through the hub, as a window does, with the tools of one host family: its calls are admitted by the same boundary, bounded by the pool the graph services
 	// share, and read under their session's reach.
 	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: resource.NewGraphReadPool(graphHistoryAdmission), Boundary: resourceBoundary})
+	// One list holds the host's own entries: the delete the hub runs and every tool of the families below. The relay serves the same families to agents; a window reads the list through
+	// the action service.
+	hostFamilies := []actions.HostFamily{devTools.MCPTools(), graphTools}
+	hostCatalog := actions.NewHostCatalog(hostFamilies...)
+	defer hostCatalog.Close()
+	if registerErr := hostCatalog.RegisterHub(actions.DeleteHubEntry()); registerErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
+		os.Exit(1)
+	}
 	mcpRelay := mcprelay.New(mcprelay.Options{
 		Log:                 log,
 		Store:               mcpRelayStore,
@@ -1245,7 +1254,7 @@ func main() {
 		Facts:               visualEngine,
 		Broker:              broker,
 		Recorder:            agentRecorder,
-		HostTools:           []mcprelay.HostTools{devTools.MCPTools(), graphTools},
+		HostTools:           hostFamilies,
 		Access:              graphAccess,
 		Notifier:            mcprelay.NewWailsNotifier(),
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
@@ -1284,7 +1293,7 @@ func main() {
 	// OnPluginStart on all controllers — they need ctx for gRPC streams.
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
-		application.NewService(actions.NewService(resourceController, authenticatedWindows, pluginManager)),
+		application.NewService(actions.NewService(resourceController, authenticatedWindows, pluginManager, hostCatalog)),
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
 		// Wails shuts services down in reverse order. The relay and resource
 		// controller settle action observations before graph history closes,

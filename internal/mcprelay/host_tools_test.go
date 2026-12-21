@@ -105,14 +105,14 @@ func (f *fakeFamily) offer(on bool) {
 	listener()
 }
 
-func hostHarness(t *testing.T, family HostTools, plugins map[string]tools.PluginTools, configure ...func(*Options)) *harness {
+func hostHarness(t *testing.T, family actions.HostFamily, plugins map[string]tools.PluginTools, configure ...func(*Options)) *harness {
 	t.Helper()
 	fakeTools := &fakeTools{plugins: plugins}
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
 	options := Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Tools: fakeTools, Connections: &fakeConnections{},
-		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []HostTools{family},
+		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []actions.HostFamily{family},
 		Recorder: actions.NewAgentRecorder(activity, nil),
 	}
 	for _, apply := range configure {

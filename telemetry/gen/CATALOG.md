@@ -27,6 +27,7 @@ messages; never uploaded).
 
 | Span | Sampling | Sources | Uploaded attributes | Local-only attributes | Owner | Expires |
 |---|---|---|---|---|---|---|
+| `actions.host_catalog.observe` | head | host | `entries`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `refused` | `omniview.error.go_type` | core | never |
 | `app.stall` | head | host | `omniview.stall.source`, `omniview.stall.duration_class` | `omniview.flight.snapshot_ref` | core | never |
 | `app.startup` | head | host | `omniview.startup.kind` | - | core | never |
 | `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase` | - | core | never |
@@ -591,6 +592,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `domain` | string | - | technical | yes, at the consented level | core |  |
 | `duration_ms` | int | - | technical | yes, at the consented level | core |  |
 | `enabled` | bool | - | technical | yes, at the consented level | core |  |
+| `entries` | int | - | technical | yes, at the consented level | core |  |
 | `error.class` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `error.reason` | string | - | local | no (local only) | core | legacy, free-text reason from the API server |
 | `error.type` | enum | not_found, unauthorized, forbidden, conflict, invalid, unavailable, timeout, canceled, internal, unknown | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
@@ -727,6 +729,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `reason` | string | - | technical | yes, at the consented level | core |  |
 | `reason_class` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyReasonClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it |
 | `records` | int | - | technical | yes, at the consented level | core |  |
+| `refused` | int | - | technical | yes, at the consented level | core |  |
 | `remote_port` | int | - | technical | yes, at the consented level | core |  |
 | `replay.bytes` | string | - | technical | yes, at the consented level | core |  |
 | `replay.lines` | string | - | technical | yes, at the consented level | core |  |

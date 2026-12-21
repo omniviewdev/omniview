@@ -38,6 +38,7 @@ discovered_lists
 domain
 duration_ms
 enabled
+entries
 error.class
 error.type
 error_class
@@ -153,6 +154,7 @@ protocol_version
 provider_count
 reason
 records
+refused
 remote_port
 replay.bytes
 replay.lines

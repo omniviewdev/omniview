@@ -16,6 +16,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout/agentouttest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
@@ -439,7 +440,7 @@ func TestHostTextNamesOnlyToolsOfTheCatalog(t *testing.T) {
 	}}}, quietDevServers{}, nil).MCPTools()
 	unlinked := devtools.New(devPlugins{}, quietDevServers{}, nil).MCPTools()
 
-	names := func(families ...HostTools) []string {
+	names := func(families ...actions.HostFamily) []string {
 		catalog, _ := hostCatalog(families)
 		var out []string
 		for _, tool := range catalog {

@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
@@ -282,7 +283,7 @@ func newDiscoveryFixture(t *testing.T) *discoveryFixture {
 		o.Tools = f.counted
 		o.Clock = f.clock
 		o.Connections = f.connections
-		o.HostTools = []HostTools{f.family}
+		o.HostTools = []actions.HostFamily{f.family}
 		o.BorrowedConnections = f.grant.read
 		o.BorrowedChanged = f.grant.subscribe
 	})

@@ -101,7 +101,7 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 	call := func(window application.Window) context.Context {
 		return invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
 	}
-	f.service = NewService(controller, invocation.NewAuthenticatedWindows(realm), nil)
+	f.service = NewService(controller, invocation.NewAuthenticatedWindows(realm), nil, NewHostCatalog())
 	f.caller, f.otherCaller = call(first), call(other)
 	f.replaceCaller = func() context.Context {
 		replacement := &wailsDeleteOriginWindow{id: first.ID()}

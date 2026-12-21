@@ -45,6 +45,14 @@ export function List(pluginID: string, route: $models.CatalogRoute, typ: string)
 }
 
 /**
+ * ListHost carries the host entries a window may see as JSON text: the pinned catalog of the entries the hub runs itself, and of a family's tool only when
+ * its descriptor sets Presentation.Palette (none does today), in an object with the revision they were read at. It reads no plugin.
+ */
+export function ListHost(): $CancellablePromise<string> {
+    return $Call.ByID(3082684931);
+}
+
+/**
  * ListPinned carries admitted descriptors and the native digest of each as JSON
  * text, so retry selectors can compare pins without rounding schema numbers.
  */
