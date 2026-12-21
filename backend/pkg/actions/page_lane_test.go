@@ -427,7 +427,9 @@ func TestPageShareIsHeldUntilTheApproverLetsGo(t *testing.T) {
 			<-release // an approver that does not look at its context
 			return true, nil
 		}))
-		ask := func(ctx context.Context) (bool, string) { return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)}) }
+		ask := func(ctx context.Context) (bool, string) {
+			return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)})
+		}
 		page := pageRunContext(context.Background())
 
 		first, giveUp := context.WithCancel(page)
@@ -463,7 +465,9 @@ func TestAFullLineRefusesAPageAsTheLimit(t *testing.T) {
 			<-release
 			return true, nil
 		}))
-		ask := func(ctx context.Context) (bool, string) { return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)}) }
+		ask := func(ctx context.Context) (bool, string) {
+			return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)})
+		}
 		var wg sync.WaitGroup
 		for range 1 + confirmationQueueLimit {
 			wg.Go(func() { ask(context.Background()) })

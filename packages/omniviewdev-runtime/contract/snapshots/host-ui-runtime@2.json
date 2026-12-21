@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 9,
+  "revision": 10,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -45,7 +45,7 @@
     },
     {
       "key": "export:ActionOutcome",
-      "since": 9
+      "since": 10
     },
     {
       "key": "export:ActionPresentation",
@@ -941,7 +941,7 @@
     },
     {
       "key": "export:RunActionOptions",
-      "since": 9
+      "since": 10
     },
     {
       "key": "export:Scene",
@@ -1281,7 +1281,7 @@
     },
     {
       "key": "export:runAction",
-      "since": 9
+      "since": 10
     },
     {
       "key": "export:sameNeighbourhood",
@@ -1569,19 +1569,19 @@
     },
     {
       "key": "member:ActionOutcome.code",
-      "since": 9
+      "since": 10
     },
     {
       "key": "member:ActionOutcome.message",
-      "since": 9
+      "since": 10
     },
     {
       "key": "member:ActionOutcome.status",
-      "since": 9
+      "since": 10
     },
     {
       "key": "member:ActionOutcome.value",
-      "since": 9
+      "since": 10
     },
     {
       "key": "member:ActionPresentation.agent",
@@ -5153,15 +5153,15 @@
     },
     {
       "key": "member:RunActionOptions.pluginID",
-      "since": 9
+      "since": 10
     },
     {
       "key": "member:RunActionOptions.request",
-      "since": 9
+      "since": 10
     },
     {
       "key": "member:RunActionOptions.signal",
-      "since": 9
+      "since": 10
     },
     {
       "key": "member:Scene.boundaries",
