@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -151,7 +152,7 @@ func TestDevLogsReadsTheLastLinesOrTheLinesAfterACursor(t *testing.T) {
 
 	var page LogPage
 	require.NoError(t, json.Unmarshal(call(t, tools, toolLogs, `{"plugin_id":"p"}`).StructuredContent, &page))
-	require.Len(t, page.Entries, defaultLogLines)
+	require.Len(t, page.Entries, agentout.DevLogLinesDefault)
 	assert.Equal(t, uint64(101), page.Entries[0].Seq, "the last lines")
 	assert.Equal(t, uint64(300), page.Next)
 

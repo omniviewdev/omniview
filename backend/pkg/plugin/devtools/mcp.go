@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -26,10 +27,6 @@ const (
 	FamilyID = ident.HostPlugin
 	// FamilyName is what a person reads for them.
 	FamilyName = "Omniview"
-	// defaultLogLines is how many lines the logs tool returns when not asked for a number.
-	defaultLogLines = 200
-	// maxToolLogLines bounds one answer of the logs tool: enough for a build's output.
-	maxToolLogLines = 1000
 )
 
 // The ids of the tools. Each is named omniview_dev_<verb> in MCP, and the relay's policy overrides are keyed by that name.
@@ -206,8 +203,8 @@ func logArguments() sdkaction.Schema {
 		"Return the lines after this line number; omit for the last lines.", sdkaction.Number("0"), nil,
 	)
 	arguments.Properties["limit"] = integerArgument(
-		fmt.Sprintf("Most lines to return; %d when omitted.", defaultLogLines),
-		sdkaction.Number("1"), sdkaction.Number(strconv.Itoa(maxToolLogLines)),
+		fmt.Sprintf("Most lines to return; %d when omitted.", agentout.DevLogLinesDefault),
+		sdkaction.Number("1"), sdkaction.Number(strconv.Itoa(agentout.DevLogLinesMax)),
 	)
 	return arguments
 }
@@ -307,9 +304,9 @@ func (t *Tools) logs(_ context.Context, arguments json.RawMessage) (actions.MCPH
 	if !t.reachable(request.PluginID) {
 		return switchedOff(request.PluginID), nil
 	}
-	limit := min(max(request.Limit, 0), maxToolLogLines)
+	limit := min(max(request.Limit, 0), agentout.DevLogLinesMax)
 	if limit == 0 {
-		limit = defaultLogLines
+		limit = agentout.DevLogLinesDefault
 	}
 	var page LogPage
 	if request.After == nil {
