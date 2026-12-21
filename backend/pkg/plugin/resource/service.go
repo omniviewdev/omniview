@@ -79,6 +79,7 @@ type Service interface {
 	RunBulk(ctx context.Context, pluginID string, request actions.BulkRequest) (sdkactivity.Record, error)
 	RetryAction(ctx context.Context, pluginID string, request actions.RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(ctx context.Context, pluginID string, request actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
+	RunApply(ctx context.Context, pluginID string, request actions.ApplyRequest) (sdkactivity.Record, error)
 	WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error)
 	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
 	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)

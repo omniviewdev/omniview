@@ -3340,6 +3340,12 @@ spans:
     sources: [host]
     attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
     note: started as resource.Action.Retry; the hub maps the name
+  resource.apply:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    note: started as resource.Apply; the hub maps the name
   resource.attach_stream_action:
     owner: core
     expires: never

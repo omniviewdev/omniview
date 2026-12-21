@@ -1,6 +1,6 @@
 import { Chip, Disclosure, Field, FormActions, MissingValue, Status, Text, TextInput, formatTime } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, DEPENDENTS_ADVISORY, DependentTypes, dependentsRollup, dependentsSummary, visibleText } from '../../consent-ui/ConsentDetails';
+import { CHANGES_UNCHECKED, CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, DEPENDENTS_ADVISORY, DependentTypes, dependentsRollup, dependentsSummary, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import type { DependentCounts } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
@@ -69,7 +69,7 @@ function ChangeItem({ change: { path, op, before, after } }: { readonly change: 
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
 function Why({ context }: { readonly context: RunContext }) {
-  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt } = context;
+  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
   return (
@@ -80,11 +80,12 @@ function Why({ context }: { readonly context: RunContext }) {
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
           {previewedAt === undefined ? <Status role="attention">No preview</Status> : (
             <span className={styles.preview}>
-              <Status role="info">Previewed</Status>
+              {unchecked === true ? <Status role="attention">Not checked</Status> : <Status role="info">Previewed</Status>}
               <Text variant="caption" tone="muted"><time dateTime={new Date(previewedAt).toISOString()}>{formatTime(previewedAt, 'time')}</time></Text>
             </span>
           )}
         </div>
+        {unchecked === true && <Text as="p" variant="caption">{CHANGES_UNCHECKED}</Text>}
         {changes.length > 0 && <ol className={styles.changeList} aria-label="Changes">
           {changes.map((change, index) => <ChangeItem key={index} change={change} />)}
         </ol>}

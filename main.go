@@ -1276,9 +1276,11 @@ func main() {
 	// A window reads the list again when it changes: the event carries nothing.
 	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
 	defer stopHostCatalogEvents()
-	if registerErr := hostCatalog.RegisterHub(actions.DeleteHubEntry()); registerErr != nil {
-		fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
-		os.Exit(1)
+	for _, entry := range []actions.HubEntry{actions.DeleteHubEntry(), actions.ApplyHubEntry()} {
+		if registerErr := hostCatalog.RegisterHub(entry); registerErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
+			os.Exit(1)
+		}
 	}
 	mcpRelay := mcprelay.New(mcprelay.Options{
 		Log:                 log,
