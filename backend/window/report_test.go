@@ -8,6 +8,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestOnlyLiveReportPageMayAccessDraft(t *testing.T) {
+	h := newTestHarness(t, "", 0)
+	ctx := callFrom(ReportWindowName)
+	require.False(t, OwnsReportPage(h.service, ctx))
+	_, err := h.service.OpenReport(ReportLaunch{})
+	require.NoError(t, err)
+	require.True(t, OwnsReportPage(h.service, ctx))
+	require.False(t, OwnsReportPage(h.service, callFrom(MainWindowName)))
+	require.False(t, OwnsReportPage(h.service, t.Context()))
+	require.NoError(t, h.service.Close(ReportWindowName))
+	require.False(t, OwnsReportPage(h.service, ctx))
+}
+
 func TestOpenReportKeepsOneWindowAndTellsItTheLaunch(t *testing.T) {
 	h := newTestHarness(t, "", 0)
 	name, err := h.service.OpenReport(ReportLaunch{Category: "plugin", Plugin: "demo"})

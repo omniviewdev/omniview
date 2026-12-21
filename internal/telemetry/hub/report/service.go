@@ -1,11 +1,10 @@
 // Package report is the host side of the Report a problem window (plan 05 section 2.8). It
 // holds one draft diagnostics bundle for the window, lets the person look at every item, switch
-// items off, hide more text and fill in the form, and then saves the bundle or builds the GitHub
-// issue address. The bundle itself comes from internal/telemetry/hub/bundle, which redacts
-// every item before anything here sees it.
+// items off, hide more text and fill in the form, and then saves the bundle or sends it privately.
+// The bundle itself comes from internal/telemetry/hub/bundle, which redacts every item before
+// anything here sees it.
 //
-// Nothing here sends anything. Opening the issue address is the only network step, and it is
-// the person's browser that makes it. "Send privately" is not part of this package.
+// Nothing is sent until Submit runs a prepared revision. The transport is the host's Config.Send.
 package report
 
 import (
@@ -18,17 +17,17 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 )
 
 // Limits of the form, in bytes.
 const (
-	maxTitleBytes = 300
-	maxTextBytes  = 64 << 10
-	maxLiterals   = 50
-	maxLiteralLen = 200
+	maxTitleBytes       = 300
+	maxDescriptionBytes = 8192
+	maxStepsBytes       = 4096
+	maxLiterals         = 50
+	maxLiteralLen       = 200
 )
 
 // Launch is what the window was opened for. It is the page's launch context.
@@ -37,8 +36,7 @@ type Launch struct {
 	Category string `json:"category"`
 	// Plugin is the plugin the report is about, when it was opened from a plugin surface.
 	Plugin string `json:"plugin"`
-	// CrashID is the session id of the crash report to put in the issue. Empty selects the
-	// newest crash report of a crash report.
+	// CrashID selects the crash fingerprint. Empty selects the newest crash.
 	CrashID string `json:"crashId"`
 }
 
@@ -57,7 +55,7 @@ type RebuildRequest struct {
 	Plugin   string `json:"plugin"`
 	// HideMore are the texts the person asked to hide.
 	HideMore []string `json:"hideMore"`
-	// CrashID is the crash report the issue names; empty keeps the one chosen before.
+	// CrashID selects the crash fingerprint; empty keeps the one chosen before.
 	CrashID string `json:"crashId"`
 }
 
@@ -87,7 +85,7 @@ type PluginChoice struct {
 	Version string `json:"version"`
 }
 
-// CrashChoice is a crash report the issue can name.
+// CrashChoice is a crash the user can identify in a follow-up.
 type CrashChoice struct {
 	ID          string `json:"id"`
 	Service     string `json:"service"`
@@ -98,18 +96,19 @@ type CrashChoice struct {
 
 // Draft is what the window draws: the include list, its total size and the choices.
 type Draft struct {
-	ReportID   string         `json:"reportId"`
-	Category   string         `json:"category"`
-	Plugin     string         `json:"plugin"`
-	Items      []ItemView     `json:"items"`
-	TotalBytes int64          `json:"totalBytes"`
-	Replaced   int            `json:"replaced"`
-	HideMore   []string       `json:"hideMore"`
-	Plugins    []PluginChoice `json:"plugins"`
-	Crashes    []CrashChoice  `json:"crashes"`
-	CrashID    string         `json:"crashId"`
-	// Destination names the tracker "Open a GitHub issue" goes to.
-	Destination string `json:"destination"`
+	Environment string         `json:"environment"`
+	ReportID    string         `json:"reportId"`
+	Category    string         `json:"category"`
+	Plugin      string         `json:"plugin"`
+	Items       []ItemView     `json:"items"`
+	TotalBytes  int64          `json:"totalBytes"`
+	Replaced    int            `json:"replaced"`
+	HideMore    []string       `json:"hideMore"`
+	Plugins     []PluginChoice `json:"plugins"`
+	Crashes     []CrashChoice  `json:"crashes"`
+	CrashID     string         `json:"crashId"`
+	// Unavailable is why the report cannot be sent privately, or empty when it can. The bundle can still be saved.
+	Unavailable string `json:"unavailable"`
 }
 
 // SaveResult is the answer of SaveBundle.
@@ -133,18 +132,17 @@ type Config struct {
 	LiteralSource func(ctx context.Context) []string
 	// SaveDialog asks the person where to save. It returns "" when the dialog is closed.
 	SaveDialog func(defaultName string) (string, error)
-	// OpenURL opens an address in the browser, without the short-address limit of the page's opener.
-	OpenURL func(address string, maxBytes int) error
-	// CoreRepo is the Omniview issue tracker address. Empty is the project's own.
-	CoreRepo string
+	// Unavailable returns why a private send is not allowed now (policy, no endpoint, intake disabled), or "" when it is.
+	// It is asked when the draft is described, at Prepare and at Submit. Optional: nil never blocks.
+	Unavailable func() string
+	// Send delivers one prepared archive and returns the report id the service acknowledged. The parent owns the
+	// transport and the window authentication. Nil means this build cannot send.
+	Send func(ctx context.Context, up Upload) (string, error)
 	// Capture returns the latest slowness capture (package capture), which the build holds as the perf,
 	// profiles and flight items. Optional: nil or a nil answer builds without one.
 	Capture func() *bundle.Capture
 	// ReportCreated records that a bundle was saved or opened as an issue (report.created). Optional.
 	ReportCreated func(ctx context.Context, b *bundle.Bundle)
-	// IssueURL is the issue tracker address of the machine policy (reportIssueUrl). When set, every report goes there, in
-	// place of the core repository and the plugins' own trackers. Empty means no policy.
-	IssueURL string
 	// Now is the clock. Default time.Now.
 	Now func() time.Time
 }
@@ -157,6 +155,10 @@ type Service struct {
 	draft *draft
 	// created is the id of the last report that ReportCreated was told of: a report is told once, however many ways it leaves.
 	created string
+	// prepared is the frozen revision Submit sends; any change of the draft drops it.
+	prepared *prepared
+	// gen counts changes of the draft; a Prepare that froze an older one is stale.
+	gen uint64
 }
 
 type draft struct {
@@ -179,10 +181,7 @@ func New(cfg Config) *Service {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	if cfg.CoreRepo == "" {
-		cfg.CoreRepo = CoreRepo
-	}
-	return &Service{cfg: cfg, mu: sync.Mutex{}, draft: nil, created: ""}
+	return &Service{cfg: cfg, mu: sync.Mutex{}, draft: nil, created: "", prepared: nil}
 }
 
 // windowItems are the items the include list offers. The sent ledger is not one of them.
@@ -226,6 +225,7 @@ func (s *Service) Begin(ctx context.Context, launch Launch) (Draft, error) {
 	d := newDraft(cat, plugin, nil, strings.TrimSpace(launch.CrashID), bundle.Report{Title: "", Description: "", Steps: "", Plugin: ""}, defaults(b, cat), b)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.dropPrepared()
 	s.draft = d
 	return s.view(d), nil
 }
@@ -270,6 +270,7 @@ func (s *Service) Rebuild(ctx context.Context, req RebuildRequest) (Draft, error
 	if s.draft != old {
 		return Draft{}, errNoDraft // another Begin replaced the draft while this one was collected
 	}
+	s.dropPrepared()
 	s.draft = d
 	return s.view(d), nil
 }
@@ -290,6 +291,7 @@ func (s *Service) SetItem(id string, on bool) (Draft, error) {
 	if it == nil {
 		return Draft{}, fmt.Errorf("the draft has no item %q", id)
 	}
+	s.dropPrepared()
 	d.enabled[item] = on && len(it.Files) > 0
 	return s.view(d), nil
 }
@@ -316,11 +318,14 @@ func (s *Service) Preview(id string) (Preview, error) {
 	return previewOf(it), nil
 }
 
-// SaveBundle asks where to save, then writes the zip of the items that are on, with the form.
-// The person closing the dialog is not an error.
-func (s *Service) SaveBundle(form Form) (SaveResult, error) {
-	b, err := s.snapshot(form)
+// SaveBundle asks where to save, then writes the zip of the items that are on, with the form and the extra answers.
+// The zip holds no contact address. The person closing the dialog is not an error.
+func (s *Service) SaveBundle(form Form, extra Support) (SaveResult, error) {
+	b, err := s.snapshot(form, extra)
 	if err != nil {
+		return SaveResult{}, err
+	}
+	if b, err = b.WithoutContact(); err != nil {
 		return SaveResult{}, err
 	}
 	if s.cfg.SaveDialog == nil {
@@ -367,38 +372,56 @@ func (s *Service) reportCreated(b *bundle.Bundle) {
 	}
 }
 
-// reportDraftCreated is reportCreated for the draft as it stands: an issue opened with no bundle saved.
-func (s *Service) reportDraftCreated() {
-	s.mu.Lock()
-	d := s.draft
-	s.mu.Unlock()
-	if d != nil {
-		s.reportCreated(d.b)
-	}
+// snapshot returns the bundle to write: the items that are on, the form as it is now and the extra answers.
+func (s *Service) snapshot(form Form, extra Support) (*bundle.Bundle, error) {
+	f, err := s.freeze(form, extra)
+	return f.b, err
 }
 
-// snapshot returns the bundle to write or summarise: the items that are on and the form as it is now.
-func (s *Service) snapshot(form Form) (*bundle.Bundle, error) {
-	if strings.TrimSpace(form.Description) == "" {
-		return nil, errNoDescription
+// frozen is the draft as one Prepare or save saw it, under the lock.
+type frozen struct {
+	b           *bundle.Bundle
+	d           *draft
+	gen         uint64
+	plugin      string
+	fingerprint string
+}
+
+func (s *Service) freeze(form Form, extra Support) (frozen, error) {
+	if err := validateForm(form); err != nil {
+		return frozen{}, err
+	}
+	ex, err := extra.bundleExtra()
+	if err != nil {
+		return frozen{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.draft
 	if d == nil {
-		return nil, errNoDraft
+		return frozen{}, errNoDraft
 	}
-	d.form = bundle.Report{
-		Title: clip(form.Title, maxTitleBytes), Description: clip(form.Description, maxTextBytes),
-		Steps: clip(form.Steps, maxTextBytes), Plugin: d.plugin,
-	}
+	d.form = bundle.Report{Title: form.Title, Description: form.Description, Steps: form.Steps, Plugin: d.plugin}
 	d.b.SetReport(d.form)
-	return d.b.Subset(func(id bundle.ItemID) bool { return d.enabled[id] }), nil
+	if err = d.b.SetExtra(ex); err != nil {
+		return frozen{}, err
+	}
+	f := frozen{b: d.b.Subset(func(id bundle.ItemID) bool { return d.enabled[id] }), d: d, gen: s.gen, plugin: d.plugin}
+	if d.enabled[bundle.ItemCrashes] {
+		choices := crashChoices(d.b)
+		for _, c := range choices {
+			if c.ID == chosenCrash(d, choices) {
+				f.fingerprint = c.Fingerprint
+			}
+		}
+	}
+	return f, nil
 }
 
 // Discard drops the draft, so that the collected text is not kept after the window closes.
 func (s *Service) Discard() {
 	s.mu.Lock()
+	s.dropPrepared()
 	s.draft = nil
 	s.mu.Unlock()
 }
@@ -410,7 +433,7 @@ var errNoDraft = errors.New("there is no draft: open the report window again")
 func defaults(b *bundle.Bundle, cat bundle.Category) map[bundle.ItemID]bool {
 	on := make(map[bundle.ItemID]bool, len(b.Items))
 	for _, it := range b.Items {
-		on[it.ID] = bundle.DefaultOn(it.ID, cat) && len(it.Files) > 0
+		on[it.ID] = cat == bundle.CategorySlow && it.ID == bundle.ItemPerf && len(it.Files) > 0
 	}
 	return on
 }
@@ -442,19 +465,6 @@ func cleanLiterals(in []string) ([]string, error) {
 	}
 	return out, nil
 }
-
-// clip cuts s to at most n bytes at a character boundary.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !isRuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
-
-func isRuneStart(b byte) bool { return utf8.RuneStart(b) }
 
 // writeZip writes the bundle next to path and renames it, so a failed write leaves no half file.
 func writeZip(b *bundle.Bundle, path string) (int64, error) {

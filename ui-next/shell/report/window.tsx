@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { browserCodec, type ImageCodec } from './images/codec';
 import { runtimeCaptureClient, runtimeLaunchClient, runtimeReportClient } from './runtime';
 import type { CaptureClient, LaunchClient, ReportClient } from './types';
 import { useReport } from './useReport';
@@ -14,16 +15,19 @@ export type ReportWindowProps = {
   readonly launches?: LaunchClient | undefined;
   /** The host's slowness capture. Absent: the runtime's. */
   readonly capture?: CaptureClient | undefined;
+  /** Decodes and re-encodes screenshots. Absent: the browser's. */
+  readonly images?: ImageCodec | undefined;
 };
 
-export default function ReportWindow({ client, launches, capture }: ReportWindowProps) {
+export default function ReportWindow({ client, launches, capture, images }: ReportWindowProps) {
   const [report] = useState(() => client ?? runtimeReportClient());
   const [window] = useState(() => launches ?? runtimeLaunchClient());
   const [slowness] = useState(() => capture ?? runtimeCaptureClient());
-  return <Window client={report} launches={window} capture={slowness} />;
+  const [codec] = useState(() => images ?? browserCodec);
+  return <Window client={report} launches={window} capture={slowness} codec={codec} />;
 }
 
-function Window({ client, launches, capture }: { readonly client: ReportClient; readonly launches: LaunchClient; readonly capture: CaptureClient }) {
-  const report = useReport(client, launches, capture);
-  return <ReportView report={report} />;
+function Window({ client, launches, capture, codec }: { readonly client: ReportClient; readonly launches: LaunchClient; readonly capture: CaptureClient; readonly codec: ImageCodec }) {
+  const report = useReport(client, launches, capture, codec);
+  return <ReportView report={report} codec={codec} />;
 }

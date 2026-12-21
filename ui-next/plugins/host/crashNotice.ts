@@ -105,13 +105,15 @@ function show(host: CrashNoticeHost, notices: Notices, notice: CrashNoticeData):
     notices.notify({ initiator: 'system', ...spec });
   };
 
-  const fail = (): void => {
-    say({ title: CRASH_NOTICES.failed.title, detail: CRASH_NOTICES.failed.detail, severity: 'warning', key: CRASH_NOTICES.failed.key });
-  };
-
   const open = (): void => {
     host.openReport(newest).catch(fail);
   };
+
+  const reportAction = { id: 'report', label: CRASH_NOTICES.quit.report, run: open };
+
+  function fail(): void {
+    say({ title: CRASH_NOTICES.failed.title, detail: CRASH_NOTICES.failed.detail, severity: 'warning', key: CRASH_NOTICES.failed.key, actions: [reportAction] });
+  }
 
   if (notice.kind === 'quit') {
     const handle = notices.notify({
@@ -149,7 +151,7 @@ function show(host: CrashNoticeHost, notices: Notices, notice: CrashNoticeData):
             if (result.sent + result.coalesced > 0) {
               say({ title: CRASH_NOTICES.sent.title, severity: 'success', key: CRASH_NOTICES.sent.key });
             } else {
-              say({ title: CRASH_NOTICES.kept.title, detail: CRASH_NOTICES.kept.detail, severity: 'info', key: CRASH_NOTICES.kept.key });
+              say({ title: CRASH_NOTICES.kept.title, detail: CRASH_NOTICES.kept.detail, severity: 'info', key: CRASH_NOTICES.kept.key, actions: [reportAction] });
             }
           }, fail);
         } },

@@ -43,7 +43,7 @@ type Policy struct {
 	CrashAutoSend string
 	// AllowReportUpload is false when the policy forbids the private bundle upload of Report a problem.
 	AllowReportUpload bool
-	// ReportIssueURL is the issue tracker Report a problem opens instead of the project's. Empty means the default.
+	// ReportIssueURL is retained for older policy files. Private reports never open an issue tracker.
 	ReportIssueURL string
 	// Profiling is false when the policy forbids profiling.
 	Profiling bool

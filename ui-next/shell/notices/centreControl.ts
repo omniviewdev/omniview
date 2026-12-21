@@ -11,6 +11,8 @@ export type CentreState = {
 };
 
 export type Centre = {
+  /** Host-owned action. Never forward a notice's text, source or callbacks to the report window. */
+  readonly reportError?: (() => void) | undefined;
   readonly getSnapshot: () => CentreState;
   readonly subscribe: (listener: () => void) => () => void;
   /** Opens the centre. Open already: nothing. */

@@ -205,7 +205,7 @@ func boundServiceTypes() []any {
 		(*mcprelay.ServiceWrapper)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
-		(*report.Service)(nil),
+		(*report.Binding)(nil),
 		(*crashsend.Binding)(nil),
 		(*wkperf.Service)(nil), // registered only by a build with the wkperf tag, and only for opt-in profiling
 	}
@@ -1145,7 +1145,7 @@ func main() {
 	// tells its plugins to profile.
 	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
 	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
-	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc.Policy().ReportIssueURL, coreSettings, appService, pluginManager, slowness)
+	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc, coreSettings, appService, pluginManager, slowness)
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
@@ -1378,7 +1378,13 @@ func main() {
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
 		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}),
-		application.NewService(reportService),
+		application.NewService(report.NewBinding(reportService, func(ctx context.Context) bool {
+			if serverBuild || !window.OwnsReportPage(windowService, ctx) {
+				return false
+			}
+			_, scope, err := authenticatedWindows.AdmitCaller(ctx)
+			return err == nil && authenticatedWindows.HostWindow(scope.Principal())
+		})),
 		application.NewService(crashsend.NewBinding(crashFlow)),
 	}
 

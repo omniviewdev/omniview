@@ -22,6 +22,7 @@ export type ModalSource = {
 };
 
 export type HostNoticesDeps = {
+  readonly reportError?: (() => void) | undefined;
   /** The tab model: a notice's route opens through it, and the tab on screen is what an Open never opens again. */
   readonly tabs: TabsStore;
   /** The installed plugins and the state each is in. */
@@ -181,5 +182,15 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
     };
   };
 
-  return { store, announcer, centre, attach };
+  const { reportError } = deps;
+  return {
+    store, announcer, attach,
+    centre: reportError === undefined ? centre : {
+      ...centre,
+      reportError: () => {
+        centre.close();
+        reportError();
+      },
+    },
+  };
 }

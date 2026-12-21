@@ -91,6 +91,15 @@ func (b *Bundle) Manifest() Manifest {
 	rf := manifestFile(b.reportFile)
 	m.Files = []ManifestFile{rf}
 	m.TotalBytes, m.Scrubbed = rf.Bytes, rf.Scrubbed
+	for _, f := range b.extra {
+		mf := manifestFile(f)
+		if strings.HasPrefix(f.Name, "images/") {
+			mf.Scrubbed = 0
+		}
+		m.Files = append(m.Files, mf)
+		m.TotalBytes += mf.Bytes
+		m.Scrubbed += mf.Scrubbed
+	}
 	for _, it := range b.Items {
 		mi := ManifestItem{
 			ID: it.ID, Title: it.Title, Default: it.Default, Included: len(it.Files) > 0,
@@ -118,7 +127,7 @@ func (b *Bundle) readme() []byte {
 	fmt.Fprintf(&s, "Report id:  %s\nCreated:    %s\nCategory:   %s\n\n", b.ReportID, b.CreatedAt.Format(time.RFC3339), b.Category)
 	s.WriteString("This zip holds diagnostics that Omniview recorded on this computer. Nothing was sent\n")
 	s.WriteString("anywhere to make it. Open any file in a text editor to see exactly what it holds.\n\n")
-	s.WriteString("Redaction: every text passed through Omniview's privacy scrubber before it was put here.\n")
+	s.WriteString("Redaction applies to diagnostics and narrative, not screenshots or optional contact details.\n")
 	s.WriteString("Your user name, home folder and computer name became <user>, <home> and <host>. Text you\n")
 	s.WriteString("asked to hide became <redacted>. E-mail addresses, IP addresses, tokens and long random\n")
 	s.WriteString("strings were replaced too. manifest.json counts the replacements in each file.\n")
@@ -126,6 +135,10 @@ func (b *Bundle) readme() []byte {
 	s.WriteString("Files:\n")
 	s.WriteString("  manifest.json   what is in the bundle: items, sizes, replacement counts, schema versions\n")
 	s.WriteString("  report.json     the report form\n")
+	if len(b.extra) > 0 {
+		s.WriteString("  support.json    expected result, frequency, impact, contact and consent choices, and the image list\n")
+		s.WriteString("  images/         screenshots the person reviewed\n")
+	}
 	desc := map[string]string{
 		"system.json": "app, OS, machine class, WebView engine and telemetry level", "plugins.json": "installed plugins and versions",
 		"settings.json": "settings that choose from a fixed list", "events.jsonl": "events and errors from the local store (OTLP/JSON)",
@@ -178,6 +191,11 @@ func (b *Bundle) WriteZip(w io.Writer) error {
 	}
 	if err = add(b.reportFile.Name, b.reportFile.Data); err != nil {
 		return err
+	}
+	for _, f := range b.extra {
+		if err = add(f.Name, f.Data); err != nil {
+			return err
+		}
 	}
 	for _, it := range b.Items {
 		files := append([]File(nil), it.Files...)

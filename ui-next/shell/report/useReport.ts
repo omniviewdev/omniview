@@ -1,10 +1,26 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ImageCodec } from './images/codec';
+import { SOFT_OUTPUT_BYTES } from './images/inspect';
 import { categoryOf, missing, withLiteral } from './model';
-import type { CaptureClient, CaptureStatus, Draft, Form, IssueLink, LaunchClient, Preview, ReportClient, SaveResult } from './types';
+import type { CaptureClient, CaptureStatus, Draft, Form, LaunchClient, Prepared, Preview, Receipt, ReportClient, SaveResult, Support } from './types';
+import { useAttachments } from './useAttachments';
 
-export type Outcome =
-  | { readonly kind: 'issue'; readonly link: IssueLink }
-  | { readonly kind: 'saved'; readonly result: SaveResult };
+export type Outcome = { readonly kind: 'saved'; readonly result: SaveResult };
+
+/** Where a send is. `failed` says whether the person can know the data did not arrive: a failure after the upload began is `uncertain`. */
+export type Send =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'preparing' }
+  | { readonly phase: 'review'; readonly prepared: Prepared }
+  | { readonly phase: 'uploading'; readonly bytes: number; readonly prepared: Prepared }
+  | { readonly phase: 'sent'; readonly receipt: Receipt; readonly bytes: number }
+  | { readonly phase: 'failed'; readonly message: string; readonly uncertain: boolean; readonly prepared: Prepared | undefined }
+  | { readonly phase: 'cancelled'; readonly prepared: Prepared | undefined };
+
+/** The details beyond the form, as the person typed them. */
+export type Details = Omit<Support, 'images'> & { readonly contact: boolean };
+
+const NO_DETAILS: Details = { expected: '', frequency: '', impact: '', email: '', priorReport: '', allowAI: false, contact: false };
 
 export type PreviewState = { readonly id: string; readonly title: string; readonly preview: Preview | undefined; readonly error: string | undefined };
 
@@ -30,21 +46,40 @@ const EMPTY: Form = { category: 'bug', title: '', description: '', steps: '', pl
  * The window's state: the host's draft and the form the person fills in. The host holds the draft (the collected, redacted items); the form is held here and goes with each action, so
  * typing asks the host nothing. A change that needs the items collected again (the category, the plugin, a text to hide) asks for a rebuild, and only the answer to the newest ask is kept.
  */
-export function useReport(client: ReportClient, launches: LaunchClient, capture: CaptureClient) {
+export function useReport(client: ReportClient, launches: LaunchClient, capture: CaptureClient, codec: ImageCodec) {
   const [draft, setDraft] = useState<Draft>();
   const [form, setForm] = useState<Form>(EMPTY);
   const [crashId, setCrashId] = useState('');
   const [building, setBuilding] = useState(true);
-  const [busy, setBusy] = useState<'issue' | 'save' | undefined>();
+  const [busy, setBusy] = useState<'save' | undefined>();
+  const [details, setDetails] = useState<Details>(NO_DETAILS);
+  const [send, setSend] = useState<Send>({ phase: 'idle' });
+  const attachments = useAttachments(codec);
   const [error, setError] = useState<string>();
   const [outcome, setOutcome] = useState<Outcome>();
   const [preview, setPreview] = useState<PreviewState>();
   const [slowness, setSlowness] = useState<Slowness>(NO_SLOWNESS);
   const newest = useRef(0);
   const current = useRef(draft);
+  const attempt = useRef(0);
+  const frozen = useRef<{ readonly form: Form; readonly extra: Support; readonly draft: Draft | undefined; readonly prepared: Prepared } | undefined>(undefined);
+  const extra = useMemo<Support>(
+    () => ({
+      expected: details.expected.trim(),
+      frequency: details.frequency,
+      impact: details.impact,
+      email: details.contact ? details.email.trim() : '',
+      priorReport: details.priorReport.trim(),
+      allowAI: details.allowAI,
+      images: attachments.pictures.map((picture) => picture.dataUrl),
+    }),
+    [details, attachments.pictures],
+  );
+  const latest = useRef({ form, extra, draft });
   useLayoutEffect(() => {
     current.current = draft;
-  }, [draft]);
+    latest.current = { form, extra, draft };
+  }, [draft, form, extra]);
 
   const settle = useCallback((next: Draft): void => {
     setDraft(next);
@@ -99,6 +134,7 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
       const category = categoryOf(launch.category);
       setForm((before) => ({ ...before, category, plugin: launch.plugin }));
       setOutcome(undefined);
+      setSend({ phase: 'idle' });
       void ask(async () => {
         if (category === 'slow') {
           await takeRetro();
@@ -186,9 +222,18 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     };
   }, [capture, recording]);
 
+  const locked = send.phase === 'preparing' || send.phase === 'review' || send.phase === 'uploading' || ((send.phase === 'failed' || send.phase === 'cancelled') && send.prepared !== undefined);
+
   const edit = useCallback((change: Partial<Form>): void => {
     setForm((before) => ({ ...before, ...change }));
     setOutcome(undefined);
+    setSend((now) => (now.phase === 'idle' || now.phase === 'sent' || ((now.phase === 'failed' || now.phase === 'cancelled') && now.prepared === undefined) ? { phase: 'idle' } : now));
+  }, []);
+
+  const detail = useCallback((change: Partial<Details>): void => {
+    setDetails((before) => ({ ...before, ...change }));
+    setOutcome(undefined);
+    setSend((now) => (now.phase === 'idle' || now.phase === 'sent' || ((now.phase === 'failed' || now.phase === 'cancelled') && now.prepared === undefined) ? { phase: 'idle' } : now));
   }, []);
 
   return {
@@ -220,7 +265,15 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
         setSlowness((now) => ({ ...now, phase: 'done', error: messageOf(cause) }));
       }
     },
-    problem: missing(form),
+    problem: missing(form, extra),
+    details,
+    detail,
+    extra,
+    attachments,
+    send,
+    locked,
+    /** A picture above the size a report should hold: Send waits until it is made smaller or removed. */
+    oversize: attachments.pictures.find((picture) => picture.bytes > SOFT_OUTPUT_BYTES),
     edit,
     setCategory: async (category: string): Promise<void> => {
       edit({ category });
@@ -270,21 +323,81 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     closePreview: (): void => {
       setPreview(undefined);
     },
-    openIssue: async (): Promise<void> => {
-      setBusy('issue');
+    /** Freezes the report: the host builds one immutable revision, which the person reviews as it will be sent. Nothing is uploaded. */
+    review: async (): Promise<void> => {
+      if (locked) {
+        return;
+      }
+
+      attempt.current += 1;
+      const mine = attempt.current;
+      const now = latest.current;
+      frozen.current = undefined;
+      setSend({ phase: 'preparing' });
       try {
-        setOutcome({ kind: 'issue', link: await client.openIssue(form) });
-        setError(undefined);
+        const prepared = await client.prepare(now.form, now.extra);
+        if (mine !== attempt.current) {
+          return;
+        }
+
+        const after = latest.current;
+        if (after.form !== now.form || after.extra !== now.extra || after.draft !== now.draft) {
+          setSend({ phase: 'idle' });
+          return;
+        }
+
+        frozen.current = { form: now.form, extra: now.extra, draft: now.draft, prepared };
+        setSend({ phase: 'review', prepared });
+      } catch (cause: unknown) {
+        if (mine === attempt.current) {
+          setSend({ phase: 'failed', message: messageOf(cause), uncertain: false, prepared: undefined });
+        }
+      }
+    },
+    /** Uploads exactly the revision that was reviewed; a retry sends the same bytes. */
+    sendNow: async (): Promise<void> => {
+      const held = frozen.current;
+      if (held === undefined || send.phase === 'preparing' || send.phase === 'uploading') {
+        return;
+      }
+
+      attempt.current += 1;
+      const mine = attempt.current;
+      setSend({ phase: 'uploading', bytes: held.prepared.bytes, prepared: held.prepared });
+      try {
+        const receipt = await client.submit(held.prepared.revision);
+        if (mine === attempt.current) {
+          frozen.current = undefined;
+          setSend({ phase: 'sent', receipt, bytes: held.prepared.bytes });
+          setError(undefined);
+        }
+      } catch (cause: unknown) {
+        if (mine === attempt.current) {
+          setSend({ phase: 'failed', message: messageOf(cause), uncertain: true, prepared: held.prepared });
+        }
+      }
+    },
+    /** Back to the form: the frozen revision is dropped. */
+    editAgain: (): void => {
+      attempt.current += 1;
+      frozen.current = undefined;
+      setSend({ phase: 'idle' });
+    },
+    /** Stops what is in flight. Data the service already accepted stays accepted. */
+    cancelSend: async (): Promise<void> => {
+      attempt.current += 1;
+      const prepared = frozen.current?.prepared;
+      setSend({ phase: 'cancelled', prepared });
+      try {
+        await client.cancel();
       } catch (cause: unknown) {
         setError(messageOf(cause));
-      } finally {
-        setBusy(undefined);
       }
     },
     save: async (): Promise<void> => {
       setBusy('save');
       try {
-        const result = await client.saveBundle(form);
+        const result = await client.saveBundle(form, extra);
         setOutcome(result.saved ? { kind: 'saved', result } : undefined);
         setError(undefined);
       } catch (cause: unknown) {

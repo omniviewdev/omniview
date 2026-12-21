@@ -11,8 +11,10 @@ export function runtimeReportClient(): ReportClient {
     rebuild: async (request) => ReportBinding.Rebuild({ ...request, hideMore: [...request.hideMore] }),
     setItem: async (id, on) => ReportBinding.SetItem(id, on),
     preview: async (id) => ReportBinding.Preview(id),
-    saveBundle: async (form) => ReportBinding.SaveBundle(form),
-    openIssue: async (form) => ReportBinding.OpenIssue(form),
+    saveBundle: async (form, extra) => ReportBinding.SaveBundle(form, { ...extra, images: [...extra.images] }),
+    prepare: async (form, extra) => ReportBinding.Prepare(form, { ...extra, images: [...extra.images] }),
+    submit: async (revision) => ReportBinding.Submit(revision),
+    cancel: async () => ReportBinding.Cancel(),
     discard: async () => ReportBinding.Discard(),
   };
 }

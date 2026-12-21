@@ -1,6 +1,6 @@
 // The Report window's plain logic: words, sizes, what is highlighted and how a flat tree nests. No React, no kit.
 
-import type { Category, Form, TreeRow } from './types';
+import type { Category, Form, Support, TreeRow } from './types';
 
 export const CATEGORIES: ReadonlyArray<{ readonly value: Category; readonly label: string }> = [
   { value: 'bug', label: 'Bug' },
@@ -69,9 +69,69 @@ export function nest(rows: readonly TreeRow[]): readonly TreeNode[] {
   return roots as TreeNode[];
 }
 
-/** What is missing before a report can be sent or saved: the description is required. */
-export function missing(form: Pick<Form, 'description'>): string | undefined {
-  return form.description.trim() === '' ? 'Describe the problem first.' : undefined;
+export const LIMITS = { description: 8192, expected: 4096, steps: 4096 } as const;
+
+export const FREQUENCIES: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
+  { value: '', label: 'Not sure' },
+  { value: 'once', label: 'Happened once' },
+  { value: 'sometimes', label: 'Happens sometimes' },
+  { value: 'always', label: 'Happens every time' },
+];
+
+export const IMPACTS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
+  { value: '', label: 'Not sure' },
+  { value: 'blocked', label: 'Blocks my work' },
+  { value: 'degraded', label: 'Makes work harder' },
+  { value: 'cosmetic', label: 'Cosmetic' },
+];
+
+const encoder = new TextEncoder();
+
+/** The UTF-8 size of a text: the unit the limits are in. */
+export function byteLength(text: string): number {
+  return encoder.encode(text).length;
+}
+
+/** A reference to an earlier report, as the service issues it: `ovr_` and its id. Empty is allowed. */
+export function validReference(text: string): boolean {
+  return text === '' || /^ovr_[A-Za-z0-9_-]{4,80}$/.test(text);
+}
+
+export function validEmail(text: string): boolean {
+  return text === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
+}
+
+/** What is missing before a report can be sent or saved: the description is required, and each text has its limit. */
+export function missing(form: Pick<Form, 'description'> & Partial<Pick<Form, 'steps'>>, extra?: Pick<Support, 'expected' | 'email' | 'priorReport'>): string | undefined {
+  if (form.description.trim() === '') {
+    return 'Describe the problem first.';
+  }
+
+  if (byteLength(form.description) > LIMITS.description) {
+    return 'The description is longer than 8 KiB.';
+  }
+
+  if (byteLength(form.steps ?? '') > LIMITS.steps) {
+    return 'The steps are longer than 4 KiB.';
+  }
+
+  if (extra === undefined) {
+    return undefined;
+  }
+
+  if (byteLength(extra.expected) > LIMITS.expected) {
+    return 'The expected result is longer than 4 KiB.';
+  }
+
+  if (!validEmail(extra.email.trim())) {
+    return 'The reply e-mail is not an address.';
+  }
+
+  if (!validReference(extra.priorReport.trim())) {
+    return 'The earlier report reference starts with ovr_.';
+  }
+
+  return undefined;
 }
 
 /** Adds a text to hide, trimmed; nothing for an empty text or one already hidden (ignoring case). */
