@@ -241,13 +241,13 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
-		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneRun)
+		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneRun || lane == laneRead)
 	}
 	switch lane {
 	case laneUnary, laneStream:
 		return s.runAction(ctx, pluginID, lane, encoded)
-	case laneRun:
-		return s.runPageLane(ctx, scope.Principal(), pluginID, encoded)
+	case laneRun, laneRead:
+		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneTracked:
 		return s.runTracked(ctx, scope.Principal(), pluginID, encoded)
 	case laneBulk:

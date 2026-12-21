@@ -24,6 +24,10 @@ import (
 // host's own namespace), asked and recorded as a row menu's run is, with a bound on what a page can put in front of the person.
 const laneRun = "run"
 
+// laneRead is the lane of a plugin page's `callAction`, the quiet read. It is the same window's unary run, narrowed the same way (a resource target, no id of the
+// host), and the host holds its meaning too: it runs an action whose descriptor, as the host holds it, says that it reads, and no other.
+const laneRead = "read"
+
 // actionPageRunQuota is the most runs of the run lane that one window has in flight at once, from the call to its outcome, which includes the person's wait in the
 // native confirmation. A page that asks for more waits for one to end: it cannot queue questions for the person without end. The broker also holds the questions
 // of all pages to a share of the line (confirmationPageLimit), so that many windows together cannot fill it.
@@ -39,29 +43,53 @@ const maxPageDeclines = 256
 const (
 	pageTargetRefusal = "A page runs actions on a resource or a resource type."
 	pageHostRefusal   = "A page cannot run an action of the host."
+	pageReadRefusal   = "This call runs only actions that read. Use runAction to run an action that changes something."
 	pageDeclinedText  = "The request was not approved."
 	pageExpiredText   = "The confirmation expired."
 )
 
 type pageLaneKey struct{}
 
-// pageLaneMark is what marks a call of the run lane: the window that holds the page. The hub reads it before it admits the call, when the window's principal is not
-// yet in the request.
+// pageLaneMark is what marks a call of a page lane: the lane, and the window that holds the page. The hub reads it before it admits the call, when the window's
+// principal is not yet in the request.
 type pageLaneMark struct {
+	lane   string
 	window invocation.Principal
 }
 
-// withPageLane marks a call as made through the run lane. Only the Wails service sets it, with the window it admitted.
-func withPageLane(ctx context.Context, window invocation.Principal) context.Context {
-	return context.WithValue(ctx, pageLaneKey{}, pageLaneMark{window: window})
+// withPageLane marks a call as made through a page lane. Only the Wails service sets it, with the lane the window named and the window it admitted.
+func withPageLane(ctx context.Context, lane string, window invocation.Principal) context.Context {
+	return context.WithValue(ctx, pageLaneKey{}, pageLaneMark{lane: lane, window: window})
 }
 
-// pageLaneOf is the lane that a call was made through: laneRun, or "" for a call that no page made.
+// pageLaneOf is the lane that a call was made through: laneRun, laneRead, or "" for a call that no page made.
 func pageLaneOf(ctx context.Context) string {
-	if _, marked := ctx.Value(pageLaneKey{}).(pageLaneMark); marked {
-		return laneRun
+	mark, _ := ctx.Value(pageLaneKey{}).(pageLaneMark)
+	return mark.lane
+}
+
+// requirePageLane holds the read lane to its meaning: it runs an action that reads. It reads the descriptor that the registry resolved and pinned for the run, never
+// what the request says of the action, and it is called where every run takes its descriptor, before anything is asked or recorded. Only the effect `read` is a read:
+// a descriptor with no effect, or one this host does not know, is not, so the rule fails closed. A call with no page lane, and a call of the run lane, are not held to it.
+func requirePageLane(ctx context.Context, descriptor *sdkaction.Descriptor) error {
+	if pageLaneOf(ctx) == laneRead && descriptor.Effect != sdkaction.EffectRead {
+		return readLaneRefusalError{resourcev2.NewError(actionForbiddenCode, pageReadRefusal)}
 	}
-	return ""
+	return nil
+}
+
+// readLaneRefusalError is the refusal of the read lane. It is a FORBIDDEN to every caller that reads only the class. A FORBIDDEN shows only the class's own words
+// once it is made public, so the Wails service gives this one its sentence (an author's to read: it names runAction) when it answers the page.
+type readLaneRefusalError struct{ error }
+
+func (e readLaneRefusalError) Unwrap() error { return e.error }
+
+// readLaneRefusal is what the page is told of a read-lane refusal: the class FORBIDDEN, the sentence that says where a write goes, and the host's attestation that
+// nothing was dispatched.
+func readLaneRefusal() error {
+	refusal := apperror.ForResource(resourcev2.NewError(actionForbiddenCode, pageReadRefusal), uuid.NewString())
+	refusal.Detail = pageReadRefusal
+	return classifyRunError(refusal, true)
 }
 
 // requirePageRequest refuses a request of a page lane that is not about a resource or a resource type, and one that names an action of the host. The registry refuses
@@ -108,21 +136,28 @@ func (q *pageRunQuota) leave(principal invocation.Principal) {
 }
 
 // runPageLane runs a page's call through the unary run of the hub as the window that holds the page.
-func (s *Service) runPageLane(ctx context.Context, principal invocation.Principal, pluginID, encoded string) (RunResult, error) {
+func (s *Service) runPageLane(ctx context.Context, principal invocation.Principal, pluginID, lane, encoded string) (RunResult, error) {
 	var request resourcev2.ActionRequest
-	if err := decodeRun(ctx, "resource.Action", pluginID, laneRun, encoded, &request); err != nil {
+	if err := decodeRun(ctx, "resource.Action", pluginID, lane, encoded, &request); err != nil {
 		return RunResult{}, err
 	}
 	if err := requirePageRequest(request); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	release, err := s.pageRuns.enter(principal)
-	if err != nil {
-		return RunResult{}, classifyRunError(err, true)
+	// Only a run holds a place in the window's count; a read holds none, and what it can put in front of the person is held to the pages' share in the broker.
+	if lane == laneRun {
+		release, err := s.pageRuns.enter(principal)
+		if err != nil {
+			return RunResult{}, classifyRunError(err, true)
+		}
+		defer release()
 	}
-	defer release()
-	value, err := s.controller.Action(withPageLane(ctx, principal), pluginID, request)
+	value, err := s.controller.Action(withPageLane(ctx, lane, principal), pluginID, request)
 	if err != nil {
+		var refused readLaneRefusalError
+		if errors.As(err, &refused) {
+			return RunResult{}, readLaneRefusal()
+		}
 		return RunResult{}, err
 	}
 	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil

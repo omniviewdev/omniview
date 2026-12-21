@@ -92,10 +92,12 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * `CancelError` as a cancellation; any other reason is read as the error it is), though a readiness check that is running goes on until it settles, and nothing is sent after it. A call that names no plugin rejects with a plain
  * `Error`: that is a mistake of the caller, not a failure of a call. A page's own copy of this function, given another plugin's id, rejects with FORBIDDEN and the generic detail: the sentence of the refusal is not kept.
  *
- * Use this caller-only lane for quiet finite reads. The host obtains any required confirmation before dispatch.
+ * Use this caller-only lane for quiet finite reads. It runs an action that reads and no other: the host refuses an action whose descriptor does not say `read` (a write, a destructive
+ * action, one with no effect), before anything is asked or recorded, with FORBIDDEN and a sentence that says to use `runAction`. That is a breaking change for a page that ran a write through
+ * this call. A read that declares a confirmation still asks the person first, as it did. The host holds the questions that pages' calls put to the person to a share of its queue.
  */
 export function callAction(input: CallActionOptions): Promise<Value> {
-  return callOnce(input, 'unary', true);
+  return callOnce(input, 'read', true);
 }
 
 /**

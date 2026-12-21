@@ -119,7 +119,7 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	// A page's question holds a place in the share for as long as it holds its place in the line, and both are given back at one point (lane.leave): a question
 	// whose asker has gone still holds its place until the approver lets go of it.
 	var share chan struct{}
-	if pageLaneOf(ctx) == laneRun {
+	if pageLaneOf(ctx) != "" {
 		select {
 		case b.pageShare <- struct{}{}:
 			share = b.pageShare

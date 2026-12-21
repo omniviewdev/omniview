@@ -11,7 +11,7 @@ export const GetActions = (pluginID: string, route: AccessRoute, type: string) =
 export const GetAction = (pluginID: string, route: AccessRoute, type: string, actionID: string) =>
   invokeAction<string>('Get', pluginID, route, type, actionID).then(decodeActionDescriptor);
 
-function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'run', request: HostActionRequest, resourceOnly: boolean) {
+function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'read' | 'run', request: HostActionRequest, resourceOnly: boolean) {
   const routing = [pluginID, lane];
   if (resourceOnly) return encodeResourceActionRequestJSON(request, routing);
   return {
@@ -21,10 +21,10 @@ function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'run', reques
 }
 
 /**
- * One finite action. `lane` is the host lane it goes through: `unary` is a window's own run, and `run` is a page's run (the host asks and records it as a window's run, and
- * bounds the runs in flight). The run lane takes a resource target only.
+ * One finite action. `lane` is the host lane it goes through: `unary` is a window's own run; `read` is a page's quiet read (the host runs only an action that reads); and `run` is
+ * a page's run (the host asks and records it as a window's run, and bounds the runs in flight). The page lanes take a resource target only.
  */
-export type ActionLane = 'unary' | 'run';
+export type ActionLane = 'unary' | 'read' | 'run';
 
 export const Action = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary') => {
   const { encoded, resourceType } = encodeAction(pluginID, lane, request, resourceOnly);

@@ -26,7 +26,11 @@ func pageLaneConfirmation() *sdkaction.Confirmation {
 
 // pageRunContext is the context of a page's run from a window of its own; the hub keeps declines for each window.
 func pageRunContext(ctx context.Context) context.Context {
-	return withPageLane(ctx, invocation.NewScope(invocation.KindWindow).Principal())
+	return pageLaneContext(ctx, laneRun)
+}
+
+func pageLaneContext(ctx context.Context, lane string) context.Context {
+	return withPageLane(ctx, lane, invocation.NewScope(invocation.KindWindow).Principal())
 }
 
 // pageLaneFixture is a hub with one type action of the given effect, a window caller and a broker that records every question.
@@ -522,4 +526,221 @@ func TestRunLaneAdmissionRefusalSaysNothingWasDispatched(t *testing.T) {
 
 	_, err = service.Run(t.Context(), "p1", laneUnary, pageLaneRequestJSON(t, nil))
 	require.False(t, requireActionBindingFailure(t, err).NotDispatched, "a window's own run keeps what it always said")
+}
+
+// The read lane of a plugin page (`callAction`) runs an action that reads, and decides that from the descriptor that the registry pinned for the run, before
+// anything is asked or recorded. An action with no effect is not a read. A window's own run, with no mark, is unchanged.
+func TestReadLaneRunsOnlyActionsThatRead(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		effect sdkaction.Effect
+		refuse string // the code of the refusal, or "" when the action runs
+	}{
+		{"read", sdkaction.EffectRead, ""},
+		{"write", sdkaction.EffectWrite, "FORBIDDEN"},
+		{"destructive", sdkaction.EffectDestructive, "FORBIDDEN"},
+		// The registry does not admit a descriptor whose effect it does not know, so these never reach the lane's rule: they fail closed before it (and the rule
+		// itself refuses them, below).
+		{"no effect", "", "INVALID_REQUEST"},
+		{"an effect nobody knows", "scribble", "INVALID_REQUEST"},
+		// The registry refuses an action that opens the host's view on every unary lane before this lane's rule.
+		{"open-ui", sdkaction.EffectOpenUI, "UNSUPPORTED"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			hub, provider, ctx, request, presented := pageLaneFixture(t, test.effect)
+			_, err := hub.Action(pageLaneContext(ctx, laneRead), pipelineGuardPlugin, request)
+			if test.refuse == "" {
+				require.NoError(t, err)
+				require.EqualValues(t, 1, provider.dispatches.Load())
+				return
+			}
+			var refusal *apperror.AppError
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, test.refuse, refusal.Code)
+			if test.refuse == "FORBIDDEN" {
+				var refused readLaneRefusalError
+				require.ErrorAs(t, err, &refused)
+			}
+			require.Zero(t, provider.dispatches.Load())
+			require.Empty(t, presented, "a refused read is refused before anyone is asked")
+			require.Zero(t, hub.Runs().Count())
+		})
+	}
+}
+
+// The refusal records nothing: a write that the read lane refuses leaves no activity, where the same write on the window's own lane leaves one.
+func TestReadLaneRefusalRecordsNothingAndTheWindowsOwnLaneIsUnchanged(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	activity := usePipelineGuardRecorder(t, hub)
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+	request := pipelineGuardRequest(fixture)
+
+	_, err := hub.Action(pageLaneContext(ctx, laneRead), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "FORBIDDEN")
+	require.Empty(t, activity.Snapshot().Records)
+	require.Zero(t, provider.dispatches.Load())
+
+	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
+	require.NoError(t, err, "the window's own lane runs a write as it always did")
+	require.Len(t, activity.Snapshot().Records, 1)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+}
+
+// The public sentence of the refusal tells an author where the write goes, in the class FORBIDDEN, and says that nothing was dispatched.
+func TestReadLaneRefusalTellsTheAuthorToUseRunAction(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, _ := newPipelineGuardHub(t, fixture, nil)
+	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{Hub: hub})
+	request, err := json.Marshal(pipelineGuardRequest(fixture))
+	require.NoError(t, err)
+
+	_, err = service.Run(ctx, pipelineGuardPlugin, laneRead, string(request))
+	refusal := requireActionBindingFailure(t, err)
+	require.Equal(t, "FORBIDDEN", refusal.Code)
+	require.Contains(t, refusal.Detail, "runAction")
+	require.True(t, refusal.NotDispatched)
+	require.Zero(t, provider.dispatches.Load())
+
+	err = requirePageLane(pageLaneContext(context.Background(), laneRead), &sdkaction.Descriptor{Effect: sdkaction.EffectWrite})
+	require.Error(t, err)
+	for _, effect := range []sdkaction.Effect{"", "scribble", sdkaction.EffectOpenUI, sdkaction.EffectDestructive} {
+		require.Error(t, requirePageLane(pageLaneContext(context.Background(), laneRead), &sdkaction.Descriptor{Effect: effect}), "effect %q is not a read", effect)
+	}
+	require.NoError(t, requirePageLane(pageLaneContext(context.Background(), laneRead), &sdkaction.Descriptor{Effect: sdkaction.EffectRead}))
+	require.NoError(t, requirePageLane(pageLaneContext(context.Background(), laneRun), &sdkaction.Descriptor{Effect: sdkaction.EffectWrite}))
+	require.NoError(t, requirePageLane(context.Background(), &sdkaction.Descriptor{Effect: sdkaction.EffectWrite}))
+}
+
+// A read that declares a confirmation (it shows a stored secret, say) asks the person exactly as it did before the lane narrowed.
+func TestReadLaneAsksForAReadThatDeclaresAConfirmation(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectRead
+	fixture.list[0].Confirmation = pageLaneConfirmation()
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	usePipelineGuardRecorder(t, hub)
+	presented := make(chan access.Confirmation, 4)
+	var approve atomic.Bool
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, req access.Confirmation) (bool, error) {
+		presented <- req
+		return approve.Load(), nil
+	})))
+	request := pipelineGuardRequest(fixture)
+
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	menu := <-presented
+
+	_, err = hub.Action(pageLaneContext(ctx, laneRead), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	page := <-presented
+	require.Equal(t, menu.Title, page.Title)
+	require.Equal(t, menu.Effect, page.Effect)
+	require.Equal(t, menu.ArgumentsJSON, page.ArgumentsJSON)
+	require.Zero(t, provider.dispatches.Load())
+
+	approve.Store(true)
+	_, err = hub.Action(pageLaneContext(ctx, laneRead), pipelineGuardPlugin, request)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+}
+
+// Reads that can ask count against the same share of the line as runs, so a page cannot fill the line through either and leave the person's own presses unanswered.
+func TestReadLaneQuestionsShareThePagesPartOfTheLine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		broker := NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return true, nil
+		}))
+		ask := func(ctx context.Context) (bool, string) {
+			return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)})
+		}
+		var wg sync.WaitGroup
+		for i := range confirmationPageLimit {
+			lane := laneRead
+			if i%2 == 1 {
+				lane = laneRun
+			}
+			wg.Go(func() { ask(pageLaneContext(context.Background(), lane)) })
+		}
+		synctest.Wait()
+		require.Len(t, broker.person.admitted, confirmationPageLimit)
+
+		for _, lane := range []string{laneRead, laneRun} {
+			_, reason := ask(pageLaneContext(context.Background(), lane))
+			require.Equal(t, confirmationBusy, reason, lane)
+		}
+		require.Len(t, broker.person.admitted, confirmationPageLimit)
+
+		person, cancel := context.WithCancel(context.Background())
+		answered := make(chan string, 1)
+		go func() {
+			_, why := ask(person)
+			answered <- why
+		}()
+		synctest.Wait()
+		require.Len(t, broker.person.admitted, confirmationPageLimit+1, "the person's own question is still taken")
+		cancel()
+		require.Equal(t, confirmationCancelled, <-answered)
+
+		close(release)
+		wg.Wait()
+		require.Empty(t, broker.pageShare)
+	})
+}
+
+// A read-lane call marks the hub's context with its lane, takes only a resource target and no host action, and is refused before the controller when its window is not
+// admitted, with the host's attestation that nothing was dispatched. It takes no place in the count of runs.
+func TestReadLaneIsMarkedAndNarrowedByTheService(t *testing.T) {
+	var seen atomic.Value
+	var calls atomic.Int32
+	controller := pageLaneController{action: func(ctx context.Context, _ string, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+		calls.Add(1)
+		seen.Store(pageLaneOf(ctx))
+		return resourcev2.Value{Kind: "null"}, nil
+	}}
+	service, ctx, _ := newWailsLaneFixture(t, controller)
+
+	result, err := service.Run(ctx, "p1", laneRead, pageLaneRequestJSON(t, nil))
+	require.NoError(t, err)
+	require.NotNil(t, result.Value)
+	require.Equal(t, laneRead, seen.Load())
+
+	for _, mutate := range []func(*resourcev2.ActionRequest){
+		func(r *resourcev2.ActionRequest) { r.TypeTarget = nil },
+		func(r *resourcev2.ActionRequest) { r.Action = DeleteActionID },
+	} {
+		_, err = service.Run(ctx, "p1", laneRead, pageLaneRequestJSON(t, mutate))
+		refusal := requireActionBindingFailure(t, err)
+		require.Equal(t, "FORBIDDEN", refusal.Code)
+		require.True(t, refusal.NotDispatched)
+	}
+	require.EqualValues(t, 1, calls.Load())
+
+	_, err = service.Run(t.Context(), "p1", laneRead, pageLaneRequestJSON(t, nil))
+	require.True(t, requireActionBindingFailure(t, err).NotDispatched)
+
+	// Reads take no place in the count of runs: more of them than a window may run at once, all in flight, are all taken.
+	var inFlight sync.WaitGroup
+	hold := make(chan struct{})
+	slow := pageLaneController{action: func(ctx context.Context, _ string, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+		inFlight.Done()
+		<-hold
+		return resourcev2.Value{Kind: "null"}, nil
+	}}
+	slowService, slowCtx, _ := newWailsLaneFixture(t, slow)
+	inFlight.Add(actionPageRunQuota + 2)
+	var done sync.WaitGroup
+	for range actionPageRunQuota + 2 {
+		done.Go(func() { _, _ = slowService.Run(slowCtx, "p1", laneRead, pageLaneRequestJSON(t, nil)) })
+	}
+	inFlight.Wait()
+	close(hold)
+	done.Wait()
 }

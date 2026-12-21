@@ -17,7 +17,7 @@ import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
 import { callAction, callHostAction, watchHostActionReadiness } from './callAction';
 
 const transport = vi.hoisted(() => ({
-  call: vi.fn<(method: string, plugin: string, lane: 'unary', payload: string) => unknown>(),
+  call: vi.fn<(method: string, plugin: string, lane: 'unary' | 'read' | 'run', payload: string) => unknown>(),
   check: vi.fn(),
   start: vi.fn(),
   stop: vi.fn(),
@@ -186,13 +186,25 @@ afterEach(() => {
 });
 
 describe('callAction', () => {
-  it('asks the host once in the unary lane and answers the value as it came', async () => {
+  it('rejects with the host\'s sentence, which says where a write goes, when the host refuses an action that is not a read', async () => {
+    const sentence = 'This call runs only actions that read. Use runAction to run an action that changes something.';
+    transport.call.mockRejectedValueOnce(new Error(JSON.stringify({ ...denied, detail: sentence, notDispatched: true })));
+
+    const error = await failureOf(callAction({ pluginID, request }));
+
+    expect(error).toMatchObject({ code: 'FORBIDDEN', detail: sentence, notDispatched: true });
+    expect(error.message).toBe(sentence);
+    expect(everythingOf(error)).not.toContain(SENT);
+  });
+
+  it('asks the host once in the read lane and answers the value as it came', async () => {
     transport.call.mockResolvedValueOnce(answerReply);
 
     const value = await callAction({ pluginID, request });
 
     expect(value).toBe(answer);
-    expect(transport.call).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'unary', expect.any(String));
+    // The read lane: the host runs an action that reads there and refuses any other before it asks anyone.
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'read', expect.any(String));
     // Exactly what the page asked: the options that are the call's own never travel in the request.
     expect(sentAt()).toEqual(request);
     expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, 'east/β');

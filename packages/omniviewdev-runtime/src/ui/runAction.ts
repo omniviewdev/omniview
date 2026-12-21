@@ -57,8 +57,7 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
  * The page shares its window's JavaScript realm, so this is a narrowed call that the host sanctions, not a security boundary: code in the page can call the host's bindings without it. What the host decides for
  * the person (the question, and the record) it decides on its side of the call.
  *
- * `callAction` is the quiet lane for reads: it rejects instead of answering an outcome. It will refuse an action that changes anything in a following release, so a page runs a write with
- * `runAction` now.
+ * `callAction` is the quiet lane for reads: it rejects instead of answering an outcome, and the host refuses an action that is not a read on it. A page runs a write with `runAction`.
  */
 export async function runAction(input: RunActionOptions): Promise<ActionOutcome> {
   try {
