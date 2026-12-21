@@ -97,10 +97,14 @@ func TestBuildCatalogMarksConflicts(t *testing.T) {
 		"a_b": {Meta: config.PluginMeta{ID: "a_b"}, Tools: []sdkaction.Descriptor{{ID: "c", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}}},
 	})
 	require.Len(t, catalog, 2)
-	require.Equal(t, "a_b_c", catalog[0].MCPName)
-	require.Equal(t, StatusOK, catalog[0].Status)
-	require.Equal(t, "a_b_c", catalog[1].MCPName)
-	require.Equal(t, StatusConflict, catalog[1].Status)
+	for _, info := range catalog {
+		require.Equal(t, "a_b_c", info.MCPName)
+		require.Equal(t, StatusOK, info.Status, "BuildCatalog does not resolve names")
+	}
+	finalizeCatalog(catalog)
+	for _, info := range catalog {
+		require.Equal(t, StatusConflict, info.Status, "the plugin %q does not get the name", info.PluginID)
+	}
 }
 
 func TestBuildCatalogWithoutConnectionToolsHasNoListConnections(t *testing.T) {
@@ -245,6 +249,7 @@ func TestCatalogBuiltinWinsEarlierPluginCollision(t *testing.T) {
 			{ID: "read", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
 		}},
 	})
+	finalizeCatalog(catalog)
 	require.Equal(t, StatusConflict, catalog[0].Status)
 	require.True(t, catalog[1].BuiltIn)
 	require.Equal(t, StatusOK, catalog[1].Status)

@@ -1239,7 +1239,6 @@ func main() {
 		BorrowedChanged:     borrowedChanged,
 		Version:             version.Version,
 		Authority:           mcpAuthority,
-		Boundary:            resourceBoundary,
 		Logs:                logsController,
 		LogsV2:              logsV2Controller,
 		Metrics:             metricController,

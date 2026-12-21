@@ -64,6 +64,7 @@ func (s *ServiceWrapper) admitSettings(ctx context.Context, operation string, ta
 	if !s.Windows.HostWindow(scope.Principal()) {
 		return ctx, errSettingsWindow
 	}
+	// No authorizer on purpose: only the person's own native window is admitted here, which needs none; an external caller was refused above.
 	var boundary invocation.Boundary
 	return boundary.Admit(scope.Context(ctx), operation, target)
 }
