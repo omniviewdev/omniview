@@ -62,7 +62,12 @@ const domTests = [
 ];
 
 // structuredClone crosses VM realms. Stylelint's config loader and Rolldown's native bindings need the Node realm.
-const forksOnly = ['src/components/GraphCanvas/laneBands.test.ts', 'scripts/stylelint.test.ts', 'scripts/editorAssets.test.ts'];
+const forksOnly = [
+  'src/components/GraphCanvas/laneBands.test.ts',
+  'src/components/GraphCanvas/layoutClient.test.ts',
+  'scripts/stylelint.test.ts',
+  'scripts/editorAssets.test.ts',
+];
 
 // LIB-28: no Markdown parser on the first screen; follow every static import of the entry.
 const lazyMarkdown: Plugin = {
