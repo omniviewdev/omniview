@@ -75,7 +75,6 @@ type Options struct {
 	Connections resource.Service
 	Version     string
 	Authority   *Authority
-	Boundary    *invocation.Boundary
 	Broker      *actions.Broker
 	Recorder    *actions.AgentRecorder
 	Logs        ResourceLogsReader
@@ -676,6 +675,7 @@ func (r *Relay) discover(revision uint64) {
 	catalog = withListConnections(catalog)
 
 	finalizeCatalog(catalog)
+	refuseHostCalls(catalog, hostCalls)
 	borrowed := map[string][]string{}
 	for _, tool := range catalog {
 		if tool.Status != StatusOK || tool.ConnectionOwner == "" || r.borrowedConnections == nil {
@@ -796,6 +796,7 @@ func (r *Relay) toolsChanged() {
 	}
 	catalog = withListConnections(catalog)
 	finalizeCatalog(catalog)
+	refuseHostCalls(catalog, hostCalls)
 	changed := !sameCatalog(r.catalog, catalog)
 	r.catalog = catalog
 	r.hostCalls = hostCalls
@@ -809,7 +810,8 @@ func (r *Relay) toolsChanged() {
 
 // finalizeCatalog sorts the catalog and resolves each name as a unit. A host
 // family takes precedence over generated tools, which in turn take precedence
-// over a plugin's own tools.
+// over a plugin's own tools. It is the only code that gives a tool the conflict
+// status.
 func finalizeCatalog(catalog []ToolInfo) {
 	sort.SliceStable(catalog, func(i, j int) bool {
 		if catalog[i].MCPName != catalog[j].MCPName {
@@ -829,20 +831,31 @@ func finalizeCatalog(catalog []ToolInfo) {
 
 // The switch and the whole MCP prefix stay reserved even when every host
 // family is idle. Overrides and user presets outlive the tools they name.
+// Two host tools of one name are both refused, and a refused name is not
+// offered by a plugin's tool either. A group tool kept from an earlier pass
+// may carry the conflict status already; it still holds its claim.
 func finalizeToolName(entries []ToolInfo) {
 	reserved := strings.HasPrefix(entries[0].MCPName, ident.HostPlugin+"_")
-	claims := 0
+	claims, hostClaims := 0, 0
 	for i := range entries {
 		tool := &entries[i]
 		reserved = reserved || tool.Host
-		// BuildCatalog may already have marked one side of a collision.
+		if tool.Host && tool.Status == StatusOK {
+			hostClaims++
+		}
 		if tool.Status == StatusOK || tool.Status == StatusConflict {
 			claims++
 		}
 	}
 	for i := range entries {
 		tool := &entries[i]
-		if tool.Host || tool.Status != StatusOK {
+		if tool.Host {
+			if tool.Status == StatusOK && hostClaims > 1 {
+				tool.Status = StatusConflict
+			}
+			continue
+		}
+		if tool.Status != StatusOK {
 			continue
 		}
 		if reserved || tool.PluginID == ident.HostPlugin || (claims > 1 && !tool.BuiltIn && tool.Group == "") {

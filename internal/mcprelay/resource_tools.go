@@ -534,12 +534,12 @@ func metricSchema(binding ResourceBinding) (map[string]any, []string, string) {
 	sort.Strings(shapes)
 	properties := map[string]any{
 		"metricIDs": map[string]any{
-			schemaType: schemaArrayType, "minItems": 1, schemaItems: map[string]any{schemaType: schemaStringType, schemaEnum: ids},
+			actions.SchemaKeyType: actions.SchemaTypeArray, "minItems": 1, actions.SchemaKeyItems: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: ids},
 		},
-		"shape":       map[string]any{schemaType: schemaStringType, schemaEnum: shapes},
-		"startTime":   map[string]any{schemaType: schemaStringType, schemaDescription: "RFC 3339; required for timeseries"},
-		"endTime":     map[string]any{schemaType: schemaStringType, schemaDescription: "RFC 3339; required for timeseries"},
-		"stepSeconds": map[string]any{schemaType: schemaIntegerType, schemaMinimum: 1, schemaMaximum: metricStepMaxSeconds},
+		"shape":       map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: shapes},
+		"startTime":   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyDescription: "RFC 3339; required for timeseries"},
+		"endTime":     map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyDescription: "RFC 3339; required for timeseries"},
+		"stepSeconds": map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: metricStepMaxSeconds},
 	}
 	description := "Metrics for one " + binding.Descriptor.DisplayName +
 		". Available: " + strings.Join(available, "; ") + "."
@@ -555,10 +555,10 @@ func boundResourceTool(route ResourceRoute, binding ResourceBinding, label strin
 }
 
 func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string) ToolInfo {
-	properties := map[string]any{connectionIDArg: map[string]any{schemaType: schemaStringType, schemaEnum: []string{route.Route.Connection}}}
+	properties := map[string]any{connectionIDArg: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: []string{route.Route.Connection}}}
 	required := []string{connectionIDArg}
 	if binding.Operation == "resource.ScopeValues" {
-		properties[resourceDimensionField] = map[string]any{schemaType: schemaStringType, schemaEnum: binding.Dimensions}
+		properties[resourceDimensionField] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: binding.Dimensions}
 		required = append(required, resourceDimensionField)
 	}
 	if binding.Types != nil {
@@ -570,7 +570,7 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	}
 	switch binding.Operation {
 	case opGetResourceEvents:
-		properties["limit"] = map[string]any{schemaType: schemaIntegerType, schemaMinimum: 1, schemaMaximum: eventLimitMax}
+		properties["limit"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: eventLimitMax}
 	case opMetricQuery:
 		metricProperties, metricRequired, _ := metricSchema(binding)
 		maps.Copy(properties, metricProperties)
@@ -584,14 +584,14 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 		for _, representation := range binding.Descriptor.Representations {
 			representations = append(representations, representation.ID)
 		}
-		properties["representation"] = map[string]any{schemaType: schemaStringType, schemaEnum: representations}
+		properties["representation"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: representations}
 		if binding.Target.Representation == "" {
 			required = append(required, "representation")
 		}
 	}
 	if binding.Operation == "resource.Enumerate" || binding.Operation == "resource.NativeQuery" {
-		properties["limit"] = map[string]any{schemaType: schemaIntegerType, schemaMinimum: 1, schemaMaximum: resourceCollectionLimit}
-		properties["cursor"] = map[string]any{schemaType: schemaStringType, "maxLength": resourceCursorMaxLength, schemaDescription: "Opaque single-use continuation, valid for five minutes. Bound to this session, target, query, route, representation and advertised source observation."}
+		properties["limit"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: resourceCollectionLimit}
+		properties["cursor"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, "maxLength": resourceCursorMaxLength, actions.SchemaKeyDescription: "Opaque single-use continuation, valid for five minutes. Bound to this session, target, query, route, representation and advertised source observation."}
 	}
 	if binding.Operation == "resource.NativeQuery" {
 		var schema map[string]any
@@ -604,13 +604,13 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 		required = append(required, "query")
 	}
 	if binding.Operation == opResourceMutate {
-		properties["expectedRevision"] = map[string]any{schemaType: schemaStringType}
+		properties["expectedRevision"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString}
 		properties["input"] = actions.MCPTaggedValueSchema()
 		required = append(required, "input")
 	}
 	if binding.Operation == "logs.CreateSession" {
-		properties["tailLines"] = map[string]any{schemaType: schemaIntegerType, schemaMinimum: 1, schemaMaximum: resourceLogTailMax}
-		properties["target"] = map[string]any{schemaType: schemaStringType}
+		properties["tailLines"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: resourceLogTailMax}
+		properties["target"] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString}
 		properties["resourceData"] = actions.MCPTaggedValueSchema()
 	}
 	readOnly := binding.Operation == "resource.Get" || binding.Operation == "resource.Enumerate" || binding.Operation == "resource.NativeQuery" || binding.Operation == "resource.ScopeValues" || binding.Operation == "logs.CreateSession"
@@ -619,7 +619,7 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	info.Title = binding.Descriptor.DisplayName + " " + label
 	info.Description = fmt.Sprintf("%s on %s through route %s. Values use canonical tagged resource Value encoding; source metadata is not host query membership.", label, binding.Type, route.Route.Connection)
 	info.ReadOnly, info.Destructive, info.Idempotent, info.OpenWorld = readOnly, !readOnly, readOnly, true
-	info.InputSchema = map[string]any{schemaType: schemaObjectType, schemaProperties: properties, schemaRequired: required, schemaAdditionalProperties: false}
+	info.InputSchema = map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyProperties: properties, actions.SchemaKeyRequired: required, actions.SchemaKeyAdditionalProperties: false}
 	return info
 }
 
@@ -653,33 +653,33 @@ func routeReferenceSchema(binding ResourceBinding) map[string]any {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	dimensionSchema := map[string]any{schemaType: schemaStringType}
+	dimensionSchema := map[string]any{actions.SchemaKeyType: actions.SchemaTypeString}
 	if len(names) > 0 {
-		dimensionSchema[schemaEnum] = names
+		dimensionSchema[actions.SchemaKeyEnum] = names
 	}
-	scope := map[string]any{schemaType: schemaArrayType, "minItems": 0, "maxItems": maxScope, schemaItems: map[string]any{
-		schemaType:                 schemaObjectType,
-		schemaProperties:           map[string]any{resourceDimensionField: dimensionSchema, "value": map[string]any{schemaType: schemaStringType}},
-		schemaRequired:             []string{resourceDimensionField, "value"},
-		schemaAdditionalProperties: false,
+	scope := map[string]any{actions.SchemaKeyType: actions.SchemaTypeArray, "minItems": 0, "maxItems": maxScope, actions.SchemaKeyItems: map[string]any{
+		actions.SchemaKeyType:                 actions.SchemaTypeObject,
+		actions.SchemaKeyProperties:           map[string]any{resourceDimensionField: dimensionSchema, "value": map[string]any{actions.SchemaKeyType: actions.SchemaTypeString}},
+		actions.SchemaKeyRequired:             []string{resourceDimensionField, "value"},
+		actions.SchemaKeyAdditionalProperties: false,
 	}}
 	address := map[string]any{
-		schemaType: schemaObjectType,
-		schemaProperties: map[string]any{
+		actions.SchemaKeyType: actions.SchemaTypeObject,
+		actions.SchemaKeyProperties: map[string]any{
 			"provider":             constOrEnum(providers),
 			resourceAuthorityField: constOrEnum(authorities),
-			"type":                 map[string]any{schemaType: schemaStringType, schemaEnum: types},
+			"type":                 map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: types},
 			resourceScopeField:     scope,
-			"id":                   map[string]any{schemaType: schemaStringType, schemaMinLength: 1},
+			"id":                   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1},
 		},
-		schemaRequired:             []string{"provider", resourceAuthorityField, "type", resourceScopeField, "id"},
-		schemaAdditionalProperties: false,
+		actions.SchemaKeyRequired:             []string{"provider", resourceAuthorityField, "type", resourceScopeField, "id"},
+		actions.SchemaKeyAdditionalProperties: false,
 	}
 	return map[string]any{
-		schemaType:                 schemaObjectType,
-		schemaProperties:           map[string]any{"address": address, "incarnation": map[string]any{schemaType: schemaStringType, "maxLength": resourceIncarnationMaxLength}},
-		schemaRequired:             []string{"address"},
-		schemaAdditionalProperties: false,
+		actions.SchemaKeyType:                 actions.SchemaTypeObject,
+		actions.SchemaKeyProperties:           map[string]any{"address": address, "incarnation": map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, "maxLength": resourceIncarnationMaxLength}},
+		actions.SchemaKeyRequired:             []string{"address"},
+		actions.SchemaKeyAdditionalProperties: false,
 	}
 }
 
@@ -690,9 +690,9 @@ func constOrEnum(values map[string]bool) map[string]any {
 	}
 	sort.Strings(list)
 	if len(list) == 1 {
-		return map[string]any{schemaConst: list[0]}
+		return map[string]any{actions.SchemaKeyConst: list[0]}
 	}
-	return map[string]any{schemaType: schemaStringType, schemaEnum: list}
+	return map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: list}
 }
 
 func (binding *ResourceBinding) arguments(raw []byte) (resourceArguments, resourcev2.ReadTarget, error) {

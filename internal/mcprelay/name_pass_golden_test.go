@@ -35,6 +35,7 @@ func goldenPipeline(plugins map[string]tools.PluginTools, families []HostTools, 
 	catalog = append(catalog, groups...)
 	catalog = withListConnections(catalog)
 	finalizeCatalog(catalog)
+	refuseHostCalls(catalog, calls)
 	lines := make([]string, len(catalog))
 	for i, info := range catalog {
 		kind := "plugin"
@@ -132,5 +133,22 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 			require.Equal(t, want, got)
 			require.Equal(t, tc.calls, calls)
 		})
+	}
+}
+
+// A host tool the pass refuses cannot be called by its name: its handler is gone with its status.
+func TestARefusedHostToolCannotBeCalledByName(t *testing.T) {
+	hosted, calls := hostCatalog([]HostTools{hostFamilyOf("omniview/fixture.echo.v1", "omniview/fixture.echo.v2", "omniview/fixture.alone.v1")})
+	finalizeCatalog(hosted)
+	refuseHostCalls(hosted, calls)
+	relay := &Relay{hostCalls: calls}
+	for _, info := range hosted {
+		_, err := relay.callHost(t.Context(), info, []byte(`{}`))
+		if info.Status == StatusOK {
+			require.NoError(t, err, info.Name)
+			continue
+		}
+		require.Equal(t, StatusConflict, info.Status)
+		require.EqualError(t, err, "host tool is no longer offered", info.Name)
 	}
 }
