@@ -1553,6 +1553,7 @@ export type GraphCanvasProps = (GraphCanvasShared & {
 // @public
 export type GraphCanvasReady = {
     readonly state: 'ready';
+    readonly presentation?: 'panel' | undefined;
     readonly nodes: readonly CanvasNode[];
     readonly edges: readonly CanvasEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;

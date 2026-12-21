@@ -25,6 +25,10 @@
     grid-template-rows: minmax(0, auto) minmax(min(96px, 40%), 1fr) minmax(0, auto);
   }
 
+  .root[data-ov-presentation='panel']:not([data-ov-time='gap']) .tools:not(:empty) {
+    margin: 0;
+  }
+
   .root[data-ov-time='past'],
   .root[data-ov-time='gap'] {
     --_graph-ground: var(--ov-graph-canvas-past);

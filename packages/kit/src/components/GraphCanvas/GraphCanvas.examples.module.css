@@ -9,6 +9,14 @@
     border: 1px solid var(--ov-border-subtle);
   }
 
+  .panel {
+    height: 144px;
+  }
+
+  .panel[data-view='list'] {
+    height: 224px;
+  }
+
   .tall {
     height: 600px;
   }
