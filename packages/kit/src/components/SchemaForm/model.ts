@@ -636,12 +636,14 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
         draft.item = undefined;
       }
 
-      // A list whose element is a secret is not edited: a new element would start as an empty secret nobody typed.
-      if (draft.item?.control === 'secret') {
+      // A list whose element is a secret is not edited, and is a secret itself: a new element would start as a secret nobody typed, a removed one would move
+      // the caller's secrets, and an error under it may quote one.
+      if (draft.item?.secret === true) {
         draft.control = 'unsupported';
         draft.kind = undefined;
         draft.reason = SECRET_LIST;
         draft.item = undefined;
+        draft.secret = true;
       }
 
       // A group with nothing to draw, and a list whose elements cannot be changed, are not drawn.

@@ -570,10 +570,11 @@ const isMembers = (value: SchemaFormValue | undefined): value is SchemaFormObjec
 
 /**
  * What the person changed from `before` to `after`, among the fields that are drawn and apply, in the order of the model: the smallest place that holds each
- * change. A list whose length changed is one change of the whole list. A field that is not drawn, and a member no field describes, is never a change: they pass
- * through as they were. A secret is a change only when a replacement was typed.
+ * change. A list that had an element added or removed (its pointer in `whole`), or whose length changed, is one change of the whole list, so that no element is
+ * compared with another that took its place. A field that is not drawn, and a member no field describes, is never a change: they pass through as they were. A
+ * secret is a change only when a replacement was typed or it was cleared.
  */
-export function changesOf(model: FormModel, before: SchemaFormObject, after: SchemaFormObject, hidden: ReadonlySet<number>): readonly SchemaFormChange[] {
+export function changesOf(model: FormModel, before: SchemaFormObject, after: SchemaFormObject, hidden: ReadonlySet<number>, whole: ReadonlySet<string>): readonly SchemaFormChange[] {
   const changes: SchemaFormChange[] = [];
   type Frame = { readonly node: FieldNode; readonly path: FormPath; readonly before: SchemaFormValue | undefined; readonly after: SchemaFormValue | undefined };
   const frames = (nodes: readonly FieldNode[], path: FormPath, from: SchemaFormValue | undefined, to: SchemaFormValue | undefined): Frame[] =>
@@ -585,9 +586,10 @@ export function changesOf(model: FormModel, before: SchemaFormObject, after: Sch
       continue;
     }
 
+    const rebuilt = node.control === 'list' && whole.has(pointerOf(path));
     if (node.control === 'group' && isMembers(frame.before) && isMembers(frame.after)) {
       stack.push(...frames(node.kids, path, frame.before, frame.after));
-    } else if (node.control === 'list' && node.item !== undefined && Array.isArray(frame.before) && Array.isArray(frame.after) && frame.before.length === frame.after.length) {
+    } else if (!rebuilt && node.control === 'list' && node.item !== undefined && Array.isArray(frame.before) && Array.isArray(frame.after) && frame.before.length === frame.after.length) {
       const { item } = node;
       const from = frame.before as readonly SchemaFormValue[];
       const to = frame.after as readonly SchemaFormValue[];

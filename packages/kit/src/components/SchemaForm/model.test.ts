@@ -219,14 +219,17 @@ describe('admitModel', () => {
         ],
       },
       { name: 'tokens', types: ['array'], items: { types: ['string'], writeOnly: true } },
+      { name: 'creds', types: ['array'], items: { types: ['object'], writeOnly: true, children: [{ name: 'key', types: ['string'] }] } },
     ]);
-    const [auth, tokens] = read.nodes;
+    const [auth, tokens, creds] = read.nodes;
     expect(auth?.kids.map((kid) => [kid.name, kid.control, kid.secret])).toEqual([
       ['user', 'secret', true],
       ['pin', 'unsupported', true],
       ['keys', 'unsupported', true],
     ]);
-    expect(tokens?.control).toBe('unsupported');
+    // A list whose element is a secret is not edited, and is a secret itself: an error under it is not drawn as written.
+    expect([tokens?.control, tokens?.secret, tokens?.item]).toEqual(['unsupported', true, undefined]);
+    expect([creds?.control, creds?.secret, creds?.item]).toEqual(['unsupported', true, undefined]);
     expect(JSON.stringify(read)).not.toContain(SENTINEL);
   });
 

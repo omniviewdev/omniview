@@ -55,6 +55,12 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* The command beside a saved secret: Clear, or Keep saved once it is cleared. */
+  .secretActions {
+    display: flex;
+    justify-content: flex-end;
+  }
+
   /* A field the form does not edit: its name, and why, as muted text. It is never an input. */
   .unsupported {
     display: flex;

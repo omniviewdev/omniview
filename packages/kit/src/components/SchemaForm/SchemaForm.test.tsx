@@ -4,6 +4,7 @@ import axe from 'axe-core';
 import { Profiler, useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type * as TextInputModule from '../TextInput';
+import type * as DraftModule from './draft';
 import * as examples from './SchemaForm.examples';
 import { SchemaForm, type SchemaFormProps } from './SchemaForm';
 import { SCHEMA_FORM_BUDGETS, type SchemaFormField } from './model';
@@ -17,6 +18,19 @@ vi.mock('../TextInput', async (original) => {
     TextInput: (props: Parameters<typeof TextInputModule.TextInput>[0]) => {
       renders.text += 1;
       return actual.TextInput(props);
+    },
+  };
+});
+
+/** How many times the form placed the caller's errors among its fields: a walk of every field it draws. */
+const walks = vi.hoisted(() => ({ placed: 0 }));
+vi.mock('./draft', async (original) => {
+  const actual = await original<typeof DraftModule>();
+  return {
+    ...actual,
+    placedOf: (...args: Parameters<typeof actual.placedOf>) => {
+      walks.placed += 1;
+      return actual.placedOf(...args);
     },
   };
 });
@@ -398,9 +412,20 @@ describe('SchemaForm', () => {
 
   it('refuses an object that would draw more fields than the budget, and draws none', () => {
     const item = { types: ['object'] as const, children: [{ name: 'a', types: ['string'] as const }, { name: 'b', types: ['string'] as const }, { name: 'c', types: ['string'] as const }] };
-    render(<Draft fields={[{ name: 'list', label: 'Entry', types: ['array'], items: item }]} initial={{ list: Array.from({ length: 1700 }, () => ({})) }} />);
+    walks.placed = 0;
+    render(<Draft fields={[{ name: 'list', label: 'Entry', types: ['array'], items: item }]} initial={{ list: Array.from({ length: 1700 }, () => ({})) }} errors={{ '/list/0/a': 'Bad.' }} />);
     expect(screen.getByText(/more than 5000 fields/)).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
+    // The budget is asked first: the errors are not placed among fields that are not drawn.
+    expect(walks.placed).toBe(0);
+  });
+
+  it('starts a list that is not in the draft as a list when an element is added', () => {
+    const seen = vi.fn<(value: SchemaFormObject) => void>();
+    render(<Draft fields={[{ name: 'ports', label: 'Port', types: ['array'], items: { types: ['integer'] } }]} seen={seen} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Port' }));
+    expect(seen).toHaveBeenLastCalledWith({ ports: [0] });
+    expect(Array.isArray(seen.mock.lastCall?.[0].ports)).toBe(true);
   });
 });
 
@@ -477,6 +502,75 @@ describe('SchemaForm secrets', () => {
     expect(described(numbers()[0]!)).toContain('Enter a whole number.');
     expect(described(numbers()[1]!)).toContain('Port in use.');
     expect(seen).toHaveBeenLastCalledWith({ ports: [{ port: 80, token: 'typed-secret' }, { port: 80 }] });
+  });
+
+  it('does not edit a list of secrets, nor draw an error under it as written', () => {
+    render(
+      <Draft
+        fields={[
+          { name: 'tokens', label: 'Tokens', types: ['array'], items: { types: ['string'], writeOnly: true } },
+          { name: 'creds', label: 'Credentials', types: ['array'], items: { types: ['object'], writeOnly: true, children: [{ name: 'key', label: 'Key', types: ['string'] }] } },
+        ]}
+        initial={{ tokens: [SENTINEL], creds: [{ key: SENTINEL }] }}
+        errors={{ '/tokens/0': `${SENTINEL} is revoked.`, '/creds/0/key': `${SENTINEL} is revoked.` }}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /^Add/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(anywhere()).not.toContain(SENTINEL);
+    expect(screen.getAllByText(/This value was not accepted\./)).toHaveLength(2);
+  });
+
+  it('reports a list that had an element removed and one added as one change of the whole list, and no secret as replaced', async () => {
+    const sent = vi.fn();
+    const fields: SchemaFormField[] = [
+      {
+        name: 'ports',
+        label: 'Port',
+        types: ['array'],
+        items: { types: ['object'], children: [{ name: 'port', label: 'Number', types: ['integer'] }, { name: 'token', label: 'Token', types: ['string'], writeOnly: true }] },
+      },
+    ];
+    render(<Draft fields={fields} initial={{ ports: [{ port: 1, token: 'S-A', extra: 'x' }, { port: 2, token: 'S-B' }] }} onSubmit={sent} submit={{ label: 'Save' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Port 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Port' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveBeenCalledWith({
+      value: { ports: [{ port: 2, token: 'S-B' }, {}] },
+      changes: [{ op: 'set', pointer: '/ports', path: ['ports'], value: [{ port: 2, token: 'S-B' }, {}] }],
+    });
+  });
+
+  it('goes back to a supplied null, not to nothing, when a replacement is dropped', async () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'token', label: 'Token', types: ['string', 'null'], writeOnly: true }]} initial={{ token: null }} seen={seen} />);
+    await userEvent.type(screen.getByLabelText('Token'), 'x');
+    expect(seen).toHaveBeenLastCalledWith({ token: 'x' });
+    await userEvent.type(screen.getByLabelText('Token'), '{Escape}');
+    expect(seen).toHaveBeenLastCalledWith({ token: null });
+  });
+
+  it('clears a saved secret only with its Clear command: a removal, or null for a required field that may be null', async () => {
+    const seen = vi.fn();
+    const sent = vi.fn();
+    render(<Draft fields={[TOKEN, { name: 'pass', label: 'Pass', types: ['string', 'null'], writeOnly: true, required: true }]} initial={{ token: SENTINEL, pass: SENTINEL }} seen={seen} onSubmit={sent} submit={{ label: 'Save' }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear saved Token' }));
+    expect(seen).toHaveBeenLastCalledWith({ pass: SENTINEL });
+    expect(screen.getByLabelText<HTMLInputElement>('Token').placeholder).toBe('Not set');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear saved Pass' }));
+    expect(seen).toHaveBeenLastCalledWith({ pass: null });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveBeenLastCalledWith({
+      value: { pass: null },
+      changes: [
+        { op: 'remove', pointer: '/token', path: ['token'] },
+        { op: 'set', pointer: '/pass', path: ['pass'], value: null },
+      ],
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Keep saved Token' }));
+    expect(seen).toHaveBeenLastCalledWith({ pass: null, token: SENTINEL });
+    expect(screen.getByLabelText<HTMLInputElement>('Token').placeholder).toBe('Saved · hidden');
+    expect(anywhere()).not.toContain(SENTINEL);
   });
 
   it('keeps a list element that is cleared: an element goes only when Remove is asked', () => {

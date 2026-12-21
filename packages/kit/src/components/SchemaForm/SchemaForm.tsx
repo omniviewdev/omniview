@@ -51,8 +51,14 @@ export type SchemaFormSubmit = {
 };
 
 /**
- * What a submit reports: the whole draft (`value`: members no field describes, and fields that are not drawn, pass through as they were) and what the person
- * changed (`changes`, by JSON Pointer, enough to write a patch). A secret the person did not replace is the caller's own value in `value`, and is never a change.
+ * What a submit reports: the whole draft (`value`) and what the person changed (`changes`, by JSON Pointer, in the order of the fields). A secret the person
+ * did not replace or clear is the caller's own value in `value`, and is never a change.
+ *
+ * As a JSON Patch (RFC 6902): `set` is `add` (which also replaces), `remove` is `remove`. A list that had an element added or removed is one `set` of the whole
+ * list, whatever its length at the end; a list edited in place gives one change for each element that changed, by index. As a JSON Merge Patch (RFC 7396): a `set`
+ * of a member is the member, a `remove` is the member set to null, and a list cannot be patched by index there, so a change under a list index means setting the
+ * whole list from `value`. The value of a field that is not drawn (its condition does not hold) stays in `value` as it was or as the person left it before it was
+ * hidden, and is never listed; a member no field describes passes through in `value` and is never listed either.
  */
 export type SchemaFormSubmission = {
   readonly value: SchemaFormObject;
@@ -96,8 +102,10 @@ type Actions = {
   readonly number: (path: FormPath, integer: boolean, text: string, element: boolean) => void;
   /** What is typed into a secret: a replacement, or (empty) back to what the secret was. */
   readonly secret: (path: FormPath, text: string) => void;
-  /** A secret goes back to what it was: the caller's value, or absent. */
+  /** A secret goes back to what it was: the caller's value (null too), or absent. */
   readonly revert: (path: FormPath) => void;
+  /** The Clear command of a saved secret: the member is removed, or set to null for a required field that may be null. */
+  readonly clear: (path: FormPath, value: null | typeof REMOVE) => void;
   readonly add: (path: FormPath, item: FieldNode, length: number) => void;
   readonly remove: (path: FormPath, index: number, length: number) => void;
   readonly submit: () => void;
@@ -107,8 +115,8 @@ type Shared = {
   readonly problems: ReadonlyMap<string, string>;
   readonly errors: ReadonlyMap<string, string>;
   readonly pending: ReadonlyMap<string, Pending>;
-  /** The secrets a replacement was typed into, by pointer. */
-  readonly replaced: ReadonlySet<string>;
+  /** The secrets the person replaced or cleared, by pointer. */
+  readonly secrets: ReadonlyMap<string, SecretState>;
   /** The identities of the elements of each list that was added to or removed from, by its pointer. */
   readonly rows: ReadonlyMap<string, readonly string[]>;
   readonly hidden: ReadonlySet<number>;
@@ -128,10 +136,15 @@ type RowProps = Shared & {
   readonly original: SchemaFormValue | undefined;
 };
 
+/** What the person did to a secret: typed a replacement, or cleared the saved one with its command. */
+type SecretState = 'typed' | 'cleared';
+
 const ROOT: FormPath = Object.freeze([]);
 const NO_PENDING: ReadonlyMap<string, Pending> = new Map();
-const NO_REPLACED: ReadonlySet<string> = new Set();
+const NO_SECRETS: ReadonlyMap<string, SecretState> = new Map();
+const NO_STRUCTURE: ReadonlySet<string> = new Set();
 const NO_ROWS: ReadonlyMap<string, readonly string[]> = new Map();
+const NO_PROBLEMS: ReadonlyMap<string, string> = new Map();
 const EMPTY_OBJECT: SchemaFormObject = Object.freeze({});
 const EMPTY_LIST: readonly SchemaFormValue[] = Object.freeze([]);
 
@@ -211,32 +224,58 @@ type LeafProps = {
   readonly element: boolean;
   readonly sentence: string | undefined;
   readonly held: Pending | undefined;
-  readonly replaced: boolean;
+  readonly state: SecretState | undefined;
   readonly actions: Actions;
 };
 
-function Leaf({ node, label, path, value, original, element, sentence, held, replaced, actions }: LeafProps) {
+function Leaf({ node, label, path, value, original, element, sentence, held, state, actions }: LeafProps) {
   const message = messageOf(sentence);
 
   switch (node.control) {
-    case 'secret':
+    case 'secret': {
       // Its value is given to no part of the document: the input holds only what is typed, and says whether the caller's draft held one.
+      const saved = typeof original === 'string';
       return (
-        <Slot node={node} label={label} message={message} secret>
-          <SecretInput
-            presence={original === undefined ? 'unset' : 'set'}
-            changed={replaced}
-            invalid={message !== undefined}
-            onValueChange={(text) => {
-              actions.secret(path, text);
-            }}
-            onRevert={() => {
-              actions.revert(path);
-            }}
-            onCommit={actions.submit}
-          />
-        </Slot>
+        <>
+          <Slot node={node} label={label} message={message} secret>
+            <SecretInput
+              presence={saved && state !== 'cleared' ? 'set' : 'unset'}
+              changed={state === 'typed'}
+              invalid={message !== undefined}
+              onValueChange={(text) => {
+                actions.secret(path, text);
+              }}
+              onRevert={() => {
+                actions.revert(path);
+              }}
+              onCommit={actions.submit}
+            />
+          </Slot>
+          {saved ? (
+            <div className={styles.secretActions} data-ov-part="secret-actions">
+              {state === 'cleared' ? (
+                <IconButton
+                  icon="undo"
+                  label={`Keep saved ${label}`}
+                  onClick={() => {
+                    actions.revert(path);
+                  }}
+                />
+              ) : (
+                <IconButton
+                  icon="eraser"
+                  label={`Clear saved ${label}`}
+                  onClick={() => {
+                    actions.clear(path, node.required && node.nullable ? null : REMOVE);
+                  }}
+                />
+              )}
+            </div>
+          ) : null}
+        </>
       );
+    }
+
     case 'number': {
       const text = held?.text ?? (typeof value === 'number' ? numberText(value) : '');
       return (
@@ -371,7 +410,7 @@ const Row = memo(function Row(props: RowProps) {
               problems={props.problems}
               errors={props.errors}
               pending={props.pending}
-              replaced={props.replaced}
+              secrets={props.secrets}
               rows={props.rows}
               hidden={hidden}
               room={props.room}
@@ -396,7 +435,7 @@ const Row = memo(function Row(props: RowProps) {
       element={typeof props.segment === 'number'}
       sentence={sentence}
       held={props.pending.get(pointer)}
-      replaced={props.replaced.has(pointer)}
+      state={props.secrets.get(pointer)}
       actions={props.actions}
     />
   );
@@ -433,7 +472,7 @@ function ListRow({ row: shared, path, item, message }: ListProps) {
                 problems={shared.problems}
                 errors={shared.errors}
                 pending={shared.pending}
-                replaced={shared.replaced}
+                secrets={shared.secrets}
                 rows={shared.rows}
                 hidden={shared.hidden}
                 room={shared.room}
@@ -474,8 +513,10 @@ type Local = {
   /** The same, with each list element the person removed taken out, so that its places match the rows': what a secret has and goes back to. */
   readonly aligned: SchemaFormObject;
   readonly pending: ReadonlyMap<string, Pending>;
-  readonly replaced: ReadonlySet<string>;
+  readonly secrets: ReadonlyMap<string, SecretState>;
   readonly rows: ReadonlyMap<string, readonly string[]>;
+  /** The lists the person added an element to or removed one from: each is one change of the whole list. */
+  readonly structural: ReadonlySet<string>;
   /** The caller's errors these were made from, and the errors moved with the rows. */
   readonly source: ErrorList;
   readonly errors: ReadonlyMap<string, string>;
@@ -488,8 +529,9 @@ const fresh = (draft: SchemaFormObject, errors: ErrorList, next: number): Local 
   original: draft,
   aligned: draft,
   pending: NO_PENDING,
-  replaced: NO_REPLACED,
+  secrets: NO_SECRETS,
   rows: NO_ROWS,
+  structural: NO_STRUCTURE,
   source: errors,
   errors: errors.byPointer,
   next,
@@ -542,12 +584,14 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
   const { pending } = local;
   const shape = shapeOf(model, draft);
   const hidden = useMemo(() => hiddenOf(model, shape), [model, shape]);
+  // The budget is asked first, with work bounded by it: past it nothing else walks the fields, which are not drawn.
+  const count = useMemo(() => controlsOf(model, draft, hidden, SCHEMA_FORM_BUDGETS.controls), [model, draft, hidden]);
+  const over = count > SCHEMA_FORM_BUDGETS.controls;
   // Before a submit was tried, and with no number text held, the required marks say all there is to say: the problems are not made again for each change.
   const watched = tried || pending.size > 0 ? draft : EMPTY_OBJECT;
-  const problems = useMemo(() => problemsOf(model, watched, hidden, pending, tried), [model, watched, hidden, pending, tried]);
-  const placed = useMemo(() => (local.errors.size === 0 ? undefined : placedOf(model, draft, hidden)), [local.errors, model, draft, hidden]);
+  const problems = useMemo(() => (over ? NO_PROBLEMS : problemsOf(model, watched, hidden, pending, tried)), [over, model, watched, hidden, pending, tried]);
+  const placed = useMemo(() => (over || local.errors.size === 0 ? undefined : placedOf(model, draft, hidden)), [over, local.errors, model, draft, hidden]);
   const unplaced = useMemo(() => (placed === undefined ? [] : [...local.errors].filter(([pointer]) => !placed.has(pointer))), [local.errors, placed]);
-  const count = useMemo(() => controlsOf(model, draft, hidden, SCHEMA_FORM_BUDGETS.controls), [model, draft, hidden]);
 
   const latest = useRef({ draft, local, onValueChange, onSubmit, submit, model, hidden });
   useLayoutEffect(() => {
@@ -580,16 +624,32 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
       return;
     }
 
-    now.onSubmit?.({ value: now.draft, changes: changesOf(now.model, now.local.original, now.draft, now.hidden) });
+    now.onSubmit?.({ value: now.draft, changes: changesOf(now.model, now.local.original, now.draft, now.hidden, now.local.structural) });
   }, []);
 
   const actions = useMemo<Actions>(() => {
+    const marked = (path: FormPath, state: SecretState | undefined): ReadonlyMap<string, SecretState> => {
+      const { secrets } = latest.current.local;
+      const key = pointerOf(path);
+      if (secrets.get(key) === state) {
+        return secrets;
+      }
+
+      const next = new Map(secrets);
+      if (state === undefined) {
+        next.delete(key);
+      } else {
+        next.set(key, state);
+      }
+
+      return next;
+    };
+
     const revert = (path: FormPath) => {
       const { draft: current, local: kept } = latest.current;
-      const key = pointerOf(path);
-      const replaced = new Set(kept.replaced);
-      replaced.delete(key);
-      emit(change(current, path, readAt(kept.aligned, path) ?? REMOVE), { replaced });
+      // Absent goes back to absent, and a supplied null to null.
+      const before = readAt(kept.aligned, path);
+      emit(change(current, path, before === undefined ? REMOVE : before), { secrets: marked(path, undefined) });
     };
 
     return {
@@ -621,16 +681,19 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
           return;
         }
 
-        const { draft: current, local: kept } = latest.current;
-        const key = pointerOf(path);
-        emit(change(current, path, text), { replaced: kept.replaced.has(key) ? kept.replaced : new Set(kept.replaced).add(key) });
+        emit(change(latest.current.draft, path, text), { secrets: marked(path, 'typed') });
       },
       revert,
+      clear: (path, value) => {
+        emit(change(latest.current.draft, path, value), { secrets: marked(path, 'cleared') });
+      },
       add: (path, item, length) => {
         const { draft: current, local: kept } = latest.current;
         const list = pointerOf(path);
         const rows = new Map(kept.rows).set(list, [...idsOf(kept.rows, list, length), `new${String(kept.next)}`]);
-        emit(change(current, [...path, length], starter(item)), { rows, next: kept.next + 1 });
+        // A list that is not in the draft yet starts as a list, as the model says, not as an object of indices.
+        const next = Array.isArray(readAt(current, path)) ? change(current, [...path, length], starter(item)) : change(current, path, Object.freeze([starter(item)]));
+        emit(next, { rows, next: kept.next + 1, structural: new Set(kept.structural).add(list) });
       },
       remove: (path, index, length) => {
         const { draft: current, local: kept } = latest.current;
@@ -642,7 +705,8 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
           rows,
           aligned,
           pending: shiftMap(kept.pending, list, index),
-          replaced: shiftSet(kept.replaced, list, index),
+          secrets: shiftMap(kept.secrets, list, index),
+          structural: new Set(shiftSet(kept.structural, list, index)).add(list),
           errors: shiftMap(kept.errors, list, index),
         });
       },
@@ -662,7 +726,7 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
     attempt();
   };
 
-  if (count > SCHEMA_FORM_BUDGETS.controls) {
+  if (over) {
     return (
       <Notice tone="error" title="This object cannot be edited here" live="alert">
         {`It needs more than ${String(SCHEMA_FORM_BUDGETS.controls)} fields to be drawn.`}
@@ -694,7 +758,7 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
             problems={problems}
             errors={local.errors}
             pending={pending}
-            replaced={local.replaced}
+            secrets={local.secrets}
             rows={local.rows}
             hidden={hidden}
             room={SCHEMA_FORM_BUDGETS.controls - count}
