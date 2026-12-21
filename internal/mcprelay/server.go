@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,13 +51,6 @@ const (
 	maxRequestBytes   = 1 << 20
 	bodyReadTimeout   = 5 * time.Second
 	discoveryTimeout  = 10 * time.Second
-
-	instructions = "Omniview exposes tools from installed plugins and from Omniview itself. Tool names are `<plugin>_<tool>`; " +
-		"Omniview's own are `omniview_<area>_<verb>`. Tools that take `connection_id` act on one plugin connection (one cluster, " +
-		"one account); call `<plugin>_list_connections` first to get IDs and the tools permitted on each connection. " +
-		"A plugin's resources are reached through its `<plugin>_resource_*` tools: call `<plugin>_resource_discover` with " +
-		"operation `catalog` to learn the live operations and their arguments. " +
-		"Calls that the user has not permitted return an error result; pick another connection or ask the user."
 )
 
 // ConfigStore persists the relay document.
@@ -103,6 +97,9 @@ type Options struct {
 	// Notifier is the application the relay tells about its status, its tools and its settings, and asks for the
 	// clipboard and for the window of a call. nil: none, the relay runs headless (notifier.go).
 	Notifier Notifier
+	// Instructions gives the text of the plugins that is shown in the instructions of a session (instructions.go); nil: the
+	// instructions are the host's text alone.
+	Instructions InstructionSource
 }
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
@@ -143,6 +140,12 @@ type Relay struct {
 	lifecycleCancel      context.CancelFunc
 	unsubscribeTools     func()
 	unsubscribeBorrowed  func()
+
+	instructionSource       InstructionSource
+	unsubscribeInstructions func()
+	// instructionsDirty says the source changed since the instructions were composed last.
+	instructionsDirty atomic.Bool
+	instructionsText  string // guarded by mu: the composed instructions
 
 	mu                    sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
 	cfg                   Config
@@ -228,9 +231,10 @@ func New(o Options) *Relay {
 		r.log.Infow(context.Background(), "MCP invocation audit", "event", event)
 	})
 	r.authority.OnSessionEnd(r.sessionEnded)
+	r.instructionSource = o.Instructions
 	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
 	serverOptions := &mcp.ServerOptions{
-		Instructions:       instructions,
+		Instructions:       r.composeNow(),
 		KeepAlive:          keepAliveInterval,
 		InitializedHandler: r.onInitialized,
 	}
@@ -256,6 +260,9 @@ func New(o Options) *Relay {
 	}
 	if o.BorrowedChanged != nil {
 		r.unsubscribeBorrowed = o.BorrowedChanged(r.requestDiscovery)
+	}
+	if r.instructionSource != nil {
+		r.unsubscribeInstructions = r.instructionSource.Subscribe(r.instructionsChanged)
 	}
 	r.wireProviders()
 	r.wireSubscriptions()
@@ -291,6 +298,9 @@ func (r *Relay) ServiceShutdown() error {
 	}
 	if r.unsubscribeBorrowed != nil {
 		r.unsubscribeBorrowed()
+	}
+	if r.unsubscribeInstructions != nil {
+		r.unsubscribeInstructions()
 	}
 	for _, unsubscribe := range r.unsubscribeHost {
 		unsubscribe()
@@ -650,6 +660,7 @@ func (r *Relay) discoverLoop() {
 }
 
 func (r *Relay) discover(revision uint64) {
+	r.recomposeInstructions()
 	hosted, hostCalls := hostCatalog(r.hostTools)
 	declared := r.tools.ListAll()
 	catalog := BuildCatalog(declared)
