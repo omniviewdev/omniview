@@ -59,7 +59,7 @@ func (p *scriptedSourceProvider) OpenSourceStream(ctx context.Context, request r
 	return stream, nil
 }
 
-func sourceTestFixture(t *testing.T, configure ...func(*scriptedSourceProvider)) (*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget) {
+func sourceTestFixture(t testing.TB, configure ...func(*scriptedSourceProvider)) (*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget) {
 	t.Helper()
 	ctrl, events := newTestControllerWithEmitter(t)
 	base := &mockProvider{

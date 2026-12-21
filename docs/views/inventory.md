@@ -96,6 +96,13 @@ The checks plan's problems vocabulary (`stale`, `flapping`, `unknown`) and the s
 
 ## 4. Callers of the source view methods
 
+**Moved (V3).** The methods in this section are gone, and a search of the host finds no caller of them. This section is the list the move started from, and its tables name the callers as they were. Where each one stands now:
+
+- The Wails methods (4.1) and the controller's public methods are replaced by `viewdata.Service` (`Open`, `Close`, `Visible`, `Sync`, `Refresh`, `Pull`; V3 PR 4a). The runtime's client for it is `packages/omniviewdev-runtime/src/viewdata/client.ts`, and the binding store (`src/viewdata/store.ts`) is its only caller.
+- A plugin page reads through `useBinding`, in `@omniviewdev/runtime/ui/v2` and in the contribution runtime (V3 PR 4b). The Kubernetes plugin's data hooks, follow hooks and sidebar moved with its three PRs (V3 PRs 11 to 13), except the collection read of `kinds/detail/useKindObject.ts:103`, which still calls `useResources` on `origin/feature/ui-next` (its tests, and `sidebar/testing.ts`, also name it). The AWS plugin moves in V3 PR 15, and until it does its hooks (`resources/detail/useKindObject.ts`, `resources/useKindRows.ts`, `sidebar/useSidebarCounts.ts`) import `useResources` from `ui/v2`.
+- `useResources` is still exported by `ui/v2` and by the contribution runtime, and the extension fence still passes it (`ui-next/plugins/host/extensionRuntime.ts`). It leaves them when no first-party plugin imports it there (V3 PR 14). The main entry keeps it, on the binding store, for the old app: `ui/components/tables/Resources/EnumerableResourceTable.tsx` and `ui/features/builtinplugins/grafana/SampleResource.tsx`. The brief of V3 counted one caller in the old app; there are two.
+- The workspace probe (`e2e/fixtures/workspace-probe/ui/src/ResourceBenchmark.tsx`) and the render and app benchmarks (4.4) are not changed by V3.
+
 The four methods are `OpenSourceView`, `SyncSourceView`, `RefreshSourceView` and `CloseSourceView`. A page reaches them only through `openSourceView` in the runtime. `GetSourceStates` and `RetryConnectionSources` are not source view methods and are not listed.
 
 ### 4.1 The chain, from the bridge down

@@ -106,7 +106,7 @@ func newTickService(t *testing.T, configure ...func(*scriptedSourceProvider)) *t
 
 // newTickServiceOver is newTickService for the windows of a realm that the test made, over the policy of the host that it made: the caller of the service is the realm's window. A nil policy
 // admits every window and certifies what the hub asks of it, as the host's does for a window.
-func newTickServiceOver(t *testing.T, realm hostWindowRealm, authorizer invocation.Authorizer, configure ...func(*scriptedSourceProvider)) *tickService {
+func newTickServiceOver(t testing.TB, realm hostWindowRealm, authorizer invocation.Authorizer, configure ...func(*scriptedSourceProvider)) *tickService {
 	t.Helper()
 	ctrl, events, provider, target := sourceTestFixture(t, append([]func(*scriptedSourceProvider){withDefaultRepresentation, withJobType}, configure...)...)
 	ctrl.boundary = invocation.NewBoundary(authorizer)
