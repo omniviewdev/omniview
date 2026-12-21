@@ -40,7 +40,8 @@ func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request
 	return h.watch(ctx, principal, request, detail, false)
 }
 
-// ErrFollowNotCovered means an action's answer cannot be kept current by this watch.
+// ErrFollowNotCovered means an action's answer lacks coverage. A live interest
+// limit instead returns a [FollowCapacityError], which can wait for room.
 var ErrFollowNotCovered = errors.New("changes to a followed resource type are not being recorded")
 
 // WatchFollow holds a native change watch only if history or an active stream covers every selection.
@@ -52,13 +53,10 @@ func (h *Hub) WatchFollow(ctx context.Context, principal invocation.Principal, c
 
 // A connection with no type needs its own recorded population. A named type
 // must be recorded in the requested scope or have an active interest there.
-func (h *Hub) coversFollow(ctx context.Context, w *watch, reach access.Reach, want []liveWant) bool {
+func (h *Hub) checkFollow(ctx context.Context, w *watch, reach access.Reach, want []liveWant) error {
 	changes := &w.entry.changes
-	if !h.gate.Active() {
-		return false
-	}
-	if len(changes.Connections) == 0 && changes.Root == nil {
-		return len(reach.Allow()) > 0
+	if !h.gate.Active() || len(changes.Connections) == 0 && changes.Root == nil && len(reach.Allow()) == 0 {
+		return ErrFollowNotCovered
 	}
 	covered := func(key access.Key, typ string, scope resourcev2.QueryScope) bool {
 		if h.gate.Enabled(key.Plugin, key.Connection) && recordedScope(reach, key, typ, scope) {
@@ -71,18 +69,18 @@ func (h *Hub) coversFollow(ctx context.Context, w *watch, reach access.Reach, wa
 		connection := &changes.Connections[i]
 		key := access.Key{Plugin: connection.PluginID, Connection: connection.Connection}
 		if len(connection.Types) == 0 && !covered(key, "", connection.Scope) {
-			return false
+			return ErrFollowNotCovered
 		}
 		for _, typ := range connection.Types {
 			if !covered(key, typ, connection.Scope) {
-				return false
+				return ErrFollowNotCovered
 			}
 		}
 	}
 	if root := changes.Root; root != nil {
 		address := root.Target.Reference.Address
 		if !covered(rootKey(root), address.Type, queryScopeOf(address.Scope)) {
-			return false
+			return ErrFollowNotCovered
 		}
 	}
 	// Wait only for populations not already covered by this read's history.
@@ -132,9 +130,11 @@ func (h *Hub) watch(ctx context.Context, principal invocation.Principal, request
 	if live {
 		want = h.watches.establish(ctx, w, n.reach, h.watches.signatureOf(n.reach.Allow()), follow)
 	}
-	if follow && !h.coversFollow(ctx, w, n.reach, want) {
-		h.watches.abandon(w)
-		return Watch{}, ErrFollowNotCovered
+	if follow {
+		if err = h.checkFollow(ctx, w, n.reach, want); err != nil {
+			h.watches.abandon(w)
+			return Watch{}, err
+		}
 	}
 	if live && ctx.Err() != nil {
 		h.watches.abandon(w)
@@ -709,8 +709,10 @@ func (h *Hub) deltaOf(ctx context.Context, c *call, w *watch, cursor string, hel
 			causes |= resetLive
 		}
 	}
-	if held.follow && !h.coversFollow(ctx, w, c.reach, want) {
-		return held, ErrFollowNotCovered
+	if held.follow {
+		if err = h.checkFollow(ctx, w, c.reach, want); err != nil {
+			return held, err
+		}
 	}
 	if entry.ticks != nil && ctx.Err() != nil {
 		return held, ctx.Err()

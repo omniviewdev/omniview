@@ -144,9 +144,9 @@ func (v *readView) take() ([]Item, bool) {
 	defer u.mu.Unlock()
 	if v.closed {
 		switch {
-		case !v.denied || v.finished:
+		case v.finished:
 			return nil, true
-		case !v.denialSent:
+		case v.denied && !v.denialSent:
 			v.denialSent = true
 			return v.denialLocked(), false
 		}
