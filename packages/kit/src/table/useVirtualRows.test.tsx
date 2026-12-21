@@ -92,7 +92,7 @@ describe('windowing', () => {
       const mounted = rows.items();
       expect(mounted[0]).toBeLessThanOrEqual(index);
       expect(mounted.at(-1)).toBeGreaterThanOrEqual(index + 21);
-      expect(mounted.length).toBeLessThanOrEqual(4 * 22 + 6);
+      expect(mounted.length).toBeLessThanOrEqual(22 + 2 * 22 + 40 + 6);
       rows.scrollTo(index * 28);
     }
   });
@@ -108,6 +108,14 @@ describe('windowing', () => {
     }
   });
 
+  it('uses unused leading space at either limit for a paired reversal', () => {
+    const rows = mount({ ...base, viewport: 886, rowHeight: 28, count: 315, anticipate: true });
+    for (const index of [36, 21, 6]) rows.scrollTo(index * 28);
+    expect(rows.items().at(-1)).toBeGreaterThanOrEqual(36 + 30);
+    for (const index of [216, 236, 256]) rows.scrollTo(index * 28);
+    expect(rows.items()[0]).toBeLessThanOrEqual(216);
+  });
+
   it('covers acceleration and a bounce at either limit without growing the window on every lap', () => {
     const rows = mount({ ...base, viewport: 886, rowHeight: 28, count: 315, anticipate: true });
     let top = 0;
@@ -121,8 +129,8 @@ describe('windowing', () => {
         expect(mounted[0]).toBeLessThanOrEqual(top);
         expect(mounted.at(-1)).toBeGreaterThanOrEqual(top + 31);
         rows.scrollTo(top * 28);
-        const previous = i === 0 ? 32 : Math.max(8, stride);
-        expect(rows.items().length).toBeLessThanOrEqual(32 + stride + Math.max(8, stride + 4) + previous + 6);
+        const lead = stride + Math.max(8, stride + 4);
+        expect(rows.items().length).toBeLessThanOrEqual(32 + lead + (i === 0 ? 20 : Math.max(8, stride)) + 6);
       }
     }
   });

@@ -58,23 +58,23 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
     let after = range.overscan;
     if (anticipate) {
       const stride = previous?.count === range.count ? range.startIndex - previous.startIndex : 0;
-      if (stride !== 0) {
-        const viewport = range.endIndex - range.startIndex + 1;
-        const distance = Math.abs(stride);
-        if (distance > step / 2 && distance <= 2 * viewport) {
-          // Two steps delivered together should move the window, not double its
-          // padding and force another round of mounts. Estimate one step from both.
-          const speed = lastStride * stride > 0 ? Math.min(distance, Math.abs(lastStride)) : distance;
-          // A short net movement can be the start of a reversal. Retain the existing
-          // trailing rows during braking, without mounting anything farther behind.
-          const retained = stride > 0 ? range.startIndex - start : end - range.endIndex;
-          const braking = lastStride * stride > 0 && distance < Math.abs(lastStride);
-          const trail = Math.max(range.overscan, Math.min(viewport, braking ? retained : speed));
-          // Leave one range step for acceleration between the two wheel inputs.
-          const lead = Math.min(2 * viewport, Math.max(distance, speed + Math.max(range.overscan, speed + step)));
-          before = stride > 0 ? trail : lead;
-          after = stride > 0 ? lead : trail;
-        }
+      const viewport = range.endIndex - range.startIndex + 1;
+      const distance = Math.abs(stride);
+      if (distance > step / 2 && distance <= 2 * viewport) {
+        // Estimate one step from consecutive events, even if one delivered a pair.
+        const continuing = lastStride * stride > 0;
+        const speed = continuing ? Math.min(distance, Math.abs(lastStride)) : distance;
+        const lead = Math.min(2 * viewport, Math.max(distance, speed + Math.max(range.overscan, speed + step)));
+        const remaining = stride > 0 ? range.count - 1 - range.endIndex : range.startIndex;
+        // Reuse the part of the prediction beyond the data for a bounce. During
+        // braking keep already mounted rows for one event, but never fetch more behind.
+        const retained = stride > 0 ? range.startIndex - start : end - range.endIndex;
+        const braking = continuing && distance < Math.abs(lastStride);
+        const base = Math.max(range.overscan, Math.min(viewport, speed));
+        const reverse = braking ? Math.min(retained, Math.abs(lastStride), 2 * viewport) : base;
+        const trail = Math.max(reverse, Math.min(lead, base + Math.max(0, lead - remaining)));
+        before = stride > 0 ? trail : lead;
+        after = stride > 0 ? lead : trail;
       }
       lastStride = stride;
       previous = range;
