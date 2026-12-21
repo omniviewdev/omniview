@@ -33,6 +33,7 @@ Share the diagnostic fields, not whole log files. Logs can contain private resou
 | `view/` | React that only draws: the page, its panes, the views and the states of the history. |
 | `core/schema.ts`, `core/windowMemory.ts` | The first open of Explore as data: the map of a connection's kinds and the cards beside it (`schema.ts`), and what a window remembers of it (`windowMemory.ts`). |
 | `core/disclosure.ts`, `core/explainEdge.ts`, `view/Facts.tsx`, `view/GraphDetailLayer.tsx` | What the card and the inspector say of a resource or a relationship (the facts, made once and drawn once), the read of why a line links its ends, and the layer that gives the canvas its cards and gives the signals the cards in view (see "What a card says"). `view/GraphMeasureChoice.tsx`, `view/GraphSignalObserver.tsx` and `view/graphSignalValues.ts` are the choice of live measures and what turns the cards in view into values. |
+| `core/focus.ts`, `view/GraphFocus.tsx` | What the page says to the window's page context that it is focused on (see "What the page says it is focused on"). |
 | `testing.ts` | Invented resources and answers for the tests, and the page's other fakes (the kinds, the connections, the timers, the memory): the host's reads and the bindings of its graph arm are the one double of `ui-next/testing/graphDouble.ts`. |
 
 ## The route
@@ -126,6 +127,14 @@ A page that is told when the history changes redraws only when something did, an
 - **In Structure** the canvas does not follow the rings rule above: a flow keeps its last layout and applies each change to it, so that nothing that stayed moves and no change fits the view again (see "Structure stays still").
 
 Counted in `view/GraphPage.live.test.tsx`: over refreshes that grow and shrink a graph, the nodes that stay and moved, and the times the view was fitted again, are 0 each; the mark that the graph is being updated is drawn 0 times for a refresh under 400 ms and once for one that lasts longer. `packages/kit/src/components/GraphCanvas/layout.test.ts` holds the layout to the same, node by node, through sixty rounds of nodes coming and going.
+
+## What the page says it is focused on
+
+The window keeps one bounded record of the page on screen (`ui-next/shell/core/context/README.md`). The Graph page writes one member of it, its focus, through `usePageContext().setFocus`: the resource of the node that is selected on the canvas (`focusOf`, `core/focus.ts`), in the route its own node came with, labelled with its name. `view/GraphFocus.tsx` is the one part of the page that hears the record, so that a change of it draws that part and not the page; it writes when the selection moves to another resource and when the node's name or incarnation changes, and lets go of the focus when the page is let go of.
+
+- **None** for nothing selected (the inspector then shows the centre, which the person did not choose), a relationship, a stub, a resource that is gone (a ghost, or a version that was replaced), and a node of another plugin than the page's. A resource subject names no plugin, so the record would read it as one of the page's own.
+- **Another connection is allowed.** The links of a graph reach other connections of the plugin, and a selected node of one names its own connection in the focus. The record's other members stay of the page's connection.
+- **Only the page's own selection is read.** The kit's canvas engine is not asked for anything, and the route and `requestOf` are as they were. A page the tab has left, which the page host keeps on screen while the next loads, writes nothing (it is refused the instance of the place it was drawn for).
 
 ## What a card says
 

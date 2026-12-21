@@ -17,6 +17,7 @@ import { LANDMARK } from '../words';
 import { Centre } from './Centre';
 import { Explorer } from './Explorer';
 import { ComparePane } from './Compare';
+import { GraphFocus } from './GraphFocus';
 import { Inspector } from './Inspector';
 import styles from './Page.module.css';
 import { VersionPane } from './VersionPane';
@@ -132,6 +133,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   const three = state.access.kind === 'ready' && state.request.view !== 'query';
   return (
     <div className={styles.page} data-panes={three ? 'three' : 'two'}>
+      <GraphFocus state={state} />
       <Explorer model={model} state={state} say={say} timeZone={timeZone} />
       <Centre model={model} state={state} say={say} timeZone={timeZone} openSettings={openSettings} />
       {three ? <Details model={model} state={state} say={say} timeZone={timeZone} /> : null}
