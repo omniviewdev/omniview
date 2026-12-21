@@ -57,7 +57,7 @@ type World struct {
 // t.TempDir it is removed robustly: the Go command extracts module caches
 // read-only, and a late writer (a flushing Go telemetry or cache writer) can
 // create an entry while the removal scans, which makes a plain RemoveAll end in
-// ENOTEMPTY on the top directory. The cleanup makes the whole tree writable and
+// ENOTEMPTY on the top directory. Cleanup fixes permissions if needed and
 // retries the removal for a bounded time; only a directory that survives every
 // retry fails the test. It is registered at creation, so it runs after the
 // cleanups registered later (LIFO) that still need the files.
@@ -70,10 +70,15 @@ func TempDir(t testing.TB) string {
 	t.Cleanup(func() {
 		deadline := time.Now().Add(3 * time.Second)
 		for {
-			makeWritable(directory)
 			err := os.RemoveAll(directory)
 			if err == nil {
 				return
+			}
+			if errors.Is(err, fs.ErrPermission) {
+				makeWritable(directory)
+				if err = os.RemoveAll(directory); err == nil {
+					return
+				}
 			}
 			if time.Now().After(deadline) {
 				t.Errorf("sdktest.TempDir cleanup: %v", err)
@@ -148,7 +153,7 @@ func (w *World) Environment() []string {
 	return []string{
 		"GOENV=off", "GOMODCACHE=" + w.ModCache, "GOPROXY=file://" + w.Proxy, "GOSUMDB=off",
 		"GOPRIVATE=", "GONOPROXY=", "GONOSUMDB=", "GOINSECURE=", "GOFLAGS=-modcacherw",
-		"GOTOOLCHAIN=local", "GOWORK=off",
+		"GOTOOLCHAIN=local", "GOWORK=off", "GOCACHE=" + BuildCache(),
 	}
 }
 
@@ -179,29 +184,41 @@ func (w *World) Runner() devsdk.Runner {
 	}
 }
 
-// ambientModCache is the module cache this test binary started with. Tests move
-// HOME and GOMODCACHE into scratch worlds; the repository's pinned releases still
-// live here, so resolving them never depends on the environment at call time.
-var ambientModCache = func() string {
-	output, err := exec.Command("go", "env", "GOMODCACHE").Output()
-	if err != nil {
-		return ""
+// Capture both caches before tests move HOME and GOMODCACHE into scratch worlds.
+var ambient = func() (paths struct{ GOMODCACHE, GOCACHE string }) {
+	output, err := exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE").Output()
+	if err == nil {
+		_ = json.Unmarshal(output, &paths)
 	}
-	return strings.TrimSpace(string(output))
+	return paths
 }()
+
+// BuildCache returns the content-addressed Go build cache shared by child
+// compilers. Module downloads and extracted sources stay private to each world.
+func BuildCache() string { return ambient.GOCACHE }
+
+type pin struct{ Dir, Version string }
+
+var pins = make(map[string]pin)
+var pinsMu sync.Mutex
 
 // PinnedSDK returns the extracted directory of the plugin SDK release this
 // repository is pinned to, from the ambient module cache.
 func PinnedSDK(t testing.TB) string { return pinnedModule(t, devsdk.Module).Dir }
 
 // pinnedModule resolves a module of this repository's build list.
-func pinnedModule(t testing.TB, path string) (listed struct{ Dir, Version string }) {
+func pinnedModule(t testing.TB, path string) (listed pin) {
 	t.Helper()
+	pinsMu.Lock()
+	defer pinsMu.Unlock()
+	if cached, ok := pins[path]; ok {
+		return cached
+	}
 	_, source, _, _ := runtime.Caller(0)
 	repository := filepath.Join(filepath.Dir(source), "..", "..", "..")
 	cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-json", path)
 	cmd.Dir = repository
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOMODCACHE="+ambientModCache)
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOMODCACHE="+ambient.GOMODCACHE)
 	output, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("cannot resolve %s in the controller's module graph: %v", path, err)
@@ -209,6 +226,7 @@ func pinnedModule(t testing.TB, path string) (listed struct{ Dir, Version string
 	if err = json.Unmarshal(output, &listed); err != nil || listed.Dir == "" {
 		t.Fatalf("the controller's module cache has no extracted %s: %v", path, err)
 	}
+	pins[path] = listed
 	return listed
 }
 
@@ -217,11 +235,13 @@ func pinnedModule(t testing.TB, path string) (listed struct{ Dir, Version string
 // make releases that lack the isolation capability.
 func (w *World) PublishSDK(version string, mutate func(tree string)) Release {
 	w.t.Helper()
-	tree := filepath.Join(w.Root, "tree-"+strings.ReplaceAll(version, "/", "_"))
-	copyTree(w.t, PinnedSDK(w.t), tree)
-	if mutate != nil {
-		mutate(tree)
+	source := PinnedSDK(w.t)
+	if mutate == nil {
+		return w.publishPin(devsdk.Module, version, source)
 	}
+	tree := filepath.Join(w.Root, "tree-"+strings.ReplaceAll(version, "/", "_"))
+	copyTree(w.t, source, tree)
+	mutate(tree)
 	return w.publishTree(devsdk.Module, version, tree)
 }
 
@@ -249,15 +269,59 @@ func (w *World) PublishRequiring(path, version string, requires ...Release) Rele
 func (w *World) PublishPinned(path string) Release {
 	w.t.Helper()
 	listed := pinnedModule(w.t, path)
-	return w.publishTree(path, listed.Version, listed.Dir)
+	return w.publishPin(path, listed.Version, listed.Dir)
 }
 
-func (w *World) publishTree(path, version, tree string) Release {
+// Only immutable pinned inputs qualify. Cache the actual proxy bytes, never a
+// verifier result or a file that another world could modify.
+type proxyRelease struct {
+	release Release
+	archive []byte
+	goMod   []byte
+}
+
+var archives = make(map[module.Version]proxyRelease)
+var archivesMu sync.Mutex
+
+func (w *World) publishPin(path, version, tree string) Release {
+	w.t.Helper()
+	key := module.Version{Path: path, Version: version}
+	archivesMu.Lock()
+	defer archivesMu.Unlock()
+	directory := w.proxyDirectory(path)
+	archive := filepath.Join(directory, version+".zip")
+	if cached, ok := archives[key]; ok {
+		if err := os.WriteFile(archive, cached.archive, 0o600); err != nil {
+			w.t.Fatal(err)
+		}
+		w.writeMetadata(directory, version, cached.goMod)
+		return cached.release
+	}
+	release := w.publishTree(path, version, tree)
+	data, err := os.ReadFile(archive)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	goMod, err := os.ReadFile(filepath.Join(directory, version+".mod"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	archives[key] = proxyRelease{release: release, archive: data, goMod: goMod}
+	return release
+}
+
+func (w *World) proxyDirectory(path string) string {
 	w.t.Helper()
 	directory := filepath.Join(w.Proxy, filepath.FromSlash(path), "@v")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
+	return directory
+}
+
+func (w *World) publishTree(path, version, tree string) Release {
+	w.t.Helper()
+	directory := w.proxyDirectory(path)
 	archive := filepath.Join(directory, version+".zip")
 	file, err := os.Create(archive)
 	if err != nil {
@@ -275,19 +339,24 @@ func (w *World) publishTree(path, version, tree string) Release {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.writeMetadata(directory, version, goMod)
+	return Release{Module: path, Version: version, ModuleSum: moduleSum, GoModSum: goModSum(w.t, goMod)}
+}
+
+func (w *World) writeMetadata(directory, version string, goMod []byte) {
+	w.t.Helper()
 	for name, data := range map[string][]byte{
 		version + ".mod":  goMod,
 		version + ".info": []byte(fmt.Sprintf("{\"Version\":%q,\"Time\":\"2026-11-08T00:00:00Z\"}\n", version)),
 	} {
-		if err = os.WriteFile(filepath.Join(directory, name), data, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(directory, name), data, 0o600); err != nil {
 			w.t.Fatal(err)
 		}
 	}
 	versions, _ := os.ReadFile(filepath.Join(directory, "list"))
-	if err = os.WriteFile(filepath.Join(directory, "list"), append(versions, []byte(version+"\n")...), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "list"), append(versions, []byte(version+"\n")...), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
-	return Release{Module: path, Version: version, ModuleSum: moduleSum, GoModSum: goModSum(w.t, goMod)}
 }
 
 func goModSum(t testing.TB, goMod []byte) string {

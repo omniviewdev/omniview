@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -221,6 +222,10 @@ func TestPluginProfilingStatusesRecheckEarlierResults(t *testing.T) {
 }
 
 func TestPluginProfilingStatusesShareOnePollDeadline(t *testing.T) {
+	synctest.Test(t, checkProfilingPollDeadline)
+}
+
+func checkProfilingPollDeadline(t *testing.T) {
 	firstEntered := make(chan struct{})
 	first := profilingTestBackend(func(ctx context.Context) (*lifecyclepb.ProfilingStatusResponse, error) {
 		close(firstEntered)

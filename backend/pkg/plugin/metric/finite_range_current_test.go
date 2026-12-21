@@ -3,6 +3,7 @@ package metric
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -53,6 +54,10 @@ func finiteCurrentRangeProvider(t *testing.T, allowed bool, age time.Duration) (
 }
 
 func TestFiniteRangeToCurrentPreservesPhysicalMetadataAndCacheOwnership(t *testing.T) {
+	synctest.Test(t, testFiniteRangeToCurrentPreservesPhysicalMetadataAndCacheOwnership)
+}
+
+func testFiniteRangeToCurrentPreservesPhysicalMetadataAndCacheOwnership(t *testing.T) {
 	c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 	seed := finiteTestReceive(t, finiteTestRead(c, ctx, spec))
 	require.NoError(t, seed.err)
@@ -99,7 +104,7 @@ func TestFiniteRangeToCurrentRefusesUnknownStaleFutureAndGapSamples(t *testing.T
 		{name: "terminal gap", allowed: true, age: 2 * time.Minute, change: func(r *sdk.ResourceMetricsResponse) { r.Results[0].Points[10].Value = nil }},
 		{name: "incomplete range", allowed: true, age: 2 * time.Minute, change: func(r *sdk.ResourceMetricsResponse) { r.Complete = false }},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		runFiniteCase(t, tc.name, func(t *testing.T) {
 			c, provider, ctx, spec := finiteCurrentRangeProvider(t, tc.allowed, tc.age)
 			original := provider.response
 			provider.response = func(query sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {
@@ -120,7 +125,7 @@ func TestFiniteRangeToCurrentRefusesUnknownStaleFutureAndGapSamples(t *testing.T
 
 func TestFiniteRangeToCurrentKeepsExpiryIncarnationAndGenerationFences(t *testing.T) {
 	for _, kind := range []string{"expiry", "incarnation", "generation", "future evaluation"} {
-		t.Run(kind, func(t *testing.T) {
+		runFiniteCase(t, kind, func(t *testing.T) {
 			c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 			if kind == "future evaluation" {
 				spec.StartTime = time.Now().UTC().Truncate(time.Second).Add(time.Minute)
@@ -150,7 +155,7 @@ func TestFiniteRangeToCurrentKeepsExpiryIncarnationAndGenerationFences(t *testin
 
 func TestFiniteRangeToCurrentDoesNotOverrideExactCurrentOrAbsence(t *testing.T) {
 	for _, missing := range []bool{false, true} {
-		t.Run(map[bool]string{false: "value", true: "absence"}[missing], func(t *testing.T) {
+		runFiniteCase(t, map[bool]string{false: "value", true: "absence"}[missing], func(t *testing.T) {
 			c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 			original := provider.response
 			provider.response = func(query sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {
@@ -177,6 +182,10 @@ func TestFiniteRangeToCurrentDoesNotOverrideExactCurrentOrAbsence(t *testing.T) 
 }
 
 func TestFiniteRangeToCurrentPrefersNewestPhysicalSampleNotLatestFetch(t *testing.T) {
+	synctest.Test(t, testFiniteRangeToCurrentPrefersNewestPhysicalSampleNotLatestFetch)
+}
+
+func testFiniteRangeToCurrentPrefersNewestPhysicalSampleNotLatestFetch(t *testing.T) {
 	c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 	original := provider.response
 	freshEnd := spec.EndTime
@@ -201,6 +210,10 @@ func TestFiniteRangeToCurrentPrefersNewestPhysicalSampleNotLatestFetch(t *testin
 }
 
 func TestFiniteRangeToCurrentOptInAppliesPerMetric(t *testing.T) {
+	synctest.Test(t, testFiniteRangeToCurrentOptInAppliesPerMetric)
+}
+
+func testFiniteRangeToCurrentOptInAppliesPerMetric(t *testing.T) {
 	c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 	spec.MetricIDs = []string{"cpu", "memory"}
 	require.NoError(t, finiteTestReceive(t, finiteTestRead(c, ctx, spec)).err)
@@ -217,6 +230,10 @@ func TestFiniteRangeToCurrentOptInAppliesPerMetric(t *testing.T) {
 }
 
 func TestFiniteRangeToCurrentManualRefreshFetchesCurrentSample(t *testing.T) {
+	synctest.Test(t, testFiniteRangeToCurrentManualRefreshFetchesCurrentSample)
+}
+
+func testFiniteRangeToCurrentManualRefreshFetchesCurrentSample(t *testing.T) {
 	c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 	require.NoError(t, finiteTestReceive(t, finiteTestRead(c, ctx, spec)).err)
 	events := make(chan MetricsObservationSnapshot, 32)
@@ -261,7 +278,7 @@ func TestFiniteRangeToCurrentLaterGapOrOmissionBlocksOlderNumericSample(t *testi
 		{name: "older terminal gap", promoted: true, reads: []windowRead{{-15 * time.Second, -5 * time.Second, "gap"}, {-10 * time.Second, 0, "numeric"}}},
 		{name: "same evaluation fetched later as a sample", promoted: true, reads: []windowRead{{-20 * time.Second, 0, "gap"}, {-10 * time.Second, 0, "numeric"}}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		runFiniteCase(t, tc.name, func(t *testing.T) {
 			c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 			original := provider.response
 			provider.response = func(query sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {
@@ -304,6 +321,10 @@ func TestFiniteRangeToCurrentLaterGapOrOmissionBlocksOlderNumericSample(t *testi
 }
 
 func TestFiniteRangeToCurrentWindowEndingInTheFutureKeepsItsLastEvaluatedSample(t *testing.T) {
+	synctest.Test(t, testFiniteRangeToCurrentWindowEndingInTheFutureKeepsItsLastEvaluatedSample)
+}
+
+func testFiniteRangeToCurrentWindowEndingInTheFutureKeepsItsLastEvaluatedSample(t *testing.T) {
 	c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 	original := provider.response
 	evaluated := spec.EndTime
@@ -352,7 +373,7 @@ func TestFiniteRangeToCurrentEmptyWindowEndingInTheFutureSettlesOnlyGridPointsAl
 		{name: "grid point at the numeric evaluation fetched earlier", promoted: true, reads: []windowRead{{-time.Minute, time.Hour, time.Minute}, numeric}},
 		{name: "window beginning after the answer landed", promoted: true, reads: []windowRead{numeric, {time.Minute, time.Hour, time.Second}}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		runFiniteCase(t, tc.name, func(t *testing.T) {
 			c, provider, ctx, spec := finiteCurrentRangeProvider(t, true, 2*time.Minute)
 			original := provider.response
 			provider.response = func(query sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {

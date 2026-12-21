@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -181,6 +182,10 @@ func TestEveryCrashTellsTheWindowNotOnlyTheFirstOfACycle(t *testing.T) {
 }
 
 func TestACrashThatTheHostRecoversIsToldFirstAsACrashAndThenAsTheReloadThatRecoversIt(t *testing.T) {
+	synctest.Test(t, checkCrashRecoveryEvents)
+}
+
+func checkCrashRecoveryEvents(t *testing.T) {
 	pm, recorder := loadedPlugin(t, "acme")
 	// No health checker: the plugin is brought back by the manager's own single retry, a second later. That retry is a reload, a stop of its own, and the window is told of it too:
 	// what it reads is the crash first, then the reload, then the plugin running again, so the cause it shows for as long as the plugin is gone is the one the plugin went away with.

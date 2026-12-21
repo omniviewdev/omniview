@@ -92,6 +92,10 @@ func sourceManifest(path string) bool {
 // unless the owned supervisor serves embedded frontend assets. Package/module
 // manifests invalidate selection rather than changing running dependencies.
 func (g *BuildGraph) affected(paths []string) ([]BuildNode, error) {
+	return g.affectedNodes(paths, true)
+}
+
+func (g *BuildGraph) affectedNodes(paths []string, propagateBindings bool) ([]BuildNode, error) {
 	selected := map[string]bool{}
 	host := ""
 	for _, n := range g.Nodes {
@@ -141,7 +145,7 @@ func (g *BuildGraph) affected(paths []string) ([]BuildNode, error) {
 			continue
 		}
 		for _, dep := range n.Dependencies {
-			if selected[dep] {
+			if selected[dep] && (propagateBindings || dep != bindingsNode) {
 				selected[n.ID] = true
 				break
 			}
@@ -353,7 +357,7 @@ func (g *BuildGraph) buildSourceChange(ctx context.Context, h WatchHooks, change
 			}
 		}
 	}
-	if err := g.execute(ctx, javascript, nil); err != nil {
+	if err := g.executeWatchProducers(ctx, change.Paths, javascript); err != nil {
 		return err
 	}
 	consent, err := g.publishedWatchConsent(change)
@@ -378,6 +382,83 @@ func (g *BuildGraph) buildSourceChange(ctx context.Context, h WatchHooks, change
 		watch.pending = false
 	}
 	return nil
+}
+
+// executeWatchProducers always regenerates bindings under the normal SDK
+// checks. Only propagation across the bindings edge is conditional; the
+// original feedback fence, host restart and managed readiness still apply.
+func (g *BuildGraph) executeWatchProducers(ctx context.Context, paths []string, nodes []BuildNode) (resultErr error) {
+	if len(nodes) == 0 {
+		return nil
+	}
+	defer func() {
+		// A partial batch must not establish a new bindings/JS pairing.
+		if resultErr != nil {
+			g.reuseMu.Lock()
+			delete(g.outputs, bindingsNode)
+			g.reuseMu.Unlock()
+		}
+	}()
+
+	// Bindings lead the compiled graph. Without a prior successful batch,
+	// run the entire closure as usual, including parallel independent work.
+	previous, known := g.outputOf(bindingsNode)
+	if known && len(nodes) > 1 && nodes[0].ID == bindingsNode {
+		if err := g.execute(ctx, nodes[:1], nil); err != nil {
+			return err
+		}
+		current, err := g.outputDigest(ctx, nodes[0])
+		if err != nil {
+			return err
+		}
+		nodes = nodes[1:]
+		if current == previous {
+			nodes, err = g.watchIndependentJS(ctx, paths, nodes)
+			if err != nil || len(nodes) == 0 {
+				return err
+			}
+		}
+		g.recordOutput(bindingsNode, current)
+	}
+	if err := g.execute(ctx, nodes, nil); err != nil {
+		return err
+	}
+	for _, n := range nodes {
+		digest, err := g.outputDigest(ctx, n)
+		if err != nil {
+			return err
+		}
+		g.recordOutput(n.ID, digest)
+	}
+	return nil
+}
+
+// A coalesced edit can independently select any descendant. Recompute the
+// closure without the bindings edge. Fall back to the original batch unless
+// every omitted output still matches this graph's controlled publication.
+func (g *BuildGraph) watchIndependentJS(ctx context.Context, paths []string, nodes []BuildNode) ([]BuildNode, error) {
+	independent, err := g.affectedNodes(paths, false)
+	if err != nil {
+		return nil, err
+	}
+	dirty := make(map[string]bool, len(independent))
+	for _, n := range independent {
+		dirty[n.ID] = true
+	}
+	for _, n := range nodes {
+		if dirty[n.ID] {
+			continue
+		}
+		want, ok := g.outputOf(n.ID)
+		if !ok {
+			return nodes, nil
+		}
+		actual, err := g.outputDigest(ctx, n)
+		if err != nil || actual != want {
+			return nodes, nil
+		}
+	}
+	return slices.DeleteFunc(nodes, func(n BuildNode) bool { return !dirty[n.ID] }), nil
 }
 
 func (g *BuildGraph) finishSourceChange(ctx context.Context, h WatchHooks, change WatchChange) error {

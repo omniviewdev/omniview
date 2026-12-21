@@ -33,6 +33,7 @@ func newResetModulesFixture(t *testing.T, repositories ...string) *resetModulesF
 	// Keep fixture inputs committed so canonical retirement sees no user edits.
 	source := filepath.Join(root, "omniview")
 	require.NoError(t, os.WriteFile(filepath.Join(source, "package.json"), []byte(`{"name":"fixture","private":true,"packageManager":"pnpm@12.14.0","dependencies":{"react":"19.0.0","react-dom":"19.0.0"}}`), 0600))
+	writeGraphFixture(t, filepath.Join(source, "packages/kit/package.json"), `{"name":"@omniviewdev/kit","version":"1.0.0","private":true}`)
 	for _, name := range []string{"runtime", "providers", "vite-plugin"} {
 		target := filepath.Join(source, "packages", "omniviewdev-"+name, "package.json")
 		require.NoError(t, os.MkdirAll(filepath.Dir(target), 0700))

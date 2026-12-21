@@ -45,6 +45,10 @@ func (w *cappedOutput) Write(p []byte) (int, error) {
 }
 
 func validateGoExecutable(value any) settings.ValidationResult {
+	return validateGoExecutableWithTimeout(value, 5*time.Second)
+}
+
+func validateGoExecutableWithTimeout(value any, timeout time.Duration) settings.ValidationResult {
 	fail := func(code, message string) settings.ValidationResult {
 		return settings.ValidationResult{Code: code, Message: message}
 	}
@@ -68,7 +72,7 @@ func validateGoExecutable(value any) settings.ValidationResult {
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0 {
 		return fail("not_executable", "Selected file is not executable. Select the Go binary or fix its permissions.")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "version")
 	cmd.WaitDelay = 100 * time.Millisecond

@@ -1,5 +1,5 @@
 // The failed-test summary (scripts/go-test-failures.mjs): fed `go test -json` streams of the shapes CI has produced (a failed assertion, a panic that killed the test binary,
-// a package that did not build) and the command itself, which must print nothing when nothing failed.
+// a package that did not build) and the command itself, which also reports skips and elapsed times.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -174,6 +174,22 @@ test('the command prints the summary of a file, and nothing for a clean stream o
   const missing = run(path.join(root, 'absent.jsonl'));
   assert.equal(missing.status, 0);
   assert.equal(missing.stdout, '');
+});
+
+test('timings rank package and top-level elapsed times separately without counting nested cases twice', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'go-test-times-'));
+  roots.push(root);
+  const file = path.join(root, 'timings.jsonl');
+  writeFileSync(file, stream(
+    event('pass', { Test: 'TestQuick', Elapsed: 0.12 }),
+    event('pass', { Test: 'TestSlow/sub', Elapsed: 3 }),
+    event('pass', { Test: 'TestSlow', Elapsed: 4 }),
+    event('pass', { Elapsed: 4.3 }),
+  ));
+  const result = run(file);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /`internal\/example` \| 4\.300[^]*TestSlow` \| 4\.000[^]*TestQuick` \| 0\.120/);
+  assert.doesNotMatch(result.stdout, /TestSlow\/sub/);
 });
 
 test('skipped tests are counted by the reason they gave, and none skipped says nothing', () => {

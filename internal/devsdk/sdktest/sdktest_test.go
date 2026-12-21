@@ -58,6 +58,21 @@ func TestWorldServesAndRequiresReleases(t *testing.T) {
 	require.DirExists(t, world.Proxy+"/example.com/helper/@v")
 }
 
+func TestPinnedProxyCorruptionStaysInOneWorld(t *testing.T) {
+	const path = "github.com/google/uuid"
+	first := sdktest.New(t)
+	release := first.PublishPinned(path)
+	second := sdktest.New(t)
+	require.Equal(t, release, second.PublishPinned(path))
+
+	archive := filepath.Join(path, "@v", release.Version+".zip")
+	first.Write(first.Proxy, archive, "corrupt zip")
+	consumer := second.Consumer("consumer", release)
+	second.Download(consumer, release)
+	require.FileExists(t, filepath.Join(second.Extracted(release), "go.mod"))
+	require.NoDirExists(t, first.Extracted(release))
+}
+
 func TestTempDirRemovesReadOnlyTrees(t *testing.T) {
 	var directory string
 	t.Run("body", func(t *testing.T) {

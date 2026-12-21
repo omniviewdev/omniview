@@ -115,31 +115,18 @@ jobs:
           node-version-file: "false"
           install: false
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/host-go
+        id: go-cache
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Select restored Go cache for Task
-        id: go-cache
-        run: |
-          GO_BUILD_CACHE_DIRECTORY="$(GOWORK=off GOFLAGS= go env GOCACHE)"
-          printf 'directory=%s\n' "$GO_BUILD_CACHE_DIRECTORY" >> "$GITHUB_OUTPUT"
-          GOWORK=off GOFLAGS= go env -json GOVERSION GOOS GOARCH GOCACHE
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify effective Task Go cache
-        run: task check:go-cache GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
       # The format check needs only Go and Task: it runs before the build, the vet and the tests, so a misformatted file fails in seconds, not after four minutes.
-      - name: Install goimports
-        run: go install golang.org/x/tools/cmd/goimports@v0.53.0
+      - name: Select pinned goimports
+        run: |
+          if ! go version -m "$(command -v goimports)" 2>/dev/null | awk '$1 == "mod" && $2 == "golang.org/x/tools" && $3 == "v0.53.0" { ok=1 } END { exit !ok }'; then
+            GOBIN="$RUNNER_TEMP/goimports-bin" go install golang.org/x/tools/cmd/goimports@v0.53.0
+            echo "$RUNNER_TEMP/goimports-bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Format check
         run: task check:fmt-check GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
@@ -173,7 +160,9 @@ jobs:
       # Bindings freshness (it was a job of its own).
       - name: Install pinned private Wails CLI
         if: ${{ !cancelled() }}
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
+        run: |
+          capability="$(GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh --capability)"
+          printf 'OMNIVIEW_WAILS_TOOL_CAPABILITY=%s\n' "$capability" >> "$GITHUB_ENV"
 
       - name: Check bindings are up to date
         if: ${{ !cancelled() }}
@@ -207,29 +196,10 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/host-go
+        id: go-cache
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools/telemetry/go.sum
-
-      - name: Select restored Go cache for Task
-        id: go-cache
-        run: |
-          GO_BUILD_CACHE_DIRECTORY="$(GOWORK=off GOFLAGS= go env GOCACHE)"
-          printf 'directory=%s\n' "$GO_BUILD_CACHE_DIRECTORY" >> "$GITHUB_OUTPUT"
-          GOWORK=off GOFLAGS= go env -json GOVERSION GOOS GOARCH GOCACHE
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify effective Task Go cache
-        run: task check:go-cache GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
       # The Lint step blocks: a finding on a line the PR changes (`--new-from-patch`) fails this job. Reproduce locally: see docs/ui-next/status/N24-L2.md.
       # Lint runs in a detached worktree on the committed go.mod/go.sum graph.
@@ -255,6 +225,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+          skip-save-cache: true
           only-new-issues: false
           working-directory: ${{ steps.lint-source.outputs.directory }}
           args: >-
@@ -268,7 +239,7 @@ jobs:
       # The telemetry registry is valid and telemetry/gen matches it; telemetrylint fails only on findings not in telemetry/telemetrylint.baseline. Reproduce: `task check:telemetry`.
       - name: Telemetry registry and lint
         if: ${{ !cancelled() }}
-        run: task check:telemetry
+        run: task check:telemetry GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
   # The C02 error transport corpus and the UI runtime contract are ONE job (N31): the Go side makes the corpus and the node side reads it, so the artifact that carried it between two jobs, and the second job's setup, are gone.
   # The same image holds Go, Node, pnpm and Task. The checks that need the installed dependencies only (no built workspace package) and, for the transport check and the runtime's tests, the C02 corpus.
@@ -307,27 +278,10 @@ jobs:
           node-version-file: "false"
           install: false
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/host-go
+        id: go-cache
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Select restored Go cache for Task
-        id: go-cache
-        run: |
-          GO_BUILD_CACHE_DIRECTORY="$(GOWORK=off GOFLAGS= go env GOCACHE)"
-          printf 'directory=%s\n' "$GO_BUILD_CACHE_DIRECTORY" >> "$GITHUB_OUTPUT"
-          GOWORK=off GOFLAGS= go env -json GOVERSION GOOS GOARCH GOCACHE
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify effective Task Go cache
-        run: task check:go-cache GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
       # The corpus is made here and read below: its name is the job's own, in the runner's temp directory.
       - name: Generate fresh C02 error transport corpus

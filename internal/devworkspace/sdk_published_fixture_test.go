@@ -26,13 +26,7 @@ import (
 // pubAmbientGoCache is the Go build cache this test binary started with. Build
 // outputs are content addressed, so sharing it keeps compiles fast without
 // touching the scratch module cache.
-var pubAmbientGoCache = func() string {
-	output, err := exec.Command("go", "env", "GOCACHE").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(output))
-}()
+var pubAmbientGoCache = sdktest.BuildCache()
 
 // pubGoBinary is the real go executable resolved before any test moves PATH.
 var pubGoBinary = func() string {
@@ -89,7 +83,6 @@ func (e *pubEnv) activate() {
 	e.t.Setenv("USERPROFILE", e.home)
 	e.t.Setenv("XDG_CONFIG_HOME", filepath.Join(e.home, ".config"))
 	e.t.Setenv("XDG_CACHE_HOME", filepath.Join(e.home, ".cache"))
-	e.t.Setenv("GOCACHE", pubAmbientGoCache)
 	e.t.Setenv("SDK_SOURCE", "/ambient/sdk")
 	e.t.Setenv(devcontract.WorkspaceEnvironment, "")
 }
