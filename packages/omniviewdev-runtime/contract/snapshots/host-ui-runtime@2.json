@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 7,
+  "revision": 8,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -46,6 +46,10 @@
     {
       "key": "export:ActionPresentation",
       "since": 0
+    },
+    {
+      "key": "export:ActionPreviewMode",
+      "since": 8
     },
     {
       "key": "export:ActionRequest",
@@ -1510,6 +1514,10 @@
     {
       "key": "member:ActionDescriptor.presentation",
       "since": 0
+    },
+    {
+      "key": "member:ActionDescriptor.preview",
+      "since": 8
     },
     {
       "key": "member:ActionDescriptor.progressSchema",

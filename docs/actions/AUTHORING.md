@@ -24,6 +24,12 @@ Return `action.Preview` with `Changes`, `Warnings`, and `Blockers`. Give each `a
 
 Report a reason the change cannot succeed in `Blockers`, not as a warning. Return an error when the preview itself fails. Keep the entire preview within 32 KiB: up to 64 changes, 8 warnings, and 8 blockers. Each path, warning, or blocker fits in 256 bytes and each value in 512 bytes. Check `Preview.Validate()` before returning the answer.
 
+**Preview** is optional. The parameters dialog asks the plugin for a dry run of the exact inputs and shows its changes, warnings and blockers as text. Omniview cannot verify that the plugin changed nothing. **Continue** is off while a preview runs and for inputs the plugin blocked or the host refused, even after editing away and back. A failed preview also stops those inputs. Different inputs show **Not previewed** and can run without a preview. If the outcome is unknown, check the target before trying again.
+
+For an action without parameters, **Preview** in the row menu or palette opens the dialog and starts the preview. If the plugin is known not to support dry runs, the host hides the preview option. If the host answers `UNSUPPORTED` after an explicit preview selection, the dialog explains that it cannot preview here and keeps **Continue** off. In the ordinary parameters dialog, `UNSUPPORTED` removes the optional step. A bulk run has no Preview step because one preview cannot cover a batch of targets.
+
+A preview is not bound to the source generation. The run rechecks the action descriptor, policy and required confirmation, not whether the target is unchanged since the preview. Binding a run to the preview's evidence would require a change to the runtime request envelope. Enforce revision preconditions in the action itself.
+
 ## 3. Let the host present and record the action
 
 Supply the selected resource reference and its current record to the host's action surfaces. Use the descriptor's presentation fields, not a second action list in TypeScript. Before replacing a dedicated control, check [which actions the host offers](README.md#find-and-run-actions). Hidden actions, `open-ui` actions, and reads requiring confirmation are not offered automatically.

@@ -179,6 +179,8 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
 
     const sections = projectRowMenu(items, item => {
       triggerAction(runner, item, { current, watch });
+    }, item => {
+      triggerAction(runner, item, { current, watch, preview: true });
     });
     if (sections === undefined) {
       return menu;

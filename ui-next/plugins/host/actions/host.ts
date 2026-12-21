@@ -1,6 +1,6 @@
 import { Events } from '@omniviewdev/runtime/runtime';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { GetActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { Features, GetActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
@@ -187,7 +187,15 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
   }
 
   function services() {
-    const store = createActionStore(loadCatalog);
+    // Feature discovery is advisory. When it fails, let the preview binding decide.
+    const store = createActionStore(loadCatalog, async pluginID => {
+      try {
+        const { traits } = await Features(pluginID);
+        return traits?.includes('actionPreview') ?? false;
+      } catch {
+        return undefined;
+      }
+    });
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
     return { store, runner: createActionRunner({ ...store, subscribe }) };

@@ -2,13 +2,14 @@ import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
 import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type Value } from '@omniviewdev/runtime/ui/v2';
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
-  assertHostActionRequestBudget, callHostAction, retryAction, runBulkAction, startResourceAction,
+  assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
   type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import type { PreviewAsk } from './ActionParameters';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import type { ActionStore } from './store';
-import { BUILTIN_DELETE_ACTION, type ActionItemV1 } from './types';
+import { BUILTIN_DELETE_ACTION, canPreview, type ActionItemV1 } from './types';
 
 type Watch = (changed: () => void) => () => void;
 type LiveOptions = {
@@ -19,6 +20,8 @@ type LiveOptions = {
 type BulkOptions = LiveOptions & { readonly input?: Value };
 type RunOptions = BulkOptions & {
   readonly authorize?: () => Promise<boolean>;
+  /** Open the parameters dialog and start its preview at once, for an action that declares a dry run. Nothing runs until the person continues. */
+  readonly preview?: boolean;
   readonly retryOf?: string;
   /** Optional predecessor guard, used only until the retry request is sent. */
   readonly retryCurrent?: () => boolean;
@@ -36,8 +39,14 @@ type DeleteOptions = {
 type ValidateInput = (input: Value) => void;
 
 type DialogBase = { readonly id: number };
+type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
 type ActionDialog = DialogBase & (
-  | { readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput; readonly submit: (input: Value) => void; readonly dismiss: () => void }
+  | {
+    readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
+    /** Present only when the action declares a dry run. */
+    readonly preview: PreviewDialog | undefined;
+    readonly submit: (input: Value) => void; readonly dismiss: () => void;
+  }
   | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
 );
@@ -145,6 +154,42 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
   }
 
   return base;
+}
+
+/** The dry run of the same request the run would send: same target, same pinned descriptor, same bound revision. */
+function previewFor(
+  item: ActionItemV1, revision: string | undefined, store: ActionStore, check: () => void, beforeDispatch?: () => Promise<void>,
+): PreviewAsk | undefined {
+  if (!canPreview(item)) {
+    return undefined;
+  }
+
+  const { ref: { target: { pluginID } } } = item;
+  return async (value, signal) => {
+    const request = requestFor(item, revision === undefined ? value : bindSourceRevision(value, revision));
+    let sent = false;
+    try {
+      return await withHostActionConnectionReady(pluginID, request.route, async () => {
+        signal.throwIfAborted();
+        check();
+        sent = true;
+        return previewAction(pluginID, request, signal);
+      }, beforeDispatch);
+    } catch (error) {
+      const { code } = parseAppError(error);
+      if (code === 'RESET_REQUIRED') {
+        store.refreshAfterReset(item);
+      }
+
+      // A missing or unreadable reply after dispatch cannot prove the plugin did nothing.
+      if (sent && (code === undefined || code === 'ACTIVITY_OBSERVATION_LOST' || code === 'PARTIAL_RESULT' ||
+          code === 'TIMEOUT' || code === 'CANCELLED' || code === 'UNAVAILABLE' || code === 'CONNECTION_ERROR')) {
+        return 'unknown';
+      }
+
+      throw error;
+    }
+  };
 }
 
 function fitsActivityTitle(title: string): boolean {
@@ -482,7 +527,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     }
   };
 
-  const ask = async ({ id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput): Promise<Value> => {
+  const ask = async (
+    { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
+  ): Promise<Value> => {
     return new Promise<Value>((resolve, reject) => {
       const abort = () => {
         reject(publicIssue(signal.reason));
@@ -490,7 +537,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       signal.addEventListener('abort', abort, { once: true });
       show({
-        id, kind: 'parameters', item, validateInput, dismiss: cancel,
+        id, kind: 'parameters', item, validateInput, preview, dismiss: cancel,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters') {
             return;
@@ -650,22 +697,30 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         rejectRevisionMismatch(supplied, revision);
       }
 
-      const input = retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)
-        ? await ask(intent, item, value => {
-          assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision, catalogToken));
-        })
-        : emptyParameters(descriptor);
-      check();
-      const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);
-      // Close the form; the triggering control shows the wait while the host confirms and dispatches.
-      show(null);
-      setPending(new Set([actionPendingKey(item)]));
       const beforeDispatch = authorize === undefined ? undefined : async () => {
         check();
         if (!await authorize()) {
           throw new RunIssue(stale);
         }
       };
+
+      const previewFirst = options?.preview === true;
+      const dryRun = previewFor(item, revision, store, check, beforeDispatch);
+      // Only an action that declares a dry run, asked for by a person with no input already in hand, opens in preview mode.
+      if (previewFirst && (dryRun === undefined || retryOf !== undefined || supplied !== undefined)) {
+        throw new RunIssue(stale);
+      }
+
+      const input = retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor) || previewFirst
+        ? await ask(intent, item, value => {
+          assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision, catalogToken));
+        }, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst })
+        : emptyParameters(descriptor);
+      check();
+      const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);
+      // Close the form; the triggering control shows the wait while the host confirms and dispatches.
+      show(null);
+      setPending(new Set([actionPendingKey(item)]));
 
       if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
         const { route } = envelope.request.request;

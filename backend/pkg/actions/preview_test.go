@@ -300,6 +300,34 @@ func TestPreviewDeadline(t *testing.T) {
 	}
 }
 
+func TestPreviewBoundsEachWindowWithoutOpeningRuns(t *testing.T) {
+	windows := newTestWindows(t)
+	first, other := windows.caller(1), windows.caller(2)
+	r := newPreviewRig(t, nil)
+	r.discover(first, t)
+	// Re-enter from the provider to keep every earlier call in flight without racing the fixture.
+	var overflow error
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		if r.provider.calls < actionRealmQuota {
+			_, _, err := r.hub.Preview(first, pipelineGuardPlugin, r.request)
+			return sdkaction.Preview{}, err
+		}
+		if r.provider.calls == actionRealmQuota {
+			_, _, overflow = r.hub.Preview(first, pipelineGuardPlugin, r.request)
+			_, _, err := r.hub.Preview(other, pipelineGuardPlugin, r.request)
+			return sdkaction.Preview{}, err
+		}
+		return sdkaction.Preview{}, nil
+	}
+	_, _, err := r.hub.Preview(first, pipelineGuardPlugin, r.request)
+	require.NoError(t, err)
+	requirePipelineCode(t, overflow, "RESOURCE_LIMIT")
+	require.Equal(t, actionRealmQuota+1, r.provider.calls)
+	_, _, err = r.hub.Preview(first, pipelineGuardPlugin, r.request)
+	require.NoError(t, err, "the slot was returned")
+	require.Zero(t, r.hub.Runs().Count())
+}
+
 func TestPreviewRejectsAnAnswerAfterTheWindowCloses(t *testing.T) {
 	windows := newTestWindows(t)
 	r := newPreviewRig(t, nil)

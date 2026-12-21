@@ -4,7 +4,7 @@ import { ActionParameters } from './ActionParameters';
 import type { ActionRunner } from './run';
 import styles from './ActionDialogs.module.css';
 
-export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
+export function ActionDialogs({ runner, pluginName }: { readonly runner: ActionRunner; readonly pluginName?: (id: string) => string }) {
   const dialog = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const messageId = useId();
   if (dialog === null) {
@@ -16,7 +16,10 @@ export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
       <ActionParameters
         key={dialog.id}
         item={dialog.item}
+        pluginName={pluginName?.(dialog.item.ref.target.pluginID)}
         validateInput={dialog.validateInput}
+        preview={dialog.preview?.ask}
+        autoPreview={dialog.preview?.auto}
         onSubmit={dialog.submit}
         onCancel={dialog.dismiss}
       />

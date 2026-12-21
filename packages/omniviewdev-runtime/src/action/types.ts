@@ -21,6 +21,8 @@ export type SchemaType = SchemaProperty['type'];
 export type ActionScope = 'instance' | 'type' | 'connection' | 'plugin';
 export type ActionEffect = 'read' | 'write' | 'destructive' | 'open-ui';
 export type ActionCancellation = 'stop' | 'detach';
+/** `dryRun`: the plugin answers what the action would change, without running it. */
+export type ActionPreviewMode = 'dryRun';
 
 /** The host's reason for a run, never a request parameter. Only a rollback can name the run it undoes. */
 export interface ActionOrigin {
@@ -81,6 +83,8 @@ export interface ActionDescriptor {
   keybinding?: string;
   presentation?: ActionPresentation;
   bulk?: boolean;
+  /** Declared by a plugin that answers a dry run. The host asks; it never runs the action to find out. */
+  preview?: ActionPreviewMode;
   /** Tools-only connection owner. */
   connectionOwner?: string;
 }

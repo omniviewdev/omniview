@@ -19,7 +19,13 @@ export type ActionRefV1 = {
 export type ActionItemV1 = {
   readonly ref: ActionRefV1;
   readonly descriptor: ActionDescriptor;
+  /** Negotiated separately from the pinned descriptor. Unknown until the provider answers. */
+  readonly previewSupported?: boolean;
   readonly disabledReason?: string;
   /** Scalar input from this item's matching displayed record, never from the draft. */
   readonly expectedSourceRevision?: string;
 };
+
+export function canPreview(item: ActionItemV1): boolean {
+  return item.descriptor.preview === 'dryRun' && item.previewSupported !== false;
+}

@@ -35,6 +35,7 @@ const HOST_ONLY_NAMES = [
   'assertHostActionRequestBudget',
   'callHostAction',
   'confirmExtensionCommand',
+  'previewAction',
   'retryAction',
   'runBulkAction',
   'runDeleteBatch',

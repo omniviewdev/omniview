@@ -30,7 +30,7 @@ export type BuiltinDeleteRegistration = {
 };
 
 type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[]>;
-type Observation = { readonly key: string; token?: string };
+type Observation = { readonly key: string; token?: string; previewSupported?: boolean | undefined };
 type Catalog = {
   readonly pluginID: string;
   readonly route: AccessRoute;
@@ -79,10 +79,11 @@ function ownTarget({ pluginID, reference, typeTarget }: ActionTargetV1, route: A
   return Object.freeze({ pluginID, route });
 }
 
-function projectItem(target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string, expectedSourceRevision?: string): ActionItemV1 {
+function projectItem(target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string, expectedSourceRevision?: string, previewSupported?: boolean): ActionItemV1 {
   const ref = Object.freeze({ action: descriptor.id, target });
   return Object.freeze({
     ref, descriptor,
+    ...(previewSupported === undefined ? undefined : { previewSupported }),
     ...(disabledReason === undefined ? undefined : { disabledReason }),
     ...(expectedSourceRevision === undefined ? undefined : { expectedSourceRevision }),
   });
@@ -104,7 +105,7 @@ function freezeDescriptorTree(value: unknown): void {
 }
 
 /** Window-local discovery. The loader hands off admitted descriptors on each successful read. */
-export function createActionStore(load: LoadCatalog): ActionStore {
+export function createActionStore(load: LoadCatalog, previewSupport?: (pluginID: string) => Promise<boolean | undefined>): ActionStore {
   const catalogs = new Map<string, Catalog>();
   const origins = new WeakMap<ActionItemV1, Observation>();
   const observationsByToken = new Map<string, Observation>();
@@ -180,6 +181,13 @@ export function createActionStore(load: LoadCatalog): ActionStore {
 
     if (liveCatalog(observation) !== entry) {
       return;
+    }
+
+    if (previewSupport !== undefined && descriptors.some(descriptor => descriptor.preview === 'dryRun')) {
+      observation.previewSupported = await previewSupport(entry.pluginID);
+      if (liveCatalog(observation) !== entry) {
+        return;
+      }
     }
 
     let actions: Catalog['actions'];
@@ -358,7 +366,7 @@ export function createActionStore(load: LoadCatalog): ActionStore {
           record !== undefined && sameReference(owned.reference, record.reference) ? sourceRevision : undefined;
         const disabledReason = actionDisabledReason(descriptor.availability, target) ??
           (needsRevision && revision === undefined ? 'The current resource revision is unavailable.' : undefined);
-        const item = projectItem(owned, descriptor, disabledReason, revision);
+        const item = projectItem(owned, descriptor, disabledReason, revision, entry.observation.previewSupported);
         origins.set(item, entry.observation);
         return item;
       });

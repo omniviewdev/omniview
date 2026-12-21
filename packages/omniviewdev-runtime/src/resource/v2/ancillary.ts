@@ -14,6 +14,7 @@ export type Feature =
   | 'relationships'
   | 'health'
   | 'actionCatalog'
+  | 'actionPreview'
   | 'streamingActions'
   | 'sourceSessions';
 export interface FeatureSet {
