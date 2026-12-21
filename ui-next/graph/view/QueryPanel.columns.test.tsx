@@ -13,7 +13,8 @@ import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
 import { GRAPH_PAGE } from '../route';
 import { answerRows, catalogOf, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, PLUGIN, settle, wireNode } from '../testing';
-import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import { graphPageOf } from '../page';
+import { createGraphBody, type GraphPageDeps } from './GraphPage';
 import type * as Api from '@omniviewdev/runtime/api';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
@@ -95,9 +96,8 @@ function mount() {
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
-    unavailable: () => undefined,
   };
-  const page: HostPageDefinition = createGraphPage(deps);
+  const page: HostPageDefinition = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
   registerHostPage(page);
   const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });

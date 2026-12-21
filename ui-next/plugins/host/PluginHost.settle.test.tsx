@@ -1,11 +1,11 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PAGE_HOLD_MS, createPanelStore, type TabsStore } from '../../shell';
+import { PAGE_HOLD_MS, createPanelStore, useReportSettled, type TabsStore } from '../../shell';
 import type { LoadedSession } from '../../shell/session';
 import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView, FilterListPageV1, ListFilterSource, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { HOME_PAGE_ID, HOST_PLUGIN } from './hostPages';
+import { HOME_PAGE_ID, HOST_PLUGIN, registerHostPage } from './hostPages';
 import { pluginSource } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -308,6 +308,30 @@ describe('a page that is settled when it is drawn', () => {
 
     expect(shown()).toBe(true);
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+  });
+
+  it('is held until a page of the host\'s own that settles itself says it has drawn, and then shown with no timer', () => {
+    const drawn = controlled(false);
+    registerHostPage({
+      id: 'settles-itself',
+      title: 'Settles itself',
+      icon: 'box',
+      settlesItself: true,
+      Page: function Loading() {
+        const done = drawn.use();
+        useReportSettled(done);
+        return <p>{done ? 'Drawn' : 'Loading its body'}</p>;
+      },
+    });
+    mount();
+
+    go('settles-itself', HOST_PLUGIN);
+
+    expect(holding()).toBe(true);
+    expect(screen.getByText('Loading its body')).toBeInTheDocument();
+    drawn.set(true);
+    expect(shown()).toBe(true);
+    expect(screen.getByText('Drawn')).toBeInTheDocument();
   });
 
   it('is shown in the commit that moves the tab when it is the fallback of a page that threw', () => {

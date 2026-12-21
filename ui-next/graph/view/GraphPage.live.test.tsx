@@ -16,7 +16,8 @@ import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GRAPH_PAGE, paramsOf } from '../route';
 import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
 import { pictureOf, ringNodeAt } from '../testing/camera';
-import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import { graphPageOf } from '../page';
+import { createGraphBody, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
 
@@ -96,9 +97,8 @@ function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: windowTimers,
-    unavailable: () => undefined,
   };
-  const page: HostPageDefinition = createGraphPage(deps);
+  const page: HostPageDefinition = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
   registerHostPage(page);
   const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });

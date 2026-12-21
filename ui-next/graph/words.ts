@@ -4,14 +4,7 @@ import type { GraphHistoryDetails, GraphEndReason, GraphHistoryNodeState, GraphH
 // The Graph page's words (docs/ui-next/AGENTS.md: strings live in `words.ts` per area). Plain sentences in sentence case. Time is "found after a gap", "not observed", "history starts", and never a storage term. A failed read is said in the
 // page with a way to ask again, in the host's own words, and is never drawn as an empty graph. "Nothing was observed" and "observed, and nothing changed" are different sentences. No sentence holds a number the page did not read.
 
-/** What the tab and the palette call the page. */
-export const PAGE = 'Graph';
-
-/** What the tab says for a route: the page, and the resource it is about when it names one. */
-export const pageTitle = (resource: string | undefined): string => (resource === undefined ? PAGE : `${PAGE} · ${resource}`);
-
-/** Why the window does not offer the page: asked of a route that names it in a build with no graph history. */
-export const NOT_IN_THIS_BUILD = 'Resource history is not in this version of Omniview.';
+// The words the window needs before the body is loaded (the page's name, what a tab says, why it is not offered) are `pageWords.ts`.
 
 const plural = (count: number, one: string, many: string): string => `${String(count)} ${count === 1 ? one : many}`;
 

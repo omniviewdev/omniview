@@ -17,7 +17,8 @@ import { acme } from '../../plugins/testing';
 import type { DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { GRAPH_PAGE, RECORDED_AUTHORITY, requestOf, subjectKey } from '../route';
 import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, keyOf, PLUGIN, refusal, settle, TIP_NAMES, wireEdge, wireNode } from '../testing';
-import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import { graphPageOf } from '../page';
+import { createGraphBody, type GraphPageDeps } from './GraphPage';
 import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
@@ -179,9 +180,8 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
-    unavailable: () => undefined,
   };
-  const page: HostPageDefinition = createGraphPage(deps);
+  const page: HostPageDefinition = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
   registerHostPage(page);
   const plugins: PluginSource = { getSnapshot: () => ENTRIES, subscribe: () => () => undefined };
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
