@@ -1,6 +1,6 @@
 import { compileSchema, createFormStore, sameValue, type FormStore, type Json, type RemoteValidator, type Scheduler, type SubmitOutcome, type SubmitPayload } from '../../core/fields';
 import { modelOf, type SettingsModel } from './adapter';
-import { MATERIAL_FIELDS, materialResetBlock, RESETTING_MATERIAL } from './material';
+import { MATERIAL_FIELDS, materialResetBlock } from './material';
 import { createPluginPages, type SettingsPlugins } from './pluginPages';
 import { HOST_SCOPE, type HostSnapshot, type SettingsClient, type SettingsScope } from './types';
 
@@ -41,9 +41,15 @@ export type ScopeSession = {
   readonly refresh: () => void;
   /** Restores only the material fields to their declared defaults, in one host transaction. */
   readonly resetMaterial: () => Promise<boolean>;
+  /** Which of `ids` the host holds a different value for than when this session first read it (secrets and read-only settings never count). Read it again when the form changes. */
+  readonly changedSinceOpen: (ids: readonly string[]) => readonly string[];
+  /** Writes back, in one host transaction, the value each of `ids` held when this session first read it. False when nothing was written. */
+  readonly revertToOpen: (ids: readonly string[]) => Promise<boolean>;
   readonly elsewhere: Elsewhere;
   /** What the form says to a screen reader (a new error or warning raised on commit, S127): Settings draws it in a polite live region of its own, because the window's are behind the sheet's modal. */
   readonly announcements: Announcements;
+  /** Asks the host whether one value of one setting of this scope would be accepted, without touching the form. The answer a plugin's page gets of `validate`. */
+  readonly validate: (fieldId: string, value: Json, values?: Readonly<Record<string, Json>>) => Promise<{ readonly valid: boolean; readonly message?: string | undefined }>;
   /** Stops listening to the host, abandons what is in flight and disposes the form. */
   readonly dispose: () => void;
 };
@@ -91,6 +97,8 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
   let retryTimer: unknown;
   // The host's values the form was last given, so that a change under a draft can be told from the person's own.
   let applied: Record<string, Json> = {};
+  // The host's values when the form was first made: what a window session reverts to.
+  let baseline: Record<string, Json> = {};
   // Settings the host saved and could not apply, and the ones it says wait for a restart.
   const unapplied = new Set<string>();
   let hostWaiting: readonly string[] = [];
@@ -224,6 +232,50 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     return canonical;
   };
 
+  const changedSinceOpen = (ids: readonly string[]): readonly string[] => {
+    if (state.phase !== 'ready') {
+      return [];
+    }
+
+    const { form } = state;
+    return ids.filter((id) => {
+      const field = form.field(id);
+      return field !== undefined && field.secret === undefined && !field.readonly && Object.hasOwn(baseline, id) && Object.hasOwn(applied, id) && !sameValue(applied[id], baseline[id]);
+    });
+  };
+
+  const revertToOpen = async (ids: readonly string[]): Promise<boolean> => {
+    const reverting = changedSinceOpen(ids);
+    if (disposed || state.phase !== 'ready' || reverting.length === 0) {
+      return false;
+    }
+
+    const { form } = state;
+    // The drafts the person had when Revert began are the ones it discards: a value typed while the host answers is theirs to keep.
+    const drafts = new Map(reverting.flatMap((id) => {
+      const field = form.field(id);
+      return field?.dirty ? [[id, field.value] as const] : [];
+    }));
+    try {
+      const values = await commitPatch(Object.fromEntries(reverting.map((id) => [id, baseline[id]!])));
+      if (!disposed && values !== null) {
+        form.rebase(values);
+        for (const [id, draft] of drafts) {
+          const field = form.field(id);
+          if (field?.dirty && sameValue(field.value, draft)) {
+            form.revert(id);
+          }
+        }
+      }
+
+      return true;
+    } catch {
+      return false;
+    } finally {
+      finishPatch();
+    }
+  };
+
   const finishPatch = (): void => {
     inflight -= 1;
     epoch += 1;
@@ -259,7 +311,10 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
 
     const { form } = state;
     const defaults = Object.fromEntries(MATERIAL_FIELDS.map((id) => [id, form.field(id)!.default!]));
-    form.setContext({ [RESETTING_MATERIAL]: true });
+    for (const id of MATERIAL_FIELDS) {
+      form.setFieldLock(id, { reason: 'Reset in progress.', source: 'condition', readonly: false });
+    }
+
     try {
       const values = await commitPatch(defaults);
       if (!disposed && values !== null) {
@@ -275,7 +330,10 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     } catch {
       return false;
     } finally {
-      form.setContext({ [RESETTING_MATERIAL]: false });
+      for (const id of MATERIAL_FIELDS) {
+        form.setFieldLock(id, undefined);
+      }
+
       finishPatch();
     }
   };
@@ -421,6 +479,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     ownedForm = undefined;
 
     applied = {};
+    baseline = {};
     unapplied.clear();
     hostWaiting = [];
     setNotes(NONE);
@@ -447,6 +506,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     }
 
     applied = { ...model.initial };
+    baseline = { ...model.initial };
     hostWaiting = model.pendingRestart;
     const form = createFormStore({
       schema: compiled.schema,
@@ -568,6 +628,9 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     load,
     changed,
     resetMaterial,
+    changedSinceOpen,
+    revertToOpen,
+    validate: async (fieldId, value, values = {}) => check({ id: fieldId, value, values, signal: new AbortController().signal }),
     refresh: () => {
       retries = 0;
       void refresh(0);

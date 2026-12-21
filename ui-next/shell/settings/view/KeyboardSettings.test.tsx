@@ -85,8 +85,8 @@ describe('the Keymap page', () => {
     const { bindings } = await rig([first]);
     provideKeymapBindings(window, bindings);
     const { user } = await mount({ keymap: true, wrapper: workspace([first]) });
-    await user.click(screen.getByRole('treeitem', { name: 'Keyboard' }));
-    const page = within(screen.getByRole('region', { name: 'Keyboard' }));
+    await user.click(screen.getByRole('treeitem', { name: 'Keymap' }));
+    const page = within(screen.getByRole('region', { name: 'Keymap' }));
     expect(await page.findByRole('treeitem', { name: /^Toggle panel/u })).toBeVisible();
   });
 
@@ -100,7 +100,7 @@ describe('the Keymap page', () => {
       usePanelChords(panel.store);
     });
     const { user, unmount } = await mount({ keymap: true, wrapper: workspace([]) });
-    await user.click(screen.getByRole('treeitem', { name: 'Keyboard' }));
+    await user.click(screen.getByRole('treeitem', { name: 'Keymap' }));
     await screen.findByRole('tree', { name: 'Keymap' });
     await choose(user, 'Toggle panel', 'Add shortcut');
     press('y', true);
@@ -114,7 +114,7 @@ describe('the Keymap page', () => {
     });
 
     await user.click(screen.getByRole('treeitem', { name: 'Editor' }));
-    expect(screen.queryByRole('region', { name: 'Keyboard' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Keymap' })).not.toBeInTheDocument();
     expect(keymapOf(window).bindings().some(({ command, chord }) => command === 'host.panel.toggle' && chord === 'Mod+Shift+Y')).toBe(true);
 
     unmount();

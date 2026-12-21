@@ -17,6 +17,8 @@ export type SettingsPlugins = {
   readonly getSnapshot: () => PluginInventory;
   readonly subscribe: (listener: () => void) => () => void;
   readonly refresh: () => void;
+  /** Calls `listener` with the ids of the plugins whose load changed or that are gone, after an inventory read that showed it (epoch fencing, X1): what the code of those plugins held is stale. Never for a read that changed nothing, and never for a plugin seen the first time. */
+  readonly onReloaded: (listener: (pluginIds: readonly string[]) => void) => () => void;
 };
 
 type ActiveScope = ScopeSession & { readonly changed: () => void };
@@ -25,6 +27,8 @@ type ActiveScope = ScopeSession & { readonly changed: () => void };
 export function createPluginPages(read: SettingsClient['inventory'], create: (pluginId: string) => ActiveScope) {
   const scopes = new Map<string, ActiveScope>();
   const listeners = new Set<() => void>();
+  const refreshed = new Set<(pluginIds: readonly string[]) => void>();
+  const loads = new Map<string, string>();
   let snapshot: PluginInventory = { phase: 'loading', entries: [] };
   let generation = 0;
   let disposed = false;
@@ -95,6 +99,25 @@ export function createPluginPages(read: SettingsClient['inventory'], create: (pl
         entries.push({ id: pluginPageId(id), pluginId: id, title: name.trim() || id, description, icon, iconUrl, session });
       }
 
+      const moved: string[] = [];
+      for (const [id, load] of loads) {
+        const now = installed.get(id);
+        if (now === undefined || (now.generation ?? '') !== load) {
+          moved.push(id);
+        }
+      }
+
+      loads.clear();
+      for (const plugin of installed.values()) {
+        loads.set(plugin.id, plugin.generation ?? '');
+      }
+
+      if (moved.length > 0) {
+        for (const listener of [...refreshed]) {
+          listener(moved);
+        }
+      }
+
       entries.sort((a, b) => a.title.localeCompare(b.title, 'en') || a.pluginId.localeCompare(b.pluginId, 'en'));
       if (snapshot.phase !== 'ready' || entries.length !== snapshot.entries.length || entries.some((entry, index) => {
         const previous = snapshot.entries[index];
@@ -118,6 +141,12 @@ export function createPluginPages(read: SettingsClient['inventory'], create: (pl
       };
     },
     refresh,
+    onReloaded: (listener: (pluginIds: readonly string[]) => void) => {
+      refreshed.add(listener);
+      return () => {
+        refreshed.delete(listener);
+      };
+    },
     changed: (pluginId: string) => scopes.get(pluginId)?.changed(),
     dispose: () => {
       disposed = true;
@@ -127,6 +156,7 @@ export function createPluginPages(read: SettingsClient['inventory'], create: (pl
 
       scopes.clear();
       listeners.clear();
+      refreshed.clear();
     },
   };
 }

@@ -1,0 +1,137 @@
+import { Button } from '@omniviewdev/kit';
+import { createContext, lazy, Suspense, useState, useSyncExternalStore } from 'react';
+import { useAppearanceCapabilities } from '../../../appearance';
+import type { FormStore } from '../../core/fields';
+import { THEME_DARK_FIELD, THEME_LIGHT_FIELD } from '../model/adapter';
+import { GLASS_STYLE, MATERIAL_FIELDS, materialResetBlock, WINDOW_MATERIAL } from '../model/material';
+import type { ScopeSession } from '../model/session';
+import { CustomizeThemes } from '../themes/CustomizeThemes';
+import { useFindMoreThemes } from '../useFindMoreThemes';
+import { hostClearClient } from './clearClient';
+import { GraphHistoryCompaction } from './GraphHistoryCompaction';
+import { GraphHistoryConnections } from './GraphHistoryConnections';
+import { GraphHistoryGuide } from './GraphHistoryGuide';
+import { GraphHistoryOlderDetails } from './GraphHistoryOlderDetails';
+import { LayoutSettings } from './LayoutSettings';
+import styles from './Page.module.css';
+import { PluginRegistrySettings } from './PluginRegistrySettings';
+import { LEVEL_FIELD, PrivacySummary, usePrivacyRules } from './PrivacySettings';
+import { ResourceVisualSettings } from './ResourceVisualSettings';
+import { createSlotRegistry, type RowRules, type SlotRegistry } from './slots';
+import { ThemePicker } from './ThemePicker';
+
+// The host's own slots, each registered here by the view that owns what it draws; Page and its sections know none of them by name. They answer to what the host declares: a `host:` editor, a field, a group.
+
+// The Keyboard page's rows need the workspace's catalogues when the window has them (`plugins/host/actions`), so its code is the workspace's, read when the page is first opened.
+const KeyboardSettings = lazy(async () => import('../../../plugins/host/actions/KeyboardSettings'));
+
+function ResetMaterial({ form, session }: { readonly form: FormStore; readonly session: ScopeSession }) {
+  const blocked = useSyncExternalStore(form.subscribe, () => materialResetBlock(form));
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className={styles.action}>
+      <Button
+        size="row"
+        icon="rotate-ccw"
+        data-settings-part="reset-material"
+        disabledReason={blocked}
+        onClick={async () => {
+          setFailed(false);
+          setFailed(!(await session.resetMaterial()));
+        }}
+      >
+        Reset material settings
+      </Button>
+      {failed ? <span role="alert">Couldn’t reset material settings.</span> : null}
+    </div>
+  );
+}
+
+function ThemeActions() {
+  const findMoreThemes = useFindMoreThemes();
+  return (
+    <div className={styles.action}>
+      <CustomizeThemes />
+      {findMoreThemes ? <Button size="row" variant="ghost" icon="search" onClick={findMoreThemes}>Find more themes</Button> : null}
+    </div>
+  );
+}
+
+/** Capabilities lock controls; they never rewrite a saved preference. */
+function useMaterialRules(fieldId: string): RowRules {
+  const { glass, translucent, forcedOpaque } = useAppearanceCapabilities();
+  const solid = forcedOpaque || !translucent ? 'Transparency unavailable.' : undefined;
+  if (fieldId === WINDOW_MATERIAL) {
+    return { unavailableOption: (value) => (value === 'glass' && !glass) || (value === 'translucent' && !translucent) };
+  }
+
+  if (fieldId === GLASS_STYLE) {
+    return { disabledReason: glass ? solid : 'Liquid Glass unavailable.' };
+  }
+
+  return { disabledReason: solid };
+}
+
+/** The host's slots. */
+export function createHostSlots(): SlotRegistry {
+  const slots = createSlotRegistry();
+  slots.registerPage({
+    id: 'host:keymap',
+    position: 'replace',
+    render: () => (
+      <Suspense fallback={<p role="status">Loading</p>}>
+        <KeyboardSettings />
+      </Suspense>
+    ),
+  });
+  slots.registerPage({ id: 'host:layout', position: 'replace', render: () => <LayoutSettings /> });
+  slots.registerPage({ id: 'host:resource-visuals', position: 'after-rows', render: ({ level }) => <ResourceVisualSettings level={level} /> });
+  slots.registerPage({ id: 'host:extensions-disabled', position: 'after-rows', render: ({ level }) => <PluginRegistrySettings level={level} /> });
+  slots.registerPage({ id: 'host:privacy-summary', on: [LEVEL_FIELD], position: 'before-rows', render: ({ form }) => <PrivacySummary form={form} /> });
+  // The Resource history page keeps the explanation of each setting in a tip, and the page's own in its guide.
+  slots.registerPage({
+    id: 'host:graph-history',
+    on: ['host:recorded-connections'],
+    position: 'after-rows',
+    helpAs: 'tip',
+    render: ({ level }) => (
+      <>
+        <GraphHistoryConnections level={level} clear={hostClearClient} />
+        <GraphHistoryOlderDetails level={level} />
+        <GraphHistoryCompaction level={level} />
+      </>
+    ),
+  });
+  slots.registerPage({ id: 'host:graph-history-guide', on: ['host:recorded-connections'], position: 'title-aside', render: () => <GraphHistoryGuide /> });
+  slots.registerEditor({
+    id: 'host:theme-picker',
+    concise: true,
+    rollback: true,
+    render: ({ field, choose }) => (
+      <ThemePicker
+        label={field.label}
+        value={typeof field.value === 'string' ? field.value : ''}
+        scheme={field.id === THEME_DARK_FIELD ? 'dark' : field.id === THEME_LIGHT_FIELD ? 'light' : undefined}
+        onChoose={choose}
+      />
+    ),
+  });
+  slots.registerPolicy({ id: 'host:material', fields: MATERIAL_FIELDS, concise: true, rollback: true, useRules: (fieldId) => useMaterialRules(fieldId) });
+  slots.registerPolicy({
+    id: 'host:appearance-live',
+    fields: ['appearance.density', 'appearance.textSize', 'appearance.tabLabels', 'appearance.motion'],
+    rollback: true,
+    useRules: () => ({}),
+  });
+  slots.registerPolicy({ id: 'host:privacy-level', fields: [LEVEL_FIELD], useRules: () => usePrivacyRules() });
+  slots.registerGroup({ id: 'appearance/theme', render: () => <ThemeActions /> });
+  slots.registerGroup({
+    id: 'appearance/opacity',
+    render: ({ form, session, fields }) => (MATERIAL_FIELDS.every((id) => fields.includes(id)) ? <ResetMaterial form={form} session={session} /> : null),
+  });
+  return slots;
+}
+
+/** The registry the settings views draw from. The default is the host's; a window with plugin views of its own provides one that has them too. */
+export const hostSlots = createHostSlots();
+export const SettingsSlots = createContext<SlotRegistry>(hostSlots);

@@ -1,17 +1,19 @@
-import { Field, IconButton, NumberInput, SecretInput, SegmentedControl, Select, Slider, TextInput, Toggle, tip, type IconName } from '@omniviewdev/kit';
+import { NumberInput, SecretInput, SegmentedControl, Select, SettingsRow, Slider, TextInput, Toggle, type IconName, type Matcher } from '@omniviewdev/kit';
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { FieldState, FormStore, Json, Option, Scalar, SetResult } from '../../core/fields';
 import { SettingsWindowShown } from '../context';
 import { PROMPTNESS_FIELD } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
+import { ColorControl } from './ColorControl';
 import { ListControl } from './ListControl';
+import { MultiselectControl } from './MultiselectControl';
 import styles from './SettingRow.module.css';
 import { elsewhereNote, laneOf, resetLabel, SECRET_ELSEWHERE } from './words';
 
 /** The glyphs of the choices of a field drawn as a segmented control, where a choice has one: the words of a choice are its tip, and its accessible name is its label. */
 const OPTION_GLYPHS: Readonly<Record<string, Readonly<Record<string, IconName>>>> = { [PROMPTNESS_FIELD]: { live: 'activity', economy: 'hard-drive' } };
 
-// One setting, drawn from its declared field: the kit's row (`Field layout="row"`: the title, the description and the one message lane on one side, the control and the reset slot on the other) around the kit part its kind asks for,
+// One setting, drawn from its declared field: the kit's `SettingsRow` (the label column and the control column, the help and the one message lane under the control, the modified bar and the reset slot at the row's end) around the kit part its kind asks for,
 // bound to the form model and to nothing else. The model decides every state of the row (S126, S127); this puts them on screen. A row subscribes to its own field and to the notes of what changed elsewhere, so a keystroke
 // in one field draws that one row.
 
@@ -50,7 +52,7 @@ function NumberControl({ field, form }: { readonly field: FieldState; readonly f
   );
 }
 
-type Choose = (value: Scalar) => void;
+type Choose = (value: Scalar | readonly Scalar[]) => void;
 type UnavailableOption = (value: Scalar) => boolean;
 
 function RangeControl({ field, choose }: { readonly field: FieldState; readonly choose: Choose }) {
@@ -158,7 +160,9 @@ function Control({ field, form, choose, unavailableOption }: { readonly field: F
     case 'list':
       return <ListControl field={field} form={form} />;
     case 'color':
+      return <ColorControl field={field} form={form} />;
     case 'multiselect':
+      return <MultiselectControl field={field} choose={choose} />;
     case 'unsupported':
       // The adapter omits kinds for which Settings has no control.
       return null;
@@ -198,19 +202,25 @@ type SettingRowProps = {
   readonly disabledReason?: string | undefined;
   readonly unavailableOption?: UnavailableOption | undefined;
   /** A dedicated control, using the row's same apply-on-change and rollback path. */
-  readonly renderControl?: ((field: FieldState, choose: Choose) => ReactNode) | undefined;
+  readonly renderControl?: ((field: FieldState, choose: Choose, standard: () => ReactNode) => ReactNode) | undefined;
   /** Where the setting's help stands: a line under its title (default), or a tip behind an info mark, so that the row carries no sentence. */
   readonly helpAs?: 'line' | 'tip' | undefined;
+  /** The matches of a search: marked in the label and the help. */
+  readonly matcher?: Matcher | undefined;
+  /** A divider under the row, to the pane's edge. The list leaves it off its last row. */
+  readonly divider?: boolean | undefined;
+  /** A link has just opened this setting. */
+  readonly flash?: boolean | undefined;
 };
 
 /** Use the kit Field's native label association, including the chosen member of a compound control. */
 export function focusSetting(row: HTMLElement): void {
   const labelled = row.querySelector<HTMLLabelElement>('[data-ov-part="label"]')?.control;
-  const target = labelled && !labelled.matches(':disabled') ? labelled : row.querySelector<HTMLElement>('[data-ov-part="control"] [tabindex="0"]:not(:disabled)');
+  const target = labelled && !labelled.matches(':disabled') ? labelled : [...row.querySelectorAll<HTMLElement>('[tabindex="0"]:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)')].find(candidate => candidate.closest('[data-ov-part="reset-slot"]') === null);
   (target ?? row).focus({ preventScroll: true });
 }
 
-export function SettingRow({ form, session, id, concise, rollback, disabledReason, unavailableOption, renderControl, helpAs = 'line' }: SettingRowProps) {
+export function SettingRow({ form, session, id, concise, rollback, disabledReason, unavailableOption, renderControl, helpAs = 'line', matcher, divider, flash }: SettingRowProps) {
   const field = useSyncExternalStore(form.subscribe, () => form.field(id));
   const notes = useSyncExternalStore(session.elsewhere.subscribe, session.elsewhere.getSnapshot);
   const row = useRef<HTMLDivElement>(null);
@@ -258,43 +268,43 @@ export function SettingRow({ form, session, id, concise, rollback, disabledReaso
   const drafted = field.dirty || field.secret?.changed === true;
   const note = drafted && Object.hasOwn(notes, id) ? (field.secret === undefined ? elsewhereNote(notes[id]) : SECRET_ELSEWHERE) : undefined;
   const help = !concise && field.help !== '' ? field.help : undefined;
-  const choose = (value: Scalar) => {
+  const choose: Choose = (value) => {
     settle(form.setValue(id, value, { commit: true }), value);
   };
 
+  const stacked = field.kind === 'list' || field.kind === 'multiselect';
+  const message = saveError !== '' ? { kind: 'error' as const, text: saveError } : laneOf(concise && field.message?.kind === 'saved' ? undefined : field.message, note);
+  const resettable = blocked === undefined && !field.readonly;
+
   return (
     <div ref={row} className={styles.row} tabIndex={-1} data-settings-row={id} data-settings-concise={concise ? true : undefined}>
-      <Field
-        layout="row"
+      <SettingsRow
         label={field.label}
+        layout={stacked ? 'stacked' : 'aligned'}
         help={helpAs === 'line' ? help : undefined}
         info={helpAs === 'tip' ? help : undefined}
         readOnly={field.readonly}
         disabledReason={blocked}
-        message={saveError !== '' ? { kind: 'error', text: saveError } : laneOf(concise && field.message?.kind === 'saved' ? undefined : field.message, note)}
+        message={message}
+        restart={field.restart === 'none' ? undefined : field.restart}
         lane={!concise}
+        modified={modified}
+        resetLabel={resetLabel(field.label)}
+        onReset={resettable ? () => {
+          resetting.current = true;
+          settle(form.reset(id), field.default);
+        } : undefined}
         onRetry={() => {
           void form.retry(id);
         }}
-        trailing={
-          modified ? (
-            <IconButton
-              icon="rotate-ccw"
-              label={resetLabel(field.label)}
-              variant="ghost"
-              size="row"
-              disabledReason={blocked ?? (field.readonly ? 'Read-only.' : undefined)}
-              {...tip(resetLabel(field.label))}
-              onClick={() => {
-                resetting.current = true;
-                settle(form.reset(id), field.default);
-              }}
-            />
-          ) : undefined
-        }
+        matcher={matcher}
+        divider={divider}
+        flash={flash}
       >
-        {renderControl ? renderControl(field, choose) : <Control field={field} form={form} unavailableOption={unavailableOption} choose={choose} />}
-      </Field>
+        {renderControl
+          ? renderControl(field, choose, () => <Control field={field} form={form} unavailableOption={unavailableOption} choose={choose} />)
+          : <Control field={field} form={form} unavailableOption={unavailableOption} choose={choose} />}
+      </SettingsRow>
     </div>
   );
 }
