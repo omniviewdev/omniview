@@ -509,6 +509,7 @@ func TestABurstOfEveryKindOfSignalCostsOneMoreDiscovery(t *testing.T) {
 func TestAHiddenConnectionsChangeTellsNoSession(t *testing.T) {
 	f := newDiscoveryFixture(t)
 	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
+	rediscover(f.relay)
 	told := make(chan string, 16)
 	session := f.connect(t, &mcp.ClientOptions{ToolListChangedHandler: func(_ context.Context, req *mcp.ToolListChangedRequest) {
 		wire, err := json.Marshal(req.Params)
@@ -657,16 +658,29 @@ func TestDiscoveryNeverRetainsRemovedOrDeniedConnections(t *testing.T) {
 }
 
 func TestDiscoveryRetainsOnlyStillConfiguredIDs(t *testing.T) {
-	f := newDiscoveryFixture(t)
-	session := f.connect(t, nil)
-	f.connections.fail(context.DeadlineExceeded)
-	f.connections.change(func(listed map[string][]sdktypes.Connection, _ map[string]sdktypes.ConnectionStatusCode) {
-		listed["kubernetes"] = listed["kubernetes"][1:]
+	// One discovery whose read of the states times out, while the prod profile is deleted: the ids it keeps are the last read's.
+	timeOutDeletingProd := func(f *discoveryFixture) {
+		f.connections.fail(context.DeadlineExceeded)
+		f.connections.change(func(listed map[string][]sdktypes.Connection, _ map[string]sdktypes.ConnectionStatusCode) {
+			listed["kubernetes"] = listed["kubernetes"][1:]
+		})
+		settle(f.relay)
+	}
+	t.Run("a connection still configured keeps the tool listed", func(t *testing.T) {
+		f := newDiscoveryFixture(t)
+		session := f.connect(t, nil)
+		timeOutDeletingProd(f)
+		require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces", "test is still configured")
 	})
-	settle(f.relay)
-	require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces", "test is still configured")
-	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "test", AccessBlocked))
-	require.NotContains(t, toolNames(t, session), "kubernetes_list_namespaces", "the deleted prod profile cannot keep the tool listed")
+	t.Run("a deleted connection does not", func(t *testing.T) {
+		f := newDiscoveryFixture(t)
+		require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "test", AccessBlocked))
+		rediscover(f.relay)
+		session := f.connect(t, nil)
+		require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces", "prod alone keeps the tool listed")
+		timeOutDeletingProd(f)
+		require.NotContains(t, toolNames(t, session), "kubernetes_list_namespaces", "the deleted prod profile cannot keep the tool listed")
+	})
 }
 
 func TestDiscoveryCallRequiresTheRequestedReadyConnection(t *testing.T) {

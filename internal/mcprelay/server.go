@@ -700,16 +700,20 @@ func (r *Relay) carryLegacyLocked(lent []lentConnection) {
 	var next *Config
 	for _, loan := range lent {
 		scope := Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}
-		if _, legacy := r.cfg.Connections[scope.PluginID][scope.ConnectionID]; !legacy || r.cfg.hasRow(scope) {
+		if r.cfg.hasRow(scope) {
+			continue
+		}
+		// Only what restricts is carried: a row with nothing to carry is not written, so the policy in force, its revision and the
+		// question the person may be answering stay as they are.
+		carried, restricts := r.cfg.carriedPolicy(scope)
+		if !restricts {
 			continue
 		}
 		if next == nil {
 			cloned := r.cfg.clone()
 			next = &cloned
 		}
-		if !next.hasRow(scope) {
-			next.connectionPolicies(scope)[scope.ConnectionID] = next.connectionRow(scope)
-		}
+		next.connectionPolicies(scope)[scope.ConnectionID] = carried
 	}
 	if next == nil || next.Validate() != nil {
 		return

@@ -710,6 +710,7 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 	require.NotContains(t, listing.Connections[0].EnabledTools, "kubernetes_delete_resource")
 
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
+	rediscover(h.relay)
 	text, _ = callText(t, session, "kubernetes_list_connections", nil)
 	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
 	require.Len(t, listing.Connections, 1)
@@ -1441,7 +1442,7 @@ func TestRelayDenialOfABlockedConnectionNamesOnlyTheIDTheClientGave(t *testing.T
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "kubernetes", "prod", AccessBlocked))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "kubernetes", "test", AccessAllowed))
-	h.relay.resync()
+	rediscover(h.relay)
 	session := h.connect(t, nil)
 
 	for _, tool := range []string{"kubernetes_list_namespaces", "flux_reconcile"} {

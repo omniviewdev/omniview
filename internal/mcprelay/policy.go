@@ -105,9 +105,13 @@ type Config struct {
 	// BorrowedConnections are the policies of the connections that a plugin borrows: consumer -> owner -> connection ID. A connection
 	// of another plugin is decided for its owner, apart from the borrower's own connections and from another owner's of the same id.
 	BorrowedConnections map[string]map[string]map[string]ConnectionPolicy `json:"borrowedConnections"`
-	Context             ContextPolicy                                     `json:"context"`
-	Response            ResponsePolicy                                    `json:"response"`
-	AgentContent        map[string]bool                                   `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
+	// LegacyConnections are the rows of Connections as a document saved before borrowed connections were decided for their owner
+	// held them, when they could stand for a connection that a plugin borrows: pluginID -> connectionID. They are read only to carry
+	// their restrictions to a loan of that id the first time the inventory sees it (carriedPolicy). A row saved since is never carried.
+	LegacyConnections map[string]map[string]ConnectionPolicy `json:"legacyConnections,omitempty"`
+	Context           ContextPolicy                          `json:"context"`
+	Response          ResponsePolicy                         `json:"response"`
+	AgentContent      map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
 	// refused are the ids of the installed plugins that the host refuses for their id, as the relay last heard them. Never saved. A grant with no owner that one of them could have owned applies to nothing.
@@ -158,13 +162,21 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	var keys struct {
-		Context      json.RawMessage `json:"context"`
-		Response     json.RawMessage `json:"response"`
-		GraphReads   json.RawMessage `json:"graphReads"`
-		AgentContent json.RawMessage `json:"agentContent"`
+		Context             json.RawMessage `json:"context"`
+		Response            json.RawMessage `json:"response"`
+		GraphReads          json.RawMessage `json:"graphReads"`
+		AgentContent        json.RawMessage `json:"agentContent"`
+		BorrowedConnections json.RawMessage `json:"borrowedConnections"`
 	}
 	if err := json.Unmarshal(data, &keys); err != nil {
 		return err
+	}
+	if len(keys.BorrowedConnections) == 0 && len(c.Connections) > 0 {
+		// A document from before borrowed connections were decided for their owner: its rows by plugin and id are what may be carried.
+		c.LegacyConnections = make(map[string]map[string]ConnectionPolicy, len(c.Connections))
+		for pluginID, policies := range c.Connections {
+			c.LegacyConnections[pluginID] = cloneConnectionPolicies(policies)
+		}
 	}
 	var policy struct {
 		Sharing    json.RawMessage `json:"sharing"`
@@ -295,6 +307,12 @@ func (c Config) clone() Config {
 	out.Connections = make(map[string]map[string]ConnectionPolicy, len(c.Connections))
 	for pluginID, policies := range c.Connections {
 		out.Connections[pluginID] = cloneConnectionPolicies(policies)
+	}
+	if c.LegacyConnections != nil {
+		out.LegacyConnections = make(map[string]map[string]ConnectionPolicy, len(c.LegacyConnections))
+		for pluginID, policies := range c.LegacyConnections {
+			out.LegacyConnections[pluginID] = cloneConnectionPolicies(policies)
+		}
 	}
 	out.BorrowedConnections = make(map[string]map[string]map[string]ConnectionPolicy, len(c.BorrowedConnections))
 	for pluginID, owners := range c.BorrowedConnections {
@@ -623,12 +641,14 @@ func (c *Config) scopeAccess(scope Scope) bool {
 }
 
 // carriedPolicy is the first owner-scoped row of a borrowed connection: the restrictions of the row that a document saved before
-// borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, a preset that narrows,
-// a disabled tool and a required confirmation are carried; an allowance, a preset that widens, an enabled tool and a waived
-// confirmation are not. It answers false when there is nothing to carry.
+// borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, the preset "none" or
+// "read-only", a disabled tool and a required confirmation are carried; an allowance, the preset "all", a preset of the person's,
+// an enabled tool and a waived confirmation are not. A preset is carried only when it restricts whatever the global policy is or
+// becomes: a preset of the person's may hold writes that the global policy does not enable, and "all" restricts nothing. It answers
+// false when there is nothing to carry.
 func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 	var nothing ConnectionPolicy
-	legacy, saved := c.Connections[scope.PluginID][scope.ConnectionID]
+	legacy, saved := c.LegacyConnections[scope.PluginID][scope.ConnectionID]
 	if scope.OwnerID == "" || !saved {
 		return nothing, false
 	}
@@ -636,7 +656,7 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 	if legacy.Access == AccessBlocked {
 		carried.Access = AccessBlocked
 	}
-	if legacy.Preset != "" && c.presetNarrows(scope, legacy.Preset) {
+	if legacy.Preset == PresetNone || legacy.Preset == PresetReadOnly {
 		carried.Preset = legacy.Preset
 	}
 	for name, override := range legacy.ToolOverrides {
@@ -655,17 +675,6 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 		return nothing, false
 	}
 	return carried, true
-}
-
-// presetNarrows says that applying preset to a borrowed scope enables nothing more there than the global policy does. Neither side
-// holds the old row, so neither carries anything.
-func (c *Config) presetNarrows(scope Scope, preset string) bool {
-	without, with := c.clone(), c.clone()
-	delete(without.Connections[scope.PluginID], scope.ConnectionID)
-	delete(with.Connections[scope.PluginID], scope.ConnectionID)
-	delete(without.connectionPolicies(scope), scope.ConnectionID)
-	with.connectionPolicies(scope)[scope.ConnectionID] = ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: preset, ToolOverrides: map[string]ToolOverride{}}}
-	return !presetWidens(&without, &with, scope)
 }
 
 // connectionRow is the row that an edit of a scope starts from: the scope's own, else, for a borrowed connection, what is carried
