@@ -820,7 +820,10 @@ func (r *Relay) discover(revision uint64) {
 		inventory := r.readConnections(discoveryCtx)
 		configured, connected, complete = inventory.configured, inventory.connected, inventory.complete
 		catalog = append(catalog, r.resourceGroupCatalog(configured, declared)...)
-		catalog = append(catalog, r.agentActionCatalog(discoveryCtx, declared, connected, configured, lent)...)
+		// The actions are read under a bound of their own: a read of the connection states that used the whole of discoveryCtx must not leave the hub's lists to fail on a context that ended.
+		actionCtx, actionCancel := context.WithTimeout(listingCtx, r.discoveryTimeout)
+		catalog = append(catalog, r.agentActionCatalog(actionCtx, declared, connected, configured, lent)...)
+		actionCancel()
 	}
 	catalog = withListConnections(catalog)
 

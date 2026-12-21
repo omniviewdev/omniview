@@ -36,6 +36,18 @@ func actionDescriptor(id string, scope sdkaction.Scope, effect sdkaction.Effect,
 	return d
 }
 
+// optedIn is the descriptor with its plugin's opt-in to agents.
+func optedIn(d sdkaction.Descriptor) sdkaction.Descriptor {
+	d.Presentation = &sdkaction.Presentation{Agent: new(true)}
+	return d
+}
+
+// pluginAction is a read action with no parameters that its plugin opted in to agents with, borrowing the connection of owner when it names one.
+func pluginAction(id string, scope sdkaction.Scope, owner string) sdkaction.Descriptor {
+	return sdkaction.Descriptor{ID: id, Description: "does " + id, Scope: scope, Effect: sdkaction.EffectRead, ConnectionOwner: owner,
+		ParamsSchema: closedFixtureSchema(nil), Presentation: &sdkaction.Presentation{Agent: new(true)}}
+}
+
 // hubFake is the hub as the relay reads and calls it: the plugins' declared connection and plugin actions, and a counting run.
 type hubFake struct {
 	*fakeConnections
@@ -46,6 +58,47 @@ type hubFake struct {
 	catalogReads []string
 	catalogHook  func(plugin string, route resourcev2.AccessRoute) error
 	reply        func(request resourcev2.ActionRequest) resourcev2.Value
+	// callErr is what a run answers with instead of a value, and callHook runs in each run before it answers (the run is cancelled by the context it is given).
+	callErr   error
+	callHook  func(context.Context) error
+	listeners []func()
+	// copied runs in each list of the actions of a route, after the descriptors are copied and before they are answered: the relay then holds a snapshot of what was declared at that moment.
+	copied func(plugin string, route resourcev2.AccessRoute)
+}
+
+// OnInventoryChange is how the host tells the relay that a plugin loaded, unloaded or changed what it declares.
+func (f *hubFake) OnInventoryChange(fn func()) func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listeners = append(f.listeners, fn)
+	index := len(f.listeners) - 1
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.listeners[index] = func() {}
+	}
+}
+
+// changed is what the host does after the actions of a plugin changed: it tells every subscriber.
+func (f *hubFake) changed() {
+	f.mu.Lock()
+	told := slices.Clone(f.listeners)
+	f.mu.Unlock()
+	for _, fn := range told {
+		fn()
+	}
+}
+
+// declare changes the actions of a plugin (none removes it) and tells the relay.
+func (f *hubFake) declare(plugin string, list []sdkaction.Descriptor) {
+	f.mu.Lock()
+	if list == nil {
+		delete(f.declared, plugin)
+	} else {
+		f.declared[plugin] = list
+	}
+	f.mu.Unlock()
+	f.changed()
 }
 
 type hubFakeCall struct {
@@ -53,7 +106,13 @@ type hubFakeCall struct {
 	request resourcev2.ActionRequest
 }
 
-func (f *hubFake) ListPlugins(context.Context) ([]string, error) {
+// ListPlugins, like the hub's, answers the error of a context that has ended.
+func (f *hubFake) ListPlugins(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	ids := make([]string, 0, len(f.declared))
 	for id := range f.declared {
 		ids = append(ids, id)
@@ -63,15 +122,25 @@ func (f *hubFake) ListPlugins(context.Context) ([]string, error) {
 }
 
 // ObserveAgentActions answers the declared descriptors of the scope of the route and does NOT filter them: the relay holds the opt-in itself, whatever the hub answers.
-func (f *hubFake) ObserveAgentActions(_ context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+func (f *hubFake) ObserveAgentActions(ctx context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, actions.ActionObservation{}, err
+	}
 	f.mu.Lock()
 	f.routes = append(f.routes, plugin+"/"+route.Connection)
+	declared := slices.Clone(f.declared[plugin])
 	f.mu.Unlock()
 	var out []sdkaction.Descriptor
-	for _, d := range f.declared[plugin] {
+	for _, d := range declared {
 		if (route.Connection == "") == (d.Scope == sdkaction.ScopePlugin) {
 			out = append(out, d.Clone())
 		}
+	}
+	f.mu.Lock()
+	copied := f.copied
+	f.mu.Unlock()
+	if copied != nil {
+		copied(plugin, route)
 	}
 	return out, actions.ActionObservation{}, nil
 }
@@ -108,12 +177,24 @@ func (f *hubFake) ObserveCatalog(_ context.Context, plugin string, route resourc
 	return resourcev2.Catalog{}, resource.Observation{}, nil
 }
 
-func (f *hubFake) Action(_ context.Context, plugin string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+func (f *hubFake) Action(ctx context.Context, plugin string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if err := ctx.Err(); err != nil {
+		return resourcev2.Value{}, err
+	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.calls = append(f.calls, hubFakeCall{plugin: plugin, request: request})
-	if f.reply != nil {
-		return f.reply(request), nil
+	hook, callErr, reply := f.callHook, f.callErr, f.reply
+	f.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx); err != nil {
+			return resourcev2.Value{}, err
+		}
+	}
+	if callErr != nil {
+		return resourcev2.Value{}, callErr
+	}
+	if reply != nil {
+		return reply(request), nil
 	}
 	return resourcev2.Value{Kind: "string", String: "done " + request.Action}, nil
 }
@@ -163,7 +244,13 @@ func rediscover(relay *Relay) {
 // newHubHarnessWith is newHubHarnessLending with no decision of the person's for any loan, and configure run on the options.
 func newHubHarnessWith(t *testing.T, declared map[string][]sdkaction.Descriptor, lent map[string][]sdktypes.Connection, configure func(*Options)) (*harness, *hubFake) {
 	t.Helper()
-	hub := &hubFake{declared: declared, fakeConnections: &fakeConnections{connections: map[string][]sdktypes.Connection{
+	// The default harness's own plugins are running here too, unless the test declares them.
+	for id, list := range fixtureActions() {
+		if _, declares := declared[id]; !declares {
+			declared[id] = list
+		}
+	}
+	hub := &hubFake{declared: declared, reply: fixtureReply, fakeConnections: &fakeConnections{connections: map[string][]sdktypes.Connection{
 		"kubernetes": {{ID: "prod", Name: "Production"}},
 		"widgets":    {{ID: "c1", Name: "Widgets one"}, {ID: "c2", Name: "Widgets two"}},
 		"sprockets":  {{ID: "c1", Name: "Sprockets one"}},

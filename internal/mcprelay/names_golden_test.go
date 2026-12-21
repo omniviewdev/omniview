@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
@@ -14,15 +13,14 @@ import (
 // The names an agent sees for one estate: plugins with connection-scoped and plugin-scoped tools, ids with a hyphen and a dot, the host's families and the grouped resource tools.
 // The golden was taken before plugin ids were held to ident.CheckPluginID, and it holds after: no valid plugin's tool or prompt changes its name.
 func TestToolNamesOfTheFixtureEstateAreStable(t *testing.T) {
-	plugins := map[string]tools.PluginTools{
-		"kubernetes": pluginToolsOf("kubernetes",
-			pluginDescriptor("list_namespaces", sdkaction.ScopeConnection), pluginDescriptor("delete_resource", sdkaction.ScopeConnection)),
-		"alpha":            pluginToolsOf("alpha", pluginDescriptor("ping", sdkaction.ScopePlugin)),
-		"acme-widgets.v2":  pluginToolsOf("acme-widgets.v2", pluginDescriptor("sync_all", sdkaction.ScopePlugin), pluginDescriptor("scale", sdkaction.ScopeConnection)),
-		"plugin0":          pluginToolsOf("plugin0", pluginDescriptor("run2", sdkaction.ScopePlugin)),
-		"a":                pluginToolsOf("a", pluginDescriptor("b_c", sdkaction.ScopePlugin)),
-		"gadgets":          pluginToolsOf("gadgets", pluginDescriptor("Upper", sdkaction.ScopePlugin)),
-		"widgets-and-more": pluginToolsOf("widgets-and-more", pluginDescriptor("tool", sdkaction.ScopePlugin)),
+	plugins := map[string][]sdkaction.Descriptor{
+		"kubernetes":       {pluginDescriptor("list_namespaces", sdkaction.ScopeConnection), pluginDescriptor("delete_resource", sdkaction.ScopeConnection)},
+		"alpha":            {pluginDescriptor("ping", sdkaction.ScopePlugin)},
+		"acme-widgets.v2":  {pluginDescriptor("sync_all", sdkaction.ScopePlugin), pluginDescriptor("scale", sdkaction.ScopeConnection)},
+		"plugin0":          {pluginDescriptor("run2", sdkaction.ScopePlugin)},
+		"a":                {pluginDescriptor("b_c", sdkaction.ScopePlugin)},
+		"gadgets":          {pluginDescriptor("Upper", sdkaction.ScopePlugin)},
+		"widgets-and-more": {pluginDescriptor("tool", sdkaction.ScopePlugin)},
 	}
 	families := []actions.HostFamily{hostFamilyOf("omniview/graph.find.v1", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v1")}
 	var groups []ToolInfo

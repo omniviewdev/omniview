@@ -10,12 +10,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 	sdklogsv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -160,50 +160,66 @@ func TestPluginToolReplyThroughTheRelayObeysTheSize(t *testing.T) {
 		require.NoError(t, h.service.SetResponseBytes(h.settingsCtx, size))
 		for _, fill := range []string{"n", "&"} {
 			wrap := func(k int) *mcp.CallToolResult {
-				return mustReply(pluginToolResult(sizedContext(size), ToolInfo{PluginID: "alpha"}, "", textReply(strings.Repeat(fill, k))))
+				return mustReply(pluginToolResult(sizedContext(size), ToolInfo{PluginID: "alpha"}, "", stringReply(t, strings.Repeat(fill, k))))
 			}
 			base := wireSize(t, wrap(0))
 			fits := (size - base - resultTypeReserve) / (wireSize(t, wrap(1)) - base)
-			h.tools.mu.Lock()
-			h.tools.callResult = sdktools.TextResult(strings.Repeat(fill, fits))
-			h.tools.mu.Unlock()
+			// The answer is a tagged value, written as JSON: the fill is shown as it is written there.
+			written, err := json.Marshal(strings.Repeat(fill, 5))
+			require.NoError(t, err)
+			shown := string(written[1 : len(written)-1])
+			h.hub.mu.Lock()
+			h.hub.reply = func(resourcev2.ActionRequest) resourcev2.Value {
+				return resourcev2.Value{Kind: "string", String: strings.Repeat(fill, fits)}
+			}
+			h.hub.mu.Unlock()
 			result := call()
 			require.False(t, result.IsError)
 			require.LessOrEqual(t, wireSize(t, result), size, "at %d of %q", size, fill)
 			require.NotNil(t, result.Content)
-			require.Contains(t, blockText(t, result.Content[0]), strings.Repeat(fill, 5), "a reply that fits is shown")
+			require.Contains(t, blockText(t, result.Content[0]), shown, "a reply that fits is shown")
 			require.Equal(t, map[string]any{"plugin": "alpha", "kind": "tool"}, result.Meta[provenanceKey], "ids only, and no connection for a tool that has none")
 
-			h.tools.mu.Lock()
-			h.tools.callResult = sdktools.TextResult(strings.Repeat(fill, fits+1))
-			h.tools.mu.Unlock()
+			h.hub.mu.Lock()
+			h.hub.reply = func(resourcev2.ActionRequest) resourcev2.Value {
+				return resourcev2.Value{Kind: "string", String: strings.Repeat(fill, fits+1)}
+			}
+			h.hub.mu.Unlock()
 			result = call()
 			require.False(t, result.IsError)
 			require.Nil(t, result.StructuredContent)
 			require.LessOrEqual(t, wireSize(t, result), size)
-			require.NotContains(t, blockText(t, result.Content[0]), strings.Repeat(fill, 5), "nothing of it is shown")
+			require.NotContains(t, blockText(t, result.Content[0]), shown, "nothing of it is shown")
 			require.Contains(t, blockText(t, result.Content[0]), `"budget":{"responseBytes":`+strconv.Itoa(size)+`}`, "it names the budget that refused it")
 		}
 	}
 }
 
-// TestPluginToolErrorThroughTheRelayIsTheHostsSentence: a plugin's error is the host's sentence for its code and the plugin's text in the envelope,
-// at most the size as written.
-func TestPluginToolErrorThroughTheRelayIsTheHostsSentence(t *testing.T) {
+// stringReply is the reply that the relay makes of a plugin's action that answers the string text: the encoded value as the text and as the structured content.
+func stringReply(t testing.TB, text string) *actions.MCPReply {
+	t.Helper()
+	encoded, err := json.Marshal(resourcev2.Value{Kind: "string", String: text})
+	require.NoError(t, err)
+	return &actions.MCPReply{Content: []actions.MCPText{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: ""}
+}
+
+// TestPluginActionErrorThroughTheRelayIsTheHostsSentence: a plugin's action that fails is the host's sentence and nothing of the plugin's text, at most the size as written.
+func TestPluginActionErrorThroughTheRelayIsTheHostsSentence(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
 	for _, size := range replySizes() {
 		require.NoError(t, h.service.SetResponseBytes(h.settingsCtx, size))
-		h.tools.mu.Lock()
-		h.tools.callResult = &sdktools.Result{IsError: true, ErrorCode: "TIMEOUT", Content: []sdktools.Content{{Text: strings.Repeat("&", 3*size)}, {Text: "token=abc123secret"}}}
-		h.tools.mu.Unlock()
+		h.hub.mu.Lock()
+		h.hub.callErr = resourcev2.NewError("TIMEOUT", strings.Repeat("&", 3*size)+" token=abc123secret")
+		h.hub.mu.Unlock()
 		result, err := h.presenter.call(t.Context(), t, session, &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}}, true)
 		require.NoError(t, err)
 		require.True(t, result.IsError)
 		require.LessOrEqual(t, wireSize(t, result), size)
-		require.Equal(t, "TIMEOUT: The operation timed out.", blockText(t, result.Content[0]))
-		require.Len(t, result.Content, 2)
-		require.Contains(t, blockText(t, result.Content[1]), "<omniview-data source=\"alpha\"")
+		require.Equal(t, toolFailed, blockText(t, result.Content[0]))
+		require.Len(t, result.Content, 1)
+		require.NotContains(t, wireTextOf(t, result), "abc123secret", "nothing of the plugin's text reaches the agent")
+		require.NotContains(t, wireTextOf(t, result), "&&&&&")
 	}
 }
 
@@ -211,8 +227,7 @@ func TestPluginToolErrorThroughTheRelayIsTheHostsSentence(t *testing.T) {
 // when any list is, and one that cannot list them all is the refusal that says to raise the size.
 func TestListConnectionsThroughTheRelayObeysTheSize(t *testing.T) {
 	h := newHarness(t)
-	fake, ok := h.relay.connections.(*fakeConnections)
-	require.True(t, ok)
+	fake := h.hub.fakeConnections
 	many := make([]sdktypes.Connection, 1000)
 	for i := range many {
 		many[i] = sdktypes.Connection{ID: "c" + strconv.Itoa(i), Name: "Cluster " + strconv.Itoa(i), Description: strings.Repeat("&", 100)}

@@ -2,12 +2,17 @@ package mcprelay
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
@@ -16,7 +21,7 @@ func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var calls atomic.Int32
-	h.relay.connections.(*fakeConnections).stateHook = func() {
+	h.hub.stateHook = func() {
 		if calls.Add(1) == 1 {
 			close(started)
 			<-release
@@ -68,7 +73,7 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var calls atomic.Int32
-	h.relay.connections.(*fakeConnections).stateHook = func() {
+	h.hub.stateHook = func() {
 		if calls.Add(1) == 1 {
 			close(started)
 			<-release
@@ -83,12 +88,9 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 			close(release)
 		}
 	}()
-	h.tools.mu.Lock()
-	entry := h.tools.plugins["alpha"]
-	entry.Tools[0].Description = "disabled inventory replacement"
-	entry.Generation++
-	h.tools.plugins["alpha"] = entry
-	h.tools.mu.Unlock()
+	h.hub.mu.Lock()
+	h.hub.declared["alpha"][0].Description = "disabled inventory replacement"
+	h.hub.mu.Unlock()
 	for range 100 {
 		h.relay.inventoryChanged()
 	}
@@ -123,10 +125,11 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 	t.Fatal("re-enabled relay did not publish refreshed inventory")
 }
 
+// A discovery pass that holds a copy of the descriptors is overtaken by a change: the copy is never published, whatever the pass does after it, and the next pass reads the current ones.
 func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
-	firstStarted, secondStarted := make(chan struct{}), make(chan struct{})
+	copied, secondStarted := make(chan struct{}), make(chan struct{})
 	firstRelease, secondRelease := make(chan struct{}), make(chan struct{})
 	defer func() {
 		for _, release := range []chan struct{}{firstRelease, secondRelease} {
@@ -137,25 +140,30 @@ func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 			}
 		}
 	}()
+	var once sync.Once
+	h.hub.mu.Lock()
+	h.hub.copied = func(plugin string, route resourcev2.AccessRoute) {
+		if plugin == "alpha" && route.Connection == "" {
+			once.Do(func() {
+				close(copied)
+				<-firstRelease
+			})
+		}
+	}
+	h.hub.mu.Unlock()
 	var calls atomic.Int32
-	h.relay.connections.(*fakeConnections).stateHook = func() {
-		switch calls.Add(1) {
-		case 1:
-			close(firstStarted)
-			<-firstRelease
-		case 2:
+	h.hub.stateHook = func() {
+		if calls.Add(1) == 2 {
 			close(secondStarted)
 			<-secondRelease
 		}
 	}
 	replace := func(description string) {
-		h.tools.mu.Lock()
-		defer h.tools.mu.Unlock()
-		entry := h.tools.plugins["alpha"]
-		entry.Tools = append(entry.Tools[:0:0], entry.Tools...)
-		entry.Tools[0].Description = description
-		entry.Generation++
-		h.tools.plugins["alpha"] = entry
+		h.hub.mu.Lock()
+		defer h.hub.mu.Unlock()
+		list := slices.Clone(h.hub.declared["alpha"])
+		list[0].Description = description
+		h.hub.declared["alpha"] = list
 	}
 	description := func() string {
 		result, err := session.ListTools(context.Background(), nil)
@@ -170,12 +178,12 @@ func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 	}
 	replace("intermediate inventory")
 	h.relay.requestDiscovery()
-	<-firstStarted
+	<-copied // the first pass holds the descriptors as they are declared now
 	replace("current inventory")
 	h.relay.requestDiscovery()
 	close(firstRelease)
-	<-secondStarted
-	require.Empty(t, description(), "dirty discovery must not publish intermediate descriptors")
+	<-secondStarted // the first pass ended with its copy, which is not published; the second has begun
+	require.Equal(t, "pings", description(), "dirty discovery must not publish intermediate descriptors")
 	close(secondRelease)
 	require.Eventually(t, func() bool {
 		h.relay.mu.Lock()
@@ -185,9 +193,14 @@ func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 	require.Equal(t, "current inventory", description())
 }
 
+// A host family withdraws its tools and every session loses them at once, while a resource discovery is blocked: the family's tools are
+// not read by discovery, and the removal is not queued behind it.
 func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
-	h := newHarness(t)
+	family := &fakeFamily{offered: true}
+	h := newHarnessWith(t, func(o *Options) { o.HostTools = []actions.HostFamily{family} })
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, fakeEchoName, ToolOverride{Enabled: new(true)}))
 	session := h.connect(t, nil)
+	require.Contains(t, toolNames(t, session), fakeEchoName)
 	started, release := make(chan struct{}), make(chan struct{})
 	defer func() {
 		select {
@@ -197,7 +210,7 @@ func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
 		}
 	}()
 	var calls atomic.Int32
-	h.relay.connections.(*fakeConnections).stateHook = func() {
+	h.hub.stateHook = func() {
 		if calls.Add(1) == 1 {
 			close(started)
 			<-release
@@ -205,14 +218,9 @@ func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
 	}
 	h.relay.requestDiscovery()
 	<-started
-	h.tools.mu.Lock()
-	delete(h.tools.plugins, "alpha")
-	h.tools.mu.Unlock()
 	changed := make(chan struct{})
 	go func() {
-		for _, callback := range h.tools.listeners {
-			callback()
-		}
+		family.offer(false)
 		close(changed)
 	}()
 	select {
@@ -220,10 +228,10 @@ func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("tool retirement waited for resource discovery")
 	}
-	require.NotContains(t, toolNames(t, session), "alpha_ping")
-	text, failed := callText(t, session, "alpha_ping", nil)
+	require.NotContains(t, toolNames(t, session), fakeEchoName)
+	text, failed := callText(t, session, fakeEchoName, map[string]any{"word": "late"})
 	require.True(t, failed)
-	require.Equal(t, "tool alpha_ping is disabled in Omniview AI Tools settings", text)
+	require.Equal(t, "tool "+fakeEchoName+" is disabled in Omniview AI Tools settings", text)
 	_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "never_offered"})
 	require.ErrorContains(t, err, "unknown tool", "the SDK still handles names the relay never offered")
 	close(release)
@@ -232,5 +240,5 @@ func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
 		defer h.relay.mu.Unlock()
 		return !h.relay.discoveryRunning
 	}, 5*time.Second, time.Millisecond)
-	require.NotContains(t, toolNames(t, session), "alpha_ping", "stale discovery must not restore removed tool")
+	require.NotContains(t, toolNames(t, session), fakeEchoName, "stale discovery must not restore removed tool")
 }

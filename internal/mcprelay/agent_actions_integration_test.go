@@ -379,6 +379,39 @@ func requireNoToken(t *testing.T, token []byte, said string) {
 	}
 }
 
+// An action that is revoked after the relay admitted its call and before the hub admits the run is cancelled: the plugin's handler never runs, the agent is told that
+// its authorization expired, and the record and the audit say cancelled, never unknown.
+func TestAnActionRevokedBeforeTheHubAdmitsItIsCancelled(t *testing.T) {
+	rig := newITRig(t)
+	session := rig.h.connect(t, nil)
+	relay := rig.h.relay
+	relay.mu.Lock()
+	revoked := relay.cfg.clone()
+	relay.mu.Unlock()
+	revoked.PluginEnabled["gadgets"] = false
+	events := make(chan AuditEvent, 16)
+	relay.authority.SetAudit(func(event AuditEvent) {
+		if event.Tool == "gadgets_borrow" && event.Outcome == "dispatched" {
+			// The relay admitted the call, but the hub has not admitted it. Revoke synchronously at this boundary.
+			relay.authority.UpdatePolicy(revoked)
+		}
+		events <- event
+	})
+	done := asyncRelayTool(t.Context(), session, borrowCall("c1"))
+	shown := rig.h.presenter.next(t)
+	shown.decide <- true
+
+	reply := receiveRelay(t, done)
+	text, failed := toolText(t, reply.result, reply.err)
+	require.True(t, failed)
+	require.Equal(t, toolAuthorizationExpired, text)
+	require.Empty(t, rig.handled, "the plugin's handler never ran")
+	requireAgentActivity(t, rig.h, sdkaction.OutcomeCancelled)
+	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
+	require.Contains(t, outcomes, "cancelled")
+	require.NotContains(t, outcomes, "unknown")
+}
+
 func TestADelegatedCallRunsOnTheBorrowedConnectionAndLeavesNoTokenAnywhere(t *testing.T) {
 	outer := t
 	rig := newITRig(t)

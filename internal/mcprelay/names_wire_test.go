@@ -6,21 +6,19 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // wirePlugins are the plugin ids of the estate the wire golden lists: the four first-party ids, a dotted and a hyphenated one, one that ends in a digit and one of the longest length the rule allows.
-// Their tools carry underscores and digits, and the longest tool id; the tools whose ids the tool rule refuses are not offered.
-func wirePlugins() map[string]tools.PluginTools {
+// Their actions carry underscores and digits, and the longest tool id; the actions whose ids the tool rule refuses are not offered.
+func wirePlugins() map[string][]sdkaction.Descriptor {
 	longest := strings.Repeat("p", 63)
 	longTool := strings.Repeat("t", 64)
 	ids := []string{"kubernetes", "aws", "containers", "vault", "acme-widgets.v2", "gadget-9", longest}
-	out := make(map[string]tools.PluginTools, len(ids))
+	out := make(map[string][]sdkaction.Descriptor, len(ids))
 	for _, id := range ids {
-		out[id] = tools.PluginTools{Meta: config.PluginMeta{ID: id, Name: id}, Tools: []sdkaction.Descriptor{
+		out[id] = []sdkaction.Descriptor{
 			pluginDescriptor("list_things", sdkaction.ScopeConnection),
 			pluginDescriptor("ping", sdkaction.ScopePlugin),
 			pluginDescriptor("sync_all_2", sdkaction.ScopePlugin),
@@ -28,7 +26,7 @@ func wirePlugins() map[string]tools.PluginTools {
 			pluginDescriptor("dotted.name", sdkaction.ScopePlugin),
 			pluginDescriptor("slashed/name", sdkaction.ScopePlugin),
 			pluginDescriptor(longTool+"x", sdkaction.ScopePlugin),
-		}}
+		}
 	}
 	return out
 }
@@ -42,8 +40,7 @@ func TestNamesOnTheWireOfTheFixtureEstateAreStable(t *testing.T) {
 		connections[id] = []sdktypes.Connection{{ID: "prod", Name: "Production"}}
 	}
 	f := newProvidersFixture(t, func(o *Options) {
-		o.Tools = &fakeTools{plugins: plugins}
-		o.Connections = &fakeConnections{connections: connections}
+		o.Connections = &hubFake{declared: plugins, fakeConnections: &fakeConnections{connections: connections}}
 	})
 	require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{}, PresetAll))
 	var resources []ResourceSpec

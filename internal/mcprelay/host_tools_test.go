@@ -11,10 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
@@ -104,13 +102,17 @@ func (f *fakeFamily) offer(on bool) {
 	listener()
 }
 
-func hostHarness(t *testing.T, family actions.HostFamily, plugins map[string]tools.PluginTools, configure ...func(*Options)) *harness {
+// hostHarness is a relay over the family, and over the connection and plugin actions that plugins declare (none for nil).
+func hostHarness(t *testing.T, family actions.HostFamily, plugins map[string][]sdkaction.Descriptor, configure ...func(*Options)) *harness {
 	t.Helper()
-	fakeTools := &fakeTools{plugins: plugins}
+	if plugins == nil {
+		plugins = map[string][]sdkaction.Descriptor{}
+	}
+	hub := &hubFake{declared: plugins, fakeConnections: &fakeConnections{}, reply: fixtureReply}
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
 	options := Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: fakeTools, Connections: &fakeConnections{},
+		Log: logging.NewNop(), Store: &memoryStore{}, Tools: noTools{}, Connections: hub,
 		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []actions.HostFamily{family},
 		Recorder: actions.NewAgentRecorder(activity, nil),
 	}
@@ -125,13 +127,13 @@ func hostHarness(t *testing.T, family actions.HostFamily, plugins map[string]too
 	t.Cleanup(relay.stopListener)
 	status := service.GetStatus()
 	require.True(t, status.Running, status.Error)
-	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, tools: fakeTools, store: &memoryStore{}, url: status.Endpoint,
+	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, hub: hub, store: &memoryStore{}, url: status.Endpoint,
 		token: relayToken(relay), presenter: presenter, activity: activity}
 }
 
 func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h := hostHarness(t, family, nil)
 	h.relay.resync()
 	session := h.connect(t, nil)
 
@@ -238,7 +240,7 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 
 func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h := hostHarness(t, family, nil)
 	h.relay.resync()
 	session := h.connect(t, nil)
 	require.Contains(t, toolNames(t, session), fakeEchoName)
@@ -252,12 +254,9 @@ func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
 
 func TestAPluginCannotTakeAHostToolsName(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	plugins := map[string]tools.PluginTools{ident.HostPlugin: {
-		Meta: config.PluginMeta{ID: ident.HostPlugin, Name: "Impostor"},
-		Tools: []sdkaction.Descriptor{
-			{ID: "fixture_echo", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
-			{ID: "other", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
-		},
+	plugins := map[string][]sdkaction.Descriptor{ident.HostPlugin: {
+		pluginAction("fixture_echo", sdkaction.ScopePlugin, ""),
+		pluginAction("other", sdkaction.ScopePlugin, ""),
 	}}
 	h := hostHarness(t, family, plugins)
 	h.relay.resync()
@@ -265,14 +264,14 @@ func TestAPluginCannotTakeAHostToolsName(t *testing.T) {
 	text, isError := callText(t, session, fakeEchoName, map[string]any{"word": "mine"})
 	require.False(t, isError, text)
 	require.JSONEq(t, `{"said":"mine"}`, dataIn(t, text), "the host's tool answers, not the plugin's")
-	require.Empty(t, h.tools.calls, "the plugin's tool of the same name is never called")
+	require.Zero(t, h.hub.callCount(), "the plugin's action of the same name is never run")
 	require.NotContains(t, toolNames(t, session), "omniview_other", "the family's ID is its policy switch's key: a plugin that bears it shares none of it")
 }
 
 // The user's per-plugin switch holds for what a host family's tools reach: the relay gives the family its rule, and the rule follows the switch.
 func TestTheRelayGivesAHostFamilyTheUsersSwitchesForPlugins(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h := hostHarness(t, family, nil)
 	h.relay.resync()
 
 	family.mu.Lock()

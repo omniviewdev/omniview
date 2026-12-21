@@ -77,7 +77,7 @@ func TestAC1Proof(t *testing.T) {
 	// 2. One tool of each kind, at the default size: one envelope, within the size, valid against its output schema.
 	require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, agentout.DefaultResponseBytes))
 	for _, name := range []string{
-		"a plugin tool with an output schema", "a plugin tool that answers text", "the connections of a plugin", "the catalog", "a collection", "one record",
+		"a host tool with an output schema", "a plugin action", "a plugin action that answers text", "the connections of a plugin", "the catalog", "a collection", "one record",
 		"events", "health", "metrics", "logs", "dev logs", "dev problems", "graph find", "graph catalog",
 	} {
 		call, ok := calls[name]
