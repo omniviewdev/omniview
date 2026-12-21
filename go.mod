@@ -137,4 +137,4 @@ require (
 replace cel.dev/cel-go => github.com/omniviewdev/cel-go v0.33.2-0.20261028172556-d7bb038d8c7b
 
 // Source-session receive controls require the scoped grpc-go fork.
-replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.1-0.20261107225428-6ba964c95af2
+replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.1-0.20261221014652-618d09a45119
