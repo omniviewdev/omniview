@@ -234,7 +234,7 @@ func (h *Hub) beginRecording(ctx context.Context, pluginID string, a *preparedAc
 }
 
 func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, error) {
-	if pageLaneOf(ctx) == laneRun {
+	if pageLaneOf(ctx) != "" {
 		return h.pageRun(ctx, pluginID, input)
 	}
 	return h.action(ctx, pluginID, input)

@@ -33,8 +33,9 @@ const laneRead = "read"
 // of all pages to a share of the line (confirmationPageLimit), so that many windows together cannot fill it.
 const actionPageRunQuota = 4
 
-// pageDeclineMemory is how long a page's run that the person declined (or let expire) is answered as a denial without asking again. Without it a page that loops
-// on `runAction` would put up a prompt for each pass. The person's own press is never held back by it: only a call of the run lane is.
+// pageDeclineMemory is how long a page's call that the person declined (or let expire) is answered as a denial without asking again. Without it a page that loops
+// on `runAction` or on a confirming `callAction` would put up a prompt for each pass. The key is the window, plugin, action and target, not the lane. The person's own
+// press is never held back by it: only a call of a page lane is.
 const pageDeclineMemory = 30 * time.Second
 
 // maxPageDeclines bounds what the hub remembers of declines. When it is full of unexpired ones, a new decline is not remembered.
@@ -240,7 +241,8 @@ func pageDenied(text string) error {
 	return denied
 }
 
-// pageRun is Action for a call of the run lane. It answers a call that the person declined a moment ago without asking again, tells the person's silence from
+// pageRun is Action for a call of a page lane (the run lane or the read lane: a read that confirms asks the person too, and a decline through either is the person's
+// answer to the same question). It answers a call that the person declined a moment ago without asking again, tells the person's silence from
 // the host's own deadlines (an expired confirmation is a denial, the same class as a decline; a deadline of the host's work keeps its class), and remembers a
 // decline. Time is the registry's clock, so that a test sets it.
 func (h *Hub) pageRun(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, error) {

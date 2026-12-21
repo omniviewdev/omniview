@@ -388,16 +388,15 @@ func TestPageQuestionsCannotFillTheLineOfTheirPerson(t *testing.T) {
 		ask := func(ctx context.Context) (bool, string) {
 			return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)})
 		}
-		page := pageRunContext(context.Background())
-
+		// Each question is from a window of its own, so that the share's own limit is what is tested (one window holds at most confirmationPagePerWindow).
 		var wg sync.WaitGroup
 		for range confirmationPageLimit {
-			wg.Go(func() { ask(page) })
+			wg.Go(func() { ask(pageRunContext(context.Background())) })
 		}
 		synctest.Wait() // one is on screen; the rest wait their turn in the line
 		require.Len(t, broker.person.admitted, confirmationPageLimit)
 
-		approved, reason := ask(page)
+		approved, reason := ask(pageRunContext(context.Background()))
 		require.False(t, approved)
 		require.Equal(t, confirmationBusy, reason, "past its share, a page's question is refused at once")
 		require.Len(t, broker.person.admitted, confirmationPageLimit, "a refused question takes no place in the line")
@@ -434,21 +433,19 @@ func TestPageShareIsHeldUntilTheApproverLetsGo(t *testing.T) {
 		ask := func(ctx context.Context) (bool, string) {
 			return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)})
 		}
-		page := pageRunContext(context.Background())
-
-		first, giveUp := context.WithCancel(page)
+		first, giveUp := context.WithCancel(pageRunContext(context.Background()))
 		var wg sync.WaitGroup
 		wg.Go(func() { ask(first) })
 		synctest.Wait() // it is on screen
 		for range confirmationPageLimit - 1 {
-			wg.Go(func() { ask(page) })
+			wg.Go(func() { ask(pageRunContext(context.Background())) })
 		}
 		synctest.Wait()
 		giveUp()
 		synctest.Wait() // its caller has gone, and the approver has not let go of it
 		require.Len(t, broker.person.admitted, confirmationPageLimit)
 
-		approved, reason := ask(page)
+		approved, reason := ask(pageRunContext(context.Background()))
 		require.False(t, approved)
 		require.Equal(t, confirmationBusy, reason, "the place of the question on screen is still a page's")
 		require.Len(t, broker.person.admitted, confirmationPageLimit)
@@ -743,4 +740,119 @@ func TestReadLaneIsMarkedAndNarrowedByTheService(t *testing.T) {
 	inFlight.Wait()
 	close(hold)
 	done.Wait()
+}
+
+// One window cannot take the pages' whole share of the line: it holds at most confirmationPagePerWindow of the places, through runs and confirming reads
+// together, so that another window's page still gets one. A place that a window gives back is its own again.
+func TestOneWindowCannotTakeThePagesWholeShare(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		broker := NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return true, nil
+		}))
+		ask := func(ctx context.Context) (bool, string) {
+			return broker.Ask(ctx, access.Confirmation{Kind: string(invocation.KindWindow)})
+		}
+		first := invocation.NewScope(invocation.KindWindow).Principal()
+		second := invocation.NewScope(invocation.KindWindow).Principal()
+		from := func(window invocation.Principal, lane string) context.Context {
+			return withPageLane(context.Background(), lane, window)
+		}
+
+		var wg sync.WaitGroup
+		for i := range confirmationPagePerWindow {
+			lane := laneRead
+			if i%2 == 1 {
+				lane = laneRun
+			}
+			wg.Go(func() { ask(from(first, lane)) })
+		}
+		synctest.Wait()
+		for _, lane := range []string{laneRead, laneRun} {
+			_, reason := ask(from(first, lane))
+			require.Equal(t, confirmationBusy, reason, "the window's own part of the share is full: %s", lane)
+		}
+		require.Len(t, broker.pageShare, confirmationPagePerWindow, "a refused question takes no place")
+
+		// Another window still has its own part.
+		for range confirmationPagePerWindow {
+			wg.Go(func() { ask(from(second, laneRead)) })
+		}
+		synctest.Wait()
+		require.Len(t, broker.pageShare, confirmationPageLimit)
+		_, reason := ask(from(second, laneRun))
+		require.Equal(t, confirmationBusy, reason)
+
+		close(release)
+		wg.Wait()
+		require.Empty(t, broker.pageShare)
+		require.Empty(t, broker.pageWindows.held, "every window's count is given back")
+
+		// And a window that gave its places back can ask again.
+		_, reason = ask(from(first, laneRead))
+		require.NotEqual(t, confirmationBusy, reason)
+	})
+}
+
+// A decline of a page's call is remembered for the same window, plugin, action and target whichever of the two page calls asked: a decline through runAction holds back
+// callAction of the same confirming read, and the other way round. A press in a menu is never held back, and another window or target is its own question.
+func TestDeclineMemoryHoldsAcrossTheTwoPageLanes(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectRead
+	fixture.list[0].Confirmation = pageLaneConfirmation()
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	usePipelineGuardRecorder(t, hub)
+	now := time.Unix(2_000_000, 0)
+	hub.registry.now = func() time.Time { return now }
+	var asked atomic.Int32
+	var approve atomic.Bool
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		asked.Add(1)
+		return approve.Load(), nil
+	})))
+	request := pipelineGuardRequest(fixture)
+	window := invocation.NewScope(invocation.KindWindow).Principal()
+	page := func(lane string) context.Context { return withPageLane(ctx, lane, window) }
+
+	_, err := hub.Action(page(laneRun), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	require.EqualValues(t, 1, asked.Load())
+
+	_, err = hub.Action(page(laneRead), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	var refusal *apperror.AppError
+	require.ErrorAs(t, err, &refusal)
+	require.True(t, refusal.NotDispatched)
+	require.EqualValues(t, 1, asked.Load(), "a decline through runAction holds back callAction")
+
+	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	require.EqualValues(t, 2, asked.Load(), "a press in a menu is always asked")
+
+	now = now.Add(pageDeclineMemory + time.Second)
+	_, err = hub.Action(page(laneRead), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	require.EqualValues(t, 3, asked.Load(), "after the memory ends the person is asked")
+
+	_, err = hub.Action(page(laneRun), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	require.EqualValues(t, 3, asked.Load(), "a decline through callAction holds back runAction")
+
+	_, err = hub.Action(withPageLane(ctx, laneRead, invocation.NewScope(invocation.KindWindow).Principal()), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	require.EqualValues(t, 4, asked.Load(), "another window is its own question")
+
+	// A read that asks no one is not remembered and not held back.
+	approve.Store(true)
+	now = now.Add(pageDeclineMemory + time.Second)
+	for range 2 {
+		_, err = hub.Action(page(laneRead), pipelineGuardPlugin, request)
+		require.NoError(t, err)
+	}
+	require.EqualValues(t, 6, asked.Load())
+	require.EqualValues(t, 2, provider.dispatches.Load())
 }
