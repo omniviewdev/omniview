@@ -718,6 +718,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const resourceRefused = (message: string): void => {
     notices.store.notify({ severity: 'warning', title: 'Could not open resource', detail: message, initiator: 'user' });
   };
+
   const resources = resourceSearch === undefined ? undefined : {
     transport: resourceSearch,
     context: {
