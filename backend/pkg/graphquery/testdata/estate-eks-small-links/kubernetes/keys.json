@@ -1,0 +1,48 @@
+{
+  "types": {
+    "k8s:/nodes": [
+      {"kind":"aws.ec2.instance","path":"spec.providerID","relationship":"runs_on","when":{"path":"spec.providerID","values":["aws://"],"prefix":true}}
+    ],
+    "k8s:/persistentvolumes": [
+      {"kind":"aws.ebs.volume","path":"spec.csi.volumeHandle","relationship":"backed_by","when":{"path":"spec.csi.driver","values":["ebs.csi.aws.com"]}},
+      {"kind":"aws.efs.filesystem","path":"spec.csi.volumeHandle","relationship":"backed_by","when":{"path":"spec.csi.driver","values":["efs.csi.aws.com"]}},
+      {"kind":"aws.efs.accesspoint","path":"spec.csi.volumeHandle","relationship":"backed_by","when":{"path":"spec.csi.driver","values":["efs.csi.aws.com"]}},
+      {"kind":"aws.ebs.volume","path":"spec.awsElasticBlockStore.volumeID","relationship":"backed_by"}
+    ],
+    "k8s:/pods": [
+      {"kind":"oci.repository","path":"spec.containers.#.image","relationship":"uses"}
+    ],
+    "k8s:/serviceaccounts": [
+      {"kind":"aws.arn","path":"metadata.annotations.eks\\.amazonaws\\.com/role-arn","relationship":"authenticates_with"}
+    ],
+    "k8s:/services": [
+      {"kind":"aws.vpc.id","path":"metadata.annotations.service\\.beta\\.kubernetes\\.io/aws-load-balancer-security-groups","split":",","relationship":"uses","when":{"path":"spec.type","values":["LoadBalancer"]}},
+      {"kind":"aws.arn","path":"metadata.annotations.service\\.beta\\.kubernetes\\.io/aws-load-balancer-ssl-cert","split":",","relationship":"uses","when":{"path":"spec.type","values":["LoadBalancer"]}},
+      {"kind":"aws.elb.dns","path":"status.loadBalancer.ingress.#.hostname","relationship":"uses","when":{"path":"spec.type","values":["LoadBalancer"]}},
+      {"kind":"dns.name","path":"spec.externalName","relationship":"exposes","when":{"path":"spec.type","values":["ExternalName"]}}
+    ],
+    "k8s:crd.k8s.amazonaws.com/eniconfigs": [
+      {"kind":"aws.vpc.id","path":"spec.subnet","relationship":"uses"},
+      {"kind":"aws.vpc.id","path":"spec.securityGroups","relationship":"uses"}
+    ],
+    "k8s:elbv2.k8s.aws/targetgroupbindings": [
+      {"kind":"aws.arn","path":"spec.targetGroupARN","relationship":"uses"}
+    ],
+    "k8s:networking.k8s.io/ingresses": [
+      {"kind":"aws.vpc.id","path":"metadata.annotations.alb\\.ingress\\.kubernetes\\.io/security-groups","split":",","relationship":"uses"},
+      {"kind":"aws.arn","path":"metadata.annotations.alb\\.ingress\\.kubernetes\\.io/certificate-arn","split":",","relationship":"uses"},
+      {"kind":"aws.elb.dns","path":"status.loadBalancer.ingress.#.hostname","relationship":"uses"}
+    ],
+    "k8s:vpcresources.k8s.aws/securitygrouppolicies": [
+      {"kind":"aws.vpc.id","path":"spec.securityGroups.groupIds","relationship":"uses"}
+    ]
+  },
+  "groups": {
+    "s3.aws.upbound.io": [
+      {"kind":"aws.arn","path":"status.atProvider.arn","relationship":"manages"}
+    ],
+    "s3.services.k8s.aws": [
+      {"kind":"aws.arn","path":"status.ackResourceMetadata.arn","relationship":"manages"}
+    ]
+  }
+}

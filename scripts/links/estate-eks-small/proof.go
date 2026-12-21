@@ -112,10 +112,10 @@ const (
 // kubernetesGoldenTest is the test of the Kubernetes plugin that writes the keys of the estate's kubeconfig the way the plugin reads a kubeconfig, and fails when they are not the golden file.
 const kubernetesGoldenTest = "TestTheConfiguredKeysOfTheEstateKubeconfigAreTheGolden"
 
-// runKubernetesGoldenTest runs the Kubernetes plugin's own test of the golden file in its checkout, so that the file that is copied is what the plugin's code writes now, and never a stale file. It fails when
-// the test fails or did not run. It never rewrites the golden file: the test only reads it unless it is given -update-connection-keys.
-func runKubernetesGoldenTest(ctx context.Context, checkout string) error {
-	command := exec.CommandContext(ctx, "go", "test", "./pkg/plugin/resource", "-run", "^"+kubernetesGoldenTest+"$", "-count=1", "-v")
+// runKubernetesGoldenTest runs a Kubernetes plugin's own test of a golden file in its checkout (the package, relative to the checkout, and the name of the test), so that the file that is copied is what the
+// plugin's code writes now, and never a stale file. It fails when the test fails or did not run. It never rewrites the golden file: the test only reads it unless it is given its update flag.
+func runKubernetesGoldenTest(ctx context.Context, checkout, pkg, test string) error {
+	command := exec.CommandContext(ctx, "go", "test", pkg, "-run", "^"+test+"$", "-count=1", "-v")
 	command.Dir = checkout
 	command.Env = append(withoutKeys(os.Environ(), "GOWORK", "GOFLAGS"), "GOWORK=off", "GOFLAGS=-mod=readonly")
 	var output bytes.Buffer
@@ -123,8 +123,8 @@ func runKubernetesGoldenTest(ctx context.Context, checkout string) error {
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("the Kubernetes plugin's own test of its golden file fails in %s: %w\n%s", checkout, err, output.String())
 	}
-	if !strings.Contains(output.String(), "--- PASS: "+kubernetesGoldenTest) {
-		return fmt.Errorf("the Kubernetes plugin's test %s did not run in %s\n%s", kubernetesGoldenTest, checkout, output.String())
+	if !strings.Contains(output.String(), "--- PASS: "+test) {
+		return fmt.Errorf("the Kubernetes plugin's test %s did not run in %s\n%s", test, checkout, output.String())
 	}
 	return nil
 }
@@ -143,7 +143,7 @@ func copiedKubernetesKeys(ctx context.Context, fixture, checkout string) ([]byte
 	if !bytes.Equal(copied, held) {
 		return nil, fmt.Errorf("the Kubernetes plugin's copy of the kubeconfig (%s) is not the fixture's: %s", kubernetesConnectionCopy, firstDifference(string(held), string(copied)))
 	}
-	if err = runKubernetesGoldenTest(ctx, checkout); err != nil {
+	if err = runKubernetesGoldenTest(ctx, checkout, "./pkg/plugin/resource", kubernetesGoldenTest); err != nil {
 		return nil, err
 	}
 	return os.ReadFile(filepath.Join(checkout, kubernetesKeysGolden))

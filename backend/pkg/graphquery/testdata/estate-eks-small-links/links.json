@@ -1,0 +1,631 @@
+{
+  "note": "What the estate must link once both plugins' declarations are read, and what it must leave unlinked. A link is read from the end that refers: from is the origin as the rule's sense reads it. phase says which phase declares it (G5b: the Ingress proof; L3). The rows of the fixture's links.json that the two plugins make are copied (the phase of the connection, L5, is the connection rows' own proof); the others are the declarations of L3 over resources the fixture lists. dangling names each reference that nothing in the estate holds, with the reason. unresolved counts values that a field holds and no kind accepts. notLinked names pairs that a reader of the plan would expect linked and the plugins as merged do not link.",
+  "links": [
+    {
+      "from": "kubernetes/k8s:/nodes/ip-10-0-1-11.eu-west-1.compute.internal",
+      "to": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60001",
+      "kind": "aws.ec2.instance",
+      "relationship": "runs_on",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "Key kinds (aws.ec2.instance); Examples (core::v1::Node spec.providerID, runs_on)"
+    },
+    {
+      "from": "kubernetes/k8s:/nodes/ip-10-0-2-12.eu-west-1.compute.internal",
+      "to": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60002",
+      "kind": "aws.ec2.instance",
+      "relationship": "runs_on",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "Key kinds (aws.ec2.instance); Examples (core::v1::Node spec.providerID, runs_on)"
+    },
+    {
+      "from": "kubernetes/k8s:/nodes/ip-10-0-1-13.eu-west-1.compute.internal",
+      "to": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60003",
+      "kind": "aws.ec2.instance",
+      "relationship": "runs_on",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "Key kinds (aws.ec2.instance); Examples (core::v1::Node spec.providerID, runs_on)"
+    },
+    {
+      "from": "kubernetes/k8s:/persistentvolumes/pvc-0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+      "to": "aws/ec2::v1::Volume/vol-0a1b2c3d4e5f60001",
+      "kind": "aws.ebs.volume",
+      "relationship": "backed_by",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "Key kinds (aws.ebs.volume); Examples (core::v1::PersistentVolume spec.csi.volumeHandle, backed_by)"
+    },
+    {
+      "from": "kubernetes/k8s:/serviceaccounts/web",
+      "to": "aws/iam::v1::Role/shop-web-irsa",
+      "kind": "aws.arn",
+      "relationship": "authenticates_with",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "Key kinds (aws.arn); Examples (core::v1::ServiceAccount annotation eks.amazonaws.com/role-arn, authenticates_with)"
+    },
+    {
+      "from": "kubernetes/k8s:/pods/web-5d8f7c9b6d-x2k4p",
+      "to": "aws/ecr::v1::Repository/shop/web",
+      "kind": "oci.repository",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "Key kinds (oci.repository); Examples (core::v1::Pod spec.containers[].image, uses)"
+    },
+    {
+      "from": "kubernetes/k8s:elbv2.k8s.aws/targetgroupbindings/web",
+      "to": "aws/elbv2::v1::TargetGroup/arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/k8s-shop-web-4f3a2b1c9d/9e8d7c6b5a4f3e2d",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "Key kinds (aws.arn); Examples (elbv2.k8s.aws::v1beta1::TargetGroupBinding spec.targetGroupARN, uses)"
+    },
+    {
+      "from": "aws/elbv2::v1::Listener/arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/k8s-bare-9f8e7d6c5b/6d1e4a2b7c9f3a85/0a9b8c7d6e5f4a3b",
+      "to": "aws/acm::v1::Certificate/arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "aws/elbv2::v1::Listener/arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/k8s-bare-9f8e7d6c5b/6d1e4a2b7c9f3a85/0a9b8c7d6e5f4a3b",
+      "to": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-bare-9f8e7d6c5b/6d1e4a2b7c9f3a85",
+      "kind": "aws.arn",
+      "relationship": "member_of",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "aws/elbv2::v1::Listener/arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188/f2f7dc8efc522ab2",
+      "to": "aws/acm::v1::Certificate/arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "aws/elbv2::v1::Listener/arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188/f2f7dc8efc522ab2",
+      "to": "aws/acm::v1::Certificate/arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "aws/elbv2::v1::Listener/arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188/f2f7dc8efc522ab2",
+      "to": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188",
+      "kind": "aws.arn",
+      "relationship": "member_of",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-bare-9f8e7d6c5b/6d1e4a2b7c9f3a85",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60004",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60001",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60002",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/net/edge-nlb/3b2a1c0d9e8f7a6b",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60003",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:/services/edge",
+      "to": "aws/acm::v1::Certificate/arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:/services/edge",
+      "to": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/net/edge-nlb/3b2a1c0d9e8f7a6b",
+      "kind": "aws.elb.dns",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:/services/edge",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60003",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/api",
+      "to": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188",
+      "kind": "aws.elb.dns",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/api",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60002",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/bare",
+      "to": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-bare-9f8e7d6c5b/6d1e4a2b7c9f3a85",
+      "kind": "aws.elb.dns",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/web",
+      "to": "aws/acm::v1::Certificate/arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/web",
+      "to": "aws/acm::v1::Certificate/arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/web",
+      "to": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188",
+      "kind": "aws.elb.dns",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/web",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60001",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/web",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60002",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "G5b",
+      "plan": "Graph plan G5b (keys for the Ingress proof); copied from Links() of the fixture of the graph queries"
+    },
+    {
+      "from": "kubernetes/k8s:crd.k8s.amazonaws.com/eniconfigs/eu-west-1a",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60005",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The Kubernetes declarations (L3 PR 3): an ENIConfig's spec.securityGroups, uses"
+    },
+    {
+      "from": "kubernetes/k8s:vpcresources.k8s.aws/securitygrouppolicies/web",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60004",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The Kubernetes declarations (L3 PR 3): a SecurityGroupPolicy's spec.securityGroups.groupIds, uses"
+    },
+    {
+      "from": "kubernetes/k8s:/services/dual",
+      "to": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-bare-9f8e7d6c5b/6d1e4a2b7c9f3a85",
+      "kind": "aws.elb.dns",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "L3-4: a dualstack. alias of a load balancer's name is that load balancer"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60001",
+      "to": "aws/ec2::v1::Volume/vol-0a1b2c3d4e5f60002",
+      "kind": "aws.ebs.volume",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): an instance's BlockDeviceMappings.#.Ebs.VolumeId, uses"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60002",
+      "to": "aws/ec2::v1::Volume/vol-0a1b2c3d4e5f60003",
+      "kind": "aws.ebs.volume",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): an instance's BlockDeviceMappings.#.Ebs.VolumeId, uses"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60003",
+      "to": "aws/ec2::v1::Volume/vol-0a1b2c3d4e5f60004",
+      "kind": "aws.ebs.volume",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): an instance's BlockDeviceMappings.#.Ebs.VolumeId, uses"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60001",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60005",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): an instance's SecurityGroups.#.GroupId, uses"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60002",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60005",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): an instance's SecurityGroups.#.GroupId, uses"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60003",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60005",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): an instance's SecurityGroups.#.GroupId, uses"
+    },
+    {
+      "from": "aws/eks::v1::Cluster/estate-eks-small",
+      "to": "aws/cloudwatch::v1::LogGroup//aws/eks/estate-eks-small/cluster",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "L3-13: an EKS cluster's _LogGroupArn, built from its name, account and region, uses (the first undecided pair of the fixture)"
+    },
+    {
+      "from": "aws/eks::v1::Cluster/estate-eks-small",
+      "to": "aws/iam::v1::Role/estate-eks-small-cluster",
+      "kind": "aws.arn",
+      "relationship": "authenticates_with",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): an EKS cluster's RoleArn, authenticates_with"
+    },
+    {
+      "from": "aws/eks::v1::Cluster/estate-eks-small",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60006",
+      "kind": "aws.vpc.id",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): an EKS cluster's ResourcesVpcConfig.ClusterSecurityGroupId, uses"
+    },
+    {
+      "from": "aws/eks::v1::Nodegroup/estate-eks-small/ng-default",
+      "to": "aws/iam::v1::Role/estate-eks-small-nodes",
+      "kind": "aws.arn",
+      "relationship": "authenticates_with",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): a node group's NodeRole, authenticates_with"
+    },
+    {
+      "from": "aws/elbv2::v1::Listener/arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/k8s-bare-9f8e7d6c5b/6d1e4a2b7c9f3a85/0a9b8c7d6e5f4a3b",
+      "to": "aws/elbv2::v1::TargetGroup/arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/k8s-shop-web-4f3a2b1c9d/9e8d7c6b5a4f3e2d",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): a listener's DefaultActions.#.TargetGroupArn, uses"
+    },
+    {
+      "from": "aws/elbv2::v1::Listener/arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188/f2f7dc8efc522ab2",
+      "to": "aws/elbv2::v1::TargetGroup/arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/k8s-shop-web-4f3a2b1c9d/9e8d7c6b5a4f3e2d",
+      "kind": "aws.arn",
+      "relationship": "uses",
+      "sense": "forward",
+      "strength": "strong",
+      "phase": "L3",
+      "plan": "The AWS references (L3 PR 5): a listener's DefaultActions.#.TargetGroupArn, uses"
+    }
+  ],
+  "unresolved": [
+    {
+      "from": "kubernetes/k8s:networking.k8s.io/ingresses/api",
+      "kind": "aws.vpc.id",
+      "count": 1,
+      "why": "my-named-group is a name where the annotation allows an identifier"
+    },
+    {
+      "from": "kubernetes/k8s:/services/upper",
+      "kind": "aws.vpc.id",
+      "count": 1,
+      "why": "SG-0a1b2c3d4e5f60004 has an upper-case prefix: AWS identifiers are lower case, and the load balancer controller reads this as a name"
+    },
+    {
+      "from": "kubernetes/k8s:vpcresources.k8s.aws/securitygrouppolicies/web",
+      "kind": "aws.vpc.id",
+      "count": 1,
+      "why": "web-pods is a name where the policy allows an identifier"
+    }
+  ],
+  "dangling": [
+    {
+      "from": "kubernetes/k8s:/services/legacy",
+      "rule": "uses aws.elb.dns",
+      "kind": "aws.elb.dns",
+      "value": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6-1122334455.eu-west-1.elb.amazonaws.com",
+      "why": "a Classic ELB, which the AWS plugin does not list"
+    },
+    {
+      "from": "kubernetes/k8s:crd.k8s.amazonaws.com/eniconfigs/eu-west-1a",
+      "rule": "uses aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "subnet-0a1b2c3d4e5f60001",
+      "why": "the estate lists no subnet"
+    },
+    {
+      "from": "aws/eks::v1::Cluster/estate-eks-small",
+      "rule": "member_of aws.account",
+      "kind": "aws.account",
+      "value": "111122223333",
+      "why": "the account is held by the AWS connection, which is a node of the host's own environment and not a resource of this estate (the connection rows are L5's proof)"
+    },
+    {
+      "from": "aws/eks::v1::Cluster/estate-eks-small",
+      "rule": "uses aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "subnet-0a1b2c3d4e5f60001",
+      "why": "the estate lists no subnet"
+    },
+    {
+      "from": "aws/eks::v1::Cluster/estate-eks-small",
+      "rule": "uses aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "subnet-0a1b2c3d4e5f60002",
+      "why": "the estate lists no subnet"
+    },
+    {
+      "from": "aws/eks::v1::Nodegroup/estate-eks-small/ng-default",
+      "rule": "manages aws.autoscaling.group",
+      "kind": "aws.autoscaling.group",
+      "value": "111122223333/eu-west-1/eks-ng-default-9d4b6e7b",
+      "why": "the estate lists no Auto Scaling group"
+    },
+    {
+      "from": "aws/eks::v1::Nodegroup/estate-eks-small/ng-default",
+      "rule": "uses aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "subnet-0a1b2c3d4e5f60001",
+      "why": "the estate lists no subnet"
+    },
+    {
+      "from": "aws/eks::v1::Nodegroup/estate-eks-small/ng-default",
+      "rule": "uses aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "subnet-0a1b2c3d4e5f60002",
+      "why": "the estate lists no subnet"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60001",
+      "rule": "uses aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "eni-0a1b2c3d4e5f60001",
+      "why": "the estate lists no network interface"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60002",
+      "rule": "uses aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "eni-0a1b2c3d4e5f60002",
+      "why": "the estate lists no network interface"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60003",
+      "rule": "uses aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "eni-0a1b2c3d4e5f60003",
+      "why": "the estate lists no network interface"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60001",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "subnet-0a1b2c3d4e5f60001",
+      "why": "the estate lists no subnet"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60002",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "subnet-0a1b2c3d4e5f60002",
+      "why": "the estate lists no subnet"
+    },
+    {
+      "from": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60003",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "subnet-0a1b2c3d4e5f60001",
+      "why": "the estate lists no subnet"
+    },
+    {
+      "from": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60001",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "vpc-0a1b2c3d4e5f60001",
+      "why": "the estate lists no VPC"
+    },
+    {
+      "from": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60002",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "vpc-0a1b2c3d4e5f60001",
+      "why": "the estate lists no VPC"
+    },
+    {
+      "from": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60003",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "vpc-0a1b2c3d4e5f60001",
+      "why": "the estate lists no VPC"
+    },
+    {
+      "from": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60004",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "vpc-0a1b2c3d4e5f60001",
+      "why": "the estate lists no VPC"
+    },
+    {
+      "from": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60005",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "vpc-0a1b2c3d4e5f60001",
+      "why": "the estate lists no VPC"
+    },
+    {
+      "from": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60006",
+      "rule": "member_of aws.vpc.id",
+      "kind": "aws.vpc.id",
+      "value": "vpc-0a1b2c3d4e5f60001",
+      "why": "the estate lists no VPC"
+    },
+    {
+      "from": "kubernetes/k8s:/services/faraway",
+      "rule": "uses aws.arn",
+      "kind": "aws.arn",
+      "value": "arn:aws:acm:us-east-1:111122223333:certificate/11111111-2222-3333-4444-555555555555",
+      "why": "the certificate that the estate holds is in eu-west-1: an ARN of another region is another resource"
+    }
+  ],
+  "notLinked": [
+    {
+      "from": "aws/eks::v1::Nodegroup/estate-eks-small/ng-default",
+      "to": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60001",
+      "why": "the merged AWS plugin reads no node group membership from tags (L3-12 would): the node group refers to its Auto Scaling group, which the estate does not list, so no key joins it to its instances"
+    },
+    {
+      "from": "aws/eks::v1::Nodegroup/estate-eks-small/ng-default",
+      "to": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60002",
+      "why": "the merged AWS plugin reads no node group membership from tags (L3-12 would): the node group refers to its Auto Scaling group, which the estate does not list, so no key joins it to its instances"
+    },
+    {
+      "from": "aws/eks::v1::Nodegroup/estate-eks-small/ng-default",
+      "to": "aws/ec2::v1::Instance/i-0a1b2c3d4e5f60003",
+      "why": "the merged AWS plugin reads no node group membership from tags (L3-12 would): the node group refers to its Auto Scaling group, which the estate does not list, so no key joins it to its instances"
+    },
+    {
+      "from": "kubernetes/k8s:/services/stale",
+      "to": "aws/elbv2::v1::LoadBalancer/arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-bare-9f8e7d6c5b/6d1e4a2b7c9f3a85",
+      "why": "a ClusterIP Service that keeps the status and the annotations of the load balancer it had refers to nothing"
+    },
+    {
+      "from": "kubernetes/k8s:/services/stale",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60004",
+      "why": "a ClusterIP Service that keeps the annotations of the load balancer it had refers to nothing"
+    },
+    {
+      "from": "kubernetes/k8s:/services/upper",
+      "to": "aws/vpc::v1::SecurityGroup/sg-0a1b2c3d4e5f60004",
+      "why": "SG-0a1b2c3d4e5f60004 is a name, and joins no group"
+    },
+    {
+      "from": "kubernetes/k8s:/services/faraway",
+      "to": "aws/acm::v1::Certificate/arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555",
+      "why": "the same certificate identifier in another region is a near miss: the ARN differs, so the Service refers to no certificate of the estate"
+    }
+  ]
+}

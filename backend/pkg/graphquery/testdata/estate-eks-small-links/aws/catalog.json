@@ -1,0 +1,2819 @@
+{
+  "provider": "aws",
+  "typeCount": 109,
+  "keyKinds": [
+    {
+      "name": "aws.eks.nodegroup",
+      "form": "exact",
+      "cardinality": "exclusive",
+      "strength": "strong"
+    },
+    {
+      "name": "aws.autoscaling.group",
+      "form": "exact",
+      "cardinality": "exclusive",
+      "strength": "strong"
+    }
+  ],
+  "connectionKeys": [
+    {
+      "kind": "aws.account",
+      "value": "111122223333"
+    }
+  ],
+  "types": [
+    {
+      "type": "acm::v1::Certificate",
+      "displayName": "Certificate",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "CertificateArn"
+        }
+      ]
+    },
+    {
+      "type": "autoscaling::v1::AutoScalingGroup",
+      "displayName": "AutoScalingGroup",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "_Arn"
+        },
+        {
+          "kind": "aws.autoscaling.group",
+          "path": "_Group"
+        },
+        {
+          "kind": "aws.ec2.instance",
+          "path": "Instances.#.InstanceId",
+          "relationship": "manages"
+        }
+      ]
+    },
+    {
+      "type": "cloudformation::v1::Stack",
+      "displayName": "Stack",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "StackId"
+        }
+      ]
+    },
+    {
+      "type": "cloudwatch::v1::Alarm",
+      "displayName": "Alarm",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "_Arn"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "_Watches",
+          "relationship": "aws.watches"
+        }
+      ]
+    },
+    {
+      "type": "cloudwatch::v1::LogGroup",
+      "displayName": "LogGroup",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "LogGroupArn"
+        }
+      ]
+    },
+    {
+      "type": "dynamodb::v1::Table",
+      "displayName": "Table",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "TableArn"
+        }
+      ]
+    },
+    {
+      "type": "ec2::v1::Instance",
+      "displayName": "Instance",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.ec2.instance",
+          "path": "InstanceId"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "_Arn"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "SubnetId",
+          "relationship": "member_of"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "IamInstanceProfile.Arn",
+          "relationship": "authenticates_with"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "SecurityGroups.#.GroupId",
+          "relationship": "uses"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "NetworkInterfaces.#.NetworkInterfaceId",
+          "relationship": "uses"
+        },
+        {
+          "kind": "aws.ebs.volume",
+          "path": "BlockDeviceMappings.#.Ebs.VolumeId",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "ec2::v1::Volume",
+      "displayName": "Volume",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.ebs.volume",
+          "path": "VolumeId"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "_Arn"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "KmsKeyId",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "ecr::v1::Repository",
+      "displayName": "Repository",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "RepositoryArn"
+        },
+        {
+          "kind": "oci.repository",
+          "path": "RepositoryUri"
+        }
+      ]
+    },
+    {
+      "type": "efs::v1::AccessPoint",
+      "displayName": "AccessPoint",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.efs.accesspoint",
+          "path": "AccessPointId"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "AccessPointArn"
+        },
+        {
+          "kind": "aws.efs.filesystem",
+          "path": "FileSystemId",
+          "relationship": "member_of"
+        }
+      ]
+    },
+    {
+      "type": "efs::v1::FileSystem",
+      "displayName": "FileSystem",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.efs.filesystem",
+          "path": "FileSystemId"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "FileSystemArn"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "KmsKeyId",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "eks::v1::Cluster",
+      "displayName": "Cluster",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "Arn"
+        },
+        {
+          "kind": "http.origin",
+          "path": "Endpoint"
+        },
+        {
+          "kind": "x509.spki",
+          "path": "_CertificateAuthoritySPKI"
+        },
+        {
+          "kind": "aws.account",
+          "path": "_Account",
+          "relationship": "member_of"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "RoleArn",
+          "relationship": "authenticates_with"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "_LogGroupArn",
+          "relationship": "uses"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "Tags.aws:cloudformation:stack-id",
+          "relationship": "owns"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "ResourcesVpcConfig.ClusterSecurityGroupId",
+          "relationship": "uses"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "EncryptionConfig.#.Provider.KeyArn",
+          "relationship": "uses"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "ResourcesVpcConfig.SecurityGroupIds",
+          "relationship": "uses"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "ResourcesVpcConfig.SubnetIds",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "eks::v1::Nodegroup",
+      "displayName": "Nodegroup",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        },
+        {
+          "name": "cluster",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "cluster",
+              "match": "any"
+            },
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "cluster",
+              "match": "any"
+            },
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "NodegroupArn"
+        },
+        {
+          "kind": "aws.eks.nodegroup",
+          "path": "_Nodegroup"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "NodeRole",
+          "relationship": "authenticates_with"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "Tags.aws:cloudformation:stack-id",
+          "relationship": "owns"
+        },
+        {
+          "kind": "aws.autoscaling.group",
+          "path": "_AutoScalingGroups",
+          "relationship": "manages"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "Subnets",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "elasticache::v1::CacheCluster",
+      "displayName": "CacheCluster",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "ARN"
+        },
+        {
+          "kind": "dns.name",
+          "path": "ConfigurationEndpoint.Address"
+        },
+        {
+          "kind": "dns.name",
+          "path": "CacheNodes.#.Endpoint.Address"
+        }
+      ]
+    },
+    {
+      "type": "elasticache::v1::ReplicationGroup",
+      "displayName": "ReplicationGroup",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "ARN"
+        },
+        {
+          "kind": "dns.name",
+          "path": "ConfigurationEndpoint.Address"
+        },
+        {
+          "kind": "dns.name",
+          "path": "NodeGroups.#.PrimaryEndpoint.Address"
+        },
+        {
+          "kind": "dns.name",
+          "path": "NodeGroups.#.ReaderEndpoint.Address"
+        }
+      ]
+    },
+    {
+      "type": "elbv2::v1::Listener",
+      "displayName": "Listener",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        },
+        {
+          "name": "loadBalancer",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "loadBalancer",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "loadBalancer",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "ListenerArn"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "LoadBalancerArn",
+          "relationship": "member_of"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "Certificates.#.CertificateArn",
+          "relationship": "uses"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "DefaultActions.#.TargetGroupArn",
+          "relationship": "uses"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "DefaultActions.#.ForwardConfig.TargetGroups.#.TargetGroupArn",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "elbv2::v1::LoadBalancer",
+      "displayName": "LoadBalancer",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        },
+        {
+          "name": "vpc",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "LoadBalancerArn"
+        },
+        {
+          "kind": "aws.elb.dns",
+          "path": "DNSName"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "SecurityGroups",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "elbv2::v1::TargetGroup",
+      "displayName": "TargetGroup",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        },
+        {
+          "name": "loadBalancer",
+          "allowEmpty": false
+        },
+        {
+          "name": "vpc",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "loadBalancer",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "loadBalancer",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "TargetGroupArn"
+        }
+      ]
+    },
+    {
+      "type": "iam::v1::InstanceProfile",
+      "displayName": "InstanceProfile",
+      "identityDimensions": [],
+      "queryDimensions": [
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "Arn"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "Roles.#.Arn",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "iam::v1::Policy",
+      "displayName": "Policy",
+      "identityDimensions": [],
+      "queryDimensions": [
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "Arn"
+        }
+      ]
+    },
+    {
+      "type": "iam::v1::Role",
+      "displayName": "Role",
+      "identityDimensions": [],
+      "queryDimensions": [
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "Arn"
+        }
+      ]
+    },
+    {
+      "type": "kms::v1::Key",
+      "displayName": "Key",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "Arn"
+        }
+      ]
+    },
+    {
+      "type": "lambda::v1::Function",
+      "displayName": "Function",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "FunctionArn"
+        }
+      ]
+    },
+    {
+      "type": "rds::v1::DBCluster",
+      "displayName": "DBCluster",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "DBClusterArn"
+        },
+        {
+          "kind": "dns.name",
+          "path": "Endpoint"
+        },
+        {
+          "kind": "dns.name",
+          "path": "ReaderEndpoint"
+        }
+      ]
+    },
+    {
+      "type": "rds::v1::DBInstance",
+      "displayName": "DBInstance",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "DBInstanceArn"
+        },
+        {
+          "kind": "dns.name",
+          "path": "Endpoint.Address"
+        }
+      ]
+    },
+    {
+      "type": "route53::v1::RecordSet",
+      "displayName": "RecordSet",
+      "identityDimensions": [],
+      "queryDimensions": [
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.elb.dns",
+          "path": "AliasTarget.DNSName",
+          "relationship": "exposes"
+        },
+        {
+          "kind": "aws.elb.dns",
+          "path": "ResourceRecords.#.Value",
+          "relationship": "exposes",
+          "when": {
+            "path": "Type",
+            "values": [
+              "CNAME"
+            ]
+          }
+        },
+        {
+          "kind": "dns.name",
+          "path": "ResourceRecords.#.Value",
+          "relationship": "exposes",
+          "when": {
+            "path": "Type",
+            "values": [
+              "CNAME"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "type": "s3::v1::Bucket",
+      "displayName": "Bucket",
+      "identityDimensions": [],
+      "queryDimensions": [
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "_Arn"
+        }
+      ]
+    },
+    {
+      "type": "secretsmanager::v1::Secret",
+      "displayName": "Secret",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "ARN"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "KmsKeyId",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "sns::v1::Topic",
+      "displayName": "Topic",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "TopicArn"
+        }
+      ]
+    },
+    {
+      "type": "sqs::v1::Queue",
+      "displayName": "Queue",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.arn",
+          "path": "QueueArn"
+        }
+      ]
+    },
+    {
+      "type": "vpc::v1::NetworkInterface",
+      "displayName": "NetworkInterface",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        },
+        {
+          "name": "vpc",
+          "allowEmpty": false
+        },
+        {
+          "name": "subnet",
+          "allowEmpty": false
+        },
+        {
+          "name": "securityGroup",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "securityGroup",
+              "match": "any"
+            },
+            {
+              "dimension": "subnet",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "securityGroup",
+              "match": "any"
+            },
+            {
+              "dimension": "subnet",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.vpc.id",
+          "path": "NetworkInterfaceId"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "_Arn"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "SubnetId",
+          "relationship": "member_of"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "Groups.#.GroupId",
+          "relationship": "uses"
+        }
+      ]
+    },
+    {
+      "type": "vpc::v1::SecurityGroup",
+      "displayName": "SecurityGroup",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        },
+        {
+          "name": "vpc",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.vpc.id",
+          "path": "GroupId"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "_Arn"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "VpcId",
+          "relationship": "member_of"
+        }
+      ]
+    },
+    {
+      "type": "vpc::v1::Subnet",
+      "displayName": "Subnet",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        },
+        {
+          "name": "vpc",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            },
+            {
+              "dimension": "vpc",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.vpc.id",
+          "path": "SubnetId"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "SubnetArn"
+        },
+        {
+          "kind": "aws.vpc.id",
+          "path": "VpcId",
+          "relationship": "member_of"
+        }
+      ]
+    },
+    {
+      "type": "vpc::v1::VPC",
+      "displayName": "VPC",
+      "identityDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        }
+      ],
+      "queryDimensions": [
+        {
+          "name": "region",
+          "allowEmpty": false
+        },
+        {
+          "name": "id",
+          "allowEmpty": false
+        }
+      ],
+      "representations": [
+        {
+          "id": "json",
+          "revision": "1"
+        }
+      ],
+      "defaultRepresentation": "json",
+      "capabilities": [
+        {
+          "operation": "get",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        }
+      ],
+      "acquireOnConnect": false,
+      "environment": [
+        {
+          "scheme": "aws.account.v1",
+          "id": "aws:111122223333",
+          "strength": "strong",
+          "exclusive": true
+        }
+      ],
+      "history": {
+        "recordListings": true
+      },
+      "keys": [
+        {
+          "kind": "aws.vpc.id",
+          "path": "VpcId"
+        },
+        {
+          "kind": "aws.arn",
+          "path": "_Arn"
+        }
+      ]
+    }
+  ]
+}
