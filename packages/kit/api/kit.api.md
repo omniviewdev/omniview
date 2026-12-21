@@ -1499,6 +1499,31 @@ export type FormCancel = {
 };
 
 // @public
+export type FormClause = {
+    readonly path: FormPath;
+    readonly equals: readonly FormScalar[];
+    readonly present?: undefined;
+} | {
+    readonly path: FormPath;
+    readonly present: boolean;
+    readonly equals?: undefined;
+};
+
+// @public
+export type FormCondition = {
+    readonly when: readonly FormClause[];
+};
+
+// @public
+export type FormFieldType = 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array' | 'null';
+
+// @public
+export type FormPath = ReadonlyArray<string | number>;
+
+// @public
+export type FormScalar = string | number | boolean | null;
+
+// @public
 export const FRAME_KINDS: readonly ['series', 'numeric', 'logs', 'events'];
 
 // @public (undocumented)
@@ -3454,6 +3479,7 @@ export type NumberInputProps = {
     readonly max?: number | undefined;
     readonly step?: number | undefined;
     readonly unit?: string | undefined;
+    readonly placeholder?: string | undefined;
     readonly label?: string | undefined;
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
@@ -4318,6 +4344,97 @@ export type RunChordScope = {
     readonly userAgent?: string | undefined;
     readonly maxTouchPoints?: number | undefined;
 };
+
+// @public
+export const SCHEMA_FORM_BUDGETS: SchemaFormBudgets;
+
+// @public
+export function SchemaForm(input: SchemaFormProps): JSX.Element;
+
+// @public
+export type SchemaFormBudgets = {
+    readonly fields: number;
+    readonly depth: number;
+    readonly text: number;
+    readonly choices: number;
+    readonly conditions: number;
+    readonly clauses: number;
+    readonly equals: number;
+    readonly segments: number;
+    readonly nodes: number;
+    readonly valueDepth: number;
+    readonly valueText: number;
+    readonly errors: number;
+    readonly controls: number;
+};
+
+// @public
+export type SchemaFormChange = {
+    readonly op: 'set';
+    readonly pointer: string;
+    readonly path: FormPath;
+    readonly value: SchemaFormValue;
+} | {
+    readonly op: 'remove';
+    readonly pointer: string;
+    readonly path: FormPath;
+};
+
+// @public
+export type SchemaFormField = SchemaFormItem & {
+    readonly name: string;
+};
+
+// @public
+export type SchemaFormItem = {
+    readonly label?: string | undefined;
+    readonly types?: readonly FormFieldType[] | undefined;
+    readonly format?: string | undefined;
+    readonly enum?: readonly FormScalar[] | undefined;
+    readonly required?: boolean | undefined;
+    readonly readOnly?: boolean | undefined;
+    readonly writeOnly?: boolean | undefined;
+    readonly deprecated?: boolean | undefined;
+    readonly default?: FormScalar | undefined;
+    readonly description?: string | undefined;
+    readonly applicability?: 'unconditional' | 'conditional' | undefined;
+    readonly conditions?: readonly FormCondition[] | undefined;
+    readonly children?: readonly SchemaFormField[] | undefined;
+    readonly items?: SchemaFormItem | undefined;
+};
+
+// @public
+export type SchemaFormObject = {
+    readonly [member: string]: SchemaFormValue;
+};
+
+// @public (undocumented)
+export type SchemaFormProps = {
+    readonly label: string;
+    readonly fields: readonly SchemaFormField[];
+    readonly value: unknown;
+    readonly onValueChange: (value: SchemaFormObject) => void;
+    readonly errors?: Readonly<Record<string, string>> | undefined;
+    readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
+    readonly submit?: SchemaFormSubmit | undefined;
+    readonly cancel?: FormCancel | undefined;
+} & DataAttributes;
+
+// @public
+export type SchemaFormSubmission = {
+    readonly value: SchemaFormObject;
+    readonly changes: readonly SchemaFormChange[];
+};
+
+// @public (undocumented)
+export type SchemaFormSubmit = {
+    readonly label: string;
+    readonly disabledReason?: string | undefined;
+    readonly busy?: boolean | undefined;
+};
+
+// @public
+export type SchemaFormValue = null | boolean | number | string | readonly SchemaFormValue[] | SchemaFormObject;
 
 // @public
 export function ScopePicker(input: ScopePickerProps): JSX.Element;
