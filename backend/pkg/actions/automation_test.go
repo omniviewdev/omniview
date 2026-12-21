@@ -144,7 +144,7 @@ func TestAutomationIsAskedOfItsApproverWhateverTheDescriptorSays(t *testing.T) {
 			require.Equal(t, string(invocation.KindAutomation), question.Kind)
 			require.Equal(t, automationGrantID, question.GrantID)
 			require.Equal(t, scope.Principal().Owner(), question.SessionID)
-			require.Equal(t, actionTarget(pipelineGuardPlugin, rig.request), question.Target)
+			require.Equal(t, RunTarget(pipelineGuardPlugin, rig.request), question.Target)
 			require.Equal(t, string(sdkaction.EffectWrite), question.Effect)
 			require.Equal(t, "exact", question.Stage)
 			wire, err := json.Marshal(question)

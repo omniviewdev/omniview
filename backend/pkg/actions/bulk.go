@@ -214,7 +214,7 @@ func (h *Hub) admitBulkChild(ctx context.Context, pluginID string, input resourc
 	if input.ExpectedDescriptor.Streaming {
 		operation = "resource.StreamAction"
 	}
-	ctx, err := h.admitActionPolicy(ctx, operation, actionTarget(pluginID, input))
+	ctx, err := h.admitActionPolicy(ctx, operation, RunTarget(pluginID, input))
 	if err != nil {
 		return ctx, err
 	}

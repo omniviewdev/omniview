@@ -885,14 +885,15 @@ func dispatchBoundResource(ctx context.Context, service resource.Service, tool T
 }
 
 func (binding *ResourceBinding) actionRequest(args resourceArguments, target resourcev2.ReadTarget) resourcev2.ActionRequest {
-	var request resourcev2.ActionRequest
-	request.Route, request.Action, request.Input = binding.Route, binding.Action, args.Input
-	request.ExpectedDescriptor = binding.ActionDescriptor
+	subject := resourcev2.Subject{Route: binding.Route, Reference: nil, Part: nil}
+	var typeTarget *resourcev2.TypeActionTarget
 	if binding.TypeAction {
-		request.TypeTarget = &resourcev2.TypeActionTarget{Provider: target.Provider, Authority: target.Authority, Type: target.Type, Scope: target.Scope}
+		typeTarget = &resourcev2.TypeActionTarget{Provider: target.Provider, Authority: target.Authority, Type: target.Type, Scope: target.Scope}
 	} else {
-		request.Reference = *args.Reference // Checked by binding.arguments.
+		subject.Reference = args.Reference // Checked by binding.arguments.
 	}
+	request := actions.Target{PluginID: binding.PluginID, Subject: subject, TypeTarget: typeTarget}.Request(binding.Action, args.Input)
+	request.ExpectedDescriptor = binding.ActionDescriptor
 	return request
 }
 

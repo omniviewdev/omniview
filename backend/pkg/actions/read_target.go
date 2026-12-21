@@ -14,7 +14,7 @@ const RunOperation = "resource.Action"
 // policy is written in. A reader of what a read action answers is admitted for it before it is told the answer, and again each time the answer is told, so that it is told nothing of a run it
 // could not make itself.
 func RunTarget(pluginID string, request resourcev2.ActionRequest) invocation.Target {
-	return actionTarget(pluginID, request)
+	return TargetOfRequest(pluginID, request).Invocation(request.Action)
 }
 
 // CheckRead checks a reader's admitted, pinned unary request without dispatching it. Even a

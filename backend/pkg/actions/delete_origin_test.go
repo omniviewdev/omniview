@@ -117,7 +117,7 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 }
 
 func (f *wailsDeleteOriginFixture) dispatch(ctx context.Context, host diagnosticHost, plugin string, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
-	target := referenceTarget(plugin, request.Route, request.Reference)
+	target := referenceInvocation(plugin, request.Route, request.Reference)
 	target.Action = request.Operation
 	child, err := host.Admit(ctx, "resource.Mutate", target)
 	if err != nil {

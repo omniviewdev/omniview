@@ -87,7 +87,7 @@ func TestNativeRecorderPinsInstanceWithoutRecordingActionData(t *testing.T) {
 func batchRecorderTestContext(t *testing.T, first resourcev2.ActionRequest) context.Context {
 	t.Helper()
 	window := invocation.NewScope(invocation.KindWindow)
-	ctx, err := invocation.NewBoundary(nil).Admit(window.Context(t.Context()), "resource.Action", actionTarget(pipelineGuardPlugin, first))
+	ctx, err := invocation.NewBoundary(nil).Admit(window.Context(t.Context()), "resource.Action", RunTarget(pipelineGuardPlugin, first))
 	require.NoError(t, err)
 	return ctx
 }

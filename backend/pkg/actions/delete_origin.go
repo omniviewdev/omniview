@@ -29,7 +29,7 @@ func (h *Hub) deleteCurrent(ctx context.Context, pluginID, token, challenge stri
 	if err != nil {
 		return "", err
 	}
-	target := invocation.Target{Provider: pluginID, Connection: "", ResourceType: "", Object: "", Action: DeleteActionID, Scope: nil}
+	target := pluginTarget(pluginID).Invocation(DeleteActionID)
 	ctx, err = h.host.Admit(ctx, deleteCurrentOperation, target)
 	if err != nil {
 		return "", err

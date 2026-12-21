@@ -22,7 +22,7 @@ const actionPreviewDeadline = 30 * time.Second
 // advertisement, target and parameters before asking for consent.
 func (h *Hub) Preview(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error) {
 	ctx, span := h.startPreview(ctx)
-	ctx, err := h.host.Admit(ctx, "resource.ActionPreview", actionTarget(pluginID, input))
+	ctx, err := h.host.Admit(ctx, "resource.ActionPreview", RunTarget(pluginID, input))
 	defer func() { endActionStage(span, err) }()
 	if err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err

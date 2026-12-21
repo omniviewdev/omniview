@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 
@@ -18,38 +17,6 @@ const (
 	invocationAuthority = "authority"
 	actionResetRequired = "RESET_REQUIRED"
 )
-
-func referenceTarget(pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) invocation.Target {
-	// Retain declared dimension order until SDK validation rejects duplicates.
-	encoded, _ := json.Marshal(reference.Address.Scope)
-	return invocation.Target{
-		Provider: pluginID, Connection: route.Connection, ResourceType: reference.Address.Type,
-		Object: reference.Address.ID, Action: "", Scope: map[string]string{
-			"resource-scope": string(encoded), invocationAuthority: reference.Address.Authority,
-		},
-	}
-}
-
-func actionTarget(pluginID string, request resourcev2.ActionRequest) invocation.Target {
-	if target := request.TypeTarget; target != nil {
-		encoded, _ := json.Marshal(target.Scope)
-		return invocation.Target{
-			Provider: pluginID, Connection: request.Route.Connection, ResourceType: target.Type,
-			Object: "", Action: request.Action, Scope: map[string]string{
-				"query-scope": string(encoded), invocationAuthority: target.Authority,
-			},
-		}
-	}
-	if request.Scope() == sdkaction.ScopeInstance {
-		target := referenceTarget(pluginID, request.Route, request.Reference)
-		target.Action = request.Action
-		return target
-	}
-	return invocation.Target{
-		Provider: pluginID, Connection: request.Route.Connection, Action: request.Action,
-		ResourceType: "", Object: "", Scope: nil,
-	}
-}
 
 func validateHostActionRequest(ctx context.Context, request resourcev2.ActionRequest) error {
 	if request.OperationID != "" {
@@ -89,15 +56,15 @@ func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourc
 		attribute.String("resource_type", typ))
 	var err error
 	defer end(&err)
-	target := invocation.Target{
-		Provider: pluginID, Connection: route.Connection, ResourceType: "", Object: "", Action: "", Scope: nil,
-	}
+	// A listing names the connection, and the type when it is for one: the reference
+	// holds that type alone.
+	listing := Target{PluginID: pluginID, Subject: routeSubject(route), TypeTarget: nil}
 	if typ != "" {
 		var reference resourcev2.ResourceReference
 		reference.Address.Type = typ
-		target = referenceTarget(pluginID, route, reference)
+		listing.Reference = &reference
 	}
-	ctx, err = h.host.Admit(ctx, "resource.GetActions", target)
+	ctx, err = h.host.Admit(ctx, "resource.GetActions", listing.Invocation(""))
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}

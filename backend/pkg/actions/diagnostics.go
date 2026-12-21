@@ -146,7 +146,7 @@ type actionDiagnostic struct {
 }
 
 func (h *Hub) beginActionDiagnostic(ctx context.Context, name, pluginID string, request resourcev2.ActionRequest) (context.Context, *actionDiagnostic) {
-	return h.startActionDiagnostic(ctx, name, actionTarget(pluginID, request))
+	return h.startActionDiagnostic(ctx, name, RunTarget(pluginID, request))
 }
 
 func (h *Hub) startActionDiagnostic(ctx context.Context, name string, target invocation.Target) (context.Context, *actionDiagnostic) {

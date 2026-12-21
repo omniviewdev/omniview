@@ -133,7 +133,7 @@ func TestPreviewAdmitsTheExactTargetWithoutStartingARun(t *testing.T) {
 				require.True(t, ok)
 				require.Equal(t, "resource.ActionPreview", admission.Operation())
 				require.Equal(t, tc.kind, admission.Principal().Kind())
-				require.Equal(t, actionTarget(pipelineGuardPlugin, r.request), admission.Target())
+				require.Equal(t, RunTarget(pipelineGuardPlugin, r.request), admission.Target())
 				require.Equal(t, r.request, in, "the exact pin and incarnation travel without an operation ID")
 				require.Zero(t, r.hub.Runs().Count())
 				return want, nil

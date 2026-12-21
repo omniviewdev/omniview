@@ -87,7 +87,7 @@ func (h *Hub) WithdrawDelete(ctx context.Context, pluginID, token string) (bool,
 	if err != nil {
 		return false, err
 	}
-	target := invocation.Target{Provider: pluginID, Connection: "", ResourceType: "", Object: "", Action: DeleteActionID, Scope: nil}
+	target := pluginTarget(pluginID).Invocation(DeleteActionID)
 	ctx, err = h.host.Admit(ctx, "resource.DeleteBatch.Withdraw", target)
 	if err != nil {
 		return false, err
