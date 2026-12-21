@@ -52,7 +52,7 @@ func New(base string, ids *identity.Store, target *sent.Target) *Client {
 		register: &http.Client{Timeout: requestTimeout, CheckRedirect: stopRedirect},
 		upload:   make(map[string]*http.Client),
 		gate:     make(chan struct{}, 1),
-		last:     registration{},
+		last:     registration{InstallID: "", Token: "", ExpiresAt: time.Time{}, RefreshAfter: time.Time{}},
 		revoked:  "",
 	}
 	for _, signal := range []string{sent.SignalTraces, sent.SignalMetrics, sent.SignalLogs} {
@@ -146,8 +146,8 @@ func (b *batch) send(ctx context.Context, body []byte) (time.Duration, error) {
 				return c.result(b.id, resp)
 			}
 			b.renewed = true
-			if delay, err := c.renew(ctx, b.id); err != nil {
-				return delay, err
+			if delay, renewErr := c.renew(ctx, b.id); renewErr != nil {
+				return delay, renewErr
 			}
 			token = c.last.Token
 		default:
@@ -214,7 +214,8 @@ func (c *Client) result(id string, resp *http.Response) (time.Duration, error) {
 	err := fmt.Errorf("field gateway: HTTP %d", status)
 	switch {
 	case status == http.StatusForbidden:
-		c.revoked, c.last = id, registration{}
+		var empty registration
+		c.revoked, c.last = id, empty
 		return drop, errors.Join(err, c.ids.SetTokenFor(id, "", time.Time{}))
 	case status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= http.StatusInternalServerError:
 		const decimal, bits = 10, 32

@@ -105,7 +105,7 @@ func New(cfg Config, version, commit, date string, isDev bool, logDir string) *S
 		mu:                  sync.RWMutex{},
 		level:               levelPublisher{}, //nolint:exhaustruct // The other fields start at their zero values.
 		hubs:                hubState{},       //nolint:exhaustruct // Set by SetHubDir and Init.
-		field:               fieldDelivery{},
+		field:               fieldDelivery{base: "", reader: nil, active: atomic.Pointer[fieldSession]{}},
 		heartbeat:           atomic.Pointer[Heartbeat]{},
 		startup:             nil,
 		cohort:              cohortState{}, //nolint:exhaustruct // The fields start at their zero values.
@@ -205,8 +205,8 @@ func (s *Service) Init(ctx context.Context) error {
 		s.profiler = profiler
 	}
 	s.startCohortDraw()
-	if err := s.configureField(ctx, s.cfg, time.Time{}); err != nil {
-		s.hubError(err)
+	if fieldErr := s.configureField(ctx, s.cfg, time.Time{}); fieldErr != nil {
+		s.hubError(fieldErr)
 	}
 
 	return nil
@@ -291,7 +291,8 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	if dst := s.field.active.Load(); dst != nil {
 		// Give the final delta a bounded chance to leave. Offline batches
 		// remain on disk; a slow endpoint must not hold the window open.
-		drain, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		const drainLimit = 250 * time.Millisecond
+		drain, cancel := context.WithTimeout(ctx, drainLimit)
 		dst.queue.Drain(drain)
 		cancel()
 	}

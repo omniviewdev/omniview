@@ -60,7 +60,8 @@ func parse(name string) *record {
 	if len(parts) != 5 || !valid(parts[1]) {
 		return nil
 	}
-	r := &record{signal: parts[1]}
+	r := new(record)
+	r.signal = parts[1]
 	if _, err := fmt.Sscanf(name, "%d."+r.signal+".%d.%d.gz", &r.created, &r.attempts, &r.ready); err != nil ||
 		r.created <= 0 || r.attempts < 0 || r.attempts >= maxAttempts || r.ready < 0 || r.name() != name {
 		return nil
@@ -90,11 +91,13 @@ func New(dir string, send func(context.Context, string, []byte) (time.Duration, 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
+	entries, readErr := os.ReadDir(dir)
+	if readErr != nil {
+		return nil, readErr
 	}
-	q := &Queue{dir: dir, send: send, wake: make(chan struct{}, 1), done: make(chan struct{}), drain: make(chan chan struct{})}
+	q := new(Queue)
+	q.dir, q.send = dir, send
+	q.wake, q.done, q.drain = make(chan struct{}, 1), make(chan struct{}), make(chan chan struct{})
 	for _, entry := range entries {
 		name := entry.Name()
 		if !strings.HasPrefix(name, ".tmp-") && !strings.HasSuffix(name, ".gz") {
@@ -106,8 +109,8 @@ func New(dir string, send func(context.Context, string, []byte) (time.Duration, 
 		}
 		r := parse(name)
 		if r == nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > maxBytes {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil {
-				return nil, err
+			if removeErr := os.Remove(filepath.Join(dir, name)); removeErr != nil {
+				return nil, removeErr
 			}
 			q.stats.Dropped++
 			continue
@@ -178,20 +181,20 @@ func (q *Queue) store(signal string, raw []byte) (err error) {
 		err = f.Sync()
 	}
 	info, statErr := f.Stat()
-	if err := errors.Join(err, statErr, f.Close()); err != nil {
+	if err = errors.Join(err, statErr, f.Close()); err != nil {
 		return err
 	}
 	if info.Size() > maxBytes {
 		return errors.New("fieldspool: segment exceeds spool capacity")
 	}
-	r := &record{created: time.Now().UnixNano(), signal: signal, size: info.Size()}
+	r := &record{created: time.Now().UnixNano(), signal: signal, size: info.Size(), attempts: 0, ready: 0, finished: false}
 	if n := len(q.records); n > 0 {
 		r.created = max(r.created, q.records[n-1].created+1)
 	}
-	if err := q.trim(1, r.size); err != nil {
+	if err = q.trim(1, r.size); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), filepath.Join(q.dir, r.name())); err != nil {
+	if err = os.Rename(f.Name(), filepath.Join(q.dir, r.name())); err != nil {
 		return err
 	}
 	q.records = append(q.records, r)
@@ -302,11 +305,12 @@ func (q *Queue) deliver(r *record) time.Duration {
 		q.mu.Unlock()
 		hint, err = q.send(q.ctx, r.signal, body)
 		q.mu.Lock()
-		if err == nil {
+		switch {
+		case err == nil:
 			q.stats.Sent++
-		} else if q.ctx.Err() != nil {
+		case q.ctx.Err() != nil:
 			return 0
-		} else {
+		default:
 			q.stats.Failed++
 		}
 	}

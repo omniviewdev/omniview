@@ -118,7 +118,7 @@ func TestCloseCancelsAndPurges(t *testing.T) {
 	if !errors.Is(q.Enqueue("metrics", nil), os.ErrClosed) {
 		t.Fatal("accepted batch after close")
 	}
-	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+	if _, err = os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("spool not purged: %v", err)
 	}
 	check(t, Purge(dir))

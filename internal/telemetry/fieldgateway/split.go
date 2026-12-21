@@ -73,7 +73,8 @@ func splitMessage(signal string, msg proto.Message) ([]byte, []byte, bool) {
 		case 1:
 			parent = list.Get(0).Message()
 		default:
-			mid := list.Len() / 2
+			const halves = 2
+			mid := list.Len() / halves
 			tail := parent.NewField(field).List()
 			for i := mid; i < list.Len(); i++ {
 				tail.Append(list.Get(i))

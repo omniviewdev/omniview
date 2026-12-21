@@ -40,13 +40,19 @@ func issue(t *testing.T, w http.ResponseWriter, r *http.Request, token string) {
 	assert.Empty(t, r.Header.Get("Authorization"))
 	assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 	var req map[string]string
-	assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Error(err)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	assert.Len(t, req, 1)
 	assert.NotEmpty(t, req["install_id"])
-	assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+	if err := json.NewEncoder(w).Encode(map[string]any{
 		"install_id": req["install_id"], "token": token,
 		"expires_at": time.Now().Add(24 * time.Hour), "refresh_after": time.Now().Add(time.Hour),
-	}))
+	}); err != nil {
+		t.Error(err)
+	}
 }
 
 func payload(t *testing.T, signal, data string) []byte {
@@ -91,7 +97,9 @@ func TestConcurrentRegistrationAndRenewal(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			delay, err := c.Send(t.Context(), sent.SignalLogs, body)
-			assert.NoError(t, err)
+			if err != nil {
+				t.Error(err)
+			}
 			assert.Zero(t, delay)
 		})
 	}
@@ -176,7 +184,7 @@ func TestUploadFailuresAreBoundedAndNeverRecorded(t *testing.T) {
 
 func TestRevocationStopsAllSignals(t *testing.T) {
 	var calls atomic.Int32
-	c, ids, _ := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+	c, ids, _ := fixture(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.WriteHeader(http.StatusForbidden)
 	})

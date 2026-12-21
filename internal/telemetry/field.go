@@ -134,8 +134,13 @@ func (s *Service) configureField(ctx context.Context, cfg Config, since time.Tim
 	// not forward environment attributes, the local session or deployment tag.
 	attrs := append(Machine().Attributes(), attribute.String("service.name", "omniview"),
 		attribute.String("service.version", s.version), attribute.String("omniview.channel", "feature-ui-next"))
-	dst := &fieldSession{level: level, since: since, queue: q, resource: &resourcepb.Resource{Attributes: store.AttributesToOTLP(attrs)}}
-	dst.metrics = privacy.NewPolicyMetricExporter(fieldMetrics{dst: dst}, privacy.ExporterOptions{Policy: policy, Level: level, Destination: privacy.DestUpload})
+	res := new(resourcepb.Resource)
+	res.Attributes = store.AttributesToOTLP(attrs)
+	dst := &fieldSession{level: level, since: since, queue: q, metrics: nil, resource: res}
+	dst.metrics = privacy.NewPolicyMetricExporter(fieldMetrics{noopMetricExporter: noopMetricExporter{}, dst: dst}, privacy.ExporterOptions{
+		Policy: policy, Level: level, Destination: privacy.DestUpload,
+		Scrubber: nil, SlowThreshold: 0, MaxValueLen: 0, OnDrop: nil,
+	})
 	// A downgrade takes effect before the new destination becomes visible.
 	s.hubs.upload.SetLevel(level)
 	s.hubs.uploadLogs.SetLevel(level)
@@ -159,7 +164,7 @@ func (d *fieldSession) spans(spans []sdktrace.ReadOnlySpan) error {
 		return nil
 	}
 	req := store.SpansToOTLP(spans)
-	for _, batch := range req.ResourceSpans {
+	for _, batch := range req.GetResourceSpans() {
 		batch.Resource = d.resource
 	}
 	return d.enqueue(sent.SignalTraces, req)
@@ -171,7 +176,7 @@ func (d *fieldSession) logs(records []sdklog.Record) error {
 		return nil
 	}
 	req := store.LogsToOTLP(records)
-	for _, batch := range req.ResourceLogs {
+	for _, batch := range req.GetResourceLogs() {
 		batch.Resource = d.resource
 	}
 	return d.enqueue(sent.SignalLogs, req)
@@ -181,7 +186,9 @@ func (s *Service) buildMeters(local sdkmetric.Reader) *sdkmetric.MeterProvider {
 	opts := []sdkmetric.Option{sdkmetric.WithResource(s.resource), sdkmetric.WithCardinalityLimit(metricCardinalityLimit),
 		sdkmetric.WithReader(local), sdkmetric.WithView(ExponentialViews()...)}
 	if s.field.base != "" {
-		s.field.reader = sdkmetric.NewPeriodicReader(&fieldReader{service: s}, sdkmetric.WithInterval(time.Minute))
+		reader := new(fieldReader)
+		reader.service = s
+		s.field.reader = sdkmetric.NewPeriodicReader(reader, sdkmetric.WithInterval(time.Minute))
 		opts = append(opts, sdkmetric.WithReader(s.field.reader))
 	}
 	return sdkmetric.NewMeterProvider(opts...)

@@ -44,34 +44,31 @@ func TestFieldDestination(t *testing.T) {
 	}
 }
 
-func TestFieldConsentAndDelivery(t *testing.T) {
-	ctx := context.Background()
-	var registrations atomic.Int32
-	bodies := make(chan []byte, 8)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func fieldReceiver(registrations *atomic.Int32, bodies chan<- []byte) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/register" {
 			registrations.Add(1)
 			var req map[string]string
 			if json.NewDecoder(r.Body).Decode(&req) != nil || req["install_id"] == "" {
-				w.WriteHeader(400)
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"install_id": req["install_id"], "token": "fixture", "expires_at": time.Now().Add(30 * 24 * time.Hour), "refresh_after": time.Now().Add(15 * 24 * time.Hour)})
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer fixture" || r.Header.Get("Content-Encoding") != "gzip" {
-			w.WriteHeader(401)
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		z, err := gzip.NewReader(r.Body)
 		if err != nil {
-			w.WriteHeader(400)
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		defer z.Close()
 		data, err := io.ReadAll(z)
 		if err != nil {
-			w.WriteHeader(400)
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		switch r.URL.Path {
@@ -79,9 +76,35 @@ func TestFieldConsentAndDelivery(t *testing.T) {
 			bodies <- data
 		case "/v1/otlp/logs", "/v1/otlp/traces":
 		default:
-			w.WriteHeader(404)
+			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
+}
+
+func sessionDelta(t *testing.T, req *colmetricpb.ExportMetricsServiceRequest) int64 {
+	t.Helper()
+	var total int64
+	for _, rs := range req.GetResourceMetrics() {
+		for _, sm := range rs.GetScopeMetrics() {
+			for _, m := range sm.GetMetrics() {
+				if m.GetName() != "omniview.session.count" {
+					continue
+				}
+				require.Equal(t, metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA, m.GetSum().GetAggregationTemporality())
+				for _, p := range m.GetSum().GetDataPoints() {
+					total += p.GetAsInt()
+				}
+			}
+		}
+	}
+	return total
+}
+
+func TestFieldConsentAndDelivery(t *testing.T) {
+	ctx := context.Background()
+	var registrations atomic.Int32
+	bodies := make(chan []byte, 8)
+	server := fieldReceiver(&registrations, bodies)
 	t.Cleanup(server.Close)
 	t.Cleanup(resetGlobalOTel)
 	dir := t.TempDir()
@@ -113,20 +136,7 @@ func TestFieldConsentAndDelivery(t *testing.T) {
 		require.NoError(t, proto.Unmarshal(data, &req))
 		require.Contains(t, req.String(), "feature-ui-next")
 		require.Contains(t, req.String(), "1.2.3")
-		var total int64
-		for _, rs := range req.ResourceMetrics {
-			for _, sm := range rs.ScopeMetrics {
-				for _, m := range sm.Metrics {
-					if m.Name == "omniview.session.count" {
-						require.Equal(t, metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA, m.GetSum().AggregationTemporality)
-						for _, p := range m.GetSum().DataPoints {
-							total += p.GetAsInt()
-						}
-					}
-				}
-			}
-		}
-		require.Equal(t, int64(1), total, "pre-consent counts must not be uploaded")
+		require.Equal(t, int64(1), sessionDelta(t, &req), "pre-consent counts must not be uploaded")
 	case <-time.After(3 * time.Second):
 		t.Fatal("no metrics reached the authenticated gateway")
 	}
@@ -137,8 +147,8 @@ func TestFieldConsentAndDelivery(t *testing.T) {
 	seen := map[string]bool{}
 	for _, entry := range entries {
 		seen[entry.Signal] = true
-		raw, err := json.Marshal(entry)
-		require.NoError(t, err)
+		raw, marshalErr := json.Marshal(entry)
+		require.NoError(t, marshalErr)
 		require.NotContains(t, string(raw), "private-")
 		require.NotContains(t, string(raw), "secret")
 	}
