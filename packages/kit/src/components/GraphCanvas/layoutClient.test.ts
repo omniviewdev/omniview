@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
+import { createLayoutEngine, type LayoutWorker } from './layoutClient';
+import { serveLayouts, type FromWorker, type LayoutJob, type ToWorker } from './layoutJob';
+import { buildModel } from './model';
+import type { CanvasEdge, CanvasNode } from './types';
+
+const node = (id: string): CanvasNode => ({ id, label: id, kind: 'item', state: 'present', step: 1 });
+const link = (from: string, to: string): CanvasEdge => ({ id: `${from}>${to}`, from, to, role: 'hierarchy', state: 'present' });
+const flow: FlowOptions = { direction: 'right', groups: [] };
+const first = buildModel(['a', 'b', 'c'].map(node), [link('a', 'b'), link('a', 'c')], undefined, false);
+const second = buildModel(['a', 'b', 'c', 'd'].map(node), [link('a', 'b'), link('a', 'c'), link('c', 'd')], undefined, false);
+const layoutOf = (model = first, seed?: GraphLayout): LayoutJob => ({ op: 'layout', model, steps: 0, flow, seed });
+
+/** A worker that answers when the test says, through the real worker protocol and a structured clone each way. */
+function fakeWorker() {
+  const inbox: ToWorker[] = [];
+  const posted: ToWorker[] = [];
+  const worker: LayoutWorker = {
+    postMessage(message) {
+      posted.push(message);
+      inbox.push(structuredClone(message));
+    },
+    terminate() {
+      inbox.length = 0;
+    },
+    onmessage: null,
+    onerror: null,
+    onmessageerror: null,
+  };
+  const serve = serveLayouts((answer: FromWorker) => {
+    worker.onmessage?.({ data: structuredClone(answer) });
+  });
+  /** Runs what the worker was sent, up to and including the next job. */
+  const step = () => {
+    while (inbox.length > 0) {
+      const message = inbox.shift()!;
+      serve(message);
+      if (message.type === 'run') {
+        return;
+      }
+    }
+
+    throw new Error('the worker was sent no job');
+  };
+
+  return { worker, posted, step, runs: () => posted.flatMap((message) => message.type === 'run' ? [message] : []) };
+}
+
+function answers() {
+  const done: GraphLayout[] = [];
+  const failed: Error[] = [];
+  return { done, failed, answer: { done: (layout: GraphLayout) => done.push(layout), fail: (error: Error) => failed.push(error) } };
+}
+
+describe('the layout client', () => {
+  it('answers with the layout the page would make, and sends a seed it made only as its token', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const got = answers();
+    channel.request(layoutOf(), got.answer);
+    fake.step();
+    expect(got.done).toEqual([layoutGraph(first, 'flow', 0, undefined, flow)]);
+
+    channel.request(layoutOf(second, got.done[0]), got.answer);
+    const [made, seeded] = fake.runs();
+    expect(seeded?.job.op === 'layout' ? seeded.job.seed : undefined).toEqual({ token: made?.id });
+    fake.step();
+    expect(got.done[1]).toEqual(layoutGraph(second, 'flow', 0, got.done[0], flow));
+  });
+
+  it('sends a seed the worker never saw whole, once, and tidies from it', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const local = layoutGraph(first, 'flow', 0, undefined, flow);
+    const got = answers();
+    channel.request({ op: 'tidy', model: first, flow, previous: local }, got.answer);
+    fake.step();
+    channel.request(layoutOf(second, local), got.answer);
+    fake.step();
+    const [tidy, layout] = fake.runs();
+    const previous = tidy?.job.op === 'tidy' ? tidy.job.previous : undefined;
+    expect(previous?.layout).toBe(local);
+    expect(layout?.job.op === 'layout' ? layout.job.seed : undefined).toEqual({ token: previous?.token });
+    expect(got.done).toEqual([tidyGraph(first, local, flow), layoutGraph(second, 'flow', 0, local, flow)]);
+  });
+
+  it('keeps one job in the worker and only the newest waiting', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const a = answers();
+    const b = answers();
+    const c = answers();
+    channel.request(layoutOf(first), a.answer);
+    channel.request(layoutOf(second), b.answer);
+    channel.request(layoutOf(second), c.answer);
+    expect(fake.runs()).toHaveLength(1);
+    fake.step();
+    expect(fake.runs()).toHaveLength(2);
+    fake.step();
+    expect([a.done.length, b.done.length, c.done.length]).toEqual([1, 0, 1]);
+  });
+
+  it('drops the answer of a cancelled job and releases its layout, then sends the newest', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const stale = answers();
+    const fresh = answers();
+    const cancel = channel.request(layoutOf(first), stale.answer);
+    cancel();
+    const cancelWaiting = channel.request(layoutOf(second), answers().answer);
+    cancelWaiting();
+    channel.request(layoutOf(second), fresh.answer);
+    fake.step();
+    const [run] = fake.runs();
+    expect(stale.done).toEqual([]);
+    expect(fake.posted).toContainEqual({ type: 'drop', tokens: [run?.id] });
+    expect(fake.runs()).toHaveLength(2);
+    fake.step();
+    expect(fresh.done).toHaveLength(1);
+  });
+
+  it('lets one channel go on while another waits', () => {
+    const fake = fakeWorker();
+    const engine = createLayoutEngine(() => fake.worker);
+    const live = answers();
+    const command = answers();
+    engine.open().request(layoutOf(first), live.answer);
+    engine.open().request(layoutOf(second), command.answer);
+    expect(fake.runs()).toHaveLength(2);
+  });
+
+  it('reports a layout that throws', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const got = answers();
+    // A seed that is not a layout: the steady placer throws on it in the worker.
+    const broken = { nodes: undefined } as unknown as GraphLayout;
+    channel.request(layoutOf(first, broken), got.answer);
+    fake.step();
+    expect(got.failed).toHaveLength(1);
+  });
+
+  it('makes the layouts on the page when the worker fails to load, the one in flight and every one after', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const got = answers();
+    channel.request(layoutOf(first), got.answer);
+    channel.request(layoutOf(second), got.answer);
+    fake.worker.onerror?.(new Event('error'));
+    const local = layoutGraph(first, 'flow', 0, undefined, flow);
+    expect(got.done).toEqual([local, layoutGraph(second, 'flow', 0, undefined, flow)]);
+    channel.request(layoutOf(second, got.done[0]), got.answer);
+    expect(got.done[2]).toEqual(layoutGraph(second, 'flow', 0, local, flow));
+    expect(fake.runs()).toHaveLength(1);
+  });
+
+  it('makes the layouts on the page when the worker cannot be created', () => {
+    const channel = createLayoutEngine(() => {
+      throw new DOMException('refused by the content security policy', 'SecurityError');
+    }).open();
+    const got = answers();
+    channel.request(layoutOf(first), got.answer);
+    expect(got.done).toEqual([layoutGraph(first, 'flow', 0, undefined, flow)]);
+  });
+});

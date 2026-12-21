@@ -1,8 +1,10 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { sceneGroup } from './flowFrames';
 import { DOCKED_LIMIT, flowBox } from './geometry';
 import { hiddenOf, layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
+import { layoutEngine, type LayoutChannel } from './layoutClient';
+import { runJob, sameJob, type LayoutJob } from './layoutJob';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import type { MotionIntent } from './motion';
 import { buildScene, repaintEdges, repaintNodes } from './scene';
@@ -443,7 +445,8 @@ function relabel(layout: GraphLayout, model: GraphModel, changedGroups: readonly
   return { ...next, groups, groupPaths };
 }
 
-function place(before: Drawing | undefined, graph: GraphObservation, flow: FlowOptions, layout: NonNullable<GraphCanvasReady['layout']>, steps: number): GraphLayout {
+/** A layout this render can give at once, or the flow layout it needs: that one is made during render where there is no worker, else in the worker. */
+function place(before: Drawing | undefined, graph: GraphObservation, flow: FlowOptions, layout: NonNullable<GraphCanvasReady['layout']>, steps: number): GraphLayout | LayoutJob {
   const { model, pick } = graph;
   if (before !== undefined) {
     if (before.graph.basis === graph.basis && before.flow === flow) {
@@ -457,7 +460,56 @@ function place(before: Drawing | undefined, graph: GraphObservation, flow: FlowO
     }
   }
 
-  return layoutGraph(model, layout, steps, before?.layout, flow);
+  return layout === 'flow' ? { op: 'layout', model, steps, flow, seed: before?.layout } : layoutGraph(model, layout, steps, before?.layout, flow);
+}
+
+let blank: { readonly graph: GraphObservation; readonly layout: GraphLayout } | undefined;
+
+function blankDrawing(fitKey: number, fit: string | undefined, steps: number, flow: FlowOptions, kinds: Drawing['kinds'], icons: Drawing['icons'], ringLabels: Drawing['ringLabels'], slots: Drawing['slots']): Drawing {
+  if (blank === undefined) {
+    const graph = observeGraph(undefined, [], [], undefined, false);
+    blank = { graph, layout: layoutGraph(graph.model, 'flow', 0, undefined, { direction: 'right', groups: [] }) };
+  }
+
+  const { graph, layout } = blank;
+  const scene = buildScene(graph.model, layout, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, undefined, undefined, undefined);
+  return { intent: 'live', graph, observation: undefined, paint: undefined, projection: undefined, docked: undefined, iconSource: graph.model, fitKey, fit, steps, layout, flow, kinds, icons, ringLabels, slots, scene, hitEdges: scene.edges };
+}
+
+type Answer = { readonly job: LayoutJob; readonly layout: GraphLayout } | { readonly job: LayoutJob; readonly error: Error };
+
+/** The answer to `job`, or nothing while it is on its way. Without a channel the job runs here, during render. */
+function useLayout(channel: LayoutChannel | undefined, job: LayoutJob | undefined): GraphLayout | undefined {
+  const [request, setRequest] = useState<LayoutJob>();
+  const [answer, setAnswer] = useState<Answer>();
+  const matched = job !== undefined && answer !== undefined && sameJob(answer.job, job) ? answer : undefined;
+  if (channel !== undefined && job !== undefined && matched === undefined && (request === undefined || !sameJob(request, job))) {
+    setRequest(job);
+  }
+
+  // A new request cancels the one before it: the newest waits, and an answer for inputs the canvas no longer has is dropped.
+  useEffect(() => channel === undefined || request === undefined ? undefined : channel.request(request, {
+    done: (layout) => {
+      setAnswer({ job: request, layout });
+    },
+    fail: (error) => {
+      setAnswer({ job: request, error });
+    },
+  }), [channel, request]);
+
+  if (job === undefined) {
+    return undefined;
+  }
+
+  if (channel === undefined) {
+    return runJob(job);
+  }
+
+  if (matched !== undefined && 'error' in matched) {
+    throw matched.error;
+  }
+
+  return matched?.layout;
 }
 
 /** The rendered observation owns the seed. No ref is mutated by a speculative render, and a camera
@@ -492,7 +544,10 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const paint = useMemo(() => observation === undefined ? undefined : graphStatus(observation.model, shaped, flowSpine), [observation, shaped, flowSpine]);
   const frames = shaped === undefined ? groups ?? NO_GROUPS : retain(prior?.groups, shaped.groups, sameTitle);
   const listOnly = useMemo(() => overloaded ? observeGraph(undefined, [], [], undefined, false) : undefined, [overloaded]);
-  const graph = listOnly ?? observeGraph(laid?.graph, shaped?.nodes ?? nodes, lines, centreId, rings);
+  // The same observation while the drawing waits for its layout: an answer is matched to the model it was asked for.
+  const drawnNodes = shaped?.nodes ?? nodes;
+  const priorGraph = laid?.graph;
+  const graph = useMemo(() => listOnly ?? observeGraph(priorGraph, drawnNodes, lines, centreId, rings), [listOnly, priorGraph, drawnNodes, lines, centreId, rings]);
   const { model, basis } = graph;
   const newPicture = !overloaded && (reset || (rings && laid?.graph.model.centre?.id !== model.centre?.id));
   const fitKey = (laid?.fitKey ?? 0) + Number(newPicture);
@@ -505,7 +560,15 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   // An initially empty ready observation has no picture yet. An emptied live drawing has holes.
   const firstContent = !rings && laid?.layout.nodes.length === 0 && laid.layout.steady === undefined && model.nodes.length > 0;
   const seed = newPicture || firstContent || (rings ? !Object.is(laid?.steps, steps) : initialAspect !== aspect) ? undefined : laid;
-  const placed = overloaded ? undefined : place(seed, graph, flow, layout, steps);
+  const placement = overloaded ? undefined : place(seed, graph, flow, layout, steps);
+  const job = placement !== undefined && 'op' in placement ? placement : undefined;
+  // One channel for the drawing and one for Tidy and Re-arrange, so that neither replaces the other's request.
+  const [live] = useState(() => layoutEngine()?.open());
+  const [commands] = useState(() => layoutEngine()?.open());
+  // An unmeasured flow is drawn again once it has a size, from no seed: there is nothing to send for it yet.
+  const answered = useLayout(live, live !== undefined && !measured ? undefined : job);
+  const placed = job === undefined ? placement as GraphLayout | undefined : answered;
+  const pending = job !== undefined && placed === undefined;
   const iconSource = overloaded ? basis : visibleIcons(laid, basis, docked, originals);
   const { icons, onImageError } = useNodeIcons(iconSource, kinds);
   const draw = (next: GraphLayout, arranged: FlowOptions = flow, command?: MotionIntent): Drawing => {
@@ -534,21 +597,48 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
     return { intent, graph, observation, paint, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow: arranged, kinds, icons, ringLabels, slots, scene, hitEdges };
   };
 
-  const arrange = (command: 'tidy' | 'rearrange') => {
+  // A new arrangement packs for the pane as it is now, as a new drawing would. The drawing keeps that aspect for the updates after it.
+  const current = measured ? size.width / size.height : undefined;
+  const arranged = useMemo((): FlowOptions => rings || current === undefined || flow.aspect === current ? flow : { ...flow, aspect: current }, [rings, current, flow]);
+  // With a worker a command waits here until its answer arrives. It is made from the drawing on screen, and made again if a live update replaces that drawing first.
+  const [command, setCommand] = useState<{ readonly kind: 'tidy' | 'rearrange'; readonly job: LayoutJob; readonly base: Drawing | undefined }>();
+  const commandJob = (kind: 'tidy' | 'rearrange', from: GraphLayout): LayoutJob => kind === 'tidy'
+    ? { op: 'tidy', model, flow, previous: from }
+    : { op: 'layout', model, steps, flow: arranged, seed: undefined };
+  const commanded = useLayout(commands, command?.job);
+  if (command !== undefined) {
+    if (commanded !== undefined && laid?.layout === commanded) {
+      setCommand(undefined);
+    } else if (command.base !== laid && placed !== undefined && !pending) {
+      setCommand({ kind: command.kind, job: commandJob(command.kind, placed), base: laid });
+    }
+  }
+
+  const arrange = (next: 'tidy' | 'rearrange') => {
     if (placed === undefined) {
       return undefined;
     }
 
-    if (command === 'tidy') {
-      return draw(tidyGraph(model, placed, flow), flow, command);
+    if (commands !== undefined && !rings) {
+      setCommand({ kind: next, job: commandJob(next, placed), base: laid });
+      return undefined;
     }
 
-    // A new arrangement packs for the pane as it is now, as a new drawing would. The drawing keeps that aspect for the updates after it.
-    const current = size.width / size.height;
-    const arranged: FlowOptions = rings || !measured || flow.aspect === current ? flow : { ...flow, aspect: current };
-    return draw(layoutGraph(model, layout, steps, undefined, arranged), arranged, command);
+    if (next === 'tidy') {
+      return draw(tidyGraph(model, placed, flow), flow, next);
+    }
+
+    return draw(layoutGraph(model, layout, steps, undefined, arranged), arranged, next);
   };
 
-  const drawing = placed === undefined ? undefined : draw(placed);
+  if (pending) {
+    // The drawing on screen stays, with the model, reduction and fit key it was made from, until the next one arrives. Before the first one, and in place of a
+    // drawing of the other layout, an empty flow holds the canvas: it is measured, and the next answer is drawn from no seed and fitted.
+    const kept = laid?.graph.pick === rings ? laid : blankDrawing(fitKey, fit, steps, flow, kinds, icons, ringLabels, slots);
+    return { drawing: kept, graph: kept.graph, shaped: kept.projection?.shaped, overloaded: false, fitKey: kept.fitKey, arrange, onImageError };
+  }
+
+  const drawing = placed === undefined ? undefined
+    : commanded !== undefined && command !== undefined && command.base === laid ? draw(commanded, command.job.flow, command.kind) : draw(placed);
   return { drawing, graph, shaped: reduction, overloaded, fitKey, arrange, onImageError };
 }
