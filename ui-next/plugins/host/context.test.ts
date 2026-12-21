@@ -9,7 +9,7 @@ import { createTabContextStore, type PageContextV1 } from '../../shell/core/cont
 import { boot, session, tool } from '../../shell/core/panel/testing';
 import { acme, widgetPage, WIDGETS } from '../testing';
 import type { ActionEvidence } from './actions/host';
-import { createPageContext, selectionScope, type PageContextSource } from './context';
+import { createPageContext, readInOf, type PageContextSource } from './context';
 import { routeKey, type PageFrame } from './contributions';
 import { connection, connectionStore, pluginSource } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
@@ -448,7 +448,7 @@ describe('what a page may write', () => {
     const tab = s.open(route('widgets'));
     const page = s.source.instanceOf(tab, s.tabs.getSnapshot().tabs[tab].location)!;
     const selection = { count: 2, subjects: [resource('a'), resource('b')] };
-    const readIn = () => selectionScope('north', s.scopes.get('acme', 'north', [zone]));
+    const readIn = () => readInOf('north', s.scopes.get('acme', 'north', [zone]));
     s.source.setSelection(page, selection, readIn());
     expect(record(s).selection).toEqual(selection);
     const told: Array<PageContextV1 | undefined> = [];
@@ -469,7 +469,7 @@ describe('what a page may write', () => {
     s.source.setSelection(page, selection, readIn());
     expect(record(s).selection).toEqual(selection);
     // And one read in another connection is not this page's.
-    s.source.setSelection(page, selection, selectionScope('south', s.scopes.get('acme', 'north', [zone])));
+    s.source.setSelection(page, selection, readInOf('south', s.scopes.get('acme', 'north', [zone])));
     expect(record(s).selection).toBeUndefined();
   });
 

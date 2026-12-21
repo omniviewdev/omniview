@@ -80,7 +80,6 @@ import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { credentialsPage } from '../../shell/credentials-page';
 import { openable } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
-import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { ActionDialogs } from './actions/ActionDialogs';
@@ -101,8 +100,8 @@ import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, reachOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
-import { createPageContext, PageContextSourceContext, type PageContextSource } from './context';
-import { remembering, SelectionCleared, useSelectionPublisher } from './pageSelection';
+import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource } from './context';
+import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
@@ -1248,15 +1247,16 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   // An accepted write can retire a displayed row's record before the next read of the source: for that moment a row object keeps the identity its record last proved, so that a batch that succeeded still finds the rows it was started on. A replacement object has no proof.
   const [proven] = useState(() => new WeakMap<WeakKey, unknown>());
   // The record each row was last read with, for the identity it is selected by: what the page context names a selected row from, so that selecting reads each row's record once (`pageSelection.ts`).
-  const [seen] = useState(() => new WeakMap<WeakKey, HostRecord>());
-  const noting = useMemo(() => remembering(recordOf, seen), [recordOf, seen]);
+  const [records] = useState(createRowRecords);
+  const noting = useMemo(() => records.noting(recordOf), [recordOf, records]);
   const ready = state.kind === 'ready' && !refreshing;
   const { getRowKey } = page.definition;
   const { one: rowKind } = page.definition.nouns;
   const rowDeleteTarget = useMemo(() => listDeleteTarget(recordOf, deletable, rowKind, readIn), [recordOf, deletable, rowKind, readIn]);
   const actionPage = useListActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen, view, getRowKey });
   // What is selected in the list goes to the window's page context, as the rows an action from this page would target (`pageSelection.ts`).
-  const onSelected = useSelectionPublisher(actionPage.referenceOf, seen);
+  const readFrom = useMemo(() => readInOf(readIn, chosen), [readIn, chosen]);
+  const onSelected = useSelectionPublisher({ referenceOf: actionPage.referenceOf, records, recordOf, delivery: view, scope: readFrom });
   const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => {
     bind({
       scope,
@@ -1982,6 +1982,8 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
   readonly title: string;
   readonly retry: () => void;
 }) {
+  // What the page that failed had selected is gone with its table.
+  useSelectionClearedAfterCommit();
   // A hidden fallback commits without layout effects. Notify the tab store after the commit, not inside the insertion effect.
   useInsertionEffect(() => {
     const tab = tabs.getSnapshot().tabs[tabId];

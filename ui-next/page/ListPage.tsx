@@ -18,7 +18,7 @@ import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilter
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
-import { checkedRows, useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type SelectedRows } from './selection';
+import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type SelectedRows } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
@@ -698,11 +698,11 @@ function ListCollection<TRow>({
     enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, capture,
   }, [selectionRows, selectionScope, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
   const selected = useListSelection(live, verifyFilter);
-  const { count: selectedCount, checked } = selected;
-  // The host is told after the commit that the selection or its rows changed in: what it holds is the selection the person sees. The rows are read lazily, and only while the selection is not empty.
+  const { count: selectedCount, checkedRows } = selected;
+  // The host is told after the commit that the selection or its rows changed in: what it holds is the selection the person sees, and whether its rows may be acted on (`ready`, as the menus' rows are). The rows are read lazily, from where the selection knows them.
   useLayoutEffect(() => {
-    onSelected?.({ count: selectedCount, rows: checkedRows(rows, getRowKey, checked) });
-  }, [onSelected, selectedCount, checked, rows, getRowKey]);
+    onSelected?.({ count: selectedCount, ready, rows: checkedRows() });
+  }, [onSelected, selectedCount, ready, checkedRows]);
 
   const authority = useRef<SelectionAuthority | undefined>(undefined);
   useLayoutEffect(() => {

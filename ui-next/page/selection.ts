@@ -1,5 +1,5 @@
 import type { ButtonProps, MenuItem } from '@omniviewdev/kit';
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
 /** A whole, identity-checked batch. Row keys and rows line up in the source's order at activation. */
 export type ListSelectionBatch<TRow> = {
@@ -25,9 +25,10 @@ export type ListSelectionAction<TRow> = Pick<ButtonProps, 'icon' | 'tone' | 'bus
 
 /**
  * What the host is told of a selection (`ListMenus.onSelected`): how many rows are selected, and the selected rows that are in the list now, in the list's order, read lazily. `count` includes the unavailable pins that fence a batch; `rows` holds only the rows that
- * are checked. `rows` is valid for the call it is given in, and the host takes what it needs from it there.
+ * are checked. `ready`: the rows may be acted on (they are the list's, whole and not being read again); a selection of rows that may not be acted on is still counted, and the host names none of them. `rows` is valid for the call it is given in, and the host takes
+ * what it needs from it there.
  */
-export type SelectedRows<TRow> = { readonly count: number; readonly rows: Iterable<TRow> };
+export type SelectedRows<TRow> = { readonly count: number; readonly ready: boolean; readonly rows: Iterable<TRow> };
 
 /** Internal host adapter. Action targets and row menu items are never part of selection state. */
 export type ListSelectionOptions<TRow> = {
@@ -105,22 +106,16 @@ export type ListSelectionState<TRow> = {
   readonly toggle: (row: TRow) => void;
   readonly toggleAll: () => void;
   readonly hasBlocked: (actionId: string, includes: (identity: unknown, rowKey: string) => boolean) => boolean;
+  /** The checked rows of the list, in the list's order, read lazily: a new function when the selection or the rows change. */
+  readonly checkedRows: () => Generator<TRow, void, undefined>;
   readonly batch: () => ListSelectionBatch<TRow> | undefined;
   readonly rowBatch: (row: TRow, key: string) => ListSelectionBatch<TRow>;
 };
 
 const NO_KEYS: ReadonlySet<string> = new Set();
 
-/** The checked rows of `rows`, in the order of `rows`. It stops at the last checked row, so a list whose selection is near its top is not walked to its end. */
-export function* checkedRows<TRow>(rows: readonly TRow[], getRowKey: (row: TRow) => string, checked: ReadonlySet<string>): Generator<TRow, void, undefined> {
-  let left = checked.size;
-  for (let at = 0; left > 0 && at < rows.length; at++) {
-    if (checked.has(getRowKey(rows[at]))) {
-      left--;
-      yield rows[at];
-    }
-  }
-}
+/** A selection of at most this many rows is found from the places the selection knows its rows at; a larger one from the top of the list, which reaches the rows a reader takes soon. */
+const SPARSE_SELECTION = 64;
 
 /** The kit's selection is a set of keys. Share the immutable pin map rather than copying every key. */
 class CheckedKeys<TRow> implements ReadonlySet<string> {
@@ -332,6 +327,54 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
 
     return undefined;
   }, [aligned, capture]);
+  const checkedRows = useCallback(function* (): Generator<TRow, void, undefined> {
+    if (aligned === undefined || live === undefined || aligned.matched === 0) {
+      return;
+    }
+
+    const { rows, getRowKey } = live;
+    if (aligned.matched > SPARSE_SELECTION) {
+      // Most of a list that is long is checked, or the reader stops soon: walk from the top, as far as the last checked row.
+      let left = aligned.matched;
+      for (let at = 0; left > 0 && at < rows.length; at++) {
+        if (aligned.pins.get(getRowKey(rows[at]))?.state === 'matched') {
+          left--;
+          yield rows[at];
+        }
+      }
+
+      return;
+    }
+
+    // A few rows are checked: each is where the selection last saw it, which a key read confirms. A row it has not placed yet (it was just checked) is found by the object, which reads no key; one that is not where it was is looked for by its key, once for all.
+    const places: number[] = [];
+    let lost: Set<string> | undefined;
+    for (const [key, pin] of aligned.pins) {
+      if (pin.state !== 'matched') {
+        continue;
+      }
+
+      const at = pin.index === -1 && pin.row !== undefined ? rows.indexOf(pin.row) : pin.index;
+      if (at >= 0 && at < rows.length && getRowKey(rows[at]) === key) {
+        places.push(at);
+      } else {
+        (lost ??= new Set()).add(key);
+      }
+    }
+
+    if (lost !== undefined) {
+      for (let at = 0; lost.size > 0 && at < rows.length; at++) {
+        if (lost.delete(getRowKey(rows[at]))) {
+          places.push(at);
+        }
+      }
+    }
+
+    places.sort((a, b) => a - b);
+    for (const at of places) {
+      yield rows[at];
+    }
+  }, [aligned, live]);
   const allState = checked.size === 0 ? false : checked.size === live?.rows.length ? true : 'mixed';
   const hasAll = live !== undefined && live.rows.length !== 0;
   const clear = () => {
@@ -488,5 +531,5 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     });
   }
 
-  return { checked, count, unavailable: checked.size !== count, captureReason, all: hasAll ? allState : undefined, clear, toggle, toggleAll, hasBlocked, batch, rowBatch };
+  return { checked, count, unavailable: checked.size !== count, captureReason, all: hasAll ? allState : undefined, clear, toggle, toggleAll, hasBlocked, checkedRows, batch, rowBatch };
 }

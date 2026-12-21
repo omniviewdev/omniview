@@ -117,11 +117,11 @@ describe('the per-tab store', () => {
     put(a, { selection, selectionScope: 'south' });
     expect(listener).toHaveBeenCalledTimes(2);
     expect(store.get(a)?.selectionScope).toBe('south');
-    // A scope that is not text, or is more than the store holds, is none.
-    put(a, { selection, selectionScope: 7 as unknown as string });
-    expect(store.get(a)?.selectionScope).toBeUndefined();
-    put(a, { selection, selectionScope: 'x'.repeat(5000) });
-    expect(store.get(a)?.selectionScope).toBeUndefined();
+    // A selection bound to what is not text, or to more than the store holds, could not be matched to a page: it is not held.
+    put(a, { focus: subject('g-1'), selection, selectionScope: 7 as unknown as string });
+    expect(store.get(a)).toEqual({ focus: subject('g-1') });
+    put(a, { focus: subject('g-1'), selection, selectionScope: 'x'.repeat(5000) });
+    expect(store.get(a)).toEqual({ focus: subject('g-1') });
     put(a, { focus: subject('g-1'), selectionScope: 'north' });
     expect(store.get(a)).not.toHaveProperty('selectionScope');
   });

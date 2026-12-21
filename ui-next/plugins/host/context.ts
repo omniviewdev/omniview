@@ -54,9 +54,17 @@ export type PageContextSource = {
   readonly instanceOf: (tab: TabId, location: Location) => PageInstance | undefined;
   /** Writes the focus of a page's own tab and keeps the selection it holds: a page the tab left writes nothing. */
   readonly setFocus: (page: PageInstance, focus: SubjectV1 | undefined) => void;
-  /** Writes what is selected in a page's own tab and keeps the focus it holds: a page the tab left writes nothing. */
-  readonly setSelection: (page: PageInstance, selection: SelectionV1 | undefined) => void;
+  /** Writes what is selected in a page's own tab and keeps the focus it holds: a page the tab left writes nothing. `scope` is what the selection was read in (`readInOf`): the record names the selection only while the page is read in that. */
+  readonly setSelection: (page: PageInstance, selection: SelectionV1 | undefined, scope: string | undefined) => void;
 };
+
+/**
+ * What a page is read in, as one text (`TabParts.selectionScope`): the connection and the scope choice of the window for it. A list writes it beside its selection, and the record names the selection only while the page on screen is read in the same: a change of the connection or the
+ * choice of scope retires what was selected before the list has been drawn again to say so, and a list of a tab that is not shown, which is not drawn, cannot hold it over.
+ */
+export function readInOf(readIn: string | undefined, scope: readonly ScopeSelectionV1[] | undefined): string {
+  return JSON.stringify([readIn ?? null, scope === undefined ? null : scope.map((entry) => (entry.match === 'any' ? [entry.dimension, 'any'] : [entry.dimension, 'oneOf', ...entry.values]))]);
+}
 
 export type PageContextDeps = {
   readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
@@ -245,7 +253,7 @@ function inputOf(facts: PageFacts, evidence: ActionEvidence | undefined, frame: 
     ...(place.connection === undefined ? {} : { connection: place.connection }),
     ...(subject === undefined ? {} : { subject }),
     ...(focus === undefined ? {} : { focus }),
-    ...(parts?.selection === undefined ? {} : { selection: parts.selection }),
+    ...(parts?.selection === undefined || (parts.selectionScope !== undefined && parts.selectionScope !== readInOf(facts.connection.readIn, facts.scope)) ? {} : { selection: parts.selection }),
     ...(scope === undefined || scope.length === 0 ? {} : { scope }),
     ...(panel === undefined ? {} : { panel }),
     unsaved: tab.flags.unsaved,
@@ -363,12 +371,12 @@ export function createPageContext({ tabs, plugins, connections, scopes, parts, f
     },
     instanceOf: (tab, location) => (Object.hasOwn(tabs.getSnapshot().tabs, tab) && tabs.getSnapshot().tabs[tab]?.location === location ? parts.instance(tab, location) : undefined),
     setFocus: (page, focus) => {
-      const kept = parts.get(page.tab)?.selection;
-      parts.set(page, { ...(focus === undefined ? {} : { focus }), ...(kept === undefined ? {} : { selection: kept }) });
+      const kept = parts.get(page.tab);
+      parts.set(page, { ...(focus === undefined ? {} : { focus }), ...(kept?.selection === undefined ? {} : { selection: kept.selection }), ...(kept?.selectionScope === undefined ? {} : { selectionScope: kept.selectionScope }) });
     },
-    setSelection: (page, selection) => {
+    setSelection: (page, selection, scope) => {
       const kept = parts.get(page.tab)?.focus;
-      parts.set(page, { ...(kept === undefined ? {} : { focus: kept }), ...(selection === undefined ? {} : { selection }) });
+      parts.set(page, { ...(kept === undefined ? {} : { focus: kept }), ...(selection === undefined ? {} : { selection }), ...(selection === undefined || scope === undefined ? {} : { selectionScope: scope }) });
     },
   };
 }
@@ -405,11 +413,11 @@ export function usePageContext(): UsePageContext {
  * Says what is selected in the list this component is drawn in, for its own tab: the same page instance as the focus, never the tab on screen. It does not listen to the record, so a list that writes its selection is not drawn again by it. A list a tab has
  * left writes nothing, and `undefined` clears the selection.
  */
-export function useSelectionWriter(): (selection: SelectionV1 | undefined) => void {
+export function useSelectionWriter(): (selection: SelectionV1 | undefined, scope: string | undefined) => void {
   const source = useContext(PageContextSourceContext);
   const write = usePageWriter();
-  return useCallback((selection) => {
-    write?.((page) => source?.setSelection(page, selection));
+  return useCallback((selection, scope) => {
+    write?.((page) => source?.setSelection(page, selection, scope));
   }, [source, write]);
 }
 
