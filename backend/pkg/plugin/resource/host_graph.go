@@ -27,6 +27,8 @@ import (
 const (
 	hostGraphCancelledCode   = "CANCELLED"
 	hostGraphGrantDeniedCode = "GRANT_DENIED"
+	hostGraphDeniedCode      = "PERMISSION_DENIED"
+	hostGraphNotFoundCode    = "NOT_FOUND"
 )
 
 // The words of what a call came to, as the audit of the host records it.
@@ -129,7 +131,7 @@ func outcomeOf(err error) string {
 		return hostGraphSucceeded
 	}
 	switch graphErrorCode(err) {
-	case forbiddenCode, "UNAUTHORIZED", "PERMISSION_DENIED", hostGraphGrantDeniedCode:
+	case forbiddenCode, unauthorizedCode, hostGraphDeniedCode, hostGraphGrantDeniedCode:
 		return hostGraphRefused
 	case hostGraphCancelledCode:
 		return hostGraphCancelled
@@ -140,10 +142,11 @@ func outcomeOf(err error) string {
 // The codes that the SDK says a call can end with. Another code of the host is told in the nearest of them: the class of the connection that cannot be read.
 func sdkCodeOf(code string) string {
 	switch code {
-	case forbiddenCode, "NOT_FOUND", scopeCodeInvalidRequest, "RESOURCE_LIMIT", "RESET_REQUIRED", "UNAVAILABLE", graphTimeoutCode, hostGraphCancelledCode, graphInternalCode:
+	case forbiddenCode, hostGraphNotFoundCode, scopeCodeInvalidRequest, scopeCodeResourceLimit, scopeCodeResetRequired, sourceReadUnavailableCode, graphTimeoutCode,
+		hostGraphCancelledCode, graphInternalCode:
 		return code
 	case graphConnectionCode, "CERTIFICATE_ERROR":
-		return "UNAVAILABLE"
+		return sourceReadUnavailableCode
 	}
 	return graphInternalCode
 }
