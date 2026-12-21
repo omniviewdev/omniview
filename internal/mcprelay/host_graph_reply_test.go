@@ -61,13 +61,15 @@ func requireOneEnvelopeOfTheStructuredContent(t *testing.T, result *mcp.CallTool
 	require.LessOrEqual(t, wireSize(t, result)+resultTypeReserve, size, "%s at %d", kind, size)
 }
 
-// The twelve graph tools, through the relay, at each size: one envelope, structured content that is the text inside it, a provenance, and a result that is at most the size.
-func TestEachGraphToolThroughTheRelayIsOneEnvelopeAtEachSize(t *testing.T) {
-	h, session := graphHarness(t, 0)
-	calls := []struct {
-		verb string
-		args map[string]any
-	}{
+// graphCall is one call of a tool of the graph family: the verb of omniview_graph_<verb> and its arguments.
+type graphCall struct {
+	verb string
+	args map[string]any
+}
+
+// graphCalls is one call of each of the twelve tools of the graph family, over the estate of the fixture.
+func graphCalls() []graphCall {
+	return []graphCall{
 		{"neighbourhood", map[string]any{"target": graphReference("replicasets", "rs-1"), "down": 1}},
 		{"linked", map[string]any{"targets": []any{graphReference("replicasets", "rs-1")}, "kinds": []any{"pods"}}},
 		{"path", map[string]any{"from": graphReference("pods", "web-0"), "to": graphReference("pods", "web-1"), "hops": 2}},
@@ -81,6 +83,12 @@ func TestEachGraphToolThroughTheRelayIsOneEnvelopeAtEachSize(t *testing.T) {
 		{"statement", map[string]any{"text": "MATCH (p:pods {scope: 'namespace=default', name: 'web-0'}) RETURN p.name", "connections": graphConnections()}},
 		{"action_runs", map[string]any{"connections": graphConnections()}},
 	}
+}
+
+// The twelve graph tools, through the relay, at each size: one envelope, structured content that is the text inside it, a provenance, and a result that is at most the size.
+func TestEachGraphToolThroughTheRelayIsOneEnvelopeAtEachSize(t *testing.T) {
+	h, session := graphHarness(t, 0)
+	calls := graphCalls()
 	require.Len(t, calls, 12, "every tool of the family")
 	for _, size := range replySizes() {
 		require.NoError(t, h.service.SetResponseBytes(h.settingsCtx, size))
