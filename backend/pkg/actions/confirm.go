@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"maps"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,9 @@ const (
 	confirmationQueueLimit = 16
 	// confirmationPageLimit is the most questions of pages' runs that wait for the person at once, on screen or in the line.
 	confirmationPageLimit = 8
+	// confirmationPagePerWindow is the most of those places that one window holds, through runs and confirming reads together. Without it one window could take the
+	// whole share and another window's page would be refused for room.
+	confirmationPagePerWindow = 4
 
 	confirmationApproved    = "approved"
 	confirmationDenied      = "denied"
@@ -39,6 +43,14 @@ type Broker struct {
 	// pageShare holds a place for each question of a page's run that is waiting for the person. The line holds 1+confirmationQueueLimit questions of every kind,
 	// and the share is smaller than it, so that pages cannot take the whole line: the rest is for the person's own presses.
 	pageShare chan struct{}
+	// pageWindows counts the places of the share that each window holds.
+	pageWindows pageWindows
+}
+
+// pageWindows counts, for each window, the places of the pages' share that its pages' questions hold. The zero value is ready.
+type pageWindows struct {
+	mu   sync.Mutex
+	held map[invocation.Principal]int
 }
 
 // lane is the line of questions that one approver answers: one is presented at a time, up to confirmationQueueLimit wait behind it, and each
@@ -73,7 +85,7 @@ func WithAutomation(approver access.Approver) BrokerOption {
 // NewBroker creates a broker that puts every question but an automation's to person, the consent window on the desktop. A nil approver, which is
 // what a build with no native surface has, fails closed.
 func NewBroker(person access.Approver, options ...BrokerOption) *Broker {
-	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer(), pageShare: make(chan struct{}, confirmationPageLimit)}
+	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer(), pageShare: make(chan struct{}, confirmationPageLimit), pageWindows: pageWindows{mu: sync.Mutex{}, held: nil}}
 	for _, option := range options {
 		option(broker)
 	}
@@ -118,12 +130,10 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	}
 	// A page's question holds a place in the share for as long as it holds its place in the line, and both are given back at one point (lane.leave): a question
 	// whose asker has gone still holds its place until the approver lets go of it.
-	var share chan struct{}
-	if pageLaneOf(ctx) == laneRun {
-		select {
-		case b.pageShare <- struct{}{}:
-			share = b.pageShare
-		default:
+	var hold func()
+	if pageLaneOf(ctx) != "" {
+		var held bool
+		if hold, held = b.holdPagePlace(ctx); !held {
 			return false, confirmationBusy
 		}
 	}
@@ -131,9 +141,9 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	select {
 	case line.admitted <- struct{}{}:
 	default:
-		if share != nil {
+		if hold != nil {
 			// A page is told the limit, whatever the line is full of; a press in a menu keeps the answer it had.
-			<-share
+			hold()
 			return false, confirmationBusy
 		}
 		return false, confirmationUnavailable
@@ -143,7 +153,7 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	defer span.End()
 	originalScope := req.Target.Scope
 	req.Target.Scope = maps.Clone(originalScope)
-	reason := line.wait(ctx, &req, share)
+	reason := line.wait(ctx, &req, hold)
 	if reason == confirmationApproved && req.Kind == string(invocation.KindAgent) && req.Stage == "exact" {
 		if run := agentRunFromContext(ctx); run != nil && run.origin != nil {
 			// The approver owns its copy, not the authority's admitted target.
@@ -155,22 +165,65 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	return reason == confirmationApproved, reason
 }
 
-// leave gives back the place of a question in the line and, for a page's question, its place in the share.
-func (l *lane) leave(share chan struct{}) {
+// holdPagePlace takes a place in the pages' share for a page's question, within the part of it that the question's window may hold, and returns what gives the place
+// back, or false when either is full. The window is the one the Wails service admitted for the page.
+func (b *Broker) holdPagePlace(ctx context.Context) (func(), bool) {
+	mark, _ := ctx.Value(pageLaneKey{}).(pageLaneMark)
+	window := mark.window
+	if !b.pageWindows.take(window) {
+		return nil, false
+	}
+	select {
+	case b.pageShare <- struct{}{}:
+	default:
+		b.pageWindows.give(window)
+		return nil, false
+	}
+	return sync.OnceFunc(func() {
+		<-b.pageShare
+		b.pageWindows.give(window)
+	}), true
+}
+
+func (w *pageWindows) take(window invocation.Principal) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.held[window] >= confirmationPagePerWindow {
+		return false
+	}
+	if w.held == nil {
+		w.held = make(map[invocation.Principal]int)
+	}
+	w.held[window]++
+	return true
+}
+
+func (w *pageWindows) give(window invocation.Principal) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.held[window] > 1 {
+		w.held[window]--
+		return
+	}
+	delete(w.held, window)
+}
+
+// leave gives back the place of a question in the line and, for a page's question, its places in the share.
+func (l *lane) leave(hold func()) {
 	<-l.admitted
-	if share != nil {
-		<-share
+	if hold != nil {
+		hold()
 	}
 }
 
-func (l *lane) wait(ctx context.Context, req *access.Confirmation, share chan struct{}) string {
+func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) string {
 	presentCtx, cancel := context.WithDeadline(ctx, req.RequestedAt.Add(confirmationTimeout))
 	defer cancel()
 
 	select {
 	case l.presenting <- struct{}{}:
 	case <-presentCtx.Done():
-		l.leave(share)
+		l.leave(hold)
 		return confirmationStopReason(ctx, presentCtx)
 	}
 
@@ -179,7 +232,7 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation, share chan st
 		reason := l.present(ctx, presentCtx, req)
 		// Hold the presentation slot until Approve returns, even if Ask has
 		// already timed out. An uncooperative approver cannot pile up workers.
-		l.leave(share)
+		l.leave(hold)
 		<-l.presenting
 		reply <- reason
 	}()
