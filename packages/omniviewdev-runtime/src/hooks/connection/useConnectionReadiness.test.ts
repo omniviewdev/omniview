@@ -1,4 +1,5 @@
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitFor } from '../../../tests/waitFor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
 

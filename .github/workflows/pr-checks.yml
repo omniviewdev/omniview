@@ -365,15 +365,16 @@ jobs:
         if: always()
         run: node scripts/vitest-failures.mjs "Runtime contract=$RUNNER_TEMP/vitest-runtime.json"
 
-  # The frontend build and the guards that read its output, the static checks, the kit's contracts, the runtime's API report and the root vitest run are ONE job (N31): three jobs each repeated the checkout, Node, pnpm,
-  # Task and the install, and built the workspace packages twice. The groups run in order in one checkout; a group that comes after another runs whatever happened before it (`!cancelled()`), so one push shows
-  # every failing group. A new step goes into the group that has what it needs.
-  ui-build:
-    name: UI build, lint and contracts
+  # Produce one exact set of packages for the build and every test shard. The
+  # editor chunks and regenerated plugin shims are required even in jsdom.
+  ui-packages:
+    name: UI workspace packages
     needs: changes
+    outputs:
+      component-key: ${{ steps.component-key.outputs.key }}
     if: ${{ needs.changes.outputs.skip_ui != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -407,8 +408,80 @@ jobs:
       - name: Install dependencies
         run: task check:ui-install
 
+      - name: Build the workspace packages
+        run: |
+          task packages
+          tar -cf "$RUNNER_TEMP/workspace.tar" packages/*/dist packages/omniviewdev-vite-plugin/shims
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-workspace
+          path: ${{ runner.temp }}/workspace.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      # Collect, but do not run, representative suites. Their shared host, Kit and
+      # runtime imports would otherwise go through Babel on every cold runner.
+      - name: Identify shared component transforms
+        id: component-key
+        env:
+          PREFIX: ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-common-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/omniviewdev-vite-plugin/src/**') }}-
+        run: |
+          echo "key=$PREFIX$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+      - name: Cache shared component transforms
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/omniview-vitest/*/modules
+            ${{ runner.temp }}/node-compile
+          key: ${{ steps.component-key.outputs.key }}
+          restore-keys: ${{ steps.component-key.outputs.prefix }}
+      - name: Compile shared component imports
+        run: pnpm exec vitest list --staticParse=false ui-next/plugins/host/PluginHost.test.tsx ui-next/graph/view/GraphPage.test.tsx ui-next/shell/credentials-page/CredentialsPage.test.tsx > /dev/null
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
+          OMNIVIEW_ACTION_BASELINE: "0"
+
+  ui-build:
+    name: UI build, lint and contracts
+    needs: [changes, ui-packages]
+    if: ${{ needs.changes.outputs.skip_ui != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: "false"
+          install: false
+      - name: Install Task
+        uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-pnpm-store-
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-workspace
+          path: ${{ runner.temp }}
+      - name: Unpack workspace packages
+        run: tar -xf "$RUNNER_TEMP/workspace.tar"
+
       # The build, and the guards that read its output.
-      # Needs only the installed dependencies, so it runs before the build.
       - name: Test shared view lint rules
         run: node --test packages/omniviewdev-vite-plugin/eslint/*.test.mjs
 
@@ -416,8 +489,7 @@ jobs:
         run: node --test scripts/react-compiler.test.mjs
 
       - name: Build
-        id: frontend-build
-        run: task check:ui-build
+        run: pnpm build
 
       - name: Check each frontend flavour ships only its own tree
         run: node --test scripts/ui-flavour.test.mjs
@@ -436,12 +508,6 @@ jobs:
             fi
           done
           node --test scripts/ci/*.test.mjs
-
-      # The typed lint, the typecheck and the API reports resolve the workspace packages through their built output (task check:ui-build runs this step inside the build step above; the component tests need them too).
-      # `task check:ui-build` runs `task packages` first: when that step succeeded the packages are built and this one has nothing to do (N32: it repeated four package builds, 33 s).
-      - name: Build the workspace packages
-        if: ${{ !cancelled() && steps.frontend-build.outcome != 'success' }}
-        run: task packages
 
       - name: Typecheck
         if: ${{ !cancelled() }}
@@ -477,76 +543,83 @@ jobs:
         if: ${{ !cancelled() }}
         run: pnpm --filter @omniviewdev/runtime run check:pages-v1
 
-  # The component tests are a job of their own (N34): they were 249 s of a 571 s job, and run beside the build, the lint and the contracts.
+  # Every shard runs even when a sibling fails. UI checks requires their aggregate result.
   ui-test:
-    name: UI component tests
-    needs: changes
+    name: UI component tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: [changes, ui-packages]
     if: ${{ needs.changes.outputs.skip_ui != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
           node-version-file: "false"
           install: false
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Get pnpm store directory
         id: pnpm-cache
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache@v4
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-pnpm-store-
-
       - name: Install dependencies
-        run: task check:ui-install
+        run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-workspace
+          path: ${{ runner.temp }}
+      - name: Unpack workspace packages
+        run: tar -xf "$RUNNER_TEMP/workspace.tar"
 
-      # The tests import the built workspace packages (the kit's output).
-      - name: Build the workspace packages
-        run: task packages
-
-      # The root vitest run. The kit has to be built: ui-next imports its output.
+      # Cache compiled code, never test results. Vitest tracks source contents;
+      # invalidate plugin options and tool versions outside its module hashes.
+      - name: Restore component transforms
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /tmp/omniview-vitest/*/modules
+            ${{ runner.temp }}/node-compile
+          key: ${{ needs.ui-packages.outputs.component-key }}
       # The JSON reports go to the runner's temp directory (outside tracked paths) beside the default reporter; the exit code stays vitest's.
       # The last step of the job names what failed in the job summary. The one-file run is the cheap one, so it goes first.
       - name: Age clock DST regressions
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         run: pnpm exec vitest run ui/utils/ageClock.test.tsx --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-ageclock.json"
         env:
           TZ: America/New_York
 
       - name: Component tests
         if: ${{ !cancelled() }}
-        run: pnpm test --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-component.json"
+        # Vitest normally reserves one core. These runners run only one shard.
+        run: pnpm test --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-component.json" --maxWorkers=100% --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
           # Run deterministic action counts without the nightly timing probes.
           OMNIVIEW_ACTION_BASELINE: "0"
 
       - name: Name the failed vitest tests in the job summary
         if: always()
-        run: node scripts/vitest-failures.mjs "Component tests=$RUNNER_TEMP/vitest-component.json" "Age clock=$RUNNER_TEMP/vitest-ageclock.json"
+        run: |
+          reports=()
+          if [[ ${{ matrix.shard }} == 1 ]]; then reports+=("Age clock=$RUNNER_TEMP/vitest-ageclock.json"); fi
+          node scripts/vitest-failures.mjs "Component tests=$RUNNER_TEMP/vitest-component.json" "${reports[@]}"
 
   # Green only when every part above succeeded, or was skipped by path (the classifier skipped the UI jobs: a documentation-only change). A part that failed, timed out (cancelled) or was
   # skipped for any other reason (the corpus job failed, or the classifier did not say skip) fails this job, and so does a classifier that did not succeed: nothing then says whether the parts
   # had to run. A cancelled run does not run it. List a new part in `needs`.
   ui-checks:
     name: UI checks
-    needs: [changes, c02-corpus, ui-build, ui-test]
+    needs: [changes, c02-corpus, ui-packages, ui-build, ui-test]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
     timeout-minutes: 2

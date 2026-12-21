@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 import { resolve, sep } from "path";
 import dts from "vite-plugin-dts";
 import react from "@vitejs/plugin-react";
@@ -13,6 +14,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const outputDirectory = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist';
 const testCaches = vitestCaches(__dirname);
+
+// TSX tests render components. These plain TS files also use renderHook or browser APIs.
+const domTests = [
+  '**/*.{test,spec}.tsx',
+  'src/connection/connectionReadiness.linger.test.ts',
+  'src/errors/parseAppError.test.ts',
+  'src/hooks/**/use*.test.ts',
+  'src/logSession.test.ts',
+  // The runtime barrel loads browser-only dependencies through ConnectionBoundary.
+  'src/ui/{callAction,contract/prose,v2}.test.ts',
+  'src/viewdata/{graph,store}.test.ts',
+];
+
+// Native structuredClone must produce same-realm objects for equality and query key checks.
+const forksOnly = [
+  'src/hooks/resource/useEditorSchema.test.ts',
+  'src/resource/v2/extensionRoot.test.ts',
+];
 
 const externals = [
   // REACT
@@ -81,8 +100,13 @@ export default defineConfig({
         }
       },
     },
-    react({ babel: { plugins: [["babel-plugin-react-compiler", { target: "19" }]] } }),
-    dts({
+    react({
+      // Kit is external in production. The test alias reads its registry from source;
+      // don't run the runtime's compiler over Kit's entire component library.
+      exclude: [/\/node_modules\//, /\.(?:test|spec)\.[jt]sx?$/, /\/packages\/kit\/src\//, /\/src\/bindings\//],
+      babel: { plugins: [["babel-plugin-react-compiler", { target: "19" }]] },
+    }),
+    !process.env.VITEST && dts({
       tsconfigPath: './tsconfig.app.json',
       outDirs: outputDirectory,
       // The curated entry's declarations come from their own program (tsconfig.ui-v2.json, `dist/ui-v2/`): this program holds the main barrel, and an
@@ -93,7 +117,32 @@ export default defineConfig({
   test: {
     fsModuleCachePath: testCaches.fsModuleCachePath,
     globals: true,
-    environment: 'jsdom',
+    pool: 'vmForks',
+    projects: [
+      {
+        test: {
+          name: 'node',
+          environment: 'node',
+          exclude: [...configDefaults.exclude, ...domTests, ...forksOnly],
+        },
+      },
+      {
+        test: {
+          name: 'dom',
+          environment: 'jsdom',
+          include: domTests,
+          exclude: [...configDefaults.exclude, ...forksOnly],
+        },
+      },
+      {
+        test: {
+          name: 'forks',
+          environment: 'jsdom',
+          pool: 'forks',
+          include: forksOnly,
+        },
+      },
+    ],
     // The contract's checks read the kit's own registry of glyphs and statuses. Its source is what a test here reads, as the kit's own tests read it, so that no build of the kit has to come first.
     alias: { '@omniviewdev/kit': resolve(__dirname, '../kit/src/index.ts') },
   },

@@ -78,15 +78,23 @@ for (const filename of [
 for (const filename of [
   path.join(path.dirname(root), 'ui/packages/base-ui/dist/index.js'),
   path.join(root, 'packages/omniviewdev-providers/dist/index.js'),
+  path.join(root, 'packages/omniviewdev-runtime/src/bindings/generated/models.ts'),
   path.join(root, 'packages/kit/dist/index.js'),
   path.join(root, 'dist/assets/index.js'),
   path.join(root, 'ui/node_modules/third-party/index.js'),
   path.join(root, 'node_modules/.vite/deps/@omniviewdev_base-ui.js'),
 ]) {
-  test(`actual Babel transform leaves built output untouched: ${path.relative(root, filename)}`, async () => {
+  test(`actual Babel transform leaves generated output untouched: ${path.relative(root, filename)}`, async () => {
     assert.equal(await transform(builtComponent, filename), undefined);
   });
 }
+
+test('the production compiler skips test fixtures but not adjacent components', async () => {
+  for (const suffix of ['test.tsx', 'spec.tsx', 'test.ts', 'spec.ts']) {
+    assert.equal(await transform(component, path.join(root, `ui-next/Panel.${suffix}`)), undefined);
+  }
+  assert.ok(await transform(component, path.join(root, 'ui-next/Panel.test-helper.tsx')));
+});
 
 test('actual compiler source admission does not match a sibling root prefix', async () => {
   assert.equal(await transform(component, path.join(`${root}-other`, 'ui/SourcePanel.tsx')), undefined);
