@@ -112,6 +112,7 @@ describe('a large flow drawn over several tasks', () => {
   const canvasOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
   const cardIds = (container: HTMLElement) => Array.from(container.querySelectorAll('[data-ov-camera] [data-ov-form="card"][data-ov-id]'), (card) => card.getAttribute('data-ov-id')!);
   const announced = (container: HTMLElement) => Array.from(container.querySelectorAll('[role="status"]'), (region) => region.textContent);
+  const lines = (container: HTMLElement) => container.querySelectorAll('[data-ov-camera] [data-ov-layer="edge"] > [data-ov-id]').length;
 
   it('mounts the selection with the first slice, keeps the keyboard\'s card mounted, says nothing per slice and pans without a commit', () => {
     const { tasks, next, wrapper: Wrapper } = scheduler();
@@ -129,6 +130,9 @@ describe('a large flow drawn over several tasks', () => {
     expect(drawn.length).toBeLessThan(nodes.length);
     expect(drawn).toContain(selected);
     expect(tasks.size).toBe(1);
+    // A line waits for both of its cards.
+    const firstLines = lines(container);
+    expect(firstLines).toBeGreaterThan(0);
 
     // Every arrow lands on a card that is drawn, mounted or not before it.
     const graph = canvasOf(container);
@@ -158,6 +162,7 @@ describe('a large flow drawn over several tasks', () => {
     expect(all).toHaveLength(new Set(all).size);
     expect(all).toEqual(expect.arrayContaining(drawn));
     expect(all.length).toBeGreaterThan(drawn.length);
+    expect(lines(container)).toBeGreaterThan(firstLines);
     expect(announced(container)).toEqual(said);
   });
 });
