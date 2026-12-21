@@ -198,7 +198,7 @@ func conformanceModes() map[string]bool {
 	return map[string]bool{"read-only": false, "writes enabled": true}
 }
 
-func newConformanceWorld(t *testing.T, writes bool) *conformanceWorld {
+func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options)) *conformanceWorld {
 	t.Helper()
 	say := new(hostileSay)
 
@@ -248,6 +248,9 @@ func newConformanceWorld(t *testing.T, writes bool) *conformanceWorld {
 		options.Connections = connections
 		options.Logs = logs
 		options.Metrics = metrics
+		for _, apply := range configure {
+			apply(options)
+		}
 	})
 	enabled := []string{"alpha_ping", "alpha_vault", "fixture_list_things", "fixture_say"}
 	if writes {
@@ -412,22 +415,34 @@ func callApproving(t *testing.T, h *harness, session *mcp.ClientSession, params 
 // call makes the call and returns the result, which a refusal of the relay is a part of, and never an error of the protocol.
 func (w *conformanceWorld) call(t *testing.T, call conformanceCall) *mcp.CallToolResult {
 	t.Helper()
+	return w.callOn(t, w.session, call)
+}
+
+// callOn is call by the session of any client of the relay.
+func (w *conformanceWorld) callOn(t *testing.T, session *mcp.ClientSession, call conformanceCall) *mcp.CallToolResult {
+	t.Helper()
 	if call.says != nil {
 		w.toolSays(call.says(t))
 	}
 	// A tool that asks the person (a plugin's own tool, a change) is asked of the person before the call, and the person approves.
-	result, _ := callApproving(t, w.h, w.session, &mcp.CallToolParams{Name: call.tool, Arguments: call.args})
+	result, _ := callApproving(t, w.h, session, &mcp.CallToolParams{Name: call.tool, Arguments: call.args})
 	return result
 }
 
 // listed is the tools of the session by name, every page of them.
 func (w *conformanceWorld) listed(t *testing.T) map[string]*mcp.Tool {
 	t.Helper()
+	return listedBy(t, w.session)
+}
+
+// listedBy is the tools that a session lists by name, every page of them.
+func listedBy(t *testing.T, session *mcp.ClientSession) map[string]*mcp.Tool {
+	t.Helper()
 	byName := map[string]*mcp.Tool{}
 	params := &mcp.ListToolsParams{}
 	for pages := 0; ; pages++ {
 		require.Less(t, pages, 1000, "a listing that never ends")
-		listing, err := w.session.ListTools(t.Context(), params)
+		listing, err := session.ListTools(t.Context(), params)
 		require.NoError(t, err)
 		for _, tool := range listing.Tools {
 			require.NotContains(t, byName, tool.Name, "a tool is listed once")
