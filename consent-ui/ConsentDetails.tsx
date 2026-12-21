@@ -72,30 +72,53 @@ export function dependentsSummary({ total, partial = false }: DependentCounts): 
 }
 
 /** What a count is, said once: advisory, from the moment the review was made. The host does not read it again before it asks. */
-export const DEPENDENTS_ADVISORY = 'Counted when this review was made and not checked again. A resource may be counted more than once.';
+export const DEPENDENTS_ADVISORY = 'Counted when this was asked and not checked again. A resource may be counted more than once.';
 
 /**
- * What the counts of several targets say together, for the part of the page that is read before the details: how many have dependents, and how many were not counted in full. A target with no
- * count, one the graph did not count, one it counted in part and one it counted to a bound are never added up as none.
+ * What the counts of several targets say together, for the part of the page that is read before the details. Each target is in the tallies it earns, and a target can be in two:
+ * - confirmed with links: the graph counted at least one dependency link to it, whatever else it did not read. A positive count that was read in part or to a bound is here.
+ * - confirmed none: the graph counted none, read all of what could hold one, and was stopped by no bound. Only an exact and complete zero is here.
+ * - incomplete: the graph gave no count, or counted in part or to a bound. A positive count that was read in part is here as well as above; a zero that was read in part is only here.
+ * Nothing that is incomplete is ever added up as none. With any incomplete target the number of targets with links is a least number, and the words say so; when no target could be counted at all, the
+ * words say that and give no number.
  */
 export function dependentsRollup(all: ReadonlyArray<DependentCounts | undefined>): string | undefined {
   if (all.every(counts => counts === undefined)) {
     return undefined;
   }
 
-  let withDependents = 0;
-  let notInFull = 0;
+  let confirmedWithLinks = 0;
+  let incomplete = 0;
+  let assessed = 0;
   for (const counts of all) {
     if (counts?.total === undefined) {
-      notInFull++;
-    } else if (counts.total.n > 0) {
-      withDependents++;
-    } else if (counts.partial === true || counts.total.atLeast === true) {
-      notInFull++;
+      incomplete++;
+      continue;
+    }
+
+    assessed++;
+    if (counts.total.n > 0) {
+      confirmedWithLinks++;
+    }
+
+    if (counts.partial === true || counts.total.atLeast === true) {
+      incomplete++;
     }
   }
 
-  return `${String(withDependents)} of ${String(all.length)} targets have dependents${notInFull > 0 ? `; ${String(notInFull)} not counted in full` : ''}.`;
+  if (assessed === 0) {
+    return 'No targets could be assessed.';
+  }
+
+  if (incomplete === 0) {
+    return `${String(confirmedWithLinks)} of ${String(all.length)} targets have dependency links.`;
+  }
+
+  // Not "at least 0": a number that stands for nothing is not a lower bound a person can use.
+  const open = `${String(incomplete)} not counted in full`;
+  return confirmedWithLinks === 0
+    ? `No target is confirmed to have dependency links; ${open}.`
+    : `At least ${String(confirmedWithLinks)} of ${String(all.length)} targets have dependency links; ${open}.`;
 }
 
 /** The counts by resource type. The type names are a plugin's, so each is drawn as data and never inside a sentence. `labelled` is false where a quotation around the list already has the name. */

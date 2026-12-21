@@ -87,7 +87,8 @@ func TestDependentsNameTheHolderTypesTheConnectionDoesNotRead(t *testing.T) {
 	assert.True(t, got.Coverage.Partial, "and the count is not a whole one")
 	assert.Equal(t, []Unread{{Connection: "c1", Type: "events", Reason: UnreadPending}, {Connection: "c1", Type: "secrets", Reason: UnreadRefused}}, got.Coverage.Unread,
 		"pods are read, and configmaps cannot hold a dependent of a node")
-	assert.Equal(t, []string{"kubernetes/c1/nodes/uses,runs_on,backed_by,authenticates_with,manages,owns"}, holders.asked)
+	require.NotEmpty(t, holders.asked)
+	assert.Equal(t, "kubernetes/c1/nodes/uses,runs_on,backed_by,authenticates_with,manages,owns", holders.asked[0], "the first hop asks what can hold a dependent of the node")
 }
 
 func TestDependentsSayNothingOfTypesWhenAllAreRead(t *testing.T) {
@@ -99,4 +100,24 @@ func TestDependentsSayNothingOfTypesWhenAllAreRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got.Coverage.Unread)
 	assert.False(t, got.Coverage.Partial)
+}
+
+// The walk of a count reaches more than the types that hold a relationship into the target: it follows the dependents of dependents, to the depth that was asked. A type that holds a
+// relationship into a holder, and that the connection does not read, is missing from the count as a direct holder is.
+func TestDependentsNameAHolderTypeOfTheSecondHopThatTheConnectionDoesNotRead(t *testing.T) {
+	f := newFixture(t, false)
+	f.unobserved = []access.Unobserved{{Type: "events", Reason: access.Pending}}
+	holders := &scriptedHolders{holders: map[string][]string{"nodes": {"pods"}, "pods": {"events"}}}
+	f.withLive(nil, holders)
+
+	got, err := f.hub.Dependents(f.ctx, f.principal, DependentsRequest{Target: f.node()})
+
+	require.NoError(t, err)
+	assert.True(t, got.Coverage.Partial, "events can hold a dependent of a pod, which depends on the node")
+	assert.Equal(t, []Unread{{Connection: "c1", Type: "events", Reason: UnreadPending}}, got.Coverage.Unread)
+
+	shallow, err := f.hub.Dependents(f.ctx, f.principal, DependentsRequest{Target: f.node(), Depth: 1})
+	require.NoError(t, err)
+	assert.False(t, shallow.Coverage.Partial, "a walk of one hop does not reach what the second hop holds")
+	assert.Empty(t, shallow.Coverage.Unread)
 }

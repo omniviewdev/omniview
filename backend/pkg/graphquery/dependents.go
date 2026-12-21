@@ -127,7 +127,7 @@ func (c *call) tallyDependents(ctx context.Context, request *DependentsRequest, 
 		return Dependents{}, err
 	}
 	// The types that can hold a dependent and that the connection is not reading are missing from the count, and a count that is missing them is not a whole one.
-	if unread := c.unreadOf(dependentHolders(request)); len(unread) > 0 {
+	if unread := c.unreadWithin(dependentHolders(request), depth); len(unread) > 0 {
 		page.Coverage.Unread, page.Coverage.Partial = unread, true
 	}
 	if total.AtLeast || saysScan(truncation) {

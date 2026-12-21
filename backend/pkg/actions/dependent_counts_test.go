@@ -322,3 +322,53 @@ func TestCountsAreNeverInconsistent(t *testing.T) {
 	}
 	require.True(t, access.NotCounted().Consistent())
 }
+
+// A count that never returns keeps what it holds, which is a place of the pool that every read of a view shares. The hub caps the reads that are still outstanding, for each window and in all,
+// below that pool: past the cap a count is the word that the graph gave none, at once, and the counter is not asked. A count that returns gives its place back.
+func TestCountsThatNeverReturnCannotTakeThePoolOfTheViews(t *testing.T) {
+	hub := New(diagnosticHost{}, nil)
+	hub.dependentsBound = time.Millisecond
+	release := make(chan struct{})
+	var asked, running atomic.Int32
+	exited := make(chan struct{}, 16)
+	hub.SetDependents(dependentCounterFunc(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {
+		asked.Add(1)
+		running.Add(1)
+		<-release
+		running.Add(-1)
+		exited <- struct{}{}
+		return countedDependents(0, false)
+	}))
+	windows := newTestWindows(t)
+	boundary := invocation.NewBoundary(nil)
+	admitted := map[uint]context.Context{}
+	count := func(window uint) access.DependentCounts {
+		if admitted[window] == nil {
+			ctx, err := boundary.Admit(windows.caller(window), "resource.Mutate", invocation.Target{})
+			require.NoError(t, err)
+			admitted[window] = ctx
+		}
+		return hub.CountDependents(admitted[window], "acme", resourcev2.AccessRoute{}, resourcev2.ResourceReference{})
+	}
+
+	for range 6 {
+		require.Equal(t, access.NotCounted(), count(1))
+	}
+	require.Equal(t, int32(maxOutstandingCountsPerWindow), asked.Load(), "one window's repeated slow counts stop at its cap, and the rest are never asked")
+
+	for window := uint(2); window <= 5; window++ {
+		count(window)
+		count(window)
+	}
+	require.Equal(t, int32(maxOutstandingCounts), asked.Load(), "all the windows together stop at the cap of the hub")
+	require.Equal(t, int32(maxOutstandingCounts), running.Load())
+	require.Less(t, maxOutstandingCounts, 16, "below the pool that the views share")
+	require.Less(t, maxOutstandingCountsPerWindow, 8, "and below the quota of a window")
+
+	close(release)
+	for range maxOutstandingCounts {
+		<-exited
+	}
+	hub.dependentsBound = time.Minute
+	require.Equal(t, countedDependents(0, false), count(1), "what the counts that ended gave back can be taken again")
+}

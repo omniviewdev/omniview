@@ -1815,7 +1815,7 @@ describe('the next window for what depends on the target of a destructive reques
     const { prompt, dependents } = await section(counted);
     expect(dependents.getByRole('heading', { level: 2, name: 'Dependents' })).toBeVisible();
     expect(dependents.getByText('The graph counted 5 dependency links to this.')).toBeVisible();
-    expect(dependents.getByText('Counted when this review was made and not checked again. A resource may be counted more than once.')).toBeVisible();
+    expect(dependents.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
     const types = within(dependents.getByLabelText('Dependents by type')).getByRole('list');
     expect(types).toHaveTextContent('Pod: 3');
     expect(types).toHaveTextContent('ReplicaSet: 2');
@@ -1948,14 +1948,24 @@ describe('the next window for what depends on the target of a destructive reques
         ]),
       });
       const section = within(prompt.getByRole('region', { name: 'Dependents' }));
-      expect(section.getByText('1 of 4 targets have dependents; 2 not counted in full.')).toBeVisible();
-      expect(section.getByText('Counted when this review was made and not checked again. A resource may be counted more than once.')).toBeVisible();
+      expect(section.getByText('At least 1 of 4 targets have dependency links; 2 not counted in full.')).toBeVisible();
+      expect(section.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
       expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('says that no target could be assessed, and not that none has dependents', async () => {
+      const { prompt } = await showWire({
+        ...nativeDelete,
+        argumentsJSON: deleteArguments([evidence({ reason: 'notCounted' }), evidence({ reason: 'notCounted' }, 2)]),
+      });
+      const section = within(prompt.getByRole('region', { name: 'Dependents' }));
+      expect(section.getByText('No targets could be assessed.')).toBeVisible();
+      expect(section.queryByText(/0 of 2/)).toBeNull();
     });
 
     it('says everything that was counted as it is, without a mark for what was not', async () => {
       const { prompt } = await showWire({ ...nativeDelete, argumentsJSON: deleteArguments([evidence(counted), evidence({ total: { n: 2 } }, 2)]) });
-      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('2 of 2 targets have dependents.')).toBeVisible();
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('2 of 2 targets have dependency links.')).toBeVisible();
     });
 
     it('still says the plugin gave no evidence when only the graph counted', async () => {
@@ -1986,7 +1996,7 @@ describe('the next window for what depends on the target of a destructive reques
       const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
       expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
       expect(targets[1]).toHaveTextContent('The graph gave no count of what depends on this');
-      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('1 of 2 targets have dependents; 1 not counted in full.')).toBeVisible();
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('At least 1 of 2 targets have dependency links; 1 not counted in full.')).toBeVisible();
     });
 
     it('refuses a count on the target of a batch that is not destructive', async () => {

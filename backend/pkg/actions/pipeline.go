@@ -36,6 +36,7 @@ type Hub struct {
 	broker           *Broker
 	dependents       DependentCounter
 	dependentsBound  time.Duration
+	countSlots       countSlots
 	consentLifetime  context.Context
 	stopConsent      context.CancelFunc
 	consentMu        sync.Mutex
@@ -48,7 +49,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 	return &Hub{
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
 		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
-		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
+		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{},
 	}
 }
