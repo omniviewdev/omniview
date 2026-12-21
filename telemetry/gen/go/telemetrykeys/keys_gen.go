@@ -1239,7 +1239,9 @@ const (
 	SpanGraphStatementV1                                             = "omniview.graph.statement.v1"
 	SpanResourceV2ResourceAncillaryCall                              = "omniview.resource.v2.resource_ancillary.call"
 	SpanResourceV2ResourceAncillaryCancelAction                      = "omniview.resource.v2.resource_ancillary.cancel_action"
+	SpanResourceV2ResourceAncillaryServerCall                        = "omniview.resource.v2.resource_ancillary.server_call"
 	SpanResourceV2ResourceProviderCall                               = "omniview.resource.v2.resource_provider.call"
+	SpanResourceV2ResourceProviderServerCall                         = "omniview.resource.v2.resource_provider.server_call"
 	SpanSdkCredentialV1CredentialBindingBind                         = "omniview.sdk.credential.v1.credential_binding.bind"
 	SpanSdkCredentialV1CredentialHostGet                             = "omniview.sdk.credential.v1.credential_host.get"
 	SpanSdkCredentialV1CredentialHostInvalidate                      = "omniview.sdk.credential.v1.credential_host.invalidate"
@@ -1662,7 +1664,9 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanGraphStatementV1:                                             {AttrCut, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrResultBytes},
 	SpanResourceV2ResourceAncillaryCall:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
 	SpanResourceV2ResourceAncillaryCancelAction:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanResourceV2ResourceAncillaryServerCall:                        {},
 	SpanResourceV2ResourceProviderCall:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
+	SpanResourceV2ResourceProviderServerCall:                         {},
 	SpanSdkCredentialV1CredentialBindingBind:                         {AttrCredentialFailureCode, AttrRPCGrpcStatusCode},
 	SpanSdkCredentialV1CredentialHostGet:                             {AttrCredentialFailureCode, AttrRPCGrpcStatusCode},
 	SpanSdkCredentialV1CredentialHostInvalidate:                      {AttrCredentialFailureCode, AttrRPCGrpcStatusCode},
@@ -1901,10 +1905,14 @@ const (
 	MetricPluginCrashesUnit                   = "{crash}"
 	MetricPluginHealth                        = "omniview.plugin.health"
 	MetricPluginHealthUnit                    = "1"
+	MetricPluginHealthObservations            = "omniview.plugin.health.observations"
+	MetricPluginHealthObservationsUnit        = "{observation}"
 	MetricPluginHealthProbeDuration           = "omniview.plugin.health.probe.duration"
 	MetricPluginHealthProbeDurationUnit       = "ms"
 	MetricPluginHealthProbes                  = "omniview.plugin.health.probes"
 	MetricPluginHealthProbesUnit              = "{probe}"
+	MetricPluginHealthReasonObservations      = "omniview.plugin.health.reason_observations"
+	MetricPluginHealthReasonObservationsUnit  = "{observation}"
 	MetricPluginHealthReasons                 = "omniview.plugin.health.reasons"
 	MetricPluginHealthReasonsUnit             = "{report}"
 	MetricPluginInstallDuration               = "omniview.plugin.install.duration"
@@ -2043,18 +2051,20 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricOperationActive:                 {},
 	MetricOperationCalls:                  {},
 	MetricPluginActive:                    {},
-	MetricPluginCrashes:                   {},
+	MetricPluginCrashes:                   {AttrPlugin},
 	MetricPluginHealth:                    {AttrPlugin, AttrState},
+	MetricPluginHealthObservations:        {AttrPlugin, AttrState},
 	MetricPluginHealthProbeDuration:       {},
 	MetricPluginHealthProbes:              {},
+	MetricPluginHealthReasonObservations:  {AttrPlugin, AttrReason},
 	MetricPluginHealthReasons:             {AttrPlugin, AttrReason},
 	MetricPluginInstallDuration:           {},
 	MetricPluginInstalls:                  {},
-	MetricPluginLoadDuration:              {},
+	MetricPluginLoadDuration:              {AttrPlugin},
 	MetricPluginManifestTelemetryRejected: {AttrPluginID},
-	MetricPluginProcessCPUTime:            {},
-	MetricPluginProcessMemoryRss:          {},
-	MetricPluginQuarantines:               {},
+	MetricPluginProcessCPUTime:            {AttrPlugin},
+	MetricPluginProcessMemoryRss:          {AttrPlugin},
+	MetricPluginQuarantines:               {AttrPlugin},
 	MetricPluginStreamEvents:              {},
 	MetricProcessCPUUtilization:           {AttrProcessType, AttrAppState},
 	MetricProcessCPUTime:                  {},

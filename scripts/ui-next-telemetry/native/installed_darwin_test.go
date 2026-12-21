@@ -39,7 +39,7 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(html), "<title>Omniview ui-next</title>", "build UI Next first")
 	var calls, registrations atomic.Int32
-	var session, interactive, channel, binding atomic.Bool
+	var session, interactive, channel, binding, durations atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		t.Logf("gateway %s", r.URL.Path)
@@ -92,6 +92,14 @@ func TestInstalledFieldDelivery(t *testing.T) {
 						for _, point := range m.GetHistogram().GetDataPoints() {
 							if field && point.Count > 0 && len(point.ExplicitBounds) > 0 {
 								binding.Store(true)
+							}
+						}
+					case "omniview.span.duration":
+						for _, point := range m.GetExponentialHistogram().GetDataPoints() {
+							for _, label := range point.Attributes {
+								if field && label.GetKey() == "omniview.span.operation" && label.GetValue().GetStringValue() == "binding.handle" && point.GetCount() > 0 {
+									durations.Store(true)
+								}
 							}
 						}
 					case "omniview.session.count":
@@ -174,6 +182,7 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	launch("all")
 	require.Positive(t, calls.Load(), "no traffic after opt-in")
 	require.True(t, session.Load(), "no session count")
+	require.True(t, durations.Load(), "no host dispatch histogram")
 	require.True(t, interactive.Load(), "no UI Next interactive startup phase")
 	require.True(t, channel.Load(), "no channel label")
 	require.True(t, binding.Load(), "no frontend binding histogram on the hosted channel")

@@ -98,6 +98,7 @@ type pluginDiagnosticsEntry struct {
 	at         time.Time
 	reply      *validatedDiagnostics
 	health     *validatedHealth
+	probeStart time.Time
 	healthAt   time.Time
 }
 
@@ -248,6 +249,8 @@ func fetchPluginDiagnostics(ctx context.Context, target PluginDiagnosticsTarget,
 	}
 	if target.Health != nil && (code == codes.OK || code == codes.Unimplemented) {
 		entry.health = health
+		// A probe already in flight at opt-in does not belong to the new interval.
+		entry.probeStart = healthStart
 		entry.healthAt = pluginDiagnostics.now()
 	}
 
@@ -529,6 +532,64 @@ type cachedDiagnostics struct {
 	health *validatedHealth
 }
 
+// fieldPluginHealth samples the latest fresh probe per plugin, not every poll.
+// Advance the watermark under the same lock that publishes completed probes,
+// so a flush never recounts a cached reply or skips an in-flight refresh.
+func (d *fieldSession) fieldPluginHealth() []metricdata.ScopeMetrics {
+	pluginDiagnostics.Lock()
+	now, previous := time.Now(), d.healthSnapshot
+	d.healthSnapshot = now
+	start := previous
+	if start.IsZero() {
+		start = d.since
+	}
+	var cached []cachedDiagnostics
+	for id, entry := range pluginDiagnostics.entries {
+		if entry.health == nil || entry.probeStart.Before(d.since) ||
+			!entry.healthAt.After(previous) || now.Sub(entry.healthAt) > pluginDiagnosticsStale {
+			continue
+		}
+		if previous.IsZero() && d.since.IsZero() && (start.IsZero() || entry.probeStart.Before(start)) {
+			start = entry.probeStart
+		}
+		cached = append(cached, cachedDiagnostics{id: id, state: "", reply: nil, health: entry.health})
+	}
+	pluginDiagnostics.Unlock()
+	if len(cached) == 0 {
+		return nil
+	}
+	sort.Slice(cached, func(i, j int) bool { return cached[i].id < cached[j].id })
+	point := func(id string, dimension attribute.KeyValue) metricdata.DataPoint[int64] {
+		return metricdata.DataPoint[int64]{
+			Attributes: attribute.NewSet(attribute.String("plugin", id), dimension),
+			StartTime:  start, Time: now, Value: 1, Exemplars: nil,
+		}
+	}
+	states := make([]metricdata.DataPoint[int64], 0, len(cached))
+	var reasons []metricdata.DataPoint[int64]
+	limit := healthReasonLimit(cached)
+	for _, c := range cached {
+		states = append(states, point(c.id, attribute.String("state", c.health.state)))
+		// A reason is present once per snapshot, regardless of the plugin's
+		// running count or how many scopes reported the same code.
+		for _, reason := range c.health.reasons[:min(limit, len(c.health.reasons))] {
+			reasons = append(reasons, point(c.id, attribute.String("reason", reason.code)))
+		}
+	}
+	observations := func(name string, points []metricdata.DataPoint[int64]) metricdata.Metrics {
+		return metricdata.Metrics{
+			Name: name, Unit: "{observation}", Description: "",
+			Data: metricdata.Sum[int64]{DataPoints: points, Temporality: metricdata.DeltaTemporality, IsMonotonic: true},
+		}
+	}
+	metrics := []metricdata.Metrics{observations("omniview.plugin.health.observations", states)}
+	if len(reasons) > 0 {
+		metrics = append(metrics, observations("omniview.plugin.health.reason_observations", reasons))
+	}
+	scope := instrumentation.Scope{Name: pluginDiagnosticsScope, Version: "", SchemaURL: "", Attributes: attribute.NewSet()}
+	return []metricdata.ScopeMetrics{{Scope: scope, Metrics: metrics}}
+}
+
 func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 	pluginDiagnostics.Lock()
 	cached := make([]cachedDiagnostics, 0, len(pluginDiagnostics.entries))
@@ -699,18 +760,22 @@ func producePluginDiagnostics(now time.Time) []metricdata.ScopeMetrics {
 	return []metricdata.ScopeMetrics{{Scope: instrumentation.Scope{Name: pluginDiagnosticsScope}, Metrics: metrics}}
 }
 
-// appendPluginHealth adds the readiness gauge, one series per plugin that reports one, and the reason
-// gauge for the plugins below READY. Every attribute value is a closed token: a state, or a reason code.
-// A collector rejects a metric over 64 series, so the reasons share that count.
-func appendPluginHealth(metrics []metricdata.Metrics, cached []cachedDiagnostics, now time.Time) []metricdata.Metrics {
-	var states, reasons []metricdata.DataPoint[float64]
+func healthReasonLimit(cached []cachedDiagnostics) int {
 	below := 0
 	for _, c := range cached {
 		if c.health != nil && len(c.health.reasons) > 0 {
 			below++
 		}
 	}
-	perPlugin := max(1, maxPluginSeriesPerMetric/max(below, 1))
+	return max(1, maxPluginSeriesPerMetric/max(below, 1))
+}
+
+// appendPluginHealth adds the readiness gauge, one series per plugin that reports one, and the reason
+// gauge for the plugins below READY. Every attribute value is a closed token: a state, or a reason code.
+// A collector rejects a metric over 64 series, so the reasons share that count.
+func appendPluginHealth(metrics []metricdata.Metrics, cached []cachedDiagnostics, now time.Time) []metricdata.Metrics {
+	var states, reasons []metricdata.DataPoint[float64]
+	perPlugin := healthReasonLimit(cached)
 	for _, c := range cached {
 		if c.health == nil {
 			continue
