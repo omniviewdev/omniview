@@ -27,7 +27,7 @@ type ingressRig struct {
 	ingress  string
 }
 
-func newIngressRig(t *testing.T) *ingressRig {
+func newIngressRig(t testing.TB) *ingressRig {
 	t.Helper()
 	rig := newWatchRig(t, true)
 	rig.hub.policy = linkPolicy(rig.sources)
