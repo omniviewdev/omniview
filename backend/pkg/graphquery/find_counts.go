@@ -163,6 +163,9 @@ func (h *Hub) findCounts(ctx context.Context, principal invocation.Principal, re
 		return c.liveCount(ctx, request, types)
 	}
 	counted, totals := c.countedPopulations(ctx, types, scope)
+	if len(counted) == 0 && principal.Kind() == invocation.KindPlugin {
+		return Matches{}, c.noRecording()
+	}
 	asked := graphhistory.CountQuery{Allow: countable(counted, totals), At: graphhistory.Instant(request.At)}
 	var out graphhistory.CountResult
 	if len(asked.Allow) > 0 {

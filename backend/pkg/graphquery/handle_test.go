@@ -232,26 +232,32 @@ func TestTwoHandlesOfOneResourceAreNeverEqualAndHoldNothingInClear(t *testing.T)
 	principal := w.ui("acme").Principal()
 	bound := handleBinding(principal)
 	target := w.gadget("gadget-1")
-	for i := range 2_000 {
+	other := handleBinding(invocation.ForPlugin("other").Principal())
+	seen := make(map[string]bool)
+	for i := range 4 {
+		_, err := w.hub.handles.seal(&target, &other, true)
+		require.NoError(t, err)
 		handle, err := w.hub.handles.seal(&target, &bound, false)
 		require.NoError(t, err)
 		raw, err := cursorEncoding.DecodeString(string(handle))
 		require.NoError(t, err)
-		// The entire unencrypted header is the nonce. Check its layout, not substrings of random ciphertext.
-		var nonce [sealedNonceBytes]byte
-		binary.BigEndian.PutUint64(nonce[sealedNonceBytes-8:], uint64(i+1))
-		require.Equal(t, nonce[:], raw[:sealedNonceBytes])
+		nonce := raw[:sealedNonceBytes]
+		require.False(t, seen[string(nonce)], "every answer has its own nonce")
+		seen[string(nonce)] = true
+		var shared [sealedNonceBytes]byte
+		binary.BigEndian.PutUint64(shared[sealedNonceBytes-8:], uint64(2*(i+1)))
+		assert.NotEqual(t, shared[:], nonce, "the clear header must not count another holder's answers")
 		opened, ok := w.hub.handles.open(handle, &bound)
 		require.True(t, ok)
 		require.Equal(t, target, opened)
 	}
-	w.hub.handles.counter.Store(math.MaxUint64 - 1)
+	w.hub.handles.counter.Store(math.MaxUint32 - 1)
 	last, err := w.hub.handles.seal(&target, &bound, false)
 	require.NoError(t, err)
 	require.NotEmpty(t, last)
 	for range 2 {
 		handle, sealErr := w.hub.handles.seal(&target, &bound, false)
-		require.Error(t, sealErr, "the counter must never wrap and reuse a nonce")
+		require.Error(t, sealErr, "a GCM key must not exceed its random nonce limit")
 		assert.Empty(t, handle)
 	}
 }

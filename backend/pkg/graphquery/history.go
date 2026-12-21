@@ -32,6 +32,13 @@ func (h *Hub) History(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return HistoryResult{}, err
 	}
+	// A single projection can hold 256 KiB. Bound the source page before
+	// loading it, not just the reply the plugin adapter fits to its byte limit.
+	// Smaller pages keep the history's real continuation.
+	const pluginPage = 16
+	if principal.Kind() == invocation.KindPlugin && !request.Count && (request.Limit == 0 || request.Limit > pluginPage) {
+		request.Limit = pluginPage
+	}
 	out, err := h.reader.History(ctx, graphhistory.HistoryQuery{
 		Node: c.root, From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Attributes: request.Attributes, CountOnly: request.Count,
 		Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow(),

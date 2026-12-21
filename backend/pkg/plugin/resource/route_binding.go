@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -132,6 +133,11 @@ func (c *controller) bindingCurrent(pluginID, connection string, bound *routeBin
 
 // fetchBinding waits for the one fetch of the catalog that the reads of a route share, but leaves when its own call ends.
 func (c *controller) fetchBinding(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (*routeBinding, error) {
+	// Never let a plugin initiate a detached fetch that outlives its slot,
+	// deadline or process. It can still reuse a current cached binding.
+	if principalOf(ctx).Kind() == invocation.KindPlugin {
+		return c.readRouteBinding(ctx, pluginID, route)
+	}
 	taken := c.bindingFlights.DoChan(pluginID+"\x00"+route.Connection, func() (any, error) {
 		// A previous flight may have kept the binding and ended between bindingOf's lookup and this flight starting.
 		if bound := c.currentRouteBinding(pluginID, route.Connection); bound != nil {

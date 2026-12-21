@@ -113,15 +113,14 @@ func newHostGraphRig(t *testing.T, neighbour bool) *hostGraphRig {
 	settings := &historySettings{enabled: true, depth: 2, inactive: false}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(access.AuthorizePlugin))
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
+	ctrl, _ := newTestControllerWithEmitter(t)
 	ingest := new(GraphIngest)
+	ingest.ctrl, ingest.settings, ingest.clock = ctrl, settings, &ingestFakeClock{}
 	rig.admission = NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, settings, ingest, logging.NewNop())
-	policy := access.New(accesstest.NewSources(connections...))
-	rig.hub, rig.upkeep = graphquery.New(graphquery.Config{
-		Reader: history, Policy: policy, Admit: rig.admission.admitLocation, WholePopulation: rig.admission.wholePopulation,
-		Gate: graphQueryGate{settings: settings, ingest: nil}, Depth: settings.NeighbourhoodDepth, Report: graphQueryReporter{log: rig.admission.log}, Clock: rig.clock,
-	})
-	t.Cleanup(rig.upkeep.Close)
-	ingest.attachWatches(&graphWatchFeed{upkeep: rig.upkeep, windows: newGraphWatchWindows(rig.clock), state: nil})
+	policy := access.New(accesstest.NewSources(connections...), access.WithRecording(settings.Enabled))
+	rig.hub = newGraphHub(history, rig.admission, policy, rig.clock, NewGraphLive(ctrl, boundary))
+	rig.upkeep = ingest.watchFeed().upkeep
+	t.Cleanup(ingest.closeWatches)
 	history.SetEventHandler(rig.upkeep.Committed)
 	rig.server = NewHostGraphServer(rig.admission, rig.hub, rig.events.add)
 	rig.process = rig.server.Process(rigPlugin, "generation-1")
@@ -321,7 +320,7 @@ func (d *hostGraphDriver) Commit() time.Time {
 
 func (d *hostGraphDriver) Reset(cause sdkgraph.ResetCause) {
 	require.Equal(d.rig.t, sdkgraph.ResetExpired, cause, "the host's maintenance is what resets a plugin's watch")
-	d.rig.upkeep.Maintained(graphquery.Maintenance{Kind: graphquery.MaintenanceExpired, Populations: nil, Environments: nil})
+	d.rig.upkeep.Maintained(graphquery.Maintenance{Kind: graphquery.MaintenanceExpired, Populations: []graphhistory.Population{d.rig.population("widgets")}, Environments: nil})
 	d.rig.clock.advance(graphquery.WatchInterval)
 }
 

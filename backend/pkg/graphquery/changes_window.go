@@ -7,6 +7,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -90,10 +91,7 @@ func validateChangesPage(limit int, cursor string) error {
 func (r *ChangesRequest) bindChanges(f *fields) *fields {
 	f.flag(r.populations())
 	if r.populations() {
-		f.count(len(r.Connections))
-		for i := range r.Connections {
-			f.text(r.Connections[i].PluginID, r.Connections[i].Connection).list(r.Connections[i].Types)
-		}
+		f.selections(r.Connections)
 	} else {
 		f.target(&r.Target).count(r.Up).count(r.Down).list(r.Relationships)
 	}
@@ -136,6 +134,20 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 	why, err := c.admitReach(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if request.populations() {
+		selection := WatchChanges{Connections: request.Connections, Root: nil}
+		reach, narrowErr := selection.narrowed(c.reach)
+		if narrowErr != nil {
+			return nil, c.words(ctx, narrowErr)
+		}
+		if why == access.Reads && len(reach.Allow()) == 0 {
+			if agent {
+				return nil, historyForbidden()
+			}
+			why = access.NeverRecorded
+		}
+		c.useReach(reach)
 	}
 	if agent && request.Cursor != "" {
 		if position, err = c.openPosition(request.Cursor); err != nil {

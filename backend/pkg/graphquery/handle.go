@@ -33,9 +33,8 @@ type Handle string
 
 const (
 	// The encrypted payload starts with its length (including the length field), then the versioned target.
-	handleVersion      = 1
-	handleLengthBytes  = 2
-	handleCounterBytes = 8
+	handleVersion     = 1
+	handleLengthBytes = 2
 	// Own resources use 256 B, 1 KiB, 4 KiB or 8 KiB. Every foreign resource uses 8 KiB:
 	// not even a size class may disclose the length of a private address or incarnation.
 	smallHandle    = 256
@@ -60,10 +59,11 @@ func handlesFor(kind invocation.Kind) bool {
 	return false
 }
 
-// handles seals and opens the handles of one hub. The counter belongs to this key, across all holders.
+// The counter bounds uses of the key. It must never appear on the wire:
+// another holder's reads must not leave gaps in a plugin's handles.
 type handles struct {
 	aead    cipher.AEAD
-	counter atomic.Uint64
+	counter atomic.Uint32
 }
 
 func newHandles() *handles {
@@ -73,7 +73,7 @@ func newHandles() *handles {
 	// A key of 32 bytes is a size of AES, and the block of AES is the size GCM needs: neither can fail.
 	block, _ := aes.NewCipher(key[:])
 	aead, _ := cipher.NewGCM(block)
-	return &handles{aead: aead, counter: atomic.Uint64{}}
+	return &handles{aead: aead, counter: atomic.Uint32{}}
 }
 
 // handleBinding is what a handle is bound to: a digest of the holder of the caller and its kind, which are what a handle opens for.
@@ -83,15 +83,15 @@ func handleBinding(principal invocation.Principal) binding {
 	return f.digest()
 }
 
-// nextCounter reserves a unique nonce counter for this key. Return zero on exhaustion; never wrap, even on concurrent calls.
-func (k *handles) nextCounter() uint64 {
+// Random 96-bit nonces permit at most 2^32 messages per GCM key.
+func (k *handles) reserve() bool {
 	for {
 		previous := k.counter.Load()
-		if previous == math.MaxUint64 {
-			return 0
+		if previous == math.MaxUint32 {
+			return false
 		}
 		if k.counter.CompareAndSwap(previous, previous+1) {
-			return previous + 1
+			return true
 		}
 	}
 }
@@ -113,15 +113,14 @@ func (k *handles) seal(target *Target, bound *binding, foreign bool) (Handle, er
 	if size > maxHandlePlain || len(target.Reference.Address.Scope) > maxHandleScope {
 		return "", resourcev2.NewError("INTERNAL", "A resource is too large to be given a handle.")
 	}
-	counter := k.nextCounter()
-	if counter == 0 {
+	if !k.reserve() {
 		return "", resourcev2.NewError("INTERNAL", "No more handles can be issued.")
 	}
 	n := k.aead.NonceSize()
 	total := n + handleClass(size, foreign)
 	sealed := make([]byte, total, total+k.aead.Overhead())
-	// The 96-bit GCM nonce is the counter in big-endian order, zero-extended on the left.
-	nonce := binary.BigEndian.AppendUint64(sealed[:n-handleCounterBytes:n], counter)
+	nonce := sealed[:n:n]
+	_, _ = rand.Read(nonce)
 	plain := appendTarget(sealed[n:n+handleLengthBytes], target)
 	binary.PutUvarint(plain[:handleLengthBytes], uint64(len(plain)))
 	sealed = k.aead.Seal(sealed[:n], nonce, sealed[n:], bound[:])

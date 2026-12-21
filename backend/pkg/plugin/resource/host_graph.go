@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -37,18 +38,22 @@ const (
 	hostGraphRefused   = "refused"
 	hostGraphFailed    = "failed"
 	hostGraphCancelled = "cancelled"
-	hostGraphEnded     = "ended"
+
+	// Keep bursts useful without allowing a refused-call loop to fill the log.
+	hostGraphAuditBurst = 16
 )
 
 // HostGraphEvent is what the host records of a call of the backend of a plugin: who made it (the plugin and the generation of its process), what it was (the operation, as the hub names it) and on which
-// connection of the plugin, and how it came out. It holds no parameter and no part of an answer, and never a name of a resource.
+// connections of the plugin, and how it came out. It holds no parameter, resource name or part of an answer.
+// Suppressed counts the calls omitted since the last row; at retirement it can stand alone.
 type HostGraphEvent struct {
-	At         time.Time
-	PluginID   string
-	Generation string
-	Operation  string
-	Connection string
-	Outcome    string
+	At          time.Time
+	PluginID    string
+	Generation  string
+	Operation   string
+	Connections []string
+	Outcome     string
+	Suppressed  uint64
 }
 
 // HostGraphServer serves the graph of the host to the backends of plugins. It is not a Wails service: nothing a window can call is on it. The plugin manager asks it for the service of each
@@ -61,7 +66,7 @@ type HostGraphServer struct {
 }
 
 // NewHostGraphServer returns the server over the admission that the services of the graph history share, so that a plugin's calls draw on the same pool of slots, and the hub that reads the graph.
-// The audit function, which may be nil, is told of every call; it is called without a lock of the server held and must not call back into it.
+// The optional audit function receives individual calls and counts of suppressed rows, without a lock held.
 func NewHostGraphServer(admission *GraphHistoryAdmission, hub *graphquery.Hub, audit func(HostGraphEvent)) *HostGraphServer {
 	return &HostGraphServer{admission: admission, hub: hub, reads: NewGraphReadPool(admission), audit: audit}
 }
@@ -75,7 +80,13 @@ type HostGraphProcess struct {
 	scope      *invocation.Scope
 	principal  invocation.Principal
 	retiring   sync.Once
-	retired    chan struct{}
+	life       context.Context //nolint:containedctx // Shared cancellation for this process generation.
+	cancel     context.CancelFunc
+	auditMu    sync.Mutex
+	window     time.Time
+	emitted    int
+	pending    int
+	suppressed uint64
 }
 
 var _ sdkgraph.Service = (*HostGraphProcess)(nil)
@@ -83,8 +94,10 @@ var _ sdkgraph.Service = (*HostGraphProcess)(nil)
 // Process issues the service of one generation of the process of a plugin. The plugin manager serves it to the process and retires it when the process ends.
 func (s *HostGraphServer) Process(plugin, generation string) *HostGraphProcess {
 	scope := invocation.ForPlugin(plugin)
+	life, cancel := context.WithCancel(context.Background())
 	return &HostGraphProcess{
-		server: s, plugin: plugin, generation: generation, scope: scope, principal: scope.Principal(), retiring: sync.Once{}, retired: make(chan struct{}),
+		server: s, plugin: plugin, generation: generation, scope: scope, principal: scope.Principal(), life: life, cancel: cancel,
+		retiring: sync.Once{}, auditMu: sync.Mutex{}, window: time.Time{}, emitted: 0, pending: 0, suppressed: 0,
 	}
 }
 
@@ -92,19 +105,14 @@ func (s *HostGraphServer) Process(plugin, generation string) *HostGraphProcess {
 // opens for nobody. It is safe to call more than once.
 func (p *HostGraphProcess) Retire() {
 	p.retiring.Do(func() {
-		close(p.retired)
+		p.cancel()
 		p.server.reads.Retire(p.principal.Holder())
+		var summary HostGraphEvent
+		p.record(summary, nil, nil)
 	})
 }
 
-func (p *HostGraphProcess) isRetired() bool {
-	select {
-	case <-p.retired:
-		return true
-	default:
-		return false
-	}
-}
+func (p *HostGraphProcess) isRetired() bool { return p.life.Err() != nil }
 
 // require refuses a call that is not this generation's: what the host decides of what a plugin may read, it decides from the principal that the admission made of the call.
 func (p *HostGraphProcess) require(ctx context.Context) error {
@@ -115,20 +123,87 @@ func (p *HostGraphProcess) require(ctx context.Context) error {
 	return nil
 }
 
-// record tells the audit what a call came to.
-func (p *HostGraphProcess) record(operation, connection, outcome string) {
-	if p.server.audit == nil {
+// Account for a call before retirement can flush the last audit row. Neither
+// retirement nor the next caller ever waits on a log write under this lock.
+func (p *HostGraphProcess) begin() bool {
+	p.auditMu.Lock()
+	defer p.auditMu.Unlock()
+	if p.isRetired() {
+		return false
+	}
+	p.pending++
+	return true
+}
+
+// A call finishing after cancellation is still audited. When the burst was
+// spent, the last such call flushes the final count on retirement's behalf.
+func (p *HostGraphProcess) admitEvent(event *HostGraphEvent) bool {
+	p.auditMu.Lock()
+	defer p.auditMu.Unlock()
+	now := p.server.admission.clock.Now()
+	if event.Operation != "" {
+		p.pending--
+		if p.isRetired() {
+			event.Outcome = hostGraphCancelled
+		}
+		if now.Sub(p.window) >= time.Second {
+			p.window, p.emitted = now, 0
+		}
+		if p.emitted < hostGraphAuditBurst {
+			p.emitted++
+		} else {
+			p.suppressed++
+			var summary HostGraphEvent
+			*event = summary
+		}
+	}
+	if event.Operation == "" && (p.pending > 0 || p.suppressed == 0 || !p.isRetired()) {
+		return false
+	}
+	event.At, event.Suppressed, p.suppressed = now, p.suppressed, 0
+	return true
+}
+
+func (p *HostGraphProcess) record(event HostGraphEvent, targets []sdkgraph.Target, connections []sdkgraph.WatchConnection) {
+	if !p.admitEvent(&event) || p.server.audit == nil {
 		return
 	}
-	p.server.audit(HostGraphEvent{
-		At: p.server.admission.clock.Now(), PluginID: p.plugin, Generation: p.generation, Operation: operation, Connection: connection, Outcome: outcome,
-	})
+	if event.Operation != "" {
+		p.auditConnections(&event, targets, connections)
+	}
+	event.PluginID, event.Generation = apperror.CleanDisplayText(p.plugin), apperror.CleanDisplayText(p.generation)
+	for i, name := range event.Connections {
+		event.Connections[i], _ = apperror.PublicText(name, graphquery.MaxText)
+	}
+	p.server.audit(event)
+}
+
+// An over-quota call still named its connections. Only admitted calls can
+// add the target of a handle; never resolve one just to write a log line.
+func (p *HostGraphProcess) auditConnections(event *HostGraphEvent, targets []sdkgraph.Target, named []sdkgraph.WatchConnection) {
+	for i := range targets {
+		target := &targets[i]
+		if target.Connection == "" || target.Handle != "" || target.PluginID != "" && target.PluginID != p.plugin {
+			continue
+		}
+		if !slices.Contains(event.Connections, target.Connection) {
+			event.Connections = append(event.Connections, target.Connection)
+		}
+	}
+	for i := range named[:min(len(named), access.MaxConnections)] {
+		if named[i].PluginID == "" || named[i].PluginID == p.plugin {
+			event.Connections = append(event.Connections, named[i].Connection)
+		}
+	}
 }
 
 // outcomeOf is how a call that failed with err is told to the audit.
 func outcomeOf(err error) string {
 	if err == nil {
 		return hostGraphSucceeded
+	}
+	if errors.Is(err, context.Canceled) {
+		return hostGraphCancelled
 	}
 	switch graphErrorCode(err) {
 	case forbiddenCode, unauthorizedCode, hostGraphDeniedCode, hostGraphGrantDeniedCode:
@@ -145,7 +220,7 @@ func sdkCodeOf(code string) string {
 	case forbiddenCode, hostGraphNotFoundCode, scopeCodeInvalidRequest, scopeCodeResourceLimit, scopeCodeResetRequired, sourceReadUnavailableCode, graphTimeoutCode,
 		hostGraphCancelledCode, graphInternalCode:
 		return code
-	case graphConnectionCode, "CERTIFICATE_ERROR":
+	case graphConnectionCode, scopeCodeConnectionNotStarted, "CERTIFICATE_ERROR":
 		return sourceReadUnavailableCode
 	}
 	return graphInternalCode
@@ -164,6 +239,12 @@ func hostGraphError(err error) error {
 	var classified *resourcev2.ResourceOperationError
 	if !errors.As(err, &app) && !errors.As(err, &classified) {
 		return resourcev2.NewError(graphInternalCode, apperror.ResourceSentence(graphInternalCode))
+	}
+	// Window error classification folds a stopped route into INTERNAL. Keep
+	// the original catalog code, but never forward its provider-authored text.
+	if errors.As(err, &classified) && classified.Code == scopeCodeConnectionNotStarted {
+		code := sdkCodeOf(classified.Code)
+		return resourcev2.NewError(code, apperror.ResourceSentence(code))
 	}
 	words := apperror.ForResource(err, "")
 	code := sdkCodeOf(words.Code)
@@ -220,21 +301,49 @@ func (p *HostGraphProcess) resolve(ctx context.Context, operation string, target
 // hostGraphRun is the part of a call that reads: the hub is asked under the principal of the generation, for the targets that the request named, in the order it named them.
 type hostGraphRun func(ctx context.Context, principal invocation.Principal, targets []graphquery.Target) error
 
-// call admits one call of the plugin and runs it: the targets are opened and checked before the host is asked about any, the boundary admits each, a place of the plugin and a slot of the pool are taken,
-// and the read runs under the deadline of a read. What it returns is in the words of the SDK, and the audit is told what it came to, once.
-func (p *HostGraphProcess) call(ctx context.Context, operation string, kind graphquery.TargetKind, names []sdkgraph.Target, run hostGraphRun) error {
-	connection := ""
-	err := p.serve(ctx, operation, kind, names, &connection, run)
-	p.record(operation, connection, outcomeOf(err))
-	return hostGraphError(err)
-}
-
-func (p *HostGraphProcess) serve(
-	ctx context.Context, operation string, kind graphquery.TargetKind, names []sdkgraph.Target, connection *string, run hostGraphRun,
+// Charge even a refusal before doing any work for the request. A watch takes
+// this place only for registration; its subsequent reads borrow their own.
+func (p *HostGraphProcess) charged(
+	ctx context.Context, operation string, targets []sdkgraph.Target, connections []sdkgraph.WatchConnection, run func(context.Context, *HostGraphEvent) error,
 ) error {
+	if !p.begin() {
+		return sdkgraph.ErrUnavailable
+	}
+	s := p.server.admission
+	ctx, cancel := context.WithTimeout(ctx, s.readTimeout)
+	defer cancel()
+	stop := context.AfterFunc(p.life, cancel)
+	defer stop()
+	var event HostGraphEvent
+	event.Operation = operation
+	release, err := s.takeSlot(ctx, p.principal, s.readTimeout)
+	if err == nil {
+		defer release()
+		if err = ctx.Err(); err == nil && !p.isRetired() {
+			err = run(ctx, &event)
+		}
+	}
+	event.Outcome = outcomeOf(err)
+	p.record(event, targets, connections)
 	if p.isRetired() {
 		return sdkgraph.ErrUnavailable
 	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	return hostGraphError(err)
+}
+
+func (p *HostGraphProcess) call(
+	ctx context.Context, operation string, kind graphquery.TargetKind, names []sdkgraph.Target, run hostGraphRun, connections ...sdkgraph.WatchConnection,
+) error {
+	return p.charged(ctx, operation, names, connections, func(ctx context.Context, event *HostGraphEvent) error {
+		return p.serve(ctx, event, kind, names, run)
+	})
+}
+
+func (p *HostGraphProcess) serve(ctx context.Context, event *HostGraphEvent, kind graphquery.TargetKind, names []sdkgraph.Target, run hostGraphRun) error {
+	operation := event.Operation
 	targets := make([]graphquery.Target, len(names))
 	for i := range names {
 		resolved, err := p.resolve(ctx, operation, names[i])
@@ -242,8 +351,10 @@ func (p *HostGraphProcess) serve(
 			return err
 		}
 		targets[i] = resolved
+		if connection := resolved.Route.Connection; names[i].Handle != "" && !slices.Contains(event.Connections, connection) {
+			event.Connections = append(event.Connections, connection)
+		}
 	}
-	*connection = targets[0].Route.Connection
 	if len(targets) > 1 {
 		if err := graphquery.ValidateEnds(targets[0], targets[1]); err != nil {
 			return err
@@ -252,15 +363,66 @@ func (p *HostGraphProcess) serve(
 		return err
 	}
 	admission := p.server.admission
-	return admission.serveWith(ctx, p.scope, operation, targets[0], targets[1:], admission.readTimeout, true, p.require,
+	return admission.serveWith(ctx, p.scope, operation, targets[0], targets[1:], admission.readTimeout, false, p.requireTargets(targets),
 		func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, p.principal, targets) })
+}
+
+// Check both ends before asking the plugin for either one's catalog.
+func (p *HostGraphProcess) requireTargets(targets []graphquery.Target) callerRule {
+	return func(ctx context.Context) error {
+		if err := p.require(ctx); err != nil {
+			return err
+		}
+		for i := range targets {
+			ref := targets[i].Reference
+			if ref == nil {
+				continue
+			}
+			if err := p.recorded(targets[i].Route.Connection, ref.Address.Type); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// A recorded sibling must not make an unrecorded type refresh a cold route.
+// This is only a negative check. The hub decides connectivity and admission
+// against its own current reach even when a source exists here.
+func (p *HostGraphProcess) recorded(connection string, types ...string) error {
+	s := p.server.admission
+	if !s.settings.Active() || !s.settings.Enabled(p.plugin, connection) {
+		return graphquery.NotRecorded(connection)
+	}
+	if s.ingest == nil || len(types) == 0 {
+		return nil
+	}
+	held := s.ingest.connection(p.plugin, connection)
+	if held == nil {
+		return nil
+	}
+	for _, typ := range types {
+		if typ == "" || s.ingest.observesType(held, typ) {
+			return nil
+		}
+	}
+	return graphquery.NotRecorded(connection)
+}
+
+// A deadline or retirement can invalidate even a fully translated answer.
+func hostGraphResult[T any](out *T, err error) (T, error) {
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return *out, nil
 }
 
 // translate runs the translation of an answer and fails the call when the history wrote an answer that no reader takes.
 func translate[S, T any](source *S, convert func(*hostGraphAnswer, *S) T) (T, error) {
 	var held hostGraphAnswer
 	out := convert(&held, source)
-	return out, held.internal()
+	return out, held.resultError()
 }
 
 // Info says whether the history can be read, and for a connection of the plugin whether recording is on for it.
@@ -275,7 +437,7 @@ func (p *HostGraphProcess) Info(ctx context.Context, request sdkgraph.InfoReques
 			out, err = translate(&answer, (*hostGraphAnswer).info)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // Neighbourhood reads the resources around one resource. A plugin follows no link that keys make, is told no stub, and counts nothing that the host cannot prove it may read whole.
@@ -293,7 +455,7 @@ func (p *HostGraphProcess) Neighbourhood(ctx context.Context, request sdkgraph.N
 			out, err = translate(&answer, (*hostGraphAnswer).neighbourhood)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // History reads the versions of one resource, newest first, or counts them.
@@ -311,7 +473,7 @@ func (p *HostGraphProcess) History(ctx context.Context, request sdkgraph.History
 			out, err = translate(&answer, (*hostGraphAnswer).history)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // Changes reads what changed in a window, around one resource or in the populations of some connections of the plugin. A plugin is told the runs that touched what it reads without who made them or with
@@ -332,6 +494,7 @@ func (p *HostGraphProcess) Changes(ctx context.Context, request sdkgraph.Changes
 				if err = p.admitConnections(ctx, graphquery.OperationChanges, connections); err != nil {
 					return err
 				}
+				ctx = context.WithValue(ctx, pluginSelectionKey{}, &graphquery.WatchChanges{Connections: connections, Root: nil})
 			}
 			var hub graphquery.ChangesRequest
 			hub.Target, hub.Up, hub.Down, hub.Relationships, hub.Connections = targets[0], request.Up, request.Down, request.Relationships, connections
@@ -343,8 +506,8 @@ func (p *HostGraphProcess) Changes(ctx context.Context, request sdkgraph.Changes
 			}
 			out, err = translate(&answer, (*hostGraphAnswer).changes)
 			return err
-		})
-	return out, err
+		}, request.Connections...)
+	return hostGraphResult(&out, err)
 }
 
 // Find reads the resources that match a prefix, a name, labels or a key, or counts the resources of types.
@@ -358,8 +521,13 @@ func (p *HostGraphProcess) Find(ctx context.Context, request sdkgraph.FindReques
 			if key := request.Key; key != nil {
 				hub.Key = &graphquery.FindKey{Kind: key.Kind, Value: key.Value, Relationship: key.Relationship}
 			}
+			types := []string{request.Type}
 			if count := request.Count; count != nil {
-				hub.Count = &graphquery.FindCount{Types: count.Types}
+				types = count.Types
+				hub.Count = &graphquery.FindCount{Types: types}
+			}
+			if err := p.recorded(hub.Target.Route.Connection, types...); err != nil {
+				return err
 			}
 			answer, err := p.server.hub.Find(ctx, principal, hub)
 			if err != nil {
@@ -368,7 +536,7 @@ func (p *HostGraphProcess) Find(ctx context.Context, request sdkgraph.FindReques
 			out, err = translate(&answer, (*hostGraphAnswer).matches)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // Path reads the shortest chain of relationships between two resources of one connection of the plugin.
@@ -386,7 +554,7 @@ func (p *HostGraphProcess) Path(ctx context.Context, request sdkgraph.PathReques
 			out, err = translate(&answer, (*hostGraphAnswer).path)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // Diff reads the net difference around a resource between two instants.
@@ -404,7 +572,7 @@ func (p *HostGraphProcess) Diff(ctx context.Context, request sdkgraph.DiffReques
 			out, err = translate(&answer, (*hostGraphAnswer).changes)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // Explain says whether two resources of one connection of the plugin are related, and how or why not.
@@ -421,7 +589,7 @@ func (p *HostGraphProcess) Explain(ctx context.Context, request sdkgraph.Explain
 			out, err = translate(&answer, (*hostGraphAnswer).explanation)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 func unitsOf(units []sdkgraph.Unit) []graphquery.Unit {
@@ -446,7 +614,7 @@ func (p *HostGraphProcess) Coverage(ctx context.Context, request sdkgraph.Covera
 			out, err = translate(&answer, (*hostGraphAnswer).coverageResult)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // Catalog reads what the populations of a connection of the plugin hold now. A plugin is told the key kinds of no catalog.
@@ -461,7 +629,7 @@ func (p *HostGraphProcess) Catalog(ctx context.Context, request sdkgraph.Catalog
 			out, err = translate(&answer, (*hostGraphAnswer).catalog)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // ActionRuns reads the completed attempts of actions that touched resources. A plugin is told the trimmed run: the action, its outcome and what it touched, and neither who made it nor with which
@@ -484,7 +652,7 @@ func (p *HostGraphProcess) ActionRuns(ctx context.Context, request sdkgraph.Acti
 			out, err = translate(&answer, (*hostGraphAnswer).actionRuns)
 			return err
 		})
-	return out, err
+	return hostGraphResult(&out, err)
 }
 
 // instantOf is the instant of a time in the hub's terms: the microsecond, and none for the zero time.
@@ -494,9 +662,6 @@ func instantOf(at time.Time) graphquery.Instant {
 
 // admitConnections admits each connection that a read of populations or a watch names, as for a read of the history, so that a plugin that may not read one cannot ask about it.
 func (p *HostGraphProcess) admitConnections(ctx context.Context, operation string, connections []graphquery.WatchConnection) error {
-	if len(connections) > access.MaxConnections {
-		return graphquery.Invalid("A call names at most " + strconv.Itoa(access.MaxConnections) + " connections.")
-	}
 	for i := range connections {
 		target := graphquery.Target{PluginID: connections[i].PluginID, Route: resourcev2.AccessRoute{Connection: connections[i].Connection}, Reference: nil}
 		if _, err := p.server.admission.admitTarget(ctx, operation, target, nil); err != nil {
@@ -508,6 +673,9 @@ func (p *HostGraphProcess) admitConnections(ctx context.Context, operation strin
 
 // watchConnections names the connections of a read of populations or of a watch in the hub's terms. Each is of the plugin: another is refused, and so is a connection that is not named.
 func (p *HostGraphProcess) watchConnections(connections []sdkgraph.WatchConnection) ([]graphquery.WatchConnection, error) {
+	if len(connections) > access.MaxConnections {
+		return nil, graphquery.Invalid("A call names at most " + strconv.Itoa(access.MaxConnections) + " connections.")
+	}
 	var out []graphquery.WatchConnection
 	for i := range connections {
 		connection := &connections[i]

@@ -128,6 +128,9 @@ func (h *Hub) openEnds(
 		if err != nil {
 			return nil, [2]pathEnd{}, err
 		}
+		if principal.Kind() == invocation.KindPlugin && (ends[i].why == access.NeverRecorded || ends[i].why == access.NotObserved) {
+			return nil, [2]pathEnd{}, c.noRecording()
+		}
 	}
 	return c, ends, nil
 }

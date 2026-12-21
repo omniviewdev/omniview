@@ -24,21 +24,29 @@ func emptyTarget() graphquery.Target {
 // of this call, before the stream: another plugin's connection is FORBIDDEN, and the seventeenth watch of a generation is RESOURCE_LIMIT.
 func (p *HostGraphProcess) Watch(ctx context.Context, request sdkgraph.WatchRequest) (sdkgraph.Stream, error) {
 	var taken *hostGraphWatch
-	err := p.take(ctx, &request, &taken)
-	p.record(graphquery.OperationWatch, "", outcomeOf(err))
+	var targets []sdkgraph.Target
+	if request.Root != nil {
+		targets = []sdkgraph.Target{request.Root.Target}
+	}
+	err := p.charged(ctx, graphquery.OperationWatch, targets, request.Connections, func(registration context.Context, event *HostGraphEvent) error {
+		return p.take(registration, ctx, event, &request, &taken)
+	})
 	if err != nil {
-		return nil, hostGraphError(err)
+		if taken != nil {
+			_ = taken.Close()
+		}
+		return nil, err
 	}
 	return taken, nil
 }
 
-func (p *HostGraphProcess) take(ctx context.Context, request *sdkgraph.WatchRequest, into **hostGraphWatch) error {
-	if p.isRetired() {
-		return sdkgraph.ErrUnavailable
-	}
+func (p *HostGraphProcess) take(ctx, stream context.Context, event *HostGraphEvent, request *sdkgraph.WatchRequest, into **hostGraphWatch) error {
 	changes, err := p.changesOf(ctx, request)
 	if err != nil {
 		return err
+	}
+	if root := changes.Root; root != nil && request.Root.Target.Handle != "" {
+		event.Connections = append(event.Connections, root.Target.Route.Connection)
 	}
 	admission := p.server.admission
 	return admission.serveWith(ctx, p.scope, graphquery.OperationWatch, emptyTarget(), nil, admission.readTimeout, false, p.require,
@@ -46,18 +54,14 @@ func (p *HostGraphProcess) take(ctx context.Context, request *sdkgraph.WatchRequ
 			if err = p.admitChanges(readCtx, changes); err != nil {
 				return err
 			}
-			release, slotErr := admission.takeSlot(readCtx, p.principal, admission.readTimeout)
-			if slotErr != nil {
-				return slotErr
-			}
-			defer release()
+			readCtx = context.WithValue(readCtx, pluginSelectionKey{}, changes)
 			watched, watchErr := p.server.hub.Watch(readCtx, p.principal, graphquery.WatchRequest{
 				Changes: changes, State: nil, Notify: false, Load: "", Replaces: "", Cursor: request.Cursor,
 			}, graphquery.DetailTrimmed)
 			if watchErr != nil {
 				return watchErr
 			}
-			life, cancel := context.WithCancel(ctx)
+			life, cancel := context.WithCancel(context.WithValue(stream, pluginSelectionKey{}, changes))
 			*into = &hostGraphWatch{process: p, life: life, cancel: cancel, token: watched.Token, mu: sync.Mutex{}, cursor: watched.Cursor, closed: false}
 			return nil
 		})
@@ -122,8 +126,11 @@ func (w *hostGraphWatch) Recv() (sdkgraph.Delta, error) {
 		}
 		var held hostGraphAnswer
 		told := held.delta(&delta)
-		if err = held.internal(); err != nil {
+		if err = held.resultError(); err != nil {
 			return sdkgraph.Delta{}, hostGraphError(err)
+		}
+		if err = w.ended(nil); err != nil {
+			return sdkgraph.Delta{}, err
 		}
 		return told, nil
 	}
@@ -172,7 +179,6 @@ func (w *hostGraphWatch) ended(err error) error {
 	case err == nil:
 		return nil
 	}
-	w.process.record(graphquery.OperationWatch, "", hostGraphEnded)
 	return hostGraphError(err)
 }
 

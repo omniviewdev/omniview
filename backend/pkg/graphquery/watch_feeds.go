@@ -600,8 +600,9 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 		follow: reads.follow, state: w.unread, events: w.resets, overflow: w.overflow, links: w.links, ticks: nil, tickSeq: w.tickSeq, cleared: w.cleared,
 		health: w.health, detail: reads.detail, findings: w.entry != nil && w.entry.findings && h.ownWindow(ctx, w.principal), signature: w.lastReach, applied: 0,
 	}
+	var generation uint64
 	if w.entry != nil {
-		held.applied = w.entry.applied
+		held.applied, generation = w.entry.applied, w.entry.generation
 		if !w.entry.suspended() {
 			held.ticks = slices.Clone(w.ticks)
 		}
@@ -610,8 +611,9 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 	delta := emptyDelta(cursor)
 	next := held
 	var err error
+	var c *call
 	if w.entry != nil {
-		c := h.watchCall(w.principal, &w.entry.changes, w.entry.targets)
+		c = h.watchCall(w.principal, &w.entry.changes, w.entry.targets)
 		next, err = h.deltaOf(ctx, c, w, cursor, held, &delta, reads.project)
 		if err == nil {
 			err = c.confirmChanges(ctx, &w.entry.changes)
@@ -644,6 +646,7 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 	}
 	w.unread &^= held.state
 	w.resets &^= held.events
+	r.refreshPluginLocked(w.entry, c, generation, next.signature)
 	if len(held.ticks) != 0 && w.tickSeq == held.tickSeq {
 		w.ticks = nil
 		w.nudge &^= flagLive
@@ -663,6 +666,27 @@ func (h *Hub) read(ctx context.Context, w *watch, cursor string, reads watchRead
 	}
 	r.mu.Unlock()
 	return delta, nil
+}
+
+// The plugin's admitted read did the work that the pump does for a window.
+// An invalidation while it ran wins, and its wake will ask for a fresh read.
+func (r *registry) refreshPluginLocked(e *entry, c *call, generation, signature uint64) {
+	if e == nil || e.principal.Kind() != invocation.KindPlugin || generation != e.generation {
+		return
+	}
+	if e.suspended() || signature != e.signature {
+		e.resolved = generation
+		changed := r.reindexLocked(e, c.reach, signature)
+		if e.deferred != nil {
+			r.replayLocked(e, changed)
+			r.signal()
+		}
+	}
+	if !e.dirty && !c.reach.RetryAt().IsZero() {
+		e.reach = c.reach
+		r.retryPartialLocked(e)
+		r.signal()
+	}
 }
 
 // A held watch has the same refusal order as a fresh registration. A cursor
@@ -923,7 +947,7 @@ func (h *Hub) windowOf(
 			return err
 		}
 	}
-	if entry.changes.Root == nil && position.runs.state != feedDone {
+	if (entry.changes.Root == nil || c.principal.Kind() == invocation.KindPlugin) && position.runs.state != feedDone {
 		if stop, err := h.takeRuns(ctx, &win); err != nil || stop {
 			return err
 		}
@@ -1080,9 +1104,27 @@ func (h *Hub) takeRuns(ctx context.Context, win *windowRead) (bool, error) {
 		cursor = position.runs.cursor
 	}
 	allow := win.c.reach.Allow()
-	query := graphhistory.PopulationActionRunsQuery{Populations: allow, From: position.after, To: position.end, Limit: 0, Cursor: cursor, Allow: allow}
 	scope := win.c.changeScope(nil)
-	scope.members = make(map[graphhistory.Ref]bool)
+	if root := win.entry.changes.Root; root != nil {
+		ref, why := win.c.reach.Ref(root.Target.PluginID, root.Target.Route, *root.Target.Reference)
+		if why != access.Reads || position.end == "" || !permitsRoot(ctx, win.entry.admission, root) {
+			position.runs = feedAfter("")
+			return false, nil
+		}
+		// As for Changes, use the union of the walks at both ends of the
+		// pinned window, even on a continuation with no more node changes.
+		walk := graphhistory.ChangesQuery{
+			Root: ref, Up: root.Up, Down: root.Down, Relationships: root.Relationships, From: position.after, To: position.end,
+			Links: false, Weak: false, Limit: 0, Cursor: "", Allow: allow,
+		}
+		var page graphhistory.ChangesResult
+		if err := scope.prepare(ctx, &walk, &page, true); err != nil {
+			return true, h.failedWindow(ctx, win, err)
+		}
+	} else {
+		scope.members = make(map[graphhistory.Ref]bool)
+	}
+	query := graphhistory.PopulationActionRunsQuery{Populations: scope.runPopulations(), From: position.after, To: position.end, Limit: 0, Cursor: cursor, Allow: allow}
 	feed, err := scope.runPage(ctx, query, 0)
 	if err != nil {
 		return true, h.failedWindow(ctx, win, err)

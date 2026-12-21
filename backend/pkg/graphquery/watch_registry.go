@@ -117,7 +117,7 @@ type watch struct {
 	// unread are the flags of the state part that no read has taken yet, and resets the causes of a reset that none has.
 	unread flags
 	resets resets
-	// An environment-only commit is not proof of an agent-visible change.
+	// An environment-only commit is not proof of a guest-visible change.
 	// Keep its origins until a projected read can confirm it.
 	overflow *overflowBatch
 	// Unread marks and unsent nudges have independent lifetimes. Each carries its own immutable origins.
@@ -685,7 +685,7 @@ func (r *registry) committed(populations []graphhistory.Population, overflow []g
 	for _, environment := range overflow {
 		for _, e := range r.envs[environment] {
 			reset := ResetOverflow.bit()
-			if e.principal.Kind() == invocation.KindAgent {
+			if e.principal.Kind() == invocation.KindAgent || e.principal.Kind() == invocation.KindPlugin {
 				for _, w := range e.watches {
 					w.holdOverflow(environment, instant)
 				}
@@ -766,7 +766,7 @@ func (r *registry) markLocked(e *entry, reset resets) bool {
 			w.resets |= reset
 		}
 	}
-	if e.principal.Kind() == invocation.KindAgent {
+	if e.principal.Kind() == invocation.KindAgent || e.principal.Kind() == invocation.KindPlugin {
 		// A tentative wake must not spend the notification interval: doing
 		// so would delay a visible commit immediately following a hidden one.
 		notify := false
@@ -1028,6 +1028,16 @@ func (r *registry) maintained(change *Maintenance) {
 	woke := false
 	if len(change.Populations) == 0 && len(change.Environments) == 0 {
 		for _, e := range r.entries {
+			if e.principal.Kind() == invocation.KindPlugin {
+				// A global retention pass is not evidence that this cursor expired.
+				// Wake a parked reader to check its own coverage and clearing epoch.
+				if len(e.reach.Allow()) != 0 && change.Kind != MaintenanceRules {
+					for _, w := range e.watches {
+						r.wakeLocked(w)
+					}
+				}
+				continue
+			}
 			woke = r.markLocked(e, reset) || woke
 		}
 	}

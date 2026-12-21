@@ -549,6 +549,9 @@ func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 		}
 		return c.words(ctx, err)
 	}
+	if c.principal.Kind() == invocation.KindPlugin && (why == access.NeverRecorded || why == access.NotObserved && !c.stalled(reach)) {
+		return c.noRecording()
+	}
 	// A batch has a slot for each unknown root. It does not issue a scan when none is readable.
 	if c.operation == OperationLinked && c.target.Reference == nil && (why == access.Capped || why == access.NeverRecorded && c.hub.live == nil) {
 		return nil
@@ -566,12 +569,20 @@ func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 	return nil
 }
 
-// A page anchor never names its connection in an error or opens a live fallback over that connection.
+// Only a host, window or agent may turn missing history into live demand. A plugin
+// must not make the host open sources (including its own) by asking for a read.
 func (c *call) noRecording() error {
-	if c.anchor != nil {
+	if c.principal.Kind() == invocation.KindPlugin && c.target.Route.Connection == "" && len(c.extra) == 1 {
+		return NotRecorded(c.extra[0].Connection)
+	}
+	if c.anchor != nil || c.target.Route.Connection == "" {
 		return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request."))
 	}
-	return noRecordError{words: notRecorded(c.target.Route.Connection)}
+	err := NotRecorded(c.target.Route.Connection)
+	if windowOrHost(c.principal.Kind()) || c.principal.Kind() == invocation.KindAgent {
+		return noRecordError{words: err}
+	}
+	return err
 }
 
 // useReach keeps the reach of the call. A call that has an anchor is asked of the history with the populations that its caller reads and the one that holds the anchor, besides: the reach lists the second

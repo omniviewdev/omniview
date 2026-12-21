@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,19 +11,23 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkgraph "github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph/hostgraphtest"
+	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
 
 func rigWidget(name string) *resourcev2.ResourceReference {
@@ -30,6 +35,267 @@ func rigWidget(name string) *resourcev2.ResourceReference {
 		Address:     resourcev2.ResourceAddress{Provider: rigPlugin, Authority: rigConnection, Type: "widgets", Scope: nil, ID: name},
 		Incarnation: nil,
 	}
+}
+
+func TestHostGraphNoLiveReadOrCatalogWhenNotRecorded(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	settings, ok := rig.admission.settings.(*historySettings)
+	require.True(t, ok)
+	settings.enabled = false
+	asked := 0
+	registerMockPlugin(rig.admission.ingest.ctrl, rigPlugin, &mockProvider{CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		asked++
+		return resourcev2.Catalog{}, errors.New("must not call the plugin")
+	}})
+	graph := sdkgraph.NewClient(rig.connect(rig.process))
+	ctx := t.Context()
+	connection := sdkgraph.Target{Connection: rigConnection}
+	root := sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}
+	check := func(_ any, err error) {
+		t.Helper()
+		assert.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+		if assert.Error(t, err) {
+			assert.Equal(t, "No history is recorded for connection "+rigConnection+".", sentenceOf(t, err))
+		}
+	}
+	check(graph.Neighbourhood(ctx, sdkgraph.NeighbourhoodRequest{Target: root, Down: 1}))
+	check(graph.Find(ctx, sdkgraph.FindRequest{Target: connection, Type: "widgets"}))
+	check(graph.Find(ctx, sdkgraph.FindRequest{Target: connection, Count: &sdkgraph.FindCount{Types: []string{"widgets"}}}))
+	check(graph.Path(ctx, sdkgraph.PathRequest{From: root, To: root, Direction: sdkgraph.PathDown}))
+	check(graph.Explain(ctx, sdkgraph.ExplainRequest{From: root, To: root}))
+	rig.admission.validateReference = rig.admission.ingest.ValidateReference
+	check(graph.Neighbourhood(ctx, sdkgraph.NeighbourhoodRequest{Target: root, Counts: true}))
+	assert.Zero(t, asked)
+}
+
+func TestHostGraphNormalizesBothEndsBeforeComparingConnections(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.load(hostgraphtest.Standard())
+	ctx := t.Context()
+	implicit := sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}
+	named := implicit
+	named.PluginID = rigPlugin
+	_, err := rig.process.Path(ctx, sdkgraph.PathRequest{From: implicit, To: named, Direction: sdkgraph.PathDown})
+	require.NoError(t, err)
+	_, err = rig.process.Explain(ctx, sdkgraph.ExplainRequest{From: named, To: implicit})
+	require.NoError(t, err)
+	named.PluginID = rigOtherPlugin
+	_, err = rig.process.Path(ctx, sdkgraph.PathRequest{From: implicit, To: named, Direction: sdkgraph.PathDown})
+	assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	_, err = rig.process.Explain(ctx, sdkgraph.ExplainRequest{From: named, To: implicit})
+	assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+}
+
+func TestHostGraphValidationHoldsASlotAndEndsWithTheGeneration(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.load(hostgraphtest.Standard())
+	synctest.Test(t, func(t *testing.T) {
+		entered := make(chan context.Context, 1)
+		release := make(chan struct{})
+		rig.admission.validateReference = func(ctx context.Context, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) error {
+			entered <- ctx
+			<-release
+			return nil
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := rig.process.History(t.Context(), sdkgraph.HistoryRequest{Target: sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}})
+			done <- err
+		}()
+		validating := <-entered
+		_, bounded := validating.Deadline()
+		assert.True(t, bounded, "the read deadline must include validation")
+		assert.Len(t, rig.admission.slots, 1)
+		rig.process.Retire()
+		synctest.Wait()
+		err := validating.Err()
+		close(release)
+		require.ErrorIs(t, <-done, sdkgraph.ErrUnavailable)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, rig.admission.slots)
+		events := rig.events.all()
+		require.Len(t, events, 1)
+		assert.Equal(t, hostGraphCancelled, events[0].Outcome)
+	})
+}
+
+func TestHostGraphRetirementFencesACompletedRead(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	rig.server.audit = func(HostGraphEvent) {
+		close(entered)
+		<-release
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{Connection: rigConnection})
+		done <- err
+	}()
+	<-entered
+	rig.process.Retire()
+	close(release)
+	require.ErrorIs(t, <-done, sdkgraph.ErrUnavailable)
+}
+
+func TestHostGraphUnrecordedTypeDoesNotRefreshSiblingCatalog(t *testing.T) {
+	bench := smallReadBench(t)
+	process := NewHostGraphServer(bench.service.GraphHistoryAdmission, bench.service.hub, nil).Process("p1", "one")
+	defer process.Retire()
+	other := *bench.pod.Reference
+	other.Address.Type = "unrecorded"
+	parent := sdkgraph.Target{Connection: reachFull, Reference: bench.root.Reference}
+	missing := sdkgraph.Target{Connection: reachFull, Reference: &other}
+	connection := sdkgraph.Target{Connection: reachFull}
+	ctx := t.Context()
+	check := func(_ any, err error) {
+		t.Helper()
+		assert.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+		assert.Zero(t, bench.catalogReads.Load())
+	}
+	bench.forgetBinding()
+	check(process.Neighbourhood(ctx, sdkgraph.NeighbourhoodRequest{Target: missing}))
+	check(process.Find(ctx, sdkgraph.FindRequest{Target: connection, Type: "unrecorded"}))
+	check(process.Find(ctx, sdkgraph.FindRequest{Target: connection, Count: &sdkgraph.FindCount{Types: []string{"unrecorded"}}}))
+	check(process.Path(ctx, sdkgraph.PathRequest{From: parent, To: missing, Direction: sdkgraph.PathDown}))
+	check(process.Explain(ctx, sdkgraph.ExplainRequest{From: missing, To: parent}))
+	populations := []sdkgraph.WatchConnection{{Connection: reachFull, Types: []string{"unrecorded"}}}
+	check(process.Changes(ctx, sdkgraph.ChangesRequest{Connections: populations}))
+	for _, selection := range []sdkgraph.WatchRequest{{Connections: populations}, {Root: &sdkgraph.WatchRoot{Target: missing}}} {
+		stream, err := process.Watch(ctx, selection)
+		require.NoError(t, err)
+		require.NoError(t, stream.Close())
+		assert.Zero(t, bench.catalogReads.Load(), "a quiet watch does not refresh the catalog")
+	}
+	_, err := process.Neighbourhood(ctx, sdkgraph.NeighbourhoodRequest{Target: parent})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, bench.catalogReads.Load(), "a recorded route may refresh the binding in its slot")
+}
+
+func TestHostGraphCatalogSharesTheCallDeadlineAndCancellation(t *testing.T) {
+	bench := smallReadBench(t)
+	bench.forgetBinding()
+	request := sdkgraph.HistoryRequest{Target: sdkgraph.Target{Connection: reachFull, Reference: bench.pod.Reference}}
+	process := NewHostGraphServer(bench.service.GraphHistoryAdmission, bench.service.hub, nil).Process("p1", "one")
+	defer process.Retire()
+	entered := make(chan context.Context, 1)
+	release := make(chan struct{})
+	bench.provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		entered <- ctx
+		<-release
+		return resourcev2.Catalog{}, resourcev2.NewError(scopeCodeConnectionNotStarted, "stopped")
+	}
+	done := make(chan error, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		_, err := process.History(ctx, request)
+		done <- err
+	}()
+	var catalog context.Context
+	select {
+	case err := <-done:
+		t.Fatalf("read returned before catalog: %v", err)
+	case catalog = <-entered:
+	}
+	cancel()
+	cancelled := catalog.Err()
+	close(release)
+	require.Error(t, <-done)
+	require.ErrorIs(t, cancelled, context.Canceled)
+	_, err := process.History(t.Context(), request)
+	assert.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+}
+
+func TestHostGraphRefusalsHoldPlacesAndAggregateAudit(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	clock := &ingestFakeClock{}
+	rig.admission.clock = clock
+	rig.server.audit = func(event HostGraphEvent) {
+		if event.Operation != "" {
+			assert.Len(t, rig.admission.slots, 1, "the audit is part of the charged call")
+		}
+		rig.events.add(event)
+	}
+	refuse := func() {
+		_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{PluginID: rigOtherPlugin, Connection: "foreign"})
+		require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	}
+	for range 20 {
+		refuse()
+	}
+	before := rig.events.all()
+	require.Less(t, len(before), 20)
+	clock.move(time.Second)
+	refuse()
+	after := rig.events.all()
+	require.Greater(t, len(after), len(before))
+	assert.EqualValues(t, 20-len(before), after[len(before)].Suppressed)
+	for range 20 {
+		refuse()
+	}
+	rig.process.Retire()
+	events := rig.events.all()
+	assert.EqualValues(t, 21-len(before), events[len(events)-1].Suppressed)
+}
+
+func TestHostGraphAuditNamesWatchAndPopulationConnectionsOnlyOnce(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.load(hostgraphtest.Standard())
+	ctx := t.Context()
+	root, err := rig.process.Watch(ctx, sdkgraph.WatchRequest{Root: &sdkgraph.WatchRoot{Target: sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}}})
+	require.NoError(t, err)
+	watch, ok := root.(*hostGraphWatch)
+	require.True(t, ok)
+	watch.unwatch()
+	_, err = watch.Recv()
+	require.Error(t, err)
+	require.NoError(t, root.Close())
+	connections := []sdkgraph.WatchConnection{{Connection: rigConnection}, {Connection: "second\nline"}}
+	_, _ = rig.process.Changes(ctx, sdkgraph.ChangesRequest{Connections: connections})
+	stream, err := rig.process.Watch(ctx, sdkgraph.WatchRequest{Connections: connections})
+	if err == nil {
+		require.NoError(t, stream.Close())
+	}
+	events := rig.events.all()
+	require.Len(t, events, 3)
+	assert.Equal(t, []string{rigConnection}, events[0].Connections)
+	for _, event := range events[1:] {
+		assert.Equal(t, []string{rigConnection, "second line"}, event.Connections)
+	}
+}
+
+func TestHostGraphDoesNotEncodeOversizeWalks(t *testing.T) {
+	facts := json.RawMessage(`{"value":"` + strings.Repeat("x", 180<<10) + `"}`)
+	node := graphquery.Node{Attributes: facts}
+	walk := graphquery.Neighbourhood{Nodes: []graphquery.Node{node, node, node}}
+	_, err := translate(&walk, (*hostGraphAnswer).neighbourhood)
+	assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+}
+
+func TestHostGraphHistoryCutsAtWholeVersions(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.load(hostgraphtest.Standard())
+	value := strings.Repeat("x", 180<<10)
+	for i := range 3 {
+		rig.history.Advance(time.Second)
+		rig.commit(false, map[string][]graphhistory.Upsert{"widgets": {rig.upsert(hostgraphtest.Resource{
+			Ref: hostgraphtest.Ref{Connection: rigConnection, Type: "widgets", Name: "w1"}, Incarnation: "inc-1",
+			Facts: map[string]any{"value": value, "revision": i},
+		})}}, nil)
+	}
+	graph := sdkgraph.NewClient(rig.connect(rig.process))
+	page, err := graph.History(t.Context(), sdkgraph.HistoryRequest{
+		Target: sdkgraph.Target{Connection: rigConnection, Reference: rigWidget("w1")}, Limit: sdkgraph.MaxHistoryVersions, Attributes: []string{"value", "revision"},
+	})
+	require.NoError(t, err)
+	require.True(t, page.Truncation.Truncated)
+	assert.Contains(t, page.Truncation.Causes, sdkgraph.CauseRows)
+	require.NotEmpty(t, page.Versions)
+	assert.Contains(t, string(page.Versions[0].Attributes), `"revision":2`)
+	encoded, err := json.Marshal(page)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(encoded), 512<<10)
 }
 
 func sentenceOf(t *testing.T, err error) string {
@@ -48,110 +314,180 @@ type recordedConformance struct {
 }
 
 func (r *recordedConformance) Errorf(format string, args ...any) {
-	name, _, _ := strings.Cut(fmt.Sprintf(format, args...), ":")
+	// Do not absorb a second failure (in particular a private run ID) just
+	// because a golden comparison of this name is already expected to fail.
+	if !strings.HasPrefix(format, "%s: the answer differs from the golden fixture\n") {
+		r.TB.Errorf(format, args...)
+		return
+	}
+	name := fmt.Sprint(args[0])
 	r.mu.Lock()
 	r.failed[name] = true
 	r.mu.Unlock()
 }
 
-// dropped removes every member of a decoded JSON document that has one of the names.
-func dropped(value any, names ...string) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		for key, member := range typed {
-			if slices.Contains(names, key) {
-				delete(typed, key)
-				continue
-			}
-			typed[key] = dropped(member, names...)
+// The SDK double fixes a walk edge order and insertion order within a commit.
+// Sort only contiguous ties of a single class. The reference stamps the frames
+// of a fixture step in the preceding half millisecond (see hostGraphRig.before).
+// Check the step and the original chronology before Mask clears timestamps.
+func orderChanges[T interface{ GetAt() *timestamppb.Timestamp }](want, got []T, compare func(T, T) int) bool {
+	if len(want) != len(got) {
+		return false
+	}
+	for i := range want {
+		if want[i].GetAt() == nil || got[i].GetAt() == nil {
+			return false
 		}
-	case []any:
-		for i := range typed {
-			typed[i] = dropped(typed[i], names...)
+		at := got[i].GetAt().AsTime()
+		if d := want[i].GetAt().AsTime().Sub(at); d < 0 || d > 500*time.Microsecond || i > 0 && at.Before(got[i-1].GetAt().AsTime()) {
+			return false
 		}
 	}
-	return value
-}
-
-// unordered puts the lists that have one of the names in the order of their members' text, so that two lists with the same members are equal whichever order a host gave them in.
-func unordered(value any, names ...string) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		for key, member := range typed {
-			typed[key] = unordered(member, names...)
-			if list, isList := typed[key].([]any); isList && slices.Contains(names, key) {
-				text := func(item any) string { encoded, _ := json.Marshal(item); return string(encoded) }
-				slices.SortFunc(list, func(a, b any) int { return strings.Compare(text(a), text(b)) })
+	if compare != nil {
+		for _, rows := range [][]T{want, got} {
+			for len(rows) != 0 {
+				end := 1
+				for end < len(rows) && proto.Equal(rows[0].GetAt(), rows[end].GetAt()) {
+					end++
+				}
+				slices.SortFunc(rows[:end], compare)
+				rows = rows[end:]
 			}
 		}
-	case []any:
-		for i := range typed {
-			typed[i] = unordered(typed[i], names...)
+	}
+	return true
+}
+
+func fixtureOrder(want, got *pb.ChangesResponse) bool {
+	return orderChanges(want.GetNodes(), got.GetNodes(), func(a, b *pb.NodeChange) int {
+		return cmp.Or(cmp.Compare(a.GetDepth(), b.GetDepth()), strings.Compare(a.GetResource().GetAddressKey(), b.GetResource().GetAddressKey()))
+	}) && orderChanges(want.GetEdges(), got.GetEdges(), func(a, b *pb.EdgeChange) int {
+		return cmp.Or(strings.Compare(a.GetSource().GetAddressKey(), b.GetSource().GetAddressKey()), strings.Compare(a.GetTarget().GetAddressKey(), b.GetTarget().GetAddressKey()))
+	}) && orderChanges(want.GetRuns(), got.GetRuns(), nil)
+}
+
+func fixtureChanges(name string, want, got *pb.ChangesResponse) bool {
+	if name == "diff_widget" {
+		for _, node := range want.GetNodes() {
+			if node.GetResource().GetReference().GetAddress().GetId() == "g2" {
+				node.Depth = 1
+			}
+		}
+	} else if !fixtureOrder(want, got) {
+		return false
+	}
+	if name != "changes_populations" {
+		for _, edge := range want.GetEdges() {
+			edge.GetSource().GetReference().Incarnation = nil
+			edge.GetTarget().GetReference().Incarnation = nil
 		}
 	}
-	return value
+	return true
 }
 
-// The golden reads that this host answers differently from the SDK's double, each with what differs. None is a leak and none is a contract that a plugin can read in the documentation of the SDK: the double
-// fixes an order that the contract does not give, or tells what the host does not (see the PR). The test holds each to exactly the difference it names: with that difference taken out of both answers the host's
-// is the golden one, and a case that does not differ any more is a case to take off this list.
-//
-//   - Edges of a neighbourhood: the double lists the edges of the walk up before those of the walk down; the host lists them as the history keeps them.
-//   - Changes at one instant: the double lists them in the order they were put; the history lists the resources of one commit in its own order, which the cursor of the page follows.
-//   - Incarnation: a find, the changes and a diff name a resource without the incarnation (the hub says it of a neighbourhood and of a history); the double names it everywhere.
-//   - Depth of a diff: the double gives depth zero to the neighbours a diff reaches; the hub gives them the depth of the walk.
-//   - State of a node: the double says it as of the instant read; the hub says it as of now, which is what the documentation of the SDK says.
-func knownDivergences() map[string]func(any) any {
-	return map[string]func(any) any{
-		"neighbourhood_both":            func(v any) any { return unordered(v, "edges") },
-		"changes_populations":           func(v any) any { return unordered(v, "nodes") },
-		"changes_resource":              func(v any) any { return unordered(dropped(v, "incarnation"), "nodes", "edges") },
-		"find_labels":                   func(v any) any { return dropped(v, "incarnation") },
-		"find_prefix":                   func(v any) any { return dropped(v, "incarnation") },
-		"diff_widget":                   func(v any) any { return dropped(v, "incarnation", "depth") },
-		"neighbourhood_at_first_commit": func(v any) any { return dropped(v, "state") },
+func fixtureNeighbourhood(name string, want, got *pb.NeighbourhoodResponse) {
+	switch name {
+	case "neighbourhood_both":
+		for _, message := range []*pb.NeighbourhoodResponse{want, got} {
+			slices.SortFunc(message.GetEdges(), func(a, b *pb.Edge) int {
+				return cmp.Or(cmp.Compare(a.GetSource(), b.GetSource()), cmp.Compare(a.GetTarget(), b.GetTarget()))
+			})
+		}
+	case "neighbourhood_at_first_commit":
+		for _, node := range want.GetNodes() {
+			if node.GetResource().GetReference().GetAddress().GetId() == "g2" {
+				node.State = string(sdkgraph.NodeRemoved)
+			}
+		}
 	}
 }
 
-func decoded(t *testing.T, message proto.Message) any {
-	t.Helper()
-	encoded, err := protojson.Marshal(message)
+// Only the expected message is corrected. Nodes, versions and node changes
+// carry incarnations. Find matches and edge ends (including Diff) do not.
+// In Standard, g2 alone is gone now and is the one neighbour in the diff.
+func matchesFixture(golden hostgraphtest.Case, got proto.Message) bool {
+	want := golden.Response
+	switch fixture := want.(type) {
+	case *pb.NeighbourhoodResponse:
+		actual, ok := got.(*pb.NeighbourhoodResponse)
+		if !ok {
+			return false
+		}
+		fixtureNeighbourhood(golden.Name, fixture, actual)
+	case *pb.ChangesResponse:
+		actual, ok := got.(*pb.ChangesResponse)
+		if !ok || !fixtureChanges(golden.Name, fixture, actual) {
+			return false
+		}
+	case *pb.FindResponse:
+		for _, match := range fixture.GetMatches() {
+			match.GetResource().GetReference().Incarnation = nil
+		}
+	}
+	hostgraphtest.Mask(got, true)
+	hostgraphtest.Mask(want, true)
+	return proto.Equal(want, got)
+}
+
+func TestHostGraphFixtureExceptionsPreserveUnrelatedFields(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.load(hostgraphtest.Standard())
+	conn := rig.connect(rig.process)
+	cases, err := hostgraphtest.Cases()
 	require.NoError(t, err)
-	var value any
-	require.NoError(t, json.Unmarshal(encoded, &value))
-	return value
+	for _, golden := range cases {
+		switch golden.Name {
+		case "changes_resource", "changes_populations", "diff_widget", "neighbourhood_at_first_commit":
+		default:
+			continue
+		}
+		got := golden.Response.ProtoReflect().New().Interface()
+		require.NoError(t, conn.Invoke(t.Context(), rigServicePath+golden.Method, golden.Request, got))
+		switch actual := got.(type) {
+		case *pb.ChangesResponse:
+			nodes := actual.GetNodes()
+			switch golden.Name {
+			case "changes_resource":
+				nodes[0].GetResource().GetReference().Incarnation = nil
+			case "changes_populations":
+				nodes[0], nodes[2] = nodes[2], nodes[0]
+			case "diff_widget":
+				nodes[0].Depth = 2
+			}
+		case *pb.NeighbourhoodResponse:
+			actual.GetNodes()[0].State = "removed"
+		}
+		assert.False(t, matchesFixture(golden, got), golden.Name)
+	}
 }
 
-// The contract of the SDK for a host: the golden reads over the reference history, then the watches. The reference history stamps each frame a microsecond after the one before it, so it cannot give the
-// commits the exact instants of the double. It keeps them in order and on the side of each instant that the two golden requests that name one need, so the instants are left out of the comparison.
+// Check the seven v0.55.0 fixture differences separately before running the
+// SDK suite, which retires the process. Loose instants do not relax chronology.
 func TestHostGraphConformsToTheSDKContract(t *testing.T) {
 	rig := newHostGraphRig(t, false)
 	rig.load(hostgraphtest.Standard())
 	conn := rig.connect(rig.process)
-	known := knownDivergences()
+	known := []string{"neighbourhood_both", "changes_populations", "changes_resource", "find_labels", "find_prefix", "diff_widget", "neighbourhood_at_first_commit"}
 	cases, err := hostgraphtest.Cases()
 	require.NoError(t, err)
 	// The answers of the cases that differ are read first: the contract ends by retiring the process, which answers nothing afterwards.
 	for _, golden := range cases {
-		normalize, listed := known[golden.Name]
-		if !listed {
+		if !slices.Contains(known, golden.Name) {
 			continue
 		}
 		got := golden.Response.ProtoReflect().New().Interface()
 		require.NoError(t, conn.Invoke(t.Context(), rigServicePath+golden.Method, golden.Request, got), golden.Name)
-		hostgraphtest.Mask(got, true)
-		hostgraphtest.Mask(golden.Response, true)
-		assert.Equal(t, normalize(decoded(t, golden.Response)), normalize(decoded(t, got)), "%s: only the known difference remains", golden.Name)
+		if !matchesFixture(golden, got) {
+			t.Errorf("%s: more than the known difference\nwant: %s\ngot: %s", golden.Name, protojson.Format(golden.Response), protojson.Format(got))
+		}
 	}
 	recorded := &recordedConformance{TB: t, mu: sync.Mutex{}, failed: make(map[string]bool)}
 	hostgraphtest.Conform(recorded, conn, true, &hostGraphDriver{rig: rig, process: rig.process, staged: nil})
 	for _, golden := range cases {
-		_, listed := known[golden.Name]
-		assert.Equal(t, listed, recorded.failed[golden.Name], "%s: the known differences are exactly the cases that differ", golden.Name)
+		assert.Equal(t, slices.Contains(known, golden.Name), recorded.failed[golden.Name], "%s: the known differences are exactly the cases that differ", golden.Name)
 	}
 	for name := range recorded.failed {
-		_, listed := known[name]
-		assert.True(t, listed, "%s: the host's answer differs from the golden fixture, and the difference is not one of the known ones", name)
+		assert.Contains(t, known, name, "unexpected fixture failure")
 	}
 }
 
@@ -396,42 +732,56 @@ func TestHostGraphAuditsEveryCallWithWhoAndWhatAndNeverTheParametersOrTheAnswer(
 		assert.False(t, event.At.IsZero())
 	}
 	assert.Equal(t, []string{"graphquery.Neighbourhood", "graphquery.Find", "graphquery.Info", "graphquery.Catalog"}, []string{events[0].Operation, events[1].Operation, events[2].Operation, events[3].Operation})
-	assert.Equal(t, []string{rigConnection, rigConnection, "", ""}, []string{events[0].Connection, events[1].Connection, events[2].Connection, events[3].Connection})
+	assert.Equal(t, [][]string{{rigConnection}, {rigConnection}, nil, nil}, [][]string{events[0].Connections, events[1].Connections, events[2].Connections, events[3].Connections})
 	assert.Equal(t, []string{hostGraphSucceeded, hostGraphSucceeded, hostGraphRefused, hostGraphSucceeded}, []string{events[0].Outcome, events[1].Outcome, events[2].Outcome, events[3].Outcome})
 	for _, event := range events {
-		assert.NotContains(t, event.Connection+event.Operation+event.Outcome, "secret-prefix", "no parameter is audited")
+		assert.NotContains(t, strings.Join(event.Connections, ",")+event.Operation+event.Outcome, "secret-prefix", "no parameter is audited")
 	}
 }
 
 // The calls of one plugin run at the limit of its kind of the pool of calls, and wait behind each other when they meet it: one is refused in the end, and the pool keeps its slots.
 func TestHostGraphCallsRunUnderTheCallLimitOfAPlugin(t *testing.T) {
-	rig := newHostGraphRig(t, false)
-	rig.load(hostgraphtest.Standard())
-	clock := &ingestFakeClock{}
-	rig.admission.clock = clock
-	limit := access.CallLimit(invocation.KindPlugin)
-	releases := make([]func(), 0, limit)
-	for range limit {
-		release, err := rig.admission.calls.Take(t.Context(), rig.process.principal, nil)
-		require.NoError(t, err)
-		releases = append(releases, release)
-	}
-	refused := make(chan error, 1)
-	go func() {
-		_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{PluginID: "", Connection: rigConnection})
-		refused <- err
-	}()
-	require.Eventually(t, func() bool { return clock.waiting() == 1 }, 10*time.Second, time.Millisecond, "a call over the limit waits behind the calls of its own plugin")
-	clock.fire()
-	err := <-refused
-	require.Error(t, err)
-	assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
-	for _, release := range releases {
-		release()
-	}
-	_, err = rig.process.Info(t.Context(), sdkgraph.InfoRequest{PluginID: "", Connection: rigConnection})
-	require.NoError(t, err, "the places are given back")
-	assert.Empty(t, rig.admission.slots, "every slot is given back")
+	synctest.Test(t, func(t *testing.T) {
+		rig := newHostGraphRig(t, false)
+		rig.load(hostgraphtest.Standard())
+		clock := &ingestFakeClock{}
+		rig.admission.clock = clock
+		limit := access.CallLimit(invocation.KindPlugin)
+		releases := make([]func(), 0, limit)
+		for range limit {
+			release, err := rig.admission.calls.Take(t.Context(), rig.process.principal, nil)
+			require.NoError(t, err)
+			releases = append(releases, release)
+		}
+		refused := make(chan error, 3)
+		for _, plugin := range []string{"", "foreign"} {
+			go func() {
+				_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{PluginID: plugin, Connection: rigConnection})
+				refused <- err
+			}()
+		}
+		go func() {
+			_, err := rig.process.Watch(t.Context(), sdkgraph.WatchRequest{Connections: []sdkgraph.WatchConnection{{Connection: rigConnection}}})
+			refused <- err
+		}()
+		synctest.Wait()
+		assert.Equal(t, cap(refused), clock.waiting(), "a refusal waits behind the calls of its own plugin too")
+		assert.Empty(t, rig.events.all(), "do not audit before charging the generation")
+		clock.fire()
+		for range cap(refused) {
+			assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(<-refused))
+		}
+		events := rig.events.all()
+		require.Len(t, events, cap(refused))
+		assert.ElementsMatch(t, [][]string{{rigConnection}, {rigConnection}, nil},
+			[][]string{events[0].Connections, events[1].Connections, events[2].Connections}, "only the foreign connection is omitted")
+		for _, release := range releases {
+			release()
+		}
+		_, err := rig.process.Info(t.Context(), sdkgraph.InfoRequest{Connection: rigConnection})
+		require.NoError(t, err, "the places are given back")
+		assert.Empty(t, rig.admission.slots, "every slot is given back")
+	})
 }
 
 // A call that the context ends is told as the SDK tells it, and a watch that is closed lets go of its place in the registry.
